@@ -2024,7 +2024,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 784,
+    "next_number": 801,
     "review": "async"
   },
   "tasks": [
@@ -22606,19 +22606,542 @@
       "description": "Write `docs/adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md`: documents atm renders (task text, comments, the document viewer) may import CompMD packs from an npm registry when they are viewed, not only the packs atm bundles at build time.\n\n## Decide\n- Registry packs run **strict only** (a frame with an opaque origin, no network, WebRTC removed by CompMD's frame runtime), never permissive or trusted; the host, not the document, sets the level.\n- **`fetch: \"host\"`**: the page reaches the registry only through atm's own same-origin proxy (`atm serve`, and the app's scheme), so the registry sees a pack's name and version, never the document or the reader's browser.\n- Releases are checked (the registry's integrity, the size cap, bounded downloads) and **kept in the state folder** (`compmd-host`'s `FolderStore`), served through `respond` like bundled packs, shared by every page and kept offline.\n- **A user switch** turns registry fetching off (offline, a company network); then only bundled packs render and the rest show their fallbacks.\n- It replaces R4 and R5 of [the rendering design](docs/compmd-rendering-design.md) and names what changes in [the security architecture](docs/security-architecture.md) (I11, I26, the threat model: atm serve's first outbound requests).\n\n## Also in it\n- The threats weighed and how CompMD answers each (text choosing code, WebRTC, supply chain, what the registry learns, offline), and what remains (a spinning frame in WebKit, per-version download counts).\n- The dependency on CompMD: a Rust registry proxy and fetcher and the Tauri plugin's route, asked for in CompMD's inbox (CMD:IN-5).\n- The implementation tasks it leads to, listed, not created or implemented here.\n\nNo code changes.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "docs/adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md"
       ],
       "created_at": "2026-11-27T23:09:28Z",
-      "updated_at": "2026-11-27T23:09:36Z",
+      "updated_at": "2026-11-27T23:11:13Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
       "number": 783,
       "started_at": "2026-11-27T23:09:36Z",
-      "started_by": "claude:1638838a"
+      "started_by": "claude:1638838a",
+      "commit": "87ef654f3698a0a5ad9aa279bd50c89b2f7cc1e3",
+      "code_reviews": [
+        {
+          "id": "01a21f46-f35c-736b-8921-ee1d1b41e503",
+          "ref": "CR-185"
+        }
+      ],
+      "review_requested_at": "2026-11-27T23:11:13Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-11-27T23:11:13Z",
+          "kind": "review",
+          "text": "CR-185: ADR-010: CompMD packs from a registry at runtime",
+          "by": "claude:1638838a"
+        }
+      ]
+    },
+    {
+      "id": "01a21f69-b556-741b-aa50-21253a93ee83",
+      "name": "Approving a review leaves one Back step to where you came from",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "reviews",
+        "ux"
+      ],
+      "description": "From a Kanban card's CR link to the review, then **Approve**: the back arrow should return to the board at once, but it takes 2–3 clicks (inbox IN-2).\n\n## Change\nFind what the decision adds to the history (a re-navigation that pushes entries instead of replacing the current one) and make it replace, through `lib/navigation.ts`, never `history` directly.\n\n## Tests\nAn e2e in the reviews specs: card → CR link → approve → one Back → the board, for each decision (approve, request changes, close).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/navigation.ts",
+        "dashboard/src/lib/reviews/ReviewPage.svelte"
+      ],
+      "created_at": "2026-11-27T23:49:11Z",
+      "updated_at": "2026-11-27T23:49:17Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "number": 784,
+      "components": [
+        "dashboard"
+      ],
+      "from": [
+        "IN-2"
+      ]
+    },
+    {
+      "id": "01a21f69-b557-74aa-b619-99b46e4bba0f",
+      "name": "A new tab from + opens at the end of the tab strip",
+      "type": "bugfix",
+      "priority": "P3",
+      "labels": [
+        "ux"
+      ],
+      "description": "Pressing `+` on the tab strip opens the new tab right of the selected one; it should open rightmost (inbox IN-3). Tabs opened from a link (Cmd+click) may keep opening next to their opener, as browsers do.\n\n## Tests\nA unit test on the tabs' model (`+` appends whatever is selected) and the tab specs' e2e.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-11-27T23:49:11Z",
+      "updated_at": "2026-11-27T23:49:18Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "number": 785,
+      "components": [
+        "dashboard"
+      ],
+      "from": [
+        "IN-3"
+      ]
+    },
+    {
+      "id": "01a21f69-b557-74aa-b619-99b5ca3e3403",
+      "name": "A review's later rounds diff only the review's own changes",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "A review's first round shows its change correctly, but later rounds (`atm review round`) sometimes show changes from other work going on in the same repository (inbox IN-4).\n\n## Investigate\nWhere a new round's range comes from: likely the working copy or `HEAD` at the time of the round, which includes other tasks' commits or uncommitted work, instead of the review's own commits (its task's, or the range it was opened with).\n\n## Change\nA round's range covers only the review's own change; other commits made meanwhile (another task's, on the same branch) stay out.\n\n## Tests\nA CLI-suite test with interleaved commits: a review of task A, a commit of task B, a fix of A, `atm review round`: the new round shows A's change and the fix, not B's. atm-lib unit tests for the range rule.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-11-27T23:49:11Z",
+      "updated_at": "2026-11-27T23:49:11Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "number": 786,
+      "from": [
+        "IN-4"
+      ]
+    },
+    {
+      "id": "01a21f69-b557-74aa-b619-99b6eb784b4e",
+      "name": "Resolving a review comment shows at once",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "reviews",
+        "ux"
+      ],
+      "description": "**Resolve** on a CR comment takes noticeably long before the chain shows resolved (inbox IN-5).\n\n## Change\nMeasure where the time goes (the request, a reload of the whole review after it). Show the chain resolved as soon as it is clicked, and put it back with an error if the request fails; reload only what changed.\n\n## Tests\nA unit test for the rollback on failure; a `@timed` e2e under the interaction budget (`tests/e2e/performance.spec.ts`).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/ChainBox.svelte"
+      ],
+      "created_at": "2026-11-27T23:49:11Z",
+      "updated_at": "2026-11-27T23:49:19Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "number": 787,
+      "components": [
+        "dashboard"
+      ],
+      "from": [
+        "IN-5"
+      ]
+    },
+    {
+      "id": "01a21f69-b557-74aa-b619-99b7d14801b6",
+      "name": "A task card's CR link acts as a link: Cmd+click and its context menu",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "reviews"
+      ],
+      "description": "On a task card's CR link (inbox IN-6, IN-7):\n- **Cmd+click** (Ctrl+click elsewhere) opens task details instead of the review in a new tab: it should open the review in a new tab, as other links do (`lib/new-tab-clicks.ts`);\n- **right-click** should offer *Open review* and *Open review in new tab* (the menu actions other links use).\n\nA plain click keeps doing what it does now.\n\n## Tests\nComponent tests of the card's link (click, Cmd+click, Ctrl+click, context menu) and an e2e in the kanban specs.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/new-tab-clicks.ts",
+        "dashboard/src/lib/menu-actions.ts"
+      ],
+      "created_at": "2026-11-27T23:49:11Z",
+      "updated_at": "2026-11-27T23:49:19Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "number": 788,
+      "components": [
+        "dashboard"
+      ],
+      "from": [
+        "IN-6",
+        "IN-7"
+      ]
+    },
+    {
+      "id": "01a21f69-b557-74aa-b619-99b86c1fd497",
+      "name": "The task details' close button is always clickable",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "ux"
+      ],
+      "description": "Sometimes the close button (×, top right) of task details doesn't respond: the pointer doesn't change and clicks do nothing until the mouse moves around it for a while (inbox IN-8).\n\n## Investigate\nReproduce first: likely an element over the button for a while (an overlay, a transition's layer, a tooltip or a scroll shadow taking pointer events), or the button's hit area changing while the panel opens.\n\n## Tests\nAn e2e that clicks the close button right after the panel opens, and after scrolling the panel, in Chromium and WebKit (`@webkit`).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/details/DetailPanel.svelte"
+      ],
+      "created_at": "2026-11-27T23:49:11Z",
+      "updated_at": "2026-11-27T23:49:20Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "number": 789,
+      "components": [
+        "dashboard"
+      ],
+      "from": [
+        "IN-8"
+      ]
+    },
+    {
+      "id": "01a21f71-8b52-7370-aadb-539240cd7925",
+      "name": "Design the tab-focused layout and the layout setting",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "sidebar",
+        "ux",
+        "tabs"
+      ],
+      "description": "Designed together with the user (inbox IN-9). Today's sidebar (the Sidebar overhaul, 0.44.0) still leaves:\n1. the scope choice hard to see (*All projects* reads as a heading);\n2. the sidebar only highlighting what is open, and not telling the reviews' list from one review;\n3. reviews opening as tabs but documents and task details as popups;\n4. a moment where the sidebar's scope and the open tab disagree, after the scope changes;\n5. the web UI being easier than the app's for one project.\n\n## The design\n- **Two layouts, a setting:** *project-focused* (the web UI's: the tab's chevron picks the project, `+` adds a tab on All projects) and *tab-focused*.\n- **Tab-focused**, after Arc's sidebar: tabs move to the side and take its full height; New Tab, pinned tabs and open tabs there; Inbox, Tasks, one task, Code reviews, one review, Documents and one document are each a tab (no more popups for a task or a document); open, unpinned tabs close when the app quits, pinned ones stay.\n- Each of the 5 problems above answered in either layout.\n\nWrite it as a design doc in `docs/` (wireframes with the wireframe pack once it is bundled), then propose the implementation tasks.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/tab-focused-layout-design.md"
+      ],
+      "created_at": "2026-11-27T23:57:44Z",
+      "updated_at": "2026-11-27T23:58:01Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "with": "user",
+      "number": 790,
+      "components": [
+        "docs"
+      ],
+      "from": [
+        "IN-9"
+      ]
+    },
+    {
+      "id": "01a21f71-8b52-7370-aadb-5393c314858b",
+      "name": "Bundle the wireframe, card and columns packs",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "compmd"
+      ],
+      "description": "Add `@comp-markdown/wireframe` (0.1.1), `@comp-markdown/card` and `@comp-markdown/columns` (0.1.0) to the packs atm bundles, so task text, comments and documents can use them now, before [ADR-010](docs/adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md)'s registry packs.\n\n## Change\n- Install each pinned exactly (`pnpm add -E`) in `dashboard/` and list it in `compmd.config.json`: wireframe ambient (its ` ```wireframe ` blocks need no import), card and columns ambient too if their names clash with nothing.\n- All strict, as Mermaid is.\n- If a pack doesn't render on CompMD 0.10.0, do the CompMD 0.11.0 bump first (the packages and crates together, as ATM-780 did 0.10.0), in its own commit.\n- `docs/agent/` and the CompMD guide atm ships: agents may write wireframes, cards and columns.\n- `docs/security-architecture.md`: the bundled packs listed with Mermaid (I11, I26).\n\n## Tests\nA unit test that the request lists them; e2e: a task text with a wireframe block, a card and columns draws each in a strict frame, in Chromium and WebKit.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/compmd.config.json",
+        "dashboard/package.json",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-11-27T23:57:44Z",
+      "updated_at": "2026-11-27T23:58:01Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "number": 791,
+      "components": [
+        "dashboard",
+        "docs"
+      ],
+      "from": [
+        "IN-11"
+      ]
+    },
+    {
+      "id": "01a21f71-8b52-7370-aadb-5394f1f1c189",
+      "name": "Design workspaces in the sidebar",
+      "type": "docs",
+      "priority": "P2",
+      "labels": [
+        "sidebar",
+        "ux",
+        "workspaces"
+      ],
+      "description": "Designed together with the user (inbox IN-11), on the tab-focused sidebar's design: workspaces like Arc's spaces, switched at the bottom of the sidebar, and a way to add projects to a workspace and remove them (the UI for it).\n\nWrite it as a design doc in `docs/`, with **UI alternatives drawn as wireframes** (the wireframe pack), building on [ADR-003](docs/adr/ADR-003-workspaces.md) (workspaces as atm has them). Then propose the implementation tasks.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a21f71-8b52-7370-aadb-539240cd7925",
+        "01a21f71-8b52-7370-aadb-5393c314858b"
+      ],
+      "files": [
+        "docs/workspaces-sidebar-design.md"
+      ],
+      "created_at": "2026-11-27T23:57:44Z",
+      "updated_at": "2026-11-27T23:58:02Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "with": "user",
+      "number": 792,
+      "components": [
+        "docs"
+      ],
+      "from": [
+        "IN-11"
+      ]
+    },
+    {
+      "id": "01a21f71-8b52-7370-aadb-53952c2cecf8",
+      "name": "Design hints about features users may miss",
+      "type": "docs",
+      "priority": "P3",
+      "labels": [
+        "ux"
+      ],
+      "description": "Designed with the user (inbox IN-10): when a hint shows (in context, e.g. a document's font and style while viewing one), where, how often, how it is dismissed and never shown again, and the first hints:\n- a document's font size and style can be chosen;\n- Kanban styles are more than colours (sticky notes, hand-drawn);\n- the Omniboard shows every project's tasks at once;\n- the workflow can change (review at the end, review per task);\n- the layout can be chosen (the tab-focused layout's setting).\n\nA design doc in `docs/`, then the implementation tasks.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/feature-hints-design.md"
+      ],
+      "created_at": "2026-11-27T23:57:44Z",
+      "updated_at": "2026-11-27T23:58:02Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "with": "user",
+      "number": 793,
+      "components": [
+        "docs"
+      ],
+      "from": [
+        "IN-10"
+      ]
+    },
+    {
+      "id": "01a21f71-8b52-7370-aadb-5396c752cb46",
+      "name": "Find in page for the document viewer and the review page",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "documents",
+        "reviews",
+        "ux"
+      ],
+      "description": "Cmd+F (Ctrl+F elsewhere) in the document viewer and on a review's diffs (inbox IN-12). The app's webview has no find bar, and in a browser the native find doesn't reach into CompMD's frames.\n\n## Change\nA find bar: the text typed, matches highlighted in the rendered document and in the diff's text (both sides), next and previous (Enter, Shift+Enter), the count, Escape closes it. Scrolls to a match, through the view's own scrolling (`view.reveal` or the diff's own) where CompMD draws it.\n\n## Tests\nUnit tests for the matching (case, several per line, none); e2e in Chromium and WebKit (`@webkit`) for both pages.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-11-27T23:57:44Z",
+      "updated_at": "2026-11-27T23:58:02Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "number": 794,
+      "components": [
+        "dashboard"
+      ],
+      "from": [
+        "IN-12"
+      ]
+    },
+    {
+      "id": "01a21f71-8b52-7370-aadb-5397060a30b1",
+      "name": "Omniboard: a colour for each project",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "omniboard",
+        "ux"
+      ],
+      "description": "On the Omniboard (all projects' board), each project's cards carry its colour (inbox IN-13): from its logo, or one the user picks, distinct between projects; a legend names them. The colours are theme tokens or derived from them, readable in light and dark (`no-hardcoded-colours.test.ts`).\n\n## Tests\nUnit tests for the colour choice (distinct, stable across reloads); component tests for the card's mark and the legend; a screenshot of a column with two projects' cards.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-11-27T23:57:44Z",
+      "updated_at": "2026-11-27T23:58:02Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "number": 795,
+      "components": [
+        "dashboard"
+      ],
+      "from": [
+        "IN-13"
+      ]
+    },
+    {
+      "id": "01a21f71-8b52-7370-aadb-53984d3534b7",
+      "name": "Omniboard: choose which projects it shows",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "omniboard",
+        "ux"
+      ],
+      "description": "A project filter on the Omniboard (inbox IN-14), like All reviews' (ATM-757): include or leave out each project, remembered per user, with *all* and *none*. The address keeps it, so a link opens the same board.\n\n## Tests\nUnit tests for the filter and its address; e2e: leave one project out, reload, it stays out.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-11-27T23:57:44Z",
+      "updated_at": "2026-11-27T23:58:03Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "number": 796,
+      "components": [
+        "dashboard"
+      ],
+      "from": [
+        "IN-14"
+      ]
+    },
+    {
+      "id": "01a21f71-8b52-7370-aadb-53997caa601a",
+      "name": "Design a timeline view",
+      "type": "docs",
+      "priority": "P3",
+      "labels": [
+        "ux"
+      ],
+      "description": "Designed with the user (inbox IN-15): a timeline of a project's events and of all projects': sprints, releases, tasks started and done, reviews, inbox items. What goes on it, how it zooms, where it lives (a tab, the Overview). A design doc in `docs/`, then the implementation tasks.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/timeline-design.md"
+      ],
+      "created_at": "2026-11-27T23:57:44Z",
+      "updated_at": "2026-11-27T23:58:03Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "with": "user",
+      "number": 797,
+      "components": [
+        "docs"
+      ],
+      "from": [
+        "IN-15"
+      ]
+    },
+    {
+      "id": "01a21f71-8b52-7370-aadb-539a703d216a",
+      "name": "Inbox: states from its tasks, as filters",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "inbox",
+        "ux"
+      ],
+      "description": "The inbox page's filters (inbox IN-16): *Open* becomes *Not processed*, and *Injected* splits by what became of the item's tasks:\n- **Tasks created:** none in a sprint yet;\n- **Planned:** at least one in a sprint, none started;\n- **In progress:** at least one in progress or beyond;\n- **Closed:** all done or skipped.\n\n*Discarded* stays. Derived from the item's tasks' states (atm already gives them, `task_states`), each with its count.\n\n## Tests\nUnit tests for each derivation, including mixed states, a task archived, and a task that is missing; component tests of the filters.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-11-27T23:57:44Z",
+      "updated_at": "2026-11-27T23:58:03Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "number": 798,
+      "components": [
+        "dashboard"
+      ],
+      "from": [
+        "IN-16"
+      ]
+    },
+    {
+      "id": "01a21f71-8b52-7370-aadb-539bdb848d0e",
+      "name": "Design replies on inbox items",
+      "type": "docs",
+      "priority": "P2",
+      "labels": [
+        "inbox"
+      ],
+      "description": "Designed with the user (inbox IN-18): a thread on an inbox item, so the one triaging can note the decisions and what they have in mind, and the project's user or agent can ask the requester questions, which the requester answers there, including a requester from another project (`atm inbox add --project`).\n\nWho may write (people, agents, another project's agent), where a question shows for the requester, what happens to the thread when the item is injected or discarded, the store, the routes and the CLI, and the security notes (a new field agents and the dashboard act on). A design doc in `docs/`, then the implementation tasks.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/inbox-replies-design.md"
+      ],
+      "created_at": "2026-11-27T23:57:44Z",
+      "updated_at": "2026-11-27T23:58:03Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "with": "user",
+      "number": 799,
+      "components": [
+        "docs"
+      ],
+      "from": [
+        "IN-18"
+      ]
+    },
+    {
+      "id": "01a21f71-8b52-7370-aadb-539cb8d63b91",
+      "name": "Spike: the document viewer on @compmd/devtools' page",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "documents",
+        "compmd",
+        "spike"
+      ],
+      "description": "The document viewer should render through the same part as CompMD's editor preview (inbox IN-17), `@compmd/devtools` (published, 0.11.0), keeping what atm built on top (the gutter's line numbers, the TOC, links into the viewer, themes and fonts, the review page's rendered side).\n\n## Do\nRead the published package (its README and types, never a local CompMD checkout), compare it with `DocumentViewer.svelte` and `CompMd.svelte`, and write what switching takes: what it gives, what atm keeps, what it costs (size, CSP, both hosts). Propose the tasks, or a request in CompMD's inbox if the page part isn't reusable as is. No code changes.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/viewer-on-devtools-spike.md"
+      ],
+      "created_at": "2026-11-27T23:57:44Z",
+      "updated_at": "2026-11-27T23:58:03Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "number": 800,
+      "components": [
+        "docs"
+      ],
+      "from": [
+        "IN-17"
+      ]
     }
   ]
 }
