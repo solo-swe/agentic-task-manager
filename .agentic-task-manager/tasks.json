@@ -2024,7 +2024,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 783,
+    "next_number": 784,
     "review": "async"
   },
   "tasks": [
@@ -22594,6 +22594,31 @@
       "updated_by": "claude:33cba067",
       "review": "async",
       "number": 782
+    },
+    {
+      "id": "01a21f45-5a41-7456-8f9d-2c4bdb6cf575",
+      "name": "ADR-010: documents import CompMD packs from a registry at runtime",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "compmd"
+      ],
+      "description": "Write `docs/adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md`: documents atm renders (task text, comments, the document viewer) may import CompMD packs from an npm registry when they are viewed, not only the packs atm bundles at build time.\n\n## Decide\n- Registry packs run **strict only** (a frame with an opaque origin, no network, WebRTC removed by CompMD's frame runtime), never permissive or trusted; the host, not the document, sets the level.\n- **`fetch: \"host\"`**: the page reaches the registry only through atm's own same-origin proxy (`atm serve`, and the app's scheme), so the registry sees a pack's name and version, never the document or the reader's browser.\n- Releases are checked (the registry's integrity, the size cap, bounded downloads) and **kept in the state folder** (`compmd-host`'s `FolderStore`), served through `respond` like bundled packs, shared by every page and kept offline.\n- **A user switch** turns registry fetching off (offline, a company network); then only bundled packs render and the rest show their fallbacks.\n- It replaces R4 and R5 of [the rendering design](docs/compmd-rendering-design.md) and names what changes in [the security architecture](docs/security-architecture.md) (I11, I26, the threat model: atm serve's first outbound requests).\n\n## Also in it\n- The threats weighed and how CompMD answers each (text choosing code, WebRTC, supply chain, what the registry learns, offline), and what remains (a spinning frame in WebKit, per-version download counts).\n- The dependency on CompMD: a Rust registry proxy and fetcher and the Tauri plugin's route, asked for in CompMD's inbox (CMD:IN-5).\n- The implementation tasks it leads to, listed, not created or implemented here.\n\nNo code changes.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "docs/adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md"
+      ],
+      "created_at": "2026-11-27T23:09:28Z",
+      "updated_at": "2026-11-27T23:09:36Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "review": "async",
+      "number": 783,
+      "started_at": "2026-11-27T23:09:36Z",
+      "started_by": "claude:1638838a"
     }
   ]
 }
