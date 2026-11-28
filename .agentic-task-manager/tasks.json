@@ -1654,6 +1654,12 @@
             "01a21014-c566-736e-b5a1-7c0c7bae90a0"
           ]
         }
+      },
+      {
+        "id": "Fixes, packs and the next designs",
+        "state": "planned",
+        "goal": "Fix the review and card annoyances, bundle the new CompMD packs, add find in page and the Omniboard’s project colours and filter, and settle the next designs (the tab-focused layout, inbox replies, the timeline)",
+        "release": "0.45.0"
       }
     ],
     "releases": [
@@ -1945,6 +1951,10 @@
           "url": "https://github.com/solo-swe/agentic-task-manager/pull/64"
         },
         "released_at": "2026-11-25T03:33:04Z"
+      },
+      {
+        "id": "0.45.0",
+        "state": "planned"
       }
     ],
     "migrations": [
@@ -2024,7 +2034,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 801,
+    "next_number": 802,
     "review": "async"
   },
   "tasks": [
@@ -22589,11 +22599,18 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-11-25T03:35:41Z",
-      "updated_at": "2026-11-25T03:35:41Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:33cba067",
-      "updated_by": "claude:33cba067",
+      "updated_by": "claude:1638838a",
       "review": "async",
-      "number": 782
+      "number": 782,
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f45-5a41-7456-8f9d-2c4bdb6cf575",
@@ -22612,7 +22629,7 @@
         "docs/adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md"
       ],
       "created_at": "2026-11-27T23:09:28Z",
-      "updated_at": "2026-11-27T23:11:13Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
@@ -22635,7 +22652,14 @@
           "text": "CR-185: ADR-010: CompMD packs from a registry at runtime",
           "by": "claude:1638838a"
         }
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f69-b556-741b-aa50-21253a93ee83",
@@ -22656,7 +22680,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-27T23:49:17Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
@@ -22666,7 +22690,14 @@
       ],
       "from": [
         "IN-2"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b46e4bba0f",
@@ -22683,7 +22714,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-27T23:49:18Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
@@ -22693,7 +22724,14 @@
       ],
       "from": [
         "IN-3"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b5ca3e3403",
@@ -22710,14 +22748,21 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-27T23:49:11Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
       "number": 786,
       "from": [
         "IN-4"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b6eb784b4e",
@@ -22737,7 +22782,7 @@
         "dashboard/src/lib/reviews/ChainBox.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-27T23:49:19Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
@@ -22747,7 +22792,14 @@
       ],
       "from": [
         "IN-5"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b7d14801b6",
@@ -22768,7 +22820,7 @@
         "dashboard/src/lib/menu-actions.ts"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-27T23:49:19Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
@@ -22779,7 +22831,14 @@
       "from": [
         "IN-6",
         "IN-7"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b86c1fd497",
@@ -22798,7 +22857,7 @@
         "dashboard/src/lib/details/DetailPanel.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-27T23:49:20Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
@@ -22808,7 +22867,14 @@
       ],
       "from": [
         "IN-8"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539240cd7925",
@@ -22829,7 +22895,7 @@
         "docs/tab-focused-layout-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-27T23:58:01Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
@@ -22840,7 +22906,14 @@
       ],
       "from": [
         "IN-9"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5393c314858b",
@@ -22861,7 +22934,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-27T23:58:01Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
@@ -22872,7 +22945,14 @@
       ],
       "from": [
         "IN-11"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5394f1f1c189",
@@ -22956,7 +23036,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-27T23:58:02Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
@@ -22966,7 +23046,14 @@
       ],
       "from": [
         "IN-12"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5397060a30b1",
@@ -22984,7 +23071,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-27T23:58:02Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
@@ -22994,7 +23081,14 @@
       ],
       "from": [
         "IN-13"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53984d3534b7",
@@ -23012,7 +23106,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-27T23:58:03Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
@@ -23022,7 +23116,14 @@
       ],
       "from": [
         "IN-14"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53997caa601a",
@@ -23041,7 +23142,7 @@
         "docs/timeline-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-27T23:58:03Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
@@ -23052,7 +23153,14 @@
       ],
       "from": [
         "IN-15"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539a703d216a",
@@ -23070,7 +23178,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-27T23:58:03Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
@@ -23080,7 +23188,14 @@
       ],
       "from": [
         "IN-16"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539bdb848d0e",
@@ -23099,7 +23214,7 @@
         "docs/inbox-replies-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-27T23:58:03Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
@@ -23110,7 +23225,14 @@
       ],
       "from": [
         "IN-18"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539cb8d63b91",
@@ -23131,7 +23253,7 @@
         "docs/viewer-on-devtools-spike.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-27T23:58:03Z",
+      "updated_at": "2026-11-28T00:06:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:1638838a",
       "review": "async",
@@ -23141,6 +23263,69 @@
       ],
       "from": [
         "IN-17"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:38Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs"
+    },
+    {
+      "id": "01a21f79-ee35-7546-b2dc-bf650e491e3f",
+      "name": "Release 0.45.0",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "release"
+      ],
+      "description": "Ship the sprint *Fixes, packs and the next designs* as 0.45.0, as AGENTS.md's *Versions* and *CI* sections describe: the review and card fixes, the bundled wireframe, card and columns packs, find in page, the Omniboard's project colours and filter, the inbox's states, and ADR-010 with the designs.\n\n## Change\n- **The version:** 0.45.0 in `Cargo.toml` (`[workspace.package]`), if no task of the sprint bumped it already.\n- **`CHANGELOG.md` and `WHATS-NEW.md`:** the `[0.45.0]` entries dated the release day; WHATS-NEW's 3–6 plain-language bullets written from the changelog entry.\n- **Screenshots:** regenerate the Linux baselines the sprint changed (`pnpm run test:e2e:visual:update`, Docker), look at them, commit them; delete baselines whose test is gone.\n- **The security checklist** (`docs/security-architecture.md` §3): the 0.45.0 entry. The bundled packs (ATM-791) change `docs/agent/`, so the agent sandbox, or without an API key the written skill review in §3.3; any new entry point, agent-facing field or CI permission recorded in the document.\n- **Verify:** `pnpm run verify` in `dashboard/` (the screenshots included), `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo deny check`.\n\n## Push\nPushing, the release PR to `main`, merging, tagging and publishing are Hakan's.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a210c6-001c-7675-8b5c-716ec0a3b3e4",
+        "01a21f45-5a41-7456-8f9d-2c4bdb6cf575",
+        "01a21f69-b556-741b-aa50-21253a93ee83",
+        "01a21f69-b557-74aa-b619-99b46e4bba0f",
+        "01a21f69-b557-74aa-b619-99b5ca3e3403",
+        "01a21f69-b557-74aa-b619-99b6eb784b4e",
+        "01a21f69-b557-74aa-b619-99b7d14801b6",
+        "01a21f69-b557-74aa-b619-99b86c1fd497",
+        "01a21f71-8b52-7370-aadb-539240cd7925",
+        "01a21f71-8b52-7370-aadb-5393c314858b",
+        "01a21f71-8b52-7370-aadb-5396c752cb46",
+        "01a21f71-8b52-7370-aadb-5397060a30b1",
+        "01a21f71-8b52-7370-aadb-53984d3534b7",
+        "01a21f71-8b52-7370-aadb-53997caa601a",
+        "01a21f71-8b52-7370-aadb-539a703d216a",
+        "01a21f71-8b52-7370-aadb-539bdb848d0e",
+        "01a21f71-8b52-7370-aadb-539cb8d63b91"
+      ],
+      "files": [
+        "Cargo.toml",
+        "CHANGELOG.md",
+        "WHATS-NEW.md",
+        "docs/security-architecture.md",
+        "dashboard/tests/e2e/__screenshots__/"
+      ],
+      "created_at": "2026-11-28T00:06:54Z",
+      "updated_at": "2026-11-28T00:06:57Z",
+      "created_by": "claude:1638838a",
+      "updated_by": "claude:1638838a",
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-28T00:06:54Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs",
+      "review": "async",
+      "number": 801,
+      "components": [
+        "dashboard",
+        "docs"
       ]
     }
   ]
