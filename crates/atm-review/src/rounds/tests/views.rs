@@ -192,10 +192,12 @@ fn a_working_round_after_commits_adds_only_its_own_change_since_the_round_before
 fn a_new_range_round_is_recorded_as_what_it_changed_since_the_round_before() {
     use super::super::as_increment;
     let repo = Repo::new();
-    let (_, review) = repo.review(&[(0, 1), (1, 2)]);
-    let last = &review.rounds[1];
+    let (store, review) = repo.review(&[(0, 1), (1, 2)]);
+    let no_tasks = super::super::TaskNames::default();
+    let as_increment =
+        |review: &Review, new: NewRound| as_increment(&repo.vcs, &store, review, new, &no_tasks);
     // From the base: recorded from round 2's head, its diff only commit 3's change
-    let (cumulative, said) = as_increment(&repo.vcs, last, repo.range(0, 3));
+    let (cumulative, said) = as_increment(&review, repo.range(0, 3));
     assert_eq!(
         cumulative.kind,
         crate::model::RoundKind::Range {
@@ -210,20 +212,20 @@ fn a_new_range_round_is_recorded_as_what_it_changed_since_the_round_before() {
         "{said}"
     );
     // From round 2's head already: as it is, nothing said
-    let (incremental, said) = as_increment(&repo.vcs, last, repo.range(2, 3));
+    let (incremental, said) = as_increment(&review, repo.range(2, 3));
     assert_eq!(incremental, repo.range(2, 3));
     assert_eq!(said, None);
     // A working round: as it is
     let working = from_working(&repo.vcs, "HEAD", &Actor::from("claude:1")).unwrap();
-    let (kept, said) = as_increment(&repo.vcs, last, working.clone());
+    let (kept, said) = as_increment(&review, working.clone());
     assert_eq!((kept, said), (working, None));
     // The round before's head isn't in this clone (made in another): as it is, nothing said
-    let mut elsewhere = last.clone();
-    elsewhere.kind = crate::model::RoundKind::Range {
+    let mut elsewhere = review.clone();
+    elsewhere.rounds[1].kind = crate::model::RoundKind::Range {
         base: "a".repeat(40),
         head: "b".repeat(40),
     };
-    let (kept, said) = as_increment(&repo.vcs, &elsewhere, repo.range(0, 3));
+    let (kept, said) = as_increment(&elsewhere, repo.range(0, 3));
     assert_eq!((kept, said), (repo.range(0, 3), None));
 }
 

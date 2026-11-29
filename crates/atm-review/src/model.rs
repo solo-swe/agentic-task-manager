@@ -194,6 +194,19 @@ pub enum RoundKind {
         /// The commit it ends at.
         head: String,
     },
+    /// The review's own commits of a range (ATM-786): `base..head` held commits of other work too (another task's,
+    /// made on the same branch meanwhile), so the round is the round before's files with only `commits` applied, its
+    /// diff from the round before to that. Its tree is rebuilt from the round before's, never `head`'s, which has the
+    /// other work in it.
+    Commits {
+        /// The commit it starts from: where the round before ended.
+        base: String,
+        /// The commit it ends at.
+        head: String,
+        /// The commits of `base..head` it is made of, oldest first: all but other work's (a commit whose message names
+        /// another task and none of the review's).
+        commits: Vec<String>,
+    },
     /// The working tree against a commit: uncommitted changes, or a live review's checkpoint (§3.5).
     Working {
         /// The commit it is against.
@@ -210,10 +223,19 @@ impl RoundKind {
     /// # Errors
     /// `Invalid`, naming the one that isn't.
     pub fn check(&self) -> atm_common::Result<()> {
-        let commits: &[(&str, &String)] = match self {
-            Self::Range { base, head } => &[("base", base), ("head", head)],
-            Self::Working { base } => &[("base", base)],
-            Self::Files => &[],
+        let commits: Vec<(&str, &String)> = match self {
+            Self::Range { base, head } => vec![("base", base), ("head", head)],
+            Self::Commits {
+                base,
+                head,
+                commits,
+            } => {
+                let mut all = vec![("base", base), ("head", head)];
+                all.extend(commits.iter().map(|c| ("commit", c)));
+                all
+            }
+            Self::Working { base } => vec![("base", base)],
+            Self::Files => Vec::new(),
         };
         for (what, id) in commits {
             if !atm_vcs::is_object_id(id) {
@@ -530,6 +552,11 @@ mod tests {
                 base: sha.into(),
                 head: sha256.clone(),
             },
+            RoundKind::Commits {
+                base: sha.into(),
+                head: sha.into(),
+                commits: vec![sha.into(), sha256.clone()],
+            },
             RoundKind::Working { base: sha.into() },
             RoundKind::Files,
         ] {
@@ -556,6 +583,15 @@ mod tests {
                     head: "HEAD".into(),
                 },
                 "head \"HEAD\"",
+            ),
+            (
+                // ATM-786: each of a round's own commits reaches git too
+                RoundKind::Commits {
+                    base: sha.into(),
+                    head: sha.into(),
+                    commits: vec![sha.into(), "--output=x".into()],
+                },
+                "commit \"--output=x\"",
             ),
             (
                 RoundKind::Working {
@@ -588,6 +624,14 @@ mod tests {
                     head: "b".into(),
                 },
                 serde_json::json!({"kind": "range", "base": "a", "head": "b"}),
+            ),
+            (
+                RoundKind::Commits {
+                    base: "a".into(),
+                    head: "b".into(),
+                    commits: vec!["c".into()],
+                },
+                serde_json::json!({"kind": "commits", "base": "a", "head": "b", "commits": ["c"]}),
             ),
             (
                 RoundKind::Working { base: "a".into() },

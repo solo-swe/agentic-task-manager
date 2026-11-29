@@ -378,6 +378,17 @@ records a range from where the round before ended, whatever base it was given, a
 is made one way, `rounds::between`: round N's tree against a start, so it is the increments between them added up,
 however each round was opened.
 
+**Only the review's own commits** (ATM-786, inbox IN-4). On a branch where several tasks are committed, the range from
+where the round before ended can hold another task's commits, and a range's head has them in its tree. A commit there
+is **other work** when its message names another task of the project and none of the review's (atm's commit messages
+name their task: `feat(ATM-7): …`); a commit naming no task is the review's, since nothing tells it apart. When the
+range holds other work, or the round before was itself made this way, the round is of the kind `commits`
+(`{"kind": "commits", "base", "head", "commits": [...]}`): its tree is the round before's with only the review's commits
+applied, oldest first, each as it changed its first parent, and its diff is from the round before's tree to that. Its
+tree is rebuilt from the rounds before it (`rounds::round_tree`), never taken from `head`. When one of its commits
+doesn't apply without the other work, the round is the range whole, and atm says so, naming that work. A review with
+no tasks keeps its ranges whole. Binary files a patch doesn't carry are left as the round before had them.
+
 | View | Is | The page's picker |
 |---|---|---|
 | Round 1 | diff1 | *Round 1 (whole)* |

@@ -96,7 +96,11 @@ export interface ReviewList {
 
 /** What a round was made from */
 export type RoundKind =
-  { kind: 'range'; base: string; head: string } | { kind: 'working'; base: string } | { kind: 'files' };
+  | { kind: 'range'; base: string; head: string }
+  /** The review's own commits of base..head, other work made meanwhile left out (ATM-786) */
+  | { kind: 'commits'; base: string; head: string; commits: string[] }
+  | { kind: 'working'; base: string }
+  | { kind: 'files' };
 
 export interface Round {
   number: number;

@@ -1,6 +1,7 @@
 use super::{Hunk, Placement, follow, hunks};
 use atm_vcs::Rev;
 
+mod own_commits;
 mod views;
 
 /// A hunk that replaces `old_len` lines with `new_len` (or inserts, with no old lines).
