@@ -21146,14 +21146,14 @@
       "description": "From a Kanban card's CR link to the review, then **Approve**: the back arrow should return to the board at once, but it takes 2–3 clicks (inbox IN-2).\n\n## Change\nFind what the decision adds to the history (a re-navigation that pushes entries instead of replacing the current one) and make it replace, through `lib/navigation.ts`, never `history` directly.\n\n## Tests\nAn e2e in the reviews specs: card → CR link → approve → one Back → the board, for each decision (approve, request changes, close).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/navigation.ts",
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-29T22:58:18Z",
+      "updated_at": "2026-11-29T23:17:28Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21172,7 +21172,24 @@
       ],
       "sprint": "Fixes, packs and the next designs",
       "started_at": "2026-11-29T22:58:18Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "f0c0d605b6ce91e6dff73d63d6afd4d3d623e550",
+      "code_reviews": [
+        {
+          "id": "01a22999-63e0-771a-9178-dfa7efc24f71",
+          "ref": "CR-190"
+        }
+      ],
+      "review_requested_at": "2026-11-29T23:17:28Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-11-29T23:17:28Z",
+          "kind": "review",
+          "text": "CR-190: ATM-784: a reload on a review no longer pushes a ?sprint= entry",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b46e4bba0f",
@@ -21270,15 +21287,15 @@
       "description": "**Resolve** on a CR comment takes noticeably long before the chain shows resolved (inbox IN-5).\n\n## Change\nMeasure where the time goes (the request, a reload of the whole review after it). Show the chain resolved as soon as it is clicked, and put it back with an error if the request fails; reload only what changed.\n\n## Tests\nA unit test for the rollback on failure; a `@timed` e2e under the interaction budget (`tests/e2e/performance.spec.ts`).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/ChainBox.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-28T00:06:38Z",
+      "updated_at": "2026-11-29T23:17:42Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:1638838a",
+      "updated_by": "claude:c8e6a7cf",
       "review": "async",
       "number": 787,
       "components": [
@@ -21293,7 +21310,9 @@
           "from": "2026-11-28T00:06:38Z"
         }
       ],
-      "sprint": "Fixes, packs and the next designs"
+      "sprint": "Fixes, packs and the next designs",
+      "started_at": "2026-11-29T23:17:42Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b7d14801b6",

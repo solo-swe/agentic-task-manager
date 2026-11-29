@@ -15,6 +15,7 @@ import {
   lineCounts,
   mergeProjectReviews,
   openedTo,
+  optimistic,
   reviewChains,
   reviewTitle,
   shownRows,
@@ -23,9 +24,11 @@ import {
   treeWidth,
   viewedKey,
   waitedFor,
+  withResolved,
   type ChainFilter,
 } from '../../src/lib/reviews/page';
-import type { PlacedChain, ReviewEntry, ReviewStatus, ViewFile } from '../../src/lib/reviews/types';
+import type { ChangeResult } from '../../src/lib/api/review-changes';
+import type { PlacedChain, ReviewEntry, ReviewPageData, ReviewStatus, ViewFile } from '../../src/lib/reviews/types';
 
 // ATM-610: the unfiltered reviews list in groups, what waits for you first
 describe('the reviews list in groups', () => {
@@ -437,6 +440,84 @@ describe('the Comments tab’s filter', () => {
     expect(ids('open')).toEqual(['b', 'd']);
     expect(ids('resolved')).toEqual(['a', 'c']);
     for (const filter of ['all', 'open', 'resolved'] as const) expect(filterChains([], filter)).toEqual([]);
+  });
+});
+
+// ATM-787: a comment resolved or reopened is shown so at once, and put back when atm refuses
+describe('a resolve shown at once', () => {
+  const comment = (id: string, resolved: boolean | null) => ({
+    id,
+    author: 'a',
+    at: '',
+    body: '',
+    resolved,
+    replies: [],
+  });
+  const page = (...chains: PlacedChain[]) => ({ chains }) as unknown as ReviewPageData;
+  const two = page(
+    chain('t1', null, null, { comments: [comment('c1', false), comment('c2', false)] }),
+    chain('t2', null, null, { comments: [comment('c3', true), comment('p1', null)] }),
+  );
+  const boxes = (p: ReviewPageData) => p.chains.map((c) => c.comments.map((x) => x.resolved));
+
+  it('withResolved ticks or unticks that comment only, leaving the page given as it was', () => {
+    expect(boxes(withResolved(two, 'c2', true))).toEqual([
+      [false, true],
+      [true, null],
+    ]);
+    expect(boxes(withResolved(two, 'c3', false))).toEqual([
+      [false, false],
+      [false, null],
+    ]);
+    expect(boxes(two)).toEqual([
+      [false, false],
+      [true, null],
+    ]);
+  });
+
+  it('a comment with no box (a poke) or not on the page leaves the page as it is', () => {
+    expect(withResolved(two, 'p1', true)).toBe(two);
+    expect(withResolved(two, 'nope', true)).toBe(two);
+    expect(withResolved(page(), 'c1', true).chains).toEqual([]);
+  });
+
+  /** A page held as the tab holds it, and a send that answers when the test says */
+  function held<P>(first: P) {
+    let shown = first;
+    let answer!: (r: ChangeResult) => void;
+    const sent = new Promise<ChangeResult>((resolve) => (answer = resolve));
+    return {
+      page: { get: () => shown, set: (next: P) => (shown = next) },
+      shown: () => shown,
+      answer,
+      send: () => sent,
+    };
+  }
+
+  it('optimistic: the change is shown before atm answers, and kept when atm takes it', async () => {
+    const h = held('before');
+    const done = optimistic(h.page, () => 'after', h.send);
+    expect(h.shown()).toBe('after');
+    h.answer({ ok: true, body: {} });
+    expect(await done).toEqual({ ok: true, body: {} });
+    expect(h.shown()).toBe('after');
+  });
+
+  it('optimistic: refused, the page is put back as it was, and what atm said is given back', async () => {
+    const h = held('before');
+    const done = optimistic(h.page, () => 'after', h.send);
+    h.answer({ ok: false, message: 'Only a reviewer resolves it.' });
+    expect(await done).toEqual({ ok: false, message: 'Only a reviewer resolves it.' });
+    expect(h.shown()).toBe('before');
+  });
+
+  it('optimistic: refused after something newer was shown (a reload’s answer), the newer page is kept', async () => {
+    const h = held('before');
+    const done = optimistic(h.page, () => 'after', h.send);
+    h.page.set('reloaded');
+    h.answer({ ok: false, message: 'gone' });
+    await done;
+    expect(h.shown()).toBe('reloaded');
   });
 });
 

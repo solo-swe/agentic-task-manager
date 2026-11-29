@@ -36,7 +36,7 @@
   import { learnReviews, learnUnreadable } from '../reviews/known.svelte';
   import ReviewList from '../reviews/ReviewList.svelte';
   import ReviewPage from '../reviews/ReviewPage.svelte';
-  import { reviewTitle } from '../reviews/page';
+  import { optimistic, reviewTitle, withResolved } from '../reviews/page';
   import {
     NO_QUERY,
     type ListQuery,
@@ -220,6 +220,25 @@
     return null;
   }
 
+  /** A comment resolved or reopened (ATM-787): shown so at once, then atm asked and the page reloaded; refused, put
+   * back as it was, saying why. Not `busy`: nothing waits on it */
+  async function resolve(comment: string, resolved: boolean): Promise<string | null> {
+    const id = project;
+    if (!id || !shown) return null;
+    const result = await optimistic(
+      { get: () => shown, set: (next) => (shown = next) },
+      (page) => (page ? withResolved(page, comment, resolved) : page),
+      () => resolveComment(id, review, comment, resolved),
+    );
+    if (!result.ok) {
+      problem = result.message;
+      return result.message;
+    }
+    problem = null;
+    await load();
+    return null;
+  }
+
   /** A live review opened from the list (ATM-576), then shown; or why it was refused */
   async function startLive(live: { title: string; base: string; task: string }): Promise<string | null> {
     if (!project) return 'No project is open.';
@@ -330,7 +349,7 @@
               }),
             )}
           onreply={(to, body) => change(replyTo(project, review, to, body))}
-          onresolve={(comment, resolved) => change(resolveComment(project, review, comment, resolved))}
+          onresolve={(comment, resolved) => resolve(comment, resolved)}
           onedit={(comment, body) => change(editComment(project, review, comment, body))}
           onsubmit={(decision, body) =>
             change(submitDecision(project, review, body ? { decision, body } : { decision }))}

@@ -2724,6 +2724,21 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(page.locator('.diff-line.picked')).toHaveCount(0);
   });
 
+  // ATM-787: shown resolved at once; atm refusing it, the chain is open again and the page says why
+  test('a Resolve atm refuses is put back, saying why', async ({ page, tasksServer }) => {
+    await openDiffs(page, tasksServer);
+    const inPlace = page.locator('.diff-view [data-chain="t1"]');
+    let answer!: () => void;
+    tasksServer.reviewChangesHeld = new Promise<void>((resolve) => (answer = resolve));
+    tasksServer.answerReviewChanges(409, { error: 'The review has ended.' });
+    await inPlace.getByRole('button', { name: /Resolve/ }).click();
+    await expect(inPlace).toHaveAttribute('data-resolved', '');
+    answer();
+    await expect(inPlace).not.toHaveAttribute('data-resolved');
+    await expect(inPlace.getByRole('button', { name: /Resolve/ })).toBeVisible();
+    await expect(page.getByText('The review has ended.')).toBeVisible();
+  });
+
   test('chains in place: Resolve above the comment, then a resolved check; a reply and a comment on the review are sent', async ({
     page,
     tasksServer,
@@ -3295,6 +3310,29 @@ test.describe('a live review (ATM-576)', () => {
 test.describe('performance', { tag: '@timed' }, () => {
   // As performance.spec.ts: inside the page, from the action until two frames after it is drawn
   const BUDGET_MS = 200 * (process.env.CI ? 2 : 1);
+
+  // ATM-787 (IN-5): Resolve shows at once, before atm has answered (it is held here until the chain is drawn resolved)
+  test('Resolve shows the chain resolved within budget, before atm answers', async ({ page, tasksServer }) => {
+    await openDiffs(page, tasksServer);
+    let answer!: () => void;
+    tasksServer.reviewChangesHeld = new Promise<void>((resolve) => (answer = resolve));
+    const chain = '.diff-view [data-chain="t1"]';
+    await expect(page.locator(chain)).not.toHaveAttribute('data-resolved');
+    const ms = await page.evaluate(async (chain) => {
+      const frame = () => new Promise((r) => requestAnimationFrame(r));
+      const start = performance.now();
+      (document.querySelector(`${chain} .chain-resolve`) as HTMLElement).click();
+      while (!document.querySelector(chain)?.hasAttribute('data-resolved')) await frame();
+      await frame();
+      await frame();
+      return performance.now() - start;
+    }, chain);
+    console.log('resolve shown (ms):', Math.round(ms));
+    // atm hasn't answered yet: what the page shows is its own
+    expect(tasksServer.reviewChanges.at(-1)).toMatchObject({ method: 'PATCH', path: '/CR-2/comments/c1' });
+    expect(ms).toBeLessThan(BUDGET_MS);
+    answer();
+  });
 
   test('a large review (300 files) goes to a file far down within budget, making only the diffs near the view', async ({
     page,

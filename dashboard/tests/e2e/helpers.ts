@@ -475,6 +475,8 @@ export class TasksServer {
   reviewChanges: { method: string; path: string; body: unknown; session: string | undefined }[] = [];
   /** What the next changes are answered with: their status and body */
   private reviewChangeAnswer: { status: number; body: unknown } = { status: 201, body: { comment: 'c9' } };
+  /** A review change is answered once this settles (ATM-787): a test holds it to see the page before atm answers */
+  reviewChangesHeld: Promise<unknown> = Promise.resolve();
 
   /** The default project's inbox (ATM-762), and its archive, newest first; atm's rules for its changes, played */
   inbox: FixtureInboxItem[] = [];
@@ -760,7 +762,7 @@ export class TasksServer {
             body: JSON.stringify({ error: `no review ${decodeURIComponent(review)}` }),
           });
     });
-    await this.page.route(V2_REVIEW_CHANGES, (route) => {
+    await this.page.route(V2_REVIEW_CHANGES, async (route) => {
       const request = route.request();
       if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method())) return route.fallback();
       this.reviewChanges.push({
@@ -769,6 +771,7 @@ export class TasksServer {
         body: request.postDataJSON(),
         session: request.headers()['x-atm-session'],
       });
+      await this.reviewChangesHeld;
       return route.fulfill({
         status: this.reviewChangeAnswer.status,
         contentType: 'application/json',
