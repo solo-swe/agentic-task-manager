@@ -1,0 +1,1082 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 69928628..0a70420a 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -453,6 +453,12 @@ version = "0.21.7"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9d297deb1925b89f2ccc13d7635fa0714f12c87adce1c75356b39ca9b7178567"
+ 
++[[package]]
++name = "base64"
++version = "0.22.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
++
+ [[package]]
+ name = "base64"
+ version = "0.23.1"
+@@ -787,23 +793,29 @@ dependencies = [
+ 
+ [[package]]
+ name = "compmd-host"
+-version = "0.10.0"
++version = "0.12.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "f2f3cc2d7c79968e8559acc394e2f2bb01ffb9268c7c82e234be9d3d9fd60e2a"
++checksum = "da882c62246d431acbaa23ce069df5bb0f11bc46fa76210e4c44b60857f83b3f"
+ dependencies = [
++ "base64 0.22.1",
+  "compmd-pack",
+  "http",
++ "miniz_oxide 0.8.9",
+  "semver",
+  "serde",
+  "serde_json",
++ "sha2",
+  "thiserror 2.0.21",
++ "tracing",
++ "ureq",
++ "url",
+ ]
+ 
+ [[package]]
+ name = "compmd-pack"
+-version = "0.10.0"
++version = "0.12.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "98a1a9fc08686f085bf7a33b5f6b356ae3f46cd90b1fe0bb2e9742ccf8cf6555"
++checksum = "2bd8ccec440fb3004afa0788c30e6acd6d1c96c5394b398146981b411bd124aa"
+ dependencies = [
+  "semver",
+  "serde",
+@@ -1614,6 +1626,17 @@ dependencies = [
+  "version_check",
+ ]
+ 
++[[package]]
++name = "getrandom"
++version = "0.2.17"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
++dependencies = [
++ "cfg-if",
++ "libc",
++ "wasi",
++]
++
+ [[package]]
+ name = "getrandom"
+ version = "0.3.4"
+@@ -3493,6 +3516,20 @@ dependencies = [
+  "web-sys",
+ ]
+ 
++[[package]]
++name = "ring"
++version = "0.17.14"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7"
++dependencies = [
++ "cc",
++ "cfg-if",
++ "getrandom 0.2.17",
++ "libc",
++ "untrusted",
++ "windows-sys 0.52.0",
++]
++
+ [[package]]
+ name = "rustc-hash"
+ version = "2.1.3"
+@@ -3521,6 +3558,21 @@ dependencies = [
+  "windows-sys 0.61.2",
+ ]
+ 
++[[package]]
++name = "rustls"
++version = "0.23.46"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
++dependencies = [
++ "log",
++ "once_cell",
++ "ring",
++ "rustls-pki-types",
++ "rustls-webpki",
++ "subtle",
++ "zeroize",
++]
++
+ [[package]]
+ name = "rustls-pki-types"
+ version = "1.15.1"
+@@ -3530,6 +3582,17 @@ dependencies = [
+  "zeroize",
+ ]
+ 
++[[package]]
++name = "rustls-webpki"
++version = "0.103.17"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5"
++dependencies = [
++ "ring",
++ "rustls-pki-types",
++ "untrusted",
++]
++
+ [[package]]
+ name = "rustversion"
+ version = "1.0.23"
+@@ -4036,6 +4099,12 @@ version = "0.11.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+ 
++[[package]]
++name = "subtle"
++version = "2.6.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
++
+ [[package]]
+ name = "swift-rs"
+ version = "1.0.9"
+@@ -4349,9 +4418,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "tauri-plugin-compmd"
+-version = "0.10.0"
++version = "0.12.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "6975718b31666a1556a591788ea07442238cda28d1b8b2e5a97d0ab6e18cab54"
++checksum = "2c2cfed3ae9b55fa8a46baa1e15a48aadd543706802ee6d77a6bb2e61c9bdee1"
+ dependencies = [
+  "compmd-host",
+  "serde_json",
+@@ -5001,6 +5070,41 @@ version = "1.13.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
+ 
++[[package]]
++name = "untrusted"
++version = "0.9.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
++
++[[package]]
++name = "ureq"
++version = "3.5.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3ac5cecf619ca81f66a96482db09687c9f7465af65f4300a8c30cca05bd5a59d"
++dependencies = [
++ "base64 0.23.1",
++ "flate2",
++ "log",
++ "percent-encoding",
++ "rustls",
++ "rustls-pki-types",
++ "ureq-proto",
++ "utf8-zero",
++ "webpki-roots",
++]
++
++[[package]]
++name = "ureq-proto"
++version = "0.7.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "622dce33c252115466d83f63e9744a18f12b4406aae51a01c15ad8fcf1185eb3"
++dependencies = [
++ "base64 0.23.1",
++ "http",
++ "httparse",
++ "log",
++]
++
+ [[package]]
+ name = "url"
+ version = "2.5.9"
+@@ -5026,6 +5130,12 @@ dependencies = [
+  "url",
+ ]
+ 
++[[package]]
++name = "utf8-zero"
++version = "0.8.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b8c0a043c9540bae7c578c88f91dda8bd82e59ae27c21baca69c8b191aaf5a6e"
++
+ [[package]]
+ name = "utf8_iter"
+ version = "1.1.0"
+@@ -5275,6 +5385,15 @@ dependencies = [
+  "system-deps",
+ ]
+ 
++[[package]]
++name = "webpki-roots"
++version = "1.0.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
++dependencies = [
++ "rustls-pki-types",
++]
++
+ [[package]]
+ name = "webview2-com"
+ version = "0.39.1"
+@@ -5477,6 +5596,15 @@ dependencies = [
+  "windows-targets 0.42.2",
+ ]
+ 
++[[package]]
++name = "windows-sys"
++version = "0.52.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
++dependencies = [
++ "windows-targets 0.52.6",
++]
++
+ [[package]]
+ name = "windows-sys"
+ version = "0.60.2"
+@@ -5510,6 +5638,22 @@ dependencies = [
+  "windows_x86_64_msvc 0.42.2",
+ ]
+ 
++[[package]]
++name = "windows-targets"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9b724f72796e036ab90c1021d4780d4d3d648aca59e491e6b98e725b84e99973"
++dependencies = [
++ "windows_aarch64_gnullvm 0.52.6",
++ "windows_aarch64_msvc 0.52.6",
++ "windows_i686_gnu 0.52.6",
++ "windows_i686_gnullvm 0.52.6",
++ "windows_i686_msvc 0.52.6",
++ "windows_x86_64_gnu 0.52.6",
++ "windows_x86_64_gnullvm 0.52.6",
++ "windows_x86_64_msvc 0.52.6",
++]
++
+ [[package]]
+ name = "windows-targets"
+ version = "0.53.5"
+@@ -5520,7 +5664,7 @@ dependencies = [
+  "windows_aarch64_gnullvm 0.53.1",
+  "windows_aarch64_msvc 0.53.1",
+  "windows_i686_gnu 0.53.1",
+- "windows_i686_gnullvm",
++ "windows_i686_gnullvm 0.53.1",
+  "windows_i686_msvc 0.53.1",
+  "windows_x86_64_gnu 0.53.1",
+  "windows_x86_64_gnullvm 0.53.1",
+@@ -5551,6 +5695,12 @@ version = "0.42.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "597a5118570b68bc08d8d59125332c54f1ba9d9adeedeef5b99b02ba2b0698f8"
+ 
++[[package]]
++name = "windows_aarch64_gnullvm"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
++
+ [[package]]
+ name = "windows_aarch64_gnullvm"
+ version = "0.53.1"
+@@ -5563,6 +5713,12 @@ version = "0.42.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e08e8864a60f06ef0d0ff4ba04124db8b0fb3be5776a5cd47641e942e58c4d43"
+ 
++[[package]]
++name = "windows_aarch64_msvc"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469"
++
+ [[package]]
+ name = "windows_aarch64_msvc"
+ version = "0.53.1"
+@@ -5575,12 +5731,24 @@ version = "0.42.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "c61d927d8da41da96a81f029489353e68739737d3beca43145c8afec9a31a84f"
+ 
++[[package]]
++name = "windows_i686_gnu"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8e9b5ad5ab802e97eb8e295ac6720e509ee4c243f69d781394014ebfe8bbfa0b"
++
+ [[package]]
+ name = "windows_i686_gnu"
+ version = "0.53.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "960e6da069d81e09becb0ca57a65220ddff016ff2d6af6a223cf372a506593a3"
+ 
++[[package]]
++name = "windows_i686_gnullvm"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0eee52d38c090b3caa76c563b86c3a4bd71ef1a819287c19d586d7334ae8ed66"
++
+ [[package]]
+ name = "windows_i686_gnullvm"
+ version = "0.53.1"
+@@ -5593,6 +5761,12 @@ version = "0.42.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "44d840b6ec649f480a41c8d80f9c65108b92d89345dd94027bfe06ac444d1060"
+ 
++[[package]]
++name = "windows_i686_msvc"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
++
+ [[package]]
+ name = "windows_i686_msvc"
+ version = "0.53.1"
+@@ -5605,6 +5779,12 @@ version = "0.42.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "8de912b8b8feb55c064867cf047dda097f92d51efad5b491dfb98f6bbb70cb36"
+ 
++[[package]]
++name = "windows_x86_64_gnu"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "147a5c80aabfbf0c7d901cb5895d1de30ef2907eb21fbbab29ca94c5b08b1a78"
++
+ [[package]]
+ name = "windows_x86_64_gnu"
+ version = "0.53.1"
+@@ -5617,6 +5797,12 @@ version = "0.42.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "26d41b46a36d453748aedef1486d5c7a85db22e56aff34643984ea85514e94a3"
+ 
++[[package]]
++name = "windows_x86_64_gnullvm"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d"
++
+ [[package]]
+ name = "windows_x86_64_gnullvm"
+ version = "0.53.1"
+@@ -5629,6 +5815,12 @@ version = "0.42.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9aec5da331524158c6d1a4ac0ab1541149c0b9505fde06423b02f5ef0106b9f0"
+ 
++[[package]]
++name = "windows_x86_64_msvc"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
++
+ [[package]]
+ name = "windows_x86_64_msvc"
+ version = "0.53.1"
+diff --git a/Cargo.toml b/Cargo.toml
+index 62e6e3ac..a2d5e931 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -30,9 +30,9 @@ atm-api = { path = "crates/atm-api" }
+ # CompMD in a Tauri app (ADR-006, T-524): CompMD's own plugin serves the bundle the page's build wrote (the frames and
+ # the packs) on a compmd: scheme, embedded by the app's build.rs (the `build` feature). Its version is
+ # @compmd/sandbox's (dashboard/package.json): they are released together
+-tauri-plugin-compmd = "=0.10.0"
++tauri-plugin-compmd = "=0.12.0"
+ # CompMD's serving contract, which atm serve answers its bundle with as the plugin does in the app (ADR-006)
+-compmd-host = "=0.10.0"
++compmd-host = "=0.12.0"
+ clap = { version = "4.5", features = ["derive"] }
+ # Shell completion with atm's own values (task IDs, sprints, …), its dynamic engine (T-451, approved)
+ clap_complete = { version = "4.5", features = ["unstable-dynamic"] }
+diff --git a/dashboard/compmd.config.json b/dashboard/compmd.config.json
+index 8197e738..86dd2efb 100644
+--- a/dashboard/compmd.config.json
++++ b/dashboard/compmd.config.json
+@@ -1,7 +1,10 @@
+ {
+   "$schema": "./node_modules/@compmd/vite/compmd.config.schema.json",
+   "packs": {
+-    "@comp-markdown/mermaid": { "version": "0.1.2", "ambient": true }
++    "@comp-markdown/mermaid": { "version": "0.1.2", "ambient": true },
++    "@comp-markdown/wireframe": { "version": "0.1.1", "ambient": true },
++    "@comp-markdown/card": { "version": "0.1.0", "ambient": true },
++    "@comp-markdown/columns": { "version": "0.1.0", "ambient": true }
+   },
+   "imports": "listed"
+ }
+diff --git a/dashboard/package.json b/dashboard/package.json
+index 05ee96ef..57f1dd6c 100644
+--- a/dashboard/package.json
++++ b/dashboard/package.json
+@@ -42,11 +42,14 @@
+     "test:e2e:visual:update": "pnpm run build:atm-linux && docker run --rm -v \"$(cd .. && pwd)\":/repo -v atm-dashboard-linux-modules:/repo/dashboard/node_modules -w /repo/dashboard -e ATM_E2E_BIN=/repo/target/linux/debug/atm mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea sh -c \"npm install --global --silent pnpm@12.14.0 && pnpm install --frozen-lockfile && pnpm run build && pnpm exec playwright test visual --update-snapshots=changed\""
+   },
+   "devDependencies": {
++    "@comp-markdown/card": "0.1.0",
++    "@comp-markdown/columns": "0.1.0",
+     "@comp-markdown/mermaid": "0.1.2",
+-    "@compmd/processor": "0.10.0",
+-    "@compmd/render": "0.10.0",
+-    "@compmd/sandbox": "0.10.0",
+-    "@compmd/vite": "0.10.0",
++    "@comp-markdown/wireframe": "0.1.1",
++    "@compmd/processor": "0.12.0",
++    "@compmd/render": "0.12.0",
++    "@compmd/sandbox": "0.12.0",
++    "@compmd/vite": "0.12.0",
+     "@dagrejs/dagre": "^3.1.3",
+     "@eslint/js": "^10.0.1",
+     "@playwright/test": "1.64",
+diff --git a/dashboard/pnpm-lock.yaml b/dashboard/pnpm-lock.yaml
+index 5bf212c4..5e60740e 100644
+--- a/dashboard/pnpm-lock.yaml
++++ b/dashboard/pnpm-lock.yaml
+@@ -169,21 +169,30 @@ importers:
+ 
+   .:
+     devDependencies:
++      '@comp-markdown/card':
++        specifier: 0.1.0
++        version: 0.1.0
++      '@comp-markdown/columns':
++        specifier: 0.1.0
++        version: 0.1.0
+       '@comp-markdown/mermaid':
+         specifier: 0.1.2
+         version: 0.1.2
++      '@comp-markdown/wireframe':
++        specifier: 0.1.1
++        version: 0.1.1
+       '@compmd/processor':
+-        specifier: 0.10.0
+-        version: 0.10.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
++        specifier: 0.12.0
++        version: 0.12.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+       '@compmd/render':
+-        specifier: 0.10.0
+-        version: 0.10.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
++        specifier: 0.12.0
++        version: 0.12.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+       '@compmd/sandbox':
+-        specifier: 0.10.0
+-        version: 0.10.0(@compmd/processor@0.10.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
++        specifier: 0.12.0
++        version: 0.12.0(@compmd/processor@0.12.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
+       '@compmd/vite':
+-        specifier: 0.10.0
+-        version: 0.10.0(@typescript-eslint/types@8.72.1)(svelte@5.57.3(@typescript-eslint/types@8.72.1))(typescript@6.0.3)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
++        specifier: 0.12.0
++        version: 0.12.0(@typescript-eslint/types@8.72.1)(svelte@5.57.3(@typescript-eslint/types@8.72.1))(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
+       '@dagrejs/dagre':
+         specifier: ^3.1.3
+         version: 3.1.3
+@@ -309,22 +318,31 @@ packages:
+   '@cacheable/utils@2.5.0':
+     resolution: {integrity: sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA==}
+ 
++  '@comp-markdown/card@0.1.0':
++    resolution: {integrity: sha512-rSB80IpxzZSws5JbAN4Qm2Zsft/jZdd6r1V2eTGadan945So8PVxYMnTskBs0bcOxElevocfUHRWx61BWOIzfQ==}
++
++  '@comp-markdown/columns@0.1.0':
++    resolution: {integrity: sha512-5Gw1IgAlDwhX4ATkO1X1jmqYjseH78ex2sSkp8D/HcgBZqqM7edGPLuNQr3cv42Ru2uvzaht1XmpPJ6PqlPQsw==}
++
+   '@comp-markdown/mermaid@0.1.2':
+     resolution: {integrity: sha512-FpJgzLz4AtA9Ty1ZORW6p1IcjtMgoEE/hoj9O2Nh9/Oa3wXd/6B1CcgkMxgZUZIHxTU/JFC6C7VjLU8vawUYtQ==}
+ 
+-  '@compmd/host@0.10.0':
+-    resolution: {integrity: sha512-jn14UkyxEKnD1ZFyxbYCjs5PGASlXnaju6OFBndGhO5F/x/o/38/UnY3xQDZLffrFNMn8+26s++y1Hg0QrP0/w==}
++  '@comp-markdown/wireframe@0.1.1':
++    resolution: {integrity: sha512-bEi+9uw9FAhwFUjg76PkT6Evv65Kh1lTkenv41XyEtmRhYdv/wrY+1PrlkaH+6lMsRWGIW/3bxyY2i6DxL++nA==}
++
++  '@compmd/host@0.12.0':
++    resolution: {integrity: sha512-dfNVx5QKvp/+VCLzkR9nUyk4/0U9c2l6AV6ChiJN6uY6EDWy553qJpFwxWKRvbpzNrLmW2NqXoaubQcchH/Gfw==}
+ 
+-  '@compmd/processor@0.10.0':
+-    resolution: {integrity: sha512-/+Sz547vfZHISL+S5sYwDuQmhqhjdKUi4/56EiUpBh2Ir8yKgCEImt3OU2vuYH7I8MwCiGCEWeStN7TIpDGnow==}
++  '@compmd/processor@0.12.0':
++    resolution: {integrity: sha512-P1h0mk2zkSbopSN0uX2i3lh8wtefhq4icOfIUSvJIoCmJ59kQKHJvY7q/D/zCUbY65W8iPjYK8ofC22an7x3Tg==}
+ 
+-  '@compmd/registry@0.10.0':
+-    resolution: {integrity: sha512-T2xYbCoz2NN9NlZvpU+H/XfR72uFlFUe1Pc1Ka8JgeHUMISSTqYGKrsgG50GN4jfFlwARD9f/OBaIubyCsq9sA==}
++  '@compmd/registry@0.12.0':
++    resolution: {integrity: sha512-hH96v77Ay5FUGMUoze2MdBPrI5+rHUsR1JZxJElOvLXNCUzEgbUVdiQKkeibHpEdqi0Rtjh82qz2h5aKsCZG5g==}
+     peerDependencies:
+-      '@compmd/processor': ^0.10.0
++      '@compmd/processor': ^0.12.0
+ 
+-  '@compmd/render@0.10.0':
+-    resolution: {integrity: sha512-qI3Ndo1uf+EJEKC1f0nhkieiFPduMG9chVhGxdjymeP2ckUHfdUhckCxERmZtR0T/XMHZA/aEVjfLVdrj6Po2w==}
++  '@compmd/render@0.12.0':
++    resolution: {integrity: sha512-q7EZTAo1FbzzPeA6RB92Gj4nXcxgNtAg3h1GOxvngTBoQgEHII9XXF3SX/5YilClo5edB/yjekNkDcdAp16VXg==}
+     peerDependencies:
+       react: ^19
+       react-dom: ^19
+@@ -337,22 +355,21 @@ packages:
+       svelte:
+         optional: true
+ 
+-  '@compmd/sandbox@0.10.0':
+-    resolution: {integrity: sha512-Gqjst8rwc9VG6A6yWlH4y5scPRsQpezabaYAoLnbo+IlDWkjcVQQ/CAUgMrTSQ8l7oOa9Ak4qMKNnQ7iKPfMlA==}
++  '@compmd/sandbox@0.12.0':
++    resolution: {integrity: sha512-b7wLCK9HVhoF6qFzbXwCWGom4+lqX3Q5YsHjycIVDZ9gIMsxE0PzeMhUeipeyJcUMOvFHLMpbGdaRsqQE3V/QQ==}
+     peerDependencies:
+-      '@compmd/processor': ^0.10.0
++      '@compmd/processor': ^0.12.0
+       vite: '>=8'
+     peerDependenciesMeta:
+       vite:
+         optional: true
+ 
+-  '@compmd/vite@0.10.0':
+-    resolution: {integrity: sha512-CRj6CdHKGiTcLZB7tLCePbx/meFwyJLNeBU0rDxgebmpAEluHphh2VIsat/FH0ul2b2HtmyuFL1L2qkOYh05+w==}
++  '@compmd/vite@0.12.0':
++    resolution: {integrity: sha512-3hZPruILmmeSJ8fx0mI4gPAuyIu0rav10ZeF0qmJZZN638tPEJ1158e8UB/ICEk1SJm1ljGYgMTUydQu138aqQ==}
+     peerDependencies:
+       react: ^19
+       react-dom: ^19
+       svelte: ^5
+-      typescript: '>=5'
+       vite: '>=8'
+     peerDependenciesMeta:
+       react:
+@@ -361,8 +378,6 @@ packages:
+         optional: true
+       svelte:
+         optional: true
+-      typescript:
+-        optional: true
+ 
+   '@dagrejs/dagre@3.1.3':
+     resolution: {integrity: sha512-X4aUTwOReZvthaZWOVHqlJ52/ZdhZFEM4+Lh/uR4XooUSLE6p71bcy7MPGzYnNUcNh+nj+i/qJQpCMIdQnSmrg==}
+@@ -2122,34 +2137,41 @@ snapshots:
+       hashery: 1.5.1
+       keyv: 5.6.0
+ 
++  '@comp-markdown/card@0.1.0': {}
++
++  '@comp-markdown/columns@0.1.0': {}
++
+   '@comp-markdown/mermaid@0.1.2': {}
+ 
+-  '@compmd/host@0.10.0': {}
++  '@comp-markdown/wireframe@0.1.1': {}
+ 
+-  '@compmd/processor@0.10.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))':
++  '@compmd/host@0.12.0': {}
++
++  '@compmd/processor@0.12.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))':
+     dependencies:
+-      '@compmd/render': 0.10.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
++      '@compmd/render': 0.12.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+     transitivePeerDependencies:
+       - react
+       - react-dom
+       - svelte
+ 
+-  '@compmd/registry@0.10.0(@compmd/processor@0.10.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))':
++  '@compmd/registry@0.12.0(@compmd/processor@0.12.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))':
+     dependencies:
+-      '@compmd/processor': 0.10.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
++      '@compmd/host': 0.12.0
++      '@compmd/processor': 0.12.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+ 
+-  '@compmd/render@0.10.0(svelte@5.57.2(@typescript-eslint/types@8.72.1))':
++  '@compmd/render@0.12.0(svelte@5.57.2(@typescript-eslint/types@8.72.1))':
+     optionalDependencies:
+       svelte: 5.57.2(@typescript-eslint/types@8.72.1)
+ 
+-  '@compmd/render@0.10.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))':
++  '@compmd/render@0.12.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))':
+     optionalDependencies:
+       svelte: 5.57.3(@typescript-eslint/types@8.72.1)
+ 
+-  '@compmd/sandbox@0.10.0(@compmd/processor@0.10.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))':
++  '@compmd/sandbox@0.12.0(@compmd/processor@0.12.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))':
+     dependencies:
+-      '@compmd/processor': 0.10.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+-      '@compmd/render': 0.10.0(svelte@5.57.2(@typescript-eslint/types@8.72.1))
++      '@compmd/processor': 0.12.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
++      '@compmd/render': 0.12.0(svelte@5.57.2(@typescript-eslint/types@8.72.1))
+       '@shikijs/core': 4.5.0
+       '@shikijs/engine-javascript': 4.5.0
+       '@shikijs/engine-oniguruma': 4.5.0
+@@ -2166,19 +2188,18 @@ snapshots:
+       - react
+       - react-dom
+ 
+-  '@compmd/vite@0.10.0(@typescript-eslint/types@8.72.1)(svelte@5.57.3(@typescript-eslint/types@8.72.1))(typescript@6.0.3)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))':
++  '@compmd/vite@0.12.0(@typescript-eslint/types@8.72.1)(svelte@5.57.3(@typescript-eslint/types@8.72.1))(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))':
+     dependencies:
+-      '@compmd/host': 0.10.0
+-      '@compmd/processor': 0.10.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+-      '@compmd/registry': 0.10.0(@compmd/processor@0.10.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))
+-      '@compmd/render': 0.10.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+-      '@compmd/sandbox': 0.10.0(@compmd/processor@0.10.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
++      '@compmd/host': 0.12.0
++      '@compmd/processor': 0.12.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
++      '@compmd/registry': 0.12.0(@compmd/processor@0.12.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))
++      '@compmd/render': 0.12.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
++      '@compmd/sandbox': 0.12.0(@compmd/processor@0.12.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
+       semver: 7.8.5
+       vite: 8.3.5(@types/node@26.6.6)(yaml@2.9.1)
+       yaml: 2.9.1
+     optionalDependencies:
+       svelte: 5.57.3(@typescript-eslint/types@8.72.1)
+-      typescript: 6.0.3
+     transitivePeerDependencies:
+       - '@typescript-eslint/types'
+ 
+diff --git a/dashboard/pnpm-workspace.yaml b/dashboard/pnpm-workspace.yaml
+index 3339dacd..18cebc63 100644
+--- a/dashboard/pnpm-workspace.yaml
++++ b/dashboard/pnpm-workspace.yaml
+@@ -1,11 +1,11 @@
+ minimumReleaseAgeExclude:
+-  - '@compmd/processor@0.7.1 || 0.8.0 || 0.9.0 || 0.10.0'
+-  - '@compmd/registry@0.7.1 || 0.8.0 || 0.9.0 || 0.10.0'
+-  - '@compmd/render@0.7.1 || 0.8.0 || 0.9.0 || 0.10.0'
+-  - '@compmd/sandbox@0.7.1 || 0.8.0 || 0.9.0 || 0.10.0'
+-  - '@compmd/vite@0.7.1 || 0.8.0 || 0.9.0 || 0.10.0'
++  - '@compmd/processor@0.7.1 || 0.8.0 || 0.9.0 || 0.10.0 || 0.12.0'
++  - '@compmd/registry@0.7.1 || 0.8.0 || 0.9.0 || 0.10.0 || 0.12.0'
++  - '@compmd/render@0.7.1 || 0.8.0 || 0.9.0 || 0.10.0 || 0.12.0'
++  - '@compmd/sandbox@0.7.1 || 0.8.0 || 0.9.0 || 0.10.0 || 0.12.0'
++  - '@compmd/vite@0.7.1 || 0.8.0 || 0.9.0 || 0.10.0 || 0.12.0'
+   - '@comp-markdown/mermaid@0.1.2'
+-  - '@compmd/host@0.8.0 || 0.9.0 || 0.10.0'
++  - '@compmd/host@0.8.0 || 0.9.0 || 0.10.0 || 0.12.0'
+ # pnpm's settings for dashboard/ (a single package, not a workspace of several).
+ overrides:
+   # GHSA-g3hv-75wg-m249: ESLint and typescript-eslint still ask for 10.x (a development dependency; nothing ships)
+diff --git a/dashboard/tests/e2e/detail.spec.ts b/dashboard/tests/e2e/detail.spec.ts
+index d945edec..a912a28e 100644
+--- a/dashboard/tests/e2e/detail.spec.ts
++++ b/dashboard/tests/e2e/detail.spec.ts
+@@ -497,3 +497,50 @@ test.describe('Mermaid diagrams in task text', () => {
+     console.log('Mermaid timings (ms):', JSON.stringify(timings));
+   });
+ });
++
++// The other packs atm bundles (ATM-791), ambient as Mermaid is: the wireframe pack's built module draws in a strict
++// frame; card and columns are CompMD definitions, no code, so they are boxes in the page. In WebKit too, the app's
++// engine on macOS.
++test.describe('the wireframe, card and columns packs in task text', () => {
++  const text =
++    'Before.\n\n' +
++    '```wireframe {alt="The settings screen, with a Save button"}\nwindow "Settings":\n  button "Save" primary\n```\n\n' +
++    '::: card\n### The harbour\n\nA walk along the quay.\n\n:: #footer\nRead the walk\n::: /card\n\n' +
++    '::: columns\n**Ingredients**\n\n:: #end\n**Method**\n::: /columns\n\n' +
++    'After.\n';
++  const withText = {
++    meta: { project: 'Packs' },
++    tasks: [{ id: 'T-1', name: 'Packs', phase: 0, type: 'feature', status: 'todo', description: text }],
++  };
++
++  test(
++    'a wireframe draws in a strict frame; a card and columns lay out in the page',
++    { tag: '@webkit' },
++    async ({ page, tasksServer }) => {
++      await openDashboard(page, tasksServer, withText, { tab: 'list' });
++      await openFromCard(page, 'T-1');
++      const described = page.locator('#detail-description');
++
++      // The wireframe: one frame, scripts only (an opaque origin, no network), drawn as the window and its button
++      const frame = described.locator('iframe');
++      await expect(frame).toHaveCount(1);
++      await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
++      const drawn = page.frameLocator('#detail-description iframe');
++      await expect(drawn.locator('.wf-window')).toBeVisible({ timeout: 15_000 });
++      await expect(drawn.locator('.wf-button.wf-primary')).toHaveText('Save');
++
++      // The card and the columns: in the page, no frame of their own; the columns side by side at the panel's width
++      await expect(described.getByRole('heading', { name: 'The harbour' })).toBeVisible();
++      await expect(described).toContainText('Read the walk');
++      const ingredients = described.getByText('Ingredients', { exact: true });
++      const method = described.getByText('Method', { exact: true });
++      await expect(ingredients).toBeVisible();
++      const [a, b] = [await ingredients.boundingBox(), await method.boundingBox()];
++      expect(b!.x).toBeGreaterThan(a!.x + a!.width);
++      expect(Math.abs(b!.y - a!.y)).toBeLessThan(4);
++
++      await expect(described).toContainText('Before.');
++      await expect(described).toContainText('After.');
++    },
++  );
++});
+diff --git a/dashboard/tests/unit/compmd-processor.test.ts b/dashboard/tests/unit/compmd-processor.test.ts
+index aa7a35c0..1f7504e4 100644
+--- a/dashboard/tests/unit/compmd-processor.test.ts
++++ b/dashboard/tests/unit/compmd-processor.test.ts
+@@ -155,16 +155,61 @@ describe('task text through the real processor', () => {
+     expect(textOf(r.expanded)).toContain('https://example.com/x.json');
+   });
+ 
++  // The packs atm bundles (ATM-791): Mermaid, and the wireframe, card and columns packs
++  const BUNDLED = [
++    '@comp-markdown/mermaid',
++    '@comp-markdown/wireframe',
++    '@comp-markdown/card',
++    '@comp-markdown/columns',
++  ];
++
+   it('only the task is host data, no origin is allowed, and only the listed packs, strict, ambient', () => {
+     const request = requestFor('');
+     expect(Object.keys(request.host)).toEqual(['task']);
+     expect(request.allowedOrigins).toEqual([]);
+     expect(request.policy).toMatchObject({
+       imports: 'listed',
+-      packs: { '@comp-markdown/mermaid': { level: 'strict' } },
++      packs: Object.fromEntries(BUNDLED.map((pack) => [pack, { level: 'strict' }])),
+     });
+-    expect(Object.keys((request.policy as { packs: object }).packs)).toEqual(['@comp-markdown/mermaid']);
+-    expect(request.ambient).toEqual(['@comp-markdown/mermaid']);
++    expect(Object.keys((request.policy as { packs: object }).packs).sort()).toEqual([...BUNDLED].sort());
++    expect([...(request.ambient ?? [])].sort()).toEqual([...BUNDLED].sort());
++  });
++
++  it('a wireframe block is the ambient wireframe pack’s component: a strict built module (ATM-791)', () => {
++    const document = new OpenDocument(
++      requestFor('```wireframe {alt="A Save button"}\nwindow "Settings":\n  button "Save" primary\n```\n'),
++    );
++    try {
++      expect(document.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
++      expect(packComponents(document.components)).toMatchObject([
++        {
++          name: 'wireframe',
++          trust: { level: 'strict' },
++          module: {
++            pack: '@comp-markdown/wireframe',
++            version: compmdConfig.packs['@comp-markdown/wireframe'].version,
++            path: 'dist/wireframe.js',
++          },
++        },
++      ]);
++    } finally {
++      document.free();
++    }
++  });
++
++  it('a card and columns are the ambient packs’ no-code components: expanded in the text, no code to run (ATM-791)', () => {
++    const text =
++      '::: card\n### The harbour\n\nA walk along the quay.\n\n:: #footer\nRead the walk\n::: /card\n\n' +
++      '::: columns {split=wide-end}\n**Ingredients**\n\n:: #end\n**Method**\n::: /columns\n';
++    const document = new OpenDocument(requestFor(text));
++    try {
++      expect(document.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
++      // Nothing for the sandbox: they are CompMD definitions, drawn as boxes in the page
++      expect(packComponents(document.components)).toEqual([]);
++      expect(textOf(document.expanded)).toBe('The harbourA walk along the quay.Read the walkIngredientsMethod');
++    } finally {
++      document.free();
++    }
+   });
+ 
+   it('a mermaid block is the ambient Mermaid pack’s component: a strict built module (T-285)', () => {
+@@ -189,8 +234,11 @@ describe('task text through the real processor', () => {
+   });
+ 
+   it('a pack the configuration doesn’t list can’t be imported, even from the text', () => {
+-    const r = run('---\nmd:\n  import:\n    - from: "@kit/ui@1"\n      names: [card]\n---\n:: card[a card]\n');
+-    expect(textOf(r.expanded)).toContain('a card');
++    // A name no bundled pack has (`card` is the card pack's since ATM-791)
++    const r = run(
++      '---\nmd:\n  import:\n    - from: "@kit/ui@1"\n      names: [kit-badge]\n---\n:: kit-badge[a badge]\n',
++    );
++    expect(textOf(r.expanded)).toContain('a badge');
+   });
+ 
+   it('a component the text defines itself is never given to the sandbox: its code never runs (R5)', () => {
+diff --git a/deny.toml b/deny.toml
+index 79663db0..70918557 100644
+--- a/deny.toml
++++ b/deny.toml
+@@ -19,9 +19,12 @@ ignore = [
+ version = 2
+ # BSD-2-Clause (Inflector, via specta) and MPL-2.0 (cssparser, selectors, dtoa-short via tauri-utils; option-ext via
+ # dirs) came with the atm app (T-455, approved by Hakan): used unmodified, MPL-2.0's copyleft is per file. CC0-1.0
+-# (notify, the app's watcher, T-456, approved): public domain
++# (notify, the app's watcher, T-456, approved): public domain. CDLA-Permissive-2.0 (webpki-roots, Mozilla's root
++# certificates as data, via the registry client compmd-host's `client` feature brings, which tauri-plugin-compmd 0.12.0
++# always asks for; approved by Hakan): a permissive licence for data
+ allow = [
+   "CC0-1.0",
++  "CDLA-Permissive-2.0",
+   "MIT",
+   "Apache-2.0",
+   "Apache-2.0 WITH LLVM-exception",
+diff --git a/docs/agent/compmd-llms.txt b/docs/agent/compmd-llms.txt
+index 52703d54..b2f03e52 100644
+--- a/docs/agent/compmd-llms.txt
++++ b/docs/agent/compmd-llms.txt
+@@ -1,4 +1,4 @@
+-<!-- CompMD's llms.txt, version 0.10.0 (github.com/comp-markdown/compmd, spec/llms.txt at tag v0.10.0, commit 7a06d7e7f071; new in it since v0.9.0: the type params, image boxes, fonts, gradients, no-code components), as atm ships it: the CompMD version the dashboard renders with. In atm, task text gets no frontmatter of its own (the dashboard adds it, with the task as md.data.task), no imports, data files, URLs or components defined in the text; skills/atm-create-tasks/SKILL.md says what renders. Update this copy with CompMD; agents read it with `atm docs compmd`. -->
++<!-- CompMD's llms.txt, version 0.12.0 (github.com/comp-markdown/compmd, spec/llms.txt at tag v0.12.0, commit 1c687b3b7667; unchanged since v0.10.0, which added the type params, image boxes, fonts, gradients, no-code components), as atm ships it: the CompMD version the dashboard renders with. In atm, task text gets no frontmatter of its own (the dashboard adds it, with the task as md.data.task), no imports, data files, URLs or components defined in the text; skills/atm-create-tasks/SKILL.md says what renders. Update this copy with CompMD; agents read it with `atm docs compmd`. -->
+ # CompMD
+ 
+ > CompMD (Component Markdown) is CommonMark + GFM with components, containers, named slots, typed params, data, inputs and CSS-like layout. Files end in `.comp.md`. Every construct is one line, so a document stays readable in any plain Markdown renderer. This file is everything you need to write valid CompMD; the normative spec is compmd-spec-v1.md.
+diff --git a/docs/agent/packs.md b/docs/agent/packs.md
+new file mode 100644
+index 00000000..da53fbc9
+--- /dev/null
++++ b/docs/agent/packs.md
+@@ -0,0 +1,91 @@
++# Packs: the wireframes, cards and columns task text can use, besides Mermaid diagrams
++
++atm bundles four CompMD packs (ATM-791), each ambient (no import: write it and it renders) and strict. Task text,
++notes, questions, comments and the documents the viewer opens can use them. This is how to write each, from the packs'
++own documentation at the versions atm ships: `@comp-markdown/wireframe` 0.1.1, `@comp-markdown/card` and
++`@comp-markdown/columns` 0.1.0 (`@comp-markdown/mermaid` 0.1.2 draws ` ```mermaid ` blocks). Write the plain version
++first: use one of these only where it helps the reader more than a list or a table would.
++
++## Wireframes
++
++A ` ```wireframe ` block draws a screen from an indented outline, one part per line, in a frame. Give it an `alt`
++saying what the screen shows; a reader without the pack sees the code.
++
++````md
++```wireframe {alt="The sign-in screen: email, password, and a Sign in button"}
++window "Sign in":
++  header:
++    text "Welcome back" bold
++  panel:
++    input placeholder="Email" id=email
++    input placeholder="Password" type=password
++    row justify=between:
++      checkbox "Remember me"
++      button "Sign in" primary
++annotation "Shows an error under the field that failed" target="email" position=right
++```
++````
++
++- **The outline:** exactly one `window` at the top level, its parts indented under it, then any `annotation` lines,
++  also at the top level. A line ending in `:` takes the lines indented below it as children. Indent by 2 or 4 spaces
++  (the first indented line chooses), never a tab. A line starting with `#` is a comment.
++- **A line** is a part's name, its positional arguments (quoted strings, or a `col`'s width), then attributes
++  (`key=value`) and flags (bare words) in any order. In a string, `\n` is a line break, `\"` a quote. Any part takes
++  `id="…"`, which an annotation's `target` names.
++- **The parts:**
++  - frame and layout: `window "Title"` (`device=phone|tablet|browser|desktop`), `header` (`large`), `footer`,
++    `panel`, `section "Title"` (`badge="…"`), `row` (`align=left|center|right`, `justify=start|between|around|end`),
++    `col 240` / `col 30%` / `col fill`, `grid cols=N rows=M` holding `cell "…" row=N col=M`, `spacer` (in a `row` only),
++    `separator`, `divider`;
++  - navigation: `tabs` holding `tab "…"` (`active`, `badge="…"`), `list` holding `item "…"` (`chevron`), `tree`
++    holding `node "…"` (`collapsed`, `selected`, `icon="…"`), `menubar` holding `menu "…"` holding `menuitem "…"`
++    (`shortcut="…"`, `disabled`) and `separator`;
++  - content and controls: `text "…"` (`bold`, `italic`, `muted`, `size=small|regular|large`), `button "…"`
++    (`primary`, `disabled`, `icon="…"`), `input` (`placeholder="…"`, `type=password`, `disabled`), `combo "…"`
++    (`value="…"`, `options="…"`), `checkbox "…"` (`checked`), `radio "…"` (`selected`, `group="…"`), `toggle "…"`
++    (`on`, `off`), `progress` (`value=…`, `max=…`, `label="…"`), `image` (`label="…"`, `width=…`, `height=…`),
++    `icon` (`name="…"`);
++  - `annotation "…" target="<id>" position=left|right|top|bottom`: a numbered note beside the window.
++- **A mistake** (a tab in the indentation, an unknown part, a child its parent doesn't take, two windows, an
++  annotation whose target no part has) draws nothing: the block shows its code, and the error names its line and column.
++
++## Cards
++
++`::: card` is a box with an image on top, then what you write in it, then a footer. Cards in a `::: grid` make a row
++that wraps.
++
++```md
++::: card
++### The harbour at dusk
++
++A walk along the old quay, an hour before the boats come in.
++
++:: #footer
++[Read the walk](docs/harbour.md)
++::: /card
++```
++
++The title is a heading you write, at the level the text needs. `:: #image` starts the image slot; in task text an
++image shows only its alt text, so leave it out there. A card without an image or a footer leaves them out. It is a box
++like any other: `::: card {background=subtle border=none}`.
++
++## Columns
++
++`::: columns` puts two or three columns side by side, and stacks them in order on a narrow panel.
++
++```md
++::: columns {split=wide-end}
++**Ingredients**
++
++- 4 apples
++
++:: #end
++**Method**
++
++Peel and slice the apples, then...
++::: /columns
++```
++
++What you write first is the first column; `:: #middle` starts a middle one and `:: #end` the last. `split` sets the
++widths: `even` (the default), `wide-start`, `wide-end`, or `wide-middle` with three columns; `gap` the space between
++them (`m` by default).
+diff --git a/docs/agent/tasks.md b/docs/agent/tasks.md
+index c36cfc5b..3f036971 100644
+--- a/docs/agent/tasks.md
++++ b/docs/agent/tasks.md
+@@ -30,7 +30,8 @@ For reading `atm task details --json` and the other commands' JSON, not for edit
+ 
+ ## Task text
+ Descriptions, notes and questions render on the dashboard as Markdown with CompMD: tables, task lists, ` ```mermaid `
+-diagrams, and the task's own data as `md.data.task`; never write a frontmatter of your own. Link a file of the project
++diagrams, ` ```wireframe ` screen sketches, cards and columns (`atm docs packs`), and the task's
++own data as `md.data.task`; never write a frontmatter of your own. Link a file of the project
+ with a relative link from its root (`docs/x.md#routes`, `src/app.ts#L40`), and a requirement or a place in a document
+ with a text fragment (`docs/x.md#:~:text=SR%2D2.1`, with `-`, `,` and `&` in the text as `%2D`, `%2C`, `%26`); the
+ dashboard opens them in its document viewer.
+diff --git a/docs/review-performance.md b/docs/review-performance.md
+index f9627fab..f0691adf 100644
+--- a/docs/review-performance.md
++++ b/docs/review-performance.md
+@@ -306,3 +306,53 @@ the dashboard's page 1,165,584 → 1,165,586 bytes.
+ **A test made to wait for the page (`reviews.spec.ts` `openDiffs`):** 0.10.0 is still drawing a file's code a moment
+ after its line numbers show, so a test that measured a line and then pointed at it could point at another (the drag
+ over three lines, 3 runs in 5). It waits now for CompMD to say every block of the file is drawn (`data-compmd="ready"`).
++
++## CompMD 0.12.0 (ATM-791)
++
++From 0.10.0, skipping 0.11.0. Nothing a host must change: atm builds and its checks pass with no change but the pins
++(and `deny.toml`'s licence for the registry client the crates now bring; `docs/security-architecture.md`).
++
++Measured on 0.10.0 and then on 0.12.0, on this Mac, atm 0.44.0 otherwise unchanged, one after the other the same
++evening, medians of three: the timed e2e tests (`--project timed`, one worker) and the real review (`--project
++measure`, its two engines one after the other on one worker, so its numbers compare with each other, not with the
++0.10.0 section's, which ran on three).
++
++**The timed e2e tests** (Chromium; 0.10.0 → 0.12.0):
++
++| | 0.10.0 | 0.12.0 |
++|---|---|---|
++| A jump to a long review's last file: sheets set / styles read | 0 / 0 | 0 / 0 |
++| The long review: the first file drawn / settled | 35 / 76 ms | 39 / 69 ms |
++| The long review: the slowest frame after it settled | 27 ms | 29 ms |
++| The long review: DOM nodes alive after down and back | 22,413 | 22,413 |
++| A file far down a large review: total | 74 ms | 77 ms |
++| The + following the pointer: median / slowest frame | 33 / 34 ms | 33 / 34 ms |
++| Tab switches (500 tasks): Kanban / Progress / Agents / Graph / List | 28 / 48 / 58 / 61 / 84 ms | 26 / 46 / 61 / 62 / 84 ms |
++| A reload that changes the data: Graph / Kanban / Progress | 54 / 44 / 59 ms | 52 / 43 / 58 ms |
++
++All within their run-to-run spread (the long review's first file 35–45 ms on 0.10.0, 38–48 on 0.12.0).
++
++**The real review** (CompMD's CR-1, 94 files; 0.10.0 → 0.12.0):
++
++| | Chromium | WebKit |
++|---|---|---|
++| Opening: the first file drawn | 118 → 112 ms | 157 → 155 ms |
++| Opening: blocked | 83 → 83 ms | 160 → 168 ms |
++| Opening: busy until | 277 → 360 ms | 286 → 280 ms |
++| Scrolled to the end: the last file drawn | 1,956 → 1,930 ms | 2,042 → 2,039 ms |
++| Scrolling: blocked | 117 → 117 ms | 57 → 57 ms |
++| A jump to the top: blocked | 0 → 0 ms | 74 → 75 ms |
++| A jump to the end: blocked | 0 → 0 ms | 75 → 125 ms |
++| The sides: their time at atm in all (the slowest) | 11.4 → 11.5 s (126 → 163 ms) | 1.29 → 1.28 s (96 → 99 ms) |
++
++The same but for two rows, both noise:
++- **Chromium's busy until** follows when CompMD's WebAssembly loads, not the version. When the dashboard has loaded it
++  before the review opens, the opening is busy until 233–281 ms on either version. When it loads during the opening
++  (one run in three on 0.10.0, two on 0.12.0), busy until is 298–411 ms. Loaded then, 0.12.0's larger module takes
++  176–192 ms from fetch to ready, 0.10.0's 148 ms (one run).
++- **WebKit's jump to the end** varies from 0 to 130 ms on 0.10.0 and from 111 to 130 ms on 0.12.0.
++
++**Sizes:** CompMD's WebAssembly 3,058,330 → 3,834,657 bytes (+25.4%); `compmd.js` 117,610 → 127,144 bytes (+8.1%);
++the frames' runtime 100,084 → 106,162 bytes (+6.1%); the dashboard's page unchanged (1,165,663 bytes). The
++WebAssembly's growth costs only its load, once per page, as above. It is CompMD's to explain (its releases have no
++notes); nothing in atm's use grows with it.
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 17a475a9..0c52051f 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -83,7 +83,7 @@ with the task that adds it.
+ | #   | Invariant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Enforced by                                                                                                                                             |
+ | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+ | I10 | **Loopback only, matching Host**: the server binds 127.0.0.1 and refuses any other Host header (DNS rebinding)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `serve.test.mjs` "a request for another Host is refused"                                                                                                |
+-| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, from atm's own page** (the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the Mermaid pack:`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
++| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, from atm's own page** (the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the bundled packs (Mermaid; wireframe, card and columns, ATM-791):`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
+ | I12 | **Only the registered projects' data is served**; never git's or atm's own folders, in any case (`.GIT`, and Windows' `.git.`), a logo neither, nor one through a symbolic link, and a logo that can't be read is a 404; a file at a revision is named by a full object ID only (ATM-671): their task data, read from regular files only, never through a symlink (a task folder with a linked file is refused whole, checked on every request), and, for the document viewer, files of their working copy under the checks of I11, never a hidden, ignored or key file, nothing outside the project (a git submodule's checkout is inside it; a file in it is ignored by the submodule's own rules)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `serve.test.mjs` "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "a project's files for the document viewer…" |
+ | I13 | **Every response has `nosniff` and CORP same-origin, but `/assets/`'s, which are `nosniff`, CORP cross-origin and readable from anywhere, each one, a refusal too (I11, ATM-672); a response that can't be built is a bare 500 with them, never a 200 without; the page has the strict CSP** (own scripts by hash, and the CompMD runtime from the asset folder only, `http://<the page's host>/assets/compmd/`, which may compile WebAssembly, `'wasm-unsafe-eval'`; never `'self'`, `'unsafe-eval'` or inline scripts; frames only CompMD's sandbox frames from the same folder, `frame-src`; `connect-src 'self'`, `frame-ancestors 'none'`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `serve.test.mjs` "security headers"; `dashboard/tests/e2e/security.spec.ts`; `security-headers.test.ts`                                                 |
+ 
+@@ -480,7 +480,7 @@ sandbox:
+   exact version, from the lockfile's integrity, `pnpm-lock.yaml`; `@compmd/vite` 0.5.0 loses it when the lockfile has
+   two documents, as `devEngines` makes it, so the dashboard has no `devEngines` until T-436). The frame loads the pack's module by URL with its SRI hash, so a
+   file changed on its way never runs (tested: the diagram stays its code). Packs are `imports: "listed"`, strict, and
+-  the Mermaid pack is the only one; a component the text defines itself in a fence is never given to the sandbox, so
++  the Mermaid pack is the only one (since ATM-791, one of four: below); a component the text defines itself in a fence is never given to the sandbox, so
+   its code never runs.
+ - **What changed at the server (I11, I13):** `/assets/` serves `.html` too (the frame documents, with
+   `Content-Security-Policy: sandbox allow-scripts`, so they are sandboxed even when opened alone), and every asset
+@@ -1466,6 +1466,44 @@ differs from 0.9:
+ - **CompMD's guide for agents** is its `spec/llms.txt` at `v0.10.0` (commit `7a06d7e7f071`): the new params and
+   components, nothing about running, fetching or loading; what renders in atm is still `atm-create-tasks`'s list.
+ 
++**CompMD 0.12.0 (ATM-791).** As 0.10.0 was (above), skipping 0.11.0: the four `@compmd/*` packages at 0.12.0 (`@compmd/host` and
++`@compmd/registry` 0.12.0 with them), the crates at `=0.12.0` (`compmd-pack` 0.12.0). Where it differs from 0.10:
++- **A registry client in the binaries.** `tauri-plugin-compmd` 0.12.0 always turns on `compmd-host`'s `client` feature
++  (the registry packs [ADR-010](adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md) plans), which brings `ureq` with
++  `rustls`, `ring` and `webpki-roots`; cargo's feature unification gives it to `atm` too in a workspace build. Nothing
++  calls it: the plugin builds its `registry/` proxy only for a bundle whose manifest names registries and is fetched by
++  the host, and atm's names none (`compmd.config.json` lists the bundled packs only), so the app answers `registry/`
++  with a refusal and neither binary makes a request. ADR-010's runtime packs are the change that turns it on, with its
++  own entry here. `webpki-roots` is CDLA-Permissive-2.0, a permissive licence for data, now in `deny.toml`'s list
++  (approved by Hakan); `cargo deny check` passes.
++- **The serving contract** (`compmd-host`'s `route`, which `atm serve` and the plugin answer with): the same two routes,
++  `GET` only; each path segment is now percent-decoded before it is checked, so an encoded `..` is refused as a written
++  one is (CompMD's audit B12). I26 is unchanged.
++- **The frames' policies:** a strict frame still has no `connect-src`; the packs and the policy (`imports: listed`, the
++  Mermaid pack strict) are as before.
++- `minimumReleaseAgeExclude` names the 0.12.0 packages, released today by CompMD's author.
++- **CompMD's guide for agents** is its `spec/llms.txt` at `v0.12.0` (commit `1c687b3b7667`), unchanged since `v0.10.0`.
++
++**Three more bundled packs (ATM-791).** `@comp-markdown/wireframe` 0.1.1, `@comp-markdown/card` and
++`@comp-markdown/columns` 0.1.0 join Mermaid in `dashboard/compmd.config.json`: pinned exactly from the lockfile, ambient,
++strict (the default level; `imports: "listed"` unchanged, so text still imports nothing else). Packs' own release
++dates: 2026-11-24, all by CompMD's author.
++- **What runs:** only the wireframe pack has code, a built module (`dist/wireframe.js`) that draws HTML and CSS. It
++  runs as Mermaid's does: in a strict frame (an opaque origin, no network, `sandbox="allow-scripts"`), loaded by its
++  place and checked against the `sha384` the bundle's manifest pins (I14, I26). `card` and `columns` have no code: they
++  are CompMD definitions, expanded by the processor into boxes of its closed vocabulary, so nothing of theirs reaches
++  the sandbox (`compmd-processor.test.ts` checks the sandbox gets no component for them).
++- **What is served (I11, I26):** the packs' files under `/assets/compmd/<version>/compmd/packs/` and on the `compmd:`
++  scheme, by the same contract as Mermaid's. No new route, scheme or policy.
++- **Agents may write them:** `atm docs packs` (new, `docs/agent/packs.md`) says how; `atm-create-tasks`'s *What
++  renders* and `docs/agent/tasks.md` name them. The text tells an agent how to draw a screen or lay out text, nothing
++  about running, fetching or loading, so no skill instruction runs a command or reads outside text (§3.3: a written
++  review, no sandbox run).
++- **Tests:** `compmd-processor.test.ts` (the request lists the four, strict and ambient; a wireframe block is the
++  pack's strict built module; a card and columns give the sandbox nothing); the e2e
++  `detail.spec.ts` "the wireframe, card and columns packs" in Chromium and WebKit (the wireframe drawn in a frame with
++  `sandbox="allow-scripts"`, the card and the columns in the page).
++
+ **Release 0.44.0 (the sprint Sidebar overhaul, released by ATM-750).** The sprint's entry points and fields record their
+ invariants in §2 and the entries above as they landed. Together:
+ 
+diff --git a/skills/atm-create-tasks/SKILL.md b/skills/atm-create-tasks/SKILL.md
+index 86c8a4ef..5ffc4f1e 100644
+--- a/skills/atm-create-tasks/SKILL.md
++++ b/skills/atm-create-tasks/SKILL.md
+@@ -247,7 +247,8 @@ Rules for task generation:
+ - **What renders** (the dashboard renders task text with CompMD, Markdown with components): GFM (tables, task lists,
+   strikethrough, footnotes), nested lists, alerts (`> [!NOTE]`), links (`https:`, `http:`, `mailto:`, `#`, and
+   relative links to the project's files, below), and
+-  ` ```mermaid ` code blocks as diagrams; CompMD's own components (`::: row`, `::: grid`, `::: if`, `::: each`,
++  ` ```mermaid ` code blocks as diagrams, ` ```wireframe ` code blocks as screen sketches, `::: card` and
++  `::: columns` (`atm docs packs`); CompMD's own components (`::: row`, `::: grid`, `::: if`, `::: each`,
+   `:value[…]{of=(…)}`), math (`$x^2$`, and `$$…$$` blocks), and code blocks highlighted by their fence's language.
+   Images show only their alt text (except a relative image in a document the viewer opens); raw HTML beyond
+   `details`, `summary`, `kbd`, `sub`, `sup` and `br` shows as text; imports, data files, URLs and components defined in
+diff --git a/tests/scripts/scenarios/docs.json b/tests/scripts/scenarios/docs.json
+index 6b6befd4..60284034 100644
+--- a/tests/scripts/scenarios/docs.json
++++ b/tests/scripts/scenarios/docs.json
+@@ -40,7 +40,7 @@
+     "expect": {
+       "exit": 2,
+       "stderrIncludes": [
+-        "no topic 'nope' (atm docs lists them: claims, commands, compmd, reviews, rules, states, tasks)"
++        "no topic 'nope' (atm docs lists them: claims, commands, compmd, packs, reviews, rules, states, tasks)"
+       ]
+     }
+   }

@@ -1,0 +1,22 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "9707d01ed1a58bd13ff0b1dbaa01f4458dc06bd9",
+    "head": "5998e0b5658bce67494899d2f9e45900e20caff2"
+  },
+  "files": [
+    {
+      "path": "deny.toml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-11-29T22:43:52Z"
+}
