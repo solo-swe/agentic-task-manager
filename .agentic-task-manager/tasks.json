@@ -20991,7 +20991,7 @@
       "description": "GitHub's Dependabot alert 5 on `main`: `glib` 0.18.5 in `Cargo.lock` (medium). `VariantStrIter`'s `Iterator` and `DoubleEndedIterator` impls are unsound (a null pointer dereferenced). The fix is in `glib` 0.20.0. The advisory: [GHSA-wrw7-89jp-8q8g](https://github.com/advisories/GHSA-wrw7-89jp-8q8g).\n\n## Look into\n- Who pulls `glib` 0.18 in (`cargo tree -i glib`): likely Tauri's GTK 3 webview stack on Linux (`gtk`, `webkit2gtk`), so it can't simply be bumped.\n- Whether atm or the app reaches `VariantStrIter` at all, through Tauri, wry or the single-instance plugin.\n- Why `cargo deny check` passes: RUSTSEC-2024-0429 isn't in `deny.toml`'s ignore list. Check how deny treats an *unsound* advisory.\n\n## Then, one of\n- Upgrade, if a Tauri release on `glib` 0.20 or later exists (at least two weeks old, as the other pins).\n- Otherwise, record the decision. Add the advisory to `deny.toml`'s ignore list with its reason, as the GTK-only advisories there are. Note it in `docs/security-architecture.md`. Ask Hakan to dismiss the alert on GitHub with that reason.\n\n## Tests\n`cargo deny check`, `cargo test` and `cargo clippy --all-targets -- -D warnings`. CI's Linux build if `Cargo.lock` changes.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "Cargo.lock",
@@ -20999,7 +20999,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-11-25T03:35:41Z",
-      "updated_at": "2026-11-29T22:29:25Z",
+      "updated_at": "2026-11-29T22:42:29Z",
       "created_by": "claude:33cba067",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21025,7 +21025,9 @@
           "text": "Parked for ATM-791 (CompMD 0.12 bump touches deny.toml and the security doc first). Found: glib 0.18.5 only via Tauri 2 GTK3 stack, Linux; Tauri 2.12.5 is newest stable, still gtk 0.18, so no upgrade. Nothing calls VariantStrIter; atm has no glib. 0429 is informational unsound, which cargo-deny likely skips for non-direct deps. Next: unsound = all to confirm, ignore 0429 with reason, security doc note, ask Hakan to dismiss alert 5",
           "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "started_at": "2026-11-29T22:42:29Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f45-5a41-7456-8f9d-2c4bdb6cf575",
@@ -21382,7 +21384,7 @@
       "description": "Add `@comp-markdown/wireframe` (0.1.1), `@comp-markdown/card` and `@comp-markdown/columns` (0.1.0) to the packs atm bundles, so task text, comments and documents can use them now, before [ADR-010](docs/adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md)'s registry packs.\n\n## Change\n- Install each pinned exactly (`pnpm add -E`) in `dashboard/` and list it in `compmd.config.json`: wireframe ambient (its ` ```wireframe ` blocks need no import), card and columns ambient too if their names clash with nothing.\n- All strict, as Mermaid is.\n- If a pack doesn't render on CompMD 0.10.0, do the CompMD 0.11.0 bump first (the packages and crates together, as ATM-780 did 0.10.0), in its own commit.\n- `docs/agent/` and the CompMD guide atm ships: agents may write wireframes, cards and columns.\n- `docs/security-architecture.md`: the bundled packs listed with Mermaid (I11, I26).\n\n## Tests\nA unit test that the request lists them; e2e: a task text with a wireframe block, a card and columns draws each in a strict frame, in Chromium and WebKit.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/compmd.config.json",
@@ -21390,7 +21392,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-29T22:29:37Z",
+      "updated_at": "2026-11-29T22:42:25Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21411,7 +21413,23 @@
       "sprint": "Fixes, packs and the next designs",
       "started_at": "2026-11-29T22:29:18Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "2eec7cabe5ddfd2769ac54371e3a1178fc6763b2"
+      "commit": "1d12cfbd3de9590749af4665a40b12d28c7ee86c",
+      "code_reviews": [
+        {
+          "id": "01a22979-4cb7-7312-972b-fa7a3c2719bc",
+          "ref": "CR-187"
+        }
+      ],
+      "review_requested_at": "2026-11-29T22:42:25Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-11-29T22:42:25Z",
+          "kind": "review",
+          "text": "CR-187: ATM-791: CompMD 0.12.0, and the wireframe, card and columns packs",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5394f1f1c189",

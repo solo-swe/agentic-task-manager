@@ -1568,7 +1568,17 @@ Such a PR adds the threat (with its boundary) and, if it needs one, the invarian
     has no fallback page yet; neither reaches anything outside the window.
 - **Dependabot alert #5, `glib` < 0.20 (ATM-560, 2026-11-17):** unsound `Iterator` impls of `glib::VariantStrIter`.
   `glib` 0.18.5 is in the build only through Tauri's Linux stack (`gtk` 0.18, the GTK 3 bindings tao, wry, webkit2gtk
-  and muda are built on); the gtk-rs releases with `glib` 0.20 dropped GTK 3, so no Tauri release moves it. Nothing
+  and muda are built on). Nothing
   in the build calls the unsound code: no crate in the dependency tree but `glib` itself names `VariantStrIter` or
   `Variant::array_iter_str` (searched in every crate's source), and atm's own code doesn't use `glib`. Not reachable,
-  so the alert can be dismissed as "vulnerable code not used" (Hakan's call); it goes when Tauri moves to GTK 4.
+  so the alert can be dismissed as "vulnerable code not used" (Hakan's call).
+  **Decided in ATM-782 (2026-11-29):**
+  - **Why it stays:** there is no upgrade. Tauri 2.12.5 is the newest stable release (only 3.0 alphas are newer) and
+    still asks for `gtk` 0.18. ATM-560 said the gtk-rs releases on a fixed `glib` dropped GTK 3, which was wrong:
+    `gtk` 0.19.0 (gtk3-rs, 2026-09-08) is GTK 3 on `glib` 0.22. Tauri's stack hasn't moved to it, so the advisory goes
+    when Tauri does.
+  - **Why `cargo deny check` passed:** the advisory is *unsound*, not a vulnerability, and cargo-deny reports unsound
+    advisories only for the workspace's direct dependencies by default. `deny.toml` now sets `unsound = "all"`, so
+    unsound code anywhere in the tree fails the check. RUSTSEC-2024-0429 is in the ignore list with this reason, as the
+    other GTK-only advisories are; it was the only unsound advisory the default had hidden.
+  - **The alert on GitHub** is the owner's to dismiss, as "vulnerable code not used".
