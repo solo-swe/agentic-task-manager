@@ -1229,6 +1229,13 @@ export class TasksServer {
         const page = this.reviewPages.get(String(args.review));
         return page ? { ok: page } : { error: { kind: 'not_found', message: `no review ${String(args.review)}` } };
       }
+      // A review's decision and its closing (ATM-784), recorded as the routes' changes are, answered as they are
+      case 'submit_review_decision':
+      case 'close_review':
+        this.reviewChanges.push({ method: command, path: String(args.review ?? ''), body: args, session: undefined });
+        return this.reviewChangeAnswer.status < 300
+          ? { ok: this.reviewChangeAnswer.body }
+          : { error: { kind: 'refused', message: String((this.reviewChangeAnswer.body as { error?: string }).error) } };
       case 'claims':
         return body ? { ok: { claims: this.claimsBody ? JSON.parse(this.claimsBody).claims : [] } } : unknown;
       case 'worktrees':

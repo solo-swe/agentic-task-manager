@@ -507,6 +507,83 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.getByLabel('Summary')).toHaveValue('Half written');
   });
 
+  // ATM-784 (IN-2): in the app too a decision adds nothing to the tab's history: one Back from the review to the board
+  for (const { decision, from, to } of [
+    { decision: 'approve', from: 'waiting', to: 'approved' },
+    { decision: 'request_changes', from: 'waiting', to: 'changes_requested' },
+    { decision: 'close', from: 'live', to: 'closed' },
+  ]) {
+    test(`after ${decision.replace('_', ' ')} on a review opened from a card: one Back to the board`, async ({
+      page,
+      tasksServer,
+    }) => {
+      await tasksServer.asApp();
+      const data = loadFixture('standard');
+      Object.assign(
+        data.tasks.find((t) => t.id === 'T-004')!,
+        {
+          status: 'in_review',
+          code_reviews: [{ id: 'r2', ref: 'CR-2' }],
+        },
+      );
+      tasksServer.use(data);
+      const header = (status: string) => ({
+        id: 'r2',
+        reference: 'CR-2',
+        number: 2,
+        title: 'Trim the names',
+        status,
+        tasks: ['T-004'],
+        author: 'claude:a',
+        reviewers: [],
+        created: '2026-11-17T10:00:00Z',
+        updated: '2026-11-17T10:00:00Z',
+      });
+      const pageOf = (status: string) => ({
+        review: header(status),
+        summary: '',
+        branch: null,
+        rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
+        chains: [],
+        view: { round: 1, against: null, files: [] },
+        needs_you: true,
+        you: 'Ana',
+      });
+      tasksServer.setReview('CR-2', pageOf(from));
+      tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
+      await page.goto('/');
+      await expect(page.locator('#panel-kanban')).toBeVisible();
+      await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
+      await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+      await expect(page.locator('.review-status')).toHaveClass(new RegExp(`status-${from}`));
+      // What the app answers once it is decided
+      tasksServer.setReview('CR-2', pageOf(to));
+      const made = tasksServer.reviewChanges.length;
+      if (decision === 'approve') await page.locator('#review-approve').click();
+      else {
+        await page.locator('.review-submit-anchor button[aria-expanded]').last().click();
+        await page.getByRole('textbox', { name: 'Summary' }).fill('Not this way.');
+        await page.locator(`[data-decision="${decision}"]`).click();
+      }
+      await expect.poll(() => tasksServer.reviewChanges.length).toBeGreaterThan(made);
+      await expect(page.locator('.review-status')).toHaveClass(new RegExp(`status-${to}`));
+      // The app's watcher then says the project and the workspace changed, as the decision changed the task
+      Object.assign(
+        data.tasks.find((t) => t.id === 'T-004')!,
+        { review_state: to },
+      );
+      tasksServer.use(data);
+      await tasksServer.pushChange(tasksServer.projectId);
+      await tasksServer.pushChange(null);
+      await expect
+        .poll(() => tasksServer.commands.filter((c) => c.command === 'project_tasks').length)
+        .toBeGreaterThan(1);
+      await page.locator('#app-back').click();
+      await expect(page.locator('#panel-kanban')).toBeVisible();
+      expect(addressOf(page).split('?')[0]).toBe(`/projects/${tasksServer.projectId}/kanban`);
+    });
+  }
+
   test('a review opens in a tab of its own (ATM-574), labelled by it, under the window’s own title bar', async ({
     page,
     tasksServer,

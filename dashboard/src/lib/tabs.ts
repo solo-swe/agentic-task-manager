@@ -18,6 +18,11 @@ export const VIEWS = [
   'agents',
 ] as const;
 export type ViewId = (typeof VIEWS)[number];
+/** The views the Sprint filter applies to, the ones whose address names it (?sprint=, T-323): the Overview and the
+ * task views. Not the Inbox, the Code Reviews or the Documents: on them the address never gains it (ATM-784: a reload
+ * on a review pushed an entry with it, so Back took two steps) */
+export const SPRINT_VIEWS: ReadonlySet<ViewId> = new Set(['project', 'kanban', 'list', 'graph', 'progress', 'agents']);
+
 /** A project without a tab in its address opens on its Overview (the `project` tab; docs/sidebar-overhaul-design.md §7,
  * ATM-751), which links into its Board */
 export const DEFAULT_VIEW: ViewId = 'project';

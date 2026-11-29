@@ -21146,16 +21146,16 @@
       "description": "From a Kanban card's CR link to the review, then **Approve**: the back arrow should return to the board at once, but it takes 2–3 clicks (inbox IN-2).\n\n## Change\nFind what the decision adds to the history (a re-navigation that pushes entries instead of replacing the current one) and make it replace, through `lib/navigation.ts`, never `history` directly.\n\n## Tests\nAn e2e in the reviews specs: card → CR link → approve → one Back → the board, for each decision (approve, request changes, close).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/navigation.ts",
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-28T00:06:38Z",
+      "updated_at": "2026-11-29T22:58:18Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:1638838a",
+      "updated_by": "claude:c8e6a7cf",
       "review": "async",
       "number": 784,
       "components": [
@@ -21170,7 +21170,9 @@
           "from": "2026-11-28T00:06:38Z"
         }
       ],
-      "sprint": "Fixes, packs and the next designs"
+      "sprint": "Fixes, packs and the next designs",
+      "started_at": "2026-11-29T22:58:18Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b46e4bba0f",
@@ -21217,11 +21219,11 @@
       "description": "A review's first round shows its change correctly, but later rounds (`atm review round`) sometimes show changes from other work going on in the same repository (inbox IN-4).\n\n## Investigate\nWhere a new round's range comes from: likely the working copy or `HEAD` at the time of the round, which includes other tasks' commits or uncommitted work, instead of the review's own commits (its task's, or the range it was opened with).\n\n## Change\nA round's range covers only the review's own change; other commits made meanwhile (another task's, on the same branch) stay out.\n\n## Tests\nA CLI-suite test with interleaved commits: a review of task A, a commit of task B, a fix of A, `atm review round`: the new round shows A's change and the fix, not B's. atm-lib unit tests for the range rule.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-29T22:43:58Z",
+      "updated_at": "2026-11-29T22:58:15Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21237,7 +21239,24 @@
       ],
       "sprint": "Fixes, packs and the next designs",
       "started_at": "2026-11-29T22:43:58Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "b5082381e66436e88018b1fae27cca6b664bfa60",
+      "code_reviews": [
+        {
+          "id": "01a22987-cb4a-70cf-a165-83c140e82caa",
+          "ref": "CR-189"
+        }
+      ],
+      "review_requested_at": "2026-11-29T22:58:15Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-11-29T22:58:15Z",
+          "kind": "review",
+          "text": "CR-189: ATM-786: later rounds keep only the review’s own commits",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b6eb784b4e",

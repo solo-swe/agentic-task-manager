@@ -413,6 +413,42 @@ test.describe('the reviews tab', () => {
       await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
     });
 
+    // ATM-784 (IN-2): a decision adds no history entry, so one Back goes from the review to where it was opened from
+    const decisions = [
+      { decision: 'approve', from: 'waiting', to: 'approved' },
+      { decision: 'request_changes', from: 'waiting', to: 'changes_requested' },
+      { decision: 'close', from: 'live', to: 'closed' },
+    ];
+    for (const { decision, from, to } of decisions) {
+      test(`after ${decision.replace('_', ' ')}: one Back to the board`, async ({ page, tasksServer }) => {
+        await withReviewedTask(page, tasksServer, 'kanban');
+        const chains = reviewPage().chains.map((c) => ({
+          ...c,
+          comments: c.comments.map((x) => ({ ...x, resolved: true })),
+        }));
+        tasksServer.setReview('CR-2', reviewPage({ review: header(2, from), chains }));
+        await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
+        await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+        await expect(page.locator('.review-status')).toHaveClass(new RegExp(`status-${from}`));
+        const depth = await page.evaluate(() => history.length);
+        // What atm serves once it is decided: the review decided
+        tasksServer.setReview('CR-2', reviewPage({ review: header(2, to), chains }));
+        const made = tasksServer.reviewChanges.length;
+        if (decision === 'approve') await page.locator('#review-approve').click();
+        else {
+          await page.locator('.review-submit-anchor button[aria-expanded]').last().click();
+          await page.getByRole('textbox', { name: 'Summary' }).fill('Not this way.');
+          await page.locator(`[data-decision="${decision}"]`).click();
+        }
+        await expect.poll(() => tasksServer.reviewChanges.length).toBeGreaterThan(made);
+        await expect(page.locator('.review-status')).toHaveClass(new RegExp(`status-${to}`));
+        expect(await page.evaluate(() => history.length), 'no entry added').toBe(depth);
+        await page.goBack();
+        await expect(page.locator('#kanban')).toBeVisible();
+        expect(new URL(page.url()).pathname).toBe(`/projects/${tasksServer.projectId}/kanban`);
+      });
+    }
+
     test('from a task’s details: back to them, open over the page they were on', async ({ page, tasksServer }) => {
       await withReviewedTask(page, tasksServer, 'list');
       await page.locator('.task-card[data-id="T-004"] .task-name').first().click();
@@ -1724,6 +1760,9 @@ test.describe('the diff viewer on a review’s page', () => {
     await page.getByRole('button', { name: 'Unified' }).click();
     await expect(page.locator('.diff-view[data-mode="unified"]')).toHaveCount(3);
     await expect(view.locator('.diff-run').first().locator('.diff-column')).toHaveCount(1);
+    // CompMD done drawing the file again in Unified, as openDiffs waits (ATM-780): until then its rows are still being
+    // made, and a fold counted and clicked then is one being replaced (2 runs in 5 on CompMD 0.12.0)
+    await expect(view.locator('.compmd:not([data-compmd="ready"])')).toHaveCount(0);
     // Between the two hunks: lines 5 to 28 folded
     const fold = view.getByRole('button', { name: /Show \d+ unchanged lines/ }).nth(1);
     const shownBefore = await view.locator('.diff-line').count();

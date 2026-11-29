@@ -60,7 +60,7 @@ function documentDepth(): number {
   if (!state.atmDocument) return 0;
   return typeof state.atmDocumentDepth === 'number' && state.atmDocumentDepth > 0 ? state.atmDocumentDepth : 1;
 }
-import { namesView, viewOf, withView, type ViewId } from './tabs';
+import { namesView, SPRINT_VIEWS, viewOf, withView, type ViewId } from './tabs';
 import {
   isOverviewTab,
   overviewTabOf,
@@ -1251,6 +1251,8 @@ export class DashboardState {
   syncSprintParam() {
     const selection = [...this.filters.sprint];
     if (this.#sprintParam === 'pending' || this.route.page !== 'project' || !this.sprints.sprints.length) return;
+    // Only on the views it filters (ATM-784): a review's page, the Inbox and the Documents never gain it
+    if (!SPRINT_VIEWS.has(this.tab)) return;
     const linked = sprintParamOf(currentAddress(), this.sprints);
     if (linked && sameSelection(linked, selection)) {
       this.#sprintParam = 'synced';
