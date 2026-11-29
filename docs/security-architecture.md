@@ -1466,6 +1466,24 @@ differs from 0.9:
 - **CompMD's guide for agents** is its `spec/llms.txt` at `v0.10.0` (commit `7a06d7e7f071`): the new params and
   components, nothing about running, fetching or loading; what renders in atm is still `atm-create-tasks`'s list.
 
+**CompMD 0.12.0 (ATM-791).** As 0.10.0 was (above), skipping 0.11.0: the four `@compmd/*` packages at 0.12.0 (`@compmd/host` and
+`@compmd/registry` 0.12.0 with them), the crates at `=0.12.0` (`compmd-pack` 0.12.0). Where it differs from 0.10:
+- **A registry client in the binaries.** `tauri-plugin-compmd` 0.12.0 always turns on `compmd-host`'s `client` feature
+  (the registry packs [ADR-010](adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md) plans), which brings `ureq` with
+  `rustls`, `ring` and `webpki-roots`; cargo's feature unification gives it to `atm` too in a workspace build. Nothing
+  calls it: the plugin builds its `registry/` proxy only for a bundle whose manifest names registries and is fetched by
+  the host, and atm's names none (`compmd.config.json` lists the bundled packs only), so the app answers `registry/`
+  with a refusal and neither binary makes a request. ADR-010's runtime packs are the change that turns it on, with its
+  own entry here. `webpki-roots` is CDLA-Permissive-2.0, a permissive licence for data, now in `deny.toml`'s list
+  (approved by Hakan); `cargo deny check` passes.
+- **The serving contract** (`compmd-host`'s `route`, which `atm serve` and the plugin answer with): the same two routes,
+  `GET` only; each path segment is now percent-decoded before it is checked, so an encoded `..` is refused as a written
+  one is (CompMD's audit B12). I26 is unchanged.
+- **The frames' policies:** a strict frame still has no `connect-src`; the packs and the policy (`imports: listed`, the
+  Mermaid pack strict) are as before.
+- `minimumReleaseAgeExclude` names the 0.12.0 packages, released today by CompMD's author.
+- **CompMD's guide for agents** is its `spec/llms.txt` at `v0.12.0` (commit `1c687b3b7667`), unchanged since `v0.10.0`.
+
 **Release 0.44.0 (the sprint Sidebar overhaul, released by ATM-750).** The sprint's entry points and fields record their
 invariants in §2 and the entries above as they landed. Together:
 
