@@ -21038,13 +21038,13 @@
       "description": "Write `docs/adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md`: documents atm renders (task text, comments, the document viewer) may import CompMD packs from an npm registry when they are viewed, not only the packs atm bundles at build time.\n\n## Decide\n- Registry packs run **strict only** (a frame with an opaque origin, no network, WebRTC removed by CompMD's frame runtime), never permissive or trusted; the host, not the document, sets the level.\n- **`fetch: \"host\"`**: the page reaches the registry only through atm's own same-origin proxy (`atm serve`, and the app's scheme), so the registry sees a pack's name and version, never the document or the reader's browser.\n- Releases are checked (the registry's integrity, the size cap, bounded downloads) and **kept in the state folder** (`compmd-host`'s `FolderStore`), served through `respond` like bundled packs, shared by every page and kept offline.\n- **A user switch** turns registry fetching off (offline, a company network); then only bundled packs render and the rest show their fallbacks.\n- It replaces R4 and R5 of [the rendering design](docs/compmd-rendering-design.md) and names what changes in [the security architecture](docs/security-architecture.md) (I11, I26, the threat model: atm serve's first outbound requests).\n\n## Also in it\n- The threats weighed and how CompMD answers each (text choosing code, WebRTC, supply chain, what the registry learns, offline), and what remains (a spinning frame in WebKit, per-version download counts).\n- The dependency on CompMD: a Rust registry proxy and fetcher and the Tauri plugin's route, asked for in CompMD's inbox (CMD:IN-5).\n- The implementation tasks it leads to, listed, not created or implemented here.\n\nNo code changes.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "docs/adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md"
       ],
       "created_at": "2026-11-27T23:09:28Z",
-      "updated_at": "2026-11-29T22:28:07Z",
+      "updated_at": "2026-11-29T22:35:21Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21080,6 +21080,18 @@
           "kind": "review",
           "text": "CR-186: ATM-783: commit CR-185 record (ADR-010 already approved)",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-29T22:34:00Z",
+          "kind": "note",
+          "text": "Approved: in CR-186 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-29T22:35:21Z",
+          "kind": "outcome",
+          "text": "ADR-010 approved in CR-185; its record committed and approved in CR-186",
+          "by": "claude:c8e6a7cf"
         }
       ],
       "sprint_history": [
@@ -21094,10 +21106,16 @@
           "from": "2026-11-27T23:11:13Z",
           "to": "2026-11-28T23:33:50Z",
           "outcome": "approved"
+        },
+        {
+          "from": "2026-11-29T22:28:07Z",
+          "to": "2026-11-29T22:34:00Z",
+          "outcome": "approved"
         }
       ],
       "review_requested_at": "2026-11-29T22:28:07Z",
-      "review_state": "waiting"
+      "completed_at": "2026-11-29T22:35:21Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f69-b556-741b-aa50-21253a93ee83",
@@ -21372,7 +21390,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-29T22:29:18Z",
+      "updated_at": "2026-11-29T22:29:37Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21392,7 +21410,8 @@
       ],
       "sprint": "Fixes, packs and the next designs",
       "started_at": "2026-11-29T22:29:18Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "2eec7cabe5ddfd2769ac54371e3a1178fc6763b2"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5394f1f1c189",

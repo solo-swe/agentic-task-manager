@@ -155,16 +155,61 @@ describe('task text through the real processor', () => {
     expect(textOf(r.expanded)).toContain('https://example.com/x.json');
   });
 
+  // The packs atm bundles (ATM-791): Mermaid, and the wireframe, card and columns packs
+  const BUNDLED = [
+    '@comp-markdown/mermaid',
+    '@comp-markdown/wireframe',
+    '@comp-markdown/card',
+    '@comp-markdown/columns',
+  ];
+
   it('only the task is host data, no origin is allowed, and only the listed packs, strict, ambient', () => {
     const request = requestFor('');
     expect(Object.keys(request.host)).toEqual(['task']);
     expect(request.allowedOrigins).toEqual([]);
     expect(request.policy).toMatchObject({
       imports: 'listed',
-      packs: { '@comp-markdown/mermaid': { level: 'strict' } },
+      packs: Object.fromEntries(BUNDLED.map((pack) => [pack, { level: 'strict' }])),
     });
-    expect(Object.keys((request.policy as { packs: object }).packs)).toEqual(['@comp-markdown/mermaid']);
-    expect(request.ambient).toEqual(['@comp-markdown/mermaid']);
+    expect(Object.keys((request.policy as { packs: object }).packs).sort()).toEqual([...BUNDLED].sort());
+    expect([...(request.ambient ?? [])].sort()).toEqual([...BUNDLED].sort());
+  });
+
+  it('a wireframe block is the ambient wireframe pack’s component: a strict built module (ATM-791)', () => {
+    const document = new OpenDocument(
+      requestFor('```wireframe {alt="A Save button"}\nwindow "Settings":\n  button "Save" primary\n```\n'),
+    );
+    try {
+      expect(document.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+      expect(packComponents(document.components)).toMatchObject([
+        {
+          name: 'wireframe',
+          trust: { level: 'strict' },
+          module: {
+            pack: '@comp-markdown/wireframe',
+            version: compmdConfig.packs['@comp-markdown/wireframe'].version,
+            path: 'dist/wireframe.js',
+          },
+        },
+      ]);
+    } finally {
+      document.free();
+    }
+  });
+
+  it('a card and columns are the ambient packs’ no-code components: expanded in the text, no code to run (ATM-791)', () => {
+    const text =
+      '::: card\n### The harbour\n\nA walk along the quay.\n\n:: #footer\nRead the walk\n::: /card\n\n' +
+      '::: columns {split=wide-end}\n**Ingredients**\n\n:: #end\n**Method**\n::: /columns\n';
+    const document = new OpenDocument(requestFor(text));
+    try {
+      expect(document.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+      // Nothing for the sandbox: they are CompMD definitions, drawn as boxes in the page
+      expect(packComponents(document.components)).toEqual([]);
+      expect(textOf(document.expanded)).toBe('The harbourA walk along the quay.Read the walkIngredientsMethod');
+    } finally {
+      document.free();
+    }
   });
 
   it('a mermaid block is the ambient Mermaid pack’s component: a strict built module (T-285)', () => {
@@ -189,8 +234,11 @@ describe('task text through the real processor', () => {
   });
 
   it('a pack the configuration doesn’t list can’t be imported, even from the text', () => {
-    const r = run('---\nmd:\n  import:\n    - from: "@kit/ui@1"\n      names: [card]\n---\n:: card[a card]\n');
-    expect(textOf(r.expanded)).toContain('a card');
+    // A name no bundled pack has (`card` is the card pack's since ATM-791)
+    const r = run(
+      '---\nmd:\n  import:\n    - from: "@kit/ui@1"\n      names: [kit-badge]\n---\n:: kit-badge[a badge]\n',
+    );
+    expect(textOf(r.expanded)).toContain('a badge');
   });
 
   it('a component the text defines itself is never given to the sandbox: its code never runs (R5)', () => {

@@ -40,7 +40,7 @@
     "expect": {
       "exit": 2,
       "stderrIncludes": [
-        "no topic 'nope' (atm docs lists them: claims, commands, compmd, reviews, rules, states, tasks)"
+        "no topic 'nope' (atm docs lists them: claims, commands, compmd, packs, reviews, rules, states, tasks)"
       ]
     }
   }

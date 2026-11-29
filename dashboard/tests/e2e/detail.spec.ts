@@ -497,3 +497,50 @@ test.describe('Mermaid diagrams in task text', () => {
     console.log('Mermaid timings (ms):', JSON.stringify(timings));
   });
 });
+
+// The other packs atm bundles (ATM-791), ambient as Mermaid is: the wireframe pack's built module draws in a strict
+// frame; card and columns are CompMD definitions, no code, so they are boxes in the page. In WebKit too, the app's
+// engine on macOS.
+test.describe('the wireframe, card and columns packs in task text', () => {
+  const text =
+    'Before.\n\n' +
+    '```wireframe {alt="The settings screen, with a Save button"}\nwindow "Settings":\n  button "Save" primary\n```\n\n' +
+    '::: card\n### The harbour\n\nA walk along the quay.\n\n:: #footer\nRead the walk\n::: /card\n\n' +
+    '::: columns\n**Ingredients**\n\n:: #end\n**Method**\n::: /columns\n\n' +
+    'After.\n';
+  const withText = {
+    meta: { project: 'Packs' },
+    tasks: [{ id: 'T-1', name: 'Packs', phase: 0, type: 'feature', status: 'todo', description: text }],
+  };
+
+  test(
+    'a wireframe draws in a strict frame; a card and columns lay out in the page',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await openDashboard(page, tasksServer, withText, { tab: 'list' });
+      await openFromCard(page, 'T-1');
+      const described = page.locator('#detail-description');
+
+      // The wireframe: one frame, scripts only (an opaque origin, no network), drawn as the window and its button
+      const frame = described.locator('iframe');
+      await expect(frame).toHaveCount(1);
+      await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+      const drawn = page.frameLocator('#detail-description iframe');
+      await expect(drawn.locator('.wf-window')).toBeVisible({ timeout: 15_000 });
+      await expect(drawn.locator('.wf-button.wf-primary')).toHaveText('Save');
+
+      // The card and the columns: in the page, no frame of their own; the columns side by side at the panel's width
+      await expect(described.getByRole('heading', { name: 'The harbour' })).toBeVisible();
+      await expect(described).toContainText('Read the walk');
+      const ingredients = described.getByText('Ingredients', { exact: true });
+      const method = described.getByText('Method', { exact: true });
+      await expect(ingredients).toBeVisible();
+      const [a, b] = [await ingredients.boundingBox(), await method.boundingBox()];
+      expect(b!.x).toBeGreaterThan(a!.x + a!.width);
+      expect(Math.abs(b!.y - a!.y)).toBeLessThan(4);
+
+      await expect(described).toContainText('Before.');
+      await expect(described).toContainText('After.');
+    },
+  );
+});
