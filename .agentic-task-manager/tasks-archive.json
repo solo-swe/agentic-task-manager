@@ -1,6 +1,6 @@
 {
   "meta": {
-    "archived_at": "2026-11-24T23:14:22Z",
+    "archived_at": "2026-11-29T22:27:07Z",
     "format": 2
   },
   "tasks": [
@@ -26549,6 +26549,1607 @@
       "started_by": "claude:34798264",
       "completed_at": "2026-11-10T23:02:37Z",
       "completed_by": "claude:34798264"
+    },
+    {
+      "id": "e2fb1a2e-7d60-80c2-9851-a72fae61f187",
+      "number": 496,
+      "name": "Rename a sprint: atm sprint rename",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "cli"
+      ],
+      "description": "A sprint's name is its identifier and can't be changed today: `atm sprint edit` changes only its goal, release and due date.\n\n## Change\n- `atm sprint rename <old> <new>`, the same form as `atm workspace rename`, in any state (planned, active, closed).\n- Every reference follows: each task's `sprint`, in `tasks.json` and in `tasks-archive.json`, and the other sprints' reports (`report.to`, and any other field naming a sprint).\n- Refused: a name another sprint has, an empty name.\n- The rename lives in atm-lib (`sprints.rs`); the CLI only maps to it.\n\n## Docs\n`docs/agent/commands.md`, and the sprint skills' text if they say a sprint can't be renamed.\n\n## Tests\nA scenario in `tests/scripts/scenarios/sprint-commands.json`: rename an active sprint with tasks (one of them archived) and a closed one that carried tasks to it; check the tasks, the archive and the report follow; a name in use is refused.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/sprints.rs",
+        "crates/atm-cli/src/commands/sprint.rs",
+        "docs/agent/commands.md",
+        "tests/scripts/scenarios/sprint-commands.json"
+      ],
+      "created_at": "2026-11-08T21:25:11Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "cli",
+        "docs"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T04:51:06Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "started_at": "2026-11-13T11:01:15Z",
+      "started_by": "claude:0f56a916",
+      "commit": "fa755a510ca53dc903159bc8c47a751ded462c44",
+      "completed_at": "2026-11-13T11:06:35Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T11:06:35Z",
+          "kind": "outcome",
+          "text": "`atm sprint rename <old> <new>` (atm-lib `rename_sprint`): any state; tasks’ `sprint` and `sprint_history` in tasks.json and the archive, and other sprints’ `report.to`, follow; a name another sprint has or a task’s history keeps, or an empty one, is refused; a change of case is allowed. Six scenarios; docs/agent/commands.md and the plan-sprint skill mention it (a skill change: the release’s security review covers it).",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "12cf76a2-4bdc-8489-9630-85f966cac366",
+      "number": 497,
+      "name": "Rename a release's ID: atm release rename",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "cli"
+      ],
+      "description": "`atm release edit --name` sets a display name, but a release's ID (what tasks and sprints point to) can't change, so a typo in it (`0.34` for `0.34.0`) stays.\n\n## Change\n- `atm release rename <old> <new>`, the form of `atm workspace rename` and `atm sprint rename`.\n- Every reference follows: tasks' release, in `tasks.json` and `tasks-archive.json`, and sprints' `release`.\n- Refused: an ID in use, an ID that isn't valid (the rule `atm release add` checks).\n- In atm-lib (`releases.rs`); the CLI maps to it.\n\n## Docs\n`docs/agent/commands.md`.\n\n## Tests\nA scenario in `tests/scripts/scenarios/releases.json`: a release with tasks (one archived) and a sprint delivering to it, renamed; a clash refused.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/releases.rs",
+        "crates/atm-cli/src/commands/release.rs",
+        "docs/agent/commands.md",
+        "tests/scripts/scenarios/releases.json"
+      ],
+      "created_at": "2026-11-08T21:25:11Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "cli",
+        "docs"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T04:51:06Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "started_at": "2026-11-13T11:06:39Z",
+      "started_by": "claude:0f56a916",
+      "commit": "9d804a7718ed2c5984bdb6e240548a369b75ca96",
+      "completed_at": "2026-11-13T11:10:53Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T11:10:53Z",
+          "kind": "outcome",
+          "text": "`atm release rename <old> <new>` (atm-lib `rename_release`): tasks’ own `release` in tasks.json and the archive, and sprints’ `release`, follow; its name, state and dates stay. Refused: an ID another release has, one that isn’t valid, an unknown release. Four scenarios in releases.json; docs/agent/commands.md.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "13ebf0c1-7538-8b0b-8a7c-ef8f73436f42",
+      "number": 498,
+      "name": "Rename a component's ID: atm component rename",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "cli"
+      ],
+      "description": "`atm component edit --label` sets the name shown, but the component's ID, which tasks list in `components`, can't change.\n\n## Change\n- `atm component rename <old> <new>`, the same form as the other renames.\n- Every reference follows: tasks' `components`, in `tasks.json` and `tasks-archive.json`.\n- Refused: an ID in use, an invalid ID.\n- In atm-lib (`components.rs`); the CLI maps to it.\n\n## Docs\n`docs/agent/commands.md`.\n\n## Tests\nA scenario in `tests/scripts/scenarios/components.json`: rename a component given to tasks (one archived); a clash refused.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/components.rs",
+        "crates/atm-cli/src/commands/component.rs",
+        "docs/agent/commands.md",
+        "tests/scripts/scenarios/components.json"
+      ],
+      "created_at": "2026-11-08T21:25:11Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "cli",
+        "docs"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T04:51:06Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "started_at": "2026-11-13T11:11:00Z",
+      "started_by": "claude:0f56a916",
+      "commit": "881e98024bf2a285ae63195a6c4048a21774c0b2",
+      "completed_at": "2026-11-13T11:13:50Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T11:13:50Z",
+          "kind": "outcome",
+          "text": "`atm component rename <old> <new>` (atm-lib `rename_component`): tasks’ `components` in tasks.json and the archive follow (a task listing both keeps one); its label, globs and review stay. Refused: an ID another component has, one that isn’t valid, an unknown component. Four scenarios in components.json; docs/agent/commands.md.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "8a6b3e26-72fd-8b72-b7f1-ede2f63160fd",
+      "number": 499,
+      "name": "Rename a label across the tasks",
+      "type": "feature",
+      "priority": "P3",
+      "labels": [
+        "cli"
+      ],
+      "description": "Labels are per task (`atm task edit --add-label/--remove-label`): renaming one (`ui` to `dashboard`) means editing every task by hand.\n\n## Change\n- A rename of a label on every task that has it, in `tasks.json` and `tasks-archive.json`. Propose where it lives (`atm task relabel <old> <new>`, or a small `atm label` group with `list` and `rename`) and pick the one that fits the other renames.\n- A task that already has the new label keeps one.\n- The new label follows the label rule (lowercase letters, digits, `-`, `_`, at most 32 characters).\n- In atm-lib; the CLI maps to it.\n\n## Docs\n`docs/agent/commands.md`.\n\n## Tests\nA scenario: tasks with the old label, one with both, one archived.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/edit.rs",
+        "crates/atm-cli/src/commands/task.rs",
+        "docs/agent/commands.md",
+        "tests/scripts/scenarios/edit.json"
+      ],
+      "created_at": "2026-11-08T21:25:11Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "cli",
+        "docs"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T04:51:06Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "started_at": "2026-11-13T12:56:44Z",
+      "started_by": "claude:0f56a916",
+      "commit": "80a336761e046b4eeb95717dcc0ec5876d7e4112",
+      "completed_at": "2026-11-13T13:00:51Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T13:00:51Z",
+          "kind": "outcome",
+          "text": "`atm label rename <old> <new>`, a small `atm label` group (like the other renames, room for `list` later): atm-lib `edit::relabel` renames it on every task, tasks.json and the archive, and in meta.labels; a task with both keeps one; the new label follows the rule; a label no task has is refused. Three scenarios in edit.json; the command tree test lists `label`; docs/agent/commands.md.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "594347aa-3b92-83af-acc7-d87f9daf3f78",
+      "number": 500,
+      "name": "Rename a vocabulary entry: a status, a type or a priority",
+      "type": "feature",
+      "priority": "P3",
+      "labels": [
+        "cli"
+      ],
+      "description": "A project's statuses, types and priorities are set only with `atm db init --meta-file`, which replaces a whole list: changing an ID there leaves the tasks that use the old one invalid (`atm doctor` reports them).\n\n## Change\n- A rename of one entry's ID (and, separately, its label) that moves every task using it, in `tasks.json` and `tasks-archive.json`: a task's `status` and its history, `type`, `priority`, and `meta.default_priority`.\n- Refused: an ID in use in that list.\n- Propose the command's form so it matches the other renames (sprint, release, component, label).\n- In atm-lib; the CLI maps to it.\n\n## Docs\n`docs/agent/commands.md`.\n\n## Tests\nA scenario in `tests/scripts/scenarios/vocab.json`: rename a status in use (with history), a type and the default priority; `atm doctor` stays clean.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/settings.rs",
+        "crates/atm-cli/src/commands/meta.rs",
+        "docs/agent/commands.md",
+        "tests/scripts/scenarios/vocab.json"
+      ],
+      "created_at": "2026-11-08T21:25:11Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "cli",
+        "docs"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T04:51:06Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "started_at": "2026-11-13T13:00:56Z",
+      "started_by": "claude:0f56a916",
+      "commit": "0c619290606508b00101b97eed085dae5e78de6a",
+      "completed_at": "2026-11-13T13:06:34Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T13:06:34Z",
+          "kind": "outcome",
+          "text": "`atm project vocab rename status|type|priority <old> [<new>] [--label L]` (atm-lib `settings::rename_term`): the entry’s ID and/or label; tasks’ status, type or priority (tasks.json and the archive) and meta.default_priority follow; a project on the defaults gets the list written into meta. Refused: an ID another entry has, an unknown entry, nothing to change. Five scenarios in vocab.json; docs/agent/commands.md.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "c729a41c-64b2-88b4-8304-062b00ea19fc",
+      "number": 511,
+      "name": "Desktop app: windows and the shell (subscriptions by window, shell, open_window, set_title)",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "app",
+        "desktop-ui"
+      ],
+      "description": "Step 1 of [the desktop app design](docs/app-desktop-ui-design.md) (§9, accepted in T-510): the groundwork for several windows and the page's own shell. **No visible change yet.**\n\n## Change\n- **Windows:** `main` and `window-<n>`; `capabilities/main.json` names them (`\"windows\": [\"main\", \"window-*\"]`), and I25's tests check a `window-` window as they check `main` ([§3](docs/app-desktop-ui-design.md#3-tabs)).\n- **Subscriptions belong to a window:** `AppState` keeps them by the webview's label; `unwatch_all` becomes `unwatch_window` (a page loading again ends only its own window's), and a window closing ends its own.\n- **Deep links and the second instance** go to the window in front (the last focused); with no window, a new one. A deep link opens in a new tab once tabs exist (step 4); until then it navigates that window, as now.\n- **New commands**, each in `build.rs`'s manifest with one permission, acting on the calling window only (never a label):\n  - `shell` → `{ system_menu_bar, system_window_buttons }` from `cfg!(target_os)` ([§1a](docs/app-desktop-ui-design.md#1a-platforms));\n  - `set_title` (`Window::set_title`): the page calls it when `document.title` changes;\n  - `open_window(address)`: checks the address with `link_address` (T-459's check) before making the window.\n- The page: a small `lib/app-shell.ts` (or beside `lib/api/`) reading `shell` once, for the later steps.\n\n## Checks\nRust tests for the window registry, `unwatch_window` and `open_window`'s check; the app e2e specs (`dashboard/tests/e2e/app.spec.ts`); by hand in a window (`cargo tauri dev`, `cargo run -p atm-app`). `docs/security-architecture.md` gains the commands and the `window-` windows (I25).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "app/src-tauri/src/lib.rs",
+        "app/src-tauri/src/commands.rs",
+        "app/src-tauri/src/links.rs",
+        "app/src-tauri/build.rs",
+        "app/src-tauri/capabilities/main.json",
+        "docs/security-architecture.md",
+        "dashboard/tests/e2e/app.spec.ts"
+      ],
+      "created_at": "2026-11-09T23:14:59Z",
+      "updated_at": "2026-11-13T04:33:56Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "dashboard",
+        "docs"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "The desktop app",
+          "from": "2026-11-09T23:18:15Z"
+        }
+      ],
+      "sprint": "The desktop app",
+      "started_at": "2026-11-10T23:29:01Z",
+      "started_by": "claude:34798264",
+      "commit": "1299029199ad4d8b568bcd0bdd82e9f0bc939067",
+      "completed_at": "2026-11-10T23:47:14Z",
+      "completed_by": "claude:34798264",
+      "notes": [
+        {
+          "at": "2026-11-10T23:47:14Z",
+          "kind": "outcome",
+          "text": "Windows main and window-<n> (capability window-*); subscriptions and links per window; deep links and second instance to the window in front; shell, set_title, open_window (checked as a deep link). Not checked by hand in a window yet: open the app and confirm the title follows the project.",
+          "by": "claude:34798264"
+        }
+      ],
+      "pr": {
+        "number": 47,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/47"
+      },
+      "merged_at": "2026-11-13T03:57:42Z"
+    },
+    {
+      "id": "82543ab3-cb0c-8d75-bd27-7bac52333004",
+      "number": 512,
+      "name": "Desktop app: the menus, defined once in Rust (macOS menu bar, subscribe_menu, menu, menu_state)",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "app",
+        "desktop-ui"
+      ],
+      "description": "Step 2 of [the desktop app design](docs/app-desktop-ui-design.md) ([§6](docs/app-desktop-ui-design.md#6-menus-and-shortcuts)).\n\n## Change\n- **One menu definition** in Rust (`tauri::menu`, no plugin): the table of §6 (atm, File, Edit, View, Go, Window, Help), `CheckMenuItem`s for the toggles, `PredefinedMenuItem`s for the system's items, `AboutMetadata` for About; accelerators written as `CmdOrCtrl+…`, with each platform's own where §1a's table differs.\n- **macOS:** it is the app's menu bar. **Windows and Linux:** attach it and hide it (`hide_menu`); the page draws it in step 3.\n- **Commands:** `subscribe_menu` (a channel of `MenuAction`s, a closed enum, generated into `.generated/app/bindings.ts` by tauri-specta), `menu` (the items, labels, shortcuts and check marks, for the page to draw), `menu_state` (the page tells the app its checked view, sidebar and archived toggles; the app updates the items while that window is in front). The Go menu's projects and workspaces come from `AppState`.\n- **The page** maps each action to what its control does now (`dashboard.selectTab`, `openDialog`, `navigate`); in the app it leaves the menu's keys to the menu, so none fires twice.\n- GitHub, Help, About, Connect your agents, What's new and Check for Updates (T-483's `UpdateNotice`) reachable from the menu. New Tab / Close Tab / New Window items can send their actions already; tabs come in step 4.\n\n## Checks\nRust tests for the definition (every action has an item, no accelerator twice) and `menu`'s output; unit tests for the page's action mapping; the app e2e specs; by hand on macOS. `docs/security-architecture.md` gains the commands.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [
+        "c729a41c-64b2-88b4-8304-062b00ea19fc"
+      ],
+      "files": [
+        "app/src-tauri/src/lib.rs",
+        "app/src-tauri/src/commands.rs",
+        "app/src-tauri/build.rs",
+        "docs/security-architecture.md",
+        "dashboard/src/lib/shell/"
+      ],
+      "created_at": "2026-11-09T23:14:59Z",
+      "updated_at": "2026-11-13T04:33:56Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "dashboard",
+        "docs"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "The desktop app",
+          "from": "2026-11-09T23:18:15Z"
+        }
+      ],
+      "sprint": "The desktop app",
+      "notes": [
+        {
+          "at": "2026-11-11T05:10:06Z",
+          "kind": "failure",
+          "text": "lease expired (claude:34798264)"
+        },
+        {
+          "at": "2026-11-11T05:11:32Z",
+          "kind": "outcome",
+          "text": "Menus defined once in Rust (menu.rs): macOS menu bar, hidden on Windows/Linux; subscribe_menu, menu, menu_state; the page maps actions (menu-actions.ts). Not checked by hand yet: open the app, try each menu item and shortcut (muda builds menus only on the main thread, so no unit test builds the native one).",
+          "by": "claude:34798264"
+        }
+      ],
+      "started_at": "2026-11-11T05:10:11Z",
+      "started_by": "claude:34798264",
+      "commit": "1bd0a5a306f29561b911da615da12ab4242690cb",
+      "completed_at": "2026-11-11T05:11:32Z",
+      "completed_by": "claude:34798264",
+      "pr": {
+        "number": 47,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/47"
+      },
+      "merged_at": "2026-11-13T03:57:42Z"
+    },
+    {
+      "id": "533cb942-ef69-88be-99b9-a1a613dafc31",
+      "number": 513,
+      "name": "Desktop app: the title bar (one row of tabs, macOS overlay, the page’s window buttons and menus elsewhere)",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "app",
+        "desktop-ui",
+        "ux"
+      ],
+      "description": "Step 3 of [the desktop app design](docs/app-desktop-ui-design.md) ([§2](docs/app-desktop-ui-design.md#2-the-title-bar), with its wireframes).\n\n## Change\n- **Two rows, in the app only** (`TitleBar.svelte` gets an app variant; the browser's header is unchanged): the title bar (room for the window buttons, the sidebar button `[=]`, a place for the tabs of step 4 and the `+`; on Windows and Linux the menus of step 2 at its left), and the toolbar (the view switcher as a segmented control, Filters, the needs-you chip). The logo and name are the window's title for now (the active tab's once tabs exist); no reload button (View ▸ Reload stays). The charts, version chip and ⋯ menu leave the app's header (to the status bar and menus).\n- **macOS:** `titleBarStyle: \"Overlay\"`, `hiddenTitle: true`, `trafficLightPosition` centring the lights in the first row (`tauri.conf.json` and `WebviewWindowBuilder` for new windows).\n- **Windows and Linux:** `decorations: false`; the page's minimize, maximize and close call new commands `minimize`, `toggle_maximize` (`is_maximized`, then `maximize` or `unmaximize`) and `close_window` (`Window::close`); `set_shadow(true)` on Windows.\n- **Dragging:** a `start_dragging` command the bars call on a mouse-down outside their controls; a double click calls `toggle_maximize`. No `data-tauri-drag-region` (it needs a core permission, ruled out by I25).\n- The menus drawn by the page on Windows and Linux use `menu` and send the same actions (Bits UI menus).\n\nThe Windows and Linux spike (snap layouts, edge resizing, Alt+Space, accelerators with a hidden menu) is its own task; build those paths here so they compile and are covered by unit tests.\n\n## Checks\nComponent tests for the app title bar in each `shell` mode; the app e2e specs; by hand on macOS (lights placed, drag, double click, full screen). `docs/security-architecture.md` gains the window commands.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [
+        "82543ab3-cb0c-8d75-bd27-7bac52333004"
+      ],
+      "files": [
+        "dashboard/src/lib/shell/TitleBar.svelte",
+        "dashboard/src/lib/shell/ViewPanel.svelte",
+        "app/src-tauri/tauri.conf.json",
+        "app/src-tauri/src/commands.rs",
+        "app/src-tauri/build.rs",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-11-09T23:14:59Z",
+      "updated_at": "2026-11-13T04:33:56Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "dashboard",
+        "docs"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "The desktop app",
+          "from": "2026-11-09T23:18:15Z"
+        }
+      ],
+      "sprint": "The desktop app",
+      "started_at": "2026-11-11T13:51:45Z",
+      "started_by": "claude:34798264",
+      "commit": "a47c90594a3f3c27d040954aecce1207a7dc6bb8",
+      "completed_at": "2026-11-11T14:20:35Z",
+      "completed_by": "claude:34798264",
+      "notes": [
+        {
+          "at": "2026-11-11T14:20:35Z",
+          "kind": "outcome",
+          "text": "App title bar: two rows (AppTitleBar.svelte), macOS overlay with room for the traffic lights, page-drawn menus and window buttons on Windows/Linux (decorations off), start_dragging/double click, view switcher in the toolbar. To check by hand: trafficLightPosition {16, 20} and the 80 px room are guesses; drag, double click, full screen.",
+          "by": "claude:34798264"
+        }
+      ],
+      "pr": {
+        "number": 47,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/47"
+      },
+      "merged_at": "2026-11-13T03:57:42Z"
+    },
+    {
+      "id": "ce6b75ca-90d9-8247-9671-14fc45727642",
+      "number": 514,
+      "name": "Desktop app: tabs as addresses (strip, New/Close Tab, switching, ⌘-click, Move Tab to New Window)",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "app",
+        "desktop-ui",
+        "ux"
+      ],
+      "description": "Step 4 of [the desktop app design](docs/app-desktop-ui-design.md) ([§3](docs/app-desktop-ui-design.md#3-tabs)). Decided: a tab is an **address**, one page and one dashboard state per window, not a state per tab.\n\n## Change\n- **The strip** in the title bar: each tab its project's logo and name (or the page's title), the needs-you count, a close button; drag to reorder; `+`, ⌘T and File ▸ New Tab open the workspace's overview.\n- **Switching** (a click, ⌃Tab / ⌃⇧Tab, ⌘⇧] / ⌘⇧[) navigates to the tab's address through `lib/navigation.ts`; the tab keeps its address, the preferences keep the rest.\n- **Open in a new tab:** ⌘-click (Ctrl-click, middle click) on a project, a task, a document link; deep links open in a new tab of the window in front.\n- **Close Tab** (⌘W); closing the last one closes the window.\n- **Move Tab to New Window** (the tab's context menu, the Window menu): `open_window` on its address, and the tab leaves this window.\n- The window's title and `set_title` follow the active tab.\n\n## Measure\nA switch between two tabs of a large project within the e2e budget (200 ms, `tests/e2e/performance.spec.ts`). If it isn't, keep the last few projects' data in `state.svelte.ts` (a cache), not a state per tab.\n\n## Checks\nUnit tests for the tab list (open, close, reorder, move, the active one); the app e2e specs and the performance spec; by hand on macOS with two windows.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [
+        "533cb942-ef69-88be-99b9-a1a613dafc31"
+      ],
+      "files": [
+        "dashboard/src/lib/shell/",
+        "dashboard/src/lib/navigation.ts",
+        "dashboard/src/lib/state.svelte.ts",
+        "dashboard/tests/e2e/app.spec.ts",
+        "dashboard/tests/e2e/performance.spec.ts"
+      ],
+      "created_at": "2026-11-09T23:14:59Z",
+      "updated_at": "2026-11-13T04:33:56Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "dashboard"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "The desktop app",
+          "from": "2026-11-09T23:18:15Z"
+        }
+      ],
+      "sprint": "The desktop app",
+      "notes": [
+        {
+          "at": "2026-11-12T04:20:45Z",
+          "kind": "note",
+          "text": "Build the tab strip on ui/TitleBarTabs.svelte (T-513, Hakan: reusable in other apps, knows nothing of atm): give it the tabs, onclose and onnew; atm’s label stays in AppTitleBar. Add drag to reorder there, with the browser’s own drag and drop.",
+          "by": "claude:34798264"
+        },
+        {
+          "at": "2026-11-12T04:29:46Z",
+          "kind": "outcome",
+          "text": "Tabs as addresses (app-tabs.svelte.ts, tab-actions.ts) in the reusable ui/TitleBarTabs: +/⌘T, × and middle click, ⌘W, Next/Previous Tab, Move Tab to New Window, drag to reorder, later links in a new tab, kept over a reload. Not done: ⌘-click to open in a new tab (needs the sidebar’s list, T-515), and the measured switch on a large project.",
+          "by": "claude:34798264"
+        }
+      ],
+      "started_at": "2026-11-12T04:23:24Z",
+      "started_by": "claude:34798264",
+      "commit": "57fb2e8f8c2568317ff99f5daee3a0361f4ee624",
+      "completed_at": "2026-11-12T04:29:46Z",
+      "completed_by": "claude:34798264",
+      "pr": {
+        "number": 47,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/47"
+      },
+      "merged_at": "2026-11-13T03:57:42Z"
+    },
+    {
+      "id": "1e3fb584-24e2-8fac-85f6-3d3f8038c162",
+      "number": 515,
+      "name": "Desktop app: the sidebar (search on top, the workspace, Overview, projects with progress and needs-you)",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "app",
+        "desktop-ui",
+        "ux"
+      ],
+      "description": "Step 5 of [the desktop app design](docs/app-desktop-ui-design.md) ([§4](docs/app-desktop-ui-design.md#4-the-side-panel)).\n\n## Change\nA new `shell/Sidebar.svelte`, in the app only, from what the page already loads (`dashboard.projects`, the overview's summaries):\n- at the very top, **search** (⌘F, Edit ▸ Find): the open project's tasks as now; on the overview, every project's (the app's `search` command);\n- the workspace (`WorkspaceSelector`'s content as a menu);\n- **Overview**, then each project: logo, name, the active sprint's progress as a thin bar, the needs-you count as a badge; the open one marked; a click opens it in this tab, ⌘-click (Ctrl-click, a middle click) in a new one; missing projects dimmed.\n- The title bar's `[=]` and View ▸ Show Sidebar (⌃⌘S, Ctrl+B) toggle it; its edge resizes it; both kept in `lib/prefs.ts`. `menu_state` reports it.\n\nThe browser keeps its selectors. No vibrancy.\n\n## Open in a new tab (left from T-514)\nTabs are in (T-514): `tabActions().open(address)` (`lib/tab-actions.ts`) opens one. Besides the sidebar's projects, ⌘-click (Ctrl-click, a middle click) opens in a new tab, in the app only: a task (a card, a list row: its address with `?task=`) and a link to a document (`?doc=`). The browser keeps its own behaviour for these.\n\n## Checks\nComponent tests (`Sidebar.component.test.ts`); the app e2e specs; by hand on macOS.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [
+        "533cb942-ef69-88be-99b9-a1a613dafc31"
+      ],
+      "files": [
+        "dashboard/src/lib/shell/Sidebar.svelte",
+        "dashboard/src/lib/prefs.ts",
+        "dashboard/tests/unit/Sidebar.component.test.ts"
+      ],
+      "created_at": "2026-11-09T23:14:59Z",
+      "updated_at": "2026-11-13T04:33:56Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "dashboard"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "The desktop app",
+          "from": "2026-11-09T23:18:15Z"
+        }
+      ],
+      "sprint": "The desktop app",
+      "commit": "c38d797d5cf6e5fb3603c8bdec0d03f665503868",
+      "notes": [
+        {
+          "at": "2026-11-12T13:06:24Z",
+          "kind": "failure",
+          "text": "lease expired (claude:34798264)"
+        },
+        {
+          "at": "2026-11-12T13:06:30Z",
+          "kind": "outcome",
+          "text": "Sidebar (shell/Sidebar.svelte, app only): Overview and the projects with progress and needs-you, click here / ⌘-click new tab, toggle (title bar button, View ▸ Show Sidebar), resizable, kept in prefs. Chooser, search and workspace picker stay in the title bar (Hakan). ⌘-click on tasks and document links opens a new tab. Browser screenshots unchanged (84).",
+          "by": "claude:34798264"
+        }
+      ],
+      "started_at": "2026-11-12T13:06:30Z",
+      "started_by": "claude:34798264",
+      "completed_at": "2026-11-12T13:06:30Z",
+      "completed_by": "claude:34798264",
+      "pr": {
+        "number": 47,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/47"
+      },
+      "merged_at": "2026-11-13T03:57:42Z"
+    },
+    {
+      "id": "3c2351cb-26aa-85d9-9734-e6c4ce42b7b6",
+      "number": 516,
+      "name": "Desktop app: the status bar in place of the footer",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "app",
+        "desktop-ui",
+        "ux"
+      ],
+      "description": "Step 6 of [the desktop app design](docs/app-desktop-ui-design.md) ([§5](docs/app-desktop-ui-design.md#5-the-status-bar)).\n\n## Change\nIn the app only, the footer becomes a one-line status bar (about 24 px, tokens only):\n- **left:** \"Up to date\" while the app watches the project (T-506), or why not; the agents at work (from `claims`), \"2 agents working\", a click opens the Agents view;\n- **middle:** the active sprint's name and progress (`ProgressWidget`'s numbers, as text);\n- **right:** the archive and problems notices (as now) and the version, which opens What's new.\n\nGitHub, Help, About and Connect your agents are in the menus (step 2), so they leave the app's footer. The browser keeps its footer.\n\n## Checks\nComponent tests for the status bar; the app e2e specs; by hand on macOS.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [
+        "82543ab3-cb0c-8d75-bd27-7bac52333004"
+      ],
+      "files": [
+        "dashboard/src/lib/shell/Footer.svelte",
+        "dashboard/src/lib/shell/"
+      ],
+      "created_at": "2026-11-09T23:14:59Z",
+      "updated_at": "2026-11-13T04:33:56Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "dashboard"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "The desktop app",
+          "from": "2026-11-09T23:18:15Z"
+        }
+      ],
+      "sprint": "The desktop app",
+      "started_at": "2026-11-12T13:31:32Z",
+      "started_by": "claude:34798264",
+      "commit": "0853c1f80f81669236d7bbdc9100671c98f5ca6c",
+      "completed_at": "2026-11-12T14:17:26Z",
+      "completed_by": "claude:34798264",
+      "notes": [
+        {
+          "at": "2026-11-12T14:17:26Z",
+          "kind": "outcome",
+          "text": "The app’s status bar (live state, agents working, notices, copyright, version, GitHub, Help, About) in place of the footer; also search and Filters inside the tab before the subtitle, an icon-only Filters button, its popup opening rightwards. Browser UI unchanged: 84 screenshots pass.",
+          "by": "claude:34798264"
+        }
+      ],
+      "pr": {
+        "number": 47,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/47"
+      },
+      "merged_at": "2026-11-13T03:57:42Z"
+    },
+    {
+      "id": "c96a3c2f-a165-870f-80be-598bfca9e938",
+      "number": 517,
+      "name": "Desktop app: Settings as a sheet (⌘,)",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "app",
+        "desktop-ui",
+        "ux"
+      ],
+      "description": "Step 7 of [the desktop app design](docs/app-desktop-ui-design.md) ([§6](docs/app-desktop-ui-design.md#6-menus-and-shortcuts)). Decided: a sheet first; a window of its own only if the sheet feels wrong.\n\n## Change\nThe menu's Settings… (⌘,; File ▸ Settings… on Windows and Linux) opens a sheet over the window (a Bits UI dialog): the ⋯ menu's content (mode, theme, document style, reset the view) laid out as a settings pane, plus the badge's on/off switch for step 8. The ⋯ menu stays in the browser; in the app it leaves the header.\n\n## Checks\nComponent tests for the sheet; the app e2e specs; by hand on macOS.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [
+        "82543ab3-cb0c-8d75-bd27-7bac52333004"
+      ],
+      "files": [
+        "dashboard/src/lib/shell/SettingsMenu.svelte",
+        "dashboard/src/lib/dialogs/"
+      ],
+      "created_at": "2026-11-09T23:14:59Z",
+      "updated_at": "2026-11-13T04:33:56Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "dashboard"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "The desktop app",
+          "from": "2026-11-09T23:18:15Z"
+        }
+      ],
+      "sprint": "The desktop app",
+      "commit": "4b4a47fd5e5ccf52624ad7774b53396f4327cac9",
+      "notes": [
+        {
+          "at": "2026-11-12T17:04:54Z",
+          "kind": "failure",
+          "text": "lease expired (claude:34798264)"
+        },
+        {
+          "at": "2026-11-12T17:05:05Z",
+          "kind": "outcome",
+          "text": "Settings… (⌘,) and the app’s ⋯ open a sheet (dialogs/SettingsSheet) with mode, theme, document style, reset view and the new App icon ▸ Show what needs you switch (needsYouBadge pref, for T-518); one SettingsPanel shared with the browser’s ⋯ popup, which is unchanged. Size check raised to 900 KiB (Hakan). Screenshots not run locally (Docker’s npm registry access failing); CI runs them on push.",
+          "by": "claude:34798264"
+        }
+      ],
+      "started_at": "2026-11-12T17:04:59Z",
+      "started_by": "claude:34798264",
+      "completed_at": "2026-11-12T17:05:05Z",
+      "completed_by": "claude:34798264",
+      "pr": {
+        "number": 47,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/47"
+      },
+      "merged_at": "2026-11-13T03:57:42Z"
+    },
+    {
+      "id": "8e83e2be-be84-8cda-8c0f-d98ea7ebe509",
+      "number": 518,
+      "name": "Desktop app: windows come back with their tabs, and the needs-you badge",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "app",
+        "desktop-ui"
+      ],
+      "description": "Step 8 of [the desktop app design](docs/app-desktop-ui-design.md) ([§7](docs/app-desktop-ui-design.md#7-window-state-and-the-badge)), the same on the three desktops.\n\n## Change\n- **Windows come back as they were:** each window's size and place, its tabs (addresses, order) and the active one. The app writes the windows' list to a file in its own data folder when it changes and opens them again at the start (no `tauri-plugin-window-state`: it keeps frames, not tabs). A deep link the app was started with opens in a new tab of the first window. A saved address is checked with `link_address` before it is opened.\n- **The badge:** the workspace's needs-you count (in review, blocked on the user), off in Settings (step 7). macOS and Linux: `Window::set_badge_count` (`None` removes it); Windows: `Window::set_overlay_icon` with a small icon of the count.\n- No Dock menu or jump list (no Tauri API).\n\n## Checks\nRust tests for the saved list (write, read, a bad file ignored, addresses checked); the app e2e specs; by hand on macOS (quit and start again; the Dock badge).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [
+        "ce6b75ca-90d9-8247-9671-14fc45727642",
+        "c96a3c2f-a165-870f-80be-598bfca9e938"
+      ],
+      "files": [
+        "app/src-tauri/src/lib.rs",
+        "app/src-tauri/src/commands.rs",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-11-09T23:14:59Z",
+      "updated_at": "2026-11-13T04:33:56Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "docs"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "The desktop app",
+          "from": "2026-11-09T23:18:15Z"
+        }
+      ],
+      "sprint": "The desktop app",
+      "started_at": "2026-11-12T17:50:07Z",
+      "started_by": "claude:34798264",
+      "commit": "023d80793b2304dc5b493274449be430109f1042",
+      "completed_at": "2026-11-12T18:35:43Z",
+      "completed_by": "claude:34798264",
+      "notes": [
+        {
+          "at": "2026-11-12T18:35:43Z",
+          "kind": "outcome",
+          "text": "Windows come back (session.rs: windows.json in the app data folder, frames and tabs, checked as deep links, off-screen frames dropped; closed windows forgotten, those open at quit kept); a start link opens in a new tab; the needs-you badge (badge.rs: set_badge_count, Windows overlay icon), off in Settings. New commands save_tabs, restored_tabs, set_badge; security doc updated. By hand on macOS (quit and start again, the Dock badge) is Hakan’s.",
+          "by": "claude:34798264"
+        },
+        {
+          "at": "2026-11-12T18:43:28Z",
+          "kind": "note",
+          "text": "Changed with Hakan: the last window closed with its button is kept and comes back, as after ⌘Q (closing it is closing the app); a window closed while another is open is still forgotten, and a new window opened after the last closed starts again.",
+          "by": "claude:34798264"
+        }
+      ],
+      "pr": {
+        "number": 47,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/47"
+      },
+      "merged_at": "2026-11-13T03:57:42Z"
+    },
+    {
+      "id": "630921c6-a3f5-8368-bf02-d4a32c263ec8",
+      "number": 520,
+      "name": "Desktop app: notifications for what needs you (tauri-plugin-notification)",
+      "type": "feature",
+      "priority": "P3",
+      "labels": [
+        "app",
+        "desktop-ui"
+      ],
+      "description": "Left out of [the desktop app design](docs/app-desktop-ui-design.md)'s steps by decision (§10, item 5): a system notification when a task starts needing the user (in review, blocked on them), off in Settings. It needs a new plugin, `tauri-plugin-notification`, which the [Rust guide](docs/guides/rust.md) asks a yes for: first a short note on the plugin (its permissions, platforms, what I25 says about the page calling it; the app should send notifications from Rust, not the page), then ask Hakan before adding it.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [
+        "8e83e2be-be84-8cda-8c0f-d98ea7ebe509"
+      ],
+      "files": [
+        "app/src-tauri/Cargo.toml",
+        "app/src-tauri/src/lib.rs",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-11-09T23:14:59Z",
+      "updated_at": "2026-11-13T04:33:56Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "docs"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "The desktop app",
+          "from": "2026-11-12T19:02:16Z"
+        }
+      ],
+      "sprint": "The desktop app",
+      "started_at": "2026-11-12T19:05:06Z",
+      "started_by": "claude:34798264",
+      "commit": "ec27de41016ccca52400d009eb405b4215693aca",
+      "completed_at": "2026-11-12T19:34:41Z",
+      "completed_by": "claude:34798264",
+      "notes": [
+        {
+          "at": "2026-11-12T19:34:41Z",
+          "kind": "outcome",
+          "text": "Notifications from Rust (tauri-plugin-notification =2.8.0, approved): \"<project>: N tasks need you\" when a project’s count rises, not at start nor while an app window is focused; the page gets no plugin permission. set_badge became needs_you(workspace, badge, notify): the app reads counts and names itself. Settings ▸ What needs you has both switches. By hand on macOS (a notification appears from the bundled app) is Hakan’s.",
+          "by": "claude:34798264"
+        }
+      ],
+      "pr": {
+        "number": 47,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/47"
+      },
+      "merged_at": "2026-11-13T03:57:42Z"
+    },
+    {
+      "id": "6983b2a1-fd2f-85dd-b14c-09ecf8d35d4a",
+      "number": 522,
+      "name": "Release check: the first release after 0.35.0 updates the app end to end",
+      "type": "test",
+      "priority": "P1",
+      "labels": [
+        "app",
+        "distribution"
+      ],
+      "description": "Follow-up of T-483 (in-app updates, approved), done with Hakan when 0.36.0 (or the first release after 0.35.0) is published.\n\n## Check\nOn a Mac with 0.35.0 installed (one from the release download, one from the Homebrew cask, which says `auto_updates true`):\n- the app offers the update and asks before installing (never silently);\n- the download's signature is verified against the built-in key (a tampered or wrongly signed archive is refused: check on a draft release, if practical);\n- it installs, restarts on the new version, and the bundled `atm` is the new one too (`atm version`);\n- `brew upgrade` afterwards leaves the cask's app alone.\n\nRecord the result in a note; a problem becomes a task.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [
+        "4285dc75-8ede-8854-85df-b67337d90c3c"
+      ],
+      "files": [
+        "app/src-tauri/src/updates.rs",
+        "packaging/README.md"
+      ],
+      "created_at": "2026-11-10T01:56:18Z",
+      "updated_at": "2026-11-13T04:33:23Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "The desktop app",
+          "from": "2026-11-10T01:56:18Z"
+        }
+      ],
+      "sprint": "The desktop app",
+      "with": "user",
+      "started_at": "2026-11-13T04:33:23Z",
+      "started_by": "claude:0f56a916",
+      "completed_at": "2026-11-13T04:33:23Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T04:33:23Z",
+          "kind": "outcome",
+          "text": "Checked with Hakan on 0.36.0 (published 2026-11-13): 0.35.0 offered the update and asked first; it downloaded the signed archive and installed it; the app and its bundled atm report 0.36.0; brew upgrade leaves the cask app alone. Gap: no progress shown while it downloads (33 MB), and the app did not restart by itself (Hakan closed it): a follow-up task.",
+          "by": "claude:0f56a916"
+        }
+      ]
+    },
+    {
+      "id": "2b247ab4-d7a7-8301-b880-c58979f5dccf",
+      "number": 524,
+      "name": "Update to CompMD 0.7.0 and use it as CompMD recommends, the Tauri integration above all",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "app",
+        "compmd"
+      ],
+      "description": "CompMD is redesigning `tauri-plugin-compmd` and how Tauri apps should use CompMD. **Waits for that redesign task in CompMD** (its release and its documentation for Tauri apps).\n\nOnce it's out, check atm's app against it and bring it up to the standard:\n\n## What to compare\n- **The plugin and its version:** `tauri-plugin-compmd` (pinned with `=` to the `@compmd/*` packages' version, `app/src-tauri/Cargo.toml`), and how the app registers it (`app/src-tauri/src/lib.rs`).\n- **What atm serves itself on `atm:`** (`app/src-tauri/src/assets.rs`, embedded by `app/src-tauri/build.rs`): `compmd.js`, its WebAssembly and the packs' modules. Does the plugin now serve these, or say how an app should?\n- **The page's side** (`dashboard/src/lib/compmd.ts`: `sandboxOptions`, `fetchPackModules`, `moduleUrl`): the frames' `base`, the packs' modules handed over as code checked by their `integrity`. Is this still the recommended way, or does CompMD's API cover it now?\n- **The window's CSP** (`tauri.conf.json`, I26 in `docs/security-architecture.md`): the `atm://localhost/assets/compmd/` and `compmd://localhost/frames/` folders, and their `http://….localhost` forms for Windows.\n- **Caching:** T-508 found WebKit asks again for each `atm:` file (`no-cache`); check against what CompMD now recommends.\n\n## Then\nWhere atm differs from the standard: change it (or record why not), keeping `atm serve` and the app serving the same files with the same headers (`tests/scripts/compmd-host-headers.json`). Update [ADR-005](docs/adr/ADR-005-compmds-tauri-plugin-and-atms-asset-scheme.md) (or a new ADR replacing it), I26, and the [Tauri guide](docs/guides/tauri.md). New dependencies or plugin versions need a yes first.\n\n## Checks\nThe app's Rust tests (`the_pages_compmd_files_come_from_atms_scheme_as_atm_serve_sends_them`, `the_windows_csp_is_strict`, `assets.rs`'s), `compmd.test.ts`, the app e2e specs, and by hand: diagrams draw in the app (`cargo tauri dev`, and a release bundle).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "app/src-tauri/Cargo.toml",
+        "app/src-tauri/src/lib.rs",
+        "app/src-tauri/src/assets.rs",
+        "app/src-tauri/build.rs",
+        "app/src-tauri/tauri.conf.json",
+        "dashboard/src/lib/compmd.ts",
+        "docs/adr/ADR-005-compmds-tauri-plugin-and-atms-asset-scheme.md",
+        "docs/security-architecture.md",
+        "docs/guides/tauri.md"
+      ],
+      "created_at": "2026-11-10T22:42:38Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "dashboard",
+        "docs"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T04:51:06Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "blocks": [
+        {
+          "from": "2026-11-10T22:42:44Z",
+          "to": "2026-11-13T04:51:11Z",
+          "on": "user"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-11-13T04:51:11Z",
+          "kind": "answer",
+          "text": "Waiting on CompMD’s Tauri plugin redesign: is it released, with its guidance for Tauri apps? Answer with the version (and the CompMD task or docs) to unblock this. → CompMD 0.7.0 is out (Hakan, 2026-11-13): update atm to it and use it as CompMD now recommends, the Tauri integration above all.",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-13T16:53:16Z",
+          "kind": "outcome",
+          "text": "CompMD 0.7.0 as its Tauri chapter has it (ADR-006 replaces ADR-005): one build writes compmd.js and the bundle (out, source compmd://localhost/); the app embeds it (build::bundle, init(include_bundle!())); atm serve answers it with compmd-host’s respond; the page passes only the origin, in the browser. Packs load in frames by place; atm: serves only compmd.js and wasm. Rust, CLI 628, e2e 438 pass. By hand with Hakan: a diagram in cargo tauri dev and a release bundle.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "started_at": "2026-11-13T14:18:30Z",
+      "started_by": "claude:0f56a916",
+      "commit": "745c54aadf3c304f205591c456a84b051a8267b4",
+      "completed_at": "2026-11-13T16:53:16Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "61928c10-f2f0-8950-9f5a-5eef9fd86c26",
+      "number": 525,
+      "name": "Desktop app: time switching the app's tabs on a large project",
+      "type": "test",
+      "priority": "P2",
+      "labels": [
+        "app",
+        "desktop-ui"
+      ],
+      "description": "T-514's outcome says switching the app's title-bar tabs (a tab is an address: a switch navigates the window's one page) was never timed on a large project. Add the timing to [the performance spec](dashboard/tests/e2e/performance.spec.ts), beside its `switching tabs` test, with the same budget (`BUDGET_MS`: 200 ms locally, twice that in CI).\n\n## Change\n- In the app (`tasksServer.asApp()`), with the `large-500` fixture and a second project: open tabs on the Kanban, the List and the Graph of the large project and on the second project, then time each `.title-bar-tab` click until its page is shown (its view's first card or node visible, the title the tab's project), as the spec times its views.\n- Also time ⌃Tab (the menu's Next Tab, `chooseMenu({ kind: 'next_tab' })`) once round the tabs.\n- Log the timings as the other tests do (`tab switch in the app (ms):`) and expect each under `BUDGET_MS`.\n\n## If it is over budget\nMeasure where the time goes (`--trace on` locally) and fix the cause; never raise the budget (AGENTS.md, Performance budgets). Record the timings in T-514's follow-up note on this task.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [
+        "ce6b75ca-90d9-8247-9671-14fc45727642"
+      ],
+      "files": [
+        "dashboard/tests/e2e/performance.spec.ts"
+      ],
+      "created_at": "2026-11-12T19:36:30Z",
+      "updated_at": "2026-11-13T04:33:56Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "The desktop app",
+          "from": "2026-11-12T19:36:30Z"
+        }
+      ],
+      "sprint": "The desktop app",
+      "components": [
+        "dashboard"
+      ],
+      "started_at": "2026-11-12T19:43:33Z",
+      "started_by": "claude:0f56a916",
+      "commit": "6ee0fbe246af127e2be9565684f76a4622a9d89a",
+      "completed_at": "2026-11-12T20:02:11Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-12T20:02:11Z",
+          "kind": "outcome",
+          "text": "Timed the app’s tabs on 500 tasks (performance.spec.ts): same-project switches 45–110 ms; back from another project was 240–290 ms, over budget. Fixed: the graph keeps the last 4 layouts (dagre ~100 ms), the hidden Graph and List are not drawn (List mounted only while shown). Now 140–200 ms with the mock’s ~55 ms transport; List switch 108–175; reloads faster. Specs that read hidden views open them. Close to the budget under the full local suite: watch it.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 47,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/47"
+      },
+      "merged_at": "2026-11-13T03:57:42Z"
+    },
+    {
+      "id": "3c09a95b-1a54-8f12-97df-a4de3557f285",
+      "number": 526,
+      "name": "Desktop app: the update shows its download's progress, and the app restarts by itself after installing",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "app",
+        "distribution"
+      ],
+      "description": "Found in T-522 (0.35.0 updating to 0.36.0): after the click, the app sat on \"Installing…\" with no sign of progress while it downloaded the 33 MB archive, and it did not reopen on the new version: it was installed, and Hakan closed the app himself.\n\n## Change\n- **Progress:** `install_update` ([updates.rs](app/src-tauri/src/updates.rs)) ignores `download_and_install`'s callbacks (`|_, _| {}`, `|| {}`). Send the page the downloaded and total bytes on a channel the command takes, and \"installing\" once the download is done; `UpdateNotice` shows a progress bar and the step (downloading, installing, restarting).\n- **The restart:** find why `app.restart()` didn't bring the app back after the install on macOS (the single-instance plugin, the window-state writes on exit from T-518, or the restart racing the bundle's replacement), and fix it; if a restart can't be made reliable, the notice says the update is installed and offers Restart Now.\n- A failure at any step still says why, and the running app stays as it is.\n\n## Tests\nUnit and e2e (`app.spec.ts`, the IPC mock sending progress); the restart by hand on macOS at the next release, with Hakan (as T-522).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "app/src-tauri/src/updates.rs",
+        "dashboard/src/lib/api/updates.ts",
+        "dashboard/src/lib/shell/UpdateNotice.svelte"
+      ],
+      "created_at": "2026-11-13T04:33:45Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "dashboard"
+      ],
+      "related": [
+        "6983b2a1-fd2f-85dd-b14c-09ecf8d35d4a"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T04:51:06Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "notes": [
+        {
+          "at": "2026-11-13T10:58:53Z",
+          "kind": "failure",
+          "text": "lease expired (claude:0f56a916)"
+        },
+        {
+          "at": "2026-11-13T11:00:31Z",
+          "kind": "outcome",
+          "text": "Progress on a channel (`install_update` sends bytes every 256 KB, then installing); the notice shows Downloading… X of Y MB with a bar, Installing…, Restarting…. The restart is now its own command, `restart_app` (Tauri’s `request_restart`: quits as Quit does, then starts again), instead of `restart()` from the command’s thread; a page still there after 10 s says the update is installed and offers Restart now. The cause on macOS isn’t confirmed: check the restart by hand at the 0.37.0 release.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "started_at": "2026-11-13T10:59:01Z",
+      "started_by": "claude:0f56a916",
+      "commit": "c2fb34c93e84e0879759ef5b0d1d8603418d09d9",
+      "completed_at": "2026-11-13T11:00:31Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "0cc6735f-fe35-8201-aa91-da3f76e3c5d5",
+      "number": 527,
+      "name": "Mark a release released by hand: atm release edit --released",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "cli"
+      ],
+      "description": "A release becomes `released` only when `atm vcs pushed` finds every one of its tasks merged in a PR. A release with a task that has no commit (a check done with the user, such as T-521 for 0.35.0 and T-522 for 0.36.0) never does: 0.32.0, 0.35.0 and 0.36.0 still show `planned` though they are out. There is no command to say so by hand.\n\n## Change\n- `atm release edit <id> --released [YYYY-MM-DD]` marks the release released, on the date given (today without one); `--planned` takes it back. It says which of its tasks are not done or not merged, and goes ahead (the user's call), unless a task is still open (to do, in progress, in review, blocked), which it refuses unless `--force`.\n- `atm release list` and the dashboard's release view show a release marked by hand as released, with its date.\n- `docs/agent/` (the release commands) and the release steps in `packaging/README.md` say to run it after publishing, when a release holds such a task.\n\n## Tests\nA scenario in `tests/scripts/scenarios/` (mark, unmark, the refusal for an open task and `--force`, the list's line), and atm-lib's unit tests for the rule.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-cli/src/commands/release.rs",
+        "crates/atm-lib/src/releases.rs",
+        "docs/agent/",
+        "packaging/README.md",
+        "tests/scripts/scenarios/"
+      ],
+      "created_at": "2026-11-13T04:38:39Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "components": [
+        "cli",
+        "docs"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T04:51:06Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "started_at": "2026-11-13T11:14:00Z",
+      "started_by": "claude:0f56a916",
+      "commit": "7e5871eaa548952a01bb579c95a70a954b8919a1",
+      "completed_at": "2026-11-13T11:42:40Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T11:42:40Z",
+          "kind": "outcome",
+          "text": "`atm release edit <id> --released [YYYY-MM-DD]` (today without a date) and `--planned` (atm-lib `mark_release`): names the tasks done but not merged; refuses while one is open unless `--force`. `atm release list` and the dashboard already show a released release with its date. Seven scenarios and a unit test; docs/agent/commands.md and packaging/README.md (step 5).",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "edb437a8-61c4-8e0f-b648-103e5f96ee1d",
+      "number": 528,
+      "name": "CI: the app's tab-switch timing test failed on main (Next Tab to the List, 416 and 523 ms against 400)",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "app",
+        "dashboard"
+      ],
+      "description": "CI run 43367214532 on `main` (after 0.36.0) failed `performance.spec.ts` \"performance in the app: its tabs (T-525) › a click on a tab, and Next Tab round them all\": `next tab: list` took 416 ms, then 523 ms on the retry, against CI's 400 ms budget. It passed on PR #47's CI, so it is close to the limit.\n\n## Change\n- Measure it locally (`pnpm exec playwright test performance`, after `pnpm run build`), and find what the switch to the List costs: `TaskGrid` is mounted only while shown (T-525), so it is built on every switch to it.\n- Fix the cause (e.g. keep the List mounted once built, hidden while another view shows, or make its first render cheaper), so the List's switch is well under the budget, as the other views are.\n- Never raise the budget or just re-run (AGENTS.md, CI).\n\n## Tests\nThe timing test itself, run several times locally, and the area specs of the views (`kanban`, `list`, `graph`), then the functional e2e suite once.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/tasks/TaskGrid.svelte",
+        "dashboard/src/lib/shell/ViewPanel.svelte",
+        "dashboard/tests/e2e/performance.spec.ts"
+      ],
+      "created_at": "2026-11-13T04:52:06Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T04:52:06Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "components": [
+        "dashboard"
+      ],
+      "related": [
+        "61928c10-f2f0-8950-9f5a-5eef9fd86c26"
+      ],
+      "started_at": "2026-11-13T07:04:52Z",
+      "started_by": "claude:0f56a916",
+      "commit": "fcabf3c4da0667fa3213fa227a02bc51c666ef13",
+      "completed_at": "2026-11-13T07:14:43Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T07:14:43Z",
+          "kind": "outcome",
+          "text": "The List’s rows off screen are no longer laid out or painted until they near the view (`content-visibility: auto` on `.task-card`): the switch to the List of 500 tasks went from 100–120 ms to 52–89 ms locally (CI’s budget 400). Full functional e2e: 434 passed.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "a4398dff-a437-89b2-b646-167afaab0118",
+      "number": 529,
+      "name": "Desktop app: the tab labels slide right and back as the sidebar is shown and hidden",
+      "type": "polish",
+      "priority": "P2",
+      "labels": [
+        "app",
+        "desktop-ui"
+      ],
+      "description": "In the app's title bar (`AppTitleBar.svelte`), the tabs jump when the sidebar is toggled (`dashboard.sidebarOpen`). Make them slide: to the right as the sidebar opens, back to the left as it closes, in step with the sidebar's own animation (same duration and easing, from the tokens).\n\n## Notes\n- No motion with reduced motion (`prefers-reduced-motion`): they move at once, as now.\n- Animate a transform rather than the layout where possible, so the switch stays cheap (the T-525 timing budget).\n- [The desktop UI design](docs/app-desktop-ui-design.md) gets a line on it.\n\n## Tests\nAn app e2e spec: the tabs' position after the toggle both ways, with motion on (as the overview's need-you list test does) and reduced; then the app specs and the functional suite once.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/shell/AppTitleBar.svelte",
+        "dashboard/src/app.css",
+        "docs/app-desktop-ui-design.md",
+        "dashboard/tests/e2e/app.spec.ts"
+      ],
+      "created_at": "2026-11-13T04:52:06Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T04:52:06Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "components": [
+        "dashboard",
+        "docs"
+      ],
+      "started_at": "2026-11-13T11:42:44Z",
+      "started_by": "claude:0f56a916",
+      "commit": "54b90a5572b992ca5162d66ddb731810ba7f1ea8",
+      "completed_at": "2026-11-13T11:46:11Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T11:46:11Z",
+          "kind": "outcome",
+          "text": "With the sidebar open, the title bar’s tabs start at its edge: the bar’s lead (menus, sidebar button) gets a right margin of what the sidebar covers past it, transitioned (0.2 s), at once with reduced motion. E2e checks both positions and both motion settings; full functional suite 436 passed; the design doc §4 says so. Worth a look by eye in the app (the margin’s easing).",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-13T12:03:59Z",
+          "kind": "note",
+          "text": "Its title bar’s `bind:clientWidth` needs ResizeObserver, which jsdom lacks: AppTitleBar’s component tests failed until 54b90a5 stubbed it in tests/unit/setup.ts (found in T-532; the unit tests weren’t run for T-529).",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "5e402c10-8c65-825e-991b-e966254bf196",
+      "number": 530,
+      "name": "Desktop app: the Progress and Activity pills move into the project's tab, at the right of the subtitle line",
+      "type": "polish",
+      "priority": "P2",
+      "labels": [
+        "app",
+        "desktop-ui"
+      ],
+      "description": "In the app, the project's Progress and Activity pills (`projectPills` in `Header.svelte`) belong to the tab's project, so they go into the tab, on the subtitle line (where T-516 put the search and Filters), aligned right; no longer at the title bar's right. The browser keeps them where they are.\n\n## Notes\n- They show only for a project's tab (not the overview), and still open what they open now.\n- On a narrow window they give way before the subtitle text does (it truncates last), and never overlap the search or Filters.\n- [The desktop UI design](docs/app-desktop-ui-design.md) says where they are.\n\n## Tests\nApp e2e: the pills are in the tab's subtitle line, at its right, for a project and not for the overview, and the browser's are unchanged; the area specs, then the functional suite once. Screenshots change in the release task.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/shell/Header.svelte",
+        "dashboard/src/lib/shell/AppTitleBar.svelte",
+        "dashboard/src/app.css",
+        "docs/app-desktop-ui-design.md",
+        "dashboard/tests/e2e/app.spec.ts"
+      ],
+      "created_at": "2026-11-13T04:52:06Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T04:52:06Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "components": [
+        "dashboard",
+        "docs"
+      ],
+      "started_at": "2026-11-13T11:46:15Z",
+      "started_by": "claude:0f56a916",
+      "commit": "1ee6bf0a20880a09cd14ee6c4a67c867bafea741",
+      "completed_at": "2026-11-13T11:53:06Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T11:53:06Z",
+          "kind": "outcome",
+          "text": "In the app, a project’s Progress and Activity are in its tab, at the subtitle line’s right end (TitleBar’s new `trail` snippet), no longer in the title bar; the overview keeps its activity there; under 720 px of tab they give way (a container query). The browser is unchanged. E2e: placement, the panel opens, narrow, the overview; 437 passed. The Linux screenshots of the app’s title bar may change: regenerate in the release task.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "c40a80f9-eafe-89a4-8577-1766b5e94777",
+      "number": 531,
+      "name": "Call it Agentic Task Manager where users see its name (the app's menus and windows, the dashboard), keeping the command atm",
+      "type": "polish",
+      "priority": "P2",
+      "labels": [
+        "app",
+        "dashboard",
+        "distribution"
+      ],
+      "description": "Users see \"atm\" as the product's name: the app's menu bar (`About atm`, `Quit atm`, in `app/src-tauri/src/menu.rs`), its window title and `productName` (`tauri.conf.json`), the dashboard's titles and About dialog, notifications. Use **Agentic Task Manager** there. The command stays `atm`, and so do commands, paths and text about the command (`atm serve`, `atm agents install`).\n\n## Change\n- The app: the menus (\"About Agentic Task Manager\", \"Quit Agentic Task Manager\", …), the window title, the notifications' and badge's app name. `productName` decides the bundle's name (`Agentic Task Manager.app`): check what that changes for the updater (`latest.json`'s archive, the installed app's path), signing and notarizing (`packaging/`), the Homebrew cask and the release script, so an installed 0.36.0 still updates to it in place; if the bundle's name can't change safely, keep it and change only what the menus and windows show, and say why in the outcome.\n- The dashboard: the page's `<title>`, the About dialog, the empty states and any other text naming the product (not the command).\n- README and the What's new entry say so.\n\n## Tests\nThe app's Rust tests for the menu (its items' labels), unit and e2e tests that read the titles; the update from 0.36.0 is checked by hand at the release, with Hakan (as T-522).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "app/src-tauri/tauri.conf.json",
+        "app/src-tauri/src/menu.rs",
+        "dashboard/src/app.html",
+        "dashboard/src/lib/dialogs/AboutDialog.svelte",
+        "packaging/README.md",
+        "README.md"
+      ],
+      "created_at": "2026-11-13T04:52:06Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T04:52:06Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "components": [
+        "dashboard",
+        "docs"
+      ],
+      "started_at": "2026-11-13T11:53:15Z",
+      "started_by": "claude:0f56a916",
+      "commit": "67574c2520bd42204c7f036afda365db6f511e68",
+      "completed_at": "2026-11-13T11:58:54Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T11:58:54Z",
+          "kind": "outcome",
+          "text": "“Agentic Task Manager” in the menus, window title, notifications, update notice and agents dialog; Info.plist sets CFBundleName and CFBundleDisplayName (menu bar, Dock, Finder). productName stays atm: the bundle is still atm.app, so the updater, signing and cask need no change. Commands keep atm. Check at the release with Hakan: the menu bar’s name and an update from 0.36.0.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "d45ae477-1ab1-8d0d-bb03-8bc174fbb273",
+      "number": 532,
+      "name": "Desktop app: reorder the title bar's tabs by dragging them",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "app",
+        "desktop-ui"
+      ],
+      "description": "Found by Hakan: the app's tabs (`AppTitleBar.svelte`) can't be reordered by drag and drop. `AppTabs.move(id, to)` ([app-tabs.svelte.ts](dashboard/src/lib/app-tabs.svelte.ts)) exists for it, but nothing in the title bar calls it, and a mouse-down on the bar starts the window's drag (`start_dragging`).\n\n## Change\n- Dragging a tab sideways moves it among the tabs, as a browser's or Finder's tabs do: the others make room as it passes, it lands where it is let go, and the order is saved with the tabs (`save_tabs`, T-518). A click without moving still selects it; a drag on the bar's free space still moves the window.\n- With the keyboard too: a shortcut, or the tab's context, moves the focused tab left or right (choose one that doesn't clash with the menu's, `menu.rs`), and the [desktop UI design](docs/app-desktop-ui-design.md) says how.\n- Within one window; dragging a tab out to another window is not part of this.\n\n## Tests\nUnit tests for the move (`app-tabs`), and an app e2e spec: drag the third tab to the first place, the order shown and saved, a plain click still selects, the bar's free space still drags the window (`windowCalls`).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/shell/AppTitleBar.svelte",
+        "dashboard/src/lib/app-tabs.svelte.ts",
+        "dashboard/src/app.css",
+        "docs/app-desktop-ui-design.md",
+        "dashboard/tests/e2e/app.spec.ts"
+      ],
+      "created_at": "2026-11-13T11:01:00Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T11:01:00Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "components": [
+        "dashboard",
+        "docs"
+      ],
+      "started_at": "2026-11-13T11:58:59Z",
+      "started_by": "claude:0f56a916",
+      "commit": "91b0fe719b9815c61b0a0adf887e6a2f5e505adb",
+      "completed_at": "2026-11-13T12:03:11Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T12:03:11Z",
+          "kind": "outcome",
+          "text": "The cause: HTML5 drag and drop, which WebKit (the app on macOS and Linux) never starts from a button; the tests ran in Chromium. Now a pointer drag in TitleBarTabs: the tab follows the pointer, the others slide aside (instant with reduced motion), the order is saved; a press under 4 px is a click; ⌃⇧/⌘⇧ with an arrow moves the focused tab. Unit and e2e (a real mouse drag); 438 passed. Try it by eye in the app.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "253be393-7009-85b7-b7c7-e0184be5859b",
+      "number": 533,
+      "name": "Desktop app: the sidebar shows every project's progress",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "app",
+        "desktop-ui"
+      ],
+      "description": "Found by Hakan: in the app's sidebar ([Sidebar.svelte](dashboard/src/lib/shell/Sidebar.svelte)) some projects show no progress. Each row draws a bar from `project.summary?.active_sprint?.percent ?? project.summary?.percent ?? 0`.\n\n## Find out\nWhich projects and why, against the overview's cards, which show progress for the same projects: a summary not loaded yet (or not at all) for projects that aren't open, a `percent` of 0 drawn as an empty bar (a sprint just started), a project without sprints, or the bar hidden by the row's layout.\n\n## Change\n- Every project that isn't missing shows its progress as the overview's card does (the active sprint's, else the project's), from the start and as it changes; a project with nothing to count says so rather than showing an empty bar that reads as missing.\n- If the summary is missing for some projects, fix where it is loaded (the app's `list_projects`), not only the sidebar.\n\n## Tests\nAn app e2e spec with several projects (with and without sprints, one just started, one not opened yet): each row's bar matches its card on the overview; unit tests for whatever computes it.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/shell/Sidebar.svelte",
+        "dashboard/tests/e2e/app.spec.ts"
+      ],
+      "created_at": "2026-11-13T11:01:00Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T11:01:00Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "components": [
+        "dashboard"
+      ],
+      "started_at": "2026-11-13T12:32:04Z",
+      "started_by": "claude:0f56a916",
+      "commit": "ab38a76a0390822176c8062cb304b7343c694b95",
+      "completed_at": "2026-11-13T12:56:40Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T12:56:40Z",
+          "kind": "outcome",
+          "text": "The cause: the sidebar’s bar used the project chooser’s track colour (--surface2), the sidebar’s own background, so a project at 0% (a sprint just started) showed no bar. The track is now --border; each bar says what it counts on hover (the active sprint’s done of total, else the project’s; “no tasks yet”, “not known yet”). Unit and e2e tests; full suite 433 passed, What’s new’s 5 timed out under load and pass alone.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "e9cc8b18-74e9-8fc1-ae6b-e098a9089ee4",
+      "number": 535,
+      "name": "Desktop app: the sidebar the window's full height, the title bar and its tabs only to its right (as Notion's)",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "app",
+        "desktop-ui"
+      ],
+      "description": "Hakan on T-529: the tabs sliding with the sidebar lag and don't line up. Notion splits the window instead: the sidebar is a column the window's full height, and the title bar with the tabs belongs to the area right of it, so the tabs move with that area and need no animation of their own.\n\n## Change\n- **The sidebar:** from the window's top (not under the title bar, `top: 40px` in `Sidebar.svelte`), with a top strip of the title bar's height holding the sidebar button, after room for macOS's traffic lights (`trafficLightPosition`); a mouse-down on the strip's free space drags the window, a double click maximizes it (`onBarMouseDown`). On Windows and Linux the page's menus stay at the window's left (decide: the strip or the title bar), the window buttons at the right of the title bar.\n- **The title bar** (`AppTitleBar.svelte`) starts at the sidebar's edge: no margin over the sidebar (`--sidebar-offset`); with the sidebar open it needs no room for the traffic lights, with it closed it does, and the sidebar button is in it.\n- **T-529's sliding margin goes** (the lead's `margin-right`, `--lead-end`, the `$effect` measuring it, its e2e test), and the design doc's line on it is rewritten.\n\n## Tests\nApp e2e: open, the sidebar starts at the window's top and the first tab at its edge, the button in the sidebar's strip; closed, the tabs after the traffic lights' room and the button in the title bar; the strip drags the window. Unit tests (`AppTitleBar`, `Sidebar` components) updated; the full functional suite once. Checked by eye in `cargo tauri dev` with Hakan.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/shell/AppTitleBar.svelte",
+        "dashboard/src/lib/shell/Sidebar.svelte",
+        "dashboard/src/app.css",
+        "dashboard/tests/e2e/app.spec.ts",
+        "docs/app-desktop-ui-design.md"
+      ],
+      "created_at": "2026-11-13T14:00:19Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T14:00:19Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "components": [
+        "dashboard",
+        "docs"
+      ],
+      "related": [
+        "a4398dff-a437-89b2-b646-167afaab0118"
+      ],
+      "started_at": "2026-11-13T14:01:16Z",
+      "started_by": "claude:0f56a916",
+      "commit": "c0f486e6ab214c28f220ee41eae86a1b55ab30e2",
+      "completed_at": "2026-11-13T14:08:26Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T14:08:26Z",
+          "kind": "outcome",
+          "text": "The window split as Notion’s: the sidebar from the window’s top, a 40 px strip with the traffic lights’ room and the sidebar button (it drags the window); the title bar and tabs only right of it (no margin over it, no traffic-light room while it is open). Closed, the bar is full width with the button. T-529’s sliding margin and its measuring are gone. Unit, e2e (positions, strip drag); 438 passed. On Windows and Linux the menus stay in the title bar. Check by eye in cargo tauri dev.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "35f4b11b-5c26-82e3-b5c9-47efd8c2b64a",
+      "number": 536,
+      "name": "Desktop app: macOS's menu bar says Agentic Task Manager in dev builds too (bundle.macOS.bundleName)",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "app"
+      ],
+      "description": "Hakan: `cargo tauri dev` still shows \"atm\" in the menu bar after T-531. Tauri writes `CFBundleName` into the app's Info.plist from `bundle.macOS.bundleName`, else `productName` (\"atm\"), over the key in `app/src-tauri/Info.plist` (tauri-codegen for dev builds; check the bundler does the same).\n\n## Change\n- Set `bundle.macOS.bundleName` to \"Agentic Task Manager\" in `tauri.conf.json`; `productName` stays `atm`, so the bundle's file is still `atm.app` (the updater, signing and the cask).\n- Drop `CFBundleName` from `Info.plist` (one source), keep `CFBundleDisplayName`, and fix its comment.\n- A Rust test that `bundleName` is the app's name (`menu::APP_NAME`) and `productName` stays `atm`.\n\n## Check\nBy hand: `cargo tauri dev` shows Agentic Task Manager in the menu bar (Hakan).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "app/src-tauri/tauri.conf.json",
+        "app/src-tauri/Info.plist",
+        "app/src-tauri/src/lib.rs"
+      ],
+      "created_at": "2026-11-13T14:00:19Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T14:00:19Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "related": [
+        "c40a80f9-eafe-89a4-8577-1766b5e94777"
+      ],
+      "started_at": "2026-11-13T14:00:26Z",
+      "started_by": "claude:0f56a916",
+      "commit": "fe9626cebb0d38a32b2f15e203475c5565351ef3",
+      "completed_at": "2026-11-13T14:01:16Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T14:01:16Z",
+          "kind": "outcome",
+          "text": "`bundle.macOS.bundleName: Agentic Task Manager` in tauri.conf.json: Tauri writes CFBundleName from it (else productName) in dev builds and bundles, over Info.plist, which no longer has its own CFBundleName. productName stays atm (atm.app). A Rust test checks both. Check by hand in `cargo tauri dev` (restart it: the config is read at build).",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
+    },
+    {
+      "id": "559042ac-c44d-88db-b6d2-4a0dcfa30d99",
+      "number": 537,
+      "name": "Desktop app: the macOS bundle is Agentic Task Manager.app, so the Dock and ⌘-Tab name it",
+      "type": "polish",
+      "priority": "P1",
+      "description": "The Dock and ⌘-Tab name an app after its bundle's file, not its `CFBundleName` (which the menu bar shows, T-536). The bundle is `atm.app` (`productName`), so a release shows \"atm\". Agreed with Hakan: rename the bundle; dev builds (no bundle) keep showing `atm-app`.\n\n## Change\n- `app/src-tauri/tauri.conf.json`: `productName` \"Agentic Task Manager\"; `bundle.macOS.bundleName` is then redundant (drop it). `mainBinaryName`, the identifier and the bundled CLI (`Contents/MacOS/atm`) stay.\n- `packaging/homebrew-cask.sh`: `app` and `binary` paths, `name`; the cask token stays `atm-app`.\n- `.github/workflows/release.yml`: the updater archive and its signature are `Agentic Task Manager.app.tar.gz(.sig)`; the published asset names stay `atm-app-<version>-universal.*`.\n- Comments and docs: `Info.plist`, `menu.rs`, `updater-manifest.mjs`, `packaging/README.md`.\n\n## Tests\n- `lib.rs`'s config test; `tests/scripts/packaging.test.mjs`'s cask rows.\n\nAn update from 0.36.0 replaces the app where it is, so the old `atm.app` keeps its name until reinstalled; the release notes say so.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "app/src-tauri/tauri.conf.json",
+        "app/src-tauri/Info.plist",
+        "app/src-tauri/src/lib.rs",
+        "app/src-tauri/src/menu.rs",
+        "packaging/homebrew-cask.sh",
+        "packaging/updater-manifest.mjs",
+        "packaging/README.md",
+        ".github/workflows/release.yml",
+        "tests/scripts/packaging.test.mjs"
+      ],
+      "created_at": "2026-11-13T17:01:52Z",
+      "updated_at": "2026-11-13T18:42:51Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Updates and renames",
+          "from": "2026-11-13T17:01:52Z"
+        }
+      ],
+      "sprint": "Updates and renames",
+      "related": [
+        "35f4b11b-5c26-82e3-b5c9-47efd8c2b64a"
+      ],
+      "started_at": "2026-11-13T17:02:04Z",
+      "started_by": "claude:0f56a916",
+      "commit": "342c8bbb41b6194f845d54ca95c3ad172360ea39",
+      "completed_at": "2026-11-13T17:04:14Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-13T17:04:14Z",
+          "kind": "outcome",
+          "text": "productName is Agentic Task Manager (bundle Agentic Task Manager.app; bundleName dropped); cask, release workflow, updater archive, tests and docs updated. Dev builds still show atm-app in the Dock. Check at the release: the Dock and ⌘-Tab name, and the cask install.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 49,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/49"
+      },
+      "merged_at": "2026-11-13T18:38:50Z"
     }
   ]
 }
