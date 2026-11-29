@@ -1,0 +1,15 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "files"
+  },
+  "files": [
+    {
+      "path": "docs/adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:1638838a",
+  "at": "2026-11-27T23:11:13Z"
+}
