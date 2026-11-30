@@ -132,6 +132,48 @@ test.describe('All projects board', () => {
     expect(await stripe('blog')).toBe(picked);
   });
 
+  // ATM-796 (IN-14): the projects the Omniboard shows chosen; the address and the browser keep the choice
+  test('a project left out leaves the board and the List; a reload and the address keep it; None and All', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openBoard(page, tasksServer);
+    const projects = page.locator('#board-projects');
+    await expect(projects).toContainText('All projects');
+    await projects.click();
+    await page.locator('#board-projects-menu [data-project="shop"]').click();
+    await page.keyboard.press('Escape');
+    // The fixture's own project is the third
+    await expect(projects).toContainText('2 of 3 projects');
+    await expect(ids(page, 'todo')).toHaveText(['B-1']);
+    await expect(page.locator('#all-board .board-card[data-project="shop"]')).toHaveCount(0);
+    await expect(page).toHaveURL(/[?&]hide=shop(&|$)/);
+
+    // A reload keeps it, and so does the List
+    await page.reload();
+    await expect(ids(page, 'todo')).toHaveText(['B-1']);
+    await page.locator('#overview-tab-list').click();
+    await expect(page).toHaveURL(/\/list\?.*hide=shop/);
+    await expect(page.locator('#overview-panel')).not.toContainText('Password reset');
+    await expect(page.locator('#overview-panel')).toContainText('RSS feed');
+
+    // Remembered without the address saying: the plain board's address gets it back
+    await page.goto('/board');
+    await expect(page).toHaveURL(/[?&]hide=shop(&|$)/);
+    await expect(ids(page, 'todo')).toHaveText(['B-1']);
+
+    // None: nothing on the board, and it says why; All: every project again, and no parameter
+    await projects.click();
+    await page.locator('#board-projects-menu [data-choice="none"]').click();
+    await expect(page.locator('#board-none-shown')).toBeVisible();
+    await expect(page.locator('#all-board')).toHaveCount(0);
+    await expect(projects).toContainText('No projects');
+    await page.locator('#board-projects-menu [data-choice="all"]').click();
+    await page.keyboard.press('Escape');
+    await expect(ids(page, 'todo')).toHaveText(['B-1', 'T-008', 'T-009']);
+    await expect(page).not.toHaveURL(/hide=/);
+  });
+
   test('cards: the project chip, the badges, and the column’s line', async ({ page, tasksServer }) => {
     await openBoard(page, tasksServer);
     const b1 = page.locator('#all-board .board-card[data-project="blog"][data-id="B-1"]');

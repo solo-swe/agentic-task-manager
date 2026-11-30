@@ -47,6 +47,8 @@ export interface Prefs {
   documentFolders: Record<string, string[]>;
   /** The colours picked for projects on the All projects board, by project id (ATM-795): an index of the palette */
   projectColors: Record<string, number>;
+  /** The projects the Omniboard (its Board and List) leaves out, by id (ATM-796) */
+  boardHidden: string[];
 }
 
 function storage(): Storage | null {

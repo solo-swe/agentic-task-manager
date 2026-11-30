@@ -72,7 +72,7 @@ import {
   type OverviewTab,
   type Route,
 } from './routes';
-import { addressParams, formatAddress, withWorkspace, workspaceOf } from './address';
+import { addressParams, formatAddress, withBoardHidden, withWorkspace, workspaceOf } from './address';
 import type { BoardScope } from './allboard';
 import type { BurndownRange } from './burndown';
 import type { ActivityRange } from './insights';
@@ -110,6 +110,12 @@ const NO_VALUES = emptyFilters().status;
 function savedOverviewTab(): OverviewTab {
   const tab = getPref('overviewTab', 'projects');
   return isOverviewTab(tab) ? tab : 'projects';
+}
+
+/** The projects the Omniboard last left out (ATM-796): their ids, none when what is stored isn't a list of them */
+function savedBoardHidden(): string[] {
+  const hidden: unknown = getPref('boardHidden', []);
+  return Array.isArray(hidden) ? hidden.filter((id): id is string => typeof id === 'string') : [];
 }
 
 /** Two Sprint filter selections hold the same values, in any order */
@@ -162,6 +168,9 @@ export class DashboardState {
   boardQuery = $state(getPref('boardQuery', ''));
   /** The All projects board: the active sprints' tasks (the default) or every task (T-340); remembered per browser */
   boardScope = $state<BoardScope>(getPref('boardScope', 'active') === 'all' ? 'all' : 'active');
+  /** The projects the Omniboard last left out (ATM-796), by id: what it shows when its address doesn't say; remembered
+   * per browser */
+  boardHidden = $state.raw<string[]>(savedBoardHidden());
   /** The projects' colours picked for the All projects board (ATM-795), by project id: palette indices */
   projectColorPicks = $state.raw<Record<string, number>>(getPref('projectColors', {}));
   /** Every listed project's tasks and claims, for the overview's views across projects (Agents T-333, Activity T-328,
@@ -1010,6 +1019,14 @@ export class DashboardState {
   setBoardScope(scope: BoardScope) {
     this.boardScope = scope;
     setPref('boardScope', scope);
+  }
+
+  /** The projects the Omniboard leaves out chosen (ATM-796): a step in the page's history, as another filter is, and
+   * remembered for when its address doesn't say */
+  setBoardHidden(hidden: string[]) {
+    this.boardHidden = hidden;
+    setPref('boardHidden', hidden);
+    navigate(withBoardHidden(currentAddress(), hidden));
   }
 
   /** A project's colour on the All projects board picked (ATM-795), or with `null` its own again; kept per browser */

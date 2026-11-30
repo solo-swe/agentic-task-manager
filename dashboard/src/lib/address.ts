@@ -339,6 +339,28 @@ export function withReviewProjects(address: string, projects: readonly string[])
   return formatAddress(params);
 }
 
+/** The projects the Omniboard leaves out (ATM-796): those `?hide=atm,compmd` names, among `known` in its order; `null`
+ * when the address doesn't say (the remembered choice applies) */
+export function boardHiddenOf(address: string, known: readonly string[]): string[] | null {
+  const hide = addressParams(address).get('hide');
+  if (hide === null) return null;
+  const named = new Set(
+    hide
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
+  );
+  return known.filter((id) => named.has(id));
+}
+
+/** `address` (the Omniboard's) leaving out `hidden`; none left out is no parameter */
+export function withBoardHidden(address: string, hidden: readonly string[]): string {
+  const params = addressParams(address);
+  params.delete('hide');
+  if (hidden.length) params.set('hide', hidden.join(','));
+  return formatAddress(params);
+}
+
 /** The page of review `review` of `project`, in the workspace `address` is in, with nothing else open over it (a task's
  * details or a document: ATM-585, a task linking to its review) */
 export function reviewPageOf(address: string, project: string, review: string): string {
