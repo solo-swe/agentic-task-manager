@@ -21978,11 +21978,11 @@
       "description": "The inbox page's filters (inbox IN-16): *Open* becomes *Not processed*, and *Injected* splits by what became of the item's tasks:\n- **Tasks created:** none in a sprint yet;\n- **Planned:** at least one in a sprint, none started;\n- **In progress:** at least one in progress or beyond;\n- **Closed:** all done or skipped.\n\n*Discarded* stays. Derived from the item's tasks' states (atm already gives them, `task_states`), each with its count.\n\n## Tests\nUnit tests for each derivation, including mixed states, a task archived, and a task that is missing; component tests of the filters.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T20:34:21Z",
+      "updated_at": "2026-11-30T20:44:12Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -22001,7 +22001,24 @@
       ],
       "sprint": "Fixes, packs and the next designs",
       "started_at": "2026-11-30T20:34:21Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "a625fb30664985d4d7a3793a7a360670dcca3638",
+      "code_reviews": [
+        {
+          "id": "01a22e33-6f65-74f8-a838-0bb15c345ab4",
+          "ref": "CR-198"
+        }
+      ],
+      "review_requested_at": "2026-11-30T20:44:12Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-11-30T20:44:12Z",
+          "kind": "review",
+          "text": "CR-198: Inbox: states from its tasks, as filters",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539bdb848d0e",
@@ -22053,15 +22070,15 @@
       "description": "The document viewer should render through the same part as CompMD's editor preview (inbox IN-17), `@compmd/devtools` (published, 0.11.0), keeping what atm built on top (the gutter's line numbers, the TOC, links into the viewer, themes and fonts, the review page's rendered side).\n\n## Do\nRead the published package (its README and types, never a local CompMD checkout), compare it with `DocumentViewer.svelte` and `CompMd.svelte`, and write what switching takes: what it gives, what atm keeps, what it costs (size, CSP, both hosts). Propose the tasks, or a request in CompMD's inbox if the page part isn't reusable as is. No code changes.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "docs/viewer-on-devtools-spike.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-28T00:06:38Z",
+      "updated_at": "2026-11-30T20:44:16Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:1638838a",
+      "updated_by": "claude:c8e6a7cf",
       "review": "async",
       "number": 800,
       "components": [
@@ -22076,7 +22093,9 @@
           "from": "2026-11-28T00:06:38Z"
         }
       ],
-      "sprint": "Fixes, packs and the next designs"
+      "sprint": "Fixes, packs and the next designs",
+      "started_at": "2026-11-30T20:44:16Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f79-ee35-7546-b2dc-bf650e491e3f",
