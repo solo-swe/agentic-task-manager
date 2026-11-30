@@ -1,0 +1,512 @@
+diff --git a/dashboard/src/lib/address.ts b/dashboard/src/lib/address.ts
+index 8fedab0f..af1f3f1a 100644
+--- a/dashboard/src/lib/address.ts
++++ b/dashboard/src/lib/address.ts
+@@ -339,6 +339,28 @@ export function withReviewProjects(address: string, projects: readonly string[])
+   return formatAddress(params);
+ }
+ 
++/** The projects the Omniboard leaves out (ATM-796): those `?hide=atm,compmd` names, among `known` in its order; `null`
++ * when the address doesn't say (the remembered choice applies) */
++export function boardHiddenOf(address: string, known: readonly string[]): string[] | null {
++  const hide = addressParams(address).get('hide');
++  if (hide === null) return null;
++  const named = new Set(
++    hide
++      .split(',')
++      .map((id) => id.trim())
++      .filter(Boolean),
++  );
++  return known.filter((id) => named.has(id));
++}
++
++/** `address` (the Omniboard's) leaving out `hidden`; none left out is no parameter */
++export function withBoardHidden(address: string, hidden: readonly string[]): string {
++  const params = addressParams(address);
++  params.delete('hide');
++  if (hidden.length) params.set('hide', hidden.join(','));
++  return formatAddress(params);
++}
++
+ /** The page of review `review` of `project`, in the workspace `address` is in, with nothing else open over it (a task's
+  * details or a document: ATM-585, a task linking to its review) */
+ export function reviewPageOf(address: string, project: string, review: string): string {
+diff --git a/dashboard/src/lib/overview/BoardProjects.svelte b/dashboard/src/lib/overview/BoardProjects.svelte
+new file mode 100644
+index 00000000..5586fbc0
+--- /dev/null
++++ b/dashboard/src/lib/overview/BoardProjects.svelte
+@@ -0,0 +1,151 @@
++<script lang="ts">
++  // The Omniboard's project filter (ATM-796, inbox IN-14): each project shown or left out, with All and None. The page
++  // keeps the choice in its address (`?hide=`) and remembers it; this shows it and says what is shown
++  import { DropdownMenu } from 'bits-ui';
++  import Icon from '../ui/Icon.svelte';
++
++  let {
++    projects,
++    hidden,
++    onchoose,
++  }: {
++    /** The projects it can show, in the page's order */
++    projects: readonly { id: string; name: string }[];
++    /** Those left out */
++    hidden: readonly string[];
++    /** Another choice: the projects left out, in the projects' order */
++    onchoose: (hidden: string[]) => void;
++  } = $props();
++
++  let open = $state(false);
++  const left = $derived(new Set(hidden));
++  const showing = $derived(projects.filter((p) => !left.has(p.id)));
++  const label = $derived(
++    showing.length === projects.length
++      ? 'All projects'
++      : showing.length === 0
++        ? 'No projects'
++        : showing.length === 1
++          ? showing[0]!.name
++          : `${showing.length} of ${projects.length} projects`,
++  );
++
++  /** `id` shown, or left out, the others as they are, in the projects' order */
++  function toggle(id: string) {
++    const leftOutNext = (p: { id: string }) => (p.id === id ? !left.has(id) : left.has(p.id));
++    onchoose(projects.filter(leftOutNext).map((p) => p.id));
++  }
++</script>
++
++<span class="board-projects-anchor">
++  <DropdownMenu.Root bind:open>
++    <DropdownMenu.Trigger>
++      {#snippet child({ props })}
++        <button
++          {...props}
++          class="board-projects"
++          id="board-projects"
++          aria-label="Projects: {label}; choose others"
++          data-hidden={hidden.join(',')}
++          ><Icon name="folder" size={14} /><span class="board-projects-label">{label}</span><Icon
++            name="chevron-down"
++            size={14}
++          /></button
++        >
++      {/snippet}
++    </DropdownMenu.Trigger>
++    <DropdownMenu.ContentStatic preventScroll={false} aria-label="Projects">
++      {#snippet child({ props })}
++        <span {...props} class="menu board-projects-menu" id="board-projects-menu">
++          <DropdownMenu.Item closeOnSelect={false} onSelect={() => onchoose([])}>
++            {#snippet child({ props })}
++              <button {...props} class="menu-item" data-choice="all">All</button>
++            {/snippet}
++          </DropdownMenu.Item>
++          <DropdownMenu.Item closeOnSelect={false} onSelect={() => onchoose(projects.map((p) => p.id))}>
++            {#snippet child({ props })}
++              <button {...props} class="menu-item" data-choice="none">None</button>
++            {/snippet}
++          </DropdownMenu.Item>
++          <DropdownMenu.Separator class="menu-separator" />
++          {#each projects as project (project.id)}
++            <DropdownMenu.CheckboxItem
++              checked={!left.has(project.id)}
++              closeOnSelect={false}
++              onCheckedChange={() => toggle(project.id)}
++            >
++              {#snippet child({ props, checked })}
++                <button {...props} class="menu-item" data-project={project.id}
++                  ><span class="board-projects-check"
++                    >{#if checked}<Icon name="check" size={14} />{/if}</span
++                  >{project.name}</button
++                >
++              {/snippet}
++            </DropdownMenu.CheckboxItem>
++          {/each}
++        </span>
++      {/snippet}
++    </DropdownMenu.ContentStatic>
++  </DropdownMenu.Root>
++</span>
++
++<style>
++  .board-projects-anchor {
++    position: relative;
++    display: inline-flex;
++  }
++  .board-projects {
++    display: inline-flex;
++    align-items: center;
++    gap: var(--space-3);
++    height: 28px;
++    padding: 0 var(--space-4);
++    border: 1px solid var(--border);
++    border-radius: var(--radius-pill);
++    background: var(--surface);
++    color: var(--text);
++    font: inherit;
++    font-size: var(--text-sm);
++    cursor: pointer;
++    white-space: nowrap;
++  }
++  .board-projects:hover {
++    border-color: var(--accent);
++  }
++  .board-projects-label {
++    max-width: 14rem;
++    overflow: hidden;
++    text-overflow: ellipsis;
++  }
++  .board-projects-menu {
++    gap: var(--space-1);
++  }
++  .board-projects-menu :global(.menu-item) {
++    display: flex;
++    align-items: center;
++    gap: var(--space-3);
++    width: 100%;
++    padding: var(--space-3) var(--space-4);
++    border: none;
++    border-radius: var(--radius-md);
++    background: none;
++    color: var(--text);
++    font: inherit;
++    font-size: var(--text-sm);
++    text-align: left;
++    cursor: pointer;
++  }
++  .board-projects-menu :global(.menu-item:hover),
++  .board-projects-menu :global(.menu-item[data-highlighted]) {
++    background: var(--surface2);
++  }
++  .board-projects-menu :global(.menu-separator) {
++    height: 1px;
++    margin: var(--space-1) 0;
++    background: var(--border);
++  }
++  .board-projects-check {
++    display: inline-flex;
++    width: 14px;
++  }
++</style>
+diff --git a/dashboard/src/lib/overview/ProjectsOverview.svelte b/dashboard/src/lib/overview/ProjectsOverview.svelte
+index 50acf646..4067babc 100644
+--- a/dashboard/src/lib/overview/ProjectsOverview.svelte
++++ b/dashboard/src/lib/overview/ProjectsOverview.svelte
+@@ -3,9 +3,13 @@
+   // first; or, on the Omniboard tab, every project's tasks in one board (T-259, T-266); or every project's agents
+   // (T-333). "Hide inactive projects" leaves out projects with no open work and nothing done lately, on every tab; it
+   // shows only when there is such a project.
++  import { page as router } from '$app/state';
++  import { untrack } from 'svelte';
+   import { BOARD_SCOPES, withoutActiveSprint } from '../allboard';
+   import { ACTIVE_DAYS, isActive, orderProjects } from '../projects';
+-  import type { Item } from '../address';
++  import { addressOf, boardHiddenOf, withBoardHidden, type Item } from '../address';
++  import { currentAddress, navigate } from '../navigation';
++  import BoardProjects from './BoardProjects.svelte';
+   import { inApp } from '../api/http';
+   import type { OverviewTab } from '../routes';
+   import { dashboard } from '../state.svelte';
+@@ -27,7 +31,6 @@
+   // How many projects the option hides (or would): it shows only when there is one
+   const inactive = $derived(ordered.length - active.length);
+   const tab = $derived(dashboard.overviewTab);
+-  const noSprint = $derived(withoutActiveSprint(shown, dashboard.boardScope));
+   // The page's items (ATM-752): Overview, Tasks, Code Reviews, Analysis; Tasks' and Analysis' views as sub-tabs
+   const item = $derived(itemOfOverviewTab(tab));
+   const items = Object.keys(ALL_ITEM_VIEWS) as Item[];
+@@ -51,6 +54,20 @@
+   } as const satisfies Record<OverviewTab, IconName>;
+   const subViews = $derived((ALL_ITEM_VIEWS[item] ?? []).map((id) => ({ id, label: LABELS[id], icon: ICONS[id] })));
+   const onTasks = $derived(tab === 'board' || tab === 'list');
++
++  // The projects the Omniboard (its Board and List) leaves out (ATM-796): the address's `?hide=`, so a reload, Back and
++  // a link keep them; without it, the last choice. One the workspace doesn't list is left out of it
++  const known = $derived(ordered.map((p) => p.id));
++  const addressHidden = $derived(boardHiddenOf(addressOf(router.url), known));
++  const hidden = $derived(addressHidden ?? dashboard.boardHidden.filter((id) => known.includes(id)));
++  const onTasksShown = $derived(shown.filter((p) => !hidden.includes(p.id)));
++  const noSprint = $derived(withoutActiveSprint(onTasksShown, dashboard.boardScope));
++  // The remembered choice written into the address, so the page's link opens the same board
++  $effect(() => {
++    if (onTasks && addressHidden === null && hidden.length) {
++      untrack(() => navigate(withBoardHidden(currentAddress(), hidden), { replace: true }));
++    }
++  });
+   const selectItem = (next: Item) => next !== item && dashboard.selectOverviewTab(ALL_ITEM_VIEWS[next]![0]);
+ </script>
+ 
+@@ -104,6 +121,9 @@
+           >
+         {/each}
+       </span>
++      {#if shown.length > 1 || hidden.length}
++        <BoardProjects projects={shown} {hidden} onchoose={(next) => dashboard.setBoardHidden(next)} />
++      {/if}
+       {#if tab === 'board'}
+         <label class="projects-active-only"
+           ><input
+@@ -140,10 +160,12 @@
+     role="tabpanel"
+     aria-labelledby={subViews.length > 1 ? `overview-tab-${tab}` : `item-${item}`}
+   >
+-    {#if tab === 'board'}
+-      <AllProjectsBoard projects={shown} />
++    {#if onTasks && !onTasksShown.length && shown.length}
++      <p class="kanban-empty" id="board-none-shown">Every project is left out: choose those to show under Projects.</p>
++    {:else if tab === 'board'}
++      <AllProjectsBoard projects={onTasksShown} />
+     {:else if tab === 'list'}
+-      <AllProjectsList projects={shown} />
++      <AllProjectsList projects={onTasksShown} />
+     {:else if tab === 'agents'}
+       <OverviewAgents projects={shown} />
+     {:else if tab === 'progress'}
+diff --git a/dashboard/src/lib/prefs.ts b/dashboard/src/lib/prefs.ts
+index bb82285d..4f2941e6 100644
+--- a/dashboard/src/lib/prefs.ts
++++ b/dashboard/src/lib/prefs.ts
+@@ -47,6 +47,8 @@ export interface Prefs {
+   documentFolders: Record<string, string[]>;
+   /** The colours picked for projects on the All projects board, by project id (ATM-795): an index of the palette */
+   projectColors: Record<string, number>;
++  /** The projects the Omniboard (its Board and List) leaves out, by id (ATM-796) */
++  boardHidden: string[];
+ }
+ 
+ function storage(): Storage | null {
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index adb29f05..04157508 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -72,7 +72,7 @@ import {
+   type OverviewTab,
+   type Route,
+ } from './routes';
+-import { addressParams, formatAddress, withWorkspace, workspaceOf } from './address';
++import { addressParams, formatAddress, withBoardHidden, withWorkspace, workspaceOf } from './address';
+ import type { BoardScope } from './allboard';
+ import type { BurndownRange } from './burndown';
+ import type { ActivityRange } from './insights';
+@@ -112,6 +112,12 @@ function savedOverviewTab(): OverviewTab {
+   return isOverviewTab(tab) ? tab : 'projects';
+ }
+ 
++/** The projects the Omniboard last left out (ATM-796): their ids, none when what is stored isn't a list of them */
++function savedBoardHidden(): string[] {
++  const hidden: unknown = getPref('boardHidden', []);
++  return Array.isArray(hidden) ? hidden.filter((id): id is string => typeof id === 'string') : [];
++}
++
+ /** Two Sprint filter selections hold the same values, in any order */
+ function sameSelection(a: readonly string[], b: readonly string[]): boolean {
+   return a.length === b.length && a.every((v) => b.includes(v));
+@@ -162,6 +168,9 @@ export class DashboardState {
+   boardQuery = $state(getPref('boardQuery', ''));
+   /** The All projects board: the active sprints' tasks (the default) or every task (T-340); remembered per browser */
+   boardScope = $state<BoardScope>(getPref('boardScope', 'active') === 'all' ? 'all' : 'active');
++  /** The projects the Omniboard last left out (ATM-796), by id: what it shows when its address doesn't say; remembered
++   * per browser */
++  boardHidden = $state.raw<string[]>(savedBoardHidden());
+   /** The projects' colours picked for the All projects board (ATM-795), by project id: palette indices */
+   projectColorPicks = $state.raw<Record<string, number>>(getPref('projectColors', {}));
+   /** Every listed project's tasks and claims, for the overview's views across projects (Agents T-333, Activity T-328,
+@@ -1012,6 +1021,14 @@ export class DashboardState {
+     setPref('boardScope', scope);
+   }
+ 
++  /** The projects the Omniboard leaves out chosen (ATM-796): a step in the page's history, as another filter is, and
++   * remembered for when its address doesn't say */
++  setBoardHidden(hidden: string[]) {
++    this.boardHidden = hidden;
++    setPref('boardHidden', hidden);
++    navigate(withBoardHidden(currentAddress(), hidden));
++  }
++
+   /** A project's colour on the All projects board picked (ATM-795), or with `null` its own again; kept per browser */
+   pickProjectColor(id: string, index: number | null) {
+     const rest = Object.fromEntries(Object.entries(this.projectColorPicks).filter(([key]) => key !== id));
+diff --git a/dashboard/tests/e2e/all-projects-board.spec.ts b/dashboard/tests/e2e/all-projects-board.spec.ts
+index 8e1ed539..4f7acbef 100644
+--- a/dashboard/tests/e2e/all-projects-board.spec.ts
++++ b/dashboard/tests/e2e/all-projects-board.spec.ts
+@@ -132,6 +132,48 @@ test.describe('All projects board', () => {
+     expect(await stripe('blog')).toBe(picked);
+   });
+ 
++  // ATM-796 (IN-14): the projects the Omniboard shows chosen; the address and the browser keep the choice
++  test('a project left out leaves the board and the List; a reload and the address keep it; None and All', async ({
++    page,
++    tasksServer,
++  }) => {
++    await openBoard(page, tasksServer);
++    const projects = page.locator('#board-projects');
++    await expect(projects).toContainText('All projects');
++    await projects.click();
++    await page.locator('#board-projects-menu [data-project="shop"]').click();
++    await page.keyboard.press('Escape');
++    // The fixture's own project is the third
++    await expect(projects).toContainText('2 of 3 projects');
++    await expect(ids(page, 'todo')).toHaveText(['B-1']);
++    await expect(page.locator('#all-board .board-card[data-project="shop"]')).toHaveCount(0);
++    await expect(page).toHaveURL(/[?&]hide=shop(&|$)/);
++
++    // A reload keeps it, and so does the List
++    await page.reload();
++    await expect(ids(page, 'todo')).toHaveText(['B-1']);
++    await page.locator('#overview-tab-list').click();
++    await expect(page).toHaveURL(/\/list\?.*hide=shop/);
++    await expect(page.locator('#overview-panel')).not.toContainText('Password reset');
++    await expect(page.locator('#overview-panel')).toContainText('RSS feed');
++
++    // Remembered without the address saying: the plain board's address gets it back
++    await page.goto('/board');
++    await expect(page).toHaveURL(/[?&]hide=shop(&|$)/);
++    await expect(ids(page, 'todo')).toHaveText(['B-1']);
++
++    // None: nothing on the board, and it says why; All: every project again, and no parameter
++    await projects.click();
++    await page.locator('#board-projects-menu [data-choice="none"]').click();
++    await expect(page.locator('#board-none-shown')).toBeVisible();
++    await expect(page.locator('#all-board')).toHaveCount(0);
++    await expect(projects).toContainText('No projects');
++    await page.locator('#board-projects-menu [data-choice="all"]').click();
++    await page.keyboard.press('Escape');
++    await expect(ids(page, 'todo')).toHaveText(['B-1', 'T-008', 'T-009']);
++    await expect(page).not.toHaveURL(/hide=/);
++  });
++
+   test('cards: the project chip, the badges, and the column’s line', async ({ page, tasksServer }) => {
+     await openBoard(page, tasksServer);
+     const b1 = page.locator('#all-board .board-card[data-project="blog"][data-id="B-1"]');
+diff --git a/dashboard/tests/unit/BoardProjects.component.test.ts b/dashboard/tests/unit/BoardProjects.component.test.ts
+new file mode 100644
+index 00000000..883632b0
+--- /dev/null
++++ b/dashboard/tests/unit/BoardProjects.component.test.ts
+@@ -0,0 +1,68 @@
++import { fireEvent, render, screen } from '@testing-library/svelte';
++import { describe, expect, it, vi } from 'vitest';
++import BoardProjects from '../../src/lib/overview/BoardProjects.svelte';
++import { settled } from './components.helpers';
++
++// The Omniboard's project filter (lib/overview/BoardProjects.svelte, ATM-796): each project shown or left out, with
++// All and None; the projects left out are given and each change reported (the page keeps them in its address)
++
++const projects = [
++  { id: 'atm', name: 'Agentic Task Manager' },
++  { id: 'compmd', name: 'CompMD' },
++  { id: 'blog', name: 'Blog' },
++];
++
++function show(hidden: string[] = []) {
++  const onchoose = vi.fn();
++  const result = render(BoardProjects, { projects, hidden, onchoose });
++  return { ...result, onchoose, button: result.container.querySelector('#board-projects') as HTMLElement };
++}
++
++/** Open the menu as the keyboard does (jsdom's pointer events carry no pointer type, which Bits UI's trigger reads) */
++async function openMenu(button: HTMLElement) {
++  button.focus();
++  await fireEvent.keyDown(button, { key: 'Enter' });
++  await settled();
++}
++
++describe('BoardProjects', () => {
++  it('says what is shown: all projects, none, one by its name, or how many of them', () => {
++    expect(show().button.textContent).toContain('All projects');
++    expect(show(['atm', 'compmd', 'blog']).button.textContent).toContain('No projects');
++    expect(show(['atm', 'blog']).button.textContent).toContain('CompMD');
++    const { button } = show(['blog']);
++    expect(button.textContent).toContain('2 of 3 projects');
++    expect(button.getAttribute('data-hidden')).toBe('blog');
++  });
++
++  it('lists All, None, then each project, ticked when shown', async () => {
++    const { button } = show(['compmd']);
++    await openMenu(button);
++    const choices = [...document.querySelectorAll<HTMLElement>('#board-projects-menu [data-choice]')];
++    expect(choices.map((i) => i.dataset.choice)).toEqual(['all', 'none']);
++    const items = [...document.querySelectorAll<HTMLElement>('#board-projects-menu [data-project]')];
++    expect(items.map((i) => i.dataset.project)).toEqual(['atm', 'compmd', 'blog']);
++    expect(items.map((i) => i.getAttribute('aria-checked'))).toEqual(['true', 'false', 'true']);
++  });
++
++  it('a project picked is left out, in the projects’ order; picked again, shown', async () => {
++    const one = show(['blog']);
++    await openMenu(one.button);
++    await fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Agentic Task Manager' }));
++    expect(one.onchoose).toHaveBeenLastCalledWith(['atm', 'blog']);
++    one.unmount();
++    const two = show(['atm', 'blog']);
++    await openMenu(two.button);
++    await fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Blog' }));
++    expect(two.onchoose).toHaveBeenLastCalledWith(['atm']);
++  });
++
++  it('All shows every project, None leaves every one out', async () => {
++    const { button, onchoose } = show(['atm']);
++    await openMenu(button);
++    await fireEvent.click(screen.getByRole('menuitem', { name: 'All' }));
++    expect(onchoose).toHaveBeenLastCalledWith([]);
++    await fireEvent.click(screen.getByRole('menuitem', { name: 'None' }));
++    expect(onchoose).toHaveBeenLastCalledWith(['atm', 'compmd', 'blog']);
++  });
++});
+diff --git a/dashboard/tests/unit/address.test.ts b/dashboard/tests/unit/address.test.ts
+index a1a6b877..cb2bfcb0 100644
+--- a/dashboard/tests/unit/address.test.ts
++++ b/dashboard/tests/unit/address.test.ts
+@@ -6,6 +6,7 @@ import {
+   ALL_ITEMS,
+   addressOf,
+   addressParams,
++  boardHiddenOf,
+   formatAddress,
+   isPagePath,
+   itemOf,
+@@ -17,6 +18,7 @@ import {
+   reviewListOf,
+   reviewOf,
+   reviewProjectsOf,
++  withBoardHidden,
+   withReview,
+   withReviewList,
+   withReviewProjects,
+@@ -48,6 +50,36 @@ describe('the All reviews project filter in the address', () => {
+     expect(reviewProjectsOf(written, known)).toEqual(['compmd', 'blog']);
+   });
+ });
++
++// The Omniboard's project filter in its address (ATM-796): the projects it leaves out
++describe('the Omniboard project filter in the address', () => {
++  const known = ['atm', 'compmd', 'blog'];
++
++  it('reads the projects left out, in the workspace’s order; unknown and empty ones are dropped', () => {
++    expect(boardHiddenOf('/board?hide=compmd', known)).toEqual(['compmd']);
++    expect(boardHiddenOf('/list?hide=blog,atm', known)).toEqual(['atm', 'blog']);
++    expect(boardHiddenOf('/board?hide=atm,gone,,%20compmd%20', known)).toEqual(['atm', 'compmd']);
++    // None: every project left out
++    expect(boardHiddenOf('/board?hide=atm,compmd,blog', known)).toEqual(known);
++    expect(boardHiddenOf('/w/work/board?hide=blog&q=x', known)).toEqual(['blog']);
++  });
++
++  it('says when the address doesn’t say, so the remembered choice applies', () => {
++    expect(boardHiddenOf('/board', known)).toBeNull();
++    expect(boardHiddenOf('/list?q=x', known)).toBeNull();
++    // Said, though empty or of no known project: nothing left out
++    expect(boardHiddenOf('/board?hide=', known)).toEqual([]);
++    expect(boardHiddenOf('/board?hide=gone', known)).toEqual([]);
++  });
++
++  it('writes them as one parameter, none when every project shows, keeping the rest of the address', () => {
++    expect(withBoardHidden('/board', ['atm', 'compmd'])).toBe('/board?hide=atm,compmd');
++    expect(withBoardHidden('/board?hide=atm&task=T-1', [])).toBe('/board?task=T-1');
++    expect(withBoardHidden('/w/work/list', ['blog'])).toBe('/w/work/list?hide=blog');
++    // Read back as written
++    expect(boardHiddenOf(withBoardHidden('/board', ['blog', 'atm']), known)).toEqual(['atm', 'blog']);
++  });
++});
+ import { VIEWS } from '../../src/lib/tabs';
+ import { OVERVIEW_PATHS, PROJECT_TABS, REVIEW_SECTION_PATHS } from '../../src/params';
+ 
