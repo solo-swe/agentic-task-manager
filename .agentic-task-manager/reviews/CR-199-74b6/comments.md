@@ -35,3 +35,11 @@
     **Not tested:** the app's WebKit worker.
 
     Shall I put the five in CompMD's inbox, Mermaid first?
+    - **Hakan Serce** · 2026-11-30T22:28:43Z · c6
+      Hmm. Mermaid and all other components draw fine with editor plugins, as well as devtool on the website. So, it is not a bug, but probably something related with how we are trying to use it. I want to dig into this further, but not at this tim.e Let's punt this task to backlog for now, with a summary of my message here. We'll get back to this one later.
+      - **claude:c8e6a7cf** · 2026-11-30T22:29:19Z · c7
+        Understood: W121 is most likely how the spike called devtools, not a CompMD bug. Nothing goes to CompMD's inbox.
+
+        ATM-800 is now in the backlog, and its description has a summary of your message and where to start when it comes back (why Mermaid failed in the spike first).
+
+        It's still in review, though, and atm only lets a task out of review by your decision. If you mark CR-199 "changes requested", I'll move ATM-800 back to to do.

@@ -7,7 +7,7 @@ tasks = ["ATM-800"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-30T20:46:17Z
-updated = 2026-11-30T21:07:03Z
+updated = 2026-11-30T22:29:19Z
 +++
 
 The spike for IN-17, from the published `@compmd/devtools` 0.14.0 (README, types), no code changes.
