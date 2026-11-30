@@ -356,3 +356,51 @@ The same but for two rows, both noise:
 the frames' runtime 100,084 → 106,162 bytes (+6.1%); the dashboard's page unchanged (1,165,663 bytes). The
 WebAssembly's growth costs only its load, once per page, as above. It is CompMD's to explain (its releases have no
 notes); nothing in atm's use grows with it.
+
+## CompMD 0.14.0 (ATM-802)
+
+From 0.12.0, skipping 0.13.0. Nothing a host must change: atm builds and its checks pass with no change but the pins.
+The two releases are mostly CompMD's editor support; what reaches atm is the sandbox's highlighting, which now
+tokenizes each line whole (Shiki's time limit off), and tree fields a host must ask for, which atm doesn't
+(`docs/security-architecture.md`).
+
+Measured as for 0.12.0 (above): on this Mac, atm 0.44.0 otherwise unchanged, 0.14.0 and then 0.12.0 one after the
+other the same morning, medians of three; the timed e2e tests (`--project timed --no-deps`, one worker) and the real
+review (`--project measure --no-deps --workers 1`).
+
+**The timed e2e tests** (Chromium; 0.12.0 → 0.14.0):
+
+| | 0.12.0 | 0.14.0 |
+|---|---|---|
+| A jump to a long review's last file: sheets set / styles read | 0 / 0 | 0 / 0 |
+| The long review: the first file drawn / settled | 45 / 80 ms | 36 / 81 ms |
+| The long review: the slowest frame after it settled | 31 ms | 32 ms |
+| The long review: DOM nodes alive after down and back | 22,418 | 22,418 |
+| A file far down a large review: total | 78 ms | 82 ms |
+| The + following the pointer: median / slowest frame | 33 / 34 ms | 33 / 34 ms |
+| Tab switches (500 tasks): Kanban / Progress / Agents / Graph / List | 22 / 48 / 62 / 62 / 85 ms | 30 / 48 / 62 / 63 / 84 ms |
+| A reload that changes the data: Graph / Kanban / Progress | 54 / 47 / 58 ms | 54 / 47 / 60 ms |
+| Resolve shown | 46 ms | 44 ms |
+
+All within their run-to-run spread: the long review's first file 38–52 ms on 0.12.0 and 34–47 on 0.14.0; the Kanban
+switch 18–27 and 27–32 ms (it draws no CompMD).
+
+**The real review** (CompMD's CR-1, 94 files; 0.12.0 → 0.14.0):
+
+| | Chromium | WebKit |
+|---|---|---|
+| Opening: the first file drawn | 119 → 126 ms | 156 → 160 ms |
+| Opening: blocked | 83 → 83 ms | 149 → 166 ms |
+| Opening: busy until | 244 → 241 ms | 294 → 289 ms |
+| Scrolled to the end: the last file drawn | 1,926 → 1,939 ms | 2,025 → 2,027 ms |
+| Scrolling: blocked | 117 → 117 ms | 56 → 56 ms |
+| A jump to the top: blocked | 0 → 0 ms | 74 → 72 ms |
+| A jump to the end: blocked | 0 → 0 ms | 140 → 85 ms |
+| The sides: their time at atm in all (the slowest) | 11.1 → 10.6 s (107 → 106 ms) | 1.32 → 1.29 s (97 → 96 ms) |
+
+No change outside the runs' spread: WebKit's opening blocked 141–216 ms on 0.12.0 and 162–218 on 0.14.0, its jump to
+the end 126–140 and 81–141 ms. Chromium's busy until stayed low on both: the dashboard had loaded CompMD's WebAssembly
+before the review opened in every run.
+
+**Sizes:** CompMD's WebAssembly 3,834,657 → 3,877,215 bytes (+1.1%); `compmd.js` (135,209 bytes), the frames' runtime
+(106,162 bytes) and the dashboard's page (1,178,943 bytes) unchanged.

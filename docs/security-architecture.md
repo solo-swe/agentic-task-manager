@@ -1484,6 +1484,19 @@ differs from 0.9:
 - `minimumReleaseAgeExclude` names the 0.12.0 packages, released today by CompMD's author.
 - **CompMD's guide for agents** is its `spec/llms.txt` at `v0.12.0` (commit `1c687b3b7667`), unchanged since `v0.10.0`.
 
+**CompMD 0.14.0 (ATM-802).** As 0.12.0 was (above), skipping 0.13.0: the four `@compmd/*` packages at 0.14.0
+(`@compmd/host` and `@compmd/registry` 0.14.0 with them), the crates at `=0.14.0` (`compmd-pack` 0.14.0); no dependency
+added or removed, on either side. The two releases are mostly CompMD's editor support (its language server, Neovim,
+Emacs, Helix), which atm doesn't ship. At atm's boundary nothing changes:
+- **The serving contract and the plugin:** `compmd-host`'s and `tauri-plugin-compmd`'s code is unchanged between the
+  tags (only their manifests and READMEs); the routes, the registry client and I26 are as in 0.12.0.
+- **The frames:** the sandbox's only change is in its code highlighting (Shiki tokenizes each line whole, with no time
+  limit, so a line is never left half highlighted on a busy machine); the frames' policies are as before.
+- **The tree:** a component's `doc` and `examples` in its signature (spec draft 23, W127) and definitions' examples in the
+  expanded tree (draft 24) only when a host asks for them; atm doesn't, and task text defines no components.
+- `minimumReleaseAgeExclude` names the 0.14.0 packages, released today by CompMD's author.
+- **CompMD's guide for agents** is its `spec/llms.txt` at `v0.14.0` (commit `e492be791bbc`), unchanged since `v0.10.0`.
+
 **Three more bundled packs (ATM-791).** `@comp-markdown/wireframe` 0.1.1, `@comp-markdown/card` and
 `@comp-markdown/columns` 0.1.0 join Mermaid in `dashboard/compmd.config.json`: pinned exactly from the lockfile, ambient,
 strict (the default level; `imports: "listed"` unchanged, so text still imports nothing else). Packs' own release

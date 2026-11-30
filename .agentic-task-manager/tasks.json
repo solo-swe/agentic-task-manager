@@ -2035,7 +2035,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 802,
+    "next_number": 803,
     "review": "async"
   },
   "tasks": [
@@ -22099,6 +22099,45 @@
         "dashboard",
         "docs"
       ]
+    },
+    {
+      "id": "01a22aeb-0b86-7128-b2fa-2768b87cf6bc",
+      "name": "CompMD 0.14.0",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "compmd"
+      ],
+      "description": "Upgrade CompMD from 0.12.0 to 0.14.0, the way ATM-791 did for 0.12.0, from the published packages and crates.\n\n## Change\n- `dashboard/package.json`: `@compmd/processor`, `render`, `sandbox` and `vite` at 0.14.0; `pnpm-lock.yaml`.\n- `dashboard/pnpm-workspace.yaml`: `|| 0.14.0` on each `@compmd/*` entry of `minimumReleaseAgeExclude`.\n- `Cargo.toml`: `tauri-plugin-compmd` and `compmd-host` at `=0.14.0`; `Cargo.lock`.\n- `docs/agent/compmd-llms.txt`: the guide from the 0.14.0 package (its header, and its body where it changed).\n- `docs/security-architecture.md`: an entry for what 0.13 and 0.14 change at atm's boundary (new routes, frame policies, network use).\n- Fix what the upgrade breaks, in atm's code and tests.\n\n## Tests\n`pnpm run check`, the unit tests, the CompMD-heavy specs, then the full functional e2e; `cargo build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo deny check`.\n\n## Performance\nAs in `docs/review-performance.md`'s CompMD 0.12.0 section: the timed e2e and the real review (`--project measure`), three runs each, medians, and the bundle sizes, 0.12.0 against 0.14.0, in a new section. On a quiet machine.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "dashboard/package.json",
+        "dashboard/pnpm-lock.yaml",
+        "dashboard/pnpm-workspace.yaml",
+        "Cargo.toml",
+        "Cargo.lock",
+        "docs/agent/compmd-llms.txt",
+        "docs/security-architecture.md",
+        "docs/review-performance.md"
+      ],
+      "created_at": "2026-11-30T05:26:16Z",
+      "updated_at": "2026-11-30T05:26:21Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Fixes, packs and the next designs",
+          "from": "2026-11-30T05:26:16Z"
+        }
+      ],
+      "sprint": "Fixes, packs and the next designs",
+      "review": "async",
+      "number": 802,
+      "started_at": "2026-11-30T05:26:21Z",
+      "started_by": "claude:c8e6a7cf"
     }
   ]
 }
