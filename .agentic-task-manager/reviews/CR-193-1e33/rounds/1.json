@@ -1,0 +1,22 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "0159bf2c945d6aaa12c4c84eb8b8aa87cc7d10f8",
+    "head": "11158a61bfae9dd6ac5ab86875b5647c61e14ad7"
+  },
+  "files": [
+    {
+      "path": "dashboard/src/app.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/detail.spec.ts",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-11-30T00:28:21Z"
+}

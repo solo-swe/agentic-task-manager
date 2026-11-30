@@ -1,0 +1,294 @@
+diff --git a/dashboard/src/lib/reviews/page.ts b/dashboard/src/lib/reviews/page.ts
+index 69bed877..56568e13 100644
+--- a/dashboard/src/lib/reviews/page.ts
++++ b/dashboard/src/lib/reviews/page.ts
+@@ -1,6 +1,7 @@
+ // A review's page's own logic (docs/code-review-design.md §3.11, ATM-574): the files as a tree, what each file's patch
+ // adds and removes, where its chains go in the round shown, and the key a file's *viewed* tick is kept under.
+-import type { Chain, PlacedChain, ReviewEntry, ViewFile } from './types';
++import type { ChangeResult } from '../api/review-changes';
++import type { Chain, PlacedChain, ReviewEntry, ReviewPageData, ViewFile } from './types';
+ 
+ /** How many days a decided review stays among the recent ones, before *Older* (ATM-610) */
+ export const RECENT_DAYS = 5;
+@@ -204,6 +205,36 @@ export function isResolved(chain: Chain): boolean {
+   return chain.comments.some((c) => c.resolved === true) && !isOpen(chain);
+ }
+ 
++/** The page with comment `comment` resolved or reopened (ATM-787: shown as soon as it is clicked, before atm answers):
++ * only a top-level comment with a box (`resolved` not null); the page as it is when no such comment is on it */
++export function withResolved(page: ReviewPageData, comment: string, resolved: boolean): ReviewPageData {
++  const found = page.chains.some((chain) => chain.comments.some((c) => c.id === comment && c.resolved !== null));
++  if (!found) return page;
++  return {
++    ...page,
++    chains: page.chains.map((chain) =>
++      chain.comments.some((c) => c.id === comment)
++        ? { ...chain, comments: chain.comments.map((c) => (c.id === comment ? { ...c, resolved } : c)) }
++        : chain,
++    ),
++  };
++}
++
++/** A change shown at once (ATM-787): the page `apply` makes of it is shown, then `send` asks atm; refused, the page is
++ * put back as it was, unless something newer has been shown since (a reload's answer), which is kept. What atm said */
++export async function optimistic<P>(
++  page: { get(): P; set(next: P): void },
++  apply: (shown: P) => P,
++  send: () => Promise<ChangeResult>,
++): Promise<ChangeResult> {
++  const before = page.get();
++  const after = apply(before);
++  page.set(after);
++  const result = await send();
++  if (!result.ok && page.get() === after) page.set(before);
++  return result;
++}
++
+ /** Which chains the Comments tab lists */
+ export type ChainFilter = 'all' | 'open' | 'resolved';
+ 
+diff --git a/dashboard/src/lib/shell/ReviewsTab.svelte b/dashboard/src/lib/shell/ReviewsTab.svelte
+index cedacb6a..927a517e 100644
+--- a/dashboard/src/lib/shell/ReviewsTab.svelte
++++ b/dashboard/src/lib/shell/ReviewsTab.svelte
+@@ -36,7 +36,7 @@
+   import { learnReviews, learnUnreadable } from '../reviews/known.svelte';
+   import ReviewList from '../reviews/ReviewList.svelte';
+   import ReviewPage from '../reviews/ReviewPage.svelte';
+-  import { reviewTitle } from '../reviews/page';
++  import { optimistic, reviewTitle, withResolved } from '../reviews/page';
+   import {
+     NO_QUERY,
+     type ListQuery,
+@@ -220,6 +220,25 @@
+     return null;
+   }
+ 
++  /** A comment resolved or reopened (ATM-787): shown so at once, then atm asked and the page reloaded; refused, put
++   * back as it was, saying why. Not `busy`: nothing waits on it */
++  async function resolve(comment: string, resolved: boolean): Promise<string | null> {
++    const id = project;
++    if (!id || !shown) return null;
++    const result = await optimistic(
++      { get: () => shown, set: (next) => (shown = next) },
++      (page) => (page ? withResolved(page, comment, resolved) : page),
++      () => resolveComment(id, review, comment, resolved),
++    );
++    if (!result.ok) {
++      problem = result.message;
++      return result.message;
++    }
++    problem = null;
++    await load();
++    return null;
++  }
++
+   /** A live review opened from the list (ATM-576), then shown; or why it was refused */
+   async function startLive(live: { title: string; base: string; task: string }): Promise<string | null> {
+     if (!project) return 'No project is open.';
+@@ -330,7 +349,7 @@
+               }),
+             )}
+           onreply={(to, body) => change(replyTo(project, review, to, body))}
+-          onresolve={(comment, resolved) => change(resolveComment(project, review, comment, resolved))}
++          onresolve={(comment, resolved) => resolve(comment, resolved)}
+           onedit={(comment, body) => change(editComment(project, review, comment, body))}
+           onsubmit={(decision, body) =>
+             change(submitDecision(project, review, body ? { decision, body } : { decision }))}
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 19695b5c..cb5ef6dd 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -475,6 +475,8 @@ export class TasksServer {
+   reviewChanges: { method: string; path: string; body: unknown; session: string | undefined }[] = [];
+   /** What the next changes are answered with: their status and body */
+   private reviewChangeAnswer: { status: number; body: unknown } = { status: 201, body: { comment: 'c9' } };
++  /** A review change is answered once this settles (ATM-787): a test holds it to see the page before atm answers */
++  reviewChangesHeld: Promise<unknown> = Promise.resolve();
+ 
+   /** The default project's inbox (ATM-762), and its archive, newest first; atm's rules for its changes, played */
+   inbox: FixtureInboxItem[] = [];
+@@ -760,7 +762,7 @@ export class TasksServer {
+             body: JSON.stringify({ error: `no review ${decodeURIComponent(review)}` }),
+           });
+     });
+-    await this.page.route(V2_REVIEW_CHANGES, (route) => {
++    await this.page.route(V2_REVIEW_CHANGES, async (route) => {
+       const request = route.request();
+       if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method())) return route.fallback();
+       this.reviewChanges.push({
+@@ -769,6 +771,7 @@ export class TasksServer {
+         body: request.postDataJSON(),
+         session: request.headers()['x-atm-session'],
+       });
++      await this.reviewChangesHeld;
+       return route.fulfill({
+         status: this.reviewChangeAnswer.status,
+         contentType: 'application/json',
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index ccd6b86f..869dde1f 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -2724,6 +2724,21 @@ test.describe('the diff viewer on a review’s page', () => {
+     await expect(page.locator('.diff-line.picked')).toHaveCount(0);
+   });
+ 
++  // ATM-787: shown resolved at once; atm refusing it, the chain is open again and the page says why
++  test('a Resolve atm refuses is put back, saying why', async ({ page, tasksServer }) => {
++    await openDiffs(page, tasksServer);
++    const inPlace = page.locator('.diff-view [data-chain="t1"]');
++    let answer!: () => void;
++    tasksServer.reviewChangesHeld = new Promise<void>((resolve) => (answer = resolve));
++    tasksServer.answerReviewChanges(409, { error: 'The review has ended.' });
++    await inPlace.getByRole('button', { name: /Resolve/ }).click();
++    await expect(inPlace).toHaveAttribute('data-resolved', '');
++    answer();
++    await expect(inPlace).not.toHaveAttribute('data-resolved');
++    await expect(inPlace.getByRole('button', { name: /Resolve/ })).toBeVisible();
++    await expect(page.getByText('The review has ended.')).toBeVisible();
++  });
++
+   test('chains in place: Resolve above the comment, then a resolved check; a reply and a comment on the review are sent', async ({
+     page,
+     tasksServer,
+@@ -3296,6 +3311,29 @@ test.describe('performance', { tag: '@timed' }, () => {
+   // As performance.spec.ts: inside the page, from the action until two frames after it is drawn
+   const BUDGET_MS = 200 * (process.env.CI ? 2 : 1);
+ 
++  // ATM-787 (IN-5): Resolve shows at once, before atm has answered (it is held here until the chain is drawn resolved)
++  test('Resolve shows the chain resolved within budget, before atm answers', async ({ page, tasksServer }) => {
++    await openDiffs(page, tasksServer);
++    let answer!: () => void;
++    tasksServer.reviewChangesHeld = new Promise<void>((resolve) => (answer = resolve));
++    const chain = '.diff-view [data-chain="t1"]';
++    await expect(page.locator(chain)).not.toHaveAttribute('data-resolved');
++    const ms = await page.evaluate(async (chain) => {
++      const frame = () => new Promise((r) => requestAnimationFrame(r));
++      const start = performance.now();
++      (document.querySelector(`${chain} .chain-resolve`) as HTMLElement).click();
++      while (!document.querySelector(chain)?.hasAttribute('data-resolved')) await frame();
++      await frame();
++      await frame();
++      return performance.now() - start;
++    }, chain);
++    console.log('resolve shown (ms):', Math.round(ms));
++    // atm hasn't answered yet: what the page shows is its own
++    expect(tasksServer.reviewChanges.at(-1)).toMatchObject({ method: 'PATCH', path: '/CR-2/comments/c1' });
++    expect(ms).toBeLessThan(BUDGET_MS);
++    answer();
++  });
++
+   test('a large review (300 files) goes to a file far down within budget, making only the diffs near the view', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/unit/page.test.ts b/dashboard/tests/unit/page.test.ts
+index 7ee4e654..352cb54c 100644
+--- a/dashboard/tests/unit/page.test.ts
++++ b/dashboard/tests/unit/page.test.ts
+@@ -15,6 +15,7 @@ import {
+   lineCounts,
+   mergeProjectReviews,
+   openedTo,
++  optimistic,
+   reviewChains,
+   reviewTitle,
+   shownRows,
+@@ -23,9 +24,11 @@ import {
+   treeWidth,
+   viewedKey,
+   waitedFor,
++  withResolved,
+   type ChainFilter,
+ } from '../../src/lib/reviews/page';
+-import type { PlacedChain, ReviewEntry, ReviewStatus, ViewFile } from '../../src/lib/reviews/types';
++import type { ChangeResult } from '../../src/lib/api/review-changes';
++import type { PlacedChain, ReviewEntry, ReviewPageData, ReviewStatus, ViewFile } from '../../src/lib/reviews/types';
+ 
+ // ATM-610: the unfiltered reviews list in groups, what waits for you first
+ describe('the reviews list in groups', () => {
+@@ -440,6 +443,84 @@ describe('the Comments tab’s filter', () => {
+   });
+ });
+ 
++// ATM-787: a comment resolved or reopened is shown so at once, and put back when atm refuses
++describe('a resolve shown at once', () => {
++  const comment = (id: string, resolved: boolean | null) => ({
++    id,
++    author: 'a',
++    at: '',
++    body: '',
++    resolved,
++    replies: [],
++  });
++  const page = (...chains: PlacedChain[]) => ({ chains }) as unknown as ReviewPageData;
++  const two = page(
++    chain('t1', null, null, { comments: [comment('c1', false), comment('c2', false)] }),
++    chain('t2', null, null, { comments: [comment('c3', true), comment('p1', null)] }),
++  );
++  const boxes = (p: ReviewPageData) => p.chains.map((c) => c.comments.map((x) => x.resolved));
++
++  it('withResolved ticks or unticks that comment only, leaving the page given as it was', () => {
++    expect(boxes(withResolved(two, 'c2', true))).toEqual([
++      [false, true],
++      [true, null],
++    ]);
++    expect(boxes(withResolved(two, 'c3', false))).toEqual([
++      [false, false],
++      [false, null],
++    ]);
++    expect(boxes(two)).toEqual([
++      [false, false],
++      [true, null],
++    ]);
++  });
++
++  it('a comment with no box (a poke) or not on the page leaves the page as it is', () => {
++    expect(withResolved(two, 'p1', true)).toBe(two);
++    expect(withResolved(two, 'nope', true)).toBe(two);
++    expect(withResolved(page(), 'c1', true).chains).toEqual([]);
++  });
++
++  /** A page held as the tab holds it, and a send that answers when the test says */
++  function held<P>(first: P) {
++    let shown = first;
++    let answer!: (r: ChangeResult) => void;
++    const sent = new Promise<ChangeResult>((resolve) => (answer = resolve));
++    return {
++      page: { get: () => shown, set: (next: P) => (shown = next) },
++      shown: () => shown,
++      answer,
++      send: () => sent,
++    };
++  }
++
++  it('optimistic: the change is shown before atm answers, and kept when atm takes it', async () => {
++    const h = held('before');
++    const done = optimistic(h.page, () => 'after', h.send);
++    expect(h.shown()).toBe('after');
++    h.answer({ ok: true, body: {} });
++    expect(await done).toEqual({ ok: true, body: {} });
++    expect(h.shown()).toBe('after');
++  });
++
++  it('optimistic: refused, the page is put back as it was, and what atm said is given back', async () => {
++    const h = held('before');
++    const done = optimistic(h.page, () => 'after', h.send);
++    h.answer({ ok: false, message: 'Only a reviewer resolves it.' });
++    expect(await done).toEqual({ ok: false, message: 'Only a reviewer resolves it.' });
++    expect(h.shown()).toBe('before');
++  });
++
++  it('optimistic: refused after something newer was shown (a reload’s answer), the newer page is kept', async () => {
++    const h = held('before');
++    const done = optimistic(h.page, () => 'after', h.send);
++    h.page.set('reloaded');
++    h.answer({ ok: false, message: 'gone' });
++    await done;
++    expect(h.shown()).toBe('reloaded');
++  });
++});
++
+ describe('a review’s page title', () => {
+   it('the project’s short name, the reference and the title; each left out when there is none', () => {
+     expect(reviewTitle('ATM', 'CR-7', 'Trim the names')).toBe('ATM CR-7: Trim the names');
