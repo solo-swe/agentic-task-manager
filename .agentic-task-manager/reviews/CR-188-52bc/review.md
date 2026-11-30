@@ -2,12 +2,12 @@
 id = "01a2297a-a1ee-72dc-987b-9d3c33d952bc"
 number = 188
 title = "ATM-782: glib advisory recorded, cargo-deny now checks unsound code everywhere"
-status = "open"
+status = "approved"
 tasks = ["ATM-782"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-29T22:43:52Z
-updated = 2026-11-29T22:43:52Z
+updated = 2026-11-30T01:55:10Z
 +++
 
 Dependabot alert 5 (glib 0.18.5, RUSTSEC-2024-0429): it stays, recorded instead of fixed.

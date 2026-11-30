@@ -2,12 +2,12 @@
 id = "01a229e6-584d-72b9-a533-0c79707146c6"
 number = 194
 title = "ATM-794: a find bar for the document viewer and a review’s diffs"
-status = "open"
+status = "approved"
 tasks = ["ATM-794"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-30T00:41:31Z
-updated = 2026-11-30T00:41:31Z
+updated = 2026-11-30T01:58:00Z
 +++
 
 IN-12: find in the document viewer and in a review's diffs. ⌘F (Ctrl+F elsewhere) opens a find bar. You type text; the bar shows the count ("2 of 5"), Enter or ⇧Enter and the arrows go to the next or previous match and wrap round, and Escape or × closes it.

@@ -2,12 +2,12 @@
 id = "01a229a1-e82c-72b2-a954-676c796bf545"
 number = 191
 title = "ATM-787: Resolve shows at once, put back if atm refuses"
-status = "open"
+status = "approved"
 tasks = ["ATM-787"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-29T23:26:46Z
-updated = 2026-11-29T23:26:46Z
+updated = 2026-11-30T01:56:25Z
 +++
 
 IN-5: Resolve on a comment took a while to show.

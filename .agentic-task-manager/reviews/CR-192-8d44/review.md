@@ -2,12 +2,12 @@
 id = "01a229d2-6d32-77ab-beff-493d83df8d44"
 number = 192
 title = "ATM-788: a card’s CR link is the review’s in the app (⌘-click, right-click)"
-status = "open"
+status = "approved"
 tasks = ["ATM-788"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-30T00:19:46Z
-updated = 2026-11-30T00:19:46Z
+updated = 2026-11-30T01:56:37Z
 +++
 
 IN-6, IN-7: in the app, ⌘-click on a card's CR link opened the task, and right-click offered no review actions.

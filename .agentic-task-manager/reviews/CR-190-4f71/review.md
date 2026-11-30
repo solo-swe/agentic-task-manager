@@ -2,12 +2,12 @@
 id = "01a22999-63e0-771a-9178-dfa7efc24f71"
 number = 190
 title = "ATM-784: a reload on a review no longer pushes a ?sprint= entry"
-status = "open"
+status = "approved"
 tasks = ["ATM-784"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-29T23:17:28Z
-updated = 2026-11-29T23:17:28Z
+updated = 2026-11-30T01:55:29Z
 +++
 
 IN-2: from a Board card's CR link to the review, then a decision; Back took 2–3 clicks.

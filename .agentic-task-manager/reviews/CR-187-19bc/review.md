@@ -2,12 +2,12 @@
 id = "01a22979-4cb7-7312-972b-fa7a3c2719bc"
 number = 187
 title = "ATM-791: CompMD 0.12.0, and the wireframe, card and columns packs"
-status = "open"
+status = "approved"
 tasks = ["ATM-791"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-29T22:42:25Z
-updated = 2026-11-29T22:42:25Z
+updated = 2026-11-30T01:57:47Z
 +++
 
 Two commits.

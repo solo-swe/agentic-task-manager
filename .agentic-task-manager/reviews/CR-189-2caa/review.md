@@ -2,12 +2,12 @@
 id = "01a22987-cb4a-70cf-a165-83c140e82caa"
 number = 189
 title = "ATM-786: later rounds keep only the review’s own commits"
-status = "open"
+status = "approved"
 tasks = ["ATM-786"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-29T22:58:14Z
-updated = 2026-11-29T22:58:14Z
+updated = 2026-11-30T01:55:53Z
 +++
 
 IN-4: a review's later rounds showed other work. The cause: a later range round is recorded from where the round before ended to the new head (ATM-725). Its tree is the head commit's tree, so another task's commit made on the same branch in between was in the round and in every view after it.
