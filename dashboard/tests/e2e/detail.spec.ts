@@ -222,18 +222,6 @@ test.describe('detail panel scroll', () => {
 
       // Right after it opens, before its description is drawn
       await page.locator('.task-card[data-id="T-1"] .task-name').click();
-      // A target at least 32px square, holding the whole × drawn (it was 14px wide, shorter than its glyph)
-      const fits = await close.evaluate((el) => {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        const [glyph, box] = [range.getBoundingClientRect(), el.getBoundingClientRect()];
-        return {
-          square: box.width >= 32 && box.height >= 32,
-          holds:
-            glyph.left >= box.left && glyph.right <= box.right && glyph.top >= box.top && glyph.bottom <= box.bottom,
-        };
-      });
-      expect(fits).toEqual({ square: true, holds: true });
       expect(await covering(500), 'as it opens').toEqual([]);
       await clickMiddle();
       await expect(overlay(page)).toBeHidden();

@@ -3017,23 +3017,10 @@ button.repo-ref {
   font-size: var(--text-sm);
 }
 
-/* ATM-789 (IN-8): a target as large as the × looks, a 32px square with the glyph in its middle. It stood 14px wide
-   and shorter than its own glyph, so the pointer had to hunt for it: hovering the × didn't always hover the button.
-   Pulled up and out by what it grew, so the × stays where it was; its hover shows the target */
 .detail-head .detail-close {
   position: static;
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--space-10);
-  height: var(--space-10);
-  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-4)) 0 0;
   padding: 0;
-  border-radius: var(--radius-md);
-}
-.detail-head .detail-close:hover {
-  background: var(--surface2);
 }
 
 .detail-close {

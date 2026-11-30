@@ -20991,7 +20991,7 @@
       "description": "GitHub's Dependabot alert 5 on `main`: `glib` 0.18.5 in `Cargo.lock` (medium). `VariantStrIter`'s `Iterator` and `DoubleEndedIterator` impls are unsound (a null pointer dereferenced). The fix is in `glib` 0.20.0. The advisory: [GHSA-wrw7-89jp-8q8g](https://github.com/advisories/GHSA-wrw7-89jp-8q8g).\n\n## Look into\n- Who pulls `glib` 0.18 in (`cargo tree -i glib`): likely Tauri's GTK 3 webview stack on Linux (`gtk`, `webkit2gtk`), so it can't simply be bumped.\n- Whether atm or the app reaches `VariantStrIter` at all, through Tauri, wry or the single-instance plugin.\n- Why `cargo deny check` passes: RUSTSEC-2024-0429 isn't in `deny.toml`'s ignore list. Check how deny treats an *unsound* advisory.\n\n## Then, one of\n- Upgrade, if a Tauri release on `glib` 0.20 or later exists (at least two weeks old, as the other pins).\n- Otherwise, record the decision. Add the advisory to `deny.toml`'s ignore list with its reason, as the GTK-only advisories there are. Note it in `docs/security-architecture.md`. Ask Hakan to dismiss the alert on GitHub with that reason.\n\n## Tests\n`cargo deny check`, `cargo test` and `cargo clippy --all-targets -- -D warnings`. CI's Linux build if `Cargo.lock` changes.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "Cargo.lock",
@@ -20999,7 +20999,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-11-25T03:35:41Z",
-      "updated_at": "2026-11-29T22:43:52Z",
+      "updated_at": "2026-11-30T01:55:28Z",
       "created_by": "claude:33cba067",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21030,6 +21030,18 @@
           "kind": "review",
           "text": "CR-188: ATM-782: glib advisory recorded, cargo-deny now checks unsound code everywhere",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T01:55:10Z",
+          "kind": "note",
+          "text": "Approved: in CR-188 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-30T01:55:28Z",
+          "kind": "outcome",
+          "text": "Approved in CR-188. Alert 5 on GitHub is still to be dismissed by Hakan as vulnerable code not used.",
+          "by": "claude:c8e6a7cf"
         }
       ],
       "started_at": "2026-11-29T22:42:29Z",
@@ -21042,7 +21054,15 @@
         }
       ],
       "review_requested_at": "2026-11-29T22:43:52Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-11-29T22:43:52Z",
+          "to": "2026-11-30T01:55:10Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-30T01:55:28Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f45-5a41-7456-8f9d-2c4bdb6cf575",
@@ -21146,14 +21166,14 @@
       "description": "From a Kanban card's CR link to the review, then **Approve**: the back arrow should return to the board at once, but it takes 2–3 clicks (inbox IN-2).\n\n## Change\nFind what the decision adds to the history (a re-navigation that pushes entries instead of replacing the current one) and make it replace, through `lib/navigation.ts`, never `history` directly.\n\n## Tests\nAn e2e in the reviews specs: card → CR link → approve → one Back → the board, for each decision (approve, request changes, close).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/navigation.ts",
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-29T23:17:28Z",
+      "updated_at": "2026-11-30T01:55:43Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21181,15 +21201,35 @@
         }
       ],
       "review_requested_at": "2026-11-29T23:17:28Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-11-29T23:17:28Z",
           "kind": "review",
           "text": "CR-190: ATM-784: a reload on a review no longer pushes a ?sprint= entry",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T01:55:29Z",
+          "kind": "note",
+          "text": "Approved: in CR-190 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-30T01:55:43Z",
+          "kind": "outcome",
+          "text": "Approved in CR-190.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-29T23:17:28Z",
+          "to": "2026-11-30T01:55:29Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-30T01:55:43Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b46e4bba0f",
@@ -21236,11 +21276,11 @@
       "description": "A review's first round shows its change correctly, but later rounds (`atm review round`) sometimes show changes from other work going on in the same repository (inbox IN-4).\n\n## Investigate\nWhere a new round's range comes from: likely the working copy or `HEAD` at the time of the round, which includes other tasks' commits or uncommitted work, instead of the review's own commits (its task's, or the range it was opened with).\n\n## Change\nA round's range covers only the review's own change; other commits made meanwhile (another task's, on the same branch) stay out.\n\n## Tests\nA CLI-suite test with interleaved commits: a review of task A, a commit of task B, a fix of A, `atm review round`: the new round shows A's change and the fix, not B's. atm-lib unit tests for the range rule.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-29T22:58:15Z",
+      "updated_at": "2026-11-30T01:56:05Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21265,15 +21305,35 @@
         }
       ],
       "review_requested_at": "2026-11-29T22:58:15Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-11-29T22:58:15Z",
           "kind": "review",
           "text": "CR-189: ATM-786: later rounds keep only the review’s own commits",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T01:55:53Z",
+          "kind": "note",
+          "text": "Approved: in CR-189 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-30T01:56:05Z",
+          "kind": "outcome",
+          "text": "Approved in CR-189.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-29T22:58:15Z",
+          "to": "2026-11-30T01:55:53Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-30T01:56:05Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b6eb784b4e",
@@ -21287,13 +21347,13 @@
       "description": "**Resolve** on a CR comment takes noticeably long before the chain shows resolved (inbox IN-5).\n\n## Change\nMeasure where the time goes (the request, a reload of the whole review after it). Show the chain resolved as soon as it is clicked, and put it back with an error if the request fails; reload only what changed.\n\n## Tests\nA unit test for the rollback on failure; a `@timed` e2e under the interaction budget (`tests/e2e/performance.spec.ts`).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/ChainBox.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-29T23:26:46Z",
+      "updated_at": "2026-11-30T01:56:42Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21321,15 +21381,35 @@
         }
       ],
       "review_requested_at": "2026-11-29T23:26:46Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-11-29T23:26:46Z",
           "kind": "review",
           "text": "CR-191: ATM-787: Resolve shows at once, put back if atm refuses",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T01:56:25Z",
+          "kind": "note",
+          "text": "Approved: in CR-191 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-30T01:56:42Z",
+          "kind": "outcome",
+          "text": "Approved in CR-191.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-29T23:26:46Z",
+          "to": "2026-11-30T01:56:25Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-30T01:56:42Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b7d14801b6",
@@ -21343,14 +21423,14 @@
       "description": "On a task card's CR link (inbox IN-6, IN-7):\n- **Cmd+click** (Ctrl+click elsewhere) opens task details instead of the review in a new tab: it should open the review in a new tab, as other links do (`lib/new-tab-clicks.ts`);\n- **right-click** should offer *Open review* and *Open review in new tab* (the menu actions other links use).\n\nA plain click keeps doing what it does now.\n\n## Tests\nComponent tests of the card's link (click, Cmd+click, Ctrl+click, context menu) and an e2e in the kanban specs.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/new-tab-clicks.ts",
         "dashboard/src/lib/menu-actions.ts"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T00:19:46Z",
+      "updated_at": "2026-11-30T01:56:56Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21379,15 +21459,35 @@
         }
       ],
       "review_requested_at": "2026-11-30T00:19:46Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-11-30T00:19:46Z",
           "kind": "review",
           "text": "CR-192: ATM-788: a card’s CR link is the review’s in the app (⌘-click, right-click)",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T01:56:38Z",
+          "kind": "note",
+          "text": "Approved: in CR-192 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-30T01:56:56Z",
+          "kind": "outcome",
+          "text": "Approved in CR-192.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-30T00:19:46Z",
+          "to": "2026-11-30T01:56:38Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-30T01:56:56Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b86c1fd497",
@@ -21494,7 +21594,7 @@
       "description": "Add `@comp-markdown/wireframe` (0.1.1), `@comp-markdown/card` and `@comp-markdown/columns` (0.1.0) to the packs atm bundles, so task text, comments and documents can use them now, before [ADR-010](docs/adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md)'s registry packs.\n\n## Change\n- Install each pinned exactly (`pnpm add -E`) in `dashboard/` and list it in `compmd.config.json`: wireframe ambient (its ` ```wireframe ` blocks need no import), card and columns ambient too if their names clash with nothing.\n- All strict, as Mermaid is.\n- If a pack doesn't render on CompMD 0.10.0, do the CompMD 0.11.0 bump first (the packages and crates together, as ATM-780 did 0.10.0), in its own commit.\n- `docs/agent/` and the CompMD guide atm ships: agents may write wireframes, cards and columns.\n- `docs/security-architecture.md`: the bundled packs listed with Mermaid (I11, I26).\n\n## Tests\nA unit test that the request lists them; e2e: a task text with a wireframe block, a card and columns draws each in a strict frame, in Chromium and WebKit.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/compmd.config.json",
@@ -21502,7 +21602,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-29T22:42:25Z",
+      "updated_at": "2026-11-30T01:58:04Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21531,15 +21631,35 @@
         }
       ],
       "review_requested_at": "2026-11-29T22:42:25Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-11-29T22:42:25Z",
           "kind": "review",
           "text": "CR-187: ATM-791: CompMD 0.12.0, and the wireframe, card and columns packs",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T01:57:47Z",
+          "kind": "note",
+          "text": "Approved: in CR-187 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-30T01:58:04Z",
+          "kind": "outcome",
+          "text": "Approved in CR-187.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-29T22:42:25Z",
+          "to": "2026-11-30T01:57:47Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-30T01:58:04Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5394f1f1c189",
@@ -21619,11 +21739,11 @@
       "description": "Cmd+F (Ctrl+F elsewhere) in the document viewer and on a review's diffs (inbox IN-12). The app's webview has no find bar, and in a browser the native find doesn't reach into CompMD's frames.\n\n## Change\nA find bar: the text typed, matches highlighted in the rendered document and in the diff's text (both sides), next and previous (Enter, Shift+Enter), the count, Escape closes it. Scrolls to a match, through the view's own scrolling (`view.reveal` or the diff's own) where CompMD draws it.\n\n## Tests\nUnit tests for the matching (case, several per line, none); e2e in Chromium and WebKit (`@webkit`) for both pages.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T00:41:31Z",
+      "updated_at": "2026-11-30T01:58:15Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21651,15 +21771,35 @@
         }
       ],
       "review_requested_at": "2026-11-30T00:41:31Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-11-30T00:41:31Z",
           "kind": "review",
           "text": "CR-194: ATM-794: a find bar for the document viewer and a review’s diffs",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T01:58:00Z",
+          "kind": "note",
+          "text": "Approved: in CR-194 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-30T01:58:15Z",
+          "kind": "outcome",
+          "text": "Approved in CR-194.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-30T00:41:31Z",
+          "to": "2026-11-30T01:58:00Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-30T01:58:15Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5397060a30b1",
@@ -21673,13 +21813,13 @@
       "description": "On the Omniboard (all projects' board), each project's cards carry its colour (inbox IN-13): from its logo, or one the user picks, distinct between projects; a legend names them. The colours are theme tokens or derived from them, readable in light and dark (`no-hardcoded-colours.test.ts`).\n\n## Tests\nUnit tests for the colour choice (distinct, stable across reloads); component tests for the card's mark and the legend; a screenshot of a column with two projects' cards.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T00:41:44Z",
+      "updated_at": "2026-11-30T01:58:11Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "Hakan Serce",
       "review": "async",
       "number": 795,
       "components": [
@@ -21696,7 +21836,31 @@
       ],
       "sprint": "Fixes, packs and the next designs",
       "started_at": "2026-11-30T00:41:44Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "730349ab4320748c8b7ac7d92f08903be79e78ea",
+      "code_reviews": [
+        {
+          "id": "01a229f2-84ef-7570-88d0-92aaa17e8b5b",
+          "ref": "CR-195"
+        }
+      ],
+      "review_requested_at": "2026-11-30T00:54:49Z",
+      "review_state": "approved",
+      "notes": [
+        {
+          "at": "2026-11-30T00:54:49Z",
+          "kind": "review",
+          "text": "CR-195: ATM-795: each project’s colour on the All projects board, with a legend to pick it",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T01:58:11Z",
+          "kind": "note",
+          "text": "Approved: in CR-195 (round 1)",
+          "by": "Hakan Serce"
+        }
+      ],
+      "reviewed_at": "2026-11-30T01:58:11Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53984d3534b7",
