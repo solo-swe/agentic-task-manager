@@ -1531,6 +1531,29 @@ review's own commits of a range, its tree rebuilt from the round before's (docs/
   other tasks' commits out and to commit with `atm vcs commit`, which they already do. Nothing new to run, fetch or
   read (§3.3: a written review, no sandbox run).
 
+**Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record
+their invariants in the entries above as they landed. Together:
+
+- **No new entry point, route, command, scheme or CI permission.** The Omniboard's project filter (ATM-796) and the
+  inbox's outcome filters (ATM-798) are the page's own, from what the existing routes serve; `?hide=` names project
+  IDs, matched against the listed projects, never a path. Find in page (ATM-794) searches the page's own text.
+- **A field the dashboard shows:** `task_states` gain `sprint` (ATM-798), the injected task's sprint name, shown as
+  text, never acted on (I1), from the same store and lookup as the rest of `task_states` (ATM-773, above).
+- **Bundled packs:** wireframe, card and columns (ATM-791, above): strict, ambient, pinned, the wireframe's module
+  checked by its `sha384` (I14, I26).
+- **Dependencies:** CompMD 0.12.0 then 0.14.0 (ATM-791, ATM-802, above), with the registry client compiled in and never
+  called. glib 0.18.5's RUSTSEC-2024-0429 ignored with its reason, and `cargo deny` checking unsound advisories in every
+  dependency (ATM-782, above). `cargo deny check` passes.
+- **Development only:** `watch:page` writes `dashboard/dist/index.html` for `cargo tauri dev`'s server (ATM-820); every
+  build removes it, so neither the binary (which embeds `tasks-dashboard.html` only) nor the app's bundle carries it.
+- **Skills and `docs/agent/` changed, so a written skill review** (no API key for the sandbox run; §3.3): `atm docs
+  packs` (`docs/agent/packs.md`, new), `tasks.md` and `atm-create-tasks`' *What renders* (ATM-791): how to draw a
+  wireframe, a card or columns. `reviews.md` (ATM-786): rounds leave other tasks' commits out, commit with `atm vcs
+  commit`. `compmd-llms.txt` at `v0.14.0` (ATM-802), unchanged in substance since `v0.10.0`. None of them runs a command
+  copied from task, review or inbox text, fetches or runs a remote script, touches credentials, CI, git config or hooks,
+  pushes anywhere new, or lets an agent decide a review.
+- **Checks run:** listed in ATM-801's outcome.
+
 **Release 0.44.0 (the sprint Sidebar overhaul, released by ATM-750).** The sprint's entry points and fields record their
 invariants in §2 and the entries above as they landed. Together:
 

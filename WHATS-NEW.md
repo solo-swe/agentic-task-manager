@@ -2,6 +2,14 @@
 
 The short version, for people using atm. The full list of changes, for developers, is in CHANGELOG.md.
 
+## [0.45.0] - 2026-11-30
+
+- Find text in a document or a review with ⌘F, every match highlighted.
+- On the board of all projects, each project has its own colour, and you can choose which projects it shows.
+- The Inbox shows what became of each idea: planned, in progress, closed or discarded.
+- Tasks, comments and documents can draw wireframes, cards and columns.
+- Reviews are more reliable: later rounds show only the review's own changes, and resolving a comment shows at once.
+
 ## [0.44.0] - 2026-11-24
 
 - In the app, the sidebar picks a project (or all of them) and lists what to open for it, from Overview to Analysis,
