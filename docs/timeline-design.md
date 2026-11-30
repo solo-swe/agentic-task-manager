@@ -1,14 +1,15 @@
 # A timeline view (ATM-797)
 
-**Status:** draft, for review with Hakan (inbox IN-15). §7 lists the questions to settle; §8 the tasks it would
-become.
+**Status:** draft, round 2, for review with Hakan (inbox IN-15). §7 records his answers (CR-203); §8 the tasks it
+would become.
 
 ## 1. In short
 
 - **A timeline of what happened, and what's planned:** sprints, releases, tasks started and done, reviews opened and
-  decided, inbox items added and decided, on one time axis, newest at the right, with a line for now.
-- **For a project and for All projects:** a project's lanes by kind; All's, a band per project, in its colour
-  (ATM-795).
+  decided, inbox items added and decided, on one time axis, newest at the right, with a clear line for now and the
+  future dimmed.
+- **For a project and for All projects:** a project's lanes by kind; All's, one lane per project with its sprints and
+  releases, in its colour (ATM-795), under a burndown of the projects shown.
 - **It lives in Analysis**, as a third sub-tab beside Progress and Agents: `/projects/<id>/timeline` and `/timeline`.
 - **It zooms and pans** as the burndown does (`time-window.ts`): the wheel or a pinch around the pointer, a drag, and
   presets. The further out, the more it sums up: single events become counts per day or week.
@@ -19,9 +20,9 @@ become.
 
 | Lane | Events | Drawn as |
 |---|---|---|
-| **Sprints** | started, closed; the planned ones ahead, with their due dates | a bar from start to close (or to now); planned ones dashed, ahead of now |
+| **Sprints** | started, closed; the planned ones ahead, when they have dates | a bar from start to close (or to now); planned ones dashed, ahead of now, only when their dates are set |
 | **Releases** | a release made (atm's version, a tag), with the sprint it closed | a diamond, its version over it |
-| **Tasks** | started, done, skipped, blocked and unblocked | a dot per event; zoomed out, a count per day or week |
+| **Tasks** | started and done (not the other status changes) | a dot per event; zoomed out, a count per day or week |
 | **Reviews** | opened, each round, approved, changes asked, closed | a bar from open to decided, a tick per round |
 | **Inbox** | an item added, injected, discarded | a dot; an injected one linked to its tasks' dots on hover |
 
@@ -57,8 +58,9 @@ annotation "The window: presets, or the wheel to zoom and a drag to pan; kept in
 
 - **The header line:** the presets (Week, Month, Quarter, Year, All), the window's dates, and filters: who (everyone,
   one person, the agents) and which lanes.
-- **Lanes** from top to bottom as in §2, each labelled at its left, the axis's dates at the bottom, *now* as a
-  vertical line, the future shaded.
+- **Lanes** from top to bottom as in §2, each labelled at its left, the axis's dates at the bottom. *Now* is a clear
+  vertical line across every lane, labelled, and everything right of it is dimmed: only planned sprints with dates
+  are there.
 - **Hover** names the event: what, when, who, with the task's or review's name. **A click opens it**, in place, as a
   link in a tab does: a task's details, a review's page, an inbox item, a sprint on the Board, a release's notes.
 - **The keyboard:** ← → pan, + − zoom, Home goes to now, Tab walks the events in order with their hover text read
@@ -66,9 +68,10 @@ annotation "The window: presets, or the wheel to zoom and a drag to pan; kept in
 - **The window is in the address** (`?from=2026-11-01&to=2026-11-30`, or `?range=month`), so a link opens the same
   view.
 
-**All projects** (`/timeline`): Sprints and Releases as above, a row per project, each in its colour. Tasks, Reviews
-and Inbox as one band each, summed over the projects, with the projects stacked in their colours. A project's name at
-its row opens its own timeline. The Omniboard's project filter (ATM-796) applies here too.
+**All projects** (`/timeline`): one lane per project, in its colour, showing only its sprints and releases (no tasks,
+reviews or inbox there). On top, a burndown of the projects shown: their open tasks over the window, summed, as the
+Progress tab draws one project's. A project's name at its lane opens its own timeline. The Omniboard's project filter
+(ATM-796) applies here too.
 
 ## 4. Where the events come from
 
@@ -99,13 +102,13 @@ its row opens its own timeline. The Omniboard's project filter (ATM-796) applies
   them with the other read routes.
 - **Names in hover text** render as text, never as Markdown: a task's name could hold anything.
 
-## 7. To settle with Hakan
+## 7. Settled with Hakan (CR-203)
 
-1. **Where:** a sub-tab of Analysis, as drawn, or an item of its own?
-2. **Tasks:** started and done only, or every status change (in review, blocked)?
-3. **All projects:** a row per project for every lane, or sums with the projects stacked (as drawn)?
-4. **The Overview's strip** (§5): wanted, or later?
-5. **Future:** planned sprints only, or also their tasks' expected spread (none drawn today)?
+1. **Where:** a sub-tab of Analysis.
+2. **Tasks:** started and done only.
+3. **All projects:** one lane per project, with its sprints and releases only, and a burndown on top (§3).
+4. **The Overview's strip** (§5): wanted, in this work.
+5. **Future:** planned sprints, when their dates are set. A clear vertical line for now, and the future dimmed.
 
 ## 8. Tasks it would become
 
@@ -114,7 +117,8 @@ its row opens its own timeline. The Omniboard's project filter (ATM-796) applies
 2. **The routes, the app's commands and `atm project timeline`**, with the API doc's entries.
 3. **The page:** the lanes, the axis, zoom and pan (`time-window.ts`), hover and click, the address, the keyboard;
    component and e2e tests, and a timed test of a year's window.
-4. **All projects' timeline**, with the project filter.
-5. **The Overview's strip** (if §7.4 says so).
+4. **All projects' timeline:** a lane per project (sprints and releases), the summed burndown on top, the project
+   filter.
+5. **The Overview's strip** (§5).
 
 Each review async.
