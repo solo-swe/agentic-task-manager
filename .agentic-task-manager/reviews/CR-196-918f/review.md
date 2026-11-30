@@ -2,12 +2,12 @@
 id = "01a22d37-354a-77f4-9870-eec52dd2918f"
 number = 196
 title = "ATM-802: CompMD 0.14.0"
-status = "open"
+status = "approved"
 tasks = ["ATM-802"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-30T16:08:42Z
-updated = 2026-11-30T16:08:42Z
+updated = 2026-11-30T16:16:59Z
 +++
 
 CompMD 0.12.0 → 0.14.0 (skipping 0.13.0), from the published packages and crates.

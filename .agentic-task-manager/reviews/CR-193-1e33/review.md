@@ -7,7 +7,7 @@ tasks = ["ATM-789"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-30T00:28:21Z
-updated = 2026-11-30T02:09:57Z
+updated = 2026-11-30T17:32:47Z
 +++
 
 IN-8: the details' × sometimes didn't respond. The pointer didn't change and clicks did nothing until the mouse moved around it.
