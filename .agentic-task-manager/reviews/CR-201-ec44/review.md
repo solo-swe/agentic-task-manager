@@ -2,12 +2,12 @@
 id = "01a22e3f-1ff7-7240-b659-9df36ac0ec44"
 number = 201
 title = "Design: the tab-focused layout and the layout setting"
-status = "open"
+status = "approved"
 tasks = ["ATM-790"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-30T20:56:58Z
-updated = 2026-11-30T20:56:58Z
+updated = 2026-11-30T22:45:03Z
 +++
 
 The design draft for IN-9, for review with you: `docs/tab-focused-layout-design.md`.
