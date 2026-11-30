@@ -1661,6 +1661,12 @@
         "goal": "Fix the review and card annoyances, bundle the new CompMD packs, add find in page and the Omniboard’s project colours and filter, and settle the next designs (the tab-focused layout, inbox replies, the timeline)",
         "release": "0.45.0",
         "start": "2026-11-29T22:27:01Z"
+      },
+      {
+        "id": "Tab Focused Layout",
+        "state": "planned",
+        "goal": "The tab-focused layout, inbox replies and the timeline, from their approved designs",
+        "due": "2026-12-02"
       }
     ],
     "releases": [
@@ -21137,11 +21143,18 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 803
+      "number": 803,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-30597e8c5125",
@@ -21160,11 +21173,18 @@
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 804
+      "number": 804,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305a652b601a",
@@ -21181,11 +21201,18 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 805
+      "number": 805,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305befdba34a",
@@ -21203,11 +21230,18 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 806
+      "number": 806,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305c75d35515",
@@ -21227,11 +21261,18 @@
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 807
+      "number": 807,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305d7321d0e9",
@@ -21250,11 +21291,18 @@
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 808
+      "number": 808,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305e1ef70332",
@@ -21275,11 +21323,18 @@
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 809
+      "number": 809,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305f7f7e42b1",
@@ -21296,11 +21351,18 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 810
+      "number": 810,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-3060e0e41265",
@@ -21319,11 +21381,18 @@
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 811
+      "number": 811,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-3061c36f6ddd",
@@ -21342,11 +21411,18 @@
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 812
+      "number": 812,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-30623f615d91",
@@ -21366,11 +21442,18 @@
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 813
+      "number": 813,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-3063e19c8c26",
@@ -21389,11 +21472,18 @@
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 814
+      "number": 814,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-30643a89f10d",
@@ -21410,11 +21500,18 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 815
+      "number": 815,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-306599c83bdb",
@@ -21433,11 +21530,18 @@
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 816
+      "number": 816,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-306638931cea",
@@ -21457,11 +21561,18 @@
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 817
+      "number": 817,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-3067c5c28bc7",
@@ -21481,11 +21592,18 @@
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 818
+      "number": 818,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-306802f23a28",
@@ -21504,11 +21622,18 @@
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:55:35Z",
+      "updated_at": "2026-11-30T22:59:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
-      "number": 819
+      "number": 819,
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-11-30T22:59:32Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout"
     }
   ]
 }
