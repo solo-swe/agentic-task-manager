@@ -189,6 +189,98 @@ test.describe('detail panel scroll', () => {
     expect(await scrollTop(page)).toBeGreaterThan(200);
   }
 
+  // ATM-789 (IN-8): the × answers the pointer at once: nothing ever lies over it, as the panel opens or after it
+  // scrolls; a real click at its middle (Playwright's own click would wait until nothing covers it) closes the panel
+  test(
+    'the × is the element under the pointer and closes at once, right after opening and after a scroll',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await openDashboard(page, tasksServer, data(), { tab: 'list' });
+      const close = page.locator('#detail-panel .detail-close');
+      /** Every frame for `ms`, what is under the ×'s middle when it isn't the ×: none, while nothing covers it */
+      const covering = (ms: number) =>
+        page.evaluate(async (ms) => {
+          const frame = () => new Promise((r) => requestAnimationFrame(r));
+          const seen = new Set<string>();
+          const end = performance.now() + ms;
+          while (performance.now() < end) {
+            const button = document.querySelector<HTMLElement>('#detail-panel .detail-close');
+            if (button) {
+              const box = button.getBoundingClientRect();
+              const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+              if (hit && hit !== button && !button.contains(hit))
+                seen.add(`${hit.tagName.toLowerCase()}#${hit.id}.${[...hit.classList].join('.')}`);
+            }
+            await frame();
+          }
+          return [...seen];
+        }, ms);
+      const clickMiddle = async () => {
+        const box = (await close.boundingBox())!;
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      };
+
+      // Right after it opens, before its description is drawn
+      await page.locator('.task-card[data-id="T-1"] .task-name').click();
+      // A target at least 32px square, holding the whole × drawn (it was 14px wide, shorter than its glyph)
+      const fits = await close.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const [glyph, box] = [range.getBoundingClientRect(), el.getBoundingClientRect()];
+        return {
+          square: box.width >= 32 && box.height >= 32,
+          holds:
+            glyph.left >= box.left && glyph.right <= box.right && glyph.top >= box.top && glyph.bottom <= box.bottom,
+        };
+      });
+      expect(fits).toEqual({ square: true, holds: true });
+      expect(await covering(500), 'as it opens').toEqual([]);
+      await clickMiddle();
+      await expect(overlay(page)).toBeHidden();
+
+      // After the wheel scrolls its body, the pointer going straight from the body to the ×
+      await openFromCard(page, 'T-1');
+      const at = (await body(page).boundingBox())!;
+      await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+      await page.mouse.wheel(0, 2000);
+      await expect.poll(() => scrollTop(page)).toBeGreaterThan(200);
+      expect(await covering(300), 'after a scroll').toEqual([]);
+      await clickMiddle();
+      await expect(overlay(page)).toBeHidden();
+    },
+  );
+
+  // ATM-789: with a diagram's frame (CompMD's sandbox) under the pointer as the wheel scrolls, the pointer leaving the
+  // frame straight for the × still reaches it: a frame keeps no hold on the pointer
+  test(
+    'the × closes at once after the wheel scrolled over a diagram’s frame',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      const diagram = '```mermaid {alt="A, then B"}\nflowchart TD\n  a[A] --> b[B]\n```\n';
+      const described = `${diagram}\n${long}\n\n${diagram}`;
+      await openDashboard(
+        page,
+        tasksServer,
+        { meta: { project: 'Scroll' }, tasks: [task('T-1', 'With a diagram', { description: described })] },
+        { tab: 'list' },
+      );
+      await openFromCard(page, 'T-1');
+      const frame = page.locator('#detail-description iframe').first();
+      await expect(page.frameLocator('#detail-description iframe').first().locator('svg').first()).toBeVisible({
+        timeout: 15_000,
+      });
+      const box = (await frame.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 120);
+      await page.mouse.wheel(0, -120);
+      const close = (await page.locator('#detail-panel .detail-close').boundingBox())!;
+      await page.mouse.move(close.x + close.width / 2, close.y + close.height / 2, { steps: 2 });
+      await page.mouse.down();
+      await page.mouse.up();
+      await expect(overlay(page)).toBeHidden();
+    },
+  );
+
   test('a rail entry brings its group to the top, even a short last group', async ({ page, tasksServer }) => {
     const activity = { created_at: '2026-01-02T10:00:00Z', notes: [{ kind: 'note', text: 'A note.' }] };
     await openDashboard(

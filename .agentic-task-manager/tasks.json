@@ -21343,14 +21343,14 @@
       "description": "On a task card's CR link (inbox IN-6, IN-7):\n- **Cmd+click** (Ctrl+click elsewhere) opens task details instead of the review in a new tab: it should open the review in a new tab, as other links do (`lib/new-tab-clicks.ts`);\n- **right-click** should offer *Open review* and *Open review in new tab* (the menu actions other links use).\n\nA plain click keeps doing what it does now.\n\n## Tests\nComponent tests of the card's link (click, Cmd+click, Ctrl+click, context menu) and an e2e in the kanban specs.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/new-tab-clicks.ts",
         "dashboard/src/lib/menu-actions.ts"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-29T23:26:50Z",
+      "updated_at": "2026-11-30T00:19:46Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21370,7 +21370,24 @@
       ],
       "sprint": "Fixes, packs and the next designs",
       "started_at": "2026-11-29T23:26:50Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "0159bf2c945d6aaa12c4c84eb8b8aa87cc7d10f8",
+      "code_reviews": [
+        {
+          "id": "01a229d2-6d32-77ab-beff-493d83df8d44",
+          "ref": "CR-192"
+        }
+      ],
+      "review_requested_at": "2026-11-30T00:19:46Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-11-30T00:19:46Z",
+          "kind": "review",
+          "text": "CR-192: ATM-788: a card’s CR link is the review’s in the app (⌘-click, right-click)",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b86c1fd497",
@@ -21383,15 +21400,15 @@
       "description": "Sometimes the close button (×, top right) of task details doesn't respond: the pointer doesn't change and clicks do nothing until the mouse moves around it for a while (inbox IN-8).\n\n## Investigate\nReproduce first: likely an element over the button for a while (an overlay, a transition's layer, a tooltip or a scroll shadow taking pointer events), or the button's hit area changing while the panel opens.\n\n## Tests\nAn e2e that clicks the close button right after the panel opens, and after scrolling the panel, in Chromium and WebKit (`@webkit`).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/details/DetailPanel.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-28T00:06:38Z",
+      "updated_at": "2026-11-30T00:19:51Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:1638838a",
+      "updated_by": "claude:c8e6a7cf",
       "review": "async",
       "number": 789,
       "components": [
@@ -21406,7 +21423,9 @@
           "from": "2026-11-28T00:06:38Z"
         }
       ],
-      "sprint": "Fixes, packs and the next designs"
+      "sprint": "Fixes, packs and the next designs",
+      "started_at": "2026-11-30T00:19:51Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539240cd7925",
