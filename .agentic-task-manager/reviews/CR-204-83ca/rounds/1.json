@@ -1,0 +1,32 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "052ca15025fd9574d557f86cc051da8b8d12e756",
+    "head": "e99fe500a63d52e2c58da48264ceec96bf6233ea"
+  },
+  "files": [
+    {
+      "path": "dashboard/build/finish-page.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/build/watch-page.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/finish-page.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/guides/tauri.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-11-30T23:03:57Z"
+}

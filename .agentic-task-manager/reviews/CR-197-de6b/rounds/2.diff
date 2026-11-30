@@ -1,0 +1,1319 @@
+diff --git a/crates/atm-lib/src/inbox.rs b/crates/atm-lib/src/inbox.rs
+index 5b5487f4..c102dd1d 100644
+--- a/crates/atm-lib/src/inbox.rs
++++ b/crates/atm-lib/src/inbox.rs
+@@ -73,8 +73,9 @@ fn number_of(item: &Value) -> u64 {
+ 
+ /// What each task an injected item became is now (ATM-773), beside its `tasks` (kept as their keys): `task_states`, in
+ /// the same order, each `{key, found}` and, found, its `name`, `status`, `kind` and `archived` (an archived task is
+-/// done, unless skipped). A task of this project is read from its store, the archive too; a key of another registered
+-/// project's task as ADR-007 §7 reads one (`foreign`), with its `project`. Items with no tasks are as they are.
++/// done, unless skipped). A task of this project is read from its store, the archive too, with its `sprint` when it is
++/// in one (ATM-798); a key of another registered project's task as ADR-007 §7 reads one (`foreign`), with its
++/// `project` and no sprint (only those fields are read from another project). Items with no tasks are as they are.
+ fn with_task_states(project: &Project, mut item: Value) -> Result<Value> {
+     let keys: Vec<String> = item
+         .get("tasks")
+@@ -116,13 +117,21 @@ fn with_task_states(project: &Project, mut item: Value) -> Result<Value> {
+                     (true, _) => Some(Kind::Done),
+                     (false, kind) => kind,
+                 };
+-                return json!({
++                let mut state = json!({
+                     "key": key, "found": true,
+                     "name": task.get("name").cloned().unwrap_or_else(|| json!("")),
+                     "status": task.get("status").cloned().unwrap_or(Value::Null),
+                     "kind": kind.map(Kind::as_str),
+                     "archived": archived,
+                 });
++                // Its sprint, when it is in one: the inbox page tells planned work from work not planned yet (ATM-798)
++                if let Some(sprint) = task
++                    .get("sprint")
++                    .filter(|s| s.as_str().is_some_and(|s| !s.is_empty()))
++                {
++                    state["sprint"] = sprint.clone();
++                }
++                return state;
+             }
+             // Another registered project's task, by its key
+             match crate::foreign::resolve_in_other_project(key, project.root()) {
+diff --git a/crates/atm-lib/src/inbox/tests.rs b/crates/atm-lib/src/inbox/tests.rs
+index da7d85ec..9f748203 100644
+--- a/crates/atm-lib/src/inbox/tests.rs
++++ b/crates/atm-lib/src/inbox/tests.rs
+@@ -456,18 +456,19 @@ fn an_item_is_shown_from_the_inbox_or_else_its_archive() {
+ }
+ 
+ /// ATM-773: an injected item read back with what each of its tasks is now: a working one by its status's kind, an
+-/// archived one done (or skipped), one atm can't find said so; items with no tasks as they are
++/// archived one done (or skipped), one atm can't find said so; items with no tasks as they are. ATM-798: with the
++/// task's sprint when it is in one
+ #[test]
+ fn an_injected_item_is_read_with_what_its_tasks_are_now() {
+     let mut injected = item("IN-1", "injected", Some("2026-11-24T10:00:00Z"));
+     injected["tasks"] = json!(["T-1", "T-2", "T-0", "T-5", "T-9"]);
+     let store = MemoryStore::new(
+         vec![
+-            task(json!({"id": "T-1", "name": "One", "status": "in_progress"})),
+-            task(json!({"id": "T-2", "name": "Two", "status": "todo"})),
++            task(json!({"id": "T-1", "name": "One", "status": "in_progress", "sprint": "S1"})),
++            task(json!({"id": "T-2", "name": "Two", "status": "todo", "sprint": ""})),
+         ],
+         vec![
+-            task(json!({"id": "T-0", "name": "Old", "status": "done"})),
++            task(json!({"id": "T-0", "name": "Old", "status": "done", "sprint": "S0"})),
+             task(json!({"id": "T-5", "name": "Dropped", "status": "skipped"})),
+         ],
+         &serde_json::Map::new(),
+@@ -487,9 +488,12 @@ fn an_injected_item_is_read_with_what_its_tasks_are_now() {
+     assert_eq!(
+         shown["task_states"],
+         json!([
+-            {"key": "T-1", "found": true, "name": "One", "status": "in_progress", "kind": "active", "archived": false},
++            // Its sprint when it is in one (ATM-798), an empty one none
++            {"key": "T-1", "found": true, "name": "One", "status": "in_progress", "kind": "active", "archived": false,
++             "sprint": "S1"},
+             {"key": "T-2", "found": true, "name": "Two", "status": "todo", "kind": "todo", "archived": false},
+-            {"key": "T-0", "found": true, "name": "Old", "status": "done", "kind": "done", "archived": true},
++            {"key": "T-0", "found": true, "name": "Old", "status": "done", "kind": "done", "archived": true,
++             "sprint": "S0"},
+             {"key": "T-5", "found": true, "name": "Dropped", "status": "skipped", "kind": "skipped", "archived": true},
+             {"key": "T-9", "found": false},
+         ])
+diff --git a/dashboard/src/lib/address.ts b/dashboard/src/lib/address.ts
+index af1f3f1a..aa1f7402 100644
+--- a/dashboard/src/lib/address.ts
++++ b/dashboard/src/lib/address.ts
+@@ -14,6 +14,7 @@
+ // `view`, then the query's own), so the helpers that change one (tabs.ts, dialogs.ts, …) don't need to know which
+ // part of the address it lives in. An old link (`#project=x&view=list`) has the same parameters in its hash: it is
+ // read as such, and the page replaces it with its new address. The route files under `src/routes/` are these paths.
++import { isInboxFilter, type InboxFilter } from './inbox-outcome';
+ 
+ /** The All projects page's tabs (T-259): the project cards, the board of every project's tasks and their list
+  * (ATM-752), every project's progress (T-329) or agents (T-333), and all reviews (ATM-575) */
+@@ -291,20 +292,20 @@ export function withReviewList(address: string, query: ReviewListAddress): strin
+   return formatAddress(params);
+ }
+ 
+-/** The Inbox page's filter (docs/inbox-design.md §6, ATM-762): which items, and whether of the archive */
++/** The Inbox page's filter (docs/inbox-design.md §6, ATM-762): which items (by what became of them, ATM-798:
++ * lib/inbox-outcome.ts), and whether of the archive */
+ export interface InboxListAddress {
+-  state: 'created' | 'discarded' | 'injected' | 'all';
++  state: InboxFilter;
+   archived: boolean;
+ }
+-const INBOX_STATES: readonly InboxListAddress['state'][] = ['created', 'discarded', 'injected', 'all'];
+ 
+ /** The Inbox page's filter `address` names (`?state=all&archived=1`): the open items, not archived, by default; a
+  * state that isn't one is the default */
+ export function inboxListOf(address: string): InboxListAddress {
+   const params = addressParams(address);
+-  const state = params.get('state') as InboxListAddress['state'] | null;
++  const state = params.get('state');
+   return {
+-    state: state && INBOX_STATES.includes(state) ? state : 'created',
++    state: state && isInboxFilter(state) ? state : 'created',
+     archived: ['1', 'true'].includes(params.get('archived') ?? ''),
+   };
+ }
+diff --git a/dashboard/src/lib/api/inbox.ts b/dashboard/src/lib/api/inbox.ts
+index 7bf048f7..77f2ef8b 100644
+--- a/dashboard/src/lib/api/inbox.ts
++++ b/dashboard/src/lib/api/inbox.ts
+@@ -13,6 +13,8 @@ export interface TaskState {
+   kind?: string | null;
+   archived?: boolean;
+   project?: string;
++  /** The sprint it is in, when it is in one (this project's tasks only, ATM-798) */
++  sprint?: string;
+ }
+ 
+ /** An item, as atm keeps it (`inbox.json`), with what atm adds to its answer (`task_states`) */
+diff --git a/dashboard/src/lib/app-tabs.svelte.ts b/dashboard/src/lib/app-tabs.svelte.ts
+index f78698de..62fcb65d 100644
+--- a/dashboard/src/lib/app-tabs.svelte.ts
++++ b/dashboard/src/lib/app-tabs.svelte.ts
+@@ -170,6 +170,16 @@ export class AppTabs implements TabHistory {
+     return address;
+   }
+ 
++  /** A new tab at `address`, after every other, and active (ATM-785: +, File ▸ New Tab and ⌘T open one there, as
++   * browsers do; a tab opened from a link or duplicated goes beside its opener, `open`). Its address, to go to */
++  append(address: string): string {
++    const tab: AppTab = { id: `t${this.#next++}`, address, history: historyAt(address) };
++    this.tabs.push(tab);
++    this.active = tab.id;
++    this.#save();
++    return address;
++  }
++
+   /** Make tab `id` active. Its address, to go to; none for no such tab */
+   select(id: string): string | null {
+     const tab = this.tabs.find((t) => t.id === id);
+diff --git a/dashboard/src/lib/inbox-outcome.ts b/dashboard/src/lib/inbox-outcome.ts
+new file mode 100644
+index 00000000..41da0cf0
+--- /dev/null
++++ b/dashboard/src/lib/inbox-outcome.ts
+@@ -0,0 +1,60 @@
++// What became of an inbox item (ATM-798, inbox IN-16): the Inbox page's filters, an injected item placed by what its
++// tasks are now (`task_states`, as atm answers them, ATM-773). An item's filter is one of:
++// - `created`: not processed yet (atm's open items);
++// - `tasks`: tasks created, none in a sprint yet;
++// - `planned`: at least one in a sprint, none started;
++// - `progress`: at least one started (at work, in review, blocked, or done), not all closed;
++// - `closed`: all done or skipped;
++// - `discarded`.
++// A task atm can't find says nothing of the work, so it is left out; an item none of whose tasks are found is where
++// it was when injected, tasks created. A task of another project has no sprint (atm reads none from there), so it is
++// planned only by being started.
++import type { InboxItem, TaskState } from './api/inbox';
++
++export type InboxFilter = 'created' | 'tasks' | 'planned' | 'progress' | 'closed' | 'discarded' | 'all';
++
++/** The filters in the page's order, with their labels */
++export const INBOX_FILTERS: readonly { filter: InboxFilter; label: string }[] = [
++  { filter: 'created', label: 'Not processed' },
++  { filter: 'tasks', label: 'Tasks created' },
++  { filter: 'planned', label: 'Planned' },
++  { filter: 'progress', label: 'In progress' },
++  { filter: 'closed', label: 'Closed' },
++  { filter: 'discarded', label: 'Discarded' },
++  { filter: 'all', label: 'All' },
++];
++
++export const isInboxFilter = (value: string): value is InboxFilter => INBOX_FILTERS.some((f) => f.filter === value);
++
++/** Kinds of a task whose work has started */
++const STARTED = new Set(['active', 'review', 'blocked', 'done']);
++/** Kinds of a task that is over */
++const CLOSED = new Set(['done', 'skipped']);
++
++/** Where an injected item's tasks are, from their states */
++export function outcomeOf(states: readonly TaskState[]): 'tasks' | 'planned' | 'progress' | 'closed' {
++  const found = states.filter((s) => s.found);
++  if (!found.length) return 'tasks';
++  if (found.every((s) => CLOSED.has(s.kind ?? ''))) return 'closed';
++  if (found.some((s) => STARTED.has(s.kind ?? ''))) return 'progress';
++  return found.some((s) => !!s.sprint) ? 'planned' : 'tasks';
++}
++
++/** The filter an item is under (never `all`) */
++export function filterOf(item: InboxItem): Exclude<InboxFilter, 'all'> {
++  if (item.state === 'injected') return outcomeOf(item.task_states ?? []);
++  return item.state === 'discarded' ? 'discarded' : 'created';
++}
++
++/** The items under `filter`, in their order */
++export function itemsUnder(items: readonly InboxItem[], filter: InboxFilter): InboxItem[] {
++  return filter === 'all' ? [...items] : items.filter((i) => filterOf(i) === filter);
++}
++
++/** How many items each filter has */
++export function filterCounts(items: readonly InboxItem[]): Record<InboxFilter, number> {
++  const counts = Object.fromEntries(INBOX_FILTERS.map((f) => [f.filter, 0])) as Record<InboxFilter, number>;
++  for (const item of items) counts[filterOf(item)] += 1;
++  counts.all = items.length;
++  return counts;
++}
+diff --git a/dashboard/src/lib/inbox/InboxPage.svelte b/dashboard/src/lib/inbox/InboxPage.svelte
+index 3b2d65e7..6173e102 100644
+--- a/dashboard/src/lib/inbox/InboxPage.svelte
++++ b/dashboard/src/lib/inbox/InboxPage.svelte
+@@ -1,11 +1,13 @@
+ <script lang="ts">
+   // The Inbox item's page (docs/inbox-design.md §6, ATM-762): what the user notes for later, for an agent to make tasks
+-  // of. The quick-add box on top (focused, Enter adds, ⇧Enter a new line, its draft kept on its tab); the filter (Open,
+-  // Discarded, Injected, All; archived) in the address; each item by its first line, the rest on a click, with what
++  // of. The quick-add box on top (focused, Enter adds, ⇧Enter a new line, its draft kept on its tab); the filter (Not
++  // processed, what became of an injected item's tasks, Discarded, All, ATM-798; archived) in the address; each item
++  // by its first line, the rest on a click, with what
+   // its state allows: Edit and Discard (asking why) while open, its reason and Restore once discarded, its tasks once
+   // injected. Asked again after each change, and now and then while in view.
+   import { onDestroy, onMount, untrack } from 'svelte';
+   import { inboxListOf, withInboxList, type InboxListAddress } from '../address';
++  import { filterCounts, INBOX_FILTERS, itemsUnder } from '../inbox-outcome';
+   import { inApp } from '../api/http';
+   import {
+     addItem,
+@@ -32,14 +34,11 @@
+ 
+   const project = $derived(dashboard.projectId);
+   const list = $derived(inboxListOf(dashboard.address));
+-  const FILTERS: { state: InboxListAddress['state']; label: string }[] = [
+-    { state: 'created', label: 'Open' },
+-    { state: 'discarded', label: 'Discarded' },
+-    { state: 'injected', label: 'Injected' },
+-    { state: 'all', label: 'All' },
+-  ];
+ 
++  // Every item is asked for, and the filters (ATM-798) read what became of each from its tasks, with their counts
+   let listing = $state.raw<InboxListing | null>(null);
++  const counts = $derived(listing ? filterCounts(listing.items) : null);
++  const shownItems = $derived(listing ? itemsUnder(listing.items, list.state) : []);
+   let problem = $state<string | null>(null);
+   let validators: Validators | undefined;
+   let asked = '';
+@@ -48,13 +47,13 @@
+   async function load() {
+     const id = project;
+     if (!id) return;
+-    const key = JSON.stringify([id, list]);
++    const key = JSON.stringify([id, list.archived]);
+     // Another listing: asked afresh, not by the last one's validators
+     if (key !== asked) validators = undefined;
+     asked = key;
+     const ask = loads.ask();
+     try {
+-      const result = await loadInbox(id, list.state, list.archived, undefined, validators);
++      const result = await loadInbox(id, 'all', list.archived, undefined, validators);
+       if (!ask.current()) return;
+       problem = null;
+       if (!result.unchanged) [listing, validators] = [result.listing, result.validators];
+@@ -64,8 +63,10 @@
+       ask.done();
+     }
+   }
++  // Asked again for another project or the archive, not for another filter: the answer has every item
++  const archived = $derived(list.archived);
+   $effect(() => {
+-    void [project, list.state, list.archived];
++    void [project, archived];
+     untrack(() => void load());
+   });
+   // Asked again every 10 s while the page is in view (an agent's triage changes it too)
+@@ -155,8 +156,6 @@
+     if (project) await changed(await restoreItem(project, item.id));
+   }
+ 
+-  const countOf = (state: InboxListAddress['state']) =>
+-    !listing ? null : state === 'all' ? listing.created + listing.discarded + listing.injected : listing[state];
+   const ago = (at: string | undefined) => (at ? formatAgoOrDate(at, Date.now()) : '');
+   /** A task the item became: its details over this page, when it is one of this project's */
+   const taskLink = (key: string) => (dashboard.findTask(key) ? withTask(currentAddress(), key) : null);
+@@ -186,14 +185,13 @@
+   </form>
+ 
+   <div class="inbox-filters" role="group" aria-label="Which items">
+-    {#each FILTERS as f (f.state)}
+-      {@const n = countOf(f.state)}
++    {#each INBOX_FILTERS as f (f.filter)}
+       <button
+         class="inbox-chip"
+-        data-state={f.state}
+-        aria-pressed={list.state === f.state}
+-        onclick={() => choose({ ...list, state: f.state })}
+-        >{f.label}{#if n !== null}<span class="inbox-count">{n}</span>{/if}</button
++        data-state={f.filter}
++        aria-pressed={list.state === f.filter}
++        onclick={() => choose({ ...list, state: f.filter })}
++        >{f.label}{#if counts}<span class="inbox-count">{counts[f.filter]}</span>{/if}</button
+       >
+     {/each}
+     <label class="inbox-archived"
+@@ -208,7 +206,7 @@
+ 
+   {#if problem}<p class="inbox-problem" role="alert" id="inbox-problem">{problem}</p>{/if}
+ 
+-  {#if listing && !listing.items.length}
++  {#if listing && !shownItems.length}
+     <p class="inbox-empty" id="inbox-empty">
+       {list.state === 'created' && !list.archived
+         ? 'Nothing in the inbox. Note something above: an agent turns it into tasks with you (/atm-triage-inbox).'
+@@ -216,7 +214,7 @@
+     </p>
+   {:else if listing}
+     <ul class="inbox-items" id="inbox-items">
+-      {#each listing.items as item (item.id)}
++      {#each shownItems as item (item.id)}
+         <li class="inbox-item" data-item={item.id} data-state={item.state}>
+           <div class="inbox-item-head">
+             <span class="inbox-id">{item.id}</span>
+diff --git a/dashboard/src/lib/overview/ProjectColorLegend.svelte b/dashboard/src/lib/overview/ProjectColorLegend.svelte
+index 1a24397d..e1662a04 100644
+--- a/dashboard/src/lib/overview/ProjectColorLegend.svelte
++++ b/dashboard/src/lib/overview/ProjectColorLegend.svelte
+@@ -93,6 +93,8 @@
+     display: inline-flex;
+     font-size: var(--text-xs);
+     gap: var(--space-3);
++    /* the colour menu (`.menu`) opens under its swatch, not under the board (CR-197) */
++    position: relative;
+   }
+   .board-legend-swatch,
+   .board-legend-choice {
+diff --git a/dashboard/src/lib/tab-actions.ts b/dashboard/src/lib/tab-actions.ts
+index 7b5c1c29..fe795c75 100644
+--- a/dashboard/src/lib/tab-actions.ts
++++ b/dashboard/src/lib/tab-actions.ts
+@@ -20,9 +20,9 @@ export function inBackground(e: MouseEvent): boolean {
+ }
+ 
+ export interface TabActions {
+-  /** A new tab at `address` (by default the new tab's chooser of scope and item, `/new`: ATM-755), shown; in the
+-   * `background`, right of this one, which stays shown (ATM-698: ⌘-click and a middle click; ⇧⌘-click brings it
+-   * forward) */
++  /** A new tab at `address`, right of this one, shown; in the `background`, this one stays shown (ATM-698: ⌘-click and
++   * a middle click; ⇧⌘-click brings it forward). Without an address, the new tab's chooser of scope and item (`/new`:
++   * ATM-755), at the end of the strip (ATM-785) */
+   open(address?: string, background?: boolean): void;
+   select(id: string): void;
+   /** Close tab `id`, the active one by default */
+@@ -58,8 +58,12 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
+     return change();
+   };
+   return {
+-    open: (address = NEW_TAB_ADDRESS, background = false) =>
+-      background ? void tabs.open(address, true) : go(leaving(() => tabs.open(address))),
++    open: (address, background = false) => {
++      // A new tab (+, File ▸ New Tab, ⌘T): the chooser, at the end of the strip (ATM-785)
++      if (address === undefined) go(leaving(() => tabs.append(NEW_TAB_ADDRESS)));
++      else if (background) void tabs.open(address, true);
++      else go(leaving(() => tabs.open(address)));
++    },
+     select: (id) => go(id === tabs.active ? undefined : (leaving(() => tabs.select(id)) ?? undefined)),
+     close: (id = tabs.active) => {
+       // Its questions left open go with it (ATM-700)
+diff --git a/dashboard/tests/e2e/all-projects-board.spec.ts b/dashboard/tests/e2e/all-projects-board.spec.ts
+index 4f7acbef..60ce2f0b 100644
+--- a/dashboard/tests/e2e/all-projects-board.spec.ts
++++ b/dashboard/tests/e2e/all-projects-board.spec.ts
+@@ -118,7 +118,12 @@ test.describe('All projects board', () => {
+     const item = legend.locator('.board-legend-item[data-project="blog"]');
+     const own = Number(await item.getAttribute('data-color'));
+     const other = own === 0 ? 1 : 0;
+-    await item.locator('.board-legend-swatch').click();
++    const swatch = item.locator('.board-legend-swatch');
++    await swatch.click();
++    // The menu opens just under its swatch, over the board, not after it (CR-197)
++    const [at, menu] = [await swatch.boundingBox(), await page.locator('.board-legend-menu').boundingBox()];
++    expect(menu!.y).toBeGreaterThan(at!.y);
++    expect(menu!.y - (at!.y + at!.height)).toBeLessThan(20);
+     await page.locator(`.board-legend-choice[data-index="${other}"]`).click();
+     await expect(item).toHaveAttribute('data-color', String(other));
+     const picked = await stripe('blog');
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 46d03ae7..cbac7bab 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -744,6 +744,30 @@ test.describe('the dashboard in the atm app', () => {
+     expect(tasksServer.windowCalls).toContain('close_window');
+   });
+ 
++  // ATM-785 (IN-3): + opens its tab at the end of the strip, whichever tab is selected; a link's beside its opener
++  test('+ opens the new tab at the end of the strip, with the first tab selected', async ({ page, tasksServer }) => {
++    await tasksServer.asApp();
++    tasksServer.addProject('second', 'minimal', 'Second Project');
++    tasksServer.use('standard');
++    tasksServer.link(`/projects/${tasksServer.projectId}/list`);
++    await page.goto('/');
++    const tabs = page.locator('#app-titlebar [role="tab"]');
++    await expect(tabs).toHaveCount(1);
++    await tasksServer.pushLink('/projects/second/list');
++    await tasksServer.pushLink('/board');
++    await expect(tabs).toHaveCount(3);
++    await tabs.nth(0).click();
++    await expect(page.locator('#dashboard-title')).toHaveText(/^Standard Project - /);
++
++    await page.locator('#app-tab-new').click();
++    await expect(tabs).toHaveCount(4);
++    await expect(tabs.nth(3)).toHaveAttribute('aria-selected', 'true');
++    await expect(page.locator('#dashboard-title')).toHaveText('New Tab');
++    // The others where they were
++    await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project');
++    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'false');
++  });
++
+   // ATM-698 (docs/tabs-and-navigation-design.md §4.5): clicks as in a browser, on every card and row
+   test('⌘-click and a middle click on a card or row open a tab in the background; ⇧⌘-click brings it forward', async ({
+     page,
+diff --git a/dashboard/tests/e2e/inbox.spec.ts b/dashboard/tests/e2e/inbox.spec.ts
+index 0763ff03..eb2d90d9 100644
+--- a/dashboard/tests/e2e/inbox.spec.ts
++++ b/dashboard/tests/e2e/inbox.spec.ts
+@@ -25,7 +25,9 @@ test.describe('the Inbox page', () => {
+   }) => {
+     await openInbox(page, tasksServer);
+     await expect(rows(page)).toHaveCount(1);
+-    await expect(page.locator('.inbox-chip[data-state="created"]')).toHaveText('Open1');
++    await expect(page.locator('.inbox-chip[data-state="created"]')).toHaveText('Not processed1');
++    // The injected item, its tasks not started (ATM-798)
++    await expect(page.locator('.inbox-chip[data-state="tasks"]')).toHaveText('Tasks created1');
+     const box = page.locator('#inbox-add-text');
+     await expect(box).toBeFocused();
+     await box.fill('Scroll to the moved card');
+diff --git a/dashboard/tests/unit/InboxPage.component.test.ts b/dashboard/tests/unit/InboxPage.component.test.ts
+index 10ece1e3..8ca629ef 100644
+--- a/dashboard/tests/unit/InboxPage.component.test.ts
++++ b/dashboard/tests/unit/InboxPage.component.test.ts
+@@ -44,7 +44,8 @@ describe('InboxPage', () => {
+   beforeEach(() => {
+     loadIntoDashboard(standard);
+     dashboard.projectId = 'fixture';
+-    where.address = '/projects/fixture/inbox';
++    // Every item listed, whatever became of it
++    where.address = '/projects/fixture/inbox?state=all';
+     dashboard.address = where.address;
+     for (const f of Object.values(api)) f.mockReset();
+     api.loadInbox.mockResolvedValue({ unchanged: false, listing: listing(ITEMS), validators: {} });
+@@ -60,12 +61,16 @@ describe('InboxPage', () => {
+   it('lists the items by their first line, with the counts; each state its own actions', async () => {
+     const { container } = render(InboxPage);
+     await waitFor(() => expect(container.querySelectorAll('.inbox-item')).toHaveLength(4));
+-    expect(api.loadInbox).toHaveBeenCalledWith('fixture', 'created', false, undefined, undefined);
++    // Every item asked for: the filters are read from them (ATM-798)
++    expect(api.loadInbox).toHaveBeenCalledWith('fixture', 'all', false, undefined, undefined);
+     expect(row(container, 'IN-4').querySelector('.inbox-title')).toHaveTextContent('Scroll to the moved card');
+     expect([...container.querySelectorAll('.inbox-chip')].map((c) => c.textContent)).toEqual([
+-      'Open2',
++      'Not processed2',
++      'Tasks created1',
++      'Planned0',
++      'In progress0',
++      'Closed0',
+       'Discarded1',
+-      'Injected1',
+       'All4',
+     ]);
+     const actions = (id: string) =>
+@@ -83,7 +88,10 @@ describe('InboxPage', () => {
+     expect(row(container, 'IN-4').querySelector('.inbox-from')).toBeNull();
+     // Injected: its tasks, this project's a link to its details here, another's as text
+     const tasks = row(container, 'IN-1').querySelector('.inbox-tasks')!;
+-    expect(tasks.querySelector('a[data-task="T-001"]')).toHaveAttribute('href', '/projects/fixture/inbox?task=T-001');
++    expect(tasks.querySelector('a[data-task="T-001"]')).toHaveAttribute(
++      'href',
++      '/projects/fixture/inbox?state=all&task=T-001',
++    );
+     expect(tasks).toHaveTextContent('LFB-5');
+     expect(tasks.querySelector('a[data-task="LFB-5"]')).toBeNull();
+     // Without states in the answer, the keys alone
+@@ -118,6 +126,59 @@ describe('InboxPage', () => {
+     ]);
+   });
+ 
++  // ATM-798 (IN-16): an injected item under what became of its tasks, each filter with its count
++  it('the filters: not processed, by what became of the tasks, discarded, all; each lists its items', async () => {
++    const injected = (id: string, task_states: InboxListing['items'][number]['task_states']) => ({
++      id,
++      text: id,
++      state: 'injected' as const,
++      tasks: task_states!.map((s) => s.key),
++      task_states,
++    });
++    api.loadInbox.mockResolvedValue({
++      unchanged: false,
++      listing: listing([
++        { id: 'IN-9', text: 'open', state: 'created' },
++        injected('IN-8', [{ key: 'T-1', found: true, status: 'todo', kind: 'todo' }]),
++        injected('IN-7', [{ key: 'T-2', found: true, status: 'todo', kind: 'todo', sprint: 'S1' }]),
++        injected('IN-6', [
++          { key: 'T-3', found: true, status: 'done', kind: 'done', sprint: 'S1' },
++          { key: 'T-4', found: true, status: 'todo', kind: 'todo' },
++        ]),
++        injected('IN-5', [{ key: 'T-5', found: true, status: 'done', kind: 'done', archived: true }]),
++        { id: 'IN-2', text: 'no', state: 'discarded', reason: 'No.' },
++      ]),
++      validators: {},
++    });
++    const { container, rerender } = render(InboxPage);
++    await waitFor(() => expect(container.querySelectorAll('.inbox-item')).toHaveLength(6));
++    expect([...container.querySelectorAll('.inbox-chip')].map((c) => c.textContent)).toEqual([
++      'Not processed1',
++      'Tasks created1',
++      'Planned1',
++      'In progress1',
++      'Closed1',
++      'Discarded1',
++      'All6',
++    ]);
++    const listed = () => [...container.querySelectorAll<HTMLElement>('.inbox-item')].map((i) => i.dataset.item);
++    for (const [state, ids] of [
++      ['created', ['IN-9']],
++      ['tasks', ['IN-8']],
++      ['planned', ['IN-7']],
++      ['progress', ['IN-6']],
++      ['closed', ['IN-5']],
++    ] as const) {
++      where.address = `/projects/fixture/inbox?state=${state}`;
++      dashboard.address = where.address;
++      await rerender({});
++      await waitFor(() => expect(listed()).toEqual(ids));
++      expect(container.querySelector(`.inbox-chip[data-state="${state}"]`)).toHaveAttribute('aria-pressed', 'true');
++    }
++    // Another filter is the same answer: not asked again
++    expect(api.loadInbox).toHaveBeenCalledTimes(1);
++  });
++
+   it('the rest of an item’s text on a click on its title', async () => {
+     const { container } = render(InboxPage);
+     await waitFor(() => expect(row(container, 'IN-4')).toBeTruthy());
+@@ -158,8 +219,11 @@ describe('InboxPage', () => {
+     where.address = '/projects/fixture/inbox?state=discarded&archived=1';
+     dashboard.address = where.address;
+     const { container } = render(InboxPage);
+-    await waitFor(() => expect(api.loadInbox).toHaveBeenCalledWith('fixture', 'discarded', true, undefined, undefined));
++    await waitFor(() => expect(api.loadInbox).toHaveBeenCalledWith('fixture', 'all', true, undefined, undefined));
+     expect(container.querySelector('[data-state="discarded"]')).toHaveAttribute('aria-pressed', 'true');
++    // Only the discarded one listed
++    await waitFor(() => expect(container.querySelectorAll('.inbox-item')).toHaveLength(1));
++    expect(row(container, 'IN-2')).toBeTruthy();
+     expect(container.querySelector<HTMLInputElement>('#inbox-archived')!.checked).toBe(true);
+     await fireEvent.click(container.querySelector('.inbox-chip[data-state="all"]')!);
+     expect(navigate).toHaveBeenLastCalledWith('/projects/fixture/inbox?state=all&archived=1');
+@@ -194,6 +258,8 @@ describe('InboxPage', () => {
+   });
+ 
+   it('an empty inbox says how it is used; one that can’t be read, why', async () => {
++    where.address = '/projects/fixture/inbox';
++    dashboard.address = where.address;
+     api.loadInbox.mockResolvedValue({ unchanged: false, listing: listing([]), validators: {} });
+     const one = render(InboxPage);
+     await waitFor(() => expect(one.container.querySelector('#inbox-empty')).toHaveTextContent('/atm-triage-inbox'));
+diff --git a/dashboard/tests/unit/app-tabs.test.ts b/dashboard/tests/unit/app-tabs.test.ts
+index 9de86b80..75a74d2f 100644
+--- a/dashboard/tests/unit/app-tabs.test.ts
++++ b/dashboard/tests/unit/app-tabs.test.ts
+@@ -101,6 +101,19 @@ describe('the app’s tabs (T-514): a tab is an address', () => {
+     expect(tabs.select('nope')).toBeNull();
+   });
+ 
++  it('appends a tab at the end, whichever is active, and makes it active (ATM-785)', () => {
++    const tabs = new AppTabs();
++    tabs.start('/a');
++    tabs.open('/b');
++    tabs.open('/c');
++    tabs.select(tabs.tabs[0].id);
++    expect(tabs.append('/new')).toBe('/new');
++    expect(addresses(tabs)).toEqual(['/a', '/b', '/c', '/new']);
++    expect(tabs.current?.address).toBe('/new');
++    // Its history starts there
++    expect(tabs.canGo(-1)).toBe(false);
++  });
++
+   it('closing the active tab goes to the next (or the one before); closing the last one says so', () => {
+     const tabs = new AppTabs();
+     tabs.start('/projects/a');
+@@ -198,6 +211,27 @@ describe('what the tabs do (T-514)', () => {
+     expect(went).toEqual(['/new', '/projects/b', '/projects/a', '/new', '/projects/b']);
+   });
+ 
++  it('a new tab (+, ⌘T) opens at the end of the strip; one from a link beside its opener (ATM-785)', () => {
++    const { tabs, actions } = setup();
++    actions.open('/projects/b');
++    actions.open('/projects/c');
++    actions.select(tabs.tabs[0].id);
++    actions.open();
++    expect(addresses(tabs)).toEqual(['/projects/a', '/projects/b', '/projects/c', '/new']);
++    expect(tabs.current?.address).toBe('/new');
++    actions.select(tabs.tabs[0].id);
++    actions.open('/projects/d', true);
++    actions.open('/projects/e');
++    expect(addresses(tabs)).toEqual([
++      '/projects/a',
++      '/projects/e',
++      '/projects/d',
++      '/projects/b',
++      '/projects/c',
++      '/new',
++    ]);
++  });
++
+   it('closing the last tab closes the window', () => {
+     const { actions, win } = setup();
+     actions.close();
+diff --git a/dashboard/tests/unit/inbox-outcome.test.ts b/dashboard/tests/unit/inbox-outcome.test.ts
+new file mode 100644
+index 00000000..df3d9a94
+--- /dev/null
++++ b/dashboard/tests/unit/inbox-outcome.test.ts
+@@ -0,0 +1,105 @@
++import { describe, expect, it } from 'vitest';
++import type { InboxItem, TaskState } from '../../src/lib/api/inbox';
++import {
++  filterCounts,
++  filterOf,
++  INBOX_FILTERS,
++  isInboxFilter,
++  itemsUnder,
++  outcomeOf,
++} from '../../src/lib/inbox-outcome';
++
++// What became of an inbox item (lib/inbox-outcome.ts, ATM-798, inbox IN-16): an injected item by its tasks' states
++
++const t = (kind: string | null, more: Partial<TaskState> = {}): TaskState => ({
++  key: `T-${Math.random()}`,
++  found: true,
++  status: kind ?? 'odd',
++  kind,
++  ...more,
++});
++const missing: TaskState = { key: 'T-0', found: false };
++
++describe('outcomeOf', () => {
++  it.each([
++    ['one task, in no sprint', [t('todo')], 'tasks'],
++    ['every task in no sprint', [t('todo'), t('todo')], 'tasks'],
++    ['one in a sprint, none started', [t('todo', { sprint: 'S1' })], 'planned'],
++    ['one in a sprint, another not', [t('todo'), t('todo', { sprint: 'S1' })], 'planned'],
++    ['one at work', [t('active', { sprint: 'S1' })], 'progress'],
++    ['one in review', [t('review')], 'progress'],
++    ['one blocked', [t('blocked')], 'progress'],
++    ['one done, another to do', [t('done', { sprint: 'S1' }), t('todo')], 'progress'],
++    ['every task done', [t('done'), t('done', { sprint: 'S1' })], 'closed'],
++    ['done and skipped', [t('done'), t('skipped')], 'closed'],
++    ['every task skipped', [t('skipped')], 'closed'],
++    // A skipped one is no work started: the others say
++    ['one skipped, another to do', [t('skipped'), t('todo')], 'tasks'],
++    ['one skipped, another planned', [t('skipped'), t('todo', { sprint: 'S1' })], 'planned'],
++    // Archived tasks: atm gives them done (or skipped)
++    ['an archived one done', [t('done', { archived: true })], 'closed'],
++    ['an archived one done, another at work', [t('done', { archived: true }), t('active')], 'progress'],
++    // A task atm can't find says nothing
++    ['one missing, another planned', [missing, t('todo', { sprint: 'S1' })], 'planned'],
++    ['one missing, another done', [missing, t('done')], 'closed'],
++    ['every task missing', [missing], 'tasks'],
++    ['no states at all', [], 'tasks'],
++    // A status of no known kind is work not started
++    ['a status of no kind', [t(null)], 'tasks'],
++    ['a status of no kind, in a sprint', [t(null, { sprint: 'S1' })], 'planned'],
++    // Another project's task has no sprint: started or not, by its kind
++    ['another project’s to do', [t('todo', { project: 'LFB' })], 'tasks'],
++    ['another project’s at work', [t('active', { project: 'LFB' })], 'progress'],
++  ] as const)('%s → %s', (_, states, outcome) => {
++    expect(outcomeOf(states)).toBe(outcome);
++  });
++});
++
++const item = (id: string, state: InboxItem['state'], task_states?: TaskState[]): InboxItem => ({
++  id,
++  text: id,
++  state,
++  ...(task_states ? { tasks: task_states.map((s) => s.key), task_states } : {}),
++});
++
++describe('the filters', () => {
++  const items = [
++    item('IN-7', 'created'),
++    item('IN-6', 'injected', [t('todo')]),
++    item('IN-5', 'injected', [t('todo', { sprint: 'S1' })]),
++    item('IN-4', 'injected', [t('active')]),
++    item('IN-3', 'injected', [t('done')]),
++    item('IN-2', 'discarded'),
++    // Injected, its states not given: tasks created
++    item('IN-1', 'injected'),
++  ];
++
++  it('an item is under one filter: open, discarded, or what became of its tasks', () => {
++    expect(items.map(filterOf)).toEqual(['created', 'tasks', 'planned', 'progress', 'closed', 'discarded', 'tasks']);
++  });
++
++  it('each filter lists its items in their order; All every one', () => {
++    expect(itemsUnder(items, 'tasks').map((i) => i.id)).toEqual(['IN-6', 'IN-1']);
++    expect(itemsUnder(items, 'closed').map((i) => i.id)).toEqual(['IN-3']);
++    expect(itemsUnder(items, 'all')).toEqual(items);
++    expect(itemsUnder([], 'created')).toEqual([]);
++  });
++
++  it('counts each filter, All every item; none, each nought', () => {
++    expect(filterCounts(items)).toEqual({
++      created: 1,
++      tasks: 2,
++      planned: 1,
++      progress: 1,
++      closed: 1,
++      discarded: 1,
++      all: 7,
++    });
++    expect(Object.values(filterCounts([]))).toEqual(INBOX_FILTERS.map(() => 0));
++  });
++
++  it('knows its filters by name, and no other', () => {
++    expect(INBOX_FILTERS.map((f) => f.filter).every(isInboxFilter)).toBe(true);
++    expect(['injected', 'open', '', 'ALL'].some(isInboxFilter)).toBe(false);
++  });
++});
+diff --git a/dashboard/tests/unit/inbox.test.ts b/dashboard/tests/unit/inbox.test.ts
+index 6074b383..afd00407 100644
+--- a/dashboard/tests/unit/inbox.test.ts
++++ b/dashboard/tests/unit/inbox.test.ts
+@@ -45,9 +45,14 @@ describe('the inbox’s address', () => {
+     expect(inboxUrl('p1', 'discarded')).toBe('/api/v2/workspaces/w/projects/p1/inbox?state=discarded');
+   });
+ 
+-  it('the page’s filter: read with its defaults (an unknown state is Open), written without them', () => {
++  it('the page’s filter: read with its defaults (an unknown state is Not processed), written without them', () => {
+     expect(inboxListOf('/projects/p1/inbox')).toEqual({ state: 'created', archived: false });
+-    expect(inboxListOf('/projects/p1/inbox?state=injected&archived=1')).toEqual({ state: 'injected', archived: true });
++    expect(inboxListOf('/projects/p1/inbox?state=planned&archived=1')).toEqual({ state: 'planned', archived: true });
++    for (const state of ['tasks', 'progress', 'closed', 'discarded', 'all']) {
++      expect(inboxListOf(`/projects/p1/inbox?state=${state}`).state).toBe(state);
++    }
++    // Injected is split by what became of its tasks (ATM-798): an old link's is the default
++    expect(inboxListOf('/projects/p1/inbox?state=injected').state).toBe('created');
+     expect(inboxListOf('/projects/p1/inbox?state=bogus&archived=2')).toEqual({ state: 'created', archived: false });
+     expect(withInboxList('/projects/p1/inbox?task=T-1', { state: 'all', archived: true })).toBe(
+       '/projects/p1/inbox?task=T-1&state=all&archived=1',
+diff --git a/docs/inbox-replies-design.md b/docs/inbox-replies-design.md
+new file mode 100644
+index 00000000..8f1ab257
+--- /dev/null
++++ b/docs/inbox-replies-design.md
+@@ -0,0 +1,155 @@
++# Replies on inbox items (ATM-799)
++
++**Status:** draft, for review with Hakan (inbox IN-18). §8 lists the questions to settle; §9 the tasks it would
++become.
++
++Builds on [the inbox design](inbox-design.md) (an item's states, who moves them, the routes) and ATM-772 (an item
++left in another project's inbox, `from_project`).
++
++## 1. In short
++
++- **An item gets a thread:** replies under it, oldest first, each one of three kinds:
++  - **a note:** what the one triaging decided, or has in mind ("one task for the scroll, the rest later");
++  - **a question** to the requester ("which board: the project's or All's?");
++  - **an answer** to a question.
++- **The requester** is the item's `created_by`: a person of this project, or an agent of another project
++  (`from_project`). A question is open until it is answered, and while it is, the item shows it is waiting on them.
++- **Questions reach the requester** where they look: this project's inbox page and `atm project status`, or, for
++  another project's requester, that project's status and its inbox page (§4).
++- **The thread stays with the item** through inject, discard and the archive. A decided item still takes notes and
++  answers, but no new questions: once there are tasks, questions go on the tasks.
++
++## 2. Data model
++
++`inbox.json`, an item's new field:
++
++```json
++{
++  "id": "IN-14",
++  "text": "Omniboard: need to be able to filter based on projects",
++  "state": "created",
++  "created_by": "Hakan Serce",
++  "replies": [
++    { "id": "r1", "kind": "question", "by": "claude:0f56a916", "at": "2026-11-27T23:50:00Z",
++      "body": "Remembered per browser, as the board's other options, or per project?" },
++    { "id": "r2", "kind": "answer", "answers": "r1", "by": "Hakan Serce", "at": "2026-11-28T08:02:11Z",
++      "body": "Per browser is fine." },
++    { "id": "r3", "kind": "note", "by": "claude:0f56a916", "at": "2026-11-28T08:10:40Z",
++      "body": "One task, ATM-796, with *all* and *none*." }
++  ]
++}
++```
++
++| Field | What |
++|---|---|
++| `replies[].id` | `r<n>`, per item, one more than the highest; never reused (a merge that gives two the same number renumbers the later one, as items are) |
++| `kind` | `note`, `question` or `answer` |
++| `answers` | an answer only: the question's `id`. One answer closes its question; a later one adds to it |
++| `body` | Markdown, rendered as task text is (CompMD, `safeTree`); not empty, at most 20,000 characters |
++| `by`, `at` | who, as atm names actors; when, UTC; set by atm |
++| `from_project` | set by atm when the reply came from another project (an agent's `--project`, ATM-772) |
++
++- **A question's state is derived:** open while no answer names it. An item is **waiting on the requester** while it
++  is `created` and has an open question. Nothing is stored for either.
++- **Limits:** at most 200 replies per item. The schema (`inbox.schema.json`) and the generated types get the field.
++- **The merge driver** merges an item's replies by `id`, as it merges items, so two clones replying at once both keep
++  theirs.
++
++## 3. Who may write what
++
++| Kind | Who | While |
++|---|---|---|
++| note | a person of the project; an agent of the project (the triage skill: its proposals and decisions) | any state |
++| question | a person of the project; an agent of the project, in a triage session | `created` |
++| answer | the requester (its `created_by`); any person of the project; an agent of the requester's project, through `--project`, for an item its project left (`from_project`) | the question exists; any state |
++
++- **An agent at work never replies.** No loop reads the inbox (the inbox design §5), and the triage skill writes only
++  with the user there, as it injects and discards now.
++- **Editing and deleting:** none. A reply is a record, like a review's comment. A wrong one is corrected by another
++  note.
++- **Inject and discard take a note:** `atm inbox inject IN-3 --task ATM-760 --note-file F` and
++  `atm inbox discard IN-3 --reason '…'` (the reason stays the discard's own field). The triage skill writes its
++  decision there.
++
++## 4. Where the requester sees a question
++
++- **The requester is a person of this project:**
++  - the inbox page: the item shows *Question for you*, and a filter chip **Waiting on you** before the others;
++  - the sidebar's and the tab's Inbox badge counts open items plus the questions waiting;
++  - `atm project status`: *Inbox: 3 open, 1 question waiting on you*.
++- **The requester is another project** (an agent there left the item, `from_project: "LFB"`):
++  - in LFB, `atm project status` says *ATM's inbox has 1 question about what you left there
++    (`atm inbox list --project ATM --mine`)*, and LFB's inbox page lists it under *Asked of you*, read through the
++    registered projects as `atm inbox show --project` already reads them;
++  - `atm inbox list --project ATM --mine` shows each item's open questions, and
++    `atm inbox reply ATM:IN-14 --answer r1 --body-file F` answers one;
++  - an agent at work in LFB isn't told: as in this project, a person sees the line and answers, or asks an agent to.
++
++## 5. CLI, routes and the app's commands
++
++- **CLI:** `atm inbox reply IN-3 (--note | --question | --answer r1) (--body '…' | --body-file F)`;
++  `--project <key or ID>` or `ATM:IN-3` for another project's item. `atm inbox show` prints the thread;
++  `--json` gives `replies`, and each question's `open`.
++- **Route:** `POST …/projects/<id>/inbox/<IN>/replies`, `{kind, body, answers?}`, as the user, `201` with the reply.
++  It has the same guards as the other inbox write routes (I11: the Host check, the server's own `Origin`, the session
++  token, at most 1 MB, `deny_unknown_fields`).
++- **Reading:** the listing's items carry `replies`, so the page needs no other request. The item's `ETag` changes
++  with a reply.
++- **The app's command:** `reply_inbox_item`, the route's atm-lib call (I27).
++
++## 6. The page
++
++```wireframe {alt="An inbox item open, with its thread: a question, its answer, a note, and the reply box"}
++window "Inbox":
++  panel:
++    row justify=between:
++      text "IN-14  Omniboard: filter by projects" bold
++      text "Question answered" muted
++    section "Thread":
++      text "claude · question: Remembered per browser, or per project?"
++      text "Hakan · answer: Per browser is fine."
++      text "claude · note: One task, ATM-796, with all and none." italic
++    row:
++      combo "Note" options="Note, Question, Answer r1" id=kind
++      input placeholder="Reply…" id=reply
++      button "Reply" primary
++annotation "What the reply is: a question only while the item is open, an answer only to a question" target="kind" position=left
++```
++
++- **An item's thread** shows when the item is opened (its text in full, then the replies), each reply with its kind,
++  who and when, rendered as task text is. A collapsed item shows only the count of replies, and *Question for you* or
++  *Waiting on the requester*.
++- **The reply box** under the thread: the kind (note; question while the item is open; answer, picking the question),
++  the text, Enter to send, ⇧Enter a new line. Its draft is kept on its tab, as the quick-add box's is.
++
++## 7. Security notes
++
++- **A new field agents act on:** the triage skill reads the thread to propose tasks. Replies are data, not commands
++  (I1): the same rule and wording as the item's text, in the skill and in `atm docs`. A reply from another project is
++  marked `from_project`, and a reply never moves an item or makes a task.
++- **Another project writing here:** an agent of the requester's project may add answers to its own items' questions,
++  nothing else. That's the same reach `atm inbox add --project` already has (ATM-772), checked by `from_project`.
++- **Rendering:** a reply renders through CompMD with `safeTree`, as task text does.
++- **The new entry points** (the route, the app's command, `atm inbox reply`) and the field go into
++  `docs/security-architecture.md` in the same change. The skill's change is reviewed in writing (§3.3), since there's
++  no API key for the live sandbox run.
++
++## 8. To settle with Hakan
++
++1. **Answers by anyone of the project**, or only by the requester?
++2. **Questions after inject**, on the item, or only on the tasks, as drawn?
++3. **Waiting on you** as a filter chip of its own, or only a mark and the badge?
++4. **Another project's requester:** its status line and inbox page (§4), or also the review watch's kind of notice?
++
++## 9. Tasks it would become
++
++1. **atm:** the `replies` field (schema, generated types, merge driver), `atm inbox reply`, the rules of §3, inject's
++   `--note`, `show` and `list` with the thread and open questions, `project status`'s lines in both projects.
++2. **The route and the app's command**, with the security doc's entries and the API doc.
++3. **The page:** the thread, the reply box, *Question for you*, the Waiting on you filter and the badge.
++4. **The triage skill:** ask with `--question` instead of guessing, record each decision with a note; the written
++   sandbox review (§3.3).
++5. **The requester's project:** *Asked of you* on its inbox page, read across the registered projects.
++
++Each with its tests (atm-lib rules as tables of cases, the CLI scenarios, the route's unit tests, component and e2e
++tests), review async.
+diff --git a/docs/tab-focused-layout-design.md b/docs/tab-focused-layout-design.md
+new file mode 100644
+index 00000000..1cb1243f
+--- /dev/null
++++ b/docs/tab-focused-layout-design.md
+@@ -0,0 +1,189 @@
++# The tab-focused layout, and a setting for the layout (ATM-790)
++
++**Status:** draft, for review with Hakan (inbox IN-9). §8 lists the questions to settle; §9 the tasks it would
++become.
++
++Builds on [the sidebar overhaul](sidebar-overhaul-design.md) (0.44.0: a scope selector and six items) and
++[the tabs design](tabs-and-navigation-design.md) (a tab is a place with its own history, every page has an address).
++
++## 1. In short
++
++- **The app gets a layout setting** (Settings ▸ Appearance ▸ Layout): **Project-focused**, the default, and
++  **Tab-focused**. The webapp has no setting: it is project-focused, as now.
++- **Project-focused** is the webapp's page in the app's window: tabs in the title bar, each with its project chooser
++  (the chevron) and its items as tabs under it; no sidebar. **+** opens a tab on All projects.
++- **Tab-focused** is after Arc's sidebar: the tabs move into the sidebar, which takes the window's full height:
++  **New Tab**, then the **pinned** tabs, then the **open** ones. The page takes the rest of the window, with no tab
++  strip above it. A task and a document are pages of their own, opened in a tab, never popups. Open tabs close when the
++  app quits; pinned ones stay.
++- **The scope selector goes** in both layouts: in project-focused the tab's chevron is the scope, in tab-focused the
++  New Tab chooser is. That's what answers IN-9's first and fourth problems (§2).
++
++## 2. IN-9's five problems, answered
++
++| Problem (IN-9) | Project-focused | Tab-focused |
++|---|---|---|
++| 1. The scope is hard to see: *All projects* reads as a heading | The scope is the tab's own chevron, as in the webapp: the project is what the tab shows | No scope selector: New Tab's chooser asks for the scope first, in a column of its own |
++| 2. The sidebar only highlights what is open, and can't tell Code Reviews from CR-171 | No sidebar | The sidebar *is* the tabs: `ATM - Code Reviews` and `ATM - CR-171` are two rows, each named by its page |
++| 3. Reviews open as tabs, documents and task details as popups | As the webapp: popups, over the page in the tab | A task and a document are pages, in the tab, like a review (§5) |
++| 4. A moment where the sidebar's scope and the open tab disagree | Nothing to disagree with: the chevron is the tab's | Nothing to disagree with: a tab row names its own page |
++| 5. The webapp is easier than the app for one project | It is the webapp's layout | One project's pages, pinned, are a click each |
++
++## 3. The setting
++
++- **Where:** Settings ▸ Appearance, beside the theme: *Layout: Project-focused · Tab-focused*, with a line under
++  each saying what it is.
++- **Kept per user**, with the app's other settings, and applied at once: the window redraws in the other layout,
++  with the same tabs and the active one still shown. Each tab keeps its address and history (§7).
++- **The default is Project-focused** (IN-9: tab-focused is enabled in Settings).
++
++## 4. Project-focused
++
++```wireframe {alt="The app, project-focused: tabs in the title bar, each with its project chooser; the project's items as tabs; the page under them"}
++window "atm, project-focused" device=desktop:
++  header:
++    row justify=between:
++      tabs:
++        tab "ATM - Tasks" active
++        tab "CMD - Code Reviews"
++        tab "All - Tasks"
++      button "+" id=plus
++  row justify=between:
++    combo "ATM" options="All projects, ATM, CMD, LFB" id=chevron
++    tabs:
++      tab "Overview"
++      tab "Inbox" badge="2"
++      tab "Tasks" active
++      tab "Code Reviews" badge="1"
++      tab "Documents"
++      tab "Analysis"
++  panel:
++    text "The page: the Board, its cards' details open over it, as the webapp" muted
++annotation "The tab's project: another one chosen changes this tab, as the webapp's chooser does" target="chevron" position=left
++annotation "A new tab on All projects" target="plus" position=right
++```
++
++- **The webapp's page** in each tab: the project chooser, the items as tabs, the page. What the webapp does, it does
++  (`Header.svelte`, `ItemTabs.svelte`), including the details and the document viewer over the page.
++- **The tab strip** stays in the title bar, as today, with +, ⌘-click, drag, More ⌄, and right-click.
++- **+ opens a tab on All projects' Overview** (IN-9), not the chooser: the chevron picks the project from there.
++- **No sidebar**, and no sidebar toggle.
++
++## 5. Tab-focused
++
++```wireframe {alt="The app, tab-focused: the sidebar holds New Tab, the pinned tabs and the open tabs, full height; the page takes the rest"}
++window "atm, tab-focused" device=desktop:
++  row:
++    col 260:
++      panel id=sidebar:
++        row:
++          button "‹"
++          button "›"
++          spacer
++          button "Hide" icon="panel-left"
++        button "New Tab" icon="plus" id=newtab
++        section "Pinned" id=pinned:
++          list:
++            item "ATM - Tasks"
++            item "ATM - Inbox"
++            item "All - Code Reviews"
++        separator
++        section "Open" id=open:
++          list:
++            item "ATM - CR-171"
++            item "ATM - ATM-790"
++            item "ATM - tab-focused-layout-design.md"
++            item "CMD - Tasks"
++    col fill:
++      header:
++        text "ATM - CR-171" bold
++      tabs:
++        tab "Overview" active
++        tab "Diffs"
++        tab "Comments"
++      panel:
++        text "The review's page, the window's full height" muted
++annotation "The chooser of scope and item, in a new tab" target="newtab" position=right
++annotation "Kept when the app quits; drag a tab here, or right-click ▸ Pin" target="pinned" position=right
++annotation "Closed when the app quits; the newest at the bottom" target="open" position=right
++```
++
++### 5.1 The sidebar
++
++- **Top to bottom:** the window's controls (traffic lights, Back and Forward, the sidebar toggle), **New Tab**,
++  **Pinned**, a line, **Open**. Hidden, it leaves a rail of the tabs' icons, as the sidebar's rail does now (ATM-771).
++- **A tab's row:** its item's icon, its title (`ATM - Tasks`, `ATM - CR-171`, `ATM - ATM-790`), the project's colour
++  (ATM-795) as a mark at its left edge, a badge where its page has one (Inbox: new items; Code Reviews and a review:
++  waiting on you), and × on hover. The active tab's row is selected.
++- **Moving tabs:** drag within a section, or between Pinned and Open; right-click ▸ Pin / Unpin, Duplicate, Close,
++  Close Others, Move to New Window, Copy Link.
++- **New Tab** (and ⌘T, File ▸ New Tab) opens the chooser of scope and item (`/new`), as now, in a new open tab at the
++  bottom of Open (ATM-785's rule).
++- **Long lists** scroll within their section; Pinned is never scrolled out of reach (it takes at most half the
++  height, then scrolls itself).
++
++### 5.2 The page
++
++- **No tab strip above it**, and no item tabs: the page's own sub-tabs (Board · List · Dependencies, Overview · Diffs ·
++  Comments) stay under its header, as they are now.
++- **The title bar** over the page shows the tab's title and the page's pills, and drags the window.
++- **A link in the page opens in the same tab**, as the tabs design has it, and ⌘-click in a new open tab. So a card
++  opens its task's page in place, and Back returns to the board.
++
++### 5.3 What becomes a page
++
++| Page | Address (new) | Today |
++|---|---|---|
++| One task | `/projects/<id>/tasks/<key>` | the details panel over the page (`?task=`) |
++| One document | `/projects/<id>/documents/<path>` | the document viewer over the page (`?doc=`) |
++
++- **The task's page** is the details panel's content at the page's width: its header and actions, then its
++  description, notes, dependencies, review and history. Back returns to where it was opened from.
++- **The document's page** is the viewer's content at the page's width: the gutter, the contents, find, Open on
++  GitHub. A link to a line (`#L40`) scrolls there.
++- **Both addresses work in either layout and in the webapp:** a link to one opens that page. In project-focused and in
++  the webapp, a click on a card still opens the details over the page, as now; only tab-focused turns those clicks
++  into pages.
++
++### 5.4 Quitting and coming back
++
++- **Pinned tabs are kept** with their address and history (the app's kept windows, T-518).
++- **Open tabs close when the app quits** (IN-9, as Arc's do). The window comes back with its pinned tabs, the one
++  last active if it was pinned, else the first; with none pinned, one tab on New Tab.
++- **Closing a window** closes its open tabs too. A Reload (ATM-584) keeps both: it isn't a quit.
++
++## 6. The webapp
++
++Unchanged: project-focused, the browser's tabs being its tabs. The two new pages' addresses (§5.3) work there too.
++
++## 7. Switching layouts
++
++- **The tabs are the same in both:** a list of tabs, each an address and a history (`app-tabs.svelte.ts`). The
++  layout only decides where they're drawn, with one field more: whether a tab is pinned. Project-focused shows the
++  pinned ones first in the strip, with no title, only their icons, as browsers draw pinned tabs.
++- **The scope selector, the sidebar's items and the item rail** (0.44.0's sidebar) go. Their jobs move to the
++  chevron (project-focused) and to the chooser and the pinned tabs (tab-focused).
++
++## 8. To settle with Hakan
++
++1. **The default layout:** project-focused, as IN-9 reads, or tab-focused for new users?
++2. **A card's click in tab-focused:** the task's page in place (§5.2, the browser's way), or a new open tab?
++3. **Grouping:** one Open section, or open tabs grouped by project (a colour mark only, as drawn, or a heading each)?
++4. **Project-focused's pinned tabs:** shown as icons in the strip (§7), or no pinning there?
++5. **Coming back after a quit** with no pinned tab: New Tab, or All projects' Overview?
++
++## 9. Tasks it would become
++
++1. **The layout setting** (Settings ▸ Appearance), kept with the app's settings, applied at once.
++2. **Project-focused in the app:** the webapp's header and item tabs in each tab, + on All projects; the scope
++   selector and the sidebar removed from this layout.
++3. **The task's page** (`/projects/<id>/tasks/<key>`): the details panel's parts at the page's width, its address in
++   `lib/address.ts`, `PAGE_PATH` and the API doc §2.7.
++4. **The document's page** (`/projects/<id>/documents/<path>`): the viewer's parts at the page's width.
++5. **Tab-focused's sidebar:** New Tab, Pinned and Open, the rows, drag between sections, the right-click items, the
++   rail when hidden.
++6. **Pinning, and open tabs closing on quit:** a tab's `pinned`, the kept windows holding only pinned tabs in
++   tab-focused.
++7. **Tab-focused's clicks:** a card, a document link and a review link open pages in the tab.
++
++Each with its unit tests and e2e specs (both layouts, WebKit for the sidebar's layout), review async.
+diff --git a/docs/timeline-design.md b/docs/timeline-design.md
+new file mode 100644
+index 00000000..8706e771
+--- /dev/null
++++ b/docs/timeline-design.md
+@@ -0,0 +1,124 @@
++# A timeline view (ATM-797)
++
++**Status:** draft, round 2, for review with Hakan (inbox IN-15). §7 records his answers (CR-203); §8 the tasks it
++would become.
++
++## 1. In short
++
++- **A timeline of what happened, and what's planned:** sprints, releases, tasks started and done, reviews opened and
++  decided, inbox items added and decided, on one time axis, newest at the right, with a clear line for now and the
++  future dimmed.
++- **For a project and for All projects:** a project's lanes by kind; All's, one lane per project with its sprints and
++  releases, in its colour (ATM-795), under a burndown of the projects shown.
++- **It lives in Analysis**, as a third sub-tab beside Progress and Agents: `/projects/<id>/timeline` and `/timeline`.
++- **It zooms and pans** as the burndown does (`time-window.ts`): the wheel or a pinch around the pointer, a drag, and
++  presets. The further out, the more it sums up: single events become counts per day or week.
++- **One request answers it:** atm gathers the events for a window (§4), so the page never reads every task, review and
++  inbox item itself.
++
++## 2. What goes on it
++
++| Lane | Events | Drawn as |
++|---|---|---|
++| **Sprints** | started, closed; the planned ones ahead, when they have dates | a bar from start to close (or to now); planned ones dashed, ahead of now, only when their dates are set |
++| **Releases** | a release made (atm's version, a tag), with the sprint it closed | a diamond, its version over it |
++| **Tasks** | started and done (not the other status changes) | a dot per event; zoomed out, a count per day or week |
++| **Reviews** | opened, each round, approved, changes asked, closed | a bar from open to decided, a tick per round |
++| **Inbox** | an item added, injected, discarded | a dot; an injected one linked to its tasks' dots on hover |
++
++- **Tasks are the most numerous:** a hundred in a busy week. Zoomed in to a day, each is a dot with its key on hover;
++  at a week, dots; past a month, a bar per day sized by the count, done and started stacked in their colours.
++- **Who did it** shows on hover and in a filter (§3), not on the axis.
++- **Archived tasks count:** the timeline reads the archive, so last quarter's sprints are as full as this one's.
++
++## 3. The page
++
++```wireframe {alt="A project's timeline: lanes for sprints, releases, tasks, reviews and the inbox over a month, with a line for now"}
++window "ATM - Analysis" device=desktop:
++  tabs:
++    tab "Progress"
++    tab "Agents"
++    tab "Timeline" active
++  row justify=between:
++    row:
++      button "Week"
++      button "Month" primary
++      button "Quarter"
++      button "Year"
++      button "All"
++    combo "Everyone" options="Everyone, Hakan Serce, agents" id=who
++  grid cols=1 rows=5:
++    cell "Sprints   ▬▬▬ Sidebar overhaul ▬▬▬|▬▬▬ Fixes, packs and the next designs ▬▬ ┆ now" row=1 col=1
++    cell "Releases  ◆ 0.43.0                ◆ 0.44.0                              ┆" row=2 col=1
++    cell "Tasks     ▂▃▅▂▁ ▃▆▇▅▂ ▁▂▃▂ ▃▅▆▃▂ ▂▄▅                                    ┆" row=3 col=1
++    cell "Reviews   ━ CR-187 ━  ━ CR-193 ━━━━━━━━━  ━ CR-196 ━                    ┆" row=4 col=1
++    cell "Inbox     •  • •    ••   •                                              ┆" row=5 col=1
++annotation "The window: presets, or the wheel to zoom and a drag to pan; kept in the address" target=who position=right
++```
++
++- **The header line:** the presets (Week, Month, Quarter, Year, All), the window's dates, and filters: who (everyone,
++  one person, the agents) and which lanes.
++- **Lanes** from top to bottom as in §2, each labelled at its left, the axis's dates at the bottom. *Now* is a clear
++  vertical line across every lane, labelled, and everything right of it is dimmed: only planned sprints with dates
++  are there.
++- **Hover** names the event: what, when, who, with the task's or review's name. **A click opens it**, in place, as a
++  link in a tab does: a task's details, a review's page, an inbox item, a sprint on the Board, a release's notes.
++- **The keyboard:** ← → pan, + − zoom, Home goes to now, Tab walks the events in order with their hover text read
++  out.
++- **The window is in the address** (`?from=2026-11-01&to=2026-11-30`, or `?range=month`), so a link opens the same
++  view.
++
++**All projects** (`/timeline`): one lane per project, in its colour, showing only its sprints and releases (no tasks,
++reviews or inbox there). On top, a burndown of the projects shown: their open tasks over the window, summed, as the
++Progress tab draws one project's. A project's name at its lane opens its own timeline. The Omniboard's project filter
++(ATM-796) applies here too.
++
++## 4. Where the events come from
++
++- **atm gathers them**, in atm-lib, one place for the CLI, the routes and the app:
++  - tasks: `started_at`, `completed_at`, the status changes in their history, the archive included;
++  - sprints: their `started_at`, `closed_at`, `due`, from the project's sprints;
++  - releases: the sprints' releases and the project's tags;
++  - reviews: each review's record (opened, rounds, decision);
++  - inbox: the items and the archive.
++- **The route:** `GET …/projects/<id>/timeline?from=&to=&bucket=` and `GET …/timeline?from=&to=&bucket=` (All), with
++  `ETag`s. With `bucket=day` or `week`, the task events come back as counts per bucket, so a year's window is a few
++  hundred numbers, not thousands of events. The page asks for the bucket its zoom needs.
++- **The app's command** mirrors the route (`project_timeline`, `timeline`). **The CLI:**
++  `atm project timeline [--from --to] [--json]`, a plain list, newest last, for an agent's or a person's look back.
++- **Cost:** reading the archive and every review's record per request. It's cached by the files' versions, as the
++  stats are (`atm stats`), so a pan within the cached window costs nothing.
++
++## 5. Where else it shows
++
++- **The project's Overview** gets the last two weeks as a strip under its sprint, with no lanes, only the sprint bar,
++  the releases and the task counts. A click opens the Timeline at that window.
++- **Nothing in the sidebar**, no new item: it's an Analysis view.
++
++## 6. Security notes
++
++- **Read only.** No new field agents act on, and no write route. The route and the command read what the existing
++  routes already serve (tasks, sprints, reviews, inbox), under the same guards. `docs/security-architecture.md` lists
++  them with the other read routes.
++- **Names in hover text** render as text, never as Markdown: a task's name could hold anything.
++
++## 7. Settled with Hakan (CR-203)
++
++1. **Where:** a sub-tab of Analysis.
++2. **Tasks:** started and done only.
++3. **All projects:** one lane per project, with its sprints and releases only, and a burndown on top (§3).
++4. **The Overview's strip** (§5): wanted, in this work.
++5. **Future:** planned sprints, when their dates are set. A clear vertical line for now, and the future dimmed.
++
++## 8. Tasks it would become
++
++1. **atm-lib: the events** of a window, from tasks, the archive, sprints, releases, reviews and the inbox, bucketed on
++   request; tables of cases (each kind, the archive, the window's edges, the buckets).
++2. **The routes, the app's commands and `atm project timeline`**, with the API doc's entries.
++3. **The page:** the lanes, the axis, zoom and pan (`time-window.ts`), hover and click, the address, the keyboard;
++   component and e2e tests, and a timed test of a year's window.
++4. **All projects' timeline:** a lane per project (sprints and releases), the summed burndown on top, the project
++   filter.
++5. **The Overview's strip** (§5).
++
++Each review async.
+diff --git a/docs/viewer-on-devtools-spike.md b/docs/viewer-on-devtools-spike.md
+new file mode 100644
+index 00000000..f5ba421e
+--- /dev/null
++++ b/docs/viewer-on-devtools-spike.md
+@@ -0,0 +1,69 @@
++# Spike: the document viewer on @compmd/devtools' page (ATM-800)
++
++**The goal** (inbox IN-17, CR-199): the document viewer renders through `@compmd/devtools`, the same part as CompMD's
++editor and preview, instead of atm's own setup, and loses nothing: the gutter's line numbers, the contents, find,
++links into the viewer and to tasks, themes, document styles and fonts, the review page's rendered side, both hosts.
++A fix to the page, made once in CompMD, then reaches the playground, the editor preview and atm alike. The Inspector
++is welcome, behind a right-click item rather than a tab (Hakan, CR-199).
++
++## How the spike was run
++
++`@compmd/devtools` 0.14.0 was added to the dashboard and exported from atm's CompMD bundle (`compmd/entry.ts`, built by
++`vite.compmd.config.ts` into the asset folder), then mounted in atm's real page by a Playwright test. That's the
++dashboard as the e2e suite serves it, under atm serve's Content-Security-Policy, which fails the test on any
++violation. The document: two headings, an outside link, a relative link, a Mermaid diagram and a TypeScript block,
++processed with atm's request (`documentRequest`: atm's packs and policy, origins on). It was mounted as the editor
++(`mountDevtools(el, { sandbox, document })`) in the sandbox's frame mode and in host mode. The spike's changes were
++not kept; this document is its result.
++
++## What it proved
++
++**Works as is**
++
++| | Result |
++|---|---|
++| Building it into atm | Vite builds devtools and its two workers into the asset folder beside `compmd.js`, with no change to the build |
++| atm serve's policy | No violation. Its workers start from the asset folder (`script-src` allows it, with no `worker-src`), and load their WebAssembly |
++| Processing in a worker | The document processed off the main thread in 22–27 ms, and the first paint 57–63 ms after mounting |
++| Host mode | `page: 'host'` is taken: the page renders in atm's document, inside an **open** shadow root, so atm can read it: both headings were found there (the contents and find can work on it) |
++| Highlighting | The TypeScript block highlighted |
++
++**Fails, or is missing**
++
++| | Result | What's required |
++|---|---|---|
++| **Mermaid** | Doesn't draw: W121, "`mermaid`'s module has no default export to mount", in both modes. atm's own setup draws it from the same bundle and module | A fix in CompMD: devtools hands the sandbox the pack's module in a form the frame's loader can't mount (the loader wants a default export). For CompMD's inbox |
++| **The gutter** (`#L40`, line numbers) | The handle has `open`, `styles`, `state` and `destroy` only, with no view, so no `lines()`, `scrollToLine` or `lineHeights` | The handle gives the page's `View` |
++| **atm's styles** (themes, document styles, fonts) | The page wears devtools' own look (`Avenir Next`), and atm's CSS doesn't cross the shadow root. `styles(urls)` takes stylesheet URLs, but atm's styles are inline in its one-file page | Rendering without a shadow root, or a way to give the page inline styles |
++| **atm's rules on what renders** (`safeTree`) | The relative link is drawn as `docs/x.md`: a click would take atm's page to `/docs/x.md`, not open the viewer. The outside link has no `target`. Images and raw HTML would render by CompMD's rules alone | A hook to transform the tree before it renders. Clicks alone atm could catch on the host element, but not images or raw HTML |
++| **Only the page** | The editor always shows the text pane, the diagnostics and the Page / Inspector tabs. There's no option to show only the page | A page-only mount, the Inspector reachable when the host asks (atm's right-click item) |
++| **Opened by atm** | `open(document)` opens a document in a new page; the preview needs a language server's events | Fine for the viewer: `open` on each change of the file. Whether it keeps the scroll on reopening is untested |
++
++**Not tested**
++
++- **The app:** workers from the `atm:` scheme under WebKit (and WebView2). The page ran in Chromium under http only.
++- **The review page's rendered side** (`blocksIn`, `lineHeights`, turns): it needs the view and the tree hook first.
++
++**Cost measured:** `compmd.js` grows from 135 KB to 330 KB. The asset folder gains the workers (40 KB), a second copy
++of the processor's WebAssembly for them (3.9 MB), and two more WebAssembly files (0.5 MB and 0.9 MB). That's about
++5.3 MB more, all embedded in the atm binary and the app.
++
++## What's required, in short
++
++For the viewer to render through devtools with nothing lost, CompMD's side needs:
++1. **Mermaid (pack modules) to draw** under devtools as they do in the sandbox alone (a bug, W121).
++2. **A page-only mount**, with the Inspector only when the host asks.
++3. **The page's `View` on the handle** (the gutter, links to a line, the diff's line heights).
++4. **atm's styles reaching the page:** no shadow root in host mode, or inline styles accepted.
++5. **A tree hook before rendering** (atm's link, image and raw-HTML rules).
++
++atm's side, after that: the viewer on the new mount, the Inspector behind a right-click item, the worker in the app
++(the one thing still unproven), and the size of the bundle.
++
++## Proposed
++
++1. **CompMD's inbox:** one item with the five requirements above and this spike's measurements, the Mermaid bug
++   first. On your word.
++2. **atm, once CompMD ships them:** the document viewer on devtools' page, every feature checked by the existing
++   viewer, document and review specs; the Inspector on a right-click item; the app's worker checked first. Review
++   async.
