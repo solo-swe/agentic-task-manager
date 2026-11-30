@@ -21646,7 +21646,7 @@
       "description": "Reported by Hakan: `cargo tauri dev` shows the page, then a few seconds later a white window that never recovers.\n\n## Cause\nWhen `watch:page`'s first build writes the page, the Tauri CLI's built-in server reloads the window at its current address, a route such as `/projects/<id>/board`. For an address that isn't a file, that server falls back to `dist/index.html` (tauri-cli 2.12.4, `src/dev/builtin_dev_server.rs`), and atm's build writes only `tasks-dashboard.html`, so the reload gets an empty 404.\n\n## Fix\n`watch:page` copies the page to `dist/index.html` after each build. `finish-page.ts` removes it on every build, so the app's bundle, which embeds all of `dist/`, never has it. The Tauri guide says so.\n\n## Tests\nUnit tests of the fallback's copy and removal (`finish-page.test.ts`).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/build/finish-page.ts",
@@ -21655,7 +21655,7 @@
         "docs/guides/tauri.md"
       ],
       "created_at": "2026-11-30T23:03:44Z",
-      "updated_at": "2026-11-30T23:03:49Z",
+      "updated_at": "2026-11-30T23:03:57Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21668,7 +21668,24 @@
       "review": "async",
       "number": 820,
       "started_at": "2026-11-30T23:03:49Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "e99fe500a63d52e2c58da48264ceec96bf6233ea",
+      "code_reviews": [
+        {
+          "id": "01a22eb3-62d9-7689-bedb-34d7f51383ca",
+          "ref": "CR-204"
+        }
+      ],
+      "review_requested_at": "2026-11-30T23:03:57Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-11-30T23:03:57Z",
+          "kind": "review",
+          "text": "CR-204: cargo tauri dev: no white window after a reload",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     }
   ]
 }
