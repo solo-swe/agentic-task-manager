@@ -21576,15 +21576,15 @@
       "description": "Designed together with the user (inbox IN-9). Today's sidebar (the Sidebar overhaul, 0.44.0) still leaves:\n1. the scope choice hard to see (*All projects* reads as a heading);\n2. the sidebar only highlighting what is open, and not telling the reviews' list from one review;\n3. reviews opening as tabs but documents and task details as popups;\n4. a moment where the sidebar's scope and the open tab disagree, after the scope changes;\n5. the web UI being easier than the app's for one project.\n\n## The design\n- **Two layouts, a setting:** *project-focused* (the web UI's: the tab's chevron picks the project, `+` adds a tab on All projects) and *tab-focused*.\n- **Tab-focused**, after Arc's sidebar: tabs move to the side and take its full height; New Tab, pinned tabs and open tabs there; Inbox, Tasks, one task, Code reviews, one review, Documents and one document are each a tab (no more popups for a task or a document); open, unpinned tabs close when the app quits, pinned ones stay.\n- Each of the 5 problems above answered in either layout.\n\nWrite it as a design doc in `docs/` (wireframes with the wireframe pack once it is bundled), then propose the implementation tasks.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "docs/tab-focused-layout-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-28T00:06:38Z",
+      "updated_at": "2026-11-30T20:55:29Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:1638838a",
+      "updated_by": "claude:c8e6a7cf",
       "review": "async",
       "with": "user",
       "number": 790,
@@ -21600,7 +21600,9 @@
           "from": "2026-11-28T00:06:38Z"
         }
       ],
-      "sprint": "Fixes, packs and the next designs"
+      "sprint": "Fixes, packs and the next designs",
+      "started_at": "2026-11-30T20:55:29Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5393c314858b",
@@ -22095,7 +22097,7 @@
         "docs/viewer-on-devtools-spike.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T20:46:17Z",
+      "updated_at": "2026-11-30T20:55:09Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -22115,7 +22117,7 @@
       "sprint": "Fixes, packs and the next designs",
       "started_at": "2026-11-30T20:44:16Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "b96b72d51ceacbdbe4e3a1c6e043162327846074",
+      "commit": "86df34393cabbd241decc81dd68c7828c0a77a80",
       "code_reviews": [
         {
           "id": "01a22e35-58a1-7038-9614-6c44313874b6",
