@@ -132,6 +132,23 @@ function reviewPage(more: Record<string, unknown> = {}) {
   };
 }
 
+/** 60 chains on the review, 180 long comments (c10 to c189), each with a list, a TypeScript block and a table (ATM-789) */
+function manyComments() {
+  const body = (n: number) =>
+    `## Point ${n}\n\nA long comment, with **bold**, \`code\` and a [link](docs/x.md).\n\n` +
+    Array.from({ length: 8 }, (_, i) => `- item ${i}: ${'words '.repeat(12)}`).join('\n') +
+    '\n\n```ts\n' +
+    Array.from({ length: 30 }, (_, i) => `const v${i} = compute(${i}, "${'x'.repeat(20)}");`).join('\n') +
+    '\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n';
+  return Array.from({ length: 60 }, (_, i) => ({
+    id: `t${i + 10}`,
+    anchor: { round: 3, path: null, side: 'new', lines: null, quote: null },
+    comments: [0, 1, 2].map((j) => comment(`c${i * 3 + j + 10}`, body(i * 3 + j))),
+    placed: null,
+    drifted: null,
+  }));
+}
+
 /** The fixture's project, with CR-1 and CR-2 listed and CR-2's page and sides served; on `path` */
 async function openReviews(page: Page, tasksServer: TasksServer, path = '') {
   tasksServer
@@ -464,6 +481,33 @@ test.describe('the reviews tab', () => {
         'T-004',
       ]);
     });
+
+    // ATM-789 (IN-8, Hakan in CR-193): a review of many long comments, from a task's details and back. Its comments are
+    // drawn in turns, the text as written until then, so the page shows at once; Back leaves nothing of the review, and
+    // the details' × closes them
+    test(
+      'a review of many comments shows them as written until drawn; back, nothing of it is left',
+      WEBKIT_TOO,
+      async ({ page, tasksServer }) => {
+        await withReviewedTask(page, tasksServer, 'list');
+        tasksServer.setReview('CR-2', reviewPage({ chains: [...reviewPage().chains, ...manyComments()] }));
+        await page.locator('.task-card[data-id="T-004"] .task-name').first().click();
+        await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+        await page.locator('#detail-review .review-link').first().click();
+        await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+        // The last comment is there as written, before its turn
+        const last = page.locator('#review-page .chain-comment[data-comment="c189"]');
+        await expect(last).toContainText('## Point 179');
+        // Each drawn in its turn
+        await expect(last.locator('.compmd')).toHaveAttribute('data-compmd', 'ready', { timeout: 30_000 });
+        await expect(last.locator('h2')).toHaveText('Point 179');
+        await back(page).click();
+        await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+        expect(await page.locator('#review-page, #review-page iframe').count()).toBe(0);
+        await page.locator('#detail-panel .detail-close').click();
+        await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
+      },
+    );
 
     test('with a task’s details opened over the review and closed, and another file, still back to the board', async ({
       page,
@@ -3427,6 +3471,54 @@ test.describe('performance', { tag: '@timed' }, () => {
     expect(tasksServer.reviewChanges.at(-1)).toMatchObject({ method: 'PATCH', path: '/CR-2/comments/c1' });
     expect(ms).toBeLessThan(BUDGET_MS);
     answer();
+  });
+
+  // ATM-789 (IN-8): a review of 180 long comments opened from a task's details, and Back to them, each within budget,
+  // inside the page from the click until two frames after. All its comments drawn at once froze the page for 0.8 s
+  // (seconds on a loaded machine, the details' × unanswered)
+  test('a review of many comments opens from a task’s details, and goes back to them, within budget', async ({
+    page,
+    tasksServer,
+  }) => {
+    const data = loadFixture('standard');
+    Object.assign(
+      data.tasks.find((t) => t.id === 'T-004')!,
+      {
+        status: 'in_review',
+        code_reviews: [{ id: 'r2', ref: 'CR-2' }],
+      },
+    );
+    tasksServer
+      .setReviews({
+        reviews: [{ review: header(2), branch: 'dev/1', chains: 63, open: 63, needs_you: true }],
+        you: 'Ana',
+      })
+      .setReview('CR-2', reviewPage({ chains: [...reviewPage().chains, ...manyComments()] }));
+    await openDashboard(page, tasksServer, data, { tab: 'list' });
+    await page.locator('.task-card[data-id="T-004"] .task-name').first().click();
+    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+    // CompMD loaded, as it is once a page has shown any text: the first opening of a page isn't measured here
+    await expect(page.locator('#detail-panel .compmd[data-compmd="ready"]').first()).toBeAttached();
+    /** From a click on `selector` until `shown` is on the page, two frames after */
+    const timed = (selector: string, shown: string) =>
+      page.evaluate(
+        async ([selector, shown]) => {
+          const frame = () => new Promise((r) => requestAnimationFrame(r));
+          const start = performance.now();
+          (document.querySelector(selector) as HTMLElement).click();
+          while (!document.querySelector(shown)) await frame();
+          await frame();
+          await frame();
+          return performance.now() - start;
+        },
+        [selector, shown],
+      );
+    const open = await timed('#detail-review .review-link', '#review-page .chain-comment');
+    await expect(page.locator('#review-page .compmd[data-compmd="ready"]').first()).toBeAttached();
+    const back = await timed('.review-back', '#detail-overlay.open .detail-close');
+    console.log('many comments (ms):', JSON.stringify({ open: Math.round(open), back: Math.round(back) }));
+    expect(open).toBeLessThan(BUDGET_MS);
+    expect(back).toBeLessThan(BUDGET_MS);
   });
 
   test('a large review (300 files) goes to a file far down within budget, making only the diffs near the view', async ({
