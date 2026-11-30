@@ -19620,7 +19620,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-11-25T03:35:41Z",
-      "updated_at": "2026-11-30T01:55:28Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:33cba067",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19683,7 +19683,11 @@
         }
       ],
       "completed_at": "2026-11-30T01:55:28Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f45-5a41-7456-8f9d-2c4bdb6cf575",
@@ -19702,7 +19706,7 @@
         "docs/adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md"
       ],
       "created_at": "2026-11-27T23:09:28Z",
-      "updated_at": "2026-11-29T22:35:21Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19773,7 +19777,11 @@
       ],
       "review_requested_at": "2026-11-29T22:28:07Z",
       "completed_at": "2026-11-29T22:35:21Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f69-b556-741b-aa50-21253a93ee83",
@@ -19794,7 +19802,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T01:55:43Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19850,7 +19858,11 @@
         }
       ],
       "completed_at": "2026-11-30T01:55:43Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b46e4bba0f",
@@ -19867,7 +19879,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T22:43:13Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19923,7 +19935,11 @@
         }
       ],
       "completed_at": "2026-11-30T22:43:13Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b5ca3e3403",
@@ -19940,7 +19956,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T01:56:05Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19993,7 +20009,11 @@
         }
       ],
       "completed_at": "2026-11-30T01:56:05Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b6eb784b4e",
@@ -20013,7 +20033,7 @@
         "dashboard/src/lib/reviews/ChainBox.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T01:56:42Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20069,7 +20089,11 @@
         }
       ],
       "completed_at": "2026-11-30T01:56:42Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b7d14801b6",
@@ -20090,7 +20114,7 @@
         "dashboard/src/lib/menu-actions.ts"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T01:56:56Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20147,7 +20171,11 @@
         }
       ],
       "completed_at": "2026-11-30T01:56:56Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b86c1fd497",
@@ -20166,7 +20194,7 @@
         "dashboard/src/lib/details/DetailPanel.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T22:43:13Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20222,7 +20250,11 @@
         }
       ],
       "completed_at": "2026-11-30T22:43:13Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539240cd7925",
@@ -20243,7 +20275,7 @@
         "docs/tab-focused-layout-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T22:49:02Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20300,7 +20332,11 @@
         }
       ],
       "completed_at": "2026-11-30T22:49:02Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5393c314858b",
@@ -20321,7 +20357,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T01:58:04Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20378,7 +20414,11 @@
         }
       ],
       "completed_at": "2026-11-30T01:58:04Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5394f1f1c189",
@@ -20462,7 +20502,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T01:58:15Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20518,7 +20558,11 @@
         }
       ],
       "completed_at": "2026-11-30T01:58:15Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5397060a30b1",
@@ -20536,7 +20580,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T16:08:47Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20592,7 +20636,11 @@
         }
       ],
       "completed_at": "2026-11-30T16:08:47Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53984d3534b7",
@@ -20610,7 +20658,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:09:43Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20683,7 +20731,11 @@
       ],
       "review_requested_at": "2026-11-30T22:48:48Z",
       "completed_at": "2026-11-30T23:09:43Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53997caa601a",
@@ -20702,7 +20754,7 @@
         "docs/timeline-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T22:49:02Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20776,7 +20828,11 @@
       ],
       "review_requested_at": "2026-11-30T22:43:53Z",
       "completed_at": "2026-11-30T22:49:02Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539a703d216a",
@@ -20794,7 +20850,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T22:34:49Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20850,7 +20906,11 @@
         }
       ],
       "completed_at": "2026-11-30T22:34:49Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539bdb848d0e",
@@ -20869,7 +20929,7 @@
         "docs/inbox-replies-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T22:49:02Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20926,7 +20986,11 @@
         }
       ],
       "completed_at": "2026-11-30T22:49:02Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539cb8d63b91",
@@ -20947,7 +21011,7 @@
         "docs/viewer-on-devtools-spike.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T22:29:55Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21005,7 +21069,11 @@
           "to": "2026-11-30T22:29:55Z",
           "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a21f79-ee35-7546-b2dc-bf650e491e3f",
@@ -21045,7 +21113,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-11-28T00:06:54Z",
-      "updated_at": "2026-11-30T23:38:10Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21099,7 +21167,11 @@
         }
       ],
       "completed_at": "2026-11-30T23:38:10Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a22aeb-0b86-7128-b2fa-2768b87cf6bc",
@@ -21125,7 +21197,7 @@
         "docs/review-performance.md"
       ],
       "created_at": "2026-11-30T05:26:16Z",
-      "updated_at": "2026-11-30T16:17:06Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21188,7 +21260,11 @@
         }
       ],
       "completed_at": "2026-11-30T16:17:06Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305851ffd103",
@@ -21717,7 +21793,7 @@
         "docs/guides/tauri.md"
       ],
       "created_at": "2026-11-30T23:03:44Z",
-      "updated_at": "2026-11-30T23:09:58Z",
+      "updated_at": "2026-11-30T23:38:52Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21767,7 +21843,11 @@
         }
       ],
       "completed_at": "2026-11-30T23:09:58Z",
-      "completed_by": "claude:c8e6a7cf"
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 65,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+      }
     },
     {
       "id": "01a22eb3-e1a0-7315-85b2-a617c579bafa",
