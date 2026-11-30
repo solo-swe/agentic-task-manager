@@ -25,7 +25,9 @@ test.describe('the Inbox page', () => {
   }) => {
     await openInbox(page, tasksServer);
     await expect(rows(page)).toHaveCount(1);
-    await expect(page.locator('.inbox-chip[data-state="created"]')).toHaveText('Open1');
+    await expect(page.locator('.inbox-chip[data-state="created"]')).toHaveText('Not processed1');
+    // The injected item, its tasks not started (ATM-798)
+    await expect(page.locator('.inbox-chip[data-state="tasks"]')).toHaveText('Tasks created1');
     const box = page.locator('#inbox-add-text');
     await expect(box).toBeFocused();
     await box.fill('Scroll to the moved card');

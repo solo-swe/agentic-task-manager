@@ -1,11 +1,13 @@
 <script lang="ts">
   // The Inbox item's page (docs/inbox-design.md §6, ATM-762): what the user notes for later, for an agent to make tasks
-  // of. The quick-add box on top (focused, Enter adds, ⇧Enter a new line, its draft kept on its tab); the filter (Open,
-  // Discarded, Injected, All; archived) in the address; each item by its first line, the rest on a click, with what
+  // of. The quick-add box on top (focused, Enter adds, ⇧Enter a new line, its draft kept on its tab); the filter (Not
+  // processed, what became of an injected item's tasks, Discarded, All, ATM-798; archived) in the address; each item
+  // by its first line, the rest on a click, with what
   // its state allows: Edit and Discard (asking why) while open, its reason and Restore once discarded, its tasks once
   // injected. Asked again after each change, and now and then while in view.
   import { onDestroy, onMount, untrack } from 'svelte';
   import { inboxListOf, withInboxList, type InboxListAddress } from '../address';
+  import { filterCounts, INBOX_FILTERS, itemsUnder } from '../inbox-outcome';
   import { inApp } from '../api/http';
   import {
     addItem,
@@ -32,14 +34,11 @@
 
   const project = $derived(dashboard.projectId);
   const list = $derived(inboxListOf(dashboard.address));
-  const FILTERS: { state: InboxListAddress['state']; label: string }[] = [
-    { state: 'created', label: 'Open' },
-    { state: 'discarded', label: 'Discarded' },
-    { state: 'injected', label: 'Injected' },
-    { state: 'all', label: 'All' },
-  ];
 
+  // Every item is asked for, and the filters (ATM-798) read what became of each from its tasks, with their counts
   let listing = $state.raw<InboxListing | null>(null);
+  const counts = $derived(listing ? filterCounts(listing.items) : null);
+  const shownItems = $derived(listing ? itemsUnder(listing.items, list.state) : []);
   let problem = $state<string | null>(null);
   let validators: Validators | undefined;
   let asked = '';
@@ -48,13 +47,13 @@
   async function load() {
     const id = project;
     if (!id) return;
-    const key = JSON.stringify([id, list]);
+    const key = JSON.stringify([id, list.archived]);
     // Another listing: asked afresh, not by the last one's validators
     if (key !== asked) validators = undefined;
     asked = key;
     const ask = loads.ask();
     try {
-      const result = await loadInbox(id, list.state, list.archived, undefined, validators);
+      const result = await loadInbox(id, 'all', list.archived, undefined, validators);
       if (!ask.current()) return;
       problem = null;
       if (!result.unchanged) [listing, validators] = [result.listing, result.validators];
@@ -64,8 +63,10 @@
       ask.done();
     }
   }
+  // Asked again for another project or the archive, not for another filter: the answer has every item
+  const archived = $derived(list.archived);
   $effect(() => {
-    void [project, list.state, list.archived];
+    void [project, archived];
     untrack(() => void load());
   });
   // Asked again every 10 s while the page is in view (an agent's triage changes it too)
@@ -155,8 +156,6 @@
     if (project) await changed(await restoreItem(project, item.id));
   }
 
-  const countOf = (state: InboxListAddress['state']) =>
-    !listing ? null : state === 'all' ? listing.created + listing.discarded + listing.injected : listing[state];
   const ago = (at: string | undefined) => (at ? formatAgoOrDate(at, Date.now()) : '');
   /** A task the item became: its details over this page, when it is one of this project's */
   const taskLink = (key: string) => (dashboard.findTask(key) ? withTask(currentAddress(), key) : null);
@@ -186,14 +185,13 @@
   </form>
 
   <div class="inbox-filters" role="group" aria-label="Which items">
-    {#each FILTERS as f (f.state)}
-      {@const n = countOf(f.state)}
+    {#each INBOX_FILTERS as f (f.filter)}
       <button
         class="inbox-chip"
-        data-state={f.state}
-        aria-pressed={list.state === f.state}
-        onclick={() => choose({ ...list, state: f.state })}
-        >{f.label}{#if n !== null}<span class="inbox-count">{n}</span>{/if}</button
+        data-state={f.filter}
+        aria-pressed={list.state === f.filter}
+        onclick={() => choose({ ...list, state: f.filter })}
+        >{f.label}{#if counts}<span class="inbox-count">{counts[f.filter]}</span>{/if}</button
       >
     {/each}
     <label class="inbox-archived"
@@ -208,7 +206,7 @@
 
   {#if problem}<p class="inbox-problem" role="alert" id="inbox-problem">{problem}</p>{/if}
 
-  {#if listing && !listing.items.length}
+  {#if listing && !shownItems.length}
     <p class="inbox-empty" id="inbox-empty">
       {list.state === 'created' && !list.archived
         ? 'Nothing in the inbox. Note something above: an agent turns it into tasks with you (/atm-triage-inbox).'
@@ -216,7 +214,7 @@
     </p>
   {:else if listing}
     <ul class="inbox-items" id="inbox-items">
-      {#each listing.items as item (item.id)}
+      {#each shownItems as item (item.id)}
         <li class="inbox-item" data-item={item.id} data-state={item.state}>
           <div class="inbox-item-head">
             <span class="inbox-id">{item.id}</span>

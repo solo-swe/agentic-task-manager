@@ -456,18 +456,19 @@ fn an_item_is_shown_from_the_inbox_or_else_its_archive() {
 }
 
 /// ATM-773: an injected item read back with what each of its tasks is now: a working one by its status's kind, an
-/// archived one done (or skipped), one atm can't find said so; items with no tasks as they are
+/// archived one done (or skipped), one atm can't find said so; items with no tasks as they are. ATM-798: with the
+/// task's sprint when it is in one
 #[test]
 fn an_injected_item_is_read_with_what_its_tasks_are_now() {
     let mut injected = item("IN-1", "injected", Some("2026-11-24T10:00:00Z"));
     injected["tasks"] = json!(["T-1", "T-2", "T-0", "T-5", "T-9"]);
     let store = MemoryStore::new(
         vec![
-            task(json!({"id": "T-1", "name": "One", "status": "in_progress"})),
-            task(json!({"id": "T-2", "name": "Two", "status": "todo"})),
+            task(json!({"id": "T-1", "name": "One", "status": "in_progress", "sprint": "S1"})),
+            task(json!({"id": "T-2", "name": "Two", "status": "todo", "sprint": ""})),
         ],
         vec![
-            task(json!({"id": "T-0", "name": "Old", "status": "done"})),
+            task(json!({"id": "T-0", "name": "Old", "status": "done", "sprint": "S0"})),
             task(json!({"id": "T-5", "name": "Dropped", "status": "skipped"})),
         ],
         &serde_json::Map::new(),
@@ -487,9 +488,12 @@ fn an_injected_item_is_read_with_what_its_tasks_are_now() {
     assert_eq!(
         shown["task_states"],
         json!([
-            {"key": "T-1", "found": true, "name": "One", "status": "in_progress", "kind": "active", "archived": false},
+            // Its sprint when it is in one (ATM-798), an empty one none
+            {"key": "T-1", "found": true, "name": "One", "status": "in_progress", "kind": "active", "archived": false,
+             "sprint": "S1"},
             {"key": "T-2", "found": true, "name": "Two", "status": "todo", "kind": "todo", "archived": false},
-            {"key": "T-0", "found": true, "name": "Old", "status": "done", "kind": "done", "archived": true},
+            {"key": "T-0", "found": true, "name": "Old", "status": "done", "kind": "done", "archived": true,
+             "sprint": "S0"},
             {"key": "T-5", "found": true, "name": "Dropped", "status": "skipped", "kind": "skipped", "archived": true},
             {"key": "T-9", "found": false},
         ])

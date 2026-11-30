@@ -13,6 +13,8 @@ export interface TaskState {
   kind?: string | null;
   archived?: boolean;
   project?: string;
+  /** The sprint it is in, when it is in one (this project's tasks only, ATM-798) */
+  sprint?: string;
 }
 
 /** An item, as atm keeps it (`inbox.json`), with what atm adds to its answer (`task_states`) */

@@ -73,8 +73,9 @@ fn number_of(item: &Value) -> u64 {
 
 /// What each task an injected item became is now (ATM-773), beside its `tasks` (kept as their keys): `task_states`, in
 /// the same order, each `{key, found}` and, found, its `name`, `status`, `kind` and `archived` (an archived task is
-/// done, unless skipped). A task of this project is read from its store, the archive too; a key of another registered
-/// project's task as ADR-007 §7 reads one (`foreign`), with its `project`. Items with no tasks are as they are.
+/// done, unless skipped). A task of this project is read from its store, the archive too, with its `sprint` when it is
+/// in one (ATM-798); a key of another registered project's task as ADR-007 §7 reads one (`foreign`), with its
+/// `project` and no sprint (only those fields are read from another project). Items with no tasks are as they are.
 fn with_task_states(project: &Project, mut item: Value) -> Result<Value> {
     let keys: Vec<String> = item
         .get("tasks")
@@ -116,13 +117,21 @@ fn with_task_states(project: &Project, mut item: Value) -> Result<Value> {
                     (true, _) => Some(Kind::Done),
                     (false, kind) => kind,
                 };
-                return json!({
+                let mut state = json!({
                     "key": key, "found": true,
                     "name": task.get("name").cloned().unwrap_or_else(|| json!("")),
                     "status": task.get("status").cloned().unwrap_or(Value::Null),
                     "kind": kind.map(Kind::as_str),
                     "archived": archived,
                 });
+                // Its sprint, when it is in one: the inbox page tells planned work from work not planned yet (ATM-798)
+                if let Some(sprint) = task
+                    .get("sprint")
+                    .filter(|s| s.as_str().is_some_and(|s| !s.is_empty()))
+                {
+                    state["sprint"] = sprint.clone();
+                }
+                return state;
             }
             // Another registered project's task, by its key
             match crate::foreign::resolve_in_other_project(key, project.root()) {
