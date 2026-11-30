@@ -22152,7 +22152,7 @@
         "docs/viewer-on-devtools-spike.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T20:55:09Z",
+      "updated_at": "2026-11-30T21:06:52Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -22172,7 +22172,7 @@
       "sprint": "Fixes, packs and the next designs",
       "started_at": "2026-11-30T20:44:16Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "86df34393cabbd241decc81dd68c7828c0a77a80",
+      "commit": "e2b6ad064b61d310888dfb3579c1187a6d07c09c",
       "code_reviews": [
         {
           "id": "01a22e35-58a1-7038-9614-6c44313874b6",
