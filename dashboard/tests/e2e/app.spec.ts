@@ -744,6 +744,30 @@ test.describe('the dashboard in the atm app', () => {
     expect(tasksServer.windowCalls).toContain('close_window');
   });
 
+  // ATM-785 (IN-3): + opens its tab at the end of the strip, whichever tab is selected; a link's beside its opener
+  test('+ opens the new tab at the end of the strip, with the first tab selected', async ({ page, tasksServer }) => {
+    await tasksServer.asApp();
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    tasksServer.use('standard');
+    tasksServer.link(`/projects/${tasksServer.projectId}/list`);
+    await page.goto('/');
+    const tabs = page.locator('#app-titlebar [role="tab"]');
+    await expect(tabs).toHaveCount(1);
+    await tasksServer.pushLink('/projects/second/list');
+    await tasksServer.pushLink('/board');
+    await expect(tabs).toHaveCount(3);
+    await tabs.nth(0).click();
+    await expect(page.locator('#dashboard-title')).toHaveText(/^Standard Project - /);
+
+    await page.locator('#app-tab-new').click();
+    await expect(tabs).toHaveCount(4);
+    await expect(tabs.nth(3)).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#dashboard-title')).toHaveText('New Tab');
+    // The others where they were
+    await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project');
+    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'false');
+  });
+
   // ATM-698 (docs/tabs-and-navigation-design.md §4.5): clicks as in a browser, on every card and row
   test('⌘-click and a middle click on a card or row open a tab in the background; ⇧⌘-click brings it forward', async ({
     page,

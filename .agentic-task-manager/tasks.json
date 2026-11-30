@@ -21242,13 +21242,13 @@
       "description": "Pressing `+` on the tab strip opens the new tab right of the selected one; it should open rightmost (inbox IN-3). Tabs opened from a link (Cmd+click) may keep opening next to their opener, as browsers do.\n\n## Tests\nA unit test on the tabs' model (`+` appends whatever is selected) and the tab specs' e2e.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-28T00:06:38Z",
+      "updated_at": "2026-11-30T20:46:20Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:1638838a",
+      "updated_by": "claude:c8e6a7cf",
       "review": "async",
       "number": 785,
       "components": [
@@ -21263,7 +21263,9 @@
           "from": "2026-11-28T00:06:38Z"
         }
       ],
-      "sprint": "Fixes, packs and the next designs"
+      "sprint": "Fixes, packs and the next designs",
+      "started_at": "2026-11-30T20:46:20Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b5ca3e3403",
@@ -22070,13 +22072,13 @@
       "description": "The document viewer should render through the same part as CompMD's editor preview (inbox IN-17), `@compmd/devtools` (published, 0.11.0), keeping what atm built on top (the gutter's line numbers, the TOC, links into the viewer, themes and fonts, the review page's rendered side).\n\n## Do\nRead the published package (its README and types, never a local CompMD checkout), compare it with `DocumentViewer.svelte` and `CompMd.svelte`, and write what switching takes: what it gives, what atm keeps, what it costs (size, CSP, both hosts). Propose the tasks, or a request in CompMD's inbox if the page part isn't reusable as is. No code changes.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "docs/viewer-on-devtools-spike.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T20:44:16Z",
+      "updated_at": "2026-11-30T20:46:17Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -22095,7 +22097,24 @@
       ],
       "sprint": "Fixes, packs and the next designs",
       "started_at": "2026-11-30T20:44:16Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "b96b72d51ceacbdbe4e3a1c6e043162327846074",
+      "code_reviews": [
+        {
+          "id": "01a22e35-58a1-7038-9614-6c44313874b6",
+          "ref": "CR-199"
+        }
+      ],
+      "review_requested_at": "2026-11-30T20:46:17Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-11-30T20:46:17Z",
+          "kind": "review",
+          "text": "CR-199: Spike: the document viewer on devtools page",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a21f79-ee35-7546-b2dc-bf650e491e3f",

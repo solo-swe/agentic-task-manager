@@ -20,9 +20,9 @@ export function inBackground(e: MouseEvent): boolean {
 }
 
 export interface TabActions {
-  /** A new tab at `address` (by default the new tab's chooser of scope and item, `/new`: ATM-755), shown; in the
-   * `background`, right of this one, which stays shown (ATM-698: ⌘-click and a middle click; ⇧⌘-click brings it
-   * forward) */
+  /** A new tab at `address`, right of this one, shown; in the `background`, this one stays shown (ATM-698: ⌘-click and
+   * a middle click; ⇧⌘-click brings it forward). Without an address, the new tab's chooser of scope and item (`/new`:
+   * ATM-755), at the end of the strip (ATM-785) */
   open(address?: string, background?: boolean): void;
   select(id: string): void;
   /** Close tab `id`, the active one by default */
@@ -58,8 +58,12 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
     return change();
   };
   return {
-    open: (address = NEW_TAB_ADDRESS, background = false) =>
-      background ? void tabs.open(address, true) : go(leaving(() => tabs.open(address))),
+    open: (address, background = false) => {
+      // A new tab (+, File ▸ New Tab, ⌘T): the chooser, at the end of the strip (ATM-785)
+      if (address === undefined) go(leaving(() => tabs.append(NEW_TAB_ADDRESS)));
+      else if (background) void tabs.open(address, true);
+      else go(leaving(() => tabs.open(address)));
+    },
     select: (id) => go(id === tabs.active ? undefined : (leaving(() => tabs.select(id)) ?? undefined)),
     close: (id = tabs.active) => {
       // Its questions left open go with it (ATM-700)
