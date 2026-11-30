@@ -23,6 +23,8 @@
   import type { DocumentRefresh, DocumentSource } from './source';
   import DocumentPage from './DocumentPage.svelte';
   import Icon from '../ui/Icon.svelte';
+  import FindBar from '../ui/FindBar.svelte';
+  import { findAll, markMatches, stepped } from '../find';
 
   // The document viewer (docs/compmd-viewer-design.md §2, §6): a window over the details panel showing a file of the
   // project, as CompMD renders the document atm wraps it in. It moves by its title bar and resizes from its corner,
@@ -419,10 +421,65 @@
   }
 
   // Escape is the viewer's Back, before the details panel under it sees it
+  // Find in the document (ATM-794): ⌘F (Ctrl+F) while the viewer is open; the matches in what CompMD drew, marked
+  // (lib/find.ts) and gone to in the viewer's own scrolling
+  let finding = $state(false);
+  let findQuery = '';
+  let found = $state.raw<Range[]>([]);
+  let foundAt = $state(-1);
+  function search(query: string) {
+    findQuery = query;
+    const page = pageEl?.querySelector('.compmd-page');
+    found = page && query.trim() ? findAll(page, query) : [];
+    foundAt = found.length ? 0 : -1;
+    showFound();
+  }
+  /** The match shown marked, and in view: scrolled to only when it is out of it */
+  function showFound() {
+    markMatches(found, foundAt);
+    const range = found[foundAt];
+    const body = pageEl?.closest('.doc-body');
+    if (!range || !body) return;
+    const [box, view] = [range.getBoundingClientRect(), body.getBoundingClientRect()];
+    if (box.top >= view.top + 48 && box.bottom <= view.bottom - 16) return;
+    body.scrollTo({ top: Math.max(0, box.top - view.top + body.scrollTop - view.height / 3) });
+  }
+  function stepFound(step: 1 | -1) {
+    // Drawn again since (a refresh, another file): found again, from the same place
+    if (found.some((r) => !r.startContainer.isConnected)) {
+      const at = foundAt;
+      search(findQuery);
+      foundAt = Math.min(at, found.length - 1);
+    }
+    foundAt = stepped(foundAt, found.length, step);
+    showFound();
+  }
+  function closeFind() {
+    finding = false;
+    found = [];
+    foundAt = -1;
+    markMatches([], -1);
+  }
+  $effect(() => {
+    if (!open) untrack(closeFind);
+  });
+
   function onKeydownCapture(e: KeyboardEvent) {
+    if (open && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+      // The viewer's find, never the browser's (it doesn't reach CompMD's frames) nor the page's under it
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (finding) document.querySelector<HTMLInputElement>('#find-input')?.select();
+      finding = true;
+      return;
+    }
     if (!open || e.key !== 'Escape') return;
     e.stopImmediatePropagation();
     e.preventDefault();
+    if (finding) {
+      closeFind(); // the find bar first, then the contents, then the viewer
+      return;
+    }
     if (tocOpen) {
       tocOpen = false; // the contents first, then the viewer
       return;
@@ -499,6 +556,12 @@
       }}
       onclick={clearTextFragment}
     >
+      {#if finding}
+        <!-- The find bar (ATM-794): at the body's top right as it scrolls, over the document, taking no room in it -->
+        <div class="doc-find">
+          <FindBar count={found.length} current={foundAt} onquery={search} onstep={stepFound} onclose={closeFind} />
+        </div>
+      {/if}
       {#if doc && toc.length >= 2}
         <!-- The contents: one box in the viewer's top left corner (ATM-729), in view as it scrolls. Closed, it is a faint
              button; hovered or focused, the box itself grows into the list, so the pointer is already inside it -->

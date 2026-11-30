@@ -2724,6 +2724,101 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(page.locator('.diff-line.picked')).toHaveCount(0);
   });
 
+  // ATM-794 (IN-12): ⌘F (Ctrl+F) finds in the diffs, both sides marked; the files not drawn yet counted apart, and
+  // reached by next. In WebKit too (the app's engine, whose webview has no find of its own)
+  test(
+    '⌘F finds in the diffs: both sides, counted and marked; Escape closes it',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await openDiffs(page, tasksServer);
+      await page.keyboard.press('ControlOrMeta+f');
+      const input = page.locator('#find-input');
+      await expect(input).toBeFocused();
+      await input.fill('line 3');
+      await expect(page.locator('#find-count')).toHaveText(/^1 of \d+$/);
+      // The old side's line 3 and the new side's LINE 3 are both among the marks
+      const sides = await page.evaluate(() => {
+        const all = [...(CSS.highlights.get('atm-find') ?? []), ...(CSS.highlights.get('atm-find-current') ?? [])];
+        return [
+          ...new Set(
+            all.map((r) =>
+              r.startContainer.parentElement?.closest('.diff-old')
+                ? 'old'
+                : r.startContainer.parentElement?.closest('.diff-new')
+                  ? 'new'
+                  : 'other',
+            ),
+          ),
+        ].sort();
+      });
+      expect(sides).toEqual(expect.arrayContaining(['new', 'old']));
+      await input.press('Enter');
+      await expect(page.locator('#find-count')).toHaveText(/^2 of \d+$/);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#find-bar')).toHaveCount(0);
+      expect(await page.evaluate(() => CSS.highlights.get('atm-find-current')?.size ?? 0)).toBe(0);
+    },
+  );
+
+  test(
+    'a file not drawn yet with the text is counted apart, and next goes there',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      const count = 120;
+      const files = Array.from({ length: count }, (_, i) => {
+        const path = `src/f${String(i).padStart(3, '0')}.rs`;
+        const changed = i === count - 1 ? 'NEEDLE' : 'LINE 2';
+        return {
+          path,
+          old_path: path,
+          status: 'modified',
+          binary: false,
+          patch: `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,3 +1,3 @@\n line 1\n-line 2\n+${changed}\n line 3\n`,
+          before: 'base1',
+          after: 'head3',
+        };
+      });
+      await openReviews(page, tasksServer);
+      for (const [i, f] of files.entries()) {
+        const changed = i === count - 1 ? 'NEEDLE' : 'LINE 2';
+        tasksServer
+          .setRevisionDocument(
+            'base1',
+            projectDocument(f.path, lines(40), { kind: 'code', language: 'rust', line_offset: 1 }),
+          )
+          .setRevisionDocument(
+            'head3',
+            projectDocument(
+              f.path,
+              lines(40, (n) => (n === 2 ? changed : null)),
+              {
+                kind: 'code',
+                language: 'rust',
+                line_offset: 1,
+              },
+            ),
+          );
+      }
+      tasksServer.setReview('CR-2', reviewPage({ chains: [], view: { round: 3, against: null, files } }));
+      await page.goto(reviewPath(tasksServer, '/CR-2'));
+      await page.getByRole('tab', { name: /^Diffs/ }).click();
+      await expect(diffOf(page, 'src/f000.rs').locator('.diff-line').first()).toBeVisible();
+      const last = `src/f${String(count - 1).padStart(3, '0')}.rs`;
+      await expect(diffOf(page, last)).toHaveCount(0);
+      await page.keyboard.press('ControlOrMeta+f');
+      await page.locator('#find-input').fill('needle');
+      await expect(page.locator('#find-count')).toHaveText('in 1 more file');
+      await page.locator('#find-input').press('Enter');
+      await expect(page.locator('#find-count')).toHaveText('1 of 1');
+      await expect(diffOf(page, last).locator('.diff-line').first()).toBeVisible();
+      const current = await page.evaluate(() => {
+        const range = [...(CSS.highlights.get('atm-find-current') ?? [])][0];
+        return range?.startContainer.parentElement?.closest<HTMLElement>('.review-file-card')?.dataset.file ?? null;
+      });
+      expect(current).toBe(last);
+    },
+  );
+
   // ATM-787: shown resolved at once; atm refusing it, the chain is open again and the page says why
   test('a Resolve atm refuses is put back, saying why', async ({ page, tasksServer }) => {
     await openDiffs(page, tasksServer);

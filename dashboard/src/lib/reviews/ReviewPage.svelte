@@ -7,6 +7,8 @@
   import { formatWhen } from '../format';
   import { readStored, writeStored } from '../prefs';
   import Icon from '../ui/Icon.svelte';
+  import FindBar from '../ui/FindBar.svelte';
+  import { findAll, markMatches, normalized, stepped } from '../find';
   import { park, unpark } from '../tab-parked';
   import ChainBox from './ChainBox.svelte';
   import ComposerActions from './ComposerActions.svelte';
@@ -596,7 +598,102 @@
     findTop();
   }
 
+  // Find in the diffs (ATM-794): ⌘F (Ctrl+F) on the Diffs tab. The files drawn are searched as they read (lib/find.ts),
+  // both sides, their paths and comments too; the files further down, not drawn yet, by their patch, counted apart,
+  // and gone to by next once the drawn ones are passed: the page draws only the files near the view
+  let finding = $state(false);
+  let findQuery = '';
+  let found = $state.raw<Range[]>([]);
+  let foundAt = $state(-1);
+  let foundElsewhere = $state.raw<string[]>([]);
+  const isDrawn = (path: string) => !!cardOf(path)?.querySelector('.diff-line, .compmd-page');
+  const cardPathOf = (range: Range) =>
+    range.startContainer.parentElement?.closest<HTMLElement>('.review-file-card')?.dataset.file ?? null;
+  function search(query: string, keepAt: string | null = null) {
+    findQuery = query;
+    const wantedText = normalized(query);
+    const cards = list ? [...list.querySelectorAll<HTMLElement>('.review-file-card')] : [];
+    found = wantedText ? cards.flatMap((card) => findAll(card, query)) : [];
+    const drawnWith = new Set(found.map(cardPathOf));
+    foundElsewhere = wantedText
+      ? files
+          .filter((f) => !drawnWith.has(f.path) && !isDrawn(f.path) && normalized(f.patch).includes(wantedText))
+          .map((f) => f.path)
+      : [];
+    const first = keepAt === null ? 0 : found.findIndex((r) => cardPathOf(r) === keepAt);
+    foundAt = found.length ? Math.max(0, first) : -1;
+    showFound();
+  }
+  function showFound() {
+    markMatches(found, foundAt);
+    const range = found[foundAt];
+    const el = list;
+    if (!range || !el) return;
+    if (pinned) release();
+    const [box, view] = [range.getBoundingClientRect(), el.getBoundingClientRect()];
+    if (box.top >= view.top + 48 && box.bottom <= view.bottom - 16) return;
+    el.scrollTop += box.top - view.top - view.height / 3;
+  }
+  /** The next file further down (or back up) with the text, not drawn yet, from the match shown */
+  function elsewhereFrom(step: 1 | -1): string | null {
+    if (!foundElsewhere.length) return null;
+    const at = files.findIndex((f) => f.path === (found[foundAt] ? cardPathOf(found[foundAt]) : atFile));
+    const order = files.map((f) => f.path).filter((p) => foundElsewhere.includes(p));
+    const index = (p: string) => files.findIndex((f) => f.path === p);
+    return step === 1
+      ? (order.find((p) => index(p) > at) ?? null)
+      : ([...order].reverse().find((p) => index(p) < at) ?? null);
+  }
+  async function stepFound(step: 1 | -1) {
+    if (found.some((r) => !r.startContainer.isConnected))
+      search(findQuery, found[foundAt] ? cardPathOf(found[foundAt]) : null);
+    const past = step === 1 ? foundAt + 1 >= found.length : foundAt - 1 < 0;
+    const there = past ? elsewhereFrom(step) : null;
+    if (there) {
+      await goToFound(there, step);
+      return;
+    }
+    foundAt = stepped(foundAt, found.length, step);
+    showFound();
+  }
+  /** A file further down with the text: drawn, then its first (or, going back, last) match shown */
+  async function goToFound(path: string, step: 1 | -1) {
+    await showFile(path, false);
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    for (let i = 0; i < 120 && !isDrawn(path); i++) await frame();
+    for (let i = 0; i < 120 && cardOf(path)?.querySelector('.compmd:not([data-compmd="ready"])'); i++) await frame();
+    search(findQuery, path);
+    if (step === -1) {
+      const inIt = found.map((r, i) => (cardPathOf(r) === path ? i : -1)).filter((i) => i >= 0);
+      if (inIt.length) foundAt = inIt[inIt.length - 1];
+      showFound();
+    }
+  }
+  function closeFind() {
+    finding = false;
+    found = [];
+    foundAt = -1;
+    foundElsewhere = [];
+    markMatches([], -1);
+  }
+  $effect(() => {
+    if (tab !== 'diffs') untrack(closeFind);
+  });
+  const elsewhereSaid = $derived(
+    foundElsewhere.length ? `in ${foundElsewhere.length} more file${foundElsewhere.length === 1 ? '' : 's'}` : null,
+  );
+
   function onkeydown(e: KeyboardEvent) {
+    if (tab === 'diffs' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      if (finding) document.querySelector<HTMLInputElement>('#find-input')?.select();
+      finding = true;
+      return;
+    }
+    if (finding && e.key === 'Escape') {
+      closeFind();
+      return;
+    }
     if (tab !== 'diffs' || e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target instanceof Element ? e.target : null;
     if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
@@ -1315,6 +1412,19 @@
         onkeydown={nudge}
       ></div>
       <div class="review-diffs" class:live class:held={pinned !== null} bind:this={list} {onscroll}>
+        {#if finding}
+          <!-- The find bar (ATM-794): at the diffs' top right as they scroll, taking no room -->
+          <div class="review-find">
+            <FindBar
+              count={found.length}
+              current={foundAt}
+              more={elsewhereSaid}
+              onquery={(q) => search(q)}
+              onstep={(s) => void stepFound(s)}
+              onclose={closeFind}
+            />
+          </div>
+        {/if}
         {#each files as f, i (f.path)}
           <ReviewFile
             file={f}
@@ -2055,6 +2165,19 @@
     gap: var(--space-7);
     padding: var(--space-7) var(--space-8) 50vh;
     background: var(--bg);
+  }
+  /* The find bar (ATM-794): stuck at the diffs' top right, height 0, its gap taken back, so no card moves */
+  .review-find {
+    position: sticky;
+    top: 0;
+    height: 0;
+    margin-bottom: calc(-1 * var(--space-7));
+    z-index: 6;
+  }
+  .review-find > :global(*) {
+    position: absolute;
+    top: calc(-1 * var(--space-4));
+    right: calc(-1 * var(--space-4));
   }
   .review-diffs :global(.review-current-change),
   .review-page :global(.review-comment-in-view) {

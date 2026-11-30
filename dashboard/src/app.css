@@ -2687,6 +2687,18 @@ button.repo-ref {
   height: 0;
   z-index: 5;
 }
+/* The find bar (ATM-794): the contents' way, at the body's top right corner, taking no room as the document scrolls */
+.doc-find {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 6;
+}
+.doc-find > * {
+  position: absolute;
+  top: calc(var(--space-3) - var(--doc-body-pad));
+  right: calc(var(--space-3) - var(--doc-body-pad));
+}
 .doc-toc-box {
   position: absolute;
   top: calc(var(--space-3) - var(--doc-body-pad));
@@ -2799,6 +2811,15 @@ button.repo-ref {
 /* The text a text-fragment link names (T-391), marked with the CSS Custom Highlight API */
 ::highlight(atm-doc-fragment) {
   background-color: color-mix(in srgb, var(--yellow) 45%, transparent);
+  color: inherit;
+}
+/* The find bar's matches (ATM-794, lib/find.ts): every one marked, the one gone to stronger */
+::highlight(atm-find) {
+  background-color: color-mix(in srgb, var(--yellow) 30%, transparent);
+  color: inherit;
+}
+::highlight(atm-find-current) {
+  background-color: color-mix(in srgb, var(--yellow) 75%, transparent);
   color: inherit;
 }
 .doc-note {
