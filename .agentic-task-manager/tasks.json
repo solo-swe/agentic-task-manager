@@ -1667,6 +1667,12 @@
         "state": "planned",
         "goal": "The tab-focused layout, inbox replies and the timeline, from their approved designs",
         "due": "2026-12-02"
+      },
+      {
+        "id": "Remote Projects",
+        "state": "planned",
+        "goal": "Designs for remote projects in the app over SSH, and a library crate for the SSH bridge (IN-19)",
+        "due": "2026-12-06"
       }
     ],
     "releases": [
@@ -2041,7 +2047,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 821,
+    "next_number": 823,
     "review": "async"
   },
   "tasks": [
@@ -21685,6 +21691,75 @@
           "text": "CR-204: cargo tauri dev: no white window after a reload",
           "by": "claude:c8e6a7cf"
         }
+      ]
+    },
+    {
+      "id": "01a22eb3-e1a0-7315-85b2-a617c579bafa",
+      "name": "Design a library crate for a remote bridge over SSH",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "remote"
+      ],
+      "description": "From inbox IN-19 (Hakan): a library crate that hides what a remote connection over SSH takes, so its users only define the messages they pass back and forth.\n\nThe model is herdr's: herdr-mobile reaches herdr-core on another machine over SSH, managing several SSH channels, and installs a small component there (herdr-host) that bridges between them. The library abstracts that out: connecting over SSH (the user's keys and agent, known hosts), the channels, installing or updating the small bridge program on the remote host and checking its version, and the typed messages in both directions, so a user of the crate gets neither SSH nor the bridge's installation to deal with.\n\n## The design covers\n- The crate's API: how a user declares its messages (requests and answers, events), connects, and handles a dropped connection and reconnects.\n- The bridge program: what it is, how it's built for the remote's platform, installed, versioned and started; what it may do on the remote host.\n- SSH: the library (a Rust crate) or the system's `ssh`, keys and the agent, known hosts, several channels.\n- Security: the trust in the remote host and in the installed program, what the bridge can reach, no credentials stored by atm. An entry for `docs/security-architecture.md`.\n- Where it lives (a crate in this workspace, or its own repository for other apps), its tests (a local SSH server in the test suite).\n\nRead how herdr does it from its own published code or docs; if they can't be found, ask Hakan with a question on the task rather than guess. Never run a script fetched from them.\n\nA design doc in `docs/`, with alternatives where there's a real choice and questions for Hakan; then propose the implementation tasks.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/remote-bridge-design.md"
+      ],
+      "created_at": "2026-11-30T23:04:30Z",
+      "updated_at": "2026-11-30T23:04:30Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-11-30T23:04:30Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "review": "async",
+      "number": 821,
+      "from": [
+        "IN-19"
+      ]
+    },
+    {
+      "id": "01a22eb3-e1a0-7315-85b2-a61809ddbcb0",
+      "name": "Design remote projects in the app",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "workspaces"
+      ],
+      "description": "From inbox IN-19 (Hakan): in the atm app, add projects to a workspace and remove them, and some of those projects can be on another machine, reached over SSH, through the bridge crate (its design comes first).\n\nOn the web nothing changes: each `atm serve` serves the projects on its own host.\n\n## The design covers\n- Adding and removing projects in a workspace in the app (local and remote), building on [ADR-003](docs/adr/ADR-003-workspaces.md) and the sidebar's workspaces (ATM-792).\n- A remote project: how it's added (host, user, path), what runs on the remote host (atm itself, or the bridge talking to it), and which of atm's operations go over the connection (the tasks, changes as they happen, documents, reviews).\n- The connection's states in the UI (connecting, offline, the bridge being installed or updated), and a project that's offline.\n- Security: what the remote side may ask of the app and the other way round, alongside the bridge's design. An entry for `docs/security-architecture.md`.\n\nA design doc in `docs/`, with wireframes (the wireframe pack) for adding a remote project and its states, and questions for Hakan; then propose the implementation tasks.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a22eb3-e1a0-7315-85b2-a617c579bafa"
+      ],
+      "files": [
+        "docs/remote-projects-design.md"
+      ],
+      "created_at": "2026-11-30T23:04:30Z",
+      "updated_at": "2026-11-30T23:04:30Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-11-30T23:04:30Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "review": "async",
+      "number": 822,
+      "from": [
+        "IN-19"
       ]
     }
   ]

@@ -240,10 +240,16 @@
     {
       "id": "IN-19",
       "text": "We need a design to support tracking remote projects.  On the web, we don't need to do anything, each atm serve can serve projects on their host. On the tauri app, I want to be able to add/remove projects to my workspace, some of the projects can be remote as well. For remote projects, I would like to be able to connect via SSH. And the model I have in mind is similar to what herdr-mobile uses to connect to herdr-core remotely, which involves managing multiple ssh channels, installing a small component (herdr-host) for bridging communication between herdr-mobile and herdr-core via the bridge. As part of this task, I would like to design and develop a library crate that abstracts out what herdr does, so that library users can simply define what messages they are going to pass back and forth, and done with it without getting into any ssh/small bridge exec installation/etc.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-11-30T22:53:16Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-11-30T22:53:16Z"
+      "updated_at": "2026-11-30T23:04:33Z",
+      "tasks": [
+        "ATM-821",
+        "ATM-822"
+      ],
+      "decided_at": "2026-11-30T23:04:33Z",
+      "decided_by": "claude:c8e6a7cf"
     }
   ]
 }
