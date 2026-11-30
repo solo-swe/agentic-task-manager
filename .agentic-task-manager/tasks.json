@@ -19851,11 +19851,11 @@
       "description": "Pressing `+` on the tab strip opens the new tab right of the selected one; it should open rightmost (inbox IN-3). Tabs opened from a link (Cmd+click) may keep opening next to their opener, as browsers do.\n\n## Tests\nA unit test on the tabs' model (`+` appends whatever is selected) and the tab specs' e2e.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T20:54:24Z",
+      "updated_at": "2026-11-30T22:43:13Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19883,15 +19883,35 @@
         }
       ],
       "review_requested_at": "2026-11-30T20:54:24Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-11-30T20:54:24Z",
           "kind": "review",
           "text": "CR-200: A new tab from + opens at the end of the tab strip",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T22:42:08Z",
+          "kind": "note",
+          "text": "Approved: in CR-200 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-30T22:43:13Z",
+          "kind": "outcome",
+          "text": "Approved on CR-200: a new tab from + opens at the end of the tab strip.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-30T20:54:24Z",
+          "to": "2026-11-30T22:42:08Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-30T22:43:13Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b5ca3e3403",
@@ -20128,13 +20148,13 @@
       "description": "Sometimes the close button (×, top right) of task details doesn't respond: the pointer doesn't change and clicks do nothing until the mouse moves around it for a while (inbox IN-8).\n\n## Investigate\nReproduce first: likely an element over the button for a while (an overlay, a transition's layer, a tooltip or a scroll shadow taking pointer events), or the button's hit area changing while the panel opens.\n\n## Tests\nAn e2e that clicks the close button right after the panel opens, and after scrolling the panel, in Chromium and WebKit (`@webkit`).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/details/DetailPanel.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T17:32:35Z",
+      "updated_at": "2026-11-30T22:43:13Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20162,15 +20182,35 @@
         }
       ],
       "review_requested_at": "2026-11-30T00:28:21Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-11-30T00:28:21Z",
           "kind": "review",
           "text": "CR-193: ATM-789: the details’ × is a 32px target holding its glyph",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T22:41:41Z",
+          "kind": "note",
+          "text": "Approved: in CR-193 (round 3)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-30T22:43:13Z",
+          "kind": "outcome",
+          "text": "Approved on CR-193: the details close button is a 32px target holding its glyph.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-30T00:28:21Z",
+          "to": "2026-11-30T22:41:41Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-30T22:43:13Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539240cd7925",
@@ -20538,9 +20578,9 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T20:34:19Z",
+      "updated_at": "2026-11-30T22:41:07Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "Hakan Serce",
       "review": "async",
       "number": 796,
       "components": [
@@ -20566,15 +20606,22 @@
         }
       ],
       "review_requested_at": "2026-11-30T20:34:19Z",
-      "review_state": "waiting",
+      "review_state": "changes_requested",
       "notes": [
         {
           "at": "2026-11-30T20:34:19Z",
           "kind": "review",
           "text": "CR-197: Omniboard: choose which projects it shows",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T22:41:07Z",
+          "kind": "rejection",
+          "text": "CR-197 round 1: 1 open comment",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-11-30T22:41:07Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53997caa601a",
@@ -20593,9 +20640,9 @@
         "docs/timeline-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T20:58:59Z",
+      "updated_at": "2026-11-30T22:40:10Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "Hakan Serce",
       "review": "async",
       "with": "user",
       "number": 797,
@@ -20622,15 +20669,22 @@
         }
       ],
       "review_requested_at": "2026-11-30T20:58:59Z",
-      "review_state": "waiting",
+      "review_state": "changes_requested",
       "notes": [
         {
           "at": "2026-11-30T20:58:59Z",
           "kind": "review",
           "text": "CR-203: Design: a timeline view",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T22:40:10Z",
+          "kind": "rejection",
+          "text": "CR-203 round 1: 5 open comments",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-11-30T22:40:10Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539a703d216a",
@@ -20723,9 +20777,9 @@
         "docs/inbox-replies-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T20:58:06Z",
+      "updated_at": "2026-11-30T22:35:29Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "Hakan Serce",
       "review": "async",
       "with": "user",
       "number": 799,
@@ -20752,15 +20806,22 @@
         }
       ],
       "review_requested_at": "2026-11-30T20:58:06Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-11-30T20:58:06Z",
           "kind": "review",
           "text": "CR-202: Design: replies on inbox items",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T22:35:29Z",
+          "kind": "note",
+          "text": "Approved: in CR-202 (round 1)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-11-30T22:35:29Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539cb8d63b91",

@@ -2,12 +2,12 @@
 id = "01a22e2a-618d-7149-94de-8d9ec76bde6b"
 number = 197
 title = "Omniboard: choose which projects it shows"
-status = "open"
+status = "changes_requested"
 tasks = ["ATM-796"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-30T20:34:19Z
-updated = 2026-11-30T20:34:19Z
+updated = 2026-11-30T22:41:07Z
 +++
 
 A **Projects** menu on the Omniboard's Board and List (IN-14), beside *Active sprints / All tasks*: each project shown or left out, with **All** and **None**.

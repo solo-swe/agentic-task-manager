@@ -2,12 +2,12 @@
 id = "01a22e33-6f65-74f8-a838-0bb15c345ab4"
 number = 198
 title = "Inbox: states from its tasks, as filters"
-status = "open"
+status = "approved"
 tasks = ["ATM-798"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-30T20:44:12Z
-updated = 2026-11-30T20:44:12Z
+updated = 2026-11-30T22:34:40Z
 +++
 
 The inbox page's filters by what became of an item (IN-16): **Not processed** (was *Open*), then *Injected* split into **Tasks created**, **Planned**, **In progress** and **Closed**, then **Discarded** and **All**, each with its count.

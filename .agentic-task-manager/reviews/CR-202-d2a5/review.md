@@ -2,12 +2,12 @@
 id = "01a22e40-2907-73fe-9c62-414c0753d2a5"
 number = 202
 title = "Design: replies on inbox items"
-status = "open"
+status = "approved"
 tasks = ["ATM-799"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-30T20:58:06Z
-updated = 2026-11-30T20:58:06Z
+updated = 2026-11-30T22:35:29Z
 +++
 
 The design draft for IN-18, for review with you: `docs/inbox-replies-design.md`.

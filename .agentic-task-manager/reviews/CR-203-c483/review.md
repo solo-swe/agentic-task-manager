@@ -2,12 +2,12 @@
 id = "01a22e40-f968-7583-bada-8b5d308cc483"
 number = 203
 title = "Design: a timeline view"
-status = "open"
+status = "changes_requested"
 tasks = ["ATM-797"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-30T20:58:59Z
-updated = 2026-11-30T20:58:59Z
+updated = 2026-11-30T22:40:10Z
 +++
 
 The design draft for IN-15, for review with you: `docs/timeline-design.md`.

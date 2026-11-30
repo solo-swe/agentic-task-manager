@@ -2,12 +2,12 @@
 id = "01a229da-4a4f-71c5-94e1-29bd711a1e33"
 number = 193
 title = "ATM-789: the details’ × is a 32px target holding its glyph"
-status = "open"
+status = "approved"
 tasks = ["ATM-789"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-30T00:28:21Z
-updated = 2026-11-30T17:32:47Z
+updated = 2026-11-30T22:41:41Z
 +++
 
 IN-8: the details' × sometimes didn't respond. The pointer didn't change and clicks did nothing until the mouse moved around it.

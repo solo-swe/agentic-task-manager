@@ -2,12 +2,12 @@
 id = "01a22e35-58a1-7038-9614-6c44313874b6"
 number = 199
 title = "Spike: the document viewer on devtools page"
-status = "open"
+status = "changes_requested"
 tasks = ["ATM-800"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-11-30T20:46:17Z
-updated = 2026-11-30T22:29:19Z
+updated = 2026-11-30T22:29:44Z
 +++
 
 The spike for IN-17, from the published `@compmd/devtools` 0.14.0 (README, types), no code changes.
