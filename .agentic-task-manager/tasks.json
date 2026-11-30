@@ -22035,11 +22035,11 @@
       "description": "The inbox page's filters (inbox IN-16): *Open* becomes *Not processed*, and *Injected* splits by what became of the item's tasks:\n- **Tasks created:** none in a sprint yet;\n- **Planned:** at least one in a sprint, none started;\n- **In progress:** at least one in progress or beyond;\n- **Closed:** all done or skipped.\n\n*Discarded* stays. Derived from the item's tasks' states (atm already gives them, `task_states`), each with its count.\n\n## Tests\nUnit tests for each derivation, including mixed states, a task archived, and a task that is missing; component tests of the filters.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T20:44:12Z",
+      "updated_at": "2026-11-30T22:34:49Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -22067,15 +22067,35 @@
         }
       ],
       "review_requested_at": "2026-11-30T20:44:12Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-11-30T20:44:12Z",
           "kind": "review",
           "text": "CR-198: Inbox: states from its tasks, as filters",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T22:34:41Z",
+          "kind": "note",
+          "text": "Approved: in CR-198 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-30T22:34:49Z",
+          "kind": "outcome",
+          "text": "Approved on CR-198: the inbox filters by its tasks states (Planned, In progress, Closed, ...).",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-30T20:44:12Z",
+          "to": "2026-11-30T22:34:41Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-30T22:34:49Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539bdb848d0e",
