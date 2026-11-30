@@ -1,85 +1,69 @@
 # Spike: the document viewer on @compmd/devtools' page (ATM-800)
 
-**The goal** (inbox IN-17, CR-199): the document viewer renders through the same part as CompMD's editor preview,
-`@compmd/devtools`, instead of atm's own setup, and loses nothing: the gutter's line numbers, the contents, find,
+**The goal** (inbox IN-17, CR-199): the document viewer renders through `@compmd/devtools`, the same part as CompMD's
+editor and preview, instead of atm's own setup, and loses nothing: the gutter's line numbers, the contents, find,
 links into the viewer and to tasks, themes, document styles and fonts, the review page's rendered side, both hosts.
-That way a fix or an improvement to the page, made once in CompMD, reaches the playground, the editor preview and atm
-alike.
+A fix to the page, made once in CompMD, then reaches the playground, the editor preview and atm alike. The Inspector
+is welcome, behind a right-click item rather than a tab (Hakan, CR-199).
 
-**What it takes:** `@compmd/devtools` 0.14.0 doesn't offer its page as a part a host can build on. Its three mounts
-are the editor, the inspector and the preview, each complete. What atm needs is the page alone, with the hooks below.
-That's CompMD's work, so it's a request for CompMD's inbox (below). Once it ships, atm moves to it in one task, keeping
-every feature, and drops its own processing and rendering code.
+## How the spike was run
 
-Read from the published package (README, `package.json`, `dist/*.d.ts`), against
-`dashboard/src/lib/documents/CompMd.svelte`, `DocumentViewer.svelte` and `lib/compmd.ts`.
+`@compmd/devtools` 0.14.0 was added to the dashboard and exported from atm's CompMD bundle (`compmd/entry.ts`, built by
+`vite.compmd.config.ts` into the asset folder), then mounted in atm's real page by a Playwright test. That's the
+dashboard as the e2e suite serves it, under atm serve's Content-Security-Policy, which fails the test on any
+violation. The document: two headings, an outside link, a relative link, a Mermaid diagram and a TypeScript block,
+processed with atm's request (`documentRequest`: atm's packs and policy, origins on). It was mounted as the editor
+(`mountDevtools(el, { sandbox, document })`) in the sandbox's frame mode and in host mode. The spike's changes were
+not kept; this document is its result.
 
-## The two setups today
+## What it proved
 
-**CompMD's page** (devtools' editor and preview): the request goes to a worker, which processes it with the
-processor's `OpenDocumentJson` and sends splices. Each edit is processed only in the blocks it changed. The page
-applies the splices to a `@compmd/sandbox` view, in frame mode by default, in a shadow root. The preview is fed by a
-language server's events and gives back only `destroy()`.
+**Works as is**
 
-**atm's setup** (`CompMd.svelte`, `lib/compmd.ts`): the page loads `compmd.js` from the asset folder and processes the
-whole text on the main thread (`OpenDocument`). It makes the tree safe (`safeTree`) and renders it into a view of the
-same sandbox, in host mode, so the page is part of atm's DOM.
+| | Result |
+|---|---|
+| Building it into atm | Vite builds devtools and its two workers into the asset folder beside `compmd.js`, with no change to the build |
+| atm serve's policy | No violation. Its workers start from the asset folder (`script-src` allows it, with no `worker-src`), and load their WebAssembly |
+| Processing in a worker | The document processed off the main thread in 22–27 ms, and the first paint 57–63 ms after mounting |
+| Host mode | `page: 'host'` is taken: the page renders in atm's document, inside an **open** shadow root, so atm can read it: both headings were found there (the contents and find can work on it) |
+| Highlighting | The TypeScript block highlighted |
 
-So both already end in `@compmd/sandbox`'s view. What differs, and what a fix in one doesn't reach in the other, is
-everything before it: processing (worker or main thread, incremental or whole), how a document is opened and kept
-current, packs and registries, and the page's own handling (scrolling to a line, splices, settling).
+**Fails, or is missing**
 
-## What atm builds on the page, and what CompMD's page would have to offer
-
-| atm keeps | Built on, today | What CompMD's page has to offer |
+| | Result | What's required |
 |---|---|---|
-| Opening a file, again when it changes (a 304 while unchanged) | `processText` + `view.render` | **Opened by the host:** `open(request)` and `update(text)`, no language server or events. The preview's `follow.ts` already turns a text into an edit |
-| The gutter's line numbers | `view.lines()`, the `layout` event | **The view:** the handle gives the `View` (`lines`, `scrollToLine`, `lineHeights`, `scheme`, `settled`), or forwards them |
-| Links to a line (`#L40`), the contents, find (ATM-794) | The rendered page in atm's DOM | **Host mode, in the host's DOM:** no shadow root around the page, as `page: 'host'` is today |
-| Themes, document styles, fonts | atm's CSS reaching the page (host styles are atm's) | The same: host mode, no shadow root |
-| Images atm serves, other images as their text; relative links opening the viewer; task keys as links; raw HTML kept to a few tags | `safeTree` between processing and rendering | **A tree hook:** `transform(tree)`, run in the page on each expanded tree, or on each splice's new blocks, before it renders. The rules stay atm's (docs/security-architecture.md) |
-| A click on a link: a task, a document, a heading, an outside link | atm's `follow` on the page's element | Host mode is enough: the click reaches atm's handler |
-| The review page's rendered side: only some blocks (`blocksIn`), lines made as tall as the other side's (`lineHeights`) | The tree, and the view | The tree hook (`blocksIn` is a transform), and the view |
-| Many texts on one page drawn in turns (ATM-587, ATM-789) | `takeTurn`, `plain` | **Cheap to make and destroy:** one worker shared by all the page's documents. Destroying one drops its work, including a highlight under way (CompMD's IN-8) |
-| Diagnostics never shown with the text (R2a) | None asked for | **No editor parts:** no text, hint line, diagnostics or Inspector unless asked. The Inspector, if asked, behind atm's own button |
-| Both hosts: `atm serve`, and the app's `atm:` and `compmd:` schemes | `compmd.js` from the asset folder, the sandbox's frames on the bundle's origin | **Its worker served where the host says:** a URL option, not only `new URL("./worker.js", import.meta.url)`, since atm's page is one self-contained HTML file with CompMD in the asset folder |
-| Size | `compmd.js` 135 KB and its 3.9 MB WebAssembly, loaded once | **The page alone, as its own entry** (say `@compmd/devtools/page`), without the editor's and the Inspector's Svelte (346 KB for the whole package now) |
+| **Mermaid** | Doesn't draw: W121, "`mermaid`'s module has no default export to mount", in both modes. atm's own setup draws it from the same bundle and module | A fix in CompMD: devtools hands the sandbox the pack's module in a form the frame's loader can't mount (the loader wants a default export). For CompMD's inbox |
+| **The gutter** (`#L40`, line numbers) | The handle has `open`, `styles`, `state` and `destroy` only, with no view, so no `lines()`, `scrollToLine` or `lineHeights` | The handle gives the page's `View` |
+| **atm's styles** (themes, document styles, fonts) | The page wears devtools' own look (`Avenir Next`), and atm's CSS doesn't cross the shadow root. `styles(urls)` takes stylesheet URLs, but atm's styles are inline in its one-file page | Rendering without a shadow root, or a way to give the page inline styles |
+| **atm's rules on what renders** (`safeTree`) | The relative link is drawn as `docs/x.md`: a click would take atm's page to `/docs/x.md`, not open the viewer. The outside link has no `target`. Images and raw HTML would render by CompMD's rules alone | A hook to transform the tree before it renders. Clicks alone atm could catch on the host element, but not images or raw HTML |
+| **Only the page** | The editor always shows the text pane, the diagnostics and the Page / Inspector tabs. There's no option to show only the page | A page-only mount, the Inspector reachable when the host asks (atm's right-click item) |
+| **Opened by atm** | `open(document)` opens a document in a new page; the preview needs a language server's events | Fine for the viewer: `open` on each change of the file. Whether it keeps the scroll on reopening is untested |
 
-## What atm gains
+**Not tested**
 
-- Processing off the main thread, and only the blocks that changed when a file changes: a large document no longer
-  holds the page (the cause of ATM-789, for documents).
-- Every fix and feature of CompMD's page: scrolling to a line, settling, splices that keep components' state, packs
-  from a registry, whatever the preview gets next.
-- Less code in atm: `processText` and the view handling in `CompMd.svelte` go. `safeTree`, the gutter, the contents,
-  find and the viewer's window stay atm's.
+- **The app:** workers from the `atm:` scheme under WebKit (and WebView2). The page ran in Chromium under http only.
+- **The review page's rendered side** (`blocksIn`, `lineHeights`, turns): it needs the view and the tree hook first.
 
-## What it costs atm
+**Cost measured:** `compmd.js` grows from 135 KB to 330 KB. The asset folder gains the workers (40 KB), a second copy
+of the processor's WebAssembly for them (3.9 MB), and two more WebAssembly files (0.5 MB and 0.9 MB). That's about
+5.3 MB more, all embedded in the atm binary and the app.
 
-- **A worker:** `worker-src` for the asset folder in `atm serve`'s policy and the app's, and a security doc entry
-  (the worker processes untrusted documents, as the page does now).
-- **The app:** a module worker from the `atm:` scheme in WebKit and WebView2 is unproven. The first atm task checks it
-  before anything else.
-- **Two processors while task text stays on the page's:** task descriptions, notes and comments could move to the same
-  page later, or stay on `compmd.js`. Their WebAssembly is the same file, cached, but compiled once per worker.
+## What's required, in short
 
-## The request for CompMD's inbox
+For the viewer to render through devtools with nothing lost, CompMD's side needs:
+1. **Mermaid (pack modules) to draw** under devtools as they do in the sandbox alone (a bug, W121).
+2. **A page-only mount**, with the Inspector only when the host asks.
+3. **The page's `View` on the handle** (the gutter, links to a line, the diff's line heights).
+4. **atm's styles reaching the page:** no shadow root in host mode, or inline styles accepted.
+5. **A tree hook before rendering** (atm's link, image and raw-HTML rules).
 
-> **The page of devtools' preview as a part a host builds on** (atm's document viewer, atm's IN-17). A mount of the
-> page alone, `@compmd/devtools/page` or similar, which:
-> 1. is opened and updated by the host (`open(request)`, `update(text)`), with no language server;
-> 2. renders in the host's DOM in host mode, with no shadow root, so the host's styles, find and contents reach it;
-> 3. gives the host its `View` (`lines`, `scrollToLine`, `lineHeights`, `scheme`, `settled`, the events);
-> 4. runs a host's `transform(tree)` on what it renders, before rendering (atm's link, image and task-key rules);
-> 5. shows nothing of the editor or the Inspector unless asked;
-> 6. starts its worker from a URL the host gives, shares it between the page's documents, and on `destroy()` drops a
->    document's work, its highlighting too (IN-8);
-> 7. ships as its own entry, without the editor's and the Inspector's code.
+atm's side, after that: the viewer on the new mount, the Inspector behind a right-click item, the worker in the app
+(the one thing still unproven), and the size of the bundle.
 
 ## Proposed
 
-1. **The request above in CompMD's inbox**, on your word.
-2. **atm, once CompMD ships it:** the document viewer on the page part, every feature kept and checked by the
-   existing viewer, document and review specs, in both hosts; the worker's policy and the security doc; first, a check
-   that the app runs the worker from its scheme. Review async.
-3. Later, task text and the review's comments on the same part, once the viewer runs on it.
+1. **CompMD's inbox:** one item with the five requirements above and this spike's measurements, the Mermaid bug
+   first. On your word.
+2. **atm, once CompMD ships them:** the document viewer on devtools' page, every feature checked by the existing
+   viewer, document and review specs; the Inspector on a right-click item; the app's worker checked first. Review
+   async.
