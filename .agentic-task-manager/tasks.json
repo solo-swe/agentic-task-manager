@@ -20606,11 +20606,11 @@
       "description": "A project filter on the Omniboard (inbox IN-14), like All reviews' (ATM-757): include or leave out each project, remembered per user, with *all* and *none*. The address keeps it, so a link opens the same board.\n\n## Tests\nUnit tests for the filter and its address; e2e: leave one project out, reload, it stays out.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T22:48:48Z",
+      "updated_at": "2026-11-30T23:09:43Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20655,6 +20655,18 @@
           "kind": "review",
           "text": "CR-197: round 2",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T23:09:32Z",
+          "kind": "note",
+          "text": "Approved: in CR-197 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-30T23:09:43Z",
+          "kind": "outcome",
+          "text": "Approved on CR-197 round 2: the Omniboard project filter, and the colour menu opening under its swatch.",
+          "by": "claude:c8e6a7cf"
         }
       ],
       "reviews": [
@@ -20662,10 +20674,16 @@
           "from": "2026-11-30T20:34:19Z",
           "to": "2026-11-30T22:41:07Z",
           "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-11-30T22:48:48Z",
+          "to": "2026-11-30T23:09:32Z",
+          "outcome": "approved"
         }
       ],
       "review_requested_at": "2026-11-30T22:48:48Z",
-      "review_state": "waiting"
+      "completed_at": "2026-11-30T23:09:43Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53997caa601a",
@@ -21661,9 +21679,9 @@
         "docs/guides/tauri.md"
       ],
       "created_at": "2026-11-30T23:03:44Z",
-      "updated_at": "2026-11-30T23:03:57Z",
+      "updated_at": "2026-11-30T23:09:45Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Fixes, packs and the next designs",
@@ -21683,15 +21701,22 @@
         }
       ],
       "review_requested_at": "2026-11-30T23:03:57Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-11-30T23:03:57Z",
           "kind": "review",
           "text": "CR-204: cargo tauri dev: no white window after a reload",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-11-30T23:09:45Z",
+          "kind": "note",
+          "text": "Approved: in CR-204 (round 1)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-11-30T23:09:45Z"
     },
     {
       "id": "01a22eb3-e1a0-7315-85b2-a617c579bafa",
