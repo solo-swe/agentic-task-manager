@@ -118,7 +118,12 @@ test.describe('All projects board', () => {
     const item = legend.locator('.board-legend-item[data-project="blog"]');
     const own = Number(await item.getAttribute('data-color'));
     const other = own === 0 ? 1 : 0;
-    await item.locator('.board-legend-swatch').click();
+    const swatch = item.locator('.board-legend-swatch');
+    await swatch.click();
+    // The menu opens just under its swatch, over the board, not after it (CR-197)
+    const [at, menu] = [await swatch.boundingBox(), await page.locator('.board-legend-menu').boundingBox()];
+    expect(menu!.y).toBeGreaterThan(at!.y);
+    expect(menu!.y - (at!.y + at!.height)).toBeLessThan(20);
     await page.locator(`.board-legend-choice[data-index="${other}"]`).click();
     await expect(item).toHaveAttribute('data-color', String(other));
     const picked = await stripe('blog');

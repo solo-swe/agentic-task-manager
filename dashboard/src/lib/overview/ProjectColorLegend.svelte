@@ -93,6 +93,8 @@
     display: inline-flex;
     font-size: var(--text-xs);
     gap: var(--space-3);
+    /* the colour menu (`.menu`) opens under its swatch, not under the board (CR-197) */
+    position: relative;
   }
   .board-legend-swatch,
   .board-legend-choice {
