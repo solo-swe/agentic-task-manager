@@ -97,6 +97,41 @@ test.describe('All projects board', () => {
     await expect(column(page, 'todo').locator('.kanban-count')).toHaveText('13');
   });
 
+  // ATM-795 (IN-13): each project's cards marked with its colour, a legend naming them; a colour picked is kept
+  test('each project’s cards carry its colour, the legend names them; a colour picked is kept after a reload', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openBoard(page, tasksServer);
+    const stripe = (project: string) =>
+      page
+        .locator(`#all-board .board-card[data-project="${project}"]`)
+        .first()
+        .evaluate((el) => getComputedStyle(el, '::after').backgroundColor);
+    const [shop, blog] = [await stripe('shop'), await stripe('blog')];
+    expect(shop).not.toBe(blog);
+    expect(shop).not.toBe('rgba(0, 0, 0, 0)');
+    const legend = page.locator('#board-legend');
+    // In the workspace's order of projects, as the board has them
+    await expect(legend.locator('.board-legend-item')).toHaveText([/Blog/, /Shop/]);
+    // Blog's swatch: another colour, the first of the palette that isn't its own
+    const item = legend.locator('.board-legend-item[data-project="blog"]');
+    const own = Number(await item.getAttribute('data-color'));
+    const other = own === 0 ? 1 : 0;
+    await item.locator('.board-legend-swatch').click();
+    await page.locator(`.board-legend-choice[data-index="${other}"]`).click();
+    await expect(item).toHaveAttribute('data-color', String(other));
+    const picked = await stripe('blog');
+    expect(picked).not.toBe(blog);
+    await page.reload();
+    await expect(page.locator('#all-board')).toBeVisible();
+    await expect(page.locator('#board-legend .board-legend-item[data-project="blog"]')).toHaveAttribute(
+      'data-color',
+      String(other),
+    );
+    expect(await stripe('blog')).toBe(picked);
+  });
+
   test('cards: the project chip, the badges, and the column’s line', async ({ page, tasksServer }) => {
     await openBoard(page, tasksServer);
     const b1 = page.locator('#all-board .board-card[data-project="blog"][data-id="B-1"]');

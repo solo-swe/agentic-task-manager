@@ -13,6 +13,8 @@
   import { waitText } from '../waiting';
   import KanbanScroll from '../kanban/KanbanScroll.svelte';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
+  import ProjectColorLegend from './ProjectColorLegend.svelte';
+  import { projectColor, projectColors } from '../project-colors';
   import TaskKey from '../ui/TaskKey.svelte';
   import { shortId } from '../keys';
   import { followInPlace } from '../new-tab-clicks';
@@ -29,6 +31,23 @@
   // Grouped by project (T-260): a lane per project with something on the board, the most recently active first
   const columns = $derived(dashboard.boardGroupByProject ? [] : allBoard(projects, undefined, match, scope));
   const lanes = $derived(dashboard.boardGroupByProject ? allBoardLanes(projects, undefined, match, scope) : []);
+  // Each project's colour (ATM-795): its cards' mark, its chip's monogram and its legend's swatch, one per project on
+  // the board, distinct while the palette goes round (lib/project-colors.ts)
+  const onBoard = $derived.by(() => {
+    const shownColumns = dashboard.boardGroupByProject ? lanes.flatMap((l) => l.columns) : columns;
+    const ids = shownColumns.flatMap((column) => [
+      ...column.cards.map((item) => item.project.id),
+      ...column.more.map((more) => more.project.id),
+    ]);
+    return projects.filter((p) => ids.includes(p.id));
+  });
+  const colors = $derived(
+    projectColors(
+      onBoard.map((p) => p.id),
+      dashboard.projectColorPicks,
+    ),
+  );
+  const colorOf = (id: string) => projectColor(colors.get(id) ?? 0);
   const KINDS = { todo: 'todo', active: 'active', review: 'review', blocked: 'blocked', done: 'done' } as const;
   const LABELS_SHOWN = 2;
 
@@ -73,7 +92,12 @@
           {@const card = item.card}
           {@const ts = typeStyle(card.type ?? '')}
           {@const line = status(item, column.id)}
-          <div class="kanban-card board-card" data-id={card.id} data-project={item.project.id}>
+          <div
+            class="kanban-card board-card"
+            data-id={card.id}
+            data-project={item.project.id}
+            style:--project-color={colorOf(item.project.id)}
+          >
             <div class="kanban-card-top">
               {#if !lane}
                 <button
@@ -84,8 +108,8 @@
                     dashboard.openProject(item.project.id);
                   }}
                   onkeydown={(e) => e.stopPropagation()}
-                  ><ProjectLogo project={item.project} size={14} /><span class="board-project-name"
-                    >{item.project.name}</span
+                  ><ProjectLogo project={item.project} size={14} color={colorOf(item.project.id)} /><span
+                    class="board-project-name">{item.project.name}</span
                   ></button
                 >
               {/if}
@@ -145,6 +169,14 @@
   {/each}
 {/snippet}
 
+{#if onBoard.length > 1}
+  <ProjectColorLegend
+    projects={onBoard}
+    {colors}
+    picked={dashboard.projectColorPicks}
+    onpick={(id, index) => dashboard.pickProjectColor(id, index)}
+  />
+{/if}
 {#if dashboard.boardGroupByProject}
   <div class="all-board-lanes" id="all-board">
     {#each lanes as lane (lane.project.id)}

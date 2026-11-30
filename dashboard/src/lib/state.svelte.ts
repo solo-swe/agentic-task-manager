@@ -162,6 +162,8 @@ export class DashboardState {
   boardQuery = $state(getPref('boardQuery', ''));
   /** The All projects board: the active sprints' tasks (the default) or every task (T-340); remembered per browser */
   boardScope = $state<BoardScope>(getPref('boardScope', 'active') === 'all' ? 'all' : 'active');
+  /** The projects' colours picked for the All projects board (ATM-795), by project id: palette indices */
+  projectColorPicks = $state.raw<Record<string, number>>(getPref('projectColors', {}));
   /** Every listed project's tasks and claims, for the overview's views across projects (Agents T-333, Activity T-328,
    * Progress T-329): loaded while the overview is shown, refreshed with it */
   projectSources = $state.raw<ProjectSource[]>([]);
@@ -1008,6 +1010,13 @@ export class DashboardState {
   setBoardScope(scope: BoardScope) {
     this.boardScope = scope;
     setPref('boardScope', scope);
+  }
+
+  /** A project's colour on the All projects board picked (ATM-795), or with `null` its own again; kept per browser */
+  pickProjectColor(id: string, index: number | null) {
+    const rest = Object.fromEntries(Object.entries(this.projectColorPicks).filter(([key]) => key !== id));
+    this.projectColorPicks = index === null ? rest : { ...rest, [id]: index };
+    setPref('projectColors', this.projectColorPicks);
   }
 
   setBoardQuery(query: string) {

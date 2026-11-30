@@ -5660,6 +5660,20 @@ svg.graph-minimap.hidden {
 .all-board-lanes .kanban-column {
   max-height: none;
 }
+/* Each card marked with its project's colour (ATM-795): a stripe down its left edge, inside it, so nothing moves; a
+   layer of its own (`::after`: the hand-drawn theme draws a card's sketch with its `::before`), so the themes' card
+   shadows and sketches stay theirs */
+.board-card::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: var(--space-4);
+  bottom: var(--space-4);
+  width: 3px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--project-color, transparent);
+  pointer-events: none;
+}
 .board-project-chip {
   display: inline-flex;
   align-items: center;

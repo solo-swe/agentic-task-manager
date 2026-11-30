@@ -21619,11 +21619,11 @@
       "description": "Cmd+F (Ctrl+F elsewhere) in the document viewer and on a review's diffs (inbox IN-12). The app's webview has no find bar, and in a browser the native find doesn't reach into CompMD's frames.\n\n## Change\nA find bar: the text typed, matches highlighted in the rendered document and in the diff's text (both sides), next and previous (Enter, Shift+Enter), the count, Escape closes it. Scrolls to a match, through the view's own scrolling (`view.reveal` or the diff's own) where CompMD draws it.\n\n## Tests\nUnit tests for the matching (case, several per line, none); e2e in Chromium and WebKit (`@webkit`) for both pages.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T00:28:29Z",
+      "updated_at": "2026-11-30T00:41:31Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21642,7 +21642,24 @@
       ],
       "sprint": "Fixes, packs and the next designs",
       "started_at": "2026-11-30T00:28:29Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "fc204bb0d9a4271c6217cb7cc21546b2bf8aa091",
+      "code_reviews": [
+        {
+          "id": "01a229e6-584d-72b9-a533-0c79707146c6",
+          "ref": "CR-194"
+        }
+      ],
+      "review_requested_at": "2026-11-30T00:41:31Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-11-30T00:41:31Z",
+          "kind": "review",
+          "text": "CR-194: ATM-794: a find bar for the document viewer and a review’s diffs",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5397060a30b1",
@@ -21656,13 +21673,13 @@
       "description": "On the Omniboard (all projects' board), each project's cards carry its colour (inbox IN-13): from its logo, or one the user picks, distinct between projects; a legend names them. The colours are theme tokens or derived from them, readable in light and dark (`no-hardcoded-colours.test.ts`).\n\n## Tests\nUnit tests for the colour choice (distinct, stable across reloads); component tests for the card's mark and the legend; a screenshot of a column with two projects' cards.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-28T00:06:38Z",
+      "updated_at": "2026-11-30T00:41:44Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:1638838a",
+      "updated_by": "claude:c8e6a7cf",
       "review": "async",
       "number": 795,
       "components": [
@@ -21677,7 +21694,9 @@
           "from": "2026-11-28T00:06:38Z"
         }
       ],
-      "sprint": "Fixes, packs and the next designs"
+      "sprint": "Fixes, packs and the next designs",
+      "started_at": "2026-11-30T00:41:44Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53984d3534b7",
