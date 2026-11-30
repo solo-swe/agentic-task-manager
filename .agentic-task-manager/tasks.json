@@ -21287,13 +21287,13 @@
       "description": "**Resolve** on a CR comment takes noticeably long before the chain shows resolved (inbox IN-5).\n\n## Change\nMeasure where the time goes (the request, a reload of the whole review after it). Show the chain resolved as soon as it is clicked, and put it back with an error if the request fails; reload only what changed.\n\n## Tests\nA unit test for the rollback on failure; a `@timed` e2e under the interaction budget (`tests/e2e/performance.spec.ts`).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/ChainBox.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-29T23:17:42Z",
+      "updated_at": "2026-11-29T23:26:46Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21312,7 +21312,24 @@
       ],
       "sprint": "Fixes, packs and the next designs",
       "started_at": "2026-11-29T23:17:42Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "407e37c5edf66486ebb846dff46bf5ecfc8ad848",
+      "code_reviews": [
+        {
+          "id": "01a229a1-e82c-72b2-a954-676c796bf545",
+          "ref": "CR-191"
+        }
+      ],
+      "review_requested_at": "2026-11-29T23:26:46Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-11-29T23:26:46Z",
+          "kind": "review",
+          "text": "CR-191: ATM-787: Resolve shows at once, put back if atm refuses",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b7d14801b6",
@@ -21326,16 +21343,16 @@
       "description": "On a task card's CR link (inbox IN-6, IN-7):\n- **Cmd+click** (Ctrl+click elsewhere) opens task details instead of the review in a new tab: it should open the review in a new tab, as other links do (`lib/new-tab-clicks.ts`);\n- **right-click** should offer *Open review* and *Open review in new tab* (the menu actions other links use).\n\nA plain click keeps doing what it does now.\n\n## Tests\nComponent tests of the card's link (click, Cmd+click, Ctrl+click, context menu) and an e2e in the kanban specs.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/new-tab-clicks.ts",
         "dashboard/src/lib/menu-actions.ts"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-28T00:06:38Z",
+      "updated_at": "2026-11-29T23:26:50Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:1638838a",
+      "updated_by": "claude:c8e6a7cf",
       "review": "async",
       "number": 788,
       "components": [
@@ -21351,7 +21368,9 @@
           "from": "2026-11-28T00:06:38Z"
         }
       ],
-      "sprint": "Fixes, packs and the next designs"
+      "sprint": "Fixes, packs and the next designs",
+      "started_at": "2026-11-29T23:26:50Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b86c1fd497",
