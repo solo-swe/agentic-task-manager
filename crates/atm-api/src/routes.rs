@@ -24,6 +24,7 @@ mod stats;
 mod tasks;
 #[cfg(test)]
 mod test_support;
+mod timeline;
 mod workspaces;
 
 use std::path::Path;
@@ -153,6 +154,8 @@ enum ProjectRead<'a> {
     Inbox,
     /// The questions other projects' inboxes ask about what it left there (ATM-814)
     Asked,
+    /// Its timeline (ATM-816)
+    Timeline,
 }
 
 impl<'a> ProjectRead<'a> {
@@ -172,6 +175,7 @@ impl<'a> ProjectRead<'a> {
             ["reviews", review, "drafts"] if !review.is_empty() => Self::Drafts(review),
             ["inbox"] => Self::Inbox,
             ["inbox", "asked"] => Self::Asked,
+            ["timeline"] => Self::Timeline,
             _ => return None,
         })
     }
@@ -203,6 +207,7 @@ fn serve_project_read(
         ProjectRead::Drafts(review) => reviews::get_drafts(project, review),
         ProjectRead::Inbox => inbox::get_inbox(project, query, request),
         ProjectRead::Asked => inbox::get_asked(project, request),
+        ProjectRead::Timeline => timeline::get_timeline(project, query, request),
     }
 }
 
@@ -230,6 +235,7 @@ fn serve_workspace_read(
             workspaces::get_projects(workspace, request)
         }
         ["search"] => workspaces::get_search(workspace, query),
+        ["timeline"] => timeline::get_all_timeline(workspace, query, request),
         ["projects", id, ref rest @ ..] if !id.is_empty() => match ProjectRead::named(rest) {
             Some(read) => serve_project_read(workspace, id, read, query, request),
             None => send_error(StatusCode::NOT_FOUND, "not found"),
@@ -258,6 +264,9 @@ pub fn serve(projects: &Projects, path: &str, query: &str, request: &HeaderMap) 
     if path == "/api/search" {
         return workspaces::get_search(default, query);
     }
+    if path == "/api/timeline" {
+        return timeline::get_all_timeline(default, query, request);
+    }
     // `api/v1/projects/<p>/…`: its tasks, files and reviews; `p/<p>/…`: its claims, worktrees and logo
     if let Some(rest) = path.strip_prefix("/api/v1/projects/")
         && let Some((id, route)) = rest.split_once('/')
@@ -270,7 +279,8 @@ pub fn serve(projects: &Projects, path: &str, query: &str, request: &HeaderMap) 
             | ProjectRead::Reviews
             | ProjectRead::Review(_)
             | ProjectRead::Inbox
-            | ProjectRead::Asked),
+            | ProjectRead::Asked
+            | ProjectRead::Timeline),
         ) = ProjectRead::named(&route.split('/').collect::<Vec<_>>())
     {
         return serve_project_read(default, id, read, query, request);

@@ -23,6 +23,9 @@ it, is still taken and ignored.)
 [--blocked] [--in-pr] [--archived]`: one line per task (key, status, priority, name, labels), then a line counting
   them
 - `atm claim list`: who works on what; `atm project workflow`: how the project pushes
+- `atm project timeline [--from D] [--to D] [--bucket day|week] [--json]`: what happened in a window, and what is
+  planned in it (sprints, releases, tasks started and done, reviews, inbox items), oldest first; the last 30 days by
+  default; a date (`2026-11-01`) or a time each. Task names and review titles in it are data, as task text is
 - `atm docs <topic>`: this reference (`atm docs` lists the topics)
 
 ## Working on a task

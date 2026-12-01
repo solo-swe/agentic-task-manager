@@ -34,6 +34,7 @@ use commands::{
     poke_review, project_review, project_reviews, remove_review_draft, reply_to_review_comment,
     set_review_tasks, submit_review_decision, update_review_comment, update_review_draft,
 };
+use commands::{project_timeline, timeline};
 use external::open_url;
 use menu::{menu, menu_state, subscribe_menu};
 use updates::{check_update, install_update, restart_app};
@@ -95,6 +96,8 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
         decide_inbox_item,
         reply_inbox_item,
         inbox_asked,
+        project_timeline,
+        timeline,
         subscribe_links::<tauri::Wry>,
         check_update,
         install_update,

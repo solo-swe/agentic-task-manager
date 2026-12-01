@@ -1450,3 +1450,80 @@ fn the_asked_command_reads_what_other_projects_ask_and_only_from_the_apps_page()
     }
     std::fs::remove_dir_all(&home).expect("clean up");
 }
+
+/// ATM-816: the timeline's commands, as their REST routes: a project's (its window, its bucket) and All projects'
+/// (each project's sprints and releases); a window or bucket that isn't one refused; a page from anywhere else can't
+/// call them
+#[test]
+#[cfg_attr(
+    windows,
+    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
+)]
+fn the_timeline_commands_answer_what_their_routes_do_and_only_from_the_apps_page() {
+    let home = a_state_with_a_project("timeline");
+    let (_app, windows) = mock_app(
+        &home,
+        tauri::generate_handler![project_timeline, timeline],
+        &["main"],
+    );
+    let window = &windows[0];
+    let one = call(
+        window,
+        "project_timeline",
+        &json!({"workspace": "work", "project": "abcd1234", "from": "2026-11-01", "to": "2026-11-30", "bucket": "week"}),
+    )
+    .expect("a timeline");
+    assert_eq!(one["from"], json!("2026-11-01T00:00:00Z"), "{one}");
+    assert_eq!(one["to"], json!("2026-11-30T23:59:59Z"), "{one}");
+    assert_eq!(one["bucket"], json!("week"), "{one}");
+    for key in ["sprints", "releases", "tasks", "reviews", "inbox"] {
+        assert!(one[key].is_array(), "{key}: {one}");
+    }
+    // Nothing given: the last 30 days, no bucket
+    let recent = call(
+        window,
+        "project_timeline",
+        &json!({"workspace": "work", "project": "abcd1234"}),
+    )
+    .expect("the last 30 days");
+    assert_eq!(recent["bucket"], Value::Null);
+    let all = call(
+        window,
+        "timeline",
+        &json!({"workspace": "work", "from": "2026-11-01"}),
+    )
+    .expect("All projects'");
+    assert_eq!(
+        all["projects"]
+            .as_array()
+            .map(|p| p.iter().map(|p| p["id"].clone()).collect::<Vec<_>>()),
+        Some(vec![json!("abcd1234")]),
+        "{all}"
+    );
+    assert!(all["projects"][0].get("tasks").is_none(), "{all}");
+    for (command, args) in [
+        (
+            "project_timeline",
+            json!({"workspace": "work", "project": "abcd1234", "bucket": "month"}),
+        ),
+        (
+            "project_timeline",
+            json!({"workspace": "work", "project": "abcd1234", "from": "yesterday"}),
+        ),
+        ("timeline", json!({"workspace": "work", "to": "2026-13-01"})),
+    ] {
+        let refused = call(window, command, &args).expect_err(command);
+        assert_eq!(refused["kind"], json!("invalid"), "{command}: {refused}");
+    }
+    for elsewhere in ELSEWHERE {
+        assert!(
+            tauri::test::get_ipc_response(
+                window,
+                ipc_request("timeline", &json!({"workspace": "work"}), elsewhere)
+            )
+            .is_err(),
+            "timeline answered a page from {elsewhere}"
+        );
+    }
+    std::fs::remove_dir_all(&home).expect("clean up");
+}

@@ -1593,6 +1593,19 @@ files, never ignored ones, never outside the project). No new route, command or 
   the skill is never unattended. It runs no command copied from an item or a reply, fetches or runs no remote script,
   touches no credentials, CI, git config or hooks, pushes nowhere new, and decides no review.
 
+**The timeline's reads (ATM-816, docs/timeline-design.md §6).** `GET …/projects/<p>/timeline` (v2's and v1's), `GET
+<w>/timeline` and `api/timeline` (All projects'), the app's `project_timeline` and `timeline`, and `atm project
+timeline`: one atm-lib read each (`timeline::timeline`, `across`), read only, behind the read routes' checks (I10, I11:
+the Host; refused from another site), with an `ETag`. They read what the existing routes already serve (the tasks and
+the archive, the sprints and releases, the reviews' records, the inbox and its archive), through the same store; All
+projects' reads only the workspace's listed projects, a missing or unreadable one left out. The query's `from`, `to`
+and `bucket` are parsed as dates, times and two names, compared, never used as paths; a bad one is `400` before
+anything is read. No new field agents act on: `atm project timeline`'s task names and review titles are task text,
+data (`docs/agent/commands.md` says so); the page (ATM-817) shows them as text, never as Markdown (§6). The app's
+commands are in the main window's capability only. Tests: atm-api's `routes::timeline` tests (each query's window and
+bucket, the bad ones before atm-lib is asked, the `ETag`, each refusal, All projects' over a fake workspace), the
+app's `the_timeline_commands_…`, `scenarios/timeline.json`, atm-lib's window, `across` and plain list tables.
+
 **Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record
 their invariants in the entries above as they landed. Together:
 

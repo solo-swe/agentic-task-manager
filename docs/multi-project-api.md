@@ -265,6 +265,22 @@ widget and the Project tab show, by atm's rules, so the dashboard draws them and
 Never cached (no `ETag`): the figures run to now. The app's command is `project_stats`; the CLI's `atm project stats`,
 and `atm project status` prints the forecast.
 
+### 2.5b `…/timeline`: what happened in a window, and what is planned in it (ATM-816)
+
+atm-lib's `timeline` (docs/timeline-design.md §2, §4): one read, so the page never reads every task, review and inbox
+item itself. `from` and `to`: a date (`2026-11-01`, its day's start; for `to`, its last second) or a time (ISO 8601);
+without `to`, now; without `from`, the 30 days before `to`; a window that ends before it starts, or a date that isn't
+one, is `400`.
+
+| Route | Query | Answer |
+|---|---|---|
+| `GET api/v2/workspaces/<w>/projects/<p>/timeline` (and `api/v1/projects/<p>/timeline`) | `from`, `to`, `bucket` (`day` or `week`) | `{from, to, bucket, sprints, releases, tasks, reviews, inbox}`: sprints overlapping the window (one going runs to now; a planned one only with dates), releases made or planned in it, tasks started and done (the archive's too; with a bucket, `{start, started, done}` per bucket), reviews open in it with their rounds and decision, inbox items added and decided |
+| `GET api/v2/workspaces/<w>/timeline` (and `api/timeline`, the default workspace's) | `from`, `to` (no bucket: `400`) | All projects': `{from, to, projects: [{id, name, sprints, releases}]}`, each listed project's (its key, else its name), a missing or unreadable one left out |
+
+Read only, with an `ETag` (`304` while unchanged). *Now* is to the minute, so a sprint or review still going moves the
+answer once a minute, not on every poll. The app's commands are `project_timeline` and `timeline`; the CLI's
+`atm project timeline [--from --to --bucket] [--json]`, a plain list, oldest first.
+
 ### 2.6 `documents` and `files`: a project's files for the document viewer
 
 The document viewer's routes (T-392, docs/compmd-viewer-design.md §4), answered by atm-lib (`lib/documents.py`), which

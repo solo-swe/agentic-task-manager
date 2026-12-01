@@ -374,5 +374,179 @@ pub fn timeline(
     ))
 }
 
+/// How long a window is when its start isn't given: 30 days back from its end
+const DEFAULT_DAYS: i64 = 30;
+const DAY: i64 = 86_400;
+
+/// A time a query names: a date (`2026-11-30`), its day's start (`end`: its last second), or a time (ISO 8601)
+fn time_of(text: &str, end: bool) -> Result<i64> {
+    let text = text.trim();
+    let parsed = if text.len() == 10 {
+        parse_iso(&format!("{text}T00:00:00Z")).map(|t| if end { t + DAY - 1 } else { t })
+    } else {
+        parse_iso(text)
+    };
+    parsed.ok_or_else(|| {
+        Error::Invalid(format!(
+            "{text:?}: a date is YYYY-MM-DD, or a time in ISO 8601"
+        ))
+    })
+}
+
+/// The window a request names (ATM-816, the routes, the app's commands and `atm project timeline`): `from` and `to`, a
+/// date or a time each; without `to`, up to `now`; without `from`, the 30 days before `to`. A blank value is no
+/// value.
+///
+/// # Errors
+/// `Invalid` for a date or time that isn't one, or a window that ends before it starts.
+pub fn window_of(from: Option<&str>, to: Option<&str>, now: i64) -> Result<Window> {
+    fn given(v: Option<&str>) -> Option<&str> {
+        v.map(str::trim).filter(|v| !v.is_empty())
+    }
+    let to = given(to).map_or(Ok(now), |t| time_of(t, true))?;
+    let from = given(from).map_or(Ok(to - DEFAULT_DAYS * DAY), |f| time_of(f, false))?;
+    Window::new(from, to)
+}
+
+/// All projects' timeline (ATM-816, docs/timeline-design.md §3): each project's sprints and releases only (no tasks,
+/// reviews or inbox there), from each one's timeline, `(id, name, timeline)`, in the order given.
+#[must_use]
+pub fn across(window: Window, projects: Vec<(String, String, Value)>) -> Value {
+    json!({
+        "from": format_iso(window.from), "to": format_iso(window.to),
+        "projects": projects.into_iter().map(|(id, name, timeline)| json!({
+            "id": id, "name": name,
+            "sprints": timeline.get("sprints").cloned().unwrap_or_else(|| json!([])),
+            "releases": timeline.get("releases").cloned().unwrap_or_else(|| json!([])),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// `v`'s `key`, as text (none: empty)
+fn word(v: &Value, key: &str) -> String {
+    v.get(key).and_then(Value::as_str).unwrap_or("").to_owned()
+}
+
+/// A sprint's lines: planned (with its due date), or started, and closed when it was
+fn sprint_lines(sprint: &Value) -> Vec<(String, String)> {
+    let name = word(sprint, "name");
+    if word(sprint, "state") == "planned" {
+        return vec![(
+            word(sprint, "start"),
+            format!("sprint planned: {name} (due {})", word(sprint, "due")),
+        )];
+    }
+    let mut lines = vec![(word(sprint, "start"), format!("sprint started: {name}"))];
+    if word(sprint, "state") == "closed" {
+        lines.push((word(sprint, "end"), format!("sprint closed: {name}")));
+    }
+    lines
+}
+
+/// A review's lines: opened, each round, and its decision when it has one
+fn review_lines(review: &Value) -> Vec<(String, String)> {
+    let (reference, title) = (word(review, "reference"), word(review, "title"));
+    let mut lines = vec![(
+        word(review, "opened"),
+        format!("review opened: {reference} {title}"),
+    )];
+    for round in review
+        .get("rounds")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        lines.push((
+            round.as_str().unwrap_or("").to_owned(),
+            format!("review round: {reference}"),
+        ));
+    }
+    if let Some(decided) = review.get("decided").and_then(Value::as_str) {
+        lines.push((
+            decided.to_owned(),
+            format!("review {}: {reference}", word(review, "status")),
+        ));
+    }
+    lines
+}
+
+/// A timeline as a plain list, oldest first, newest last (`atm project timeline`, docs/timeline-design.md §4): each
+/// event's time and what it was, in words.
+#[must_use]
+pub fn lines(timeline: &Value) -> Vec<(String, String)> {
+    let list = |key: &str| {
+        timeline
+            .get(key)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let mut lines: Vec<(String, String)> = Vec::new();
+    for sprint in list("sprints") {
+        lines.extend(sprint_lines(&sprint));
+    }
+    for release in list("releases") {
+        let planned = release
+            .get("planned")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let what = if planned {
+            "release planned"
+        } else {
+            "released"
+        };
+        lines.push((
+            word(&release, "at"),
+            format!("{what}: {}", word(&release, "name")),
+        ));
+    }
+    for task in list("tasks") {
+        if task.get("start").is_some() {
+            let count = |k: &str| task.get(k).and_then(Value::as_u64).unwrap_or(0);
+            let per = timeline
+                .get("bucket")
+                .and_then(Value::as_str)
+                .unwrap_or("day");
+            lines.push((
+                word(&task, "start"),
+                format!(
+                    "tasks this {per}: {} started, {} done",
+                    count("started"),
+                    count("done")
+                ),
+            ));
+        } else {
+            lines.push((
+                word(&task, "at"),
+                format!(
+                    "task {}: {} {}",
+                    word(&task, "kind"),
+                    word(&task, "key"),
+                    word(&task, "name")
+                ),
+            ));
+        }
+    }
+    for review in list("reviews") {
+        lines.extend(review_lines(&review));
+    }
+    for item in list("inbox") {
+        lines.push((
+            word(&item, "at"),
+            format!("inbox {}: {}", word(&item, "kind"), word(&item, "id")),
+        ));
+    }
+    // The window's own events only: a sprint or a review that began before it is drawn across it, but its start isn't
+    // one of the window's events (the times are all `format_iso`'s, so they compare as text). Oldest first, in the
+    // order above when at the same time
+    let edge = |key: &str| timeline.get(key).and_then(Value::as_str);
+    lines.retain(|(at, _)| {
+        edge("from").is_none_or(|from| at.as_str() >= from)
+            && edge("to").is_none_or(|to| at.as_str() <= to)
+    });
+    lines.sort_by(|a, b| a.0.cmp(&b.0));
+    lines
+}
+
 #[cfg(test)]
 mod tests;

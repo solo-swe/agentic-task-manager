@@ -53,6 +53,8 @@ fn main() {
         "decide_inbox_item",
         "reply_inbox_item",
         "inbox_asked",
+        "project_timeline",
+        "timeline",
         "subscribe_links",
         "check_update",
         "install_update",

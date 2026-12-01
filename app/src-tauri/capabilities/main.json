@@ -42,6 +42,8 @@
     "allow-decide-inbox-item",
     "allow-reply-inbox-item",
     "allow-inbox-asked",
+    "allow-project-timeline",
+    "allow-timeline",
     "allow-subscribe-links",
     "allow-check-update",
     "allow-install-update",

@@ -22113,13 +22113,13 @@
       "description": "From [the inbox replies design](docs/inbox-replies-design.md) §4 and §9.5.\n\nThe requester's project shows *Asked of you* on its inbox page: open questions on items it left in other projects, read across the registered projects (§8.4 as proposed).\n\n## Tests\nUnit tests of the read across projects; an e2e spec with two projects.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-3060e0e41265"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T08:06:45Z",
+      "updated_at": "2026-12-01T08:13:35Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -22141,15 +22141,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T08:06:45Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T08:06:45Z",
           "kind": "review",
           "text": "CR-220: Asked of you: inbox questions in the requester project",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T08:13:20Z",
+          "kind": "note",
+          "text": "Approved: in CR-220 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T08:13:35Z",
+          "kind": "outcome",
+          "text": "Approved on CR-220: Asked of you, the questions other projects ask about what this one left there, on its Inbox page; the route and command.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T08:06:45Z",
+          "to": "2026-12-01T08:13:20Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T08:13:35Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-30643a89f10d",
@@ -22229,13 +22249,13 @@
       "description": "From [the timeline design](docs/timeline-design.md) §4, §6 and §8.2.\n\n`GET …/projects/<id>/timeline` and `GET …/timeline` with `from`, `to`, `bucket` and `ETag`s; the app's `project_timeline` and `timeline`; `atm project timeline [--from --to] [--json]`. Entries in `docs/multi-project-api.md` and the security doc's read routes.\n\n## Tests\nRoute unit tests with a fake atm-lib; CLI scenarios.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-30643a89f10d"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T08:06:49Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -22246,7 +22266,9 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T08:06:49Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-306638931cea",

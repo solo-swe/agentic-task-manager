@@ -15,6 +15,7 @@ use atm_lib::review_requests::{
 };
 use atm_lib::reviews::{CommentId, ReviewHeader, ReviewId, ReviewRef, Status};
 use atm_lib::stats::StatsQuery;
+use atm_lib::timeline::{Bucket, Window};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use serde_json::{Map, Value, json};
@@ -63,6 +64,8 @@ pub(super) enum Call {
     RemoveDraft(ReviewRef, String),
     Inbox(Listing, bool),
     Asked,
+    /// The project's timeline: its ID, the window, the bucket, now
+    Timeline(String, Window, Option<Bucket>, i64),
     InboxAsUser,
     AddItem(NewItem),
     EditItem(String, ItemEdit),
@@ -169,6 +172,8 @@ pub(super) struct FakeProject {
     pub inbox_changes: Result<Result<Value>>,
     /// What *Asked of you* answers (ATM-814)
     pub asked: Result<Vec<Value>>,
+    /// What its timeline answers (ATM-816)
+    pub timeline: Result<Value>,
     /// What listing its documents answers (ATM-765)
     pub documents: Result<Value>,
     /// What its documents' listing is made from: none without git
@@ -196,6 +201,9 @@ impl Default for FakeProject {
             inbox: Ok(json!({"items": [], "created": 0, "discarded": 0, "injected": 0})),
             inbox_changes: Ok(Ok(json!({"id": "IN-1", "state": "created"}))),
             asked: Ok(Vec::new()),
+            timeline: Ok(
+                json!({"sprints": [], "releases": [], "tasks": [], "reviews": [], "inbox": []}),
+            ),
             documents: Ok(
                 json!({"documents": [{"path": "README.md", "title": "Read me"}], "submodules": [], "more": 0}),
             ),
@@ -470,6 +478,12 @@ impl ProjectSource for Bound<FakeProject> {
     fn asked_of(&self) -> Result<Vec<Value>> {
         self.calls.note(Call::Asked);
         self.fake.asked.clone()
+    }
+
+    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Value> {
+        self.calls
+            .note(Call::Timeline(self.id.clone(), window, bucket, now));
+        self.fake.timeline.clone()
     }
 
     fn inbox_as_user(&self) -> Result<Box<dyn InboxChanges>> {

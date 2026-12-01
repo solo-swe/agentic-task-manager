@@ -63,6 +63,19 @@ pub enum ProjectCommand {
         #[arg(long)]
         to: Option<i64>,
     },
+    /// What happened in a window of time, and what is planned in it: sprints, releases, tasks started and done,
+    /// reviews, inbox items; oldest first, newest last (the last 30 days by default).
+    Timeline {
+        /// The window's start: a date (2026-11-01) or a time (ISO 8601); 30 days before its end by default
+        #[arg(long)]
+        from: Option<String>,
+        /// The window's end: a date (its whole day) or a time; now by default
+        #[arg(long)]
+        to: Option<String>,
+        /// Sum the tasks started and done per day or week
+        #[arg(long)]
+        bucket: Option<String>,
+    },
     /// The project's vocabularies: its statuses, types and priorities.
     #[command(subcommand)]
     Vocab(VocabCommand),
@@ -81,6 +94,55 @@ pub enum KeyCommand {
         /// The new key
         key: String,
     },
+}
+
+/// `atm project stats`: the project's stats, progress and forecast, as the dashboard gets them (ATM-722)
+fn stats(tasks: Vec<String>, from: Option<i64>, to: Option<i64>, cwd: &Path) -> Result<()> {
+    let query = StatsQuery {
+        tasks: (!tasks.is_empty()).then(|| tasks.into_iter().collect()),
+        from,
+        to,
+    };
+    let now = atm_common::time::now() * 1000;
+    print_json(&project_stats(&Project::open_tolerant(cwd)?, &query, now)?);
+    Ok(())
+}
+
+/// `atm project timeline` (docs/timeline-design.md §4, ATM-816): the project's timeline in a window, as the routes give
+/// it with `--json`, else a plain list, oldest first, for an agent's or a person's look back.
+fn timeline(
+    from: Option<&str>,
+    to: Option<&str>,
+    bucket: Option<&str>,
+    ctx: Context,
+    cwd: &Path,
+) -> Result<()> {
+    use atm_lib::timeline::{Bucket, lines, timeline, window_of};
+    let now = atm_common::time::now();
+    let window = window_of(from, to, now)?;
+    let bucket = bucket
+        .filter(|b| !b.trim().is_empty())
+        .map(Bucket::parse)
+        .transpose()?;
+    let shown = timeline(&Project::open(cwd)?, window, bucket, now)?;
+    if ctx.json {
+        print_json(&shown);
+        return Ok(());
+    }
+    let (start, end) = (
+        shown["from"].as_str().unwrap_or(""),
+        shown["to"].as_str().unwrap_or(""),
+    );
+    let listed = lines(&shown);
+    if listed.is_empty() {
+        println!("Nothing happened from {start} to {end}, and nothing is planned then.");
+        return Ok(());
+    }
+    println!("From {start} to {end}:");
+    for (at, what) in listed {
+        println!("  {at}  {what}");
+    }
+    Ok(())
 }
 
 fn key(command: KeyCommand, ctx: Context, cwd: &Path) -> Result<()> {
@@ -390,15 +452,9 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
             print_json(&atm_lib::summary::project_summary(&Project::open(cwd)?)?);
             Ok(())
         }
-        ProjectCommand::Stats { tasks, from, to } => {
-            let query = StatsQuery {
-                tasks: (!tasks.is_empty()).then(|| tasks.into_iter().collect()),
-                from,
-                to,
-            };
-            let now = atm_common::time::now() * 1000;
-            print_json(&project_stats(&Project::open_tolerant(cwd)?, &query, now)?);
-            Ok(())
+        ProjectCommand::Stats { tasks, from, to } => stats(tasks, from, to, cwd),
+        ProjectCommand::Timeline { from, to, bucket } => {
+            timeline(from.as_deref(), to.as_deref(), bucket.as_deref(), ctx, cwd)
         }
         ProjectCommand::Vocab(command) => vocab(command, ctx, cwd),
         ProjectCommand::Key(command) => key(command, ctx, cwd),

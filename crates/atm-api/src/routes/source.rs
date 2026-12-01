@@ -16,6 +16,7 @@ use atm_lib::review_requests::{
 };
 use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
 use atm_lib::stats::StatsQuery;
+use atm_lib::timeline::{Bucket, Window};
 use atm_lib::workspaces::{Member, Workspace, Workspaces, file_stamp};
 use serde_json::{Map, Value};
 
@@ -155,6 +156,11 @@ pub trait ProjectSource {
     /// # Errors
     /// The project can't be read, or has no name to be known by elsewhere.
     fn asked_of(&self) -> Result<Vec<Value>>;
+    /// Its timeline in `window` (ATM-816), task events per `bucket` when given, as of `now`.
+    ///
+    /// # Errors
+    /// The project or its data can't be read.
+    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Value>;
     /// Its inbox, to change as the user at the machine (never an agent's identity).
     ///
     /// # Errors
@@ -435,6 +441,10 @@ impl ProjectSource for Member {
 
     fn asked_of(&self) -> Result<Vec<Value>> {
         inbox::asked_of(&self.project()?)
+    }
+
+    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Value> {
+        atm_lib::timeline::timeline(&self.project()?, window, bucket, now)
     }
 }
 
