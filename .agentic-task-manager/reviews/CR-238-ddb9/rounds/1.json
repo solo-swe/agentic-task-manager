@@ -1,0 +1,22 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "dcdab57f468265fe04220297c61a4d2f71d5b7d1",
+    "head": "e4a3f3d3d895145ea563ffeab358179022c27ea2"
+  },
+  "files": [
+    {
+      "path": "dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "dashboard/tests/e2e/visual.spec.ts",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-12-01T22:44:35Z"
+}
