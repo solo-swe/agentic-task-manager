@@ -2,7 +2,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { inboxListOf, withInboxList } from '../../src/lib/address';
 import { inboxUrl, type Fetch } from '../../src/lib/api/http';
-import { addItem, discardItem, editItem, loadInbox, restoreItem } from '../../src/lib/api/inbox';
+import { addItem, discardItem, editItem, loadInbox, replyToItem, restoreItem } from '../../src/lib/api/inbox';
 import { callFor } from '../../src/lib/api/ipc';
 import { setApiWorkspace } from '../../src/lib/api/workspace';
 
@@ -124,12 +124,14 @@ describe('the inbox’s changes', () => {
     await editItem('p1', 'IN-1', 'Better');
     await discardItem('p1', 'IN-1', 'Not now.');
     await restoreItem('p1', 'IN-1');
+    await replyToItem('p1', 'IN-1', { kind: 'answer', body: 'Yes.', answers: 'r1' });
     const inbox = '/api/v2/workspaces/default/projects/p1/inbox';
     expect(fetch.mock.calls.map(([url, init]) => [url, init!.method, JSON.parse(String(init!.body))])).toEqual([
       [inbox, 'POST', { text: 'A note' }],
       [`${inbox}/IN-1`, 'PATCH', { text: 'Better' }],
       [`${inbox}/IN-1/decisions`, 'POST', { decision: 'discarded', reason: 'Not now.' }],
       [`${inbox}/IN-1/decisions`, 'POST', { decision: 'restored' }],
+      [`${inbox}/IN-1/replies`, 'POST', { kind: 'answer', body: 'Yes.', answers: 'r1' }],
     ]);
     expect((fetch.mock.calls[0][1]!.headers as Record<string, string>)['X-Atm-Session']).toBe(TOKEN);
   });
@@ -163,12 +165,14 @@ describe('the inbox’s changes', () => {
     await editItem('p1', 'IN-1', 'Better');
     await discardItem('p1', 'IN-1', 'Not now.');
     await restoreItem('p1', 'IN-1');
+    await replyToItem('p1', 'IN-1', { kind: 'note', body: 'One task.' });
     const at = { workspace: 'w', project: 'p1' };
     expect(calls).toEqual([
       ['add_inbox_item', { ...at, item: { text: 'A note' } }],
       ['edit_inbox_item', { ...at, id: 'IN-1', edit: { text: 'Better' } }],
       ['decide_inbox_item', { ...at, id: 'IN-1', decision: { decision: 'discarded', reason: 'Not now.' } }],
       ['decide_inbox_item', { ...at, id: 'IN-1', decision: { decision: 'restored' } }],
+      ['reply_inbox_item', { ...at, id: 'IN-1', reply: { kind: 'note', body: 'One task.' } }],
     ]);
   });
 });

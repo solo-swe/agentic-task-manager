@@ -47,6 +47,22 @@ export interface FixtureInboxItem {
   tasks?: string[];
   created_at?: string;
   created_by?: string;
+  from_project?: string;
+  /** Its thread (ATM-812), and what atm works out of it on each answer */
+  replies?: { id: string; kind: string; body: string; by?: string; answers?: string; open?: boolean }[];
+  open_questions?: string[];
+  waiting_on_requester?: boolean;
+}
+
+/** An item's thread as atm answers it: each question open until an answer names it, the open ones, and whether one
+ * waits on the requester (the item still open) */
+function withThread(item: FixtureInboxItem): FixtureInboxItem {
+  const replies = item.replies ?? [];
+  const answered = new Set(replies.filter((r) => r.kind === 'answer').map((r) => r.answers));
+  for (const r of replies) if (r.kind === 'question') r.open = !answered.has(r.id);
+  item.open_questions = replies.filter((r) => r.kind === 'question' && r.open).map((r) => r.id);
+  item.waiting_on_requester = item.state === 'created' && item.open_questions.length > 0;
+  return item;
 }
 
 /** A file as the documents route answers it (docs/multi-project-api.md §2.6): Markdown by default, as it is */
@@ -494,10 +510,32 @@ export class TasksServer {
       | { edit: [string, string] }
       | {
           decide: [string, { decision?: string; reason?: string }];
-        },
+        }
+      | { reply: [string, { kind?: string; body?: string; answers?: string }] },
   ): [number, unknown] {
+    if ('reply' in op) {
+      const [id, reply] = op.reply;
+      const item = this.inbox.find((i) => i.id === id);
+      if (!item) return [404, { error: `no item ${id}` }];
+      if (!reply.body?.trim()) return [400, { error: 'a reply needs some text' }];
+      if (reply.kind === 'question' && item.state !== 'created')
+        return [403, { error: `${id} isn't open: no more questions` }];
+      if (reply.kind === 'answer' && !item.replies?.some((r) => r.id === reply.answers && r.kind === 'question'))
+        return [404, { error: `no question ${reply.answers ?? ''}` }];
+      const replies = (item.replies ??= []);
+      const made = {
+        id: `r${replies.length + 1}`,
+        kind: reply.kind ?? 'note',
+        body: reply.body.trim(),
+        by: 'Ana',
+        ...(reply.answers ? { answers: reply.answers } : {}),
+      };
+      replies.push(made);
+      withThread(item);
+      return [201, { reply: made }];
+    }
     if ('list' in op) {
-      const all = op.list.archived ? this.inboxArchive : this.inbox;
+      const all = (op.list.archived ? this.inboxArchive : this.inbox).map(withThread);
       const state = op.list.state || 'created';
       const count = (s: string) => all.filter((i) => i.state === s).length;
       const items = state === 'all' ? all : all.filter((i) => i.state === state);
@@ -798,6 +836,9 @@ export class TasksServer {
       const path = rest ?? '';
       const body = request.postDataJSON() as { text?: string; decision?: string; reason?: string };
       this.inboxChanges.push({ method: request.method(), path, body, session: request.headers()['x-atm-session'] });
+      const replied = /^\/?([^/]+)\/replies$/.exec(path);
+      if (request.method() === 'POST' && replied)
+        return answer(this.answerInbox({ reply: [decodeURIComponent(replied[1]), body as never] }));
       const [, item, decisions] = /^\/?([^/]*)(\/decisions)?$/.exec(path) ?? [];
       if (request.method() === 'POST' && !item) return answer(this.answerInbox({ add: body.text ?? '' }));
       if (request.method() === 'PATCH' && item && !decisions)
@@ -1235,7 +1276,8 @@ export class TasksServer {
       case 'project_inbox':
       case 'add_inbox_item':
       case 'edit_inbox_item':
-      case 'decide_inbox_item': {
+      case 'decide_inbox_item':
+      case 'reply_inbox_item': {
         if (project !== this.projectId) return unknown;
         const [status, answered] = this.answerInbox(
           command === 'project_inbox'
@@ -1244,7 +1286,9 @@ export class TasksServer {
               ? { add: String((args.item as { text?: string }).text ?? '') }
               : command === 'edit_inbox_item'
                 ? { edit: [String(args.id), String((args.edit as { text?: string }).text ?? '')] }
-                : { decide: [String(args.id), args.decision as { decision?: string; reason?: string }] },
+                : command === 'reply_inbox_item'
+                  ? { reply: [String(args.id), args.reply as { kind?: string; body?: string; answers?: string }] }
+                  : { decide: [String(args.id), args.decision as { decision?: string; reason?: string }] },
         );
         if (command !== 'project_inbox')
           this.inboxChanges.push({ method: command, path: String(args.id ?? ''), body: args, session: undefined });

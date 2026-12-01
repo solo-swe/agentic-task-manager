@@ -31,6 +31,8 @@
   import { park, unpark } from '../tab-parked';
   import type { Validators } from '../api/http';
   import Dialog from '../ui/Dialog.svelte';
+  import { QUESTION_MARKS, questionMark } from '../inbox-replies';
+  import InboxThread from './InboxThread.svelte';
 
   const project = $derived(dashboard.projectId);
   const list = $derived(inboxListOf(dashboard.address));
@@ -185,7 +187,7 @@
   </form>
 
   <div class="inbox-filters" role="group" aria-label="Which items">
-    {#each INBOX_FILTERS as f (f.filter)}
+    {#each INBOX_FILTERS.filter((f) => f.filter !== 'waiting' || counts?.waiting || list.state === 'waiting') as f (f.filter)}
       <button
         class="inbox-chip"
         data-state={f.filter}
@@ -218,14 +220,21 @@
         <li class="inbox-item" data-item={item.id} data-state={item.state}>
           <div class="inbox-item-head">
             <span class="inbox-id">{item.id}</span>
-            {#if more(item.text)}
-              <button
-                class="inbox-title link"
-                aria-expanded={expanded === item.id}
-                onclick={() => (expanded = expanded === item.id ? null : item.id)}>{firstLine(item.text)}</button
+            <!-- A click opens the item: its text in full, its thread and the reply box (ATM-812) -->
+            <button
+              class="inbox-title link"
+              aria-expanded={expanded === item.id}
+              onclick={() => (expanded = expanded === item.id ? null : item.id)}>{firstLine(item.text)}</button
+            >
+            {#if questionMark(item)}
+              {@const mark = questionMark(item)!}
+              <span class="inbox-question" data-mark={mark}>{QUESTION_MARKS[mark]}</span>
+            {/if}
+            {#if item.replies?.length && expanded !== item.id}
+              <span class="inbox-reply-count" title="Its thread">
+                {item.replies.length}
+                {item.replies.length === 1 ? 'reply' : 'replies'}</span
               >
-            {:else}
-              <span class="inbox-title">{firstLine(item.text)}</span>
             {/if}
             {#if item.state === 'injected' && item.tasks?.length}
               <span class="inbox-tasks"
@@ -241,7 +250,10 @@
               >
             {/if}
           </div>
-          {#if expanded === item.id}<div class="inbox-text"><CompMd text={item.text} /></div>{/if}
+          {#if expanded === item.id}
+            {#if more(item.text)}<div class="inbox-text"><CompMd text={item.text} /></div>{/if}
+            {#if project}<InboxThread {item} {project} onchanged={changed} />{/if}
+          {/if}
           {#if editing?.id === item.id}
             <div class="inbox-edit">
               <textarea class="inbox-add-text" aria-label="The item's text" bind:value={editing.text} rows="3"
@@ -425,6 +437,22 @@
     font-weight: 600;
     text-align: left;
     cursor: pointer;
+  }
+  /* A question waiting (ATM-812): on you, in the accent; on another project's requester, muted */
+  .inbox-question {
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-pill);
+    color: var(--accent);
+    font-size: var(--text-xs);
+    padding: 0 var(--space-3);
+  }
+  .inbox-question[data-mark='requester'] {
+    border-color: var(--border);
+    color: var(--text-muted);
+  }
+  .inbox-reply-count {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
   }
   .inbox-tasks a {
     color: var(--accent);

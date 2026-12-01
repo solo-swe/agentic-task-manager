@@ -87,6 +87,7 @@ describe('the filters', () => {
 
   it('counts each filter, All every item; none, each nought', () => {
     expect(filterCounts(items)).toEqual({
+      waiting: 0,
       created: 1,
       tasks: 2,
       planned: 1,

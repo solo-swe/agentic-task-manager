@@ -3,7 +3,7 @@
   // as sub-tabs under them where it has more than one (Tasks: Board · List · Dependencies; Analysis: Progress · Agents)
   import { ITEMS, type Item } from '../address';
   import { itemOfView, PROJECT_ITEM_VIEWS, VIEW_ICONS, VIEW_LABELS, type ViewId } from '../tabs';
-  import { reviewsWaiting } from '../projects';
+  import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
   import { dashboard } from '../state.svelte';
   import AgentsTab from '../agents/AgentsTab.svelte';
   import DepGraph from '../graph/DepGraph.svelte';
@@ -25,7 +25,16 @@
   );
   /** The project's code reviews waiting on the user (ATM-606), from its summary: the Code Reviews item's badge */
   const reviewsForYou = $derived(reviewsWaiting(dashboard.projects.find((p) => p.id === dashboard.projectId)));
+  const shownProject = $derived(dashboard.projects.find((p) => p.id === dashboard.projectId));
   const badges = $derived({
+    // The Inbox: its items waiting, and the questions waiting on you (ATM-812, docs/inbox-replies-design.md §4)
+    inbox: {
+      count: inboxBadge(shownProject),
+      says: inboxQuestions(shownProject)
+        ? `waiting in the inbox, ${inboxQuestions(shownProject)} a question for you`
+        : 'waiting in the inbox',
+      id: 'inbox-waiting',
+    },
     reviews: {
       count: reviewsForYou,
       says: 'waiting for you: a decision, a round, or an answer to read',

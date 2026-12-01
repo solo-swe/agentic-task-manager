@@ -17,6 +17,23 @@ export interface TaskState {
   sprint?: string;
 }
 
+/** What a reply on an item is (docs/inbox-replies-design.md §1) */
+export type ReplyKind = 'note' | 'question' | 'answer';
+
+/** A reply on an item (ATM-810): its `r<n>` ID, kind, text, who and when; an answer names its question; a question
+ * says whether it is still open (atm works that out) */
+export interface InboxReply {
+  id: string;
+  kind: ReplyKind;
+  body: string;
+  by?: string;
+  at?: string;
+  answers?: string;
+  open?: boolean;
+  /** From the project the item came from (an answer only) */
+  from_project?: string;
+}
+
 /** An item, as atm keeps it (`inbox.json`), with what atm adds to its answer (`task_states`) */
 export interface InboxItem {
   id: string;
@@ -33,6 +50,12 @@ export interface InboxItem {
   updated_at?: string;
   decided_at?: string;
   decided_by?: string;
+  /** Its thread, oldest first (ATM-810) */
+  replies?: InboxReply[];
+  /** Its questions no answer names yet */
+  open_questions?: string[];
+  /** Open, with a question waiting on its requester */
+  waiting_on_requester?: boolean;
 }
 
 /** A listing: its items, newest first, and how many there are in each state */
@@ -109,6 +132,22 @@ export function discardItem(project: string, id: string, reason: string): Promis
     body: decision,
     command: 'decide_inbox_item',
     args: { id, decision },
+  });
+}
+
+/** A reply on an item, as the user (ATM-812): a note, a question while it is open, or an answer naming its question */
+export function replyToItem(
+  project: string,
+  id: string,
+  reply: { kind: ReplyKind; body: string; answers?: string },
+): Promise<ChangeResult> {
+  return send(project, {
+    method: 'POST',
+    area: 'inbox',
+    resource: `${item(id)}/replies`,
+    body: reply,
+    command: 'reply_inbox_item',
+    args: { id, reply },
   });
 }
 

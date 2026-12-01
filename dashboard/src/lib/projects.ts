@@ -24,6 +24,17 @@ export function inboxOpen(p: ProjectEntry | undefined): number {
   return p?.summary?.inbox?.open ?? 0;
 }
 
+/** The questions on a project's open inbox items waiting on their requester here (ATM-810, ATM-812) */
+export function inboxQuestions(p: ProjectEntry | undefined): number {
+  return p?.summary?.inbox?.questions ?? 0;
+}
+
+/** The Inbox item's badge (docs/inbox-replies-design.md §4): the items waiting to be triaged, plus the questions
+ * waiting on you */
+export function inboxBadge(p: ProjectEntry | undefined): number {
+  return inboxOpen(p) + inboxQuestions(p);
+}
+
 /** Tasks still to do: neither done nor skipped */
 export function openTasks(p: ProjectEntry): number {
   return p.summary ? p.summary.total - p.summary.done - p.summary.skipped : 0;

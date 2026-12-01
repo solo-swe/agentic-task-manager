@@ -1567,7 +1567,11 @@ files, never ignored ones, never outside the project). No new route, command or 
   `--project`. The command is in the main window's capability only, refused from any other page (I27).
   Tests: atm-api's `routes::inbox` tests (the call, each refusal, a body with an author or an origin), atm-lib's
   `the_page_s_reply_*`, the app's `the_reply_command_writes_the_thread_as_the_user_and_only_from_the_apps_page`,
-  `serve.test.mjs` "inbox (ATM-761)… replies (ATM-811)". The
+  `serve.test.mjs` "inbox (ATM-761)… replies (ATM-811)".
+- **The page (ATM-812):** a reply's text renders as task text does, through CompMD in host mode (untrusted: its
+  `safeTree`, no raw HTML, I14); the page offers only what the item's state allows and sends through the route or the
+  command above, so atm's rules decide (a refusal shows as atm says it). Tests: `InboxThread.component.test.ts`,
+  `inbox.spec.ts` "an item opens on its thread…". The
   summary's `inbox.questions` is a count.
 
 **Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record
