@@ -475,6 +475,8 @@ export class TasksServer {
   reviewChanges: { method: string; path: string; body: unknown; session: string | undefined }[] = [];
   /** What the next changes are answered with: their status and body */
   private reviewChangeAnswer: { status: number; body: unknown } = { status: 201, body: { comment: 'c9' } };
+  /** A review change is answered once this settles (ATM-787): a test holds it to see the page before atm answers */
+  reviewChangesHeld: Promise<unknown> = Promise.resolve();
 
   /** The default project's inbox (ATM-762), and its archive, newest first; atm's rules for its changes, played */
   inbox: FixtureInboxItem[] = [];
@@ -760,7 +762,7 @@ export class TasksServer {
             body: JSON.stringify({ error: `no review ${decodeURIComponent(review)}` }),
           });
     });
-    await this.page.route(V2_REVIEW_CHANGES, (route) => {
+    await this.page.route(V2_REVIEW_CHANGES, async (route) => {
       const request = route.request();
       if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method())) return route.fallback();
       this.reviewChanges.push({
@@ -769,6 +771,7 @@ export class TasksServer {
         body: request.postDataJSON(),
         session: request.headers()['x-atm-session'],
       });
+      await this.reviewChangesHeld;
       return route.fulfill({
         status: this.reviewChangeAnswer.status,
         contentType: 'application/json',
@@ -1229,6 +1232,13 @@ export class TasksServer {
         const page = this.reviewPages.get(String(args.review));
         return page ? { ok: page } : { error: { kind: 'not_found', message: `no review ${String(args.review)}` } };
       }
+      // A review's decision and its closing (ATM-784), recorded as the routes' changes are, answered as they are
+      case 'submit_review_decision':
+      case 'close_review':
+        this.reviewChanges.push({ method: command, path: String(args.review ?? ''), body: args, session: undefined });
+        return this.reviewChangeAnswer.status < 300
+          ? { ok: this.reviewChangeAnswer.body }
+          : { error: { kind: 'refused', message: String((this.reviewChangeAnswer.body as { error?: string }).error) } };
       case 'claims':
         return body ? { ok: { claims: this.claimsBody ? JSON.parse(this.claimsBody).claims : [] } } : unknown;
       case 'worktrees':

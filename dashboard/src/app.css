@@ -2687,6 +2687,18 @@ button.repo-ref {
   height: 0;
   z-index: 5;
 }
+/* The find bar (ATM-794): the contents' way, at the body's top right corner, taking no room as the document scrolls */
+.doc-find {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 6;
+}
+.doc-find > * {
+  position: absolute;
+  top: calc(var(--space-3) - var(--doc-body-pad));
+  right: calc(var(--space-3) - var(--doc-body-pad));
+}
 .doc-toc-box {
   position: absolute;
   top: calc(var(--space-3) - var(--doc-body-pad));
@@ -2799,6 +2811,15 @@ button.repo-ref {
 /* The text a text-fragment link names (T-391), marked with the CSS Custom Highlight API */
 ::highlight(atm-doc-fragment) {
   background-color: color-mix(in srgb, var(--yellow) 45%, transparent);
+  color: inherit;
+}
+/* The find bar's matches (ATM-794, lib/find.ts): every one marked, the one gone to stronger */
+::highlight(atm-find) {
+  background-color: color-mix(in srgb, var(--yellow) 30%, transparent);
+  color: inherit;
+}
+::highlight(atm-find-current) {
+  background-color: color-mix(in srgb, var(--yellow) 75%, transparent);
   color: inherit;
 }
 .doc-note {
@@ -5625,6 +5646,20 @@ svg.graph-minimap.hidden {
 }
 .all-board-lanes .kanban-column {
   max-height: none;
+}
+/* Each card marked with its project's colour (ATM-795): a stripe down its left edge, inside it, so nothing moves; a
+   layer of its own (`::after`: the hand-drawn theme draws a card's sketch with its `::before`), so the themes' card
+   shadows and sketches stay theirs */
+.board-card::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: var(--space-4);
+  bottom: var(--space-4);
+  width: 3px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--project-color, transparent);
+  pointer-events: none;
 }
 .board-project-chip {
   display: inline-flex;

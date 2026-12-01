@@ -132,6 +132,23 @@ function reviewPage(more: Record<string, unknown> = {}) {
   };
 }
 
+/** 60 chains on the review, 180 long comments (c10 to c189), each with a list, a TypeScript block and a table (ATM-789) */
+function manyComments() {
+  const body = (n: number) =>
+    `## Point ${n}\n\nA long comment, with **bold**, \`code\` and a [link](docs/x.md).\n\n` +
+    Array.from({ length: 8 }, (_, i) => `- item ${i}: ${'words '.repeat(12)}`).join('\n') +
+    '\n\n```ts\n' +
+    Array.from({ length: 30 }, (_, i) => `const v${i} = compute(${i}, "${'x'.repeat(20)}");`).join('\n') +
+    '\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n';
+  return Array.from({ length: 60 }, (_, i) => ({
+    id: `t${i + 10}`,
+    anchor: { round: 3, path: null, side: 'new', lines: null, quote: null },
+    comments: [0, 1, 2].map((j) => comment(`c${i * 3 + j + 10}`, body(i * 3 + j))),
+    placed: null,
+    drifted: null,
+  }));
+}
+
 /** The fixture's project, with CR-1 and CR-2 listed and CR-2's page and sides served; on `path` */
 async function openReviews(page: Page, tasksServer: TasksServer, path = '') {
   tasksServer
@@ -413,6 +430,42 @@ test.describe('the reviews tab', () => {
       await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
     });
 
+    // ATM-784 (IN-2): a decision adds no history entry, so one Back goes from the review to where it was opened from
+    const decisions = [
+      { decision: 'approve', from: 'waiting', to: 'approved' },
+      { decision: 'request_changes', from: 'waiting', to: 'changes_requested' },
+      { decision: 'close', from: 'live', to: 'closed' },
+    ];
+    for (const { decision, from, to } of decisions) {
+      test(`after ${decision.replace('_', ' ')}: one Back to the board`, async ({ page, tasksServer }) => {
+        await withReviewedTask(page, tasksServer, 'kanban');
+        const chains = reviewPage().chains.map((c) => ({
+          ...c,
+          comments: c.comments.map((x) => ({ ...x, resolved: true })),
+        }));
+        tasksServer.setReview('CR-2', reviewPage({ review: header(2, from), chains }));
+        await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
+        await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+        await expect(page.locator('.review-status')).toHaveClass(new RegExp(`status-${from}`));
+        const depth = await page.evaluate(() => history.length);
+        // What atm serves once it is decided: the review decided
+        tasksServer.setReview('CR-2', reviewPage({ review: header(2, to), chains }));
+        const made = tasksServer.reviewChanges.length;
+        if (decision === 'approve') await page.locator('#review-approve').click();
+        else {
+          await page.locator('.review-submit-anchor button[aria-expanded]').last().click();
+          await page.getByRole('textbox', { name: 'Summary' }).fill('Not this way.');
+          await page.locator(`[data-decision="${decision}"]`).click();
+        }
+        await expect.poll(() => tasksServer.reviewChanges.length).toBeGreaterThan(made);
+        await expect(page.locator('.review-status')).toHaveClass(new RegExp(`status-${to}`));
+        expect(await page.evaluate(() => history.length), 'no entry added').toBe(depth);
+        await page.goBack();
+        await expect(page.locator('#kanban')).toBeVisible();
+        expect(new URL(page.url()).pathname).toBe(`/projects/${tasksServer.projectId}/kanban`);
+      });
+    }
+
     test('from a task’s details: back to them, open over the page they were on', async ({ page, tasksServer }) => {
       await withReviewedTask(page, tasksServer, 'list');
       await page.locator('.task-card[data-id="T-004"] .task-name').first().click();
@@ -428,6 +481,33 @@ test.describe('the reviews tab', () => {
         'T-004',
       ]);
     });
+
+    // ATM-789 (IN-8, Hakan in CR-193): a review of many long comments, from a task's details and back. Its comments are
+    // drawn in turns, the text as written until then, so the page shows at once; Back leaves nothing of the review, and
+    // the details' × closes them
+    test(
+      'a review of many comments shows them as written until drawn; back, nothing of it is left',
+      WEBKIT_TOO,
+      async ({ page, tasksServer }) => {
+        await withReviewedTask(page, tasksServer, 'list');
+        tasksServer.setReview('CR-2', reviewPage({ chains: [...reviewPage().chains, ...manyComments()] }));
+        await page.locator('.task-card[data-id="T-004"] .task-name').first().click();
+        await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+        await page.locator('#detail-review .review-link').first().click();
+        await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+        // The last comment is there as written, before its turn
+        const last = page.locator('#review-page .chain-comment[data-comment="c189"]');
+        await expect(last).toContainText('## Point 179');
+        // Each drawn in its turn
+        await expect(last.locator('.compmd')).toHaveAttribute('data-compmd', 'ready', { timeout: 30_000 });
+        await expect(last.locator('h2')).toHaveText('Point 179');
+        await back(page).click();
+        await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+        expect(await page.locator('#review-page, #review-page iframe').count()).toBe(0);
+        await page.locator('#detail-panel .detail-close').click();
+        await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
+      },
+    );
 
     test('with a task’s details opened over the review and closed, and another file, still back to the board', async ({
       page,
@@ -1724,6 +1804,9 @@ test.describe('the diff viewer on a review’s page', () => {
     await page.getByRole('button', { name: 'Unified' }).click();
     await expect(page.locator('.diff-view[data-mode="unified"]')).toHaveCount(3);
     await expect(view.locator('.diff-run').first().locator('.diff-column')).toHaveCount(1);
+    // CompMD done drawing the file again in Unified, as openDiffs waits (ATM-780): until then its rows are still being
+    // made, and a fold counted and clicked then is one being replaced (2 runs in 5 on CompMD 0.12.0)
+    await expect(view.locator('.compmd:not([data-compmd="ready"])')).toHaveCount(0);
     // Between the two hunks: lines 5 to 28 folded
     const fold = view.getByRole('button', { name: /Show \d+ unchanged lines/ }).nth(1);
     const shownBefore = await view.locator('.diff-line').count();
@@ -2685,6 +2768,116 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(page.locator('.diff-line.picked')).toHaveCount(0);
   });
 
+  // ATM-794 (IN-12): ⌘F (Ctrl+F) finds in the diffs, both sides marked; the files not drawn yet counted apart, and
+  // reached by next. In WebKit too (the app's engine, whose webview has no find of its own)
+  test(
+    '⌘F finds in the diffs: both sides, counted and marked; Escape closes it',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await openDiffs(page, tasksServer);
+      await page.keyboard.press('ControlOrMeta+f');
+      const input = page.locator('#find-input');
+      await expect(input).toBeFocused();
+      await input.fill('line 3');
+      await expect(page.locator('#find-count')).toHaveText(/^1 of \d+$/);
+      // The old side's line 3 and the new side's LINE 3 are both among the marks
+      const sides = await page.evaluate(() => {
+        const all = [...(CSS.highlights.get('atm-find') ?? []), ...(CSS.highlights.get('atm-find-current') ?? [])];
+        return [
+          ...new Set(
+            all.map((r) =>
+              r.startContainer.parentElement?.closest('.diff-old')
+                ? 'old'
+                : r.startContainer.parentElement?.closest('.diff-new')
+                  ? 'new'
+                  : 'other',
+            ),
+          ),
+        ].sort();
+      });
+      expect(sides).toEqual(expect.arrayContaining(['new', 'old']));
+      await input.press('Enter');
+      await expect(page.locator('#find-count')).toHaveText(/^2 of \d+$/);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#find-bar')).toHaveCount(0);
+      expect(await page.evaluate(() => CSS.highlights.get('atm-find-current')?.size ?? 0)).toBe(0);
+    },
+  );
+
+  test(
+    'a file not drawn yet with the text is counted apart, and next goes there',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      const count = 120;
+      const files = Array.from({ length: count }, (_, i) => {
+        const path = `src/f${String(i).padStart(3, '0')}.rs`;
+        const changed = i === count - 1 ? 'NEEDLE' : 'LINE 2';
+        return {
+          path,
+          old_path: path,
+          status: 'modified',
+          binary: false,
+          patch: `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,3 +1,3 @@\n line 1\n-line 2\n+${changed}\n line 3\n`,
+          before: 'base1',
+          after: 'head3',
+        };
+      });
+      await openReviews(page, tasksServer);
+      for (const [i, f] of files.entries()) {
+        const changed = i === count - 1 ? 'NEEDLE' : 'LINE 2';
+        tasksServer
+          .setRevisionDocument(
+            'base1',
+            projectDocument(f.path, lines(40), { kind: 'code', language: 'rust', line_offset: 1 }),
+          )
+          .setRevisionDocument(
+            'head3',
+            projectDocument(
+              f.path,
+              lines(40, (n) => (n === 2 ? changed : null)),
+              {
+                kind: 'code',
+                language: 'rust',
+                line_offset: 1,
+              },
+            ),
+          );
+      }
+      tasksServer.setReview('CR-2', reviewPage({ chains: [], view: { round: 3, against: null, files } }));
+      await page.goto(reviewPath(tasksServer, '/CR-2'));
+      await page.getByRole('tab', { name: /^Diffs/ }).click();
+      await expect(diffOf(page, 'src/f000.rs').locator('.diff-line').first()).toBeVisible();
+      const last = `src/f${String(count - 1).padStart(3, '0')}.rs`;
+      await expect(diffOf(page, last)).toHaveCount(0);
+      await page.keyboard.press('ControlOrMeta+f');
+      await page.locator('#find-input').fill('needle');
+      await expect(page.locator('#find-count')).toHaveText('in 1 more file');
+      await page.locator('#find-input').press('Enter');
+      await expect(page.locator('#find-count')).toHaveText('1 of 1');
+      await expect(diffOf(page, last).locator('.diff-line').first()).toBeVisible();
+      const current = await page.evaluate(() => {
+        const range = [...(CSS.highlights.get('atm-find-current') ?? [])][0];
+        return range?.startContainer.parentElement?.closest<HTMLElement>('.review-file-card')?.dataset.file ?? null;
+      });
+      expect(current).toBe(last);
+    },
+  );
+
+  // ATM-787: shown resolved at once; atm refusing it, the chain is open again and the page says why
+  test('a Resolve atm refuses is put back, saying why', async ({ page, tasksServer }) => {
+    await openDiffs(page, tasksServer);
+    const inPlace = page.locator('.diff-view [data-chain="t1"]');
+    let answer!: () => void;
+    tasksServer.reviewChangesHeld = new Promise<void>((resolve) => (answer = resolve));
+    tasksServer.answerReviewChanges(409, { error: 'The review has ended.' });
+    await inPlace.getByRole('button', { name: /Resolve/ }).click();
+    await expect(inPlace).toHaveAttribute('data-resolved', '');
+    answer();
+    await expect(inPlace).not.toHaveAttribute('data-resolved');
+    await expect(inPlace.getByRole('button', { name: /Resolve/ })).toBeVisible();
+    await expect(page.getByText('The review has ended.')).toBeVisible();
+  });
+
   test('chains in place: Resolve above the comment, then a resolved check; a reply and a comment on the review are sent', async ({
     page,
     tasksServer,
@@ -3256,6 +3449,77 @@ test.describe('a live review (ATM-576)', () => {
 test.describe('performance', { tag: '@timed' }, () => {
   // As performance.spec.ts: inside the page, from the action until two frames after it is drawn
   const BUDGET_MS = 200 * (process.env.CI ? 2 : 1);
+
+  // ATM-787 (IN-5): Resolve shows at once, before atm has answered (it is held here until the chain is drawn resolved)
+  test('Resolve shows the chain resolved within budget, before atm answers', async ({ page, tasksServer }) => {
+    await openDiffs(page, tasksServer);
+    let answer!: () => void;
+    tasksServer.reviewChangesHeld = new Promise<void>((resolve) => (answer = resolve));
+    const chain = '.diff-view [data-chain="t1"]';
+    await expect(page.locator(chain)).not.toHaveAttribute('data-resolved');
+    const ms = await page.evaluate(async (chain) => {
+      const frame = () => new Promise((r) => requestAnimationFrame(r));
+      const start = performance.now();
+      (document.querySelector(`${chain} .chain-resolve`) as HTMLElement).click();
+      while (!document.querySelector(chain)?.hasAttribute('data-resolved')) await frame();
+      await frame();
+      await frame();
+      return performance.now() - start;
+    }, chain);
+    console.log('resolve shown (ms):', Math.round(ms));
+    // atm hasn't answered yet: what the page shows is its own
+    expect(tasksServer.reviewChanges.at(-1)).toMatchObject({ method: 'PATCH', path: '/CR-2/comments/c1' });
+    expect(ms).toBeLessThan(BUDGET_MS);
+    answer();
+  });
+
+  // ATM-789 (IN-8): a review of 180 long comments opened from a task's details, and Back to them, each within budget,
+  // inside the page from the click until two frames after. All its comments drawn at once froze the page for 0.8 s
+  // (seconds on a loaded machine, the details' × unanswered)
+  test('a review of many comments opens from a task’s details, and goes back to them, within budget', async ({
+    page,
+    tasksServer,
+  }) => {
+    const data = loadFixture('standard');
+    Object.assign(
+      data.tasks.find((t) => t.id === 'T-004')!,
+      {
+        status: 'in_review',
+        code_reviews: [{ id: 'r2', ref: 'CR-2' }],
+      },
+    );
+    tasksServer
+      .setReviews({
+        reviews: [{ review: header(2), branch: 'dev/1', chains: 63, open: 63, needs_you: true }],
+        you: 'Ana',
+      })
+      .setReview('CR-2', reviewPage({ chains: [...reviewPage().chains, ...manyComments()] }));
+    await openDashboard(page, tasksServer, data, { tab: 'list' });
+    await page.locator('.task-card[data-id="T-004"] .task-name').first().click();
+    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+    // CompMD loaded, as it is once a page has shown any text: the first opening of a page isn't measured here
+    await expect(page.locator('#detail-panel .compmd[data-compmd="ready"]').first()).toBeAttached();
+    /** From a click on `selector` until `shown` is on the page, two frames after */
+    const timed = (selector: string, shown: string) =>
+      page.evaluate(
+        async ([selector, shown]) => {
+          const frame = () => new Promise((r) => requestAnimationFrame(r));
+          const start = performance.now();
+          (document.querySelector(selector) as HTMLElement).click();
+          while (!document.querySelector(shown)) await frame();
+          await frame();
+          await frame();
+          return performance.now() - start;
+        },
+        [selector, shown],
+      );
+    const open = await timed('#detail-review .review-link', '#review-page .chain-comment');
+    await expect(page.locator('#review-page .compmd[data-compmd="ready"]').first()).toBeAttached();
+    const back = await timed('.review-back', '#detail-overlay.open .detail-close');
+    console.log('many comments (ms):', JSON.stringify({ open: Math.round(open), back: Math.round(back) }));
+    expect(open).toBeLessThan(BUDGET_MS);
+    expect(back).toBeLessThan(BUDGET_MS);
+  });
 
   test('a large review (300 files) goes to a file far down within budget, making only the diffs near the view', async ({
     page,

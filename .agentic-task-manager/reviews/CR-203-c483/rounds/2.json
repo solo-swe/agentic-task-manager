@@ -1,0 +1,15 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "files"
+  },
+  "files": [
+    {
+      "path": "docs/timeline-design.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-11-30T22:43:53Z"
+}

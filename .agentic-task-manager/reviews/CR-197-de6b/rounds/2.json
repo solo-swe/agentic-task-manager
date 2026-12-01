@@ -1,0 +1,112 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "range",
+    "base": "bf314651c5f60e99cd302c288a40e2be37ce0999",
+    "head": "a60138fbb792907988d4efbd994e6a10d8a4f59a"
+  },
+  "files": [
+    {
+      "path": "crates/atm-lib/src/inbox.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/inbox/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/address.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/api/inbox.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/app-tabs.svelte.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/inbox-outcome.ts",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/inbox/InboxPage.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/overview/ProjectColorLegend.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/tab-actions.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/all-projects-board.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/app.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/inbox.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/InboxPage.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/app-tabs.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/inbox-outcome.test.ts",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/inbox.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/inbox-replies-design.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "docs/tab-focused-layout-design.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "docs/timeline-design.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "docs/viewer-on-devtools-spike.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-11-30T22:48:48Z"
+}

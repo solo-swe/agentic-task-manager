@@ -1,6 +1,7 @@
 // A review's page's own logic (docs/code-review-design.md §3.11, ATM-574): the files as a tree, what each file's patch
 // adds and removes, where its chains go in the round shown, and the key a file's *viewed* tick is kept under.
-import type { Chain, PlacedChain, ReviewEntry, ViewFile } from './types';
+import type { ChangeResult } from '../api/review-changes';
+import type { Chain, PlacedChain, ReviewEntry, ReviewPageData, ViewFile } from './types';
 
 /** How many days a decided review stays among the recent ones, before *Older* (ATM-610) */
 export const RECENT_DAYS = 5;
@@ -202,6 +203,36 @@ export function isOpen(chain: Chain): boolean {
 /** Whether a chain is resolved: a box ticked, and none left open (a chain of pokes is neither) */
 export function isResolved(chain: Chain): boolean {
   return chain.comments.some((c) => c.resolved === true) && !isOpen(chain);
+}
+
+/** The page with comment `comment` resolved or reopened (ATM-787: shown as soon as it is clicked, before atm answers):
+ * only a top-level comment with a box (`resolved` not null); the page as it is when no such comment is on it */
+export function withResolved(page: ReviewPageData, comment: string, resolved: boolean): ReviewPageData {
+  const found = page.chains.some((chain) => chain.comments.some((c) => c.id === comment && c.resolved !== null));
+  if (!found) return page;
+  return {
+    ...page,
+    chains: page.chains.map((chain) =>
+      chain.comments.some((c) => c.id === comment)
+        ? { ...chain, comments: chain.comments.map((c) => (c.id === comment ? { ...c, resolved } : c)) }
+        : chain,
+    ),
+  };
+}
+
+/** A change shown at once (ATM-787): the page `apply` makes of it is shown, then `send` asks atm; refused, the page is
+ * put back as it was, unless something newer has been shown since (a reload's answer), which is kept. What atm said */
+export async function optimistic<P>(
+  page: { get(): P; set(next: P): void },
+  apply: (shown: P) => P,
+  send: () => Promise<ChangeResult>,
+): Promise<ChangeResult> {
+  const before = page.get();
+  const after = apply(before);
+  page.set(after);
+  const result = await send();
+  if (!result.ok && page.get() === after) page.set(before);
+  return result;
 }
 
 /** Which chains the Comments tab lists */

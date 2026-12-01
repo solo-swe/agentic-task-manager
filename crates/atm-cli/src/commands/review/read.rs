@@ -207,6 +207,16 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
                         &base[..base.len().min(7)],
                         &head[..head.len().min(7)]
                     ),
+                    RoundKind::Commits {
+                        base,
+                        head,
+                        commits,
+                    } => format!(
+                        "{} own commit(s) of {}..{}",
+                        commits.len(),
+                        &base[..base.len().min(7)],
+                        &head[..head.len().min(7)]
+                    ),
                     RoundKind::Working { base } => {
                         format!("uncommitted, on {}", &base[..base.len().min(7)])
                     }

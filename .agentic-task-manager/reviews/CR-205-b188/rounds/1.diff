@@ -1,0 +1,226 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 6a073ee7..cd22a95a 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -4,6 +4,49 @@ All notable changes to atm and its task dashboard. The format follows
+ [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
+ The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0, with the Claude Code plugin).
+ 
++## [0.45.0] - 2026-11-30
++
++The sprint *Fixes, packs and the next designs*: the review page's fixes, three more bundled CompMD packs, find in
++page, the Omniboard's project colours and filter, the inbox filtered by what became of its items, CompMD 0.14.0, and
++the designs of what comes next (the tab-focused layout, replies on inbox items, a timeline; ADR-010).
++
++### Added
++- **Wireframe, card and columns packs** (ATM-791): `@comp-markdown/wireframe` 0.1.1, `@comp-markdown/card` and
++  `@comp-markdown/columns` 0.1.0 are bundled and ambient beside Mermaid, strict, in task text, comments and documents.
++  `docs/agent/` and the CompMD guide tell agents they may use them.
++- **Find in page** (ATM-794): ⌘F (Ctrl+F) in the document viewer and on a review's diffs: matches highlighted in the
++  rendered document and on both sides of the diff, Enter and Shift+Enter to move, the count, Escape to close.
++- **A colour for each project on the Omniboard** (ATM-795): each project's cards carry its colour, from its logo or
++  picked from the legend's palette, distinct between projects, kept per browser.
++- **The Omniboard's project filter** (ATM-796): a Projects menu on the Board and the List, each project shown or left
++  out, with All and None. The address keeps the projects left out (`/board?hide=shop`); the browser remembers the last
++  choice.
++- **The inbox by outcome** (ATM-798): filters Not processed, Tasks created, Planned, In progress, Closed, Discarded and
++  All, from the injected items' tasks' states, with a count each. `task_states` gain `sprint` for a task in a sprint.
++- **ADR-010** (ATM-783): documents will import CompMD packs from a registry at runtime.
++- **Designs** for the next sprints, approved: the tab-focused layout and the layout setting
++  (`docs/tab-focused-layout-design.md`, ATM-790), replies on inbox items (`docs/inbox-replies-design.md`, ATM-799) and
++  a timeline view (`docs/timeline-design.md`, ATM-797). A spike of the document viewer on `@compmd/devtools`
++  (`docs/viewer-on-devtools-spike.md`, ATM-800) is recorded, its follow-up in the backlog.
++
++### Changed
++- **CompMD 0.14.0** (ATM-791 to 0.12.0, ATM-802 to 0.14.0): the `@compmd/*` packages, `tauri-plugin-compmd` and
++  `compmd-host`; the agents' CompMD guide; measurements in `docs/review-performance.md`.
++- **+ opens a new tab at the end of the tab strip** (ATM-785), selected; a link's new tab still opens beside its own.
++- **`cargo deny` checks unsound advisories in every dependency** (ATM-782). glib 0.18.5's RUSTSEC-2024-0429
++  (GHSA-wrw7-89jp-8q8g, Linux's GTK 3 stack under Tauri, `VariantStrIter` never reached) is ignored with its reason.
++
++### Fixed
++- **A review's later rounds** (ATM-786) diff only the review's own commits, not other work committed meanwhile on the
++  branch.
++- **Approving a review** (ATM-784) leaves one Back step to where you came from.
++- **A resolved review comment** (ATM-787) shows as resolved at once.
++- **A task card's CR link** (ATM-788) is a real link: ⌘-click and its context menu.
++- **The task details' ×** (ATM-789) is always clickable, a 32 px target; a review with many comments draws them in
++  turns, so the page stays responsive.
++- **`cargo tauri dev`** (ATM-820) no longer turns white after its first reload: `watch:page` also writes the page as
++  `dist/index.html`, the CLI's server's fallback for a route's address; a build removes it.
++
+ ## [0.44.0] - 2026-11-24
+ 
+ The sprint *Sidebar overhaul*: the app's sidebar becomes a scope selector (All, or a project) with six items, each
+diff --git a/Cargo.lock b/Cargo.lock
+index ccc80782..d43daedd 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -259,7 +259,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-api"
+-version = "0.44.0"
++version = "0.45.0"
+ dependencies = [
+  "atm-common",
+  "atm-lib",
+@@ -272,7 +272,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-app"
+-version = "0.44.0"
++version = "0.45.0"
+ dependencies = [
+  "atm-api",
+  "atm-common",
+@@ -295,7 +295,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-cli"
+-version = "0.44.0"
++version = "0.45.0"
+ dependencies = [
+  "anstream",
+  "anstyle",
+@@ -312,7 +312,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-common"
+-version = "0.44.0"
++version = "0.45.0"
+ dependencies = [
+  "dirs",
+  "jiff",
+@@ -323,7 +323,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-db"
+-version = "0.44.0"
++version = "0.45.0"
+ dependencies = [
+  "atm-common",
+  "atm-fs",
+@@ -334,7 +334,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-docs"
+-version = "0.44.0"
++version = "0.45.0"
+ dependencies = [
+  "atm-common",
+  "atm-fs",
+@@ -344,7 +344,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-fs"
+-version = "0.44.0"
++version = "0.45.0"
+ dependencies = [
+  "atm-common",
+  "notify",
+@@ -356,7 +356,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-lib"
+-version = "0.44.0"
++version = "0.45.0"
+ dependencies = [
+  "atm-common",
+  "atm-db",
+@@ -370,7 +370,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-review"
+-version = "0.44.0"
++version = "0.45.0"
+ dependencies = [
+  "atm-common",
+  "atm-fs",
+@@ -383,7 +383,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-vcs"
+-version = "0.44.0"
++version = "0.45.0"
+ dependencies = [
+  "atm-common",
+  "serde_json",
+diff --git a/Cargo.toml b/Cargo.toml
+index 22f5d807..4ddfea3a 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -9,7 +9,7 @@ resolver = "3"
+ # atm's version, the one source (T-477): the dashboard is stamped with it, and CHANGELOG.md and WHATS-NEW.md need an
+ # entry for it (dashboard/scripts/check-versions.mjs). The dashboard's About dialog shows the description, the author,
+ # the licence and the repository
+-version = "0.44.0"
++version = "0.45.0"
+ description = "File-based task management for agentic development. Decompose requirements into tasks, execute them in loops, and watch progress on a live HTML dashboard."
+ authors = ["Hakan Serce <hakanserce@gmail.com>"]
+ edition = "2024"
+diff --git a/WHATS-NEW.md b/WHATS-NEW.md
+index 6cdc9e7c..8cc40a6c 100644
+--- a/WHATS-NEW.md
++++ b/WHATS-NEW.md
+@@ -2,6 +2,14 @@
+ 
+ The short version, for people using atm. The full list of changes, for developers, is in CHANGELOG.md.
+ 
++## [0.45.0] - 2026-11-30
++
++- Find text in a document or a review with ⌘F, every match highlighted.
++- On the board of all projects, each project has its own colour, and you can choose which projects it shows.
++- The Inbox shows what became of each idea: planned, in progress, closed or discarded.
++- Tasks, comments and documents can draw wireframes, cards and columns.
++- Reviews are more reliable: later rounds show only the review's own changes, and resolving a comment shows at once.
++
+ ## [0.44.0] - 2026-11-24
+ 
+ - In the app, the sidebar picks a project (or all of them) and lists what to open for it, from Overview to Analysis,
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-dark-linux.png
+index 1f2da1fe..6bc3fdda 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-dark-linux.png
+index 2ff131d3..faeac725 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-light-linux.png
+index 87ebd657..d8427b19 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-light-linux.png
+index d694c18d..5bb1644d 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-light-linux.png differ
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index fc09be70..5c3f6d1c 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1531,6 +1531,29 @@ review's own commits of a range, its tree rebuilt from the round before's (docs/
+   other tasks' commits out and to commit with `atm vcs commit`, which they already do. Nothing new to run, fetch or
+   read (§3.3: a written review, no sandbox run).
+ 
++**Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record
++their invariants in the entries above as they landed. Together:
++
++- **No new entry point, route, command, scheme or CI permission.** The Omniboard's project filter (ATM-796) and the
++  inbox's outcome filters (ATM-798) are the page's own, from what the existing routes serve; `?hide=` names project
++  IDs, matched against the listed projects, never a path. Find in page (ATM-794) searches the page's own text.
++- **A field the dashboard shows:** `task_states` gain `sprint` (ATM-798), the injected task's sprint name, shown as
++  text, never acted on (I1), from the same store and lookup as the rest of `task_states` (ATM-773, above).
++- **Bundled packs:** wireframe, card and columns (ATM-791, above): strict, ambient, pinned, the wireframe's module
++  checked by its `sha384` (I14, I26).
++- **Dependencies:** CompMD 0.12.0 then 0.14.0 (ATM-791, ATM-802, above), with the registry client compiled in and never
++  called. glib 0.18.5's RUSTSEC-2024-0429 ignored with its reason, and `cargo deny` checking unsound advisories in every
++  dependency (ATM-782, above). `cargo deny check` passes.
++- **Development only:** `watch:page` writes `dashboard/dist/index.html` for `cargo tauri dev`'s server (ATM-820); every
++  build removes it, so neither the binary (which embeds `tasks-dashboard.html` only) nor the app's bundle carries it.
++- **Skills and `docs/agent/` changed, so a written skill review** (no API key for the sandbox run; §3.3): `atm docs
++  packs` (`docs/agent/packs.md`, new), `tasks.md` and `atm-create-tasks`' *What renders* (ATM-791): how to draw a
++  wireframe, a card or columns. `reviews.md` (ATM-786): rounds leave other tasks' commits out, commit with `atm vcs
++  commit`. `compmd-llms.txt` at `v0.14.0` (ATM-802), unchanged in substance since `v0.10.0`. None of them runs a command
++  copied from task, review or inbox text, fetches or runs a remote script, touches credentials, CI, git config or hooks,
++  pushes anywhere new, or lets an agent decide a review.
++- **Checks run:** listed in ATM-801's outcome.
++
+ **Release 0.44.0 (the sprint Sidebar overhaul, released by ATM-750).** The sprint's entry points and fields record their
+ invariants in §2 and the entries above as they landed. Together:
+ 

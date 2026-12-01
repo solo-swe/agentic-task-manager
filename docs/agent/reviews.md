@@ -33,7 +33,10 @@
   tasks back in review; a task of yours whose claim lapsed meanwhile (back in to do) is taken back first, its note
   saying so, and a round that can't reach its tasks writes nothing. A range round ends at the change as it now is
   (`--range <base>..HEAD`): atm records it from where the round before ended, whatever base you give, and says so
-  when it moved it; a files round keeps the files the last one reviewed (naming more adds them). The reviewer sees the
+  when it moved it. Another task's commits in that range (on the same branch meanwhile) are left out, and atm says
+  which: a commit is the review's unless its message names another task and none of the review's, so commit your fixes
+  with `atm vcs commit <key>`, whose message names the task. When a fix needs the other work, the range is kept whole,
+  saying so. A files round keeps the files the last one reviewed (naming more adds them). The reviewer sees the
   fix as *Round N only*, everything since an earlier round as *since round M*, and the whole change from the review's
   base; `--summary-file <file>` replaces its summary (the Description the reviewer reads) when what to
   check has changed. Start a chain of your own with `atm review comment CR-7 --file <path> --lines A-B --body '…'`

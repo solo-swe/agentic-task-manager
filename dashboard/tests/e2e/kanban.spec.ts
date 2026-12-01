@@ -456,6 +456,68 @@ test.describe('Kanban board', () => {
   });
 });
 
+// ATM-788 (IN-6, IN-7): a card's CR link is a link to the review: ⌘-click (Ctrl elsewhere) opens the review in a new
+// tab, a right-click in the app offers the review's link menu; a plain click still opens it here. Never the card's task
+test.describe('Kanban: a card’s code review link', () => {
+  const withReview = () => {
+    const data = loadFixture('standard');
+    Object.assign(
+      data.tasks.find((t) => t.id === 'T-004')!,
+      {
+        status: 'in_review',
+        code_reviews: [{ id: 'r2', ref: 'CR-2' }],
+      },
+    );
+    return data;
+  };
+  const link = (page: Page) => card(page, 'T-004').locator('.card-review .review-link');
+  const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+  test('⌘-click opens the review in a browser tab of its own; the board stays, no details open', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDashboard(page, tasksServer, withReview(), { tab: 'kanban' });
+    const [tab] = await Promise.all([page.context().waitForEvent('page'), link(page).click({ modifiers: [modifier] })]);
+    await expect.poll(() => new URL(tab.url()).pathname).toBe(`/projects/${tasksServer.projectId}/reviews/CR-2`);
+    await tab.close();
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+    await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
+  });
+
+  test('in the app: ⌘-click opens the review in a tab of its own; right-click, the review’s link menu', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use(withReview());
+    tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
+    await page.goto('/');
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+    const tabs = page.locator('#app-titlebar [role="tab"]');
+    // A tab's name is its label's (aria-labelledby)
+    const named = (n: number) => page.locator(`#app-tab-t${n}-label`);
+    await link(page).click({ modifiers: [modifier] });
+    await expect(tabs).toHaveCount(2);
+    await expect(named(2)).toContainText('CR-2');
+    await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
+    const menu = page.locator('#app-context-menu');
+    await link(page).click({ button: 'right' });
+    await expect(menu.locator('.app-context-item')).toHaveText([
+      'Open',
+      'Open in New Tab',
+      'Open in New Window',
+      'Copy Link',
+    ]);
+    await menu.locator('[data-item="open-tab"]').click();
+    await expect(tabs).toHaveCount(3);
+    await expect(named(3)).toContainText('CR-2');
+    await link(page).click({ button: 'right' });
+    await menu.locator('[data-item="open"]').click();
+    await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/reviews/CR-2$`));
+  });
+});
+
 test.describe('Kanban: group by sprint', () => {
   const lanes = (page: Page) => page.locator('.kanban-lane');
 

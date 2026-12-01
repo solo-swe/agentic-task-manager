@@ -4,6 +4,49 @@ All notable changes to atm and its task dashboard. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0, with the Claude Code plugin).
 
+## [0.45.0] - 2026-11-30
+
+The sprint *Fixes, packs and the next designs*: the review page's fixes, three more bundled CompMD packs, find in
+page, the Omniboard's project colours and filter, the inbox filtered by what became of its items, CompMD 0.14.0, and
+the designs of what comes next (the tab-focused layout, replies on inbox items, a timeline; ADR-010).
+
+### Added
+- **Wireframe, card and columns packs** (ATM-791): `@comp-markdown/wireframe` 0.1.1, `@comp-markdown/card` and
+  `@comp-markdown/columns` 0.1.0 are bundled and ambient beside Mermaid, strict, in task text, comments and documents.
+  `docs/agent/` and the CompMD guide tell agents they may use them.
+- **Find in page** (ATM-794): ⌘F (Ctrl+F) in the document viewer and on a review's diffs: matches highlighted in the
+  rendered document and on both sides of the diff, Enter and Shift+Enter to move, the count, Escape to close.
+- **A colour for each project on the Omniboard** (ATM-795): each project's cards carry its colour, from its logo or
+  picked from the legend's palette, distinct between projects, kept per browser.
+- **The Omniboard's project filter** (ATM-796): a Projects menu on the Board and the List, each project shown or left
+  out, with All and None. The address keeps the projects left out (`/board?hide=shop`); the browser remembers the last
+  choice.
+- **The inbox by outcome** (ATM-798): filters Not processed, Tasks created, Planned, In progress, Closed, Discarded and
+  All, from the injected items' tasks' states, with a count each. `task_states` gain `sprint` for a task in a sprint.
+- **ADR-010** (ATM-783): documents will import CompMD packs from a registry at runtime.
+- **Designs** for the next sprints, approved: the tab-focused layout and the layout setting
+  (`docs/tab-focused-layout-design.md`, ATM-790), replies on inbox items (`docs/inbox-replies-design.md`, ATM-799) and
+  a timeline view (`docs/timeline-design.md`, ATM-797). A spike of the document viewer on `@compmd/devtools`
+  (`docs/viewer-on-devtools-spike.md`, ATM-800) is recorded, its follow-up in the backlog.
+
+### Changed
+- **CompMD 0.14.0** (ATM-791 to 0.12.0, ATM-802 to 0.14.0): the `@compmd/*` packages, `tauri-plugin-compmd` and
+  `compmd-host`; the agents' CompMD guide; measurements in `docs/review-performance.md`.
+- **+ opens a new tab at the end of the tab strip** (ATM-785), selected; a link's new tab still opens beside its own.
+- **`cargo deny` checks unsound advisories in every dependency** (ATM-782). glib 0.18.5's RUSTSEC-2024-0429
+  (GHSA-wrw7-89jp-8q8g, Linux's GTK 3 stack under Tauri, `VariantStrIter` never reached) is ignored with its reason.
+
+### Fixed
+- **A review's later rounds** (ATM-786) diff only the review's own commits, not other work committed meanwhile on the
+  branch.
+- **Approving a review** (ATM-784) leaves one Back step to where you came from.
+- **A resolved review comment** (ATM-787) shows as resolved at once.
+- **A task card's CR link** (ATM-788) is a real link: ⌘-click and its context menu.
+- **The task details' ×** (ATM-789) is always clickable, a 32 px target; a review with many comments draws them in
+  turns, so the page stays responsive.
+- **`cargo tauri dev`** (ATM-820) no longer turns white after its first reload: `watch:page` also writes the page as
+  `dist/index.html`, the CLI's server's fallback for a route's address; a build removes it.
+
 ## [0.44.0] - 2026-11-24
 
 The sprint *Sidebar overhaul*: the app's sidebar becomes a scope selector (All, or a project) with six items, each

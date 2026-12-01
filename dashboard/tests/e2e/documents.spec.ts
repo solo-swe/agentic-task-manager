@@ -347,6 +347,63 @@ test.describe('the document viewer', () => {
 });
 
 // T-394: a code or text file's line numbers, #L links, images, refreshing in place, links to the dashboard
+// ATM-794 (IN-12): ⌘F (Ctrl+F) finds in the document: the matches marked, next and previous, the count; Escape closes
+// the bar first, then the viewer. In WebKit too, the app's engine on macOS, whose webview has no find of its own
+test.describe('the document viewer: find', { tag: '@webkit' }, () => {
+  const marks = (page: Page) =>
+    page.evaluate(() => [CSS.highlights.get('atm-find')?.size ?? 0, CSS.highlights.get('atm-find-current')?.size ?? 0]);
+
+  test('⌘F opens the bar; the matches counted and marked; Enter, ⇧Enter and the arrows go round; Escape closes it, then the viewer', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openWithDocument(page, tasksServer);
+    await page.keyboard.press('ControlOrMeta+f');
+    const input = page.locator('#find-input');
+    await expect(input).toBeFocused();
+    await input.fill('ROUTE');
+    const count = page.locator('#find-count');
+    await expect(count).toHaveText('1 of 2');
+    expect(await marks(page)).toEqual([1, 1]);
+    await input.press('Enter');
+    await expect(count).toHaveText('2 of 2');
+    await input.press('Enter');
+    await expect(count).toHaveText('1 of 2');
+    await input.press('Shift+Enter');
+    await expect(count).toHaveText('2 of 2');
+    await page.locator('#find-next').click();
+    await expect(count).toHaveText('1 of 2');
+    await input.fill('nowhere');
+    await expect(count).toHaveText('No matches');
+    expect(await marks(page)).toEqual([0, 0]);
+    await expect(page.locator('#find-next')).toBeDisabled();
+    // Escape: the bar, then the viewer
+    await input.fill('two');
+    await expect(count).toHaveText('1 of 1');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#find-bar')).toHaveCount(0);
+    expect(await marks(page)).toEqual([0, 0]);
+    await expect(viewer(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(viewer(page)).toHaveCount(0);
+  });
+
+  test('a match far down is scrolled into view', async ({ page, tasksServer }) => {
+    const long = Array.from({ length: 80 }, (_, i) => `Paragraph ${i + 1}.`).join('\n\n') + '\n\nThe needle is here.\n';
+    tasksServer.setDocument(projectDocument('docs/long.md', long));
+    await openWithDocument(page, tasksServer, 'doc=docs/long.md');
+    const body = page.locator('#doc-body');
+    expect(await body.evaluate((el) => el.scrollTop)).toBe(0);
+    await page.keyboard.press('ControlOrMeta+f');
+    await page.locator('#find-input').fill('needle');
+    await expect(page.locator('#find-count')).toHaveText('1 of 1');
+    await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(200);
+    // The bar stays at the body's top as it scrolls
+    const [bar, top] = [await page.locator('#find-bar').boundingBox(), await body.boundingBox()];
+    expect(bar!.y).toBeLessThan(top!.y + 40);
+  });
+});
+
 test.describe('the document viewer: lines, images, refreshing', () => {
   const CODE = Array.from({ length: 120 }, (_, i) => `const line${i + 1} = ${i + 1};`).join('\n') + '\n';
   const codeDoc = (text = CODE) =>

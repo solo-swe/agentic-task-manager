@@ -27,6 +27,32 @@ fn revisions_resolve_to_their_commit_or_tree_and_only_ancestors_are_in_history()
     assert!(!vcs.in_history(&r("no-such-commit")));
 }
 
+/// ATM-786: a range's commits, oldest first, each with its whole message; none for an empty range; a revision that
+/// isn't a commit is an error
+#[test]
+fn a_ranges_commits_are_listed_oldest_first_with_their_messages() {
+    let dir = scratch();
+    let vcs = init(&dir.0);
+    write(&vcs, "a.txt", "a");
+    let base = commit_all(&vcs, "base");
+    write(&vcs, "a.txt", "b");
+    let one = commit_all(&vcs, "feat(ATM-1): one\n\nIts body, over\ntwo lines");
+    write(&vcs, "a.txt", "c");
+    let two = commit_all(&vcs, "feat(ATM-2): two");
+    assert_eq!(
+        vcs.commits_between(&r(&base), &r(&two)).unwrap(),
+        [
+            (
+                one.clone(),
+                "feat(ATM-1): one\n\nIts body, over\ntwo lines".to_string()
+            ),
+            (two.clone(), "feat(ATM-2): two".to_string()),
+        ]
+    );
+    assert_eq!(vcs.commits_between(&r(&two), &r(&two)).unwrap(), []);
+    assert!(vcs.commits_between(&r("no-such"), &r(&two)).is_err());
+}
+
 #[test]
 fn the_commit_first_adding_a_file_is_the_oldest_in_heads_history() {
     let dir = scratch();

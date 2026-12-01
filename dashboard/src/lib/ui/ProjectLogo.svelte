@@ -7,7 +7,16 @@
   import { idHash, monogram } from '../projects';
   import { PHASE_PALETTE } from '../theme';
 
-  let { project, size = 16 }: { project: { id: string; name: string; logo?: string | null }; size?: number } = $props();
+  let {
+    project,
+    size = 16,
+    color: given = null,
+  }: {
+    project: { id: string; name: string; logo?: string | null };
+    size?: number;
+    /** The monogram's colour where a page gives the project one (the All projects board's, ATM-795); else its own */
+    color?: string | null;
+  } = $props();
 
   let failed = $state<string | null>(null);
   // In the atm app the logo comes through its commands, as a blob URL (api/images.ts); in the browser, as it is
@@ -21,7 +30,7 @@
     !project.logo ? null : !inApp ? project.logo : loaded?.logo === project.logo ? loaded.source : null,
   );
   const src = $derived(failed !== project.logo ? source : null);
-  const color = $derived(PHASE_PALETTE[idHash(project.id) % PHASE_PALETTE.length]);
+  const color = $derived(given ?? PHASE_PALETTE[idHash(project.id) % PHASE_PALETTE.length]);
 </script>
 
 <span

@@ -247,7 +247,8 @@ Rules for task generation:
 - **What renders** (the dashboard renders task text with CompMD, Markdown with components): GFM (tables, task lists,
   strikethrough, footnotes), nested lists, alerts (`> [!NOTE]`), links (`https:`, `http:`, `mailto:`, `#`, and
   relative links to the project's files, below), and
-  ` ```mermaid ` code blocks as diagrams; CompMD's own components (`::: row`, `::: grid`, `::: if`, `::: each`,
+  ` ```mermaid ` code blocks as diagrams, ` ```wireframe ` code blocks as screen sketches, `::: card` and
+  `::: columns` (`atm docs packs`); CompMD's own components (`::: row`, `::: grid`, `::: if`, `::: each`,
   `:value[…]{of=(…)}`), math (`$x^2$`, and `$$…$$` blocks), and code blocks highlighted by their fence's language.
   Images show only their alt text (except a relative image in a document the viewer opens); raw HTML beyond
   `details`, `summary`, `kbd`, `sub`, `sup` and `br` shows as text; imports, data files, URLs and components defined in

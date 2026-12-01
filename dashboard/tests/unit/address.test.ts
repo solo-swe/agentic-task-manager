@@ -6,6 +6,7 @@ import {
   ALL_ITEMS,
   addressOf,
   addressParams,
+  boardHiddenOf,
   formatAddress,
   isPagePath,
   itemOf,
@@ -17,6 +18,7 @@ import {
   reviewListOf,
   reviewOf,
   reviewProjectsOf,
+  withBoardHidden,
   withReview,
   withReviewList,
   withReviewProjects,
@@ -46,6 +48,36 @@ describe('the All reviews project filter in the address', () => {
     // Read back as written
     const written = withReviewProjects('/reviews', ['compmd', 'blog']);
     expect(reviewProjectsOf(written, known)).toEqual(['compmd', 'blog']);
+  });
+});
+
+// The Omniboard's project filter in its address (ATM-796): the projects it leaves out
+describe('the Omniboard project filter in the address', () => {
+  const known = ['atm', 'compmd', 'blog'];
+
+  it('reads the projects left out, in the workspace’s order; unknown and empty ones are dropped', () => {
+    expect(boardHiddenOf('/board?hide=compmd', known)).toEqual(['compmd']);
+    expect(boardHiddenOf('/list?hide=blog,atm', known)).toEqual(['atm', 'blog']);
+    expect(boardHiddenOf('/board?hide=atm,gone,,%20compmd%20', known)).toEqual(['atm', 'compmd']);
+    // None: every project left out
+    expect(boardHiddenOf('/board?hide=atm,compmd,blog', known)).toEqual(known);
+    expect(boardHiddenOf('/w/work/board?hide=blog&q=x', known)).toEqual(['blog']);
+  });
+
+  it('says when the address doesn’t say, so the remembered choice applies', () => {
+    expect(boardHiddenOf('/board', known)).toBeNull();
+    expect(boardHiddenOf('/list?q=x', known)).toBeNull();
+    // Said, though empty or of no known project: nothing left out
+    expect(boardHiddenOf('/board?hide=', known)).toEqual([]);
+    expect(boardHiddenOf('/board?hide=gone', known)).toEqual([]);
+  });
+
+  it('writes them as one parameter, none when every project shows, keeping the rest of the address', () => {
+    expect(withBoardHidden('/board', ['atm', 'compmd'])).toBe('/board?hide=atm,compmd');
+    expect(withBoardHidden('/board?hide=atm&task=T-1', [])).toBe('/board?task=T-1');
+    expect(withBoardHidden('/w/work/list', ['blog'])).toBe('/w/work/list?hide=blog');
+    // Read back as written
+    expect(boardHiddenOf(withBoardHidden('/board', ['blog', 'atm']), known)).toEqual(['atm', 'blog']);
   });
 });
 import { VIEWS } from '../../src/lib/tabs';

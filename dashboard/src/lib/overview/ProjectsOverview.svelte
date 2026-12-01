@@ -3,9 +3,13 @@
   // first; or, on the Omniboard tab, every project's tasks in one board (T-259, T-266); or every project's agents
   // (T-333). "Hide inactive projects" leaves out projects with no open work and nothing done lately, on every tab; it
   // shows only when there is such a project.
+  import { page as router } from '$app/state';
+  import { untrack } from 'svelte';
   import { BOARD_SCOPES, withoutActiveSprint } from '../allboard';
   import { ACTIVE_DAYS, isActive, orderProjects } from '../projects';
-  import type { Item } from '../address';
+  import { addressOf, boardHiddenOf, withBoardHidden, type Item } from '../address';
+  import { currentAddress, navigate } from '../navigation';
+  import BoardProjects from './BoardProjects.svelte';
   import { inApp } from '../api/http';
   import type { OverviewTab } from '../routes';
   import { dashboard } from '../state.svelte';
@@ -27,7 +31,6 @@
   // How many projects the option hides (or would): it shows only when there is one
   const inactive = $derived(ordered.length - active.length);
   const tab = $derived(dashboard.overviewTab);
-  const noSprint = $derived(withoutActiveSprint(shown, dashboard.boardScope));
   // The page's items (ATM-752): Overview, Tasks, Code Reviews, Analysis; Tasks' and Analysis' views as sub-tabs
   const item = $derived(itemOfOverviewTab(tab));
   const items = Object.keys(ALL_ITEM_VIEWS) as Item[];
@@ -51,6 +54,20 @@
   } as const satisfies Record<OverviewTab, IconName>;
   const subViews = $derived((ALL_ITEM_VIEWS[item] ?? []).map((id) => ({ id, label: LABELS[id], icon: ICONS[id] })));
   const onTasks = $derived(tab === 'board' || tab === 'list');
+
+  // The projects the Omniboard (its Board and List) leaves out (ATM-796): the address's `?hide=`, so a reload, Back and
+  // a link keep them; without it, the last choice. One the workspace doesn't list is left out of it
+  const known = $derived(ordered.map((p) => p.id));
+  const addressHidden = $derived(boardHiddenOf(addressOf(router.url), known));
+  const hidden = $derived(addressHidden ?? dashboard.boardHidden.filter((id) => known.includes(id)));
+  const onTasksShown = $derived(shown.filter((p) => !hidden.includes(p.id)));
+  const noSprint = $derived(withoutActiveSprint(onTasksShown, dashboard.boardScope));
+  // The remembered choice written into the address, so the page's link opens the same board
+  $effect(() => {
+    if (onTasks && addressHidden === null && hidden.length) {
+      untrack(() => navigate(withBoardHidden(currentAddress(), hidden), { replace: true }));
+    }
+  });
   const selectItem = (next: Item) => next !== item && dashboard.selectOverviewTab(ALL_ITEM_VIEWS[next]![0]);
 </script>
 
@@ -104,6 +121,9 @@
           >
         {/each}
       </span>
+      {#if shown.length > 1 || hidden.length}
+        <BoardProjects projects={shown} {hidden} onchoose={(next) => dashboard.setBoardHidden(next)} />
+      {/if}
       {#if tab === 'board'}
         <label class="projects-active-only"
           ><input
@@ -140,10 +160,12 @@
     role="tabpanel"
     aria-labelledby={subViews.length > 1 ? `overview-tab-${tab}` : `item-${item}`}
   >
-    {#if tab === 'board'}
-      <AllProjectsBoard projects={shown} />
+    {#if onTasks && !onTasksShown.length && shown.length}
+      <p class="kanban-empty" id="board-none-shown">Every project is left out: choose those to show under Projects.</p>
+    {:else if tab === 'board'}
+      <AllProjectsBoard projects={onTasksShown} />
     {:else if tab === 'list'}
-      <AllProjectsList projects={shown} />
+      <AllProjectsList projects={onTasksShown} />
     {:else if tab === 'agents'}
       <OverviewAgents projects={shown} />
     {:else if tab === 'progress'}

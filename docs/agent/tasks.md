@@ -30,7 +30,8 @@ For reading `atm task details --json` and the other commands' JSON, not for edit
 
 ## Task text
 Descriptions, notes and questions render on the dashboard as Markdown with CompMD: tables, task lists, ` ```mermaid `
-diagrams, and the task's own data as `md.data.task`; never write a frontmatter of your own. Link a file of the project
+diagrams, ` ```wireframe ` screen sketches, cards and columns (`atm docs packs`), and the task's
+own data as `md.data.task`; never write a frontmatter of your own. Link a file of the project
 with a relative link from its root (`docs/x.md#routes`, `src/app.ts#L40`), and a requirement or a place in a document
 with a text fragment (`docs/x.md#:~:text=SR%2D2.1`, with `-`, `,` and `&` in the text as `%2D`, `%2C`, `%26`); the
 dashboard opens them in its document viewer.

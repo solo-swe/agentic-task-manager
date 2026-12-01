@@ -1,0 +1,127 @@
+diff --git a/dashboard/build/finish-page.ts b/dashboard/build/finish-page.ts
+index a816bdb7..1f9b6061 100644
+--- a/dashboard/build/finish-page.ts
++++ b/dashboard/build/finish-page.ts
+@@ -2,7 +2,7 @@
+ // static adapter writes the page last, once both of its builds are done, so no Vite hook of ours sees it: this step
+ // takes the adapter's fallback page (everything inlined, `output.bundleStrategy: 'inline'`), stamps atm's version,
+ // the favicon and the build ID into it, and writes it into dist/, where the Rust atm embeds it from (T-477).
+-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
++import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+ import { fileURLToPath } from 'node:url';
+ import { setBuildId } from './build-id.ts';
+ import { faviconHref, setFavicon } from './favicon.ts';
+@@ -24,8 +24,26 @@ export function finishedPage(html: string, version: string, logoSvg: string): st
+   return setBuildId(setFavicon(setDashboardVersion(html, version), faviconHref(logoSvg)));
+ }
+ 
++/**
++ * `cargo tauri dev`'s page for any address that isn't a file. The CLI's server falls back to `index.html`, so a reload
++ * at one of the page's routes (`/projects/<id>/board`) would otherwise get an empty 404, a white window. Only
++ * `watch:page` writes it; a build removes it, so the app's bundle (which embeds all of `dist/`) never has it.
++ */
++export const devFallback = (dist: string) => `${dist}/index.html`;
++
++/** The page copied to the dev server's fallback (`watch:page`, after each build) */
++export function writeDevFallback(dist: string) {
++  copyFileSync(`${dist}/tasks-dashboard.html`, devFallback(dist));
++}
++
++/** The dev server's fallback removed, if a `watch:page` left one */
++export function removeDevFallback(dist: string) {
++  rmSync(devFallback(dist), { force: true });
++}
++
+ if (process.argv[1] === fileURLToPath(import.meta.url)) {
+   const html = readFileSync(`${PAGES}/index.html`, 'utf8');
+   mkdirSync(DIST, { recursive: true });
+   writeFileSync(TARGET, finishedPage(html, readVersion(), readFileSync(LOGO, 'utf8')));
++  removeDevFallback(DIST);
+ }
+diff --git a/dashboard/build/watch-page.ts b/dashboard/build/watch-page.ts
+index 369e227c..ae2008dd 100644
+--- a/dashboard/build/watch-page.ts
++++ b/dashboard/build/watch-page.ts
+@@ -6,6 +6,7 @@
+ import { spawn } from 'node:child_process';
+ import { watch } from 'node:fs';
+ import { fileURLToPath } from 'node:url';
++import { DIST, writeDevFallback } from './finish-page.ts';
+ 
+ const DASHBOARD = fileURLToPath(new URL('..', import.meta.url));
+ /** What the page is built from: its sources, and the schemas and help it is generated from */
+@@ -32,6 +33,8 @@ function build() {
+   });
+   run.on('exit', (code) => {
+     building = false;
++    // The CLI's server answers a route's address (a reload at `/projects/<id>/board`) with `index.html`
++    if (code === 0) writeDevFallback(DIST);
+     console.log(
+       code === 0 ? `watch:page: built in ${Date.now() - started} ms` : `watch:page: the build failed (${code})`,
+     );
+diff --git a/dashboard/tests/unit/finish-page.test.ts b/dashboard/tests/unit/finish-page.test.ts
+index d2093228..d3b3d1af 100644
+--- a/dashboard/tests/unit/finish-page.test.ts
++++ b/dashboard/tests/unit/finish-page.test.ts
+@@ -1,9 +1,12 @@
+ // @vitest-environment node
+ // build/finish-page.ts (T-428): the static adapter's page becomes the shipped one, with the plugin's version, the
+ // favicon and the build ID over all of it
++import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
+ import { describe, expect, it } from 'vitest';
+ import { buildId } from '../../build/build-id';
+-import { finishedPage } from '../../build/finish-page';
++import { devFallback, finishedPage, removeDevFallback, writeDevFallback } from '../../build/finish-page';
+ 
+ const PAGE = [
+   '<!doctype html><html><head>',
+@@ -31,3 +34,30 @@ describe('finishedPage', () => {
+     expect(() => finishedPage('<html><head></head></html>', '1.2.3', LOGO)).toThrow(/atm-dashboard-version/);
+   });
+ });
++
++// `cargo tauri dev`'s server answers an address that isn't a file with index.html: watch:page writes the page there,
++// and a build removes it, so the app's bundle never embeds it
++describe('the dev server fallback', () => {
++  const dist = () => {
++    const dir = mkdtempSync(join(tmpdir(), 'atm-dist-'));
++    writeFileSync(join(dir, 'tasks-dashboard.html'), '<html>the page</html>');
++    return dir;
++  };
++
++  it('is index.html beside the page, a copy of it, written again over an older one', () => {
++    const dir = dist();
++    expect(devFallback(dir)).toBe(`${dir}/index.html`);
++    writeFileSync(devFallback(dir), 'an older page');
++    writeDevFallback(dir);
++    expect(readFileSync(devFallback(dir), 'utf8')).toBe('<html>the page</html>');
++  });
++
++  it('is removed, and removing none is fine', () => {
++    const dir = dist();
++    writeDevFallback(dir);
++    removeDevFallback(dir);
++    expect(existsSync(devFallback(dir))).toBe(false);
++    expect(() => removeDevFallback(dir)).not.toThrow();
++    expect(existsSync(join(dir, 'tasks-dashboard.html'))).toBe(true);
++  });
++});
+diff --git a/docs/guides/tauri.md b/docs/guides/tauri.md
+index e927938a..4c77c042 100644
+--- a/docs/guides/tauri.md
++++ b/docs/guides/tauri.md
+@@ -115,8 +115,10 @@ atm's own rules for the atm app, the desktop distribution proposed in
+ - **`cargo tauri dev` follows the dashboard's sources:** it starts `pnpm run watch:page` (`beforeDevCommand`,
+   `dashboard/build/watch-page.ts`), which builds the page again a few seconds after a change in `dashboard/src/`, the
+   schemas or `docs/help.md`; the CLI's server serves `dashboard/dist/` and reloads the window when the page is
+-  written. No restart for a page change; a Rust change, or CompMD's runtime (`pnpm run build`, embedded by
+-  `build.rs`), still needs one. `cargo run -p atm-app` shows the page as it was last built. (The command finds the
++  written. The reload is at the page's current route (`/projects/<id>/board`), which the server answers with
++  `index.html`, so `watch:page` also writes the page there; a build removes it, so the bundle never embeds it. No
++  restart for a page change; a Rust change, or CompMD's runtime (`pnpm run build`, embedded by `build.rs`), still
++  needs one. `cargo run -p atm-app` shows the page as it was last built. (The command finds the
+   dashboard with `git rev-parse`, in `sh`: on Windows, run `pnpm run watch:page` in `dashboard/` yourself.)
+ 
+ ## Platform features

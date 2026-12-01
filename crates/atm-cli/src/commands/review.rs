@@ -138,7 +138,7 @@ fn new_round(
                     rounds::from_working(&same, change.base.as_deref().unwrap_or(base), &by)
                 }
                 RoundKind::Files => rounds::from_files(&same, previous_files, &by),
-                RoundKind::Range { .. } => Err(Error::Invalid(
+                RoundKind::Range { .. } | RoundKind::Commits { .. } => Err(Error::Invalid(
                     "say what to review: --range BASE..HEAD, --uncommitted, or --file PATH".into(),
                 )),
             }

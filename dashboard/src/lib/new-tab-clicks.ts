@@ -6,15 +6,18 @@ import { withTask } from './routes';
 
 /** The address a click on `target` opens in a new tab, from the page at `address`; null for anything else: a task's
  * card or row, a document's link, or any link to one of the dashboard's own pages (a review row, a reference; ATM-698:
- * every card and row is a real link, and this is the one place a click on one opens a tab) */
-export function newTabAddress(target: Element | null, address: string): string | null {
+ * every card and row is a real link, and this is the one place a click on one opens a tab). `page`, the page's own
+ * URL: the browser's, or the app's on its own scheme (ATM-788) */
+export function newTabAddress(target: Element | null, address: string, page = location.href): string | null {
   const link = linkAt(target);
   const href = link ? hrefOf(link) : null;
   const doc = href ? docOf(href) : null;
   if (doc) return withDoc(address, doc);
-  // `#…` links are the text's own (a task's key): the text opens them. Another link to one of the dashboard's pages,
-  // resolved from the page shown
-  const own = href && !href.startsWith('#') ? dashboardAddress(new URL(href, location.origin + address).href) : null;
+  // `#…` links are the text's own (a task's key): the text opens them. Another link to one of the dashboard's pages
+  // (a card's code review, ATM-788: the link's, never its card's task), resolved from the page shown: from its URL,
+  // not its origin, which WebKit makes opaque on the app's scheme
+  const shown = new URL(address, page);
+  const own = href && !href.startsWith('#') ? dashboardAddress(new URL(href, shown).href, shown.href) : null;
   if (own) return own;
   const task = target?.closest<HTMLElement>('.kanban-card[data-id], .task-card[data-id]')?.dataset.id;
   return task ? withTask(address, task) : null;

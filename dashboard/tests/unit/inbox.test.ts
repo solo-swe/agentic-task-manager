@@ -45,9 +45,14 @@ describe('the inbox’s address', () => {
     expect(inboxUrl('p1', 'discarded')).toBe('/api/v2/workspaces/w/projects/p1/inbox?state=discarded');
   });
 
-  it('the page’s filter: read with its defaults (an unknown state is Open), written without them', () => {
+  it('the page’s filter: read with its defaults (an unknown state is Not processed), written without them', () => {
     expect(inboxListOf('/projects/p1/inbox')).toEqual({ state: 'created', archived: false });
-    expect(inboxListOf('/projects/p1/inbox?state=injected&archived=1')).toEqual({ state: 'injected', archived: true });
+    expect(inboxListOf('/projects/p1/inbox?state=planned&archived=1')).toEqual({ state: 'planned', archived: true });
+    for (const state of ['tasks', 'progress', 'closed', 'discarded', 'all']) {
+      expect(inboxListOf(`/projects/p1/inbox?state=${state}`).state).toBe(state);
+    }
+    // Injected is split by what became of its tasks (ATM-798): an old link's is the default
+    expect(inboxListOf('/projects/p1/inbox?state=injected').state).toBe('created');
     expect(inboxListOf('/projects/p1/inbox?state=bogus&archived=2')).toEqual({ state: 'created', archived: false });
     expect(withInboxList('/projects/p1/inbox?task=T-1', { state: 'all', archived: true })).toBe(
       '/projects/p1/inbox?task=T-1&state=all&archived=1',

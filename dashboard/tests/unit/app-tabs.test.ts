@@ -101,6 +101,19 @@ describe('the app’s tabs (T-514): a tab is an address', () => {
     expect(tabs.select('nope')).toBeNull();
   });
 
+  it('appends a tab at the end, whichever is active, and makes it active (ATM-785)', () => {
+    const tabs = new AppTabs();
+    tabs.start('/a');
+    tabs.open('/b');
+    tabs.open('/c');
+    tabs.select(tabs.tabs[0].id);
+    expect(tabs.append('/new')).toBe('/new');
+    expect(addresses(tabs)).toEqual(['/a', '/b', '/c', '/new']);
+    expect(tabs.current?.address).toBe('/new');
+    // Its history starts there
+    expect(tabs.canGo(-1)).toBe(false);
+  });
+
   it('closing the active tab goes to the next (or the one before); closing the last one says so', () => {
     const tabs = new AppTabs();
     tabs.start('/projects/a');
@@ -196,6 +209,27 @@ describe('what the tabs do (T-514)', () => {
     actions.step(1);
     actions.close();
     expect(went).toEqual(['/new', '/projects/b', '/projects/a', '/new', '/projects/b']);
+  });
+
+  it('a new tab (+, ⌘T) opens at the end of the strip; one from a link beside its opener (ATM-785)', () => {
+    const { tabs, actions } = setup();
+    actions.open('/projects/b');
+    actions.open('/projects/c');
+    actions.select(tabs.tabs[0].id);
+    actions.open();
+    expect(addresses(tabs)).toEqual(['/projects/a', '/projects/b', '/projects/c', '/new']);
+    expect(tabs.current?.address).toBe('/new');
+    actions.select(tabs.tabs[0].id);
+    actions.open('/projects/d', true);
+    actions.open('/projects/e');
+    expect(addresses(tabs)).toEqual([
+      '/projects/a',
+      '/projects/e',
+      '/projects/d',
+      '/projects/b',
+      '/projects/c',
+      '/new',
+    ]);
   });
 
   it('closing the last tab closes the window', () => {

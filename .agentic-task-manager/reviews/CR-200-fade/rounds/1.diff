@@ -1,0 +1,140 @@
+diff --git a/dashboard/src/lib/app-tabs.svelte.ts b/dashboard/src/lib/app-tabs.svelte.ts
+index f78698de..62fcb65d 100644
+--- a/dashboard/src/lib/app-tabs.svelte.ts
++++ b/dashboard/src/lib/app-tabs.svelte.ts
+@@ -170,6 +170,16 @@ export class AppTabs implements TabHistory {
+     return address;
+   }
+ 
++  /** A new tab at `address`, after every other, and active (ATM-785: +, File ▸ New Tab and ⌘T open one there, as
++   * browsers do; a tab opened from a link or duplicated goes beside its opener, `open`). Its address, to go to */
++  append(address: string): string {
++    const tab: AppTab = { id: `t${this.#next++}`, address, history: historyAt(address) };
++    this.tabs.push(tab);
++    this.active = tab.id;
++    this.#save();
++    return address;
++  }
++
+   /** Make tab `id` active. Its address, to go to; none for no such tab */
+   select(id: string): string | null {
+     const tab = this.tabs.find((t) => t.id === id);
+diff --git a/dashboard/src/lib/tab-actions.ts b/dashboard/src/lib/tab-actions.ts
+index 7b5c1c29..fe795c75 100644
+--- a/dashboard/src/lib/tab-actions.ts
++++ b/dashboard/src/lib/tab-actions.ts
+@@ -20,9 +20,9 @@ export function inBackground(e: MouseEvent): boolean {
+ }
+ 
+ export interface TabActions {
+-  /** A new tab at `address` (by default the new tab's chooser of scope and item, `/new`: ATM-755), shown; in the
+-   * `background`, right of this one, which stays shown (ATM-698: ⌘-click and a middle click; ⇧⌘-click brings it
+-   * forward) */
++  /** A new tab at `address`, right of this one, shown; in the `background`, this one stays shown (ATM-698: ⌘-click and
++   * a middle click; ⇧⌘-click brings it forward). Without an address, the new tab's chooser of scope and item (`/new`:
++   * ATM-755), at the end of the strip (ATM-785) */
+   open(address?: string, background?: boolean): void;
+   select(id: string): void;
+   /** Close tab `id`, the active one by default */
+@@ -58,8 +58,12 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
+     return change();
+   };
+   return {
+-    open: (address = NEW_TAB_ADDRESS, background = false) =>
+-      background ? void tabs.open(address, true) : go(leaving(() => tabs.open(address))),
++    open: (address, background = false) => {
++      // A new tab (+, File ▸ New Tab, ⌘T): the chooser, at the end of the strip (ATM-785)
++      if (address === undefined) go(leaving(() => tabs.append(NEW_TAB_ADDRESS)));
++      else if (background) void tabs.open(address, true);
++      else go(leaving(() => tabs.open(address)));
++    },
+     select: (id) => go(id === tabs.active ? undefined : (leaving(() => tabs.select(id)) ?? undefined)),
+     close: (id = tabs.active) => {
+       // Its questions left open go with it (ATM-700)
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 46d03ae7..cbac7bab 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -744,6 +744,30 @@ test.describe('the dashboard in the atm app', () => {
+     expect(tasksServer.windowCalls).toContain('close_window');
+   });
+ 
++  // ATM-785 (IN-3): + opens its tab at the end of the strip, whichever tab is selected; a link's beside its opener
++  test('+ opens the new tab at the end of the strip, with the first tab selected', async ({ page, tasksServer }) => {
++    await tasksServer.asApp();
++    tasksServer.addProject('second', 'minimal', 'Second Project');
++    tasksServer.use('standard');
++    tasksServer.link(`/projects/${tasksServer.projectId}/list`);
++    await page.goto('/');
++    const tabs = page.locator('#app-titlebar [role="tab"]');
++    await expect(tabs).toHaveCount(1);
++    await tasksServer.pushLink('/projects/second/list');
++    await tasksServer.pushLink('/board');
++    await expect(tabs).toHaveCount(3);
++    await tabs.nth(0).click();
++    await expect(page.locator('#dashboard-title')).toHaveText(/^Standard Project - /);
++
++    await page.locator('#app-tab-new').click();
++    await expect(tabs).toHaveCount(4);
++    await expect(tabs.nth(3)).toHaveAttribute('aria-selected', 'true');
++    await expect(page.locator('#dashboard-title')).toHaveText('New Tab');
++    // The others where they were
++    await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project');
++    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'false');
++  });
++
+   // ATM-698 (docs/tabs-and-navigation-design.md §4.5): clicks as in a browser, on every card and row
+   test('⌘-click and a middle click on a card or row open a tab in the background; ⇧⌘-click brings it forward', async ({
+     page,
+diff --git a/dashboard/tests/unit/app-tabs.test.ts b/dashboard/tests/unit/app-tabs.test.ts
+index 9de86b80..75a74d2f 100644
+--- a/dashboard/tests/unit/app-tabs.test.ts
++++ b/dashboard/tests/unit/app-tabs.test.ts
+@@ -101,6 +101,19 @@ describe('the app’s tabs (T-514): a tab is an address', () => {
+     expect(tabs.select('nope')).toBeNull();
+   });
+ 
++  it('appends a tab at the end, whichever is active, and makes it active (ATM-785)', () => {
++    const tabs = new AppTabs();
++    tabs.start('/a');
++    tabs.open('/b');
++    tabs.open('/c');
++    tabs.select(tabs.tabs[0].id);
++    expect(tabs.append('/new')).toBe('/new');
++    expect(addresses(tabs)).toEqual(['/a', '/b', '/c', '/new']);
++    expect(tabs.current?.address).toBe('/new');
++    // Its history starts there
++    expect(tabs.canGo(-1)).toBe(false);
++  });
++
+   it('closing the active tab goes to the next (or the one before); closing the last one says so', () => {
+     const tabs = new AppTabs();
+     tabs.start('/projects/a');
+@@ -198,6 +211,27 @@ describe('what the tabs do (T-514)', () => {
+     expect(went).toEqual(['/new', '/projects/b', '/projects/a', '/new', '/projects/b']);
+   });
+ 
++  it('a new tab (+, ⌘T) opens at the end of the strip; one from a link beside its opener (ATM-785)', () => {
++    const { tabs, actions } = setup();
++    actions.open('/projects/b');
++    actions.open('/projects/c');
++    actions.select(tabs.tabs[0].id);
++    actions.open();
++    expect(addresses(tabs)).toEqual(['/projects/a', '/projects/b', '/projects/c', '/new']);
++    expect(tabs.current?.address).toBe('/new');
++    actions.select(tabs.tabs[0].id);
++    actions.open('/projects/d', true);
++    actions.open('/projects/e');
++    expect(addresses(tabs)).toEqual([
++      '/projects/a',
++      '/projects/e',
++      '/projects/d',
++      '/projects/b',
++      '/projects/c',
++      '/new',
++    ]);
++  });
++
+   it('closing the last tab closes the window', () => {
+     const { actions, win } = setup();
+     actions.close();

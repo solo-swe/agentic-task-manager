@@ -1,0 +1,52 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "f4e9bd69ee2bee02219452ea620c7a80aaa63f00",
+    "head": "d8fd65621d983b157b6a493fe0e90242ebb9e8d4"
+  },
+  "files": [
+    {
+      "path": "Cargo.lock",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "Cargo.toml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/package.json",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/pnpm-lock.yaml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/pnpm-workspace.yaml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/agent/compmd-llms.txt",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/review-performance.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-11-30T16:08:42Z"
+}

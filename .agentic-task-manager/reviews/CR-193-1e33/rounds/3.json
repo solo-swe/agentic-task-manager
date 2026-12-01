@@ -1,0 +1,62 @@
+{
+  "number": 3,
+  "kind": {
+    "kind": "range",
+    "base": "d4390d90b1bc86bf30ddeacad43e92fe29737a0b",
+    "head": "f6796c75c198c66b82406e6dc24c2510a879199c"
+  },
+  "files": [
+    {
+      "path": "Cargo.lock",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "Cargo.toml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/package.json",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/pnpm-lock.yaml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/pnpm-workspace.yaml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/reviews/ChainBox.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/reviews.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/agent/compmd-llms.txt",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/review-performance.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-11-30T17:32:47Z"
+}

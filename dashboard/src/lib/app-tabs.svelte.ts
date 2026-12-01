@@ -170,6 +170,16 @@ export class AppTabs implements TabHistory {
     return address;
   }
 
+  /** A new tab at `address`, after every other, and active (ATM-785: +, File ▸ New Tab and ⌘T open one there, as
+   * browsers do; a tab opened from a link or duplicated goes beside its opener, `open`). Its address, to go to */
+  append(address: string): string {
+    const tab: AppTab = { id: `t${this.#next++}`, address, history: historyAt(address) };
+    this.tabs.push(tab);
+    this.active = tab.id;
+    this.#save();
+    return address;
+  }
+
   /** Make tab `id` active. Its address, to go to; none for no such tab */
   select(id: string): string | null {
     const tab = this.tabs.find((t) => t.id === id);

@@ -514,7 +514,9 @@ export function dashboardAddress(href: string, page: string = location.href): st
   } catch {
     return null;
   }
-  if (!/^https?:$/.test(url.protocol) || url.origin !== here.origin) return null;
+  // The page's own scheme and host (ATM-788): http(s) under atm serve, and the app's page on its own, tauri://localhost
+  // on macOS (http://tauri.localhost on Windows), whose `origin` WebKit makes opaque, so they are compared, not it
+  if (!/^(https?|tauri):$/.test(url.protocol) || url.protocol !== here.protocol || url.host !== here.host) return null;
   return isPagePath(url.pathname) ? addressOf(url) : null;
 }
 

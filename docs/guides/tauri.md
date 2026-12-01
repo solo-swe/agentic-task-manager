@@ -115,8 +115,10 @@ atm's own rules for the atm app, the desktop distribution proposed in
 - **`cargo tauri dev` follows the dashboard's sources:** it starts `pnpm run watch:page` (`beforeDevCommand`,
   `dashboard/build/watch-page.ts`), which builds the page again a few seconds after a change in `dashboard/src/`, the
   schemas or `docs/help.md`; the CLI's server serves `dashboard/dist/` and reloads the window when the page is
-  written. No restart for a page change; a Rust change, or CompMD's runtime (`pnpm run build`, embedded by
-  `build.rs`), still needs one. `cargo run -p atm-app` shows the page as it was last built. (The command finds the
+  written. The reload is at the page's current route (`/projects/<id>/board`), which the server answers with
+  `index.html`, so `watch:page` also writes the page there; a build removes it, so the bundle never embeds it. No
+  restart for a page change; a Rust change, or CompMD's runtime (`pnpm run build`, embedded by `build.rs`), still
+  needs one. `cargo run -p atm-app` shows the page as it was last built. (The command finds the
   dashboard with `git rev-parse`, in `sh`: on Windows, run `pnpm run watch:page` in `dashboard/` yourself.)
 
 ## Platform features

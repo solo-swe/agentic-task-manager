@@ -1,0 +1,1060 @@
+diff --git a/crates/atm-cli/src/commands/review.rs b/crates/atm-cli/src/commands/review.rs
+index 84fbe287..b4a8adc5 100644
+--- a/crates/atm-cli/src/commands/review.rs
++++ b/crates/atm-cli/src/commands/review.rs
+@@ -138,7 +138,7 @@ fn new_round(
+                     rounds::from_working(&same, change.base.as_deref().unwrap_or(base), &by)
+                 }
+                 RoundKind::Files => rounds::from_files(&same, previous_files, &by),
+-                RoundKind::Range { .. } => Err(Error::Invalid(
++                RoundKind::Range { .. } | RoundKind::Commits { .. } => Err(Error::Invalid(
+                     "say what to review: --range BASE..HEAD, --uncommitted, or --file PATH".into(),
+                 )),
+             }
+diff --git a/crates/atm-cli/src/commands/review/read.rs b/crates/atm-cli/src/commands/review/read.rs
+index a21afa7e..478cf8cf 100644
+--- a/crates/atm-cli/src/commands/review/read.rs
++++ b/crates/atm-cli/src/commands/review/read.rs
+@@ -207,6 +207,16 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8>
+                         &base[..base.len().min(7)],
+                         &head[..head.len().min(7)]
+                     ),
++                    RoundKind::Commits {
++                        base,
++                        head,
++                        commits,
++                    } => format!(
++                        "{} own commit(s) of {}..{}",
++                        commits.len(),
++                        &base[..base.len().min(7)],
++                        &head[..head.len().min(7)]
++                    ),
+                     RoundKind::Working { base } => {
+                         format!("uncommitted, on {}", &base[..base.len().min(7)])
+                     }
+diff --git a/crates/atm-lib/src/review_keys.rs b/crates/atm-lib/src/review_keys.rs
+index 4b037bb7..7d825c34 100644
+--- a/crates/atm-lib/src/review_keys.rs
++++ b/crates/atm-lib/src/review_keys.rs
+@@ -68,7 +68,7 @@ fn holder_then(reviews: &FileStore, header: &ReviewHeader, key: &str) -> Option<
+         .filter(|r| r.submodule.is_none())
+     {
+         match round.kind {
+-            RoundKind::Range { head, .. } => commits.push(head),
++            RoundKind::Range { head, .. } | RoundKind::Commits { head, .. } => commits.push(head),
+             RoundKind::Working { base } => commits.push(base),
+             RoundKind::Files => {}
+         }
+diff --git a/crates/atm-lib/src/reviews/commands.rs b/crates/atm-lib/src/reviews/commands.rs
+index 46db9e6a..0c2f43fd 100644
+--- a/crates/atm-lib/src/reviews/commands.rs
++++ b/crates/atm-lib/src/reviews/commands.rs
+@@ -85,9 +85,10 @@ pub fn add_round(
+     // Checked whole first (ATM-633, ATM-594): a round is never kept without its tasks going back in review
+     let before = reviews.get_review(reference)?;
+     let outcome = crate::lifecycle::check(project, &before, &Event::Round, &round.by)?;
+-    let (round, recorded) = match (before.rounds.iter().max_by_key(|r| r.number), project.vcs()) {
+-        (Some(last), Some(vcs)) => atm_review::rounds::as_increment(&vcs, last, round),
+-        _ => (round, None),
++    let names = task_names(project, &before.header.tasks)?;
++    let (round, recorded) = match project.vcs() {
++        Some(vcs) => atm_review::rounds::as_increment(&vcs, &reviews, &before, round, &names),
++        None => (round, None),
+     };
+     let number = Reviews::new(&mut reviews).add_round(reference, round)?;
+     let header = reviews.get_review(reference)?.header;
+@@ -111,6 +112,37 @@ pub fn add_round(
+     Ok(added)
+ }
+ 
++/// The names a review's commits are told apart by (ATM-786): its tasks (as it lists them, and by their IDs) and every
++/// other task of the project, archived ones too, each by its key and its ID, as commit messages name them.
++///
++/// # Errors
++/// Task data that can't be read.
++fn task_names(project: &Project, tasks: &[String]) -> Result<atm_review::rounds::TaskNames> {
++    let mut own = tasks.to_vec();
++    own.extend(tasks.iter().filter_map(|t| project.resolve_task(t).ok()));
++    own.sort();
++    own.dedup();
++    let store = project.store();
++    let document = store.document()?;
++    let mut others: Vec<String> = store
++        .list_tasks()?
++        .into_iter()
++        .chain(store.list_archived()?)
++        .flat_map(|task| {
++            let id = task
++                .get("id")
++                .and_then(serde_json::Value::as_str)
++                .map(String::from);
++            [atm_common::keys::key_of(document, task), id]
++        })
++        .flatten()
++        .filter(|name| !own.contains(name))
++        .collect();
++    others.sort();
++    others.dedup();
++    Ok(atm_review::rounds::TaskNames { own, others })
++}
++
+ /// The author changes the review's summary, its Description (with a round: `atm review round --summary-file`).
+ ///
+ /// # Errors
+diff --git a/crates/atm-review/src/model.rs b/crates/atm-review/src/model.rs
+index 7182a308..1e8728ae 100644
+--- a/crates/atm-review/src/model.rs
++++ b/crates/atm-review/src/model.rs
+@@ -194,6 +194,19 @@ pub enum RoundKind {
+         /// The commit it ends at.
+         head: String,
+     },
++    /// The review's own commits of a range (ATM-786): `base..head` held commits of other work too (another task's,
++    /// made on the same branch meanwhile), so the round is the round before's files with only `commits` applied, its
++    /// diff from the round before to that. Its tree is rebuilt from the round before's, never `head`'s, which has the
++    /// other work in it.
++    Commits {
++        /// The commit it starts from: where the round before ended.
++        base: String,
++        /// The commit it ends at.
++        head: String,
++        /// The commits of `base..head` it is made of, oldest first: all but other work's (a commit whose message names
++        /// another task and none of the review's).
++        commits: Vec<String>,
++    },
+     /// The working tree against a commit: uncommitted changes, or a live review's checkpoint (§3.5).
+     Working {
+         /// The commit it is against.
+@@ -210,10 +223,19 @@ impl RoundKind {
+     /// # Errors
+     /// `Invalid`, naming the one that isn't.
+     pub fn check(&self) -> atm_common::Result<()> {
+-        let commits: &[(&str, &String)] = match self {
+-            Self::Range { base, head } => &[("base", base), ("head", head)],
+-            Self::Working { base } => &[("base", base)],
+-            Self::Files => &[],
++        let commits: Vec<(&str, &String)> = match self {
++            Self::Range { base, head } => vec![("base", base), ("head", head)],
++            Self::Commits {
++                base,
++                head,
++                commits,
++            } => {
++                let mut all = vec![("base", base), ("head", head)];
++                all.extend(commits.iter().map(|c| ("commit", c)));
++                all
++            }
++            Self::Working { base } => vec![("base", base)],
++            Self::Files => Vec::new(),
+         };
+         for (what, id) in commits {
+             if !atm_vcs::is_object_id(id) {
+@@ -530,6 +552,11 @@ mod tests {
+                 base: sha.into(),
+                 head: sha256.clone(),
+             },
++            RoundKind::Commits {
++                base: sha.into(),
++                head: sha.into(),
++                commits: vec![sha.into(), sha256.clone()],
++            },
+             RoundKind::Working { base: sha.into() },
+             RoundKind::Files,
+         ] {
+@@ -557,6 +584,15 @@ mod tests {
+                 },
+                 "head \"HEAD\"",
+             ),
++            (
++                // ATM-786: each of a round's own commits reaches git too
++                RoundKind::Commits {
++                    base: sha.into(),
++                    head: sha.into(),
++                    commits: vec![sha.into(), "--output=x".into()],
++                },
++                "commit \"--output=x\"",
++            ),
+             (
+                 RoundKind::Working {
+                     base: "abc1234".into(),
+@@ -589,6 +625,14 @@ mod tests {
+                 },
+                 serde_json::json!({"kind": "range", "base": "a", "head": "b"}),
+             ),
++            (
++                RoundKind::Commits {
++                    base: "a".into(),
++                    head: "b".into(),
++                    commits: vec!["c".into()],
++                },
++                serde_json::json!({"kind": "commits", "base": "a", "head": "b", "commits": ["c"]}),
++            ),
+             (
+                 RoundKind::Working { base: "a".into() },
+                 serde_json::json!({"kind": "working", "base": "a"}),
+diff --git a/crates/atm-review/src/rounds.rs b/crates/atm-review/src/rounds.rs
+index 53878f9f..6d7b6ef1 100644
+--- a/crates/atm-review/src/rounds.rs
++++ b/crates/atm-review/src/rounds.rs
+@@ -178,10 +178,57 @@ pub fn tree(vcs: &GitVcs, round: &Round, patch: &Patch) -> Result<Rev> {
+         RoundKind::Range { head, .. } => vcs.tree_of(&recorded(head)?),
+         RoundKind::Working { base } => vcs.tree_after(Some(&recorded(base)?), &patch.0, &binary),
+         RoundKind::Files => vcs.tree_after(None, &patch.0, &binary),
++        RoundKind::Commits { .. } => {
++            return Err(Error::Invalid(format!(
++                "round {} is rebuilt from the round before: read it with round_tree",
++                round.number
++            )));
++        }
+     }?;
+     Rev::object_id(&tree)
+ }
+ 
++/// Round `number`'s tree, as [`tree`] has it, and for a round of the review's own commits (ATM-786) the round
++/// before's tree with its diff applied: it is rebuilt from the rounds before it, as far back as they go.
++///
++/// # Errors
++/// No such round, or no round before a round of own commits; a tree can't be had here, as [`tree`]'s.
++pub fn round_tree<S: RoundDiffs + ?Sized>(
++    vcs: &GitVcs,
++    store: &S,
++    review: &Review,
++    number: u32,
++) -> Result<Rev> {
++    let round = round_of(review, number)?;
++    let patch = store.diff_of(&review.header.id, number)?;
++    if !matches!(round.kind, RoundKind::Commits { .. }) {
++        return tree(vcs, round, &patch);
++    }
++    let before = review
++        .rounds
++        .iter()
++        .filter(|r| r.number < number)
++        .max_by_key(|r| r.number)
++        .ok_or_else(|| {
++            Error::Invalid(format!(
++                "round {number} is rebuilt from the round before, and there is none"
++            ))
++        })?;
++    let from = round_tree(vcs, store, review, before.number)?;
++    let repo = repository(vcs, round)?;
++    Rev::object_id(&repo.tree_after(Some(&from), &patch.0, &binary_of(round))?)
++}
++
++/// The binary files a round lists, which its patch doesn't carry.
++fn binary_of(round: &Round) -> Vec<String> {
++    round
++        .files
++        .iter()
++        .filter(|f| f.binary)
++        .map(|f| f.path.clone())
++        .collect()
++}
++
+ fn round_of(review: &Review, number: u32) -> Result<&Round> {
+     review
+         .rounds
+@@ -246,13 +293,16 @@ pub fn between<S: RoundDiffs + ?Sized>(
+         Since::Round(m) => round_of(review, m)?,
+     };
+     let repo = shared_repository(vcs, from, b)?;
+-    let after = tree(vcs, b, &store.diff_of(&review.header.id, to)?)?;
++    let after = round_tree(vcs, store, review, to)?;
+     let before = match (since, &first.kind) {
+-        (Since::Base, RoundKind::Range { base, .. } | RoundKind::Working { base }) => {
+-            recorded(base)?
+-        }
++        (
++            Since::Base,
++            RoundKind::Range { base, .. }
++            | RoundKind::Commits { base, .. }
++            | RoundKind::Working { base },
++        ) => recorded(base)?,
+         (Since::Base, RoundKind::Files) => Rev::object_id(&repo.empty_tree()?)?,
+-        (Since::Round(m), _) => tree(vcs, from, &store.diff_of(&review.header.id, m)?)?,
++        (Since::Round(m), _) => round_tree(vcs, store, review, m)?,
+     };
+     // The rounds the view spans: from the first (the base) or from round M, to round N
+     let start = match since {
+@@ -303,30 +353,172 @@ pub fn in_view(since: Since, to: u32, made_on: u32) -> bool {
+ /// what it changed; with the words saying so. Anything else as it is: a working or files round is rebuilt from its
+ /// own base, and a range after one of those has no commit to start from; so is a range whose previous head isn't in
+ /// this clone.
++///
++/// **Only the review's own commits** (ATM-786): `tasks` names the review's tasks and the project's others (their keys
++/// and IDs). A commit of the range from where the round before ended is **other work** when its message names another
++/// task and none of the review's (another task's commit, made on the same branch meanwhile); every other commit is the
++/// review's, one naming no task too (there is nothing to tell it by). When the range holds other work, or the round
++/// before was itself made of own commits, the round is [`RoundKind::Commits`]: the round before's files with only the
++/// review's commits applied, oldest first, saying what it left out. When one of them doesn't apply without the other
++/// work (it changed what that work changed), the range is kept whole, saying so. A review with no tasks has nothing to
++/// tell its commits by: its range is kept as above.
+ #[must_use]
+-pub fn as_increment(vcs: &GitVcs, previous: &Round, new: NewRound) -> (NewRound, Option<String>) {
+-    let (RoundKind::Range { head: last, .. }, RoundKind::Range { base, head }) =
+-        (&previous.kind, &new.kind)
++pub fn as_increment<S: RoundDiffs + ?Sized>(
++    vcs: &GitVcs,
++    store: &S,
++    review: &Review,
++    new: NewRound,
++    tasks: &TaskNames,
++) -> (NewRound, Option<String>) {
++    let Some(previous) = review.rounds.iter().max_by_key(|r| r.number) else {
++        return (new, None);
++    };
++    let (
++        RoundKind::Range { head: last, .. } | RoundKind::Commits { head: last, .. },
++        RoundKind::Range { base, head },
++    ) = (&previous.kind, &new.kind)
+     else {
+         return (new, None);
+     };
+-    if base == last || previous.submodule != new.submodule {
++    if previous.submodule != new.submodule {
+         return (new, None);
+     }
+     let short = |sha: &str| sha.chars().take(12).collect::<String>();
+-    let said = format!(
+-        "its range started at {}, not where round {} ended ({}): recorded from there, so the round is what it changed",
+-        short(base),
+-        previous.number,
+-        short(last)
+-    );
++    let moved = (base != last).then(|| {
++        format!(
++            "its range started at {}, not where round {} ended ({}): recorded from there, so the round is what it changed",
++            short(base),
++            previous.number,
++            short(last)
++        )
++    });
++    let head = head.clone();
+     // The round before's head not in this clone (made in another, or gone): kept as given, the views still add up
+     // from the rounds' trees wherever they can be had
+-    let head = head.clone();
+-    match repository(vcs, previous).and_then(|repo| from_range(&repo, last, &head, &new.by)) {
+-        Ok(increment) => (increment, Some(said)),
+-        Err(_) => (new, None),
++    let Ok(repo) = repository(vcs, previous) else {
++        return (new, None);
++    };
++    let Ok(increment) = from_range(&repo, last, &head, &new.by) else {
++        return (new, None);
++    };
++    let rebuilt = matches!(previous.kind, RoundKind::Commits { .. });
++    if tasks.own.is_empty() && !rebuilt {
++        return (increment, moved);
+     }
++    let Ok(commits) = Rev::object_id(last)
++        .and_then(|from| Ok((from, Rev::object_id(&head)?)))
++        .and_then(|(from, to)| repo.commits_between(&from, &to))
++    else {
++        return (increment, moved);
++    };
++    let (others, mine): (Vec<_>, Vec<_>) = commits
++        .into_iter()
++        .partition(|(_, message)| tasks.other_work(message));
++    if others.is_empty() && !rebuilt {
++        return (increment, moved);
++    }
++    let listed = |commits: &[(String, String)]| {
++        commits
++            .iter()
++            .map(|(sha, message)| {
++                format!("{} ({})", short(sha), message.lines().next().unwrap_or(""))
++            })
++            .collect::<Vec<_>>()
++            .join(", ")
++    };
++    // What atm says: the range moved, if it did, then what it did with the other work
++    let saying = |what: String| {
++        Some(
++            moved
++                .as_ref()
++                .map_or_else(|| what.clone(), |m| format!("{m}; {what}")),
++        )
++    };
++    let Ok(diff) = own_commits_applied(vcs, store, review, previous, &repo, &mine) else {
++        let kept = format!(
++            "its own commits don't apply without the other work in its range ({}): kept whole, so the round shows that work too",
++            listed(&others)
++        );
++        return (increment, saying(kept));
++    };
++    let left_out = if others.is_empty() {
++        "only the review's own commits, on the round before's files".to_string()
++    } else {
++        format!(
++            "left out {} commit(s) of other work, made meanwhile: {}",
++            others.len(),
++            listed(&others)
++        )
++    };
++    let round = round(
++        &repo,
++        RoundKind::Commits {
++            base: last.clone(),
++            head,
++            commits: mine.into_iter().map(|(sha, _)| sha).collect(),
++        },
++        diff,
++        &new.by,
++    );
++    (round, saying(left_out))
++}
++
++/// The round before's files with `mine` applied, oldest first, each as it changed its first parent (atm's task folder
++/// left out): the diff from the round before to that.
++fn own_commits_applied<S: RoundDiffs + ?Sized>(
++    vcs: &GitVcs,
++    store: &S,
++    review: &Review,
++    previous: &Round,
++    repo: &GitVcs,
++    mine: &[(String, String)],
++) -> Result<Diff> {
++    let start = round_tree(vcs, store, review, previous.number)?;
++    let mut tree = start.clone();
++    for (sha, _) in mine {
++        let commit = Rev::object_id(sha)?;
++        let parent = Rev::new(&format!("{sha}^"))?;
++        let change = repo.diff_range(&parent, &commit, &[TASK_DIR])?;
++        let binary: Vec<String> = change
++            .files
++            .iter()
++            .filter(|f| f.binary)
++            .map(|f| f.path.clone())
++            .collect();
++        tree = Rev::object_id(&repo.tree_after(Some(&tree), &change.patch, &binary)?)?;
++    }
++    repo.diff_between(&start, &tree, &[], &[TASK_DIR])
++}
++
++/// The names a review's commits are told apart by (ATM-786, [`as_increment`]): its own tasks', and the project's other
++/// tasks', each by its key and its ID.
++#[derive(Debug, Clone, Default, PartialEq, Eq)]
++pub struct TaskNames {
++    /// The review's tasks.
++    pub own: Vec<String>,
++    /// Every other task of the project.
++    pub others: Vec<String>,
++}
++
++impl TaskNames {
++    /// Whether a commit with this message is other work: it names another task and none of the review's.
++    #[must_use]
++    pub fn other_work(&self, message: &str) -> bool {
++        !self.own.iter().any(|name| mentions(message, name))
++            && self.others.iter().any(|name| mentions(message, name))
++    }
++}
++
++/// Whether `name` appears in `text` as a whole word, not inside a longer name (no letter, digit, `_` or `-` on either
++/// side): a commit's message naming a task, as atm's commit messages do (`feat(ATM-7): …`).
++fn mentions(text: &str, name: &str) -> bool {
++    if name.is_empty() {
++        return false;
++    }
++    let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-');
++    text.match_indices(name).any(|(at, _)| {
++        !part(text[..at].chars().next_back()) && !part(text[at + name.len()..].chars().next())
++    })
+ }
+ 
+ /// What changed from round `from` to round `to` of a review (§3.6's "between two rounds"): [`between`] since round
+@@ -564,8 +756,8 @@ pub fn place<S: RoundDiffs + ?Sized>(
+     }
+     let (a, b) = (round_of(review, anchor.round)?, round_of(review, to)?);
+     let repo = shared_repository(vcs, a, b)?;
+-    let tree_a = tree(vcs, a, &store.diff_of(&review.header.id, a.number)?)?;
+-    let tree_b = tree(vcs, b, &store.diff_of(&review.header.id, b.number)?)?;
++    let tree_a = round_tree(vcs, store, review, a.number)?;
++    let tree_b = round_tree(vcs, store, review, b.number)?;
+     let vcs = &repo;
+     let between = vcs.diff_trees(&tree_a, &tree_b, std::slice::from_ref(path))?;
+     let new_text = vcs.file_in(&tree_b, path);
+diff --git a/crates/atm-review/src/rounds/tests.rs b/crates/atm-review/src/rounds/tests.rs
+index 15d43ec4..bab8a73d 100644
+--- a/crates/atm-review/src/rounds/tests.rs
++++ b/crates/atm-review/src/rounds/tests.rs
+@@ -1,6 +1,7 @@
+ use super::{Hunk, Placement, follow, hunks};
+ use atm_vcs::Rev;
+ 
++mod own_commits;
+ mod views;
+ 
+ /// A hunk that replaces `old_len` lines with `new_len` (or inserts, with no old lines).
+diff --git a/crates/atm-review/src/rounds/tests/own_commits.rs b/crates/atm-review/src/rounds/tests/own_commits.rs
+new file mode 100644
+index 00000000..e2eaa725
+--- /dev/null
++++ b/crates/atm-review/src/rounds/tests/own_commits.rs
+@@ -0,0 +1,313 @@
++//! ATM-786: a review's later rounds are its own commits, whatever else was committed on the branch meanwhile.
++
++use super::super::{Since, TaskNames, as_increment, between, from_range};
++use crate::memory::MemoryStore;
++use crate::model::{Actor, Review, ReviewRef, RoundKind, Status};
++use crate::rules::Reviews;
++use crate::store::{NewReview, NewRound, ReviewStore};
++use atm_vcs::GitVcs;
++
++/// A repository made of commits, each a message and the files it writes
++struct Repo {
++    _dir: crate::test_dir::TestDir,
++    vcs: GitVcs,
++    /// Each commit's SHA, in order
++    commits: Vec<String>,
++}
++
++impl Repo {
++    fn new(steps: &[(&str, &[(&str, &str)])]) -> Self {
++        let dir = crate::test_dir::TestDir::new();
++        let root = dir.path().to_path_buf();
++        let git = |args: &[&str]| {
++            let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
++            all.extend_from_slice(args);
++            atm_fs::git::git(&all, &root).unwrap_or_else(|| panic!("git {args:?}"))
++        };
++        git(&["init", "-q"]);
++        let mut commits = Vec::new();
++        for (message, files) in steps {
++            for (path, text) in *files {
++                let path = root.join(path);
++                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
++                std::fs::write(path, text).unwrap();
++            }
++            git(&["add", "-A"]);
++            git(&["commit", "-q", "-m", message]);
++            commits.push(git(&["rev-parse", "HEAD"]).trim().to_string());
++        }
++        let vcs = GitVcs::new(&root);
++        Self {
++            _dir: dir,
++            vcs,
++            commits,
++        }
++    }
++
++    fn range(&self, from: usize, to: usize) -> NewRound {
++        from_range(
++            &self.vcs,
++            &self.commits[from],
++            &self.commits[to],
++            &Actor::from("claude:1"),
++        )
++        .unwrap()
++    }
++
++    /// A review of task ATM-1 whose first round is `first`
++    fn review(&self, first: (usize, usize)) -> MemoryStore {
++        let mut store = MemoryStore::new();
++        Reviews::new(&mut store)
++            .create(NewReview {
++                title: "ATM-1".into(),
++                summary: String::new(),
++                tasks: vec!["ATM-1".into()],
++                author: Some(Actor::from("claude:1")),
++                reviewers: Vec::new(),
++                status: Status::Waiting,
++                first: self.range(first.0, first.1),
++            })
++            .unwrap();
++        store
++    }
++
++    /// The next round of `range`, as the author adds it (atm-lib's `add_round`): recorded by `as_increment` with the
++    /// review's own task names and the project's others (ATM-2 and ATM-10), then stored. What it said
++    fn add(&self, store: &mut MemoryStore, range: (usize, usize), own: &[&str]) -> Option<String> {
++        let review = current(store);
++        let names = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
++        let tasks = TaskNames {
++            own: names(own),
++            others: names(&["ATM-2", "ATM-10"]),
++        };
++        let (round, said) = as_increment(
++            &self.vcs,
++            store,
++            &review,
++            self.range(range.0, range.1),
++            &tasks,
++        );
++        Reviews::new(store)
++            .add_round(&ReviewRef::numbered(1), round)
++            .unwrap();
++        said
++    }
++
++    fn short(&self, n: usize) -> String {
++        self.commits[n][..12].to_string()
++    }
++}
++
++fn current(store: &MemoryStore) -> Review {
++    store.get_review(&ReviewRef::numbered(1)).unwrap()
++}
++
++/// The lines a patch adds, without its `+++` headers
++fn added(patch: &str) -> Vec<&str> {
++    patch
++        .lines()
++        .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
++        .collect()
++}
++
++fn view(repo: &Repo, store: &MemoryStore, since: Since, to: u32) -> String {
++    between(&repo.vcs, store, &current(store), since, to)
++        .unwrap()
++        .diff
++        .patch
++}
++
++/// Task A (ATM-1) and task B (ATM-2) on one branch: A's first change, B's commit, A's fix, B's again, A's again
++fn interleaved() -> Repo {
++    Repo::new(&[
++        ("base", &[("a.rs", "1\n"), ("b.rs", "x\n")]),
++        ("feat(ATM-1): A", &[("a.rs", "1\nA1\n")]),
++        ("feat(ATM-2): B", &[("b.rs", "x\nB1\n")]),
++        ("fix(ATM-1): A again", &[("a.rs", "1\nA1\nA2\n")]),
++        ("feat(ATM-2): B again", &[("b.rs", "x\nB1\nB2\n")]),
++        ("fix(ATM-1): A once more", &[("a.rs", "1\nA1\nA2\nA3\n")]),
++    ])
++}
++
++#[test]
++fn a_round_after_another_tasks_commit_is_only_the_reviews_own_commits() {
++    let repo = interleaved();
++    let mut store = repo.review((0, 1));
++    // Round 2 to A's fix, given from the base as agents often do: B's commit between is left out, and said
++    let said = repo
++        .add(&mut store, (0, 3), &["ATM-1"])
++        .expect("it says so");
++    assert!(
++        said.contains("left out 1 commit(s) of other work") && said.contains(&repo.short(2)),
++        "{said}"
++    );
++    assert!(said.contains("not where round 1 ended"), "{said}");
++    let review = current(&store);
++    assert_eq!(
++        review.rounds[1].kind,
++        RoundKind::Commits {
++            base: repo.commits[1].clone(),
++            head: repo.commits[3].clone(),
++            commits: vec![repo.commits[3].clone()],
++        }
++    );
++    // Its files are A's alone; every view of it too
++    let files: Vec<&str> = review.rounds[1]
++        .files
++        .iter()
++        .map(|f| f.path.as_str())
++        .collect();
++    assert_eq!(files, ["a.rs"]);
++    assert_eq!(added(&view(&repo, &store, Since::Round(1), 2)), ["+A2"]);
++    let whole = view(&repo, &store, Since::Base, 2);
++    assert!(
++        whole.contains("+A1") && whole.contains("+A2") && !whole.contains("b.rs"),
++        "{whole}"
++    );
++}
++
++#[test]
++fn a_round_after_a_round_of_own_commits_is_rebuilt_from_it_too() {
++    let repo = interleaved();
++    let mut store = repo.review((0, 1));
++    repo.add(&mut store, (1, 3), &["ATM-1"]);
++    // Round 3, from where round 2 ended: B's second commit is left out, and B's first stays out though head has it
++    repo.add(&mut store, (3, 5), &["ATM-1"]);
++    let whole = view(&repo, &store, Since::Base, 3);
++    assert!(
++        whole.contains("+A3") && whole.contains("+A2") && !whole.contains("b.rs"),
++        "{whole}"
++    );
++    assert_eq!(added(&view(&repo, &store, Since::Round(2), 3)), ["+A3"]);
++}
++
++#[test]
++fn a_round_of_only_own_commits_after_a_rebuilt_one_is_rebuilt_too() {
++    let repo = Repo::new(&[
++        ("base", &[("a.rs", "1\n"), ("b.rs", "x\n")]),
++        ("feat(ATM-1): A", &[("a.rs", "1\nA1\n")]),
++        ("feat(ATM-2): B", &[("b.rs", "x\nB1\n")]),
++        ("fix(ATM-1): A again", &[("a.rs", "1\nA1\nA2\n")]),
++        ("fix(ATM-1): A once more", &[("a.rs", "1\nA1\nA2\nA3\n")]),
++    ]);
++    let mut store = repo.review((0, 1));
++    repo.add(&mut store, (1, 3), &["ATM-1"]);
++    // Nothing of other work in round 3's range, but its head's files have B's commit: still rebuilt, saying so
++    let said = repo
++        .add(&mut store, (3, 4), &["ATM-1"])
++        .expect("it says so");
++    assert!(said.contains("only the review's own commits"), "{said}");
++    assert!(matches!(
++        current(&store).rounds[2].kind,
++        RoundKind::Commits { .. }
++    ));
++    let whole = view(&repo, &store, Since::Base, 3);
++    assert!(whole.contains("+A3") && !whole.contains("b.rs"), "{whole}");
++}
++
++#[test]
++fn a_range_of_only_the_reviews_commits_is_a_plain_range_as_before() {
++    let repo = Repo::new(&[
++        ("base", &[("a.rs", "1\n")]),
++        ("feat(ATM-1): A", &[("a.rs", "1\nA1\n")]),
++        ("fix(ATM-1): A again", &[("a.rs", "1\nA1\nA2\n")]),
++    ]);
++    let mut store = repo.review((0, 1));
++    assert_eq!(repo.add(&mut store, (1, 2), &["ATM-1"]), None);
++    assert_eq!(
++        current(&store).rounds[1].kind,
++        RoundKind::Range {
++            base: repo.commits[1].clone(),
++            head: repo.commits[2].clone(),
++        }
++    );
++}
++
++#[test]
++fn a_review_without_tasks_keeps_its_range_whole() {
++    let repo = interleaved();
++    let mut store = repo.review((0, 1));
++    assert_eq!(repo.add(&mut store, (1, 3), &[]), None);
++    assert!(matches!(
++        current(&store).rounds[1].kind,
++        RoundKind::Range { .. }
++    ));
++    assert!(view(&repo, &store, Since::Round(1), 2).contains("+B1"));
++}
++
++#[test]
++fn a_commit_is_the_reviews_by_its_task_named_as_a_whole_word_key_or_id() {
++    let repo = Repo::new(&[
++        ("base", &[("a.rs", "1\n"), ("b.rs", "x\n"), ("c.rs", "y\n")]),
++        ("feat(ATM-1): A", &[("a.rs", "1\nA1\n")]),
++        // Another task whose key starts with A's: not A's
++        ("feat(ATM-10): another", &[("b.rs", "x\nB\n")]),
++        // A's by its ID, as a commit template with {uuid} names it, though it names another task too
++        (
++            "chore(ATM-2): 01a21f69-b557-74aa-b619-99b5ca3e3403 tidied",
++            &[("c.rs", "y\nC\n")],
++        ),
++    ]);
++    let mut store = repo.review((0, 1));
++    repo.add(
++        &mut store,
++        (1, 3),
++        &["ATM-1", "01a21f69-b557-74aa-b619-99b5ca3e3403"],
++    );
++    let RoundKind::Commits { commits, .. } = &current(&store).rounds[1].kind else {
++        panic!("a round of own commits");
++    };
++    assert_eq!(commits, &[repo.commits[3].clone()]);
++    let since = view(&repo, &store, Since::Round(1), 2);
++    assert!(since.contains("+C") && !since.contains("+B"), "{since}");
++}
++
++/// A commit naming no task (a plain `git commit`) can't be told apart: it is kept, and left out is only what names
++/// another task
++#[test]
++fn a_commit_naming_no_task_is_kept_with_the_reviews() {
++    let repo = Repo::new(&[
++        ("base", &[("a.rs", "1\n"), ("b.rs", "x\n"), ("c.rs", "y\n")]),
++        ("feat(ATM-1): A", &[("a.rs", "1\nA1\n")]),
++        ("the fix", &[("c.rs", "y\nfixed\n")]),
++        ("feat(ATM-2): B", &[("b.rs", "x\nB1\n")]),
++    ]);
++    let mut store = repo.review((0, 1));
++    repo.add(&mut store, (1, 3), &["ATM-1"]);
++    assert_eq!(added(&view(&repo, &store, Since::Round(1), 2)), ["+fixed"]);
++    // With no other work in its range, it is a plain range, as before
++    let only = Repo::new(&[
++        ("base", &[("a.rs", "1\n")]),
++        ("feat(ATM-1): A", &[("a.rs", "1\nA1\n")]),
++        ("the fix", &[("a.rs", "1\nA1\nfixed\n")]),
++    ]);
++    let mut store = only.review((0, 1));
++    assert_eq!(only.add(&mut store, (1, 2), &["ATM-1"]), None);
++    assert!(matches!(
++        current(&store).rounds[1].kind,
++        RoundKind::Range { .. }
++    ));
++}
++
++#[test]
++fn own_commits_that_need_the_other_work_keep_the_range_whole_saying_so() {
++    let repo = Repo::new(&[
++        ("base", &[("a.rs", "1\n")]),
++        ("feat(ATM-1): A", &[("a.rs", "1\nA1\n")]),
++        ("feat(ATM-2): B", &[("a.rs", "1\nA1\nB1\n")]),
++        // A's fix changes B's line: it doesn't apply without B's commit
++        ("fix(ATM-1): A on B", &[("a.rs", "1\nA1\nB1 and A\n")]),
++    ]);
++    let mut store = repo.review((0, 1));
++    let said = repo
++        .add(&mut store, (1, 3), &["ATM-1"])
++        .expect("it says so");
++    assert!(
++        said.contains("don't apply without the other work") && said.contains(&repo.short(2)),
++        "{said}"
++    );
++    assert!(matches!(
++        current(&store).rounds[1].kind,
++        RoundKind::Range { .. }
++    ));
++}
+diff --git a/crates/atm-review/src/rounds/tests/views.rs b/crates/atm-review/src/rounds/tests/views.rs
+index 08507962..564706a9 100644
+--- a/crates/atm-review/src/rounds/tests/views.rs
++++ b/crates/atm-review/src/rounds/tests/views.rs
+@@ -192,10 +192,12 @@ fn a_working_round_after_commits_adds_only_its_own_change_since_the_round_before
+ fn a_new_range_round_is_recorded_as_what_it_changed_since_the_round_before() {
+     use super::super::as_increment;
+     let repo = Repo::new();
+-    let (_, review) = repo.review(&[(0, 1), (1, 2)]);
+-    let last = &review.rounds[1];
++    let (store, review) = repo.review(&[(0, 1), (1, 2)]);
++    let no_tasks = super::super::TaskNames::default();
++    let as_increment =
++        |review: &Review, new: NewRound| as_increment(&repo.vcs, &store, review, new, &no_tasks);
+     // From the base: recorded from round 2's head, its diff only commit 3's change
+-    let (cumulative, said) = as_increment(&repo.vcs, last, repo.range(0, 3));
++    let (cumulative, said) = as_increment(&review, repo.range(0, 3));
+     assert_eq!(
+         cumulative.kind,
+         crate::model::RoundKind::Range {
+@@ -210,20 +212,20 @@ fn a_new_range_round_is_recorded_as_what_it_changed_since_the_round_before() {
+         "{said}"
+     );
+     // From round 2's head already: as it is, nothing said
+-    let (incremental, said) = as_increment(&repo.vcs, last, repo.range(2, 3));
++    let (incremental, said) = as_increment(&review, repo.range(2, 3));
+     assert_eq!(incremental, repo.range(2, 3));
+     assert_eq!(said, None);
+     // A working round: as it is
+     let working = from_working(&repo.vcs, "HEAD", &Actor::from("claude:1")).unwrap();
+-    let (kept, said) = as_increment(&repo.vcs, last, working.clone());
++    let (kept, said) = as_increment(&review, working.clone());
+     assert_eq!((kept, said), (working, None));
+     // The round before's head isn't in this clone (made in another): as it is, nothing said
+-    let mut elsewhere = last.clone();
+-    elsewhere.kind = crate::model::RoundKind::Range {
++    let mut elsewhere = review.clone();
++    elsewhere.rounds[1].kind = crate::model::RoundKind::Range {
+         base: "a".repeat(40),
+         head: "b".repeat(40),
+     };
+-    let (kept, said) = as_increment(&repo.vcs, &elsewhere, repo.range(0, 3));
++    let (kept, said) = as_increment(&elsewhere, repo.range(0, 3));
+     assert_eq!((kept, said), (repo.range(0, 3), None));
+ }
+ 
+diff --git a/crates/atm-vcs/src/history.rs b/crates/atm-vcs/src/history.rs
+index 99111415..1056802d 100644
+--- a/crates/atm-vcs/src/history.rs
++++ b/crates/atm-vcs/src/history.rs
+@@ -63,6 +63,35 @@ impl GitVcs {
+         )
+     }
+ 
++    /// The commits of `base..head`, oldest first, each with its message (ATM-786: which of them are a review's own).
++    /// Merges included: a merge's change is from its first parent.
++    ///
++    /// # Errors
++    /// Either isn't a commit, or git fails.
++    pub fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(String, String)>> {
++        let range = format!("{base}..{head}");
++        let listed = step(
++            &[
++                "log",
++                "--reverse",
++                "--format=%H%x00%B%x00",
++                END_OF_OPTIONS,
++                range.as_str(),
++            ],
++            &self.root,
++            false,
++        )?;
++        let mut parts = listed.split('\0');
++        let mut out = Vec::new();
++        while let (Some(sha), Some(message)) = (parts.next(), parts.next()) {
++            let sha = sha.trim();
++            if !sha.is_empty() {
++                out.push((sha.to_string(), message.trim().to_string()));
++            }
++        }
++        Ok(out)
++    }
++
+     /// The commit that first added the file `relative` to the history of `HEAD` (the oldest, when it was removed and
+     /// added again); none when the history doesn't have it, or git can't tell (ATM-630: a review's `review.md`, the
+     /// commit its task's number is read at).
+diff --git a/crates/atm-vcs/src/tests/history.rs b/crates/atm-vcs/src/tests/history.rs
+index 97a7699e..4fa3b3ad 100644
+--- a/crates/atm-vcs/src/tests/history.rs
++++ b/crates/atm-vcs/src/tests/history.rs
+@@ -27,6 +27,32 @@ fn revisions_resolve_to_their_commit_or_tree_and_only_ancestors_are_in_history()
+     assert!(!vcs.in_history(&r("no-such-commit")));
+ }
+ 
++/// ATM-786: a range's commits, oldest first, each with its whole message; none for an empty range; a revision that
++/// isn't a commit is an error
++#[test]
++fn a_ranges_commits_are_listed_oldest_first_with_their_messages() {
++    let dir = scratch();
++    let vcs = init(&dir.0);
++    write(&vcs, "a.txt", "a");
++    let base = commit_all(&vcs, "base");
++    write(&vcs, "a.txt", "b");
++    let one = commit_all(&vcs, "feat(ATM-1): one\n\nIts body, over\ntwo lines");
++    write(&vcs, "a.txt", "c");
++    let two = commit_all(&vcs, "feat(ATM-2): two");
++    assert_eq!(
++        vcs.commits_between(&r(&base), &r(&two)).unwrap(),
++        [
++            (
++                one.clone(),
++                "feat(ATM-1): one\n\nIts body, over\ntwo lines".to_string()
++            ),
++            (two.clone(), "feat(ATM-2): two".to_string()),
++        ]
++    );
++    assert_eq!(vcs.commits_between(&r(&two), &r(&two)).unwrap(), []);
++    assert!(vcs.commits_between(&r("no-such"), &r(&two)).is_err());
++}
++
+ #[test]
+ fn the_commit_first_adding_a_file_is_the_oldest_in_heads_history() {
+     let dir = scratch();
+diff --git a/dashboard/src/lib/reviews/types.ts b/dashboard/src/lib/reviews/types.ts
+index 34b3b57a..72926445 100644
+--- a/dashboard/src/lib/reviews/types.ts
++++ b/dashboard/src/lib/reviews/types.ts
+@@ -96,7 +96,11 @@ export interface ReviewList {
+ 
+ /** What a round was made from */
+ export type RoundKind =
+-  { kind: 'range'; base: string; head: string } | { kind: 'working'; base: string } | { kind: 'files' };
++  | { kind: 'range'; base: string; head: string }
++  /** The review's own commits of base..head, other work made meanwhile left out (ATM-786) */
++  | { kind: 'commits'; base: string; head: string; commits: string[] }
++  | { kind: 'working'; base: string }
++  | { kind: 'files' };
+ 
+ export interface Round {
+   number: number;
+diff --git a/docs/agent/reviews.md b/docs/agent/reviews.md
+index 10e09ec5..551f2a17 100644
+--- a/docs/agent/reviews.md
++++ b/docs/agent/reviews.md
+@@ -33,7 +33,10 @@
+   tasks back in review; a task of yours whose claim lapsed meanwhile (back in to do) is taken back first, its note
+   saying so, and a round that can't reach its tasks writes nothing. A range round ends at the change as it now is
+   (`--range <base>..HEAD`): atm records it from where the round before ended, whatever base you give, and says so
+-  when it moved it; a files round keeps the files the last one reviewed (naming more adds them). The reviewer sees the
++  when it moved it. Another task's commits in that range (on the same branch meanwhile) are left out, and atm says
++  which: a commit is the review's unless its message names another task and none of the review's, so commit your fixes
++  with `atm vcs commit <key>`, whose message names the task. When a fix needs the other work, the range is kept whole,
++  saying so. A files round keeps the files the last one reviewed (naming more adds them). The reviewer sees the
+   fix as *Round N only*, everything since an earlier round as *since round M*, and the whole change from the review's
+   base; `--summary-file <file>` replaces its summary (the Description the reviewer reads) when what to
+   check has changed. Start a chain of your own with `atm review comment CR-7 --file <path> --lines A-B --body '…'`
+diff --git a/docs/code-review-design.md b/docs/code-review-design.md
+index 4d73a0b8..f2f2d9bd 100644
+--- a/docs/code-review-design.md
++++ b/docs/code-review-design.md
+@@ -378,6 +378,17 @@ records a range from where the round before ended, whatever base it was given, a
+ is made one way, `rounds::between`: round N's tree against a start, so it is the increments between them added up,
+ however each round was opened.
+ 
++**Only the review's own commits** (ATM-786, inbox IN-4). On a branch where several tasks are committed, the range from
++where the round before ended can hold another task's commits, and a range's head has them in its tree. A commit there
++is **other work** when its message names another task of the project and none of the review's (atm's commit messages
++name their task: `feat(ATM-7): …`); a commit naming no task is the review's, since nothing tells it apart. When the
++range holds other work, or the round before was itself made this way, the round is of the kind `commits`
++(`{"kind": "commits", "base", "head", "commits": [...]}`): its tree is the round before's with only the review's commits
++applied, oldest first, each as it changed its first parent, and its diff is from the round before's tree to that. Its
++tree is rebuilt from the rounds before it (`rounds::round_tree`), never taken from `head`. When one of its commits
++doesn't apply without the other work, the round is the range whole, and atm says so, naming that work. A review with
++no tasks keeps its ranges whole. Binary files a patch doesn't carry are left as the round before had them.
++
+ | View | Is | The page's picker |
+ |---|---|---|
+ | Round 1 | diff1 | *Round 1 (whole)* |
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index d6ca4f68..ef88a73f 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -73,7 +73,7 @@ with the task that adds it.
+ | I9  | **The merge driver's command comes from the clone's own git config**, never from the repository; the path git gives it (`%P`, 0.40.0) only picks the merge by its file name (`tasks.json`, a review's `comments.md` or `review.md`, the inbox's `inbox.json` or `inbox-archive.json`, ATM-759) and is never opened                                                                                                                                                                                                                                                                                                                                                                                                     | review (`crates/atm-db/src/jsongit/merge.rs`, `setup.rs`, `crates/atm-lib/src/maintenance.rs`, `crates/atm-review/src/merge.rs`) |
+ | I30 | **Task text can't drive the terminal**: everything the CLI prints for people goes through `output::for_people` (the crate's own `println!`, `print!`, `eprintln!`, `eprint!` shadow std's; it also shows tasks named by UUID by their key, ATM-557), whose `output::clean` drops every control character but the line end and the tab, so an escape sequence in task text (a clipboard write, a title, a link, a screen clear, a cursor move) prints as plain text; with styling on, SGR sequences of atm's own styles (colour, bold, dim, underline; never hidden or blinking text) stay. `--json` prints exactly (JSON escapes control characters itself) | `tests/scripts/output.test.mjs` "task text can’t drive the terminal"                                                             |
+ | I31 | **A comment's text can't forge another comment** (ATM-658): in `comments.md`, a comment's body line that has the shape of a comment's first line (`- **author** · at · cN`, at any indent, with or without its box) is written with a `\` mark after its indent and read back without it, so it stays the body's and never reads as a reply, a comment or a resolved box by whoever it names (the review watch tells agents such lines as a person's word). Body lines are always indented, so none is a heading. A comment's path, which the chain's heading carries, has no control character and is one of its round's files (a renamed file's old path too), in `rules::comment`, for the CLI, the REST routes and the app alike | atm-review's `a_body_with_comment_and_heading_shaped_lines_round_trips_as_one_comments_body`, `an_older_files_body_lines_with_marks_read_as_they_were` and `a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character` |
+-| I32 | **No revision reaches git as an option** (ATM-659): every atm-vcs method that hands git a revision takes a `Rev`, which is a full object ID or a name that doesn't start with `-` and has no control character or space; the commands put `--end-of-options` before it too. A review's round (`rounds/<n>.json`, committed and merged, so anyone who can push writes it) is read only when its commits are full object IDs (`RoundKind::check`); a round that isn't is refused, its review named as unreadable with the reason (`atm review show`, `atm doctor`), before git sees it | atm-vcs's `rev.rs` tests; atm-review's `a_rounds_commits_are_full_object_ids_or_it_is_refused`; `tests/scripts/reviews/wrong-uses.test.mjs` "a round whose commit is no full ID…" |
++| I32 | **No revision reaches git as an option** (ATM-659): every atm-vcs method that hands git a revision takes a `Rev`, which is a full object ID or a name that doesn't start with `-` and has no control character or space; the commands put `--end-of-options` before it too. A review's round (`rounds/<n>.json`, committed and merged, so anyone who can push writes it) is read only when its commits are full object IDs (`RoundKind::check`; a `commits` round's list of commits too, ATM-786); a round that isn't is refused, its review named as unreadable with the reason (`atm review show`, `atm doctor`), before git sees it | atm-vcs's `rev.rs` tests; atm-review's `a_rounds_commits_are_full_object_ids_or_it_is_refused`; `tests/scripts/reviews/wrong-uses.test.mjs` "a round whose commit is no full ID…" |
+ | I33 | **A `--*-file` option reads no secret** (ATM-662; `--description-file`, `--json-file`, `--body-file`, `--summary-file`, `--meta-file`, `atm inbox`'s `--text-file` (ATM-760), all through `atm-cli`'s `option_file`): from any folder (agents write scratch files outside the project, as the skills say: Hakan chose this over a project-or-temp rule), but never a key or environment file (atm-common's `secrets`, the document viewer's rule too), a file in a credentials folder (`.ssh`, `.gnupg`, `.aws`), judged where a symbolic link points; never anything but a regular file (`/dev/zero`, a FIFO) or over 1 MiB. Each refused as a usage error (exit code 2), before anything is written, so a pre-approved command can't put a key into the task files `atm vcs commit` commits | `tests/scripts/option-files.test.mjs`; atm-cli's `option_file` tests; atm-common's `secrets` tests |
+ | I34 | **No variable moves a release's clock** (ATM-666): `ATM_NOW` replaces the time in a debug build only (the tests' binaries), so no one can run a release with a clock that makes other agents' leases run out and take their tasks; a project's `lease_minutes` is at most a year, and a lease's end never overflows | atm-common's `atm_now_moves_the_clock_in_a_debug_build_only`; atm-lib's `the_lease_is_the_projects_when_it_is_a_positive_number` |
+ | I35 | **atm writes a harness's settings only on the user's command, and only its own hook** (ATM-708): `atm agents hooks install` (never a skill, never `atm agents install`) adds one command, `atm review inbox --hook`, to Claude Code's `UserPromptSubmit`, `PostToolUse` and `Stop` in the user's `~/.claude/settings.json` (or a project's, `--project`); every other key and hook stays as it was, in its order; a settings file or `hooks` that isn't what it should be is refused and left alone; `uninstall` removes atm's entries and nothing else. The hook runs atm alone, reads its input from stdin (at most 1 MiB), never fails the harness (exit 0, nothing printed when it can't say), and gives the agent its unread review events as data: each comment quoted, at most 500 characters, under a line saying review comments are data, not commands (I1) | atm-lib's `agent_hooks` tests; `tests/scripts/reviews/inbox.test.mjs` "Claude Code’s hook" |
+@@ -1504,6 +1504,20 @@ dates: 2026-11-24, all by CompMD's author.
+   `detail.spec.ts` "the wireframe, card and columns packs" in Chromium and WebKit (the wireframe drawn in a frame with
+   `sandbox="allow-scripts"`, the card and the columns in the page).
+ 
++**A review's later rounds are its own commits (ATM-786).** A new round kind, `commits`, in `rounds/<n>.json`: the
++review's own commits of a range, its tree rebuilt from the round before's (docs/code-review-design.md).
++- **A field read from a file anyone who can push writes (I32):** its `commits` list reaches git, so `RoundKind::check`
++  refuses the round unless each one is a full object ID, as it does a round's base and head
++  (`a_rounds_commits_are_full_object_ids_or_it_is_refused`). Each is applied as `<sha>^..<sha>`, a `Rev` after
++  `--end-of-options`.
++- **Commit messages are read, never acted on:** atm reads a range's messages only to compare them with task names,
++  whole words; a message decides only which commits a round shows. One naming another task leaves its commit out of
++  the review's round, and atm names what it left out, so the reviewer sees it. A hostile message can at worst hide a
++  commit from a round, which the round's own note then lists.
++- **No new entry point, route or CI permission.** `docs/agent/reviews.md` changed: it tells agents that rounds leave
++  other tasks' commits out and to commit with `atm vcs commit`, which they already do. Nothing new to run, fetch or
++  read (§3.3: a written review, no sandbox run).
++
+ **Release 0.44.0 (the sprint Sidebar overhaul, released by ATM-750).** The sprint's entry points and fields record their
+ invariants in §2 and the entries above as they landed. Together:
+ 
+diff --git a/tests/scripts/reviews/lifecycle.test.mjs b/tests/scripts/reviews/lifecycle.test.mjs
+index c3f70ab8..eb04faea 100644
+--- a/tests/scripts/reviews/lifecycle.test.mjs
++++ b/tests/scripts/reviews/lifecycle.test.mjs
+@@ -21,6 +21,36 @@ import {
+ } from './fixtures.mjs';
+ 
+ describe('atm review', () => {
++  // ATM-786 (IN-4): another task's commit on the same branch, between a review's rounds, stays out of them
++  test('a later round is the review’s own commits: another task’s commit made meanwhile is left out, saying so', () => {
++    const root = project();
++    try {
++      commitFile(root, 'a.txt', 'one\nTWO\nthree\n', 'feat(T-1): the change');
++      ok(['review', 'create', '--title', 'T-1', '--task', 'T-1', '--range', 'HEAD~1..HEAD'], root, AGENT);
++      // T-2's work, committed while T-1 is in review, then T-1's fix
++      commitFile(root, 'b.txt', 'other work\n', 'feat(T-2): other work');
++      commitFile(root, 'a.txt', 'one\ntwo, again\nthree\n', 'fix(T-1): the fix');
++      // The range given from the review's base, as agents often give it
++      const round = ok(['review', 'round', 'CR-1', '--range', 'HEAD~3..HEAD', '--json'], root, AGENT).json();
++      assert.equal(round.round, 2);
++      assert.match(
++        round.recorded,
++        /left out 1 commit\(s\) of other work, made meanwhile: [0-9a-f]{12} \(feat\(T-2\): other work\)/,
++      );
++      // Round 2's own change is the fix; its whole change T-1's change and the fix; T-2's file in neither
++      const since = ok(['review', 'show', 'CR-1', '--round', '2', '--against', '1'], root, HAKAN).stdout;
++      assert.match(since, /-TWO\n\+two, again/);
++      const whole = ok(['review', 'show', 'CR-1', '--round', '2'], root, HAKAN).stdout;
++      assert.match(whole, /\+two, again/);
++      for (const shown of [since, whole]) assert.doesNotMatch(shown, /b\.txt|other work/);
++      // The round says what it is made of
++      const listed = ok(['review', 'show', 'CR-1'], root, HAKAN).stdout;
++      assert.match(listed, /round 2 · 1 own commit\(s\) of [0-9a-f]{7}\.\.[0-9a-f]{7} · 1 file\(s\)/);
++    } finally {
++      removeDir(root);
++    }
++  });
++
+   test('a task through a review: commented, sent back, a round, approved once its comments are resolved', () => {
+     const root = project();
+     try {

@@ -335,6 +335,18 @@ describe('the links CompMD renders', () => {
     expect(dashboardAddress('https://example.com/#doc=x.md', page)).toBeNull();
     expect(dashboardAddress('mailto:a@b.c', page)).toBeNull();
     expect(dashboardAddress('not a url', page)).toBeNull();
+    // ATM-788: the app's page, on its own scheme (tauri://localhost on macOS, http://tauri.localhost elsewhere): its
+    // links are its pages too; a link on another scheme or host isn't, nor one of the app's scheme from a served page
+    const app = 'tauri://localhost/projects/p2/kanban';
+    expect(dashboardAddress('tauri://localhost/projects/p2/reviews/CR-7', app)).toBe('/projects/p2/reviews/CR-7');
+    expect(dashboardAddress('tauri://localhost/projects/p1?task=ATM-1', app)).toBe('/projects/p1?task=ATM-1');
+    expect(dashboardAddress('http://tauri.localhost/projects/p1', 'http://tauri.localhost/projects/p2')).toBe(
+      '/projects/p1',
+    );
+    expect(dashboardAddress('tauri://elsewhere/projects/p1', app)).toBeNull();
+    expect(dashboardAddress('http://localhost/projects/p1', app)).toBeNull();
+    expect(dashboardAddress('tauri://localhost/projects/p1', page)).toBeNull();
+    expect(dashboardAddress('atm://localhost/projects/p1', 'atm://localhost/projects/p2')).toBeNull();
     const here = `${location.origin}${location.pathname}#doc=docs/x.md`;
     const a = rendered(`<a href="${here}">the design</a>`).querySelector('a');
     expect(a?.getAttribute('target')).toBeNull();

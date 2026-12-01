@@ -3,6 +3,7 @@
 // the route gives the CompMD document atm wrapped the file in, and CompMd.svelte renders it.
 import { type Fetch, v1DocumentAtUrl, v1DocumentUrl, type Validators } from './api/http';
 import { addressParams, formatAddress } from './address';
+import { normalized, rangeOf, textIndex } from './find';
 import { markdownPlainText } from './plain-text';
 
 /** What the documents route answers (docs/multi-project-api.md §2.6) */
@@ -94,37 +95,17 @@ export function parseTextFragment(fragment: string): TextDirective[] {
   return directives;
 }
 
-/** What a text fragment matches, and the page's text it was matched in: a character's text node and offset */
-const BLOCKS = /^(P|LI|H[1-6]|TD|TH|PRE|BLOCKQUOTE|DIV|SECTION|ARTICLE|TR|DT|DD|FIGCAPTION|SUMMARY)$/;
-
 /**
  * The first place in `root`'s text a directive matches, as a Range, or null: case-insensitive, whitespace collapsed,
- * across inline elements; text in different blocks is apart. `end` makes it a range from the start to the end's
- * first match after it; `prefix` and `suffix` must be just before and after it (whitespace between allowed).
+ * across inline elements; text in different blocks is apart (the page's text as `textIndex` reads it, the find bar's
+ * too, ATM-794). `end` makes it a range from the start to the end's first match after it; `prefix` and `suffix` must
+ * be just before and after it (whitespace between allowed).
  */
 export function findTextFragment(root: Node, directive: TextDirective): Range | null {
   const doc = root.ownerDocument ?? (root as Document);
-  const walker = doc.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
-  let text = '';
-  const where: [Text, number][] = [];
-  let lastBlock: Element | null = null;
-  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-    let block: Element | null = node.parentElement;
-    while (block && block !== root && !BLOCKS.test(block.tagName)) block = block.parentElement;
-    if (lastBlock && block !== lastBlock && !text.endsWith(' ')) {
-      text += ' ';
-      where.push([node, 0]);
-    }
-    lastBlock = block;
-    const value = node.data;
-    for (let i = 0; i < value.length; i++) {
-      const ch = /\s/.test(value[i]) ? ' ' : value[i].toLowerCase();
-      if (ch === ' ' && (text.endsWith(' ') || text === '')) continue;
-      text += ch;
-      where.push([node, i]);
-    }
-  }
-  const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+  const index = textIndex(root);
+  const { text } = index;
+  const norm = normalized;
   const start = norm(directive.start);
   if (!start) return null;
   const end = directive.end ? norm(directive.end) : '';
@@ -139,11 +120,7 @@ export function findTextFragment(root: Node, directive: TextDirective): Range | 
       last = j + end.length;
     }
     if (suffix && !text.slice(last).trimStart().startsWith(suffix)) continue;
-    const range = doc.createRange();
-    range.setStart(where[i][0], where[i][1]);
-    const [endNode, endOffset] = where[last - 1];
-    range.setEnd(endNode, endOffset + 1);
-    return range;
+    return rangeOf(index, i, last, doc);
   }
   return null;
 }

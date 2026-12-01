@@ -1,0 +1,189 @@
+diff --git a/dashboard/src/lib/compmd.ts b/dashboard/src/lib/compmd.ts
+index 591e12c2..9ccec2ce 100644
+--- a/dashboard/src/lib/compmd.ts
++++ b/dashboard/src/lib/compmd.ts
+@@ -514,7 +514,9 @@ export function dashboardAddress(href: string, page: string = location.href): st
+   } catch {
+     return null;
+   }
+-  if (!/^https?:$/.test(url.protocol) || url.origin !== here.origin) return null;
++  // The page's own scheme and host (ATM-788): http(s) under atm serve, and the app's page on its own, tauri://localhost
++  // on macOS (http://tauri.localhost on Windows), whose `origin` WebKit makes opaque, so they are compared, not it
++  if (!/^(https?|tauri):$/.test(url.protocol) || url.protocol !== here.protocol || url.host !== here.host) return null;
+   return isPagePath(url.pathname) ? addressOf(url) : null;
+ }
+ 
+diff --git a/dashboard/src/lib/new-tab-clicks.ts b/dashboard/src/lib/new-tab-clicks.ts
+index a3061c07..7a80c0c3 100644
+--- a/dashboard/src/lib/new-tab-clicks.ts
++++ b/dashboard/src/lib/new-tab-clicks.ts
+@@ -6,15 +6,18 @@ import { withTask } from './routes';
+ 
+ /** The address a click on `target` opens in a new tab, from the page at `address`; null for anything else: a task's
+  * card or row, a document's link, or any link to one of the dashboard's own pages (a review row, a reference; ATM-698:
+- * every card and row is a real link, and this is the one place a click on one opens a tab) */
+-export function newTabAddress(target: Element | null, address: string): string | null {
++ * every card and row is a real link, and this is the one place a click on one opens a tab). `page`, the page's own
++ * URL: the browser's, or the app's on its own scheme (ATM-788) */
++export function newTabAddress(target: Element | null, address: string, page = location.href): string | null {
+   const link = linkAt(target);
+   const href = link ? hrefOf(link) : null;
+   const doc = href ? docOf(href) : null;
+   if (doc) return withDoc(address, doc);
+-  // `#…` links are the text's own (a task's key): the text opens them. Another link to one of the dashboard's pages,
+-  // resolved from the page shown
+-  const own = href && !href.startsWith('#') ? dashboardAddress(new URL(href, location.origin + address).href) : null;
++  // `#…` links are the text's own (a task's key): the text opens them. Another link to one of the dashboard's pages
++  // (a card's code review, ATM-788: the link's, never its card's task), resolved from the page shown: from its URL,
++  // not its origin, which WebKit makes opaque on the app's scheme
++  const shown = new URL(address, page);
++  const own = href && !href.startsWith('#') ? dashboardAddress(new URL(href, shown).href, shown.href) : null;
+   if (own) return own;
+   const task = target?.closest<HTMLElement>('.kanban-card[data-id], .task-card[data-id]')?.dataset.id;
+   return task ? withTask(address, task) : null;
+diff --git a/dashboard/tests/e2e/kanban.spec.ts b/dashboard/tests/e2e/kanban.spec.ts
+index 9af49d71..c2e7c5a3 100644
+--- a/dashboard/tests/e2e/kanban.spec.ts
++++ b/dashboard/tests/e2e/kanban.spec.ts
+@@ -456,6 +456,68 @@ test.describe('Kanban board', () => {
+   });
+ });
+ 
++// ATM-788 (IN-6, IN-7): a card's CR link is a link to the review: ⌘-click (Ctrl elsewhere) opens the review in a new
++// tab, a right-click in the app offers the review's link menu; a plain click still opens it here. Never the card's task
++test.describe('Kanban: a card’s code review link', () => {
++  const withReview = () => {
++    const data = loadFixture('standard');
++    Object.assign(
++      data.tasks.find((t) => t.id === 'T-004')!,
++      {
++        status: 'in_review',
++        code_reviews: [{ id: 'r2', ref: 'CR-2' }],
++      },
++    );
++    return data;
++  };
++  const link = (page: Page) => card(page, 'T-004').locator('.card-review .review-link');
++  const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
++
++  test('⌘-click opens the review in a browser tab of its own; the board stays, no details open', async ({
++    page,
++    tasksServer,
++  }) => {
++    await openDashboard(page, tasksServer, withReview(), { tab: 'kanban' });
++    const [tab] = await Promise.all([page.context().waitForEvent('page'), link(page).click({ modifiers: [modifier] })]);
++    await expect.poll(() => new URL(tab.url()).pathname).toBe(`/projects/${tasksServer.projectId}/reviews/CR-2`);
++    await tab.close();
++    await expect(page.locator('#panel-kanban')).toBeVisible();
++    await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
++  });
++
++  test('in the app: ⌘-click opens the review in a tab of its own; right-click, the review’s link menu', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp();
++    tasksServer.use(withReview());
++    tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
++    await page.goto('/');
++    await expect(page.locator('#panel-kanban')).toBeVisible();
++    const tabs = page.locator('#app-titlebar [role="tab"]');
++    // A tab's name is its label's (aria-labelledby)
++    const named = (n: number) => page.locator(`#app-tab-t${n}-label`);
++    await link(page).click({ modifiers: [modifier] });
++    await expect(tabs).toHaveCount(2);
++    await expect(named(2)).toContainText('CR-2');
++    await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
++    const menu = page.locator('#app-context-menu');
++    await link(page).click({ button: 'right' });
++    await expect(menu.locator('.app-context-item')).toHaveText([
++      'Open',
++      'Open in New Tab',
++      'Open in New Window',
++      'Copy Link',
++    ]);
++    await menu.locator('[data-item="open-tab"]').click();
++    await expect(tabs).toHaveCount(3);
++    await expect(named(3)).toContainText('CR-2');
++    await link(page).click({ button: 'right' });
++    await menu.locator('[data-item="open"]').click();
++    await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/reviews/CR-2$`));
++  });
++});
++
+ test.describe('Kanban: group by sprint', () => {
+   const lanes = (page: Page) => page.locator('.kanban-lane');
+ 
+diff --git a/dashboard/tests/unit/compmd.test.ts b/dashboard/tests/unit/compmd.test.ts
+index 7bb2cfd4..6d3d6186 100644
+--- a/dashboard/tests/unit/compmd.test.ts
++++ b/dashboard/tests/unit/compmd.test.ts
+@@ -335,6 +335,18 @@ describe('the links CompMD renders', () => {
+     expect(dashboardAddress('https://example.com/#doc=x.md', page)).toBeNull();
+     expect(dashboardAddress('mailto:a@b.c', page)).toBeNull();
+     expect(dashboardAddress('not a url', page)).toBeNull();
++    // ATM-788: the app's page, on its own scheme (tauri://localhost on macOS, http://tauri.localhost elsewhere): its
++    // links are its pages too; a link on another scheme or host isn't, nor one of the app's scheme from a served page
++    const app = 'tauri://localhost/projects/p2/kanban';
++    expect(dashboardAddress('tauri://localhost/projects/p2/reviews/CR-7', app)).toBe('/projects/p2/reviews/CR-7');
++    expect(dashboardAddress('tauri://localhost/projects/p1?task=ATM-1', app)).toBe('/projects/p1?task=ATM-1');
++    expect(dashboardAddress('http://tauri.localhost/projects/p1', 'http://tauri.localhost/projects/p2')).toBe(
++      '/projects/p1',
++    );
++    expect(dashboardAddress('tauri://elsewhere/projects/p1', app)).toBeNull();
++    expect(dashboardAddress('http://localhost/projects/p1', app)).toBeNull();
++    expect(dashboardAddress('tauri://localhost/projects/p1', page)).toBeNull();
++    expect(dashboardAddress('atm://localhost/projects/p1', 'atm://localhost/projects/p2')).toBeNull();
+     const here = `${location.origin}${location.pathname}#doc=docs/x.md`;
+     const a = rendered(`<a href="${here}">the design</a>`).querySelector('a');
+     expect(a?.getAttribute('target')).toBeNull();
+diff --git a/dashboard/tests/unit/new-tab-clicks.test.ts b/dashboard/tests/unit/new-tab-clicks.test.ts
+index cb500bab..49d8450e 100644
+--- a/dashboard/tests/unit/new-tab-clicks.test.ts
++++ b/dashboard/tests/unit/new-tab-clicks.test.ts
+@@ -1,4 +1,5 @@
+ import { describe, expect, it } from 'vitest';
++import { menuTargetAt } from '../../src/lib/context-menus';
+ import { followInPlace, newTabAddress, plainClick } from '../../src/lib/new-tab-clicks';
+ import { inBackground, wantsNewTab } from '../../src/lib/tab-actions';
+ 
+@@ -45,6 +46,26 @@ describe('open in a new tab (T-515)', () => {
+     expect(newTabAddress(element('<a href="#task=ATM-1">x</a>', 'a'), here)).toBeNull();
+   });
+ 
++  // ATM-788 (IN-6, IN-7): a card's CR link is the review's, for ⌘-click and the right-click menu alike; the rest of the
++  // card is its task's. In the browser and on the app's own scheme (tauri://localhost on macOS)
++  it('a card’s code review link opens its review, the rest of the card its task, in the browser and in the app', () => {
++    const card = `<div class="kanban-card" data-id="ATM-4"><a class="kanban-card-name card-link" href="/projects/abc/kanban?task=ATM-4">n</a>
++      <div class="card-review"><a class="review-link" href="/projects/abc/reviews/CR-7"><span class="review-link-ref">CR-7</span></a></div>
++      <span class="card-meta">m</span></div>`;
++    const here = '/projects/abc/kanban';
++    for (const page of ['http://localhost:8765/projects/abc/kanban', 'tauri://localhost/projects/abc/kanban']) {
++      expect(newTabAddress(element(card, '.review-link-ref'), here, page), page).toBe('/projects/abc/reviews/CR-7');
++      expect(newTabAddress(element(card, '.review-link'), here, page), page).toBe('/projects/abc/reviews/CR-7');
++      expect(newTabAddress(element(card, '.card-link'), here, page), page).toBe('/projects/abc/kanban?task=ATM-4');
++      expect(newTabAddress(element(card, '.card-meta'), here, page), page).toBe('/projects/abc/kanban?task=ATM-4');
++    }
++    // Right-click: the menu of a link to the review (Open, Open in New Tab, …), not the task's
++    expect(menuTargetAt(element(card, '.review-link-ref'), here)).toEqual({
++      kind: 'link',
++      address: '/projects/abc/reviews/CR-7',
++    });
++  });
++
+   it('a plain click opens in place, any other is left alone; ⇧ keeps the new tab forward, else it is in the background', () => {
+     let opened = 0;
+     const open = () => opened++;
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index ef88a73f..898ef0a9 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -91,7 +91,7 @@ with the task that adds it.
+ 
+ | #   | Invariant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Enforced by                                                                                                                                                         |
+ | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+-| I14 | **Every link from task data is http(s)**, a review's submodule commit link too (ATM-676, built by its host's rules); an image map's `area` and an SVG link are links like `a` (`LINK_SELECTOR`); raw HTML in task text is CompMD's own tags only (`details`, `summary`, `sub`, `sup`, `kbd`, `br`, `a`), without an attribute that runs, styles or loads, and any other shows as text; an ID of `.` or `..` never goes into an API path (`idSegment`) (`safeUrl`); Markdown links are http(s), mailto or `#` (`safeHref`), opening in a new tab without access to the page (in the app, in the user's browser through `open_url`, I25, T-551), except a link to the dashboard's own address, which only moves the page to that page of it (`dashboardAddress`, T-394, T-429), and a relative link in a project's text, which `safeTree` turns into a `#doc=` link the viewer opens through the documents route, never one the browser follows (T-395); Markdown, all of it rendered with CompMD (task text, Help, What's new), loads no image but `data:` and makes no request (`safeTree`, `secureLinks`, T-284) | `tests/unit/url.test.ts`, `stages.test.ts`, `ProjectCard.component.test.ts`, `compmd.test.ts`, `compmd-processor.test.ts`, `detail.spec.ts` "task text with CompMD" |
++| I14 | **Every link from task data is http(s)**, a review's submodule commit link too (ATM-676, built by its host's rules); an image map's `area` and an SVG link are links like `a` (`LINK_SELECTOR`); raw HTML in task text is CompMD's own tags only (`details`, `summary`, `sub`, `sup`, `kbd`, `br`, `a`), without an attribute that runs, styles or loads, and any other shows as text; an ID of `.` or `..` never goes into an API path (`idSegment`) (`safeUrl`); Markdown links are http(s), mailto or `#` (`safeHref`), opening in a new tab without access to the page (in the app, in the user's browser through `open_url`, I25, T-551), except a link to the dashboard's own address, which only moves the page to that page of it (`dashboardAddress`, T-394, T-429: the page's own scheme and host, http(s), or in the app its own `tauri:` page, ATM-788, for the links atm draws, a card's code review; a link in task text is http(s) first, `safeHref`, so one of `tauri:` stays text), and a relative link in a project's text, which `safeTree` turns into a `#doc=` link the viewer opens through the documents route, never one the browser follows (T-395); Markdown, all of it rendered with CompMD (task text, Help, What's new), loads no image but `data:` and makes no request (`safeTree`, `secureLinks`, T-284) | `tests/unit/url.test.ts`, `stages.test.ts`, `ProjectCard.component.test.ts`, `compmd.test.ts`, `compmd-processor.test.ts`, `detail.spec.ts` "task text with CompMD" |
+ | I15 | **No `{@html}` on data**: only on the bundled logo (the icons are Lucide's components since T-432)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `security-invariants.test.ts` (`{@html}` only in `Logo.svelte`)                                                                                                     |
+ | I16 | **The page runs under its CSP**: nothing it does is refused                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | the e2e `cspGuard` fixture (every e2e test)                                                                                                                         |
+ | I17 | **No request leaves localhost**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | the e2e `externalRequestGuard` fixture                                                                                                                              |

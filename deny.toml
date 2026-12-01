@@ -5,6 +5,9 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+# Unsound code anywhere in the tree, not only in the workspace's direct dependencies (cargo-deny's default), which hid
+# RUSTSEC-2024-0429 (glib) while Dependabot reported it (ATM-782)
+unsound = "all"
 # The atm app's tree (T-455, approved by Hakan): crates flagged unmaintained, with no vulnerability and no maintained
 # version to move to yet. Each goes when the crate that brings it in moves on
 ignore = [
@@ -13,15 +16,22 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant: merged into zbus 6; zbus 5 is the single-instance plugin's D-Bus on Linux only" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names: merged into zbus 6; zbus 5 is the single-instance plugin's D-Bus on Linux only" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: merged into zbus 6; zbus 5 is the single-instance plugin's D-Bus on Linux only" },
+  # Unsound, not unmaintained (ATM-782, docs/security-architecture.md §5): the fix is in glib 0.20, but Tauri 2.12
+  # (wry, tao, webkit2gtk) is still on gtk 0.18 and its glib 0.18, though gtk 0.19 (glib 0.22) exists; it goes when
+  # Tauri moves. No crate in the tree calls the unsound iterator
+  { id = "RUSTSEC-2024-0429", reason = "glib 0.18 VariantStrIter: Tauri 2's GTK 3 webview, Linux only; nothing in the tree calls VariantStrIter" },
 ]
 
 [licenses]
 version = 2
 # BSD-2-Clause (Inflector, via specta) and MPL-2.0 (cssparser, selectors, dtoa-short via tauri-utils; option-ext via
 # dirs) came with the atm app (T-455, approved by Hakan): used unmodified, MPL-2.0's copyleft is per file. CC0-1.0
-# (notify, the app's watcher, T-456, approved): public domain
+# (notify, the app's watcher, T-456, approved): public domain. CDLA-Permissive-2.0 (webpki-roots, Mozilla's root
+# certificates as data, via the registry client compmd-host's `client` feature brings, which tauri-plugin-compmd 0.12.0
+# always asks for; approved by Hakan): a permissive licence for data
 allow = [
   "CC0-1.0",
+  "CDLA-Permissive-2.0",
   "MIT",
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception",

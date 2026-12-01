@@ -44,7 +44,8 @@ describe('InboxPage', () => {
   beforeEach(() => {
     loadIntoDashboard(standard);
     dashboard.projectId = 'fixture';
-    where.address = '/projects/fixture/inbox';
+    // Every item listed, whatever became of it
+    where.address = '/projects/fixture/inbox?state=all';
     dashboard.address = where.address;
     for (const f of Object.values(api)) f.mockReset();
     api.loadInbox.mockResolvedValue({ unchanged: false, listing: listing(ITEMS), validators: {} });
@@ -60,12 +61,16 @@ describe('InboxPage', () => {
   it('lists the items by their first line, with the counts; each state its own actions', async () => {
     const { container } = render(InboxPage);
     await waitFor(() => expect(container.querySelectorAll('.inbox-item')).toHaveLength(4));
-    expect(api.loadInbox).toHaveBeenCalledWith('fixture', 'created', false, undefined, undefined);
+    // Every item asked for: the filters are read from them (ATM-798)
+    expect(api.loadInbox).toHaveBeenCalledWith('fixture', 'all', false, undefined, undefined);
     expect(row(container, 'IN-4').querySelector('.inbox-title')).toHaveTextContent('Scroll to the moved card');
     expect([...container.querySelectorAll('.inbox-chip')].map((c) => c.textContent)).toEqual([
-      'Open2',
+      'Not processed2',
+      'Tasks created1',
+      'Planned0',
+      'In progress0',
+      'Closed0',
       'Discarded1',
-      'Injected1',
       'All4',
     ]);
     const actions = (id: string) =>
@@ -83,7 +88,10 @@ describe('InboxPage', () => {
     expect(row(container, 'IN-4').querySelector('.inbox-from')).toBeNull();
     // Injected: its tasks, this project's a link to its details here, another's as text
     const tasks = row(container, 'IN-1').querySelector('.inbox-tasks')!;
-    expect(tasks.querySelector('a[data-task="T-001"]')).toHaveAttribute('href', '/projects/fixture/inbox?task=T-001');
+    expect(tasks.querySelector('a[data-task="T-001"]')).toHaveAttribute(
+      'href',
+      '/projects/fixture/inbox?state=all&task=T-001',
+    );
     expect(tasks).toHaveTextContent('LFB-5');
     expect(tasks.querySelector('a[data-task="LFB-5"]')).toBeNull();
     // Without states in the answer, the keys alone
@@ -116,6 +124,59 @@ describe('InboxPage', () => {
       ['In Progress', 'active', 'Theirs'],
       ['not found', 'missing', 'atm can’t find this task'],
     ]);
+  });
+
+  // ATM-798 (IN-16): an injected item under what became of its tasks, each filter with its count
+  it('the filters: not processed, by what became of the tasks, discarded, all; each lists its items', async () => {
+    const injected = (id: string, task_states: InboxListing['items'][number]['task_states']) => ({
+      id,
+      text: id,
+      state: 'injected' as const,
+      tasks: task_states!.map((s) => s.key),
+      task_states,
+    });
+    api.loadInbox.mockResolvedValue({
+      unchanged: false,
+      listing: listing([
+        { id: 'IN-9', text: 'open', state: 'created' },
+        injected('IN-8', [{ key: 'T-1', found: true, status: 'todo', kind: 'todo' }]),
+        injected('IN-7', [{ key: 'T-2', found: true, status: 'todo', kind: 'todo', sprint: 'S1' }]),
+        injected('IN-6', [
+          { key: 'T-3', found: true, status: 'done', kind: 'done', sprint: 'S1' },
+          { key: 'T-4', found: true, status: 'todo', kind: 'todo' },
+        ]),
+        injected('IN-5', [{ key: 'T-5', found: true, status: 'done', kind: 'done', archived: true }]),
+        { id: 'IN-2', text: 'no', state: 'discarded', reason: 'No.' },
+      ]),
+      validators: {},
+    });
+    const { container, rerender } = render(InboxPage);
+    await waitFor(() => expect(container.querySelectorAll('.inbox-item')).toHaveLength(6));
+    expect([...container.querySelectorAll('.inbox-chip')].map((c) => c.textContent)).toEqual([
+      'Not processed1',
+      'Tasks created1',
+      'Planned1',
+      'In progress1',
+      'Closed1',
+      'Discarded1',
+      'All6',
+    ]);
+    const listed = () => [...container.querySelectorAll<HTMLElement>('.inbox-item')].map((i) => i.dataset.item);
+    for (const [state, ids] of [
+      ['created', ['IN-9']],
+      ['tasks', ['IN-8']],
+      ['planned', ['IN-7']],
+      ['progress', ['IN-6']],
+      ['closed', ['IN-5']],
+    ] as const) {
+      where.address = `/projects/fixture/inbox?state=${state}`;
+      dashboard.address = where.address;
+      await rerender({});
+      await waitFor(() => expect(listed()).toEqual(ids));
+      expect(container.querySelector(`.inbox-chip[data-state="${state}"]`)).toHaveAttribute('aria-pressed', 'true');
+    }
+    // Another filter is the same answer: not asked again
+    expect(api.loadInbox).toHaveBeenCalledTimes(1);
   });
 
   it('the rest of an item’s text on a click on its title', async () => {
@@ -158,8 +219,11 @@ describe('InboxPage', () => {
     where.address = '/projects/fixture/inbox?state=discarded&archived=1';
     dashboard.address = where.address;
     const { container } = render(InboxPage);
-    await waitFor(() => expect(api.loadInbox).toHaveBeenCalledWith('fixture', 'discarded', true, undefined, undefined));
+    await waitFor(() => expect(api.loadInbox).toHaveBeenCalledWith('fixture', 'all', true, undefined, undefined));
     expect(container.querySelector('[data-state="discarded"]')).toHaveAttribute('aria-pressed', 'true');
+    // Only the discarded one listed
+    await waitFor(() => expect(container.querySelectorAll('.inbox-item')).toHaveLength(1));
+    expect(row(container, 'IN-2')).toBeTruthy();
     expect(container.querySelector<HTMLInputElement>('#inbox-archived')!.checked).toBe(true);
     await fireEvent.click(container.querySelector('.inbox-chip[data-state="all"]')!);
     expect(navigate).toHaveBeenLastCalledWith('/projects/fixture/inbox?state=all&archived=1');
@@ -194,6 +258,8 @@ describe('InboxPage', () => {
   });
 
   it('an empty inbox says how it is used; one that can’t be read, why', async () => {
+    where.address = '/projects/fixture/inbox';
+    dashboard.address = where.address;
     api.loadInbox.mockResolvedValue({ unchanged: false, listing: listing([]), validators: {} });
     const one = render(InboxPage);
     await waitFor(() => expect(one.container.querySelector('#inbox-empty')).toHaveTextContent('/atm-triage-inbox'));

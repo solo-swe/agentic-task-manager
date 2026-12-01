@@ -68,7 +68,7 @@ fn holder_then(reviews: &FileStore, header: &ReviewHeader, key: &str) -> Option<
         .filter(|r| r.submodule.is_none())
     {
         match round.kind {
-            RoundKind::Range { head, .. } => commits.push(head),
+            RoundKind::Range { head, .. } | RoundKind::Commits { head, .. } => commits.push(head),
             RoundKind::Working { base } => commits.push(base),
             RoundKind::Files => {}
         }

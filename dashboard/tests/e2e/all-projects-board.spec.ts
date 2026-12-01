@@ -97,6 +97,88 @@ test.describe('All projects board', () => {
     await expect(column(page, 'todo').locator('.kanban-count')).toHaveText('13');
   });
 
+  // ATM-795 (IN-13): each project's cards marked with its colour, a legend naming them; a colour picked is kept
+  test('each project’s cards carry its colour, the legend names them; a colour picked is kept after a reload', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openBoard(page, tasksServer);
+    const stripe = (project: string) =>
+      page
+        .locator(`#all-board .board-card[data-project="${project}"]`)
+        .first()
+        .evaluate((el) => getComputedStyle(el, '::after').backgroundColor);
+    const [shop, blog] = [await stripe('shop'), await stripe('blog')];
+    expect(shop).not.toBe(blog);
+    expect(shop).not.toBe('rgba(0, 0, 0, 0)');
+    const legend = page.locator('#board-legend');
+    // In the workspace's order of projects, as the board has them
+    await expect(legend.locator('.board-legend-item')).toHaveText([/Blog/, /Shop/]);
+    // Blog's swatch: another colour, the first of the palette that isn't its own
+    const item = legend.locator('.board-legend-item[data-project="blog"]');
+    const own = Number(await item.getAttribute('data-color'));
+    const other = own === 0 ? 1 : 0;
+    const swatch = item.locator('.board-legend-swatch');
+    await swatch.click();
+    // The menu opens just under its swatch, over the board, not after it (CR-197)
+    const [at, menu] = [await swatch.boundingBox(), await page.locator('.board-legend-menu').boundingBox()];
+    expect(menu!.y).toBeGreaterThan(at!.y);
+    expect(menu!.y - (at!.y + at!.height)).toBeLessThan(20);
+    await page.locator(`.board-legend-choice[data-index="${other}"]`).click();
+    await expect(item).toHaveAttribute('data-color', String(other));
+    const picked = await stripe('blog');
+    expect(picked).not.toBe(blog);
+    await page.reload();
+    await expect(page.locator('#all-board')).toBeVisible();
+    await expect(page.locator('#board-legend .board-legend-item[data-project="blog"]')).toHaveAttribute(
+      'data-color',
+      String(other),
+    );
+    expect(await stripe('blog')).toBe(picked);
+  });
+
+  // ATM-796 (IN-14): the projects the Omniboard shows chosen; the address and the browser keep the choice
+  test('a project left out leaves the board and the List; a reload and the address keep it; None and All', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openBoard(page, tasksServer);
+    const projects = page.locator('#board-projects');
+    await expect(projects).toContainText('All projects');
+    await projects.click();
+    await page.locator('#board-projects-menu [data-project="shop"]').click();
+    await page.keyboard.press('Escape');
+    // The fixture's own project is the third
+    await expect(projects).toContainText('2 of 3 projects');
+    await expect(ids(page, 'todo')).toHaveText(['B-1']);
+    await expect(page.locator('#all-board .board-card[data-project="shop"]')).toHaveCount(0);
+    await expect(page).toHaveURL(/[?&]hide=shop(&|$)/);
+
+    // A reload keeps it, and so does the List
+    await page.reload();
+    await expect(ids(page, 'todo')).toHaveText(['B-1']);
+    await page.locator('#overview-tab-list').click();
+    await expect(page).toHaveURL(/\/list\?.*hide=shop/);
+    await expect(page.locator('#overview-panel')).not.toContainText('Password reset');
+    await expect(page.locator('#overview-panel')).toContainText('RSS feed');
+
+    // Remembered without the address saying: the plain board's address gets it back
+    await page.goto('/board');
+    await expect(page).toHaveURL(/[?&]hide=shop(&|$)/);
+    await expect(ids(page, 'todo')).toHaveText(['B-1']);
+
+    // None: nothing on the board, and it says why; All: every project again, and no parameter
+    await projects.click();
+    await page.locator('#board-projects-menu [data-choice="none"]').click();
+    await expect(page.locator('#board-none-shown')).toBeVisible();
+    await expect(page.locator('#all-board')).toHaveCount(0);
+    await expect(projects).toContainText('No projects');
+    await page.locator('#board-projects-menu [data-choice="all"]').click();
+    await page.keyboard.press('Escape');
+    await expect(ids(page, 'todo')).toHaveText(['B-1', 'T-008', 'T-009']);
+    await expect(page).not.toHaveURL(/hide=/);
+  });
+
   test('cards: the project chip, the badges, and the column’s line', async ({ page, tasksServer }) => {
     await openBoard(page, tasksServer);
     const b1 = page.locator('#all-board .board-card[data-project="blog"][data-id="B-1"]');

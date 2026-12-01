@@ -63,6 +63,35 @@ impl GitVcs {
         )
     }
 
+    /// The commits of `base..head`, oldest first, each with its message (ATM-786: which of them are a review's own).
+    /// Merges included: a merge's change is from its first parent.
+    ///
+    /// # Errors
+    /// Either isn't a commit, or git fails.
+    pub fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(String, String)>> {
+        let range = format!("{base}..{head}");
+        let listed = step(
+            &[
+                "log",
+                "--reverse",
+                "--format=%H%x00%B%x00",
+                END_OF_OPTIONS,
+                range.as_str(),
+            ],
+            &self.root,
+            false,
+        )?;
+        let mut parts = listed.split('\0');
+        let mut out = Vec::new();
+        while let (Some(sha), Some(message)) = (parts.next(), parts.next()) {
+            let sha = sha.trim();
+            if !sha.is_empty() {
+                out.push((sha.to_string(), message.trim().to_string()));
+            }
+        }
+        Ok(out)
+    }
+
     /// The commit that first added the file `relative` to the history of `HEAD` (the oldest, when it was removed and
     /// added again); none when the history doesn't have it, or git can't tell (ATM-630: a review's `review.md`, the
     /// commit its task's number is read at).

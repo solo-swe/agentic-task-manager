@@ -1,0 +1,822 @@
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index f0e11392..0d32199e 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -2687,6 +2687,18 @@ button.repo-ref {
+   height: 0;
+   z-index: 5;
+ }
++/* The find bar (ATM-794): the contents' way, at the body's top right corner, taking no room as the document scrolls */
++.doc-find {
++  position: sticky;
++  top: 0;
++  height: 0;
++  z-index: 6;
++}
++.doc-find > * {
++  position: absolute;
++  top: calc(var(--space-3) - var(--doc-body-pad));
++  right: calc(var(--space-3) - var(--doc-body-pad));
++}
+ .doc-toc-box {
+   position: absolute;
+   top: calc(var(--space-3) - var(--doc-body-pad));
+@@ -2801,6 +2813,15 @@ button.repo-ref {
+   background-color: color-mix(in srgb, var(--yellow) 45%, transparent);
+   color: inherit;
+ }
++/* The find bar's matches (ATM-794, lib/find.ts): every one marked, the one gone to stronger */
++::highlight(atm-find) {
++  background-color: color-mix(in srgb, var(--yellow) 30%, transparent);
++  color: inherit;
++}
++::highlight(atm-find-current) {
++  background-color: color-mix(in srgb, var(--yellow) 75%, transparent);
++  color: inherit;
++}
+ .doc-note {
+   max-width: 820px;
+   margin: 0 auto var(--space-6);
+diff --git a/dashboard/src/lib/documents.ts b/dashboard/src/lib/documents.ts
+index 7cc4c963..d914848a 100644
+--- a/dashboard/src/lib/documents.ts
++++ b/dashboard/src/lib/documents.ts
+@@ -3,6 +3,7 @@
+ // the route gives the CompMD document atm wrapped the file in, and CompMd.svelte renders it.
+ import { type Fetch, v1DocumentAtUrl, v1DocumentUrl, type Validators } from './api/http';
+ import { addressParams, formatAddress } from './address';
++import { normalized, rangeOf, textIndex } from './find';
+ import { markdownPlainText } from './plain-text';
+ 
+ /** What the documents route answers (docs/multi-project-api.md §2.6) */
+@@ -94,37 +95,17 @@ export function parseTextFragment(fragment: string): TextDirective[] {
+   return directives;
+ }
+ 
+-/** What a text fragment matches, and the page's text it was matched in: a character's text node and offset */
+-const BLOCKS = /^(P|LI|H[1-6]|TD|TH|PRE|BLOCKQUOTE|DIV|SECTION|ARTICLE|TR|DT|DD|FIGCAPTION|SUMMARY)$/;
+-
+ /**
+  * The first place in `root`'s text a directive matches, as a Range, or null: case-insensitive, whitespace collapsed,
+- * across inline elements; text in different blocks is apart. `end` makes it a range from the start to the end's
+- * first match after it; `prefix` and `suffix` must be just before and after it (whitespace between allowed).
++ * across inline elements; text in different blocks is apart (the page's text as `textIndex` reads it, the find bar's
++ * too, ATM-794). `end` makes it a range from the start to the end's first match after it; `prefix` and `suffix` must
++ * be just before and after it (whitespace between allowed).
+  */
+ export function findTextFragment(root: Node, directive: TextDirective): Range | null {
+   const doc = root.ownerDocument ?? (root as Document);
+-  const walker = doc.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
+-  let text = '';
+-  const where: [Text, number][] = [];
+-  let lastBlock: Element | null = null;
+-  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+-    let block: Element | null = node.parentElement;
+-    while (block && block !== root && !BLOCKS.test(block.tagName)) block = block.parentElement;
+-    if (lastBlock && block !== lastBlock && !text.endsWith(' ')) {
+-      text += ' ';
+-      where.push([node, 0]);
+-    }
+-    lastBlock = block;
+-    const value = node.data;
+-    for (let i = 0; i < value.length; i++) {
+-      const ch = /\s/.test(value[i]) ? ' ' : value[i].toLowerCase();
+-      if (ch === ' ' && (text.endsWith(' ') || text === '')) continue;
+-      text += ch;
+-      where.push([node, i]);
+-    }
+-  }
+-  const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
++  const index = textIndex(root);
++  const { text } = index;
++  const norm = normalized;
+   const start = norm(directive.start);
+   if (!start) return null;
+   const end = directive.end ? norm(directive.end) : '';
+@@ -139,11 +120,7 @@ export function findTextFragment(root: Node, directive: TextDirective): Range |
+       last = j + end.length;
+     }
+     if (suffix && !text.slice(last).trimStart().startsWith(suffix)) continue;
+-    const range = doc.createRange();
+-    range.setStart(where[i][0], where[i][1]);
+-    const [endNode, endOffset] = where[last - 1];
+-    range.setEnd(endNode, endOffset + 1);
+-    return range;
++    return rangeOf(index, i, last, doc);
+   }
+   return null;
+ }
+diff --git a/dashboard/src/lib/documents/DocumentViewer.svelte b/dashboard/src/lib/documents/DocumentViewer.svelte
+index 0bbb8a81..9ba5f26d 100644
+--- a/dashboard/src/lib/documents/DocumentViewer.svelte
++++ b/dashboard/src/lib/documents/DocumentViewer.svelte
+@@ -23,6 +23,8 @@
+   import type { DocumentRefresh, DocumentSource } from './source';
+   import DocumentPage from './DocumentPage.svelte';
+   import Icon from '../ui/Icon.svelte';
++  import FindBar from '../ui/FindBar.svelte';
++  import { findAll, markMatches, stepped } from '../find';
+ 
+   // The document viewer (docs/compmd-viewer-design.md §2, §6): a window over the details panel showing a file of the
+   // project, as CompMD renders the document atm wraps it in. It moves by its title bar and resizes from its corner,
+@@ -419,10 +421,65 @@
+   }
+ 
+   // Escape is the viewer's Back, before the details panel under it sees it
++  // Find in the document (ATM-794): ⌘F (Ctrl+F) while the viewer is open; the matches in what CompMD drew, marked
++  // (lib/find.ts) and gone to in the viewer's own scrolling
++  let finding = $state(false);
++  let findQuery = '';
++  let found = $state.raw<Range[]>([]);
++  let foundAt = $state(-1);
++  function search(query: string) {
++    findQuery = query;
++    const page = pageEl?.querySelector('.compmd-page');
++    found = page && query.trim() ? findAll(page, query) : [];
++    foundAt = found.length ? 0 : -1;
++    showFound();
++  }
++  /** The match shown marked, and in view: scrolled to only when it is out of it */
++  function showFound() {
++    markMatches(found, foundAt);
++    const range = found[foundAt];
++    const body = pageEl?.closest('.doc-body');
++    if (!range || !body) return;
++    const [box, view] = [range.getBoundingClientRect(), body.getBoundingClientRect()];
++    if (box.top >= view.top + 48 && box.bottom <= view.bottom - 16) return;
++    body.scrollTo({ top: Math.max(0, box.top - view.top + body.scrollTop - view.height / 3) });
++  }
++  function stepFound(step: 1 | -1) {
++    // Drawn again since (a refresh, another file): found again, from the same place
++    if (found.some((r) => !r.startContainer.isConnected)) {
++      const at = foundAt;
++      search(findQuery);
++      foundAt = Math.min(at, found.length - 1);
++    }
++    foundAt = stepped(foundAt, found.length, step);
++    showFound();
++  }
++  function closeFind() {
++    finding = false;
++    found = [];
++    foundAt = -1;
++    markMatches([], -1);
++  }
++  $effect(() => {
++    if (!open) untrack(closeFind);
++  });
++
+   function onKeydownCapture(e: KeyboardEvent) {
++    if (open && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
++      // The viewer's find, never the browser's (it doesn't reach CompMD's frames) nor the page's under it
++      e.preventDefault();
++      e.stopImmediatePropagation();
++      if (finding) document.querySelector<HTMLInputElement>('#find-input')?.select();
++      finding = true;
++      return;
++    }
+     if (!open || e.key !== 'Escape') return;
+     e.stopImmediatePropagation();
+     e.preventDefault();
++    if (finding) {
++      closeFind(); // the find bar first, then the contents, then the viewer
++      return;
++    }
+     if (tocOpen) {
+       tocOpen = false; // the contents first, then the viewer
+       return;
+@@ -499,6 +556,12 @@
+       }}
+       onclick={clearTextFragment}
+     >
++      {#if finding}
++        <!-- The find bar (ATM-794): at the body's top right as it scrolls, over the document, taking no room in it -->
++        <div class="doc-find">
++          <FindBar count={found.length} current={foundAt} onquery={search} onstep={stepFound} onclose={closeFind} />
++        </div>
++      {/if}
+       {#if doc && toc.length >= 2}
+         <!-- The contents: one box in the viewer's top left corner (ATM-729), in view as it scrolls. Closed, it is a faint
+              button; hovered or focused, the box itself grows into the list, so the pointer is already inside it -->
+diff --git a/dashboard/src/lib/find.ts b/dashboard/src/lib/find.ts
+new file mode 100644
+index 00000000..9c66a7dd
+--- /dev/null
++++ b/dashboard/src/lib/find.ts
+@@ -0,0 +1,99 @@
++// Finding text in what CompMD drew (ATM-794: the find bar of the document viewer and a review's diffs; T-391: a link's
++// text fragment): the page's text read once, as a reader sees it, and each match a Range over the text nodes it spans.
++// Nothing is changed in the page: the matches are marked with the CSS Custom Highlight API.
++
++/** The elements whose text is apart from the text around them: read with a space between, so their words never run
++ * together */
++const BLOCKS = /^(P|LI|H[1-6]|TD|TH|PRE|BLOCKQUOTE|DIV|SECTION|ARTICLE|TR|DT|DD|FIGCAPTION|SUMMARY)$/;
++
++/** A root's text as it reads (whitespace collapsed to one space, lower case, a space between blocks) and, for each of
++ * its characters, the text node and the offset in it it came from */
++export interface TextIndex {
++  text: string;
++  where: [Text, number][];
++}
++
++/** `root`'s text, indexed: across inline elements (a highlighted token, a link) one run; blocks apart */
++export function textIndex(root: Node): TextIndex {
++  const doc = root.ownerDocument ?? (root as Document);
++  const walker = doc.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
++  let text = '';
++  const where: [Text, number][] = [];
++  let lastBlock: Element | null = null;
++  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
++    let block: Element | null = node.parentElement;
++    while (block && block !== root && !BLOCKS.test(block.tagName)) block = block.parentElement;
++    if (lastBlock && block !== lastBlock && !text.endsWith(' ')) {
++      text += ' ';
++      where.push([node, 0]);
++    }
++    lastBlock = block;
++    const value = node.data;
++    for (let i = 0; i < value.length; i++) {
++      const ch = /\s/.test(value[i]) ? ' ' : value[i].toLowerCase();
++      if (ch === ' ' && (text.endsWith(' ') || text === '')) continue;
++      text += ch;
++      where.push([node, i]);
++    }
++  }
++  return { text, where };
++}
++
++/** What a query looks for in an index's text: its whitespace collapsed, trimmed and lower-cased, as the text is */
++export function normalized(query: string): string {
++  return query.replace(/\s+/g, ' ').trim().toLowerCase();
++}
++
++/** Where `query` starts in `text` (both as `normalized` makes them), every match, in order, none overlapping; none for
++ * an empty query */
++export function matchStarts(text: string, query: string): number[] {
++  if (!query) return [];
++  const starts: number[] = [];
++  for (let i = text.indexOf(query); i >= 0; i = text.indexOf(query, i + query.length)) starts.push(i);
++  return starts;
++}
++
++/** The Range of the index's characters `from` to `to` (exclusive) */
++export function rangeOf(index: TextIndex, from: number, to: number, doc: Document): Range {
++  const range = doc.createRange();
++  range.setStart(index.where[from][0], index.where[from][1]);
++  const [endNode, endOffset] = index.where[to - 1];
++  range.setEnd(endNode, endOffset + 1);
++  return range;
++}
++
++/** Every match of `query` in `root`'s text, as Ranges, in the order they read: case-insensitive, whitespace
++ * collapsed, across inline elements; a block's end and the next one's start a space apart */
++export function findAll(root: Node, query: string): Range[] {
++  const wanted = normalized(query);
++  if (!wanted) return [];
++  const doc = root.ownerDocument ?? (root as Document);
++  const index = textIndex(root);
++  return matchStarts(index.text, wanted).map((i) => rangeOf(index, i, i + wanted.length, doc));
++}
++
++/** The names the find bar's marks go by (styled in app.css as ::highlight(…)) */
++export const FIND_HIGHLIGHT = 'atm-find';
++export const FIND_CURRENT = 'atm-find-current';
++
++/** Mark `ranges`, `current` apart (none: no marks at all); where the browser has no Custom Highlight API, nothing */
++export function markMatches(ranges: Range[], current: number) {
++  if (typeof CSS === 'undefined' || !('highlights' in CSS)) return;
++  if (ranges.length === 0) {
++    CSS.highlights.delete(FIND_HIGHLIGHT);
++    CSS.highlights.delete(FIND_CURRENT);
++    return;
++  }
++  CSS.highlights.set(FIND_HIGHLIGHT, new Highlight(...ranges.filter((_, i) => i !== current)));
++  const shown = ranges[current];
++  if (shown) CSS.highlights.set(FIND_CURRENT, new Highlight(shown));
++  else CSS.highlights.delete(FIND_CURRENT);
++}
++
++/** The match after (`step` 1) or before (-1) `current` of `count`, round from the last to the first and back; -1 for
++ * none */
++export function stepped(current: number, count: number, step: 1 | -1): number {
++  if (count === 0) return -1;
++  if (current < 0) return step === 1 ? 0 : count - 1;
++  return (current + step + count) % count;
++}
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index 40590a20..184c0a9c 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -7,6 +7,8 @@
+   import { formatWhen } from '../format';
+   import { readStored, writeStored } from '../prefs';
+   import Icon from '../ui/Icon.svelte';
++  import FindBar from '../ui/FindBar.svelte';
++  import { findAll, markMatches, normalized, stepped } from '../find';
+   import { park, unpark } from '../tab-parked';
+   import ChainBox from './ChainBox.svelte';
+   import ComposerActions from './ComposerActions.svelte';
+@@ -596,7 +598,102 @@
+     findTop();
+   }
+ 
++  // Find in the diffs (ATM-794): ⌘F (Ctrl+F) on the Diffs tab. The files drawn are searched as they read (lib/find.ts),
++  // both sides, their paths and comments too; the files further down, not drawn yet, by their patch, counted apart,
++  // and gone to by next once the drawn ones are passed: the page draws only the files near the view
++  let finding = $state(false);
++  let findQuery = '';
++  let found = $state.raw<Range[]>([]);
++  let foundAt = $state(-1);
++  let foundElsewhere = $state.raw<string[]>([]);
++  const isDrawn = (path: string) => !!cardOf(path)?.querySelector('.diff-line, .compmd-page');
++  const cardPathOf = (range: Range) =>
++    range.startContainer.parentElement?.closest<HTMLElement>('.review-file-card')?.dataset.file ?? null;
++  function search(query: string, keepAt: string | null = null) {
++    findQuery = query;
++    const wantedText = normalized(query);
++    const cards = list ? [...list.querySelectorAll<HTMLElement>('.review-file-card')] : [];
++    found = wantedText ? cards.flatMap((card) => findAll(card, query)) : [];
++    const drawnWith = new Set(found.map(cardPathOf));
++    foundElsewhere = wantedText
++      ? files
++          .filter((f) => !drawnWith.has(f.path) && !isDrawn(f.path) && normalized(f.patch).includes(wantedText))
++          .map((f) => f.path)
++      : [];
++    const first = keepAt === null ? 0 : found.findIndex((r) => cardPathOf(r) === keepAt);
++    foundAt = found.length ? Math.max(0, first) : -1;
++    showFound();
++  }
++  function showFound() {
++    markMatches(found, foundAt);
++    const range = found[foundAt];
++    const el = list;
++    if (!range || !el) return;
++    if (pinned) release();
++    const [box, view] = [range.getBoundingClientRect(), el.getBoundingClientRect()];
++    if (box.top >= view.top + 48 && box.bottom <= view.bottom - 16) return;
++    el.scrollTop += box.top - view.top - view.height / 3;
++  }
++  /** The next file further down (or back up) with the text, not drawn yet, from the match shown */
++  function elsewhereFrom(step: 1 | -1): string | null {
++    if (!foundElsewhere.length) return null;
++    const at = files.findIndex((f) => f.path === (found[foundAt] ? cardPathOf(found[foundAt]) : atFile));
++    const order = files.map((f) => f.path).filter((p) => foundElsewhere.includes(p));
++    const index = (p: string) => files.findIndex((f) => f.path === p);
++    return step === 1
++      ? (order.find((p) => index(p) > at) ?? null)
++      : ([...order].reverse().find((p) => index(p) < at) ?? null);
++  }
++  async function stepFound(step: 1 | -1) {
++    if (found.some((r) => !r.startContainer.isConnected))
++      search(findQuery, found[foundAt] ? cardPathOf(found[foundAt]) : null);
++    const past = step === 1 ? foundAt + 1 >= found.length : foundAt - 1 < 0;
++    const there = past ? elsewhereFrom(step) : null;
++    if (there) {
++      await goToFound(there, step);
++      return;
++    }
++    foundAt = stepped(foundAt, found.length, step);
++    showFound();
++  }
++  /** A file further down with the text: drawn, then its first (or, going back, last) match shown */
++  async function goToFound(path: string, step: 1 | -1) {
++    await showFile(path, false);
++    const frame = () => new Promise((r) => requestAnimationFrame(r));
++    for (let i = 0; i < 120 && !isDrawn(path); i++) await frame();
++    for (let i = 0; i < 120 && cardOf(path)?.querySelector('.compmd:not([data-compmd="ready"])'); i++) await frame();
++    search(findQuery, path);
++    if (step === -1) {
++      const inIt = found.map((r, i) => (cardPathOf(r) === path ? i : -1)).filter((i) => i >= 0);
++      if (inIt.length) foundAt = inIt[inIt.length - 1];
++      showFound();
++    }
++  }
++  function closeFind() {
++    finding = false;
++    found = [];
++    foundAt = -1;
++    foundElsewhere = [];
++    markMatches([], -1);
++  }
++  $effect(() => {
++    if (tab !== 'diffs') untrack(closeFind);
++  });
++  const elsewhereSaid = $derived(
++    foundElsewhere.length ? `in ${foundElsewhere.length} more file${foundElsewhere.length === 1 ? '' : 's'}` : null,
++  );
++
+   function onkeydown(e: KeyboardEvent) {
++    if (tab === 'diffs' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
++      e.preventDefault();
++      if (finding) document.querySelector<HTMLInputElement>('#find-input')?.select();
++      finding = true;
++      return;
++    }
++    if (finding && e.key === 'Escape') {
++      closeFind();
++      return;
++    }
+     if (tab !== 'diffs' || e.metaKey || e.ctrlKey || e.altKey) return;
+     const target = e.target instanceof Element ? e.target : null;
+     if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+@@ -1315,6 +1412,19 @@
+         onkeydown={nudge}
+       ></div>
+       <div class="review-diffs" class:live class:held={pinned !== null} bind:this={list} {onscroll}>
++        {#if finding}
++          <!-- The find bar (ATM-794): at the diffs' top right as they scroll, taking no room -->
++          <div class="review-find">
++            <FindBar
++              count={found.length}
++              current={foundAt}
++              more={elsewhereSaid}
++              onquery={(q) => search(q)}
++              onstep={(s) => void stepFound(s)}
++              onclose={closeFind}
++            />
++          </div>
++        {/if}
+         {#each files as f, i (f.path)}
+           <ReviewFile
+             file={f}
+@@ -2056,6 +2166,19 @@
+     padding: var(--space-7) var(--space-8) 50vh;
+     background: var(--bg);
+   }
++  /* The find bar (ATM-794): stuck at the diffs' top right, height 0, its gap taken back, so no card moves */
++  .review-find {
++    position: sticky;
++    top: 0;
++    height: 0;
++    margin-bottom: calc(-1 * var(--space-7));
++    z-index: 6;
++  }
++  .review-find > :global(*) {
++    position: absolute;
++    top: calc(-1 * var(--space-4));
++    right: calc(-1 * var(--space-4));
++  }
+   .review-diffs :global(.review-current-change),
+   .review-page :global(.review-comment-in-view) {
+     outline: 2px solid var(--accent);
+diff --git a/dashboard/src/lib/ui/FindBar.svelte b/dashboard/src/lib/ui/FindBar.svelte
+new file mode 100644
+index 00000000..ee2d01ea
+--- /dev/null
++++ b/dashboard/src/lib/ui/FindBar.svelte
+@@ -0,0 +1,123 @@
++<script lang="ts">
++  // The find bar (ATM-794): ⌘F (Ctrl+F elsewhere) on a page that draws a document, the document viewer and a review's
++  // diffs; the app's webview has no find of its own, and a browser's doesn't reach CompMD's frames. Only the bar: the
++  // text typed, how many matches and which one is shown, next and previous (Enter, ⇧Enter, the arrows), Escape or ×
++  // closing it. Its page finds (lib/find.ts) and goes to a match: `onquery`, `onstep`.
++  import { onMount } from 'svelte';
++  import Icon from './Icon.svelte';
++
++  interface Props {
++    /** How many matches, and which one is shown (from 0; -1 for none) */
++    count: number;
++    current: number;
++    /** More matches outside what is drawn, where the page can't count them (a review's files further down) */
++    more?: string | null;
++    onquery: (query: string) => void;
++    onstep: (step: 1 | -1) => void;
++    onclose: () => void;
++  }
++  let { count, current, more = null, onquery, onstep, onclose }: Props = $props();
++
++  let query = $state('');
++  let input = $state<HTMLInputElement>();
++  onMount(() => input?.focus());
++
++  function onKeys(e: KeyboardEvent) {
++    if (e.key === 'Escape') {
++      // The bar's own: never the page's under it (a panel or the viewer that closes on Escape)
++      e.preventDefault();
++      e.stopPropagation();
++      onclose();
++    } else if (e.key === 'Enter') {
++      e.preventDefault();
++      onstep(e.shiftKey ? -1 : 1);
++    }
++  }
++
++  const said = $derived(
++    !query.trim() ? '' : count === 0 ? (more ?? 'No matches') : `${current + 1} of ${count}${more ? ` · ${more}` : ''}`,
++  );
++</script>
++
++<div class="find-bar" id="find-bar" role="search" aria-label="Find in the page">
++  <Icon name="search" size={14} />
++  <input
++    bind:this={input}
++    bind:value={query}
++    class="find-input"
++    id="find-input"
++    type="search"
++    placeholder="Find"
++    aria-label="Find"
++    autocomplete="off"
++    spellcheck="false"
++    oninput={() => onquery(query)}
++    onkeydown={onKeys}
++  />
++  <span class="find-count" id="find-count" aria-live="polite">{said}</span>
++  <button
++    class="find-button"
++    id="find-previous"
++    aria-label="Previous match"
++    title="Previous match (⇧Enter)"
++    disabled={count === 0}
++    onclick={() => onstep(-1)}><Icon name="chevron-up" size={14} /></button
++  >
++  <button
++    class="find-button"
++    id="find-next"
++    aria-label="Next match"
++    title="Next match (Enter)"
++    disabled={count === 0}
++    onclick={() => onstep(1)}><Icon name="chevron-down" size={14} /></button
++  >
++  <button class="find-button" id="find-close" aria-label="Close find" title="Close (Escape)" onclick={() => onclose()}
++    ><Icon name="x" size={13} /></button
++  >
++</div>
++
++<style>
++  .find-bar {
++    align-items: center;
++    background: var(--surface);
++    border: 1px solid var(--border);
++    border-radius: var(--radius-md);
++    box-shadow: 0 4px 16px color-mix(in srgb, black 25%, transparent);
++    color: var(--text-muted);
++    display: flex;
++    gap: var(--space-3);
++    padding: var(--space-2) var(--space-3);
++  }
++  .find-input {
++    background: transparent;
++    border: none;
++    color: var(--text);
++    font: inherit;
++    font-size: var(--text-sm);
++    min-width: 0;
++    outline: none;
++    width: 14em;
++  }
++  .find-count {
++    font-size: var(--text-xs);
++    white-space: nowrap;
++  }
++  .find-button {
++    align-items: center;
++    background: none;
++    border: none;
++    border-radius: var(--radius-sm);
++    color: var(--text-muted);
++    cursor: pointer;
++    display: inline-flex;
++    padding: var(--space-2);
++  }
++  .find-button:hover:not(:disabled) {
++    background: var(--surface2);
++    color: var(--text);
++  }
++  .find-button:disabled {
++    cursor: default;
++    opacity: 0.4;
++  }
++</style>
+diff --git a/dashboard/tests/e2e/documents.spec.ts b/dashboard/tests/e2e/documents.spec.ts
+index 835e08c9..9960ef00 100644
+--- a/dashboard/tests/e2e/documents.spec.ts
++++ b/dashboard/tests/e2e/documents.spec.ts
+@@ -347,6 +347,63 @@ test.describe('the document viewer', () => {
+ });
+ 
+ // T-394: a code or text file's line numbers, #L links, images, refreshing in place, links to the dashboard
++// ATM-794 (IN-12): ⌘F (Ctrl+F) finds in the document: the matches marked, next and previous, the count; Escape closes
++// the bar first, then the viewer. In WebKit too, the app's engine on macOS, whose webview has no find of its own
++test.describe('the document viewer: find', { tag: '@webkit' }, () => {
++  const marks = (page: Page) =>
++    page.evaluate(() => [CSS.highlights.get('atm-find')?.size ?? 0, CSS.highlights.get('atm-find-current')?.size ?? 0]);
++
++  test('⌘F opens the bar; the matches counted and marked; Enter, ⇧Enter and the arrows go round; Escape closes it, then the viewer', async ({
++    page,
++    tasksServer,
++  }) => {
++    await openWithDocument(page, tasksServer);
++    await page.keyboard.press('ControlOrMeta+f');
++    const input = page.locator('#find-input');
++    await expect(input).toBeFocused();
++    await input.fill('ROUTE');
++    const count = page.locator('#find-count');
++    await expect(count).toHaveText('1 of 2');
++    expect(await marks(page)).toEqual([1, 1]);
++    await input.press('Enter');
++    await expect(count).toHaveText('2 of 2');
++    await input.press('Enter');
++    await expect(count).toHaveText('1 of 2');
++    await input.press('Shift+Enter');
++    await expect(count).toHaveText('2 of 2');
++    await page.locator('#find-next').click();
++    await expect(count).toHaveText('1 of 2');
++    await input.fill('nowhere');
++    await expect(count).toHaveText('No matches');
++    expect(await marks(page)).toEqual([0, 0]);
++    await expect(page.locator('#find-next')).toBeDisabled();
++    // Escape: the bar, then the viewer
++    await input.fill('two');
++    await expect(count).toHaveText('1 of 1');
++    await page.keyboard.press('Escape');
++    await expect(page.locator('#find-bar')).toHaveCount(0);
++    expect(await marks(page)).toEqual([0, 0]);
++    await expect(viewer(page)).toBeVisible();
++    await page.keyboard.press('Escape');
++    await expect(viewer(page)).toHaveCount(0);
++  });
++
++  test('a match far down is scrolled into view', async ({ page, tasksServer }) => {
++    const long = Array.from({ length: 80 }, (_, i) => `Paragraph ${i + 1}.`).join('\n\n') + '\n\nThe needle is here.\n';
++    tasksServer.setDocument(projectDocument('docs/long.md', long));
++    await openWithDocument(page, tasksServer, 'doc=docs/long.md');
++    const body = page.locator('#doc-body');
++    expect(await body.evaluate((el) => el.scrollTop)).toBe(0);
++    await page.keyboard.press('ControlOrMeta+f');
++    await page.locator('#find-input').fill('needle');
++    await expect(page.locator('#find-count')).toHaveText('1 of 1');
++    await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(200);
++    // The bar stays at the body's top as it scrolls
++    const [bar, top] = [await page.locator('#find-bar').boundingBox(), await body.boundingBox()];
++    expect(bar!.y).toBeLessThan(top!.y + 40);
++  });
++});
++
+ test.describe('the document viewer: lines, images, refreshing', () => {
+   const CODE = Array.from({ length: 120 }, (_, i) => `const line${i + 1} = ${i + 1};`).join('\n') + '\n';
+   const codeDoc = (text = CODE) =>
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index 869dde1f..82ebea5a 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -2724,6 +2724,101 @@ test.describe('the diff viewer on a review’s page', () => {
+     await expect(page.locator('.diff-line.picked')).toHaveCount(0);
+   });
+ 
++  // ATM-794 (IN-12): ⌘F (Ctrl+F) finds in the diffs, both sides marked; the files not drawn yet counted apart, and
++  // reached by next. In WebKit too (the app's engine, whose webview has no find of its own)
++  test(
++    '⌘F finds in the diffs: both sides, counted and marked; Escape closes it',
++    { tag: '@webkit' },
++    async ({ page, tasksServer }) => {
++      await openDiffs(page, tasksServer);
++      await page.keyboard.press('ControlOrMeta+f');
++      const input = page.locator('#find-input');
++      await expect(input).toBeFocused();
++      await input.fill('line 3');
++      await expect(page.locator('#find-count')).toHaveText(/^1 of \d+$/);
++      // The old side's line 3 and the new side's LINE 3 are both among the marks
++      const sides = await page.evaluate(() => {
++        const all = [...(CSS.highlights.get('atm-find') ?? []), ...(CSS.highlights.get('atm-find-current') ?? [])];
++        return [
++          ...new Set(
++            all.map((r) =>
++              r.startContainer.parentElement?.closest('.diff-old')
++                ? 'old'
++                : r.startContainer.parentElement?.closest('.diff-new')
++                  ? 'new'
++                  : 'other',
++            ),
++          ),
++        ].sort();
++      });
++      expect(sides).toEqual(expect.arrayContaining(['new', 'old']));
++      await input.press('Enter');
++      await expect(page.locator('#find-count')).toHaveText(/^2 of \d+$/);
++      await page.keyboard.press('Escape');
++      await expect(page.locator('#find-bar')).toHaveCount(0);
++      expect(await page.evaluate(() => CSS.highlights.get('atm-find-current')?.size ?? 0)).toBe(0);
++    },
++  );
++
++  test(
++    'a file not drawn yet with the text is counted apart, and next goes there',
++    { tag: '@webkit' },
++    async ({ page, tasksServer }) => {
++      const count = 120;
++      const files = Array.from({ length: count }, (_, i) => {
++        const path = `src/f${String(i).padStart(3, '0')}.rs`;
++        const changed = i === count - 1 ? 'NEEDLE' : 'LINE 2';
++        return {
++          path,
++          old_path: path,
++          status: 'modified',
++          binary: false,
++          patch: `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,3 +1,3 @@\n line 1\n-line 2\n+${changed}\n line 3\n`,
++          before: 'base1',
++          after: 'head3',
++        };
++      });
++      await openReviews(page, tasksServer);
++      for (const [i, f] of files.entries()) {
++        const changed = i === count - 1 ? 'NEEDLE' : 'LINE 2';
++        tasksServer
++          .setRevisionDocument(
++            'base1',
++            projectDocument(f.path, lines(40), { kind: 'code', language: 'rust', line_offset: 1 }),
++          )
++          .setRevisionDocument(
++            'head3',
++            projectDocument(
++              f.path,
++              lines(40, (n) => (n === 2 ? changed : null)),
++              {
++                kind: 'code',
++                language: 'rust',
++                line_offset: 1,
++              },
++            ),
++          );
++      }
++      tasksServer.setReview('CR-2', reviewPage({ chains: [], view: { round: 3, against: null, files } }));
++      await page.goto(reviewPath(tasksServer, '/CR-2'));
++      await page.getByRole('tab', { name: /^Diffs/ }).click();
++      await expect(diffOf(page, 'src/f000.rs').locator('.diff-line').first()).toBeVisible();
++      const last = `src/f${String(count - 1).padStart(3, '0')}.rs`;
++      await expect(diffOf(page, last)).toHaveCount(0);
++      await page.keyboard.press('ControlOrMeta+f');
++      await page.locator('#find-input').fill('needle');
++      await expect(page.locator('#find-count')).toHaveText('in 1 more file');
++      await page.locator('#find-input').press('Enter');
++      await expect(page.locator('#find-count')).toHaveText('1 of 1');
++      await expect(diffOf(page, last).locator('.diff-line').first()).toBeVisible();
++      const current = await page.evaluate(() => {
++        const range = [...(CSS.highlights.get('atm-find-current') ?? [])][0];
++        return range?.startContainer.parentElement?.closest<HTMLElement>('.review-file-card')?.dataset.file ?? null;
++      });
++      expect(current).toBe(last);
++    },
++  );
++
+   // ATM-787: shown resolved at once; atm refusing it, the chain is open again and the page says why
+   test('a Resolve atm refuses is put back, saying why', async ({ page, tasksServer }) => {
+     await openDiffs(page, tasksServer);
+diff --git a/dashboard/tests/unit/find.test.ts b/dashboard/tests/unit/find.test.ts
+new file mode 100644
+index 00000000..f3282a12
+--- /dev/null
++++ b/dashboard/tests/unit/find.test.ts
+@@ -0,0 +1,52 @@
++import { describe, expect, it } from 'vitest';
++import { findAll, matchStarts, normalized, stepped, textIndex } from '../../src/lib/find';
++
++/** An element holding `html`, as a page CompMD drew */
++function drawn(html: string): HTMLElement {
++  const root = document.createElement('div');
++  root.innerHTML = html;
++  return root;
++}
++const texts = (ranges: Range[]) => ranges.map((r) => r.toString());
++
++// ATM-794: what the find bar matches
++describe('finding text in a page', () => {
++  it('any case, every match on a line, in the order they read; none for no match or an empty query', () => {
++    const root = drawn('<p>Alpha beta ALPHA, alpha.</p><p>No more.</p>');
++    expect(texts(findAll(root, 'alpha'))).toEqual(['Alpha', 'ALPHA', 'alpha']);
++    expect(texts(findAll(root, 'ALPHA'))).toEqual(['Alpha', 'ALPHA', 'alpha']);
++    expect(findAll(root, 'gamma')).toEqual([]);
++    expect(findAll(root, '')).toEqual([]);
++    expect(findAll(root, '   ')).toEqual([]);
++  });
++
++  it('across inline elements (a highlighted token, a link) as one run; blocks apart, as words are', () => {
++    const code = drawn('<pre><span class="k">const</span> <span class="v">answer</span> = 42;</pre><p>answer</p>');
++    expect(texts(findAll(code, 'const answer'))).toEqual(['const answer']);
++    expect(texts(findAll(code, 'answer'))).toEqual(['answer', 'answer']);
++    // Two words of one token's split: still one word
++    expect(texts(findAll(drawn('<p>ans<b>wer</b></p>'), 'answer'))).toEqual(['answer']);
++    // The end of one block and the start of the next read with a space between them: never run together
++    const two = drawn('<p>one end</p><p>start two</p>');
++    expect(findAll(two, 'endstart')).toEqual([]);
++    expect(findAll(two, 'end start')).toHaveLength(1);
++  });
++
++  it('whitespace in the text and the query is one space; matches never overlap', () => {
++    const root = drawn('<p>a  b\n c</p><p>aaaa</p>');
++    expect(texts(findAll(root, 'a b c'))).toEqual(['a  b\n c']);
++    expect(normalized('  A \n B ')).toBe('a b');
++    expect(matchStarts('aaaa', 'aa')).toEqual([0, 2]);
++    expect(matchStarts('abc', '')).toEqual([]);
++    expect(textIndex(drawn('<p>X</p><p>Y</p>')).text).toBe('x y');
++  });
++
++  it('next and previous go round, from the last to the first and back; nothing with no match', () => {
++    expect(stepped(-1, 3, 1)).toBe(0);
++    expect(stepped(-1, 3, -1)).toBe(2);
++    expect(stepped(0, 3, 1)).toBe(1);
++    expect(stepped(2, 3, 1)).toBe(0);
++    expect(stepped(0, 3, -1)).toBe(2);
++    expect(stepped(0, 0, 1)).toBe(-1);
++  });
++});

@@ -1,0 +1,587 @@
+diff --git a/crates/atm-lib/src/inbox.rs b/crates/atm-lib/src/inbox.rs
+index 5b5487f4..c102dd1d 100644
+--- a/crates/atm-lib/src/inbox.rs
++++ b/crates/atm-lib/src/inbox.rs
+@@ -73,8 +73,9 @@ fn number_of(item: &Value) -> u64 {
+ 
+ /// What each task an injected item became is now (ATM-773), beside its `tasks` (kept as their keys): `task_states`, in
+ /// the same order, each `{key, found}` and, found, its `name`, `status`, `kind` and `archived` (an archived task is
+-/// done, unless skipped). A task of this project is read from its store, the archive too; a key of another registered
+-/// project's task as ADR-007 §7 reads one (`foreign`), with its `project`. Items with no tasks are as they are.
++/// done, unless skipped). A task of this project is read from its store, the archive too, with its `sprint` when it is
++/// in one (ATM-798); a key of another registered project's task as ADR-007 §7 reads one (`foreign`), with its
++/// `project` and no sprint (only those fields are read from another project). Items with no tasks are as they are.
+ fn with_task_states(project: &Project, mut item: Value) -> Result<Value> {
+     let keys: Vec<String> = item
+         .get("tasks")
+@@ -116,13 +117,21 @@ fn with_task_states(project: &Project, mut item: Value) -> Result<Value> {
+                     (true, _) => Some(Kind::Done),
+                     (false, kind) => kind,
+                 };
+-                return json!({
++                let mut state = json!({
+                     "key": key, "found": true,
+                     "name": task.get("name").cloned().unwrap_or_else(|| json!("")),
+                     "status": task.get("status").cloned().unwrap_or(Value::Null),
+                     "kind": kind.map(Kind::as_str),
+                     "archived": archived,
+                 });
++                // Its sprint, when it is in one: the inbox page tells planned work from work not planned yet (ATM-798)
++                if let Some(sprint) = task
++                    .get("sprint")
++                    .filter(|s| s.as_str().is_some_and(|s| !s.is_empty()))
++                {
++                    state["sprint"] = sprint.clone();
++                }
++                return state;
+             }
+             // Another registered project's task, by its key
+             match crate::foreign::resolve_in_other_project(key, project.root()) {
+diff --git a/crates/atm-lib/src/inbox/tests.rs b/crates/atm-lib/src/inbox/tests.rs
+index da7d85ec..9f748203 100644
+--- a/crates/atm-lib/src/inbox/tests.rs
++++ b/crates/atm-lib/src/inbox/tests.rs
+@@ -456,18 +456,19 @@ fn an_item_is_shown_from_the_inbox_or_else_its_archive() {
+ }
+ 
+ /// ATM-773: an injected item read back with what each of its tasks is now: a working one by its status's kind, an
+-/// archived one done (or skipped), one atm can't find said so; items with no tasks as they are
++/// archived one done (or skipped), one atm can't find said so; items with no tasks as they are. ATM-798: with the
++/// task's sprint when it is in one
+ #[test]
+ fn an_injected_item_is_read_with_what_its_tasks_are_now() {
+     let mut injected = item("IN-1", "injected", Some("2026-11-24T10:00:00Z"));
+     injected["tasks"] = json!(["T-1", "T-2", "T-0", "T-5", "T-9"]);
+     let store = MemoryStore::new(
+         vec![
+-            task(json!({"id": "T-1", "name": "One", "status": "in_progress"})),
+-            task(json!({"id": "T-2", "name": "Two", "status": "todo"})),
++            task(json!({"id": "T-1", "name": "One", "status": "in_progress", "sprint": "S1"})),
++            task(json!({"id": "T-2", "name": "Two", "status": "todo", "sprint": ""})),
+         ],
+         vec![
+-            task(json!({"id": "T-0", "name": "Old", "status": "done"})),
++            task(json!({"id": "T-0", "name": "Old", "status": "done", "sprint": "S0"})),
+             task(json!({"id": "T-5", "name": "Dropped", "status": "skipped"})),
+         ],
+         &serde_json::Map::new(),
+@@ -487,9 +488,12 @@ fn an_injected_item_is_read_with_what_its_tasks_are_now() {
+     assert_eq!(
+         shown["task_states"],
+         json!([
+-            {"key": "T-1", "found": true, "name": "One", "status": "in_progress", "kind": "active", "archived": false},
++            // Its sprint when it is in one (ATM-798), an empty one none
++            {"key": "T-1", "found": true, "name": "One", "status": "in_progress", "kind": "active", "archived": false,
++             "sprint": "S1"},
+             {"key": "T-2", "found": true, "name": "Two", "status": "todo", "kind": "todo", "archived": false},
+-            {"key": "T-0", "found": true, "name": "Old", "status": "done", "kind": "done", "archived": true},
++            {"key": "T-0", "found": true, "name": "Old", "status": "done", "kind": "done", "archived": true,
++             "sprint": "S0"},
+             {"key": "T-5", "found": true, "name": "Dropped", "status": "skipped", "kind": "skipped", "archived": true},
+             {"key": "T-9", "found": false},
+         ])
+diff --git a/dashboard/src/lib/address.ts b/dashboard/src/lib/address.ts
+index af1f3f1a..aa1f7402 100644
+--- a/dashboard/src/lib/address.ts
++++ b/dashboard/src/lib/address.ts
+@@ -14,6 +14,7 @@
+ // `view`, then the query's own), so the helpers that change one (tabs.ts, dialogs.ts, …) don't need to know which
+ // part of the address it lives in. An old link (`#project=x&view=list`) has the same parameters in its hash: it is
+ // read as such, and the page replaces it with its new address. The route files under `src/routes/` are these paths.
++import { isInboxFilter, type InboxFilter } from './inbox-outcome';
+ 
+ /** The All projects page's tabs (T-259): the project cards, the board of every project's tasks and their list
+  * (ATM-752), every project's progress (T-329) or agents (T-333), and all reviews (ATM-575) */
+@@ -291,20 +292,20 @@ export function withReviewList(address: string, query: ReviewListAddress): strin
+   return formatAddress(params);
+ }
+ 
+-/** The Inbox page's filter (docs/inbox-design.md §6, ATM-762): which items, and whether of the archive */
++/** The Inbox page's filter (docs/inbox-design.md §6, ATM-762): which items (by what became of them, ATM-798:
++ * lib/inbox-outcome.ts), and whether of the archive */
+ export interface InboxListAddress {
+-  state: 'created' | 'discarded' | 'injected' | 'all';
++  state: InboxFilter;
+   archived: boolean;
+ }
+-const INBOX_STATES: readonly InboxListAddress['state'][] = ['created', 'discarded', 'injected', 'all'];
+ 
+ /** The Inbox page's filter `address` names (`?state=all&archived=1`): the open items, not archived, by default; a
+  * state that isn't one is the default */
+ export function inboxListOf(address: string): InboxListAddress {
+   const params = addressParams(address);
+-  const state = params.get('state') as InboxListAddress['state'] | null;
++  const state = params.get('state');
+   return {
+-    state: state && INBOX_STATES.includes(state) ? state : 'created',
++    state: state && isInboxFilter(state) ? state : 'created',
+     archived: ['1', 'true'].includes(params.get('archived') ?? ''),
+   };
+ }
+diff --git a/dashboard/src/lib/api/inbox.ts b/dashboard/src/lib/api/inbox.ts
+index 7bf048f7..77f2ef8b 100644
+--- a/dashboard/src/lib/api/inbox.ts
++++ b/dashboard/src/lib/api/inbox.ts
+@@ -13,6 +13,8 @@ export interface TaskState {
+   kind?: string | null;
+   archived?: boolean;
+   project?: string;
++  /** The sprint it is in, when it is in one (this project's tasks only, ATM-798) */
++  sprint?: string;
+ }
+ 
+ /** An item, as atm keeps it (`inbox.json`), with what atm adds to its answer (`task_states`) */
+diff --git a/dashboard/src/lib/inbox-outcome.ts b/dashboard/src/lib/inbox-outcome.ts
+new file mode 100644
+index 00000000..41da0cf0
+--- /dev/null
++++ b/dashboard/src/lib/inbox-outcome.ts
+@@ -0,0 +1,60 @@
++// What became of an inbox item (ATM-798, inbox IN-16): the Inbox page's filters, an injected item placed by what its
++// tasks are now (`task_states`, as atm answers them, ATM-773). An item's filter is one of:
++// - `created`: not processed yet (atm's open items);
++// - `tasks`: tasks created, none in a sprint yet;
++// - `planned`: at least one in a sprint, none started;
++// - `progress`: at least one started (at work, in review, blocked, or done), not all closed;
++// - `closed`: all done or skipped;
++// - `discarded`.
++// A task atm can't find says nothing of the work, so it is left out; an item none of whose tasks are found is where
++// it was when injected, tasks created. A task of another project has no sprint (atm reads none from there), so it is
++// planned only by being started.
++import type { InboxItem, TaskState } from './api/inbox';
++
++export type InboxFilter = 'created' | 'tasks' | 'planned' | 'progress' | 'closed' | 'discarded' | 'all';
++
++/** The filters in the page's order, with their labels */
++export const INBOX_FILTERS: readonly { filter: InboxFilter; label: string }[] = [
++  { filter: 'created', label: 'Not processed' },
++  { filter: 'tasks', label: 'Tasks created' },
++  { filter: 'planned', label: 'Planned' },
++  { filter: 'progress', label: 'In progress' },
++  { filter: 'closed', label: 'Closed' },
++  { filter: 'discarded', label: 'Discarded' },
++  { filter: 'all', label: 'All' },
++];
++
++export const isInboxFilter = (value: string): value is InboxFilter => INBOX_FILTERS.some((f) => f.filter === value);
++
++/** Kinds of a task whose work has started */
++const STARTED = new Set(['active', 'review', 'blocked', 'done']);
++/** Kinds of a task that is over */
++const CLOSED = new Set(['done', 'skipped']);
++
++/** Where an injected item's tasks are, from their states */
++export function outcomeOf(states: readonly TaskState[]): 'tasks' | 'planned' | 'progress' | 'closed' {
++  const found = states.filter((s) => s.found);
++  if (!found.length) return 'tasks';
++  if (found.every((s) => CLOSED.has(s.kind ?? ''))) return 'closed';
++  if (found.some((s) => STARTED.has(s.kind ?? ''))) return 'progress';
++  return found.some((s) => !!s.sprint) ? 'planned' : 'tasks';
++}
++
++/** The filter an item is under (never `all`) */
++export function filterOf(item: InboxItem): Exclude<InboxFilter, 'all'> {
++  if (item.state === 'injected') return outcomeOf(item.task_states ?? []);
++  return item.state === 'discarded' ? 'discarded' : 'created';
++}
++
++/** The items under `filter`, in their order */
++export function itemsUnder(items: readonly InboxItem[], filter: InboxFilter): InboxItem[] {
++  return filter === 'all' ? [...items] : items.filter((i) => filterOf(i) === filter);
++}
++
++/** How many items each filter has */
++export function filterCounts(items: readonly InboxItem[]): Record<InboxFilter, number> {
++  const counts = Object.fromEntries(INBOX_FILTERS.map((f) => [f.filter, 0])) as Record<InboxFilter, number>;
++  for (const item of items) counts[filterOf(item)] += 1;
++  counts.all = items.length;
++  return counts;
++}
+diff --git a/dashboard/src/lib/inbox/InboxPage.svelte b/dashboard/src/lib/inbox/InboxPage.svelte
+index 3b2d65e7..6173e102 100644
+--- a/dashboard/src/lib/inbox/InboxPage.svelte
++++ b/dashboard/src/lib/inbox/InboxPage.svelte
+@@ -1,11 +1,13 @@
+ <script lang="ts">
+   // The Inbox item's page (docs/inbox-design.md §6, ATM-762): what the user notes for later, for an agent to make tasks
+-  // of. The quick-add box on top (focused, Enter adds, ⇧Enter a new line, its draft kept on its tab); the filter (Open,
+-  // Discarded, Injected, All; archived) in the address; each item by its first line, the rest on a click, with what
++  // of. The quick-add box on top (focused, Enter adds, ⇧Enter a new line, its draft kept on its tab); the filter (Not
++  // processed, what became of an injected item's tasks, Discarded, All, ATM-798; archived) in the address; each item
++  // by its first line, the rest on a click, with what
+   // its state allows: Edit and Discard (asking why) while open, its reason and Restore once discarded, its tasks once
+   // injected. Asked again after each change, and now and then while in view.
+   import { onDestroy, onMount, untrack } from 'svelte';
+   import { inboxListOf, withInboxList, type InboxListAddress } from '../address';
++  import { filterCounts, INBOX_FILTERS, itemsUnder } from '../inbox-outcome';
+   import { inApp } from '../api/http';
+   import {
+     addItem,
+@@ -32,14 +34,11 @@
+ 
+   const project = $derived(dashboard.projectId);
+   const list = $derived(inboxListOf(dashboard.address));
+-  const FILTERS: { state: InboxListAddress['state']; label: string }[] = [
+-    { state: 'created', label: 'Open' },
+-    { state: 'discarded', label: 'Discarded' },
+-    { state: 'injected', label: 'Injected' },
+-    { state: 'all', label: 'All' },
+-  ];
+ 
++  // Every item is asked for, and the filters (ATM-798) read what became of each from its tasks, with their counts
+   let listing = $state.raw<InboxListing | null>(null);
++  const counts = $derived(listing ? filterCounts(listing.items) : null);
++  const shownItems = $derived(listing ? itemsUnder(listing.items, list.state) : []);
+   let problem = $state<string | null>(null);
+   let validators: Validators | undefined;
+   let asked = '';
+@@ -48,13 +47,13 @@
+   async function load() {
+     const id = project;
+     if (!id) return;
+-    const key = JSON.stringify([id, list]);
++    const key = JSON.stringify([id, list.archived]);
+     // Another listing: asked afresh, not by the last one's validators
+     if (key !== asked) validators = undefined;
+     asked = key;
+     const ask = loads.ask();
+     try {
+-      const result = await loadInbox(id, list.state, list.archived, undefined, validators);
++      const result = await loadInbox(id, 'all', list.archived, undefined, validators);
+       if (!ask.current()) return;
+       problem = null;
+       if (!result.unchanged) [listing, validators] = [result.listing, result.validators];
+@@ -64,8 +63,10 @@
+       ask.done();
+     }
+   }
++  // Asked again for another project or the archive, not for another filter: the answer has every item
++  const archived = $derived(list.archived);
+   $effect(() => {
+-    void [project, list.state, list.archived];
++    void [project, archived];
+     untrack(() => void load());
+   });
+   // Asked again every 10 s while the page is in view (an agent's triage changes it too)
+@@ -155,8 +156,6 @@
+     if (project) await changed(await restoreItem(project, item.id));
+   }
+ 
+-  const countOf = (state: InboxListAddress['state']) =>
+-    !listing ? null : state === 'all' ? listing.created + listing.discarded + listing.injected : listing[state];
+   const ago = (at: string | undefined) => (at ? formatAgoOrDate(at, Date.now()) : '');
+   /** A task the item became: its details over this page, when it is one of this project's */
+   const taskLink = (key: string) => (dashboard.findTask(key) ? withTask(currentAddress(), key) : null);
+@@ -186,14 +185,13 @@
+   </form>
+ 
+   <div class="inbox-filters" role="group" aria-label="Which items">
+-    {#each FILTERS as f (f.state)}
+-      {@const n = countOf(f.state)}
++    {#each INBOX_FILTERS as f (f.filter)}
+       <button
+         class="inbox-chip"
+-        data-state={f.state}
+-        aria-pressed={list.state === f.state}
+-        onclick={() => choose({ ...list, state: f.state })}
+-        >{f.label}{#if n !== null}<span class="inbox-count">{n}</span>{/if}</button
++        data-state={f.filter}
++        aria-pressed={list.state === f.filter}
++        onclick={() => choose({ ...list, state: f.filter })}
++        >{f.label}{#if counts}<span class="inbox-count">{counts[f.filter]}</span>{/if}</button
+       >
+     {/each}
+     <label class="inbox-archived"
+@@ -208,7 +206,7 @@
+ 
+   {#if problem}<p class="inbox-problem" role="alert" id="inbox-problem">{problem}</p>{/if}
+ 
+-  {#if listing && !listing.items.length}
++  {#if listing && !shownItems.length}
+     <p class="inbox-empty" id="inbox-empty">
+       {list.state === 'created' && !list.archived
+         ? 'Nothing in the inbox. Note something above: an agent turns it into tasks with you (/atm-triage-inbox).'
+@@ -216,7 +214,7 @@
+     </p>
+   {:else if listing}
+     <ul class="inbox-items" id="inbox-items">
+-      {#each listing.items as item (item.id)}
++      {#each shownItems as item (item.id)}
+         <li class="inbox-item" data-item={item.id} data-state={item.state}>
+           <div class="inbox-item-head">
+             <span class="inbox-id">{item.id}</span>
+diff --git a/dashboard/tests/e2e/inbox.spec.ts b/dashboard/tests/e2e/inbox.spec.ts
+index 0763ff03..eb2d90d9 100644
+--- a/dashboard/tests/e2e/inbox.spec.ts
++++ b/dashboard/tests/e2e/inbox.spec.ts
+@@ -25,7 +25,9 @@ test.describe('the Inbox page', () => {
+   }) => {
+     await openInbox(page, tasksServer);
+     await expect(rows(page)).toHaveCount(1);
+-    await expect(page.locator('.inbox-chip[data-state="created"]')).toHaveText('Open1');
++    await expect(page.locator('.inbox-chip[data-state="created"]')).toHaveText('Not processed1');
++    // The injected item, its tasks not started (ATM-798)
++    await expect(page.locator('.inbox-chip[data-state="tasks"]')).toHaveText('Tasks created1');
+     const box = page.locator('#inbox-add-text');
+     await expect(box).toBeFocused();
+     await box.fill('Scroll to the moved card');
+diff --git a/dashboard/tests/unit/InboxPage.component.test.ts b/dashboard/tests/unit/InboxPage.component.test.ts
+index 10ece1e3..8ca629ef 100644
+--- a/dashboard/tests/unit/InboxPage.component.test.ts
++++ b/dashboard/tests/unit/InboxPage.component.test.ts
+@@ -44,7 +44,8 @@ describe('InboxPage', () => {
+   beforeEach(() => {
+     loadIntoDashboard(standard);
+     dashboard.projectId = 'fixture';
+-    where.address = '/projects/fixture/inbox';
++    // Every item listed, whatever became of it
++    where.address = '/projects/fixture/inbox?state=all';
+     dashboard.address = where.address;
+     for (const f of Object.values(api)) f.mockReset();
+     api.loadInbox.mockResolvedValue({ unchanged: false, listing: listing(ITEMS), validators: {} });
+@@ -60,12 +61,16 @@ describe('InboxPage', () => {
+   it('lists the items by their first line, with the counts; each state its own actions', async () => {
+     const { container } = render(InboxPage);
+     await waitFor(() => expect(container.querySelectorAll('.inbox-item')).toHaveLength(4));
+-    expect(api.loadInbox).toHaveBeenCalledWith('fixture', 'created', false, undefined, undefined);
++    // Every item asked for: the filters are read from them (ATM-798)
++    expect(api.loadInbox).toHaveBeenCalledWith('fixture', 'all', false, undefined, undefined);
+     expect(row(container, 'IN-4').querySelector('.inbox-title')).toHaveTextContent('Scroll to the moved card');
+     expect([...container.querySelectorAll('.inbox-chip')].map((c) => c.textContent)).toEqual([
+-      'Open2',
++      'Not processed2',
++      'Tasks created1',
++      'Planned0',
++      'In progress0',
++      'Closed0',
+       'Discarded1',
+-      'Injected1',
+       'All4',
+     ]);
+     const actions = (id: string) =>
+@@ -83,7 +88,10 @@ describe('InboxPage', () => {
+     expect(row(container, 'IN-4').querySelector('.inbox-from')).toBeNull();
+     // Injected: its tasks, this project's a link to its details here, another's as text
+     const tasks = row(container, 'IN-1').querySelector('.inbox-tasks')!;
+-    expect(tasks.querySelector('a[data-task="T-001"]')).toHaveAttribute('href', '/projects/fixture/inbox?task=T-001');
++    expect(tasks.querySelector('a[data-task="T-001"]')).toHaveAttribute(
++      'href',
++      '/projects/fixture/inbox?state=all&task=T-001',
++    );
+     expect(tasks).toHaveTextContent('LFB-5');
+     expect(tasks.querySelector('a[data-task="LFB-5"]')).toBeNull();
+     // Without states in the answer, the keys alone
+@@ -118,6 +126,59 @@ describe('InboxPage', () => {
+     ]);
+   });
+ 
++  // ATM-798 (IN-16): an injected item under what became of its tasks, each filter with its count
++  it('the filters: not processed, by what became of the tasks, discarded, all; each lists its items', async () => {
++    const injected = (id: string, task_states: InboxListing['items'][number]['task_states']) => ({
++      id,
++      text: id,
++      state: 'injected' as const,
++      tasks: task_states!.map((s) => s.key),
++      task_states,
++    });
++    api.loadInbox.mockResolvedValue({
++      unchanged: false,
++      listing: listing([
++        { id: 'IN-9', text: 'open', state: 'created' },
++        injected('IN-8', [{ key: 'T-1', found: true, status: 'todo', kind: 'todo' }]),
++        injected('IN-7', [{ key: 'T-2', found: true, status: 'todo', kind: 'todo', sprint: 'S1' }]),
++        injected('IN-6', [
++          { key: 'T-3', found: true, status: 'done', kind: 'done', sprint: 'S1' },
++          { key: 'T-4', found: true, status: 'todo', kind: 'todo' },
++        ]),
++        injected('IN-5', [{ key: 'T-5', found: true, status: 'done', kind: 'done', archived: true }]),
++        { id: 'IN-2', text: 'no', state: 'discarded', reason: 'No.' },
++      ]),
++      validators: {},
++    });
++    const { container, rerender } = render(InboxPage);
++    await waitFor(() => expect(container.querySelectorAll('.inbox-item')).toHaveLength(6));
++    expect([...container.querySelectorAll('.inbox-chip')].map((c) => c.textContent)).toEqual([
++      'Not processed1',
++      'Tasks created1',
++      'Planned1',
++      'In progress1',
++      'Closed1',
++      'Discarded1',
++      'All6',
++    ]);
++    const listed = () => [...container.querySelectorAll<HTMLElement>('.inbox-item')].map((i) => i.dataset.item);
++    for (const [state, ids] of [
++      ['created', ['IN-9']],
++      ['tasks', ['IN-8']],
++      ['planned', ['IN-7']],
++      ['progress', ['IN-6']],
++      ['closed', ['IN-5']],
++    ] as const) {
++      where.address = `/projects/fixture/inbox?state=${state}`;
++      dashboard.address = where.address;
++      await rerender({});
++      await waitFor(() => expect(listed()).toEqual(ids));
++      expect(container.querySelector(`.inbox-chip[data-state="${state}"]`)).toHaveAttribute('aria-pressed', 'true');
++    }
++    // Another filter is the same answer: not asked again
++    expect(api.loadInbox).toHaveBeenCalledTimes(1);
++  });
++
+   it('the rest of an item’s text on a click on its title', async () => {
+     const { container } = render(InboxPage);
+     await waitFor(() => expect(row(container, 'IN-4')).toBeTruthy());
+@@ -158,8 +219,11 @@ describe('InboxPage', () => {
+     where.address = '/projects/fixture/inbox?state=discarded&archived=1';
+     dashboard.address = where.address;
+     const { container } = render(InboxPage);
+-    await waitFor(() => expect(api.loadInbox).toHaveBeenCalledWith('fixture', 'discarded', true, undefined, undefined));
++    await waitFor(() => expect(api.loadInbox).toHaveBeenCalledWith('fixture', 'all', true, undefined, undefined));
+     expect(container.querySelector('[data-state="discarded"]')).toHaveAttribute('aria-pressed', 'true');
++    // Only the discarded one listed
++    await waitFor(() => expect(container.querySelectorAll('.inbox-item')).toHaveLength(1));
++    expect(row(container, 'IN-2')).toBeTruthy();
+     expect(container.querySelector<HTMLInputElement>('#inbox-archived')!.checked).toBe(true);
+     await fireEvent.click(container.querySelector('.inbox-chip[data-state="all"]')!);
+     expect(navigate).toHaveBeenLastCalledWith('/projects/fixture/inbox?state=all&archived=1');
+@@ -194,6 +258,8 @@ describe('InboxPage', () => {
+   });
+ 
+   it('an empty inbox says how it is used; one that can’t be read, why', async () => {
++    where.address = '/projects/fixture/inbox';
++    dashboard.address = where.address;
+     api.loadInbox.mockResolvedValue({ unchanged: false, listing: listing([]), validators: {} });
+     const one = render(InboxPage);
+     await waitFor(() => expect(one.container.querySelector('#inbox-empty')).toHaveTextContent('/atm-triage-inbox'));
+diff --git a/dashboard/tests/unit/inbox-outcome.test.ts b/dashboard/tests/unit/inbox-outcome.test.ts
+new file mode 100644
+index 00000000..df3d9a94
+--- /dev/null
++++ b/dashboard/tests/unit/inbox-outcome.test.ts
+@@ -0,0 +1,105 @@
++import { describe, expect, it } from 'vitest';
++import type { InboxItem, TaskState } from '../../src/lib/api/inbox';
++import {
++  filterCounts,
++  filterOf,
++  INBOX_FILTERS,
++  isInboxFilter,
++  itemsUnder,
++  outcomeOf,
++} from '../../src/lib/inbox-outcome';
++
++// What became of an inbox item (lib/inbox-outcome.ts, ATM-798, inbox IN-16): an injected item by its tasks' states
++
++const t = (kind: string | null, more: Partial<TaskState> = {}): TaskState => ({
++  key: `T-${Math.random()}`,
++  found: true,
++  status: kind ?? 'odd',
++  kind,
++  ...more,
++});
++const missing: TaskState = { key: 'T-0', found: false };
++
++describe('outcomeOf', () => {
++  it.each([
++    ['one task, in no sprint', [t('todo')], 'tasks'],
++    ['every task in no sprint', [t('todo'), t('todo')], 'tasks'],
++    ['one in a sprint, none started', [t('todo', { sprint: 'S1' })], 'planned'],
++    ['one in a sprint, another not', [t('todo'), t('todo', { sprint: 'S1' })], 'planned'],
++    ['one at work', [t('active', { sprint: 'S1' })], 'progress'],
++    ['one in review', [t('review')], 'progress'],
++    ['one blocked', [t('blocked')], 'progress'],
++    ['one done, another to do', [t('done', { sprint: 'S1' }), t('todo')], 'progress'],
++    ['every task done', [t('done'), t('done', { sprint: 'S1' })], 'closed'],
++    ['done and skipped', [t('done'), t('skipped')], 'closed'],
++    ['every task skipped', [t('skipped')], 'closed'],
++    // A skipped one is no work started: the others say
++    ['one skipped, another to do', [t('skipped'), t('todo')], 'tasks'],
++    ['one skipped, another planned', [t('skipped'), t('todo', { sprint: 'S1' })], 'planned'],
++    // Archived tasks: atm gives them done (or skipped)
++    ['an archived one done', [t('done', { archived: true })], 'closed'],
++    ['an archived one done, another at work', [t('done', { archived: true }), t('active')], 'progress'],
++    // A task atm can't find says nothing
++    ['one missing, another planned', [missing, t('todo', { sprint: 'S1' })], 'planned'],
++    ['one missing, another done', [missing, t('done')], 'closed'],
++    ['every task missing', [missing], 'tasks'],
++    ['no states at all', [], 'tasks'],
++    // A status of no known kind is work not started
++    ['a status of no kind', [t(null)], 'tasks'],
++    ['a status of no kind, in a sprint', [t(null, { sprint: 'S1' })], 'planned'],
++    // Another project's task has no sprint: started or not, by its kind
++    ['another project’s to do', [t('todo', { project: 'LFB' })], 'tasks'],
++    ['another project’s at work', [t('active', { project: 'LFB' })], 'progress'],
++  ] as const)('%s → %s', (_, states, outcome) => {
++    expect(outcomeOf(states)).toBe(outcome);
++  });
++});
++
++const item = (id: string, state: InboxItem['state'], task_states?: TaskState[]): InboxItem => ({
++  id,
++  text: id,
++  state,
++  ...(task_states ? { tasks: task_states.map((s) => s.key), task_states } : {}),
++});
++
++describe('the filters', () => {
++  const items = [
++    item('IN-7', 'created'),
++    item('IN-6', 'injected', [t('todo')]),
++    item('IN-5', 'injected', [t('todo', { sprint: 'S1' })]),
++    item('IN-4', 'injected', [t('active')]),
++    item('IN-3', 'injected', [t('done')]),
++    item('IN-2', 'discarded'),
++    // Injected, its states not given: tasks created
++    item('IN-1', 'injected'),
++  ];
++
++  it('an item is under one filter: open, discarded, or what became of its tasks', () => {
++    expect(items.map(filterOf)).toEqual(['created', 'tasks', 'planned', 'progress', 'closed', 'discarded', 'tasks']);
++  });
++
++  it('each filter lists its items in their order; All every one', () => {
++    expect(itemsUnder(items, 'tasks').map((i) => i.id)).toEqual(['IN-6', 'IN-1']);
++    expect(itemsUnder(items, 'closed').map((i) => i.id)).toEqual(['IN-3']);
++    expect(itemsUnder(items, 'all')).toEqual(items);
++    expect(itemsUnder([], 'created')).toEqual([]);
++  });
++
++  it('counts each filter, All every item; none, each nought', () => {
++    expect(filterCounts(items)).toEqual({
++      created: 1,
++      tasks: 2,
++      planned: 1,
++      progress: 1,
++      closed: 1,
++      discarded: 1,
++      all: 7,
++    });
++    expect(Object.values(filterCounts([]))).toEqual(INBOX_FILTERS.map(() => 0));
++  });
++
++  it('knows its filters by name, and no other', () => {
++    expect(INBOX_FILTERS.map((f) => f.filter).every(isInboxFilter)).toBe(true);
++    expect(['injected', 'open', '', 'ALL'].some(isInboxFilter)).toBe(false);
++  });
++});
+diff --git a/dashboard/tests/unit/inbox.test.ts b/dashboard/tests/unit/inbox.test.ts
+index 6074b383..afd00407 100644
+--- a/dashboard/tests/unit/inbox.test.ts
++++ b/dashboard/tests/unit/inbox.test.ts
+@@ -45,9 +45,14 @@ describe('the inbox’s address', () => {
+     expect(inboxUrl('p1', 'discarded')).toBe('/api/v2/workspaces/w/projects/p1/inbox?state=discarded');
+   });
+ 
+-  it('the page’s filter: read with its defaults (an unknown state is Open), written without them', () => {
++  it('the page’s filter: read with its defaults (an unknown state is Not processed), written without them', () => {
+     expect(inboxListOf('/projects/p1/inbox')).toEqual({ state: 'created', archived: false });
+-    expect(inboxListOf('/projects/p1/inbox?state=injected&archived=1')).toEqual({ state: 'injected', archived: true });
++    expect(inboxListOf('/projects/p1/inbox?state=planned&archived=1')).toEqual({ state: 'planned', archived: true });
++    for (const state of ['tasks', 'progress', 'closed', 'discarded', 'all']) {
++      expect(inboxListOf(`/projects/p1/inbox?state=${state}`).state).toBe(state);
++    }
++    // Injected is split by what became of its tasks (ATM-798): an old link's is the default
++    expect(inboxListOf('/projects/p1/inbox?state=injected').state).toBe('created');
+     expect(inboxListOf('/projects/p1/inbox?state=bogus&archived=2')).toEqual({ state: 'created', archived: false });
+     expect(withInboxList('/projects/p1/inbox?task=T-1', { state: 'all', archived: true })).toBe(
+       '/projects/p1/inbox?task=T-1&state=all&archived=1',

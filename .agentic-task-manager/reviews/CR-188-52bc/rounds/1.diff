@@ -1,0 +1,49 @@
+diff --git a/deny.toml b/deny.toml
+index 70918557..116074ad 100644
+--- a/deny.toml
++++ b/deny.toml
+@@ -5,6 +5,9 @@ all-features = true
+ [advisories]
+ version = 2
+ yanked = "deny"
++# Unsound code anywhere in the tree, not only in the workspace's direct dependencies (cargo-deny's default), which hid
++# RUSTSEC-2024-0429 (glib) while Dependabot reported it (ATM-782)
++unsound = "all"
+ # The atm app's tree (T-455, approved by Hakan): crates flagged unmaintained, with no vulnerability and no maintained
+ # version to move to yet. Each goes when the crate that brings it in moves on
+ ignore = [
+@@ -13,6 +16,10 @@ ignore = [
+   { id = "RUSTSEC-2026-0370", reason = "zvariant: merged into zbus 6; zbus 5 is the single-instance plugin's D-Bus on Linux only" },
+   { id = "RUSTSEC-2026-0371", reason = "zbus_names: merged into zbus 6; zbus 5 is the single-instance plugin's D-Bus on Linux only" },
+   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: merged into zbus 6; zbus 5 is the single-instance plugin's D-Bus on Linux only" },
++  # Unsound, not unmaintained (ATM-782, docs/security-architecture.md §5): the fix is in glib 0.20, but Tauri 2.12
++  # (wry, tao, webkit2gtk) is still on gtk 0.18 and its glib 0.18, though gtk 0.19 (glib 0.22) exists; it goes when
++  # Tauri moves. No crate in the tree calls the unsound iterator
++  { id = "RUSTSEC-2024-0429", reason = "glib 0.18 VariantStrIter: Tauri 2's GTK 3 webview, Linux only; nothing in the tree calls VariantStrIter" },
+ ]
+ 
+ [licenses]
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 0c52051f..d6ca4f68 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1568,7 +1568,17 @@ Such a PR adds the threat (with its boundary) and, if it needs one, the invarian
+     has no fallback page yet; neither reaches anything outside the window.
+ - **Dependabot alert #5, `glib` < 0.20 (ATM-560, 2026-11-17):** unsound `Iterator` impls of `glib::VariantStrIter`.
+   `glib` 0.18.5 is in the build only through Tauri's Linux stack (`gtk` 0.18, the GTK 3 bindings tao, wry, webkit2gtk
+-  and muda are built on); the gtk-rs releases with `glib` 0.20 dropped GTK 3, so no Tauri release moves it. Nothing
++  and muda are built on). Nothing
+   in the build calls the unsound code: no crate in the dependency tree but `glib` itself names `VariantStrIter` or
+   `Variant::array_iter_str` (searched in every crate's source), and atm's own code doesn't use `glib`. Not reachable,
+-  so the alert can be dismissed as "vulnerable code not used" (Hakan's call); it goes when Tauri moves to GTK 4.
++  so the alert can be dismissed as "vulnerable code not used" (Hakan's call).
++  **Decided in ATM-782 (2026-11-29):**
++  - **Why it stays:** there is no upgrade. Tauri 2.12.5 is the newest stable release (only 3.0 alphas are newer) and
++    still asks for `gtk` 0.18. ATM-560 said the gtk-rs releases on a fixed `glib` dropped GTK 3, which was wrong:
++    `gtk` 0.19.0 (gtk3-rs, 2026-09-08) is GTK 3 on `glib` 0.22. Tauri's stack hasn't moved to it, so the advisory goes
++    when Tauri does.
++  - **Why `cargo deny check` passed:** the advisory is *unsound*, not a vulnerability, and cargo-deny reports unsound
++    advisories only for the workspace's direct dependencies by default. `deny.toml` now sets `unsound = "all"`, so
++    unsound code anywhere in the tree fails the check. RUSTSEC-2024-0429 is in the ignore list with this reason, as the
++    other GTK-only advisories are; it was the only unsound advisory the default had hidden.
++  - **The alert on GitHub** is the owner's to dismiss, as "vulnerable code not used".

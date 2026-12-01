@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 2,
+  "next": 20,
   "items": [
     {
       "id": "IN-1",
@@ -12,6 +12,244 @@
       "reason": "testing",
       "decided_at": "2026-11-24T20:42:20Z",
       "decided_by": "Hakan Serce"
+    },
+    {
+      "id": "IN-2",
+      "text": "When we click on a Kanban card to the CR link and get to the review, and then say click Approve, the expectation when clicking the back arrow is to go back to the Kanban board right away, but for some reason it take 2-3 clicks to get back.",
+      "state": "injected",
+      "created_at": "2026-11-25T05:56:35Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:49:23Z",
+      "tasks": [
+        "ATM-784"
+      ],
+      "decided_at": "2026-11-27T23:49:23Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-3",
+      "text": "When + on tab is pressed, the new tab should appear right most, not to the right of whichever tab is selected/open at the time.",
+      "state": "injected",
+      "created_at": "2026-11-25T05:57:09Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:49:24Z",
+      "tasks": [
+        "ATM-785"
+      ],
+      "decided_at": "2026-11-27T23:49:24Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-4",
+      "text": "Diffs are sometimes mixed up/combined with other ongoing changes. Typically the first round is fine, but the ones after show changes from other ongoing stuff.",
+      "state": "injected",
+      "created_at": "2026-11-25T16:24:15Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:49:25Z",
+      "tasks": [
+        "ATM-786"
+      ],
+      "decided_at": "2026-11-27T23:49:25Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-5",
+      "text": "Clicking on Resolve on a CR comment takes too long, it should be instant.",
+      "state": "injected",
+      "created_at": "2026-11-25T17:40:20Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:49:26Z",
+      "tasks": [
+        "ATM-787"
+      ],
+      "decided_at": "2026-11-27T23:49:26Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-6",
+      "text": "Cmd+click on a CR link on a task card, opens task details rather than the CR on a new tab.",
+      "state": "injected",
+      "created_at": "2026-11-25T17:43:26Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:49:26Z",
+      "tasks": [
+        "ATM-788"
+      ],
+      "decided_at": "2026-11-27T23:49:26Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-7",
+      "text": "Right clicking on a CR link on a task card should show open CR/open CR in new tab menu items",
+      "state": "injected",
+      "created_at": "2026-11-25T17:44:03Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:49:27Z",
+      "tasks": [
+        "ATM-788"
+      ],
+      "decided_at": "2026-11-27T23:49:27Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-8",
+      "text": "Sometimes a task details dialog's closing button (X button on top right corner) doesn't register as clickable, I need to move mouse around it for a while and then it starts chaging mouse pointer again, and then clicking works.",
+      "state": "injected",
+      "created_at": "2026-11-26T06:48:18Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:49:28Z",
+      "tasks": [
+        "ATM-789"
+      ],
+      "decided_at": "2026-11-27T23:49:28Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-9",
+      "text": "The sidebar is not very useful, and we still have some mental load/inconsistencies in the UI including the following\n 1. scope selection is not intuitive, users can't even easily see that All Projects is a scope they can choose (it might appear as a heading for the uninitiated)\n2. other than just a highlight of what is on the main view, it doesn't have much utility, and even then it cannot tell Code Reviews (the list) from CR-171 (a specific code review)\n3. Some items open in tabs (CRs), whereas some open as popup (Documents, Task Details) which could be opened as tabs as well\n4. When selecting the scope, the UI (although momentarily) gets into a mentally inconsistent state. For instance, you can open a tab where ATM is shown, and then select the scope as CMD, but until you click away or click on one of the items below to open a new tab, the UI shows inconsistently (CMD on the left, ATM open on the right)\n5. Although not super efficient when working with multiple projects, UI on the web app clearly beats the UI in the app, especially when working on a single Project\n\nSo, what I am proposing is two things:\n1. Giving user the option to choose between Project focused vs Tab focused layouts. Project focused is exactly what the Web UI has, chevron menu is on the tab and allows selecting a project, + menu adds a new tab (default on All Projects). Tab focused layout can be enabled in the settings.\n2. Tab focused layout will have tabs as Inbox, Tasks (just like now), single Task detail (new, no more popups for this), Code Reviews, single Code Review, Documents, single Document (new, no more popups for this). Sidebar will be completely rewritten, and the general idea will be similar to Arc browsers tabs: vertical space will be fully utilized, tabs will move to the side, and we will have New Tab button, Pinned tabs, and open tabs (unpinned) all on the sidebar. Similar to Arc browser unpinned ones will close when we close the app and come back.",
+      "state": "injected",
+      "created_at": "2026-11-26T23:50:52Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:58:04Z",
+      "updated_by": "Hakan Serce",
+      "tasks": [
+        "ATM-790"
+      ],
+      "decided_at": "2026-11-27T23:58:04Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-10",
+      "text": "Show user hints about features of ATM they might be missing, we need a design on when/how/what to show.\n\nSome hints we can show:\n- document font size and style can be selected (maybe show when viewing a document?)\n- Kanban board styles are not just colors, try sticky notes and hand written\n- Omniboard can show all project tasks at once\n- You can change your workflow (review in the end, review per task)\n- You can choose the layout (IN-9)\n- etc.",
+      "state": "injected",
+      "created_at": "2026-11-26T23:51:25Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:58:04Z",
+      "updated_by": "Hakan Serce",
+      "tasks": [
+        "ATM-793"
+      ],
+      "decided_at": "2026-11-27T23:58:04Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-11",
+      "text": "We need a design to use Workspaces. Following the idea that started in IN-10 for the Arc browser inspired sidebar, we can have workspaces similar to arc spaces on the bottom? Also we need a way to add, delete projects to a workspace. Need a UI design for that. Let's use compmds wireframe pack to include UI design alternatives in the document.",
+      "state": "injected",
+      "created_at": "2026-11-27T00:02:07Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:58:04Z",
+      "tasks": [
+        "ATM-792",
+        "ATM-791"
+      ],
+      "decided_at": "2026-11-27T23:58:04Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-12",
+      "text": "we need quick search cmd+F? in the doc viewer, as well as cr diffs",
+      "state": "injected",
+      "created_at": "2026-11-27T00:52:43Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:58:04Z",
+      "tasks": [
+        "ATM-794"
+      ],
+      "decided_at": "2026-11-27T23:58:04Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-13",
+      "text": "Omniboard: need to be able to show different projects with different colors",
+      "state": "injected",
+      "created_at": "2026-11-27T00:59:44Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:58:05Z",
+      "tasks": [
+        "ATM-795"
+      ],
+      "decided_at": "2026-11-27T23:58:05Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-14",
+      "text": "Omniboard: need to be able to filter based on projects (which to include, which not, etc)",
+      "state": "injected",
+      "created_at": "2026-11-27T01:00:06Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:58:05Z",
+      "tasks": [
+        "ATM-796"
+      ],
+      "decided_at": "2026-11-27T23:58:05Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-15",
+      "text": "A timeline view, per project and overall. Shows a timeline of events, sprints releases, etc.",
+      "state": "injected",
+      "created_at": "2026-11-27T07:04:51Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:58:05Z",
+      "tasks": [
+        "ATM-797"
+      ],
+      "decided_at": "2026-11-27T23:58:05Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-16",
+      "text": "Inbox \"Open\" can turn into \"Not Processed\", \"Injected\" filter can be split into multiple ones: \"Tasks Created\", \"Tasks Planned\" (if they are in a sprint), and then \"Tasks In Progress\" (if at least one task is in progress or beyond), \"Closed\" (if all tasks are either skipped or done).",
+      "state": "injected",
+      "created_at": "2026-11-27T19:38:16Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:58:05Z",
+      "tasks": [
+        "ATM-798"
+      ],
+      "decided_at": "2026-11-27T23:58:05Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-17",
+      "text": "Document Viewer should be built based on the same component compmd editor preview uses (I think compmd/devtools). We should keep what we built on top of it, but the actual rendering of compmd components etc, should be one and the same.",
+      "state": "injected",
+      "created_at": "2026-11-27T20:34:16Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:58:06Z",
+      "tasks": [
+        "ATM-800"
+      ],
+      "decided_at": "2026-11-27T23:58:06Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-18",
+      "text": "we need replies as a feature to the inbox itself. So, somebody enters the inbox item as a request, then somebody else makes some decisions and creates some tasks, etc, has something in mind doing that but there is no way to capture that at the moment. Also, if the project agent/user has questions on the request, that should go in so that the requester can answer back.",
+      "state": "injected",
+      "created_at": "2026-11-27T23:40:14Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-27T23:58:06Z",
+      "tasks": [
+        "ATM-799"
+      ],
+      "decided_at": "2026-11-27T23:58:06Z",
+      "decided_by": "claude:1638838a"
+    },
+    {
+      "id": "IN-19",
+      "text": "We need a design to support tracking remote projects.  On the web, we don't need to do anything, each atm serve can serve projects on their host. On the tauri app, I want to be able to add/remove projects to my workspace, some of the projects can be remote as well. For remote projects, I would like to be able to connect via SSH. And the model I have in mind is similar to what herdr-mobile uses to connect to herdr-core remotely, which involves managing multiple ssh channels, installing a small component (herdr-host) for bridging communication between herdr-mobile and herdr-core via the bridge. As part of this task, I would like to design and develop a library crate that abstracts out what herdr does, so that library users can simply define what messages they are going to pass back and forth, and done with it without getting into any ssh/small bridge exec installation/etc.",
+      "state": "injected",
+      "created_at": "2026-11-30T22:53:16Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-11-30T23:04:33Z",
+      "tasks": [
+        "ATM-821",
+        "ATM-822"
+      ],
+      "decided_at": "2026-11-30T23:04:33Z",
+      "decided_by": "claude:c8e6a7cf"
     }
   ]
 }

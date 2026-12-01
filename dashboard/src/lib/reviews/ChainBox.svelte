@@ -224,7 +224,9 @@
         </div>
       </form>
     {:else if c.body.trim()}
-      <div class="chain-body"><CompMd text={c.body} onopen={openLink} {tasks} /></div>
+      <!-- Drawn in its turn, nearest the view first, its text as written until then (ATM-789): a review of many comments
+           opened at once froze the page for each, and left the page busy after it was gone -->
+      <div class="chain-body"><CompMd text={c.body} plain={c.body} onopen={openLink} {tasks} /></div>
     {:else if c.poke}
       <div class="chain-body chain-poke-empty">Poked</div>
     {/if}
@@ -493,6 +495,14 @@
   }
   .chain-body {
     margin: var(--space-3) 0 var(--space-3) calc(var(--space-9) + var(--space-4));
+  }
+  /* A comment waiting its turn: its text as written, as prose, not as code */
+  .chain-body :global(.compmd-waiting pre),
+  .chain-body :global(.compmd-waiting code) {
+    margin: 0;
+    font: inherit;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .chain-reply-button {
     margin-left: calc(var(--space-9) + var(--space-4));

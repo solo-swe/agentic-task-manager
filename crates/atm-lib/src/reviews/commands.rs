@@ -85,9 +85,10 @@ pub fn add_round(
     // Checked whole first (ATM-633, ATM-594): a round is never kept without its tasks going back in review
     let before = reviews.get_review(reference)?;
     let outcome = crate::lifecycle::check(project, &before, &Event::Round, &round.by)?;
-    let (round, recorded) = match (before.rounds.iter().max_by_key(|r| r.number), project.vcs()) {
-        (Some(last), Some(vcs)) => atm_review::rounds::as_increment(&vcs, last, round),
-        _ => (round, None),
+    let names = task_names(project, &before.header.tasks)?;
+    let (round, recorded) = match project.vcs() {
+        Some(vcs) => atm_review::rounds::as_increment(&vcs, &reviews, &before, round, &names),
+        None => (round, None),
     };
     let number = Reviews::new(&mut reviews).add_round(reference, round)?;
     let header = reviews.get_review(reference)?.header;
@@ -109,6 +110,37 @@ pub fn add_round(
     let lapsed = format!("round {number} (its claim had lapsed: taken back for this round)");
     ask_review(project, &back, &header, &lapsed)?;
     Ok(added)
+}
+
+/// The names a review's commits are told apart by (ATM-786): its tasks (as it lists them, and by their IDs) and every
+/// other task of the project, archived ones too, each by its key and its ID, as commit messages name them.
+///
+/// # Errors
+/// Task data that can't be read.
+fn task_names(project: &Project, tasks: &[String]) -> Result<atm_review::rounds::TaskNames> {
+    let mut own = tasks.to_vec();
+    own.extend(tasks.iter().filter_map(|t| project.resolve_task(t).ok()));
+    own.sort();
+    own.dedup();
+    let store = project.store();
+    let document = store.document()?;
+    let mut others: Vec<String> = store
+        .list_tasks()?
+        .into_iter()
+        .chain(store.list_archived()?)
+        .flat_map(|task| {
+            let id = task
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .map(String::from);
+            [atm_common::keys::key_of(document, task), id]
+        })
+        .flatten()
+        .filter(|name| !own.contains(name))
+        .collect();
+    others.sort();
+    others.dedup();
+    Ok(atm_review::rounds::TaskNames { own, others })
 }
 
 /// The author changes the review's summary, its Description (with a round: `atm review round --summary-file`).
