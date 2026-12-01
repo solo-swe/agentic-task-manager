@@ -21225,13 +21225,13 @@
       "description": "Hakan: \"we live through the same thing over and over again every release.\" The CLI suite's `claim hold` test fails on CI's Windows runner now and then, and the release PR waits for a re-run of the job each time. Latest: PR #65, run 46540450397, on a commit that changed only `tasks.json`; the same code had passed on Windows in the run before.\n\n## The failure\n[`tests/scripts/claims.test.mjs`](tests/scripts/claims.test.mjs#L323-L351), *it renews while the shell lives, and its watcher ends with the shell*: the assertion at line 342 (`renewed_at` put back by a renewal while the shell waits 1.5 s with `--every 0.3`) failed. The watcher was alive, following pid `watching` 4604, yet no renewal landed within the wait. So either it follows the wrong process (the MSYS `sh` versus its Windows process, which the test's `ps -W` capture was added to find), or it starts or first renews later than the test allows on a loaded runner.\n\n## Do\n- Find the cause from the `ps -W` capture in the failing log and the watcher's code (`atm claim hold`, how it finds the shell to follow on Windows, and when it first renews), not by retrying.\n- Fix `atm claim hold` if it follows the wrong process or misses a renewal. That is a real bug: an agent's claim could lapse during a long command on Windows.\n- If atm is right and only the test's timing is tight, make the test wait for the event it checks (the first renewal seen, then the shell's end) instead of a fixed `sleep 1.5`, with a deadline far above the runner's slowest. Don't just widen the sleep.\n- Look at the other timing-based claim tests (`--max`, a released claim) for the same pattern.\n\n## Done when\nThe test passes on Windows in CI many times running: dispatch CI on the branch several times (`gh workflow run CI --ref <branch>`), at least five green Windows runs in a row, recorded in the outcome. Never skip, mark `todo` or weaken the test without Hakan's word.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "tests/scripts/claims.test.mjs"
       ],
       "created_at": "2026-12-01T00:10:09Z",
-      "updated_at": "2026-12-01T05:30:53Z",
+      "updated_at": "2026-12-01T20:01:54Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21243,8 +21243,6 @@
       "sprint": "Tab Focused Layout",
       "review": "async",
       "number": 823,
-      "started_at": "2026-12-01T05:30:48Z",
-      "started_by": "claude:c8e6a7cf",
       "commit": "e1e87a79a0ca7ee23d4073d3ec9054c2b7080607",
       "code_reviews": [
         {
@@ -21264,6 +21262,12 @@
           "kind": "note",
           "text": "Approved: in CR-206 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T20:01:54Z",
+          "kind": "answer",
+          "text": "Approved on CR-206. What is left is the proof: five green Windows runs in CI, which needs dev/0.46.0 pushed (21 local commits) and CI dispatched five times. May I push and dispatch them? → Yes: Hakan in chat, time for 823 and release",
+          "by": "claude:c8e6a7cf"
         }
       ],
       "reviews": [
@@ -21273,11 +21277,22 @@
           "outcome": "approved"
         }
       ],
-      "waiting_on": "user",
-      "questions": [
-        "Approved on CR-206. What is left is the proof: five green Windows runs in CI, which needs dev/0.46.0 pushed (21 local commits) and CI dispatched five times. May I push and dispatch them?"
+      "blocks": [
+        {
+          "from": "2026-12-01T05:30:53Z",
+          "to": "2026-12-01T20:01:54Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-01T05:30:53Z"
+      "attempts": [
+        {
+          "from": "2026-12-01T05:30:48Z",
+          "to": "2026-12-01T05:30:53Z",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "started_at": "2026-12-01T20:01:54Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22f1b-2bba-77d8-abd8-c4b30f94b78f",
