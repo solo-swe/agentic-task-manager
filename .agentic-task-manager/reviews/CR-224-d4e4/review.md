@@ -2,12 +2,12 @@
 id = "01a2324c-8c7b-734c-9b09-43bb8c36d4e4"
 number = 224
 title = "All projects’ Timeline"
-status = "open"
+status = "approved"
 tasks = ["ATM-818"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T15:50:07Z
-updated = 2026-12-01T15:50:07Z
+updated = 2026-12-01T18:07:19Z
 +++
 
 All projects' Timeline (`/timeline`), Analysis's third sub-tab beside Progress and Agents (docs/timeline-design.md §3).

@@ -2,12 +2,12 @@
 id = "01a23252-910a-7035-9caa-6b868487afff"
 number = 225
 title = "The last two weeks on the project’s Overview"
-status = "open"
+status = "approved"
 tasks = ["ATM-819"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T15:56:41Z
-updated = 2026-12-01T15:56:41Z
+updated = 2026-12-01T18:07:33Z
 +++
 
 The project's last two weeks on its Overview (docs/timeline-design.md §5): a card, *The last 14 days*, between the project's name and its Information and Stats.
