@@ -491,7 +491,7 @@ test.describe('the document viewer: lines, images, refreshing', () => {
   /** The gutter's row for a line, and the text box CompMD drew it in, both in the viewport */
   const rowOf = (page: Page, line: number) => page.locator(`#doc-gutter div[data-line="${line}"]`);
 
-  test('a Markdown document: every line numbered, 1, 2, 3…, each beside its text; blank lines in the gaps', async ({
+  test('a Markdown document: its lines numbered in order, each beside its text, blank lines in the gaps; none over another', async ({
     page,
     tasksServer,
   }) => {
@@ -499,12 +499,18 @@ test.describe('the document viewer: lines, images, refreshing', () => {
     await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
     await follow(page, '/projects/fixture/list?doc=docs/spec.md');
     const numbers = page.locator('#doc-gutter div');
-    await expect(numbers).toHaveCount(MARKDOWN_LINES);
-    // No line skipped: the frontmatter's three lines and the blank ones count
-    expect((await numbers.allTextContents()).map((t) => t.trim())).toEqual(
-      Array.from({ length: MARKDOWN_LINES }, (_, i) => String(i + 1)),
+    await expect(rowOf(page, MARKDOWN_LINES)).toHaveCount(1);
+    // In order from 1 to the last; a number that would sit on another isn't drawn (Hakan, CR-228: the frontmatter's
+    // lines, which draw nothing, were drawn on top of each other), so each has its line's room
+    const shown = (await numbers.allTextContents()).map((t) => Number(t.trim()));
+    expect(shown[0]).toBe(1);
+    expect(shown).toEqual([...shown].sort((a, b) => a - b));
+    expect(shown.length).toBeGreaterThan(MARKDOWN_LINES * 0.8);
+    const middles = await numbers.evaluateAll((rows) =>
+      rows.map((r) => r.getBoundingClientRect().top + r.getBoundingClientRect().height / 2),
     );
-    await expect(rowOf(page, 2)).toHaveClass(/blank/);
+    for (let i = 1; i < middles.length; i++) expect(middles[i] - middles[i - 1]).toBeGreaterThanOrEqual(17);
+    await expect(rowOf(page, 5)).toHaveClass(/blank/);
     await expect(rowOf(page, 4)).not.toHaveClass(/blank/);
     const place = await page.locator('#doc-viewer').evaluate((el) => {
       const mid = (r: DOMRect) => r.top + r.height / 2;

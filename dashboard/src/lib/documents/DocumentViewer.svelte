@@ -97,8 +97,11 @@
       return;
     }
     validators = result.validators;
-    doc = result.document;
     error = null;
+    // The same document again (the app's reloads answer it whole, never "unchanged"): what is shown stays, so the
+    // page isn't drawn again and its line numbers don't blink at each change in the project (Hakan, CR-228)
+    if (poll && doc && JSON.stringify(doc) === JSON.stringify(result.document)) return;
+    doc = result.document;
   }
 
   // A file opened: load it (what was shown goes, so a stale file never shows under the new name)

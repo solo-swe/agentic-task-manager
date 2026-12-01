@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { agentTimeline, timeTicks, UNATTRIBUTED, type AgentBar, type AgentTimeline } from '../agents';
+  import { agentTimeline, barKey, timeTicks, UNATTRIBUTED, type AgentBar, type AgentTimeline } from '../agents';
   import { approvedBy, isAgent } from '../actors';
   import { shortAgent } from '../claims';
   import Icon from '../ui/Icon.svelte';
@@ -318,7 +318,7 @@
         </div>
         <div class="agent-track">
           {#each ticks as t (t)}<span class="agents-gridline" style="left:{pos(t)}%"></span>{/each}
-          {#each lane.bars as bar (bar.key ?? bar.task.id)}
+          {#each lane.bars as bar (barKey(bar))}
             {@const seg = segment(bar.start, bar.end)}
             {@const approver = approvedBy(bar.task)}
             {#if seg}
@@ -368,7 +368,7 @@
         onpointercancel={onBrushUp}
       >
         {#each timeline.lanes as lane, i (lane.agent)}
-          {#each lane.bars as bar (bar.key ?? bar.task.id)}
+          {#each lane.bars as bar (barKey(bar))}
             <span
               class="overview-bar"
               class:graph-dimmed={narrowed && !matching.has(bar.task.id)}
