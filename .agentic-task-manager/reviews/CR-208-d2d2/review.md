@@ -7,7 +7,7 @@ tasks = ["ATM-805"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T01:33:23Z
-updated = 2026-12-01T01:33:23Z
+updated = 2026-12-01T01:49:27Z
 +++
 
 A task's own page, `/projects/<id>/tasks/<key>` (docs/tab-focused-layout-design.md §5.3), in either layout and on the web.

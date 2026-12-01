@@ -1,0 +1,709 @@
+diff --git a/crates/atm-api/src/pages.rs b/crates/atm-api/src/pages.rs
+index f8d04d49..6fefcf65 100644
+--- a/crates/atm-api/src/pages.rs
++++ b/crates/atm-api/src/pages.rs
+@@ -6,7 +6,9 @@
+ /// ATM-751), `projects`, `projects/<id>`, `projects/<id>/<tab>` (a tab in lowercase letters: `inbox` and `documents`
+ /// too) or a review's page, `projects/<id>/reviews/<CR>` (its reference: letters, digits, `-` and `.`, as `CR-8.2`),
+ /// on its Overview, or `…/<CR>/diffs` or `…/<CR>/comments`, its other sub-tabs (ATM-697), or a task's page,
+-/// `projects/<id>/tasks/<key>` (its key or ID, the same characters; ATM-805).
++/// `projects/<id>/tasks/<key>` (its key or ID, the same characters; ATM-805), or a document's page,
++/// `projects/<id>/documents/<path>` (its path's segments, never `.` or `..`; ATM-806). The page reads the document
++/// through the documents route, which checks the path as it always does: this only says the page is served here.
+ fn is_form(rest: &str) -> bool {
+     if matches!(
+         rest,
+@@ -25,12 +27,20 @@ fn is_form(rest: &str) -> bool {
+             && r.bytes()
+                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+     };
++    // A document's path in its page's (ATM-806): one or more segments, none empty, `.` or `..`
++    let document = |segments: &[&str]| {
++        !segments.is_empty()
++            && segments
++                .iter()
++                .all(|s| !s.is_empty() && *s != "." && *s != "..")
++    };
+     match parts.as_slice() {
+         [id] => !id.is_empty(),
+         [id, t] => !id.is_empty() && tab(t),
+         [id, "reviews" | "tasks", r] | [id, "reviews", r, "diffs" | "comments"] => {
+             !id.is_empty() && reference(r)
+         }
++        [id, "documents", path @ ..] => !id.is_empty() && document(path),
+         _ => false,
+     }
+ }
+@@ -92,6 +102,11 @@ mod tests {
+             "/projects/abcd1234/tasks/ATM-7",
+             "/projects/abcd1234/tasks/T-001/",
+             "/w/work/projects/abcd1234/tasks/0193c0de-77aa",
++            // A document's own page (ATM-806)
++            "/projects/abcd1234/documents/README.md",
++            "/projects/abcd1234/documents/docs/guides/svelte.md",
++            "/projects/abcd1234/documents/src/app.ts:L40-L45",
++            "/w/work/projects/abcd1234/documents/docs/x.md%23routes",
+         ] {
+             assert!(is_page(page), "{page}");
+         }
+@@ -126,6 +141,10 @@ mod tests {
+             "/projects/abcd1234/tasks/ATM-7/notes",
+             "/projects/abcd1234/tasks/ATM 7",
+             "/projects//tasks/ATM-7",
++            "/projects/abcd1234/documents/../secret",
++            "/projects/abcd1234/documents/docs/./x.md",
++            "/projects/abcd1234/documents/docs//x.md",
++            "/projects//documents/x.md",
+             "",
+         ] {
+             assert!(!is_page(other), "{other}");
+diff --git a/dashboard/src/App.svelte b/dashboard/src/App.svelte
+index 244339f0..17bd75a0 100644
+--- a/dashboard/src/App.svelte
++++ b/dashboard/src/App.svelte
+@@ -21,6 +21,9 @@
+   import { page } from '$app/state';
+   import { addressOf, reviewOf, taskPageOf } from './lib/address';
+   import TaskPage from './lib/details/TaskPage.svelte';
++  import { documentPageAddress, documentPageOf, type DocumentRef } from './lib/documents';
++  import { currentAddress, goBack, navigate } from './lib/navigation';
++  import { tabActions, wantsNewTab } from './lib/tab-actions';
+   import AppTitleBar from './lib/shell/AppTitleBar.svelte';
+   import ReviewsTab from './lib/shell/ReviewsTab.svelte';
+   import NewTabPage from './lib/shell/NewTabPage.svelte';
+@@ -31,6 +34,30 @@
+   const reviewing = $derived(dashboard.route.page === 'project' && !!reviewOf(addressOf(page.url)).review);
+   // One naming a task's own page (/projects/<id>/tasks/ATM-7, ATM-805): the task, in the page's place
+   const taskPage = $derived(taskPageOf(addressOf(page.url)));
++  // One naming a document's own page (/projects/<id>/documents/docs/x.md, ATM-806): the document, in the page's place
++  const docPage = $derived(documentPageOf(addressOf(page.url)));
++  /** The floating viewer's link to the document's own page, for a project's document */
++  const docPageHref = $derived(
++    dashboard.route.page === 'project' && dashboard.docRef && dashboard.projectId
++      ? documentPageAddress(addressOf(page.url), dashboard.projectId, dashboard.docRef)
++      : null,
++  );
++  const tabs = tabActions();
++  /** A link to a page followed as any link: in place, or a new tab with ⌘-click, Ctrl-click or a middle click */
++  function followPage(e: MouseEvent, href: string) {
++    if (wantsNewTab(e)) {
++      if (!inApp) return;
++      e.preventDefault();
++      tabs.open(href);
++      return;
++    }
++    e.preventDefault();
++    navigate(href);
++  }
++  /** Another document from a document's page: its own page, in place */
++  function openDocumentPage(ref: DocumentRef) {
++    if (dashboard.projectId) navigate(documentPageAddress(currentAddress(), dashboard.projectId, ref));
++  }
+ 
+   // The document viewer's files (ATM-571): the shown project's working copy; on the Omniboard, that of the project
+   // whose task is open over it (T-411)
+@@ -90,6 +117,20 @@
+     {#if dashboard.route.page === 'project' && taskPage}
+       <!-- A task's own page (/projects/<id>/tasks/<key>, ATM-805) -->
+       <TaskPage reference={taskPage} />
++    {:else if dashboard.route.page === 'project' && docPage}
++      <!-- A document's own page (/projects/<id>/documents/<path>, ATM-806): the viewer's parts at the page's width -->
++      <div class="document-page" id="document-page">
++        <DocumentViewer
++          page
++          source={documents}
++          ref={docPage}
++          refresh={documentRefresh}
++          docStyle={dashboard.docStyle}
++          onback={goBack}
++          onclose={goBack}
++          onopen={openDocumentPage}
++        />
++      </div>
+     {:else if dashboard.route.page === 'project'}
+       <ViewPanel />
+     {:else}
+@@ -105,9 +146,11 @@
+   ref={dashboard.docRef}
+   refresh={documentRefresh}
+   docStyle={dashboard.docStyle}
++  pageHref={docPageHref}
+   onback={() => dashboard.documentBack()}
+   onclose={() => dashboard.closeDocument()}
+   onopen={(ref) => dashboard.openDocument(ref)}
++  onopenpage={(e) => docPageHref && followPage(e, docPageHref)}
+ />
+ <WhatsNew />
+ <AboutDialog />
+@@ -138,4 +181,12 @@
+   .new-tab-main {
+     min-height: calc(100vh - 40px);
+   }
++  /* A document's own page (ATM-806): the viewer down to the status bar (basis 0, as the boards, T-265), scrolling
++     inside it, up to a reading width */
++  .document-page {
++    flex: 1 1 0;
++    display: flex;
++    justify-content: center;
++    min-height: 320px;
++  }
+ </style>
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 1692a265..11e85805 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -2485,6 +2485,16 @@ button.repo-ref {
+   inset: 0;
+   border-radius: 0;
+ }
++/* A document's own page (ATM-806): in the page's place, at its width up to a reading one, not over it */
++.doc-viewer.doc-page-view {
++  position: relative;
++  inset: auto;
++  z-index: auto;
++  width: 100%;
++  max-width: 1100px;
++  border-radius: var(--radius-xl);
++  box-shadow: none;
++}
+ .doc-titlebar {
+   display: flex;
+   align-items: center;
+@@ -3074,10 +3084,11 @@ button.repo-ref {
+ /* A task's own page (ATM-805): the details at the page's width, up to a reading width, scrolling inside as the
+    panel does */
+ .task-page {
++  /* Down to the status bar (basis 0, as the boards, T-265), its sections scrolling inside */
++  flex: 1 1 0;
+   display: flex;
+   justify-content: center;
+-  height: 100%;
+-  min-height: 0;
++  min-height: 320px;
+ }
+ .task-page-panel.detail-panel {
+   display: flex;
+@@ -3085,7 +3096,6 @@ button.repo-ref {
+   width: 100%;
+   max-width: 960px;
+   max-height: none;
+-  height: 100%;
+   overflow: hidden;
+   padding: var(--space-7) var(--space-8);
+ }
+diff --git a/dashboard/src/lib/address.ts b/dashboard/src/lib/address.ts
+index 51c72e7e..a607fb70 100644
+--- a/dashboard/src/lib/address.ts
++++ b/dashboard/src/lib/address.ts
+@@ -34,11 +34,13 @@ const isOverviewPath = (value: unknown): value is OverviewPath => OVERVIEW_PATHS
+ const NEW_TAB = 'new';
+ 
+ /** Parameters in the path, not the query */
+-const PATH_KEYS = ['workspace', 'project', 'overview', 'view', 'review', 'section', 'taskpage', NEW_TAB];
++const PATH_KEYS = ['workspace', 'project', 'overview', 'view', 'review', 'section', 'taskpage', 'docpage', NEW_TAB];
+ /** The project tab a review's page is under: /projects/<id>/reviews/<CR> (ATM-574) */
+ const REVIEWS = 'reviews';
+ /** The path a task's own page is under: /projects/<id>/tasks/<key> (ATM-805, docs/tab-focused-layout-design.md §5.3) */
+ const TASKS = 'tasks';
++/** The tab a document's own page is under: /projects/<id>/documents/<path> (ATM-806), its path's segments after it */
++const DOCUMENTS = 'documents';
+ /** A review page's sub-tabs (ATM-697): the Overview at the review's own path, the others after it (…/<CR>/diffs) */
+ export const REVIEW_SECTIONS = ['overview', 'diffs', 'comments'] as const;
+ export type ReviewSection = (typeof REVIEW_SECTIONS)[number];
+@@ -86,6 +88,11 @@ export function addressParams(address: string): URLSearchParams {
+       params.set('project', id);
+       params.set('view', TASKS);
+       params.set('taskpage', rest[0]);
++    } else if (first === PROJECTS && tab === DOCUMENTS && rest.length > 0) {
++      // The document's path, as `?doc=` writes it (its lines or heading at the end): its segments joined again
++      params.set('project', id);
++      params.set('view', DOCUMENTS);
++      params.set('docpage', rest.join('/'));
+     } else if (
+       first === PROJECTS &&
+       tab === REVIEWS &&
+@@ -123,13 +130,21 @@ export function formatAddress(params: URLSearchParams): string {
+   const review = view === REVIEWS ? params.get('review') : null;
+   const section = review ? params.get('section') : null;
+   const taskPage = view === TASKS ? params.get('taskpage') : null;
++  const docPage = view === DOCUMENTS ? params.get('docpage') : null;
+   if (project) {
+     path =
+       `${prefix}/${PROJECTS}/${encodeURIComponent(project)}` +
+       (view ? `/${encodeURIComponent(view)}` : '') +
+       (review ? `/${encodeURIComponent(review)}` : '') +
+       (isSection(section) && section !== 'overview' ? `/${section}` : '') +
+-      (taskPage ? `/${encodeURIComponent(taskPage)}` : '');
++      (taskPage ? `/${encodeURIComponent(taskPage)}` : '') +
++      // Each segment of the document's path on its own, so its slashes stay; a line's colon stays readable
++      (docPage
++        ? docPage
++            .split('/')
++            .map((s) => `/${encodeURIComponent(s).replace(/%3A/g, ':')}`)
++            .join('')
++        : '');
+     pathView = true;
+   } else if (params.has('overview')) {
+     path = `${prefix}/` + (view && isOverviewPath(view) ? view : PROJECTS);
+@@ -149,7 +164,8 @@ export function formatAddress(params: URLSearchParams): string {
+           // A review is a path's alone, on the reviews tab, and so is its sub-tab; a task's page too
+           key === 'review' ||
+           key === 'section' ||
+-          key === 'taskpage'
++          key === 'taskpage' ||
++          key === 'docpage'
+         ),
+     )
+     .map(([key, value]) =>
+@@ -162,11 +178,11 @@ export function formatAddress(params: URLSearchParams): string {
+ 
+ /** The dashboard's page paths, as `src/routes/` has them and `atm serve` answers them (atm-api's pages.rs):
+  * `/`, `/projects`, `/projects/<id>`, `/projects/<id>/<tab>`, `/projects/<id>/reviews/<CR>` (and its sub-tabs,
+- * `…/<CR>/diffs` and `…/<CR>/comments`, ATM-697), `/projects/<id>/tasks/<key>` (a task's page, ATM-805), `/board`,
+- * `/list`, `/progress`, `/agents`, `/reviews` (ATM-575), `/new` (ATM-751), each also under `/w/<w>` (and `/w/<w>`
+- * itself) */
++ * `…/<CR>/diffs` and `…/<CR>/comments`, ATM-697), `/projects/<id>/tasks/<key>` (a task's page, ATM-805),
++ * `/projects/<id>/documents/<path>` (a document's page, ATM-806: its segments, never `.` or `..`), `/board`, `/list`,
++ * `/progress`, `/agents`, `/reviews` (ATM-575), `/new` (ATM-751), each also under `/w/<w>` (and `/w/<w>` itself) */
+ export const PAGE_PATH =
+-  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64})?)?|board|list|progress|agents|reviews|new)?\/?)?$/;
++  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|reviews|new)?\/?)?$/;
+ 
+ /** The sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-751): each page belongs to one */
+ export const ITEMS = ['overview', 'inbox', 'tasks', 'reviews', 'documents', 'analysis'] as const;
+diff --git a/dashboard/src/lib/documents.ts b/dashboard/src/lib/documents.ts
+index d914848a..24083fbd 100644
+--- a/dashboard/src/lib/documents.ts
++++ b/dashboard/src/lib/documents.ts
+@@ -179,7 +179,11 @@ export function formatLines(lines: [number, number]): string {
+  * text (`#doc=…`, safeTree's docLink) */
+ export function docOf(address: string): DocumentRef | null {
+   const value = (address.startsWith('#') ? new URLSearchParams(address.slice(1)) : addressParams(address)).get('doc');
+-  if (!value) return null;
++  return value ? docRefOf(value) : null;
++}
++
++/** The document a `?doc=` value names: `<path>[:L<n>[-L<m>]][#<heading>]` (the path resolved inside the project) */
++function docRefOf(value: string): DocumentRef | null {
+   const sharp = value.indexOf('#');
+   const target = sharp >= 0 ? value.slice(0, sharp) : value;
+   const heading = sharp >= 0 ? value.slice(sharp + 1) : '';
+@@ -197,6 +201,25 @@ export function docParamValue(ref: DocumentRef): string {
+   return ref.path + (ref.lines ? `:${formatLines(ref.lines)}` : '') + (fragment ? `#${fragment}` : '');
+ }
+ 
++/** The document whose own page `address` is (`/projects/<id>/documents/<path>`, ATM-806): its path, and its lines or
++ * heading as `?doc=` writes them (`…/docs/x.md:L40`, `…/docs/x.md%23routes`); none for any other address */
++export function documentPageOf(address: string): DocumentRef | null {
++  const params = addressParams(address);
++  const value = params.has('project') && params.get('view') === 'documents' ? params.get('docpage') : null;
++  return value ? docRefOf(value) : null;
++}
++
++/** The page of document `ref` of `project`, in the workspace `address` is in, with nothing else open over it */
++export function documentPageAddress(address: string, project: string, ref: DocumentRef): string {
++  const params = new URLSearchParams();
++  const workspace = addressParams(address).get('workspace');
++  if (workspace) params.set('workspace', workspace);
++  params.set('project', project);
++  params.set('view', 'documents');
++  params.set('docpage', docParamValue(ref));
++  return formatAddress(params);
++}
++
+ /** `address` with `ref` open (or none, for null), keeping the other parameters */
+ export function withDoc(address: string, ref: DocumentRef | null): string {
+   const params = addressParams(address);
+diff --git a/dashboard/src/lib/documents/DocumentViewer.svelte b/dashboard/src/lib/documents/DocumentViewer.svelte
+index 9ba5f26d..f3e136f7 100644
+--- a/dashboard/src/lib/documents/DocumentViewer.svelte
++++ b/dashboard/src/lib/documents/DocumentViewer.svelte
+@@ -34,22 +34,35 @@
+   // A component of its own (docs/code-review-design.md §3.1, ATM-571): it reads no dashboard state. Whoever shows it
+   // passes what is open (`ref`), where the files come from (`source`; none, nothing to show), when to ask again
+   // (`refresh`), the page's style, and what Back, Close and a link to another document do.
++  //
++  // As a page (`page`, ATM-805's sibling ATM-806: /projects/<id>/documents/<path>, docs/tab-focused-layout-design.md
++  // §5.3): the same parts at the page's width, in the page's place, with no window around them (nothing to move,
++  // resize or close; Back leaves it, and Escape closes only the find bar and the contents)
+   let {
+     source,
+     ref,
+     refresh,
+     docStyle = 'auto',
++    page = false,
++    pageHref = null,
+     onback,
+     onclose,
+     onopen,
++    onopenpage,
+   }: {
+     source: DocumentSource | null;
+     ref: DocumentRef | null;
+     refresh: DocumentRefresh;
+     docStyle?: string;
++    /** Shown as the document's own page rather than a window */
++    page?: boolean;
++    /** The window's link to the document's own page, when it has one */
++    pageHref?: string | null;
+     onback: () => void;
+     onclose: () => void;
+     onopen: (ref: DocumentRef) => void;
++    /** The link to the document's page was followed (in place; a click with ⌘ or Ctrl is the link's own) */
++    onopenpage?: (e: MouseEvent) => void;
+   } = $props();
+ 
+   const open = $derived(ref !== null && source !== null);
+@@ -366,7 +379,8 @@
+   // Where it is and how big: kept per browser, inside the window
+   let width = $state(window.innerWidth);
+   let height = $state(window.innerHeight);
+-  const narrow = $derived(width < VIEWER_NARROW);
++  // A page is never a window: nothing to place, move or resize
++  const narrow = $derived(page || width < VIEWER_NARROW);
+   const stored = getPref('documentViewer', null);
+   let geometry = $state<ViewerGeometry>(
+     isGeometry(stored) ? stored : defaultGeometry(window.innerWidth, window.innerHeight),
+@@ -465,6 +479,8 @@
+   });
+ 
+   function onKeydownCapture(e: KeyboardEvent) {
++    // A page under a task's details or a dialog leaves the keys to them
++    if (page && document.querySelector('#detail-overlay.open, [role="dialog"][data-state="open"]')) return;
+     if (open && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+       // The viewer's find, never the browser's (it doesn't reach CompMD's frames) nor the page's under it
+       e.preventDefault();
+@@ -484,7 +500,8 @@
+       tocOpen = false; // the contents first, then the viewer
+       return;
+     }
+-    onback();
++    // A page isn't closed by Escape: the window's Back only
++    if (!page) onback();
+   }
+ 
+   const MESSAGES: Record<DocumentError, string> = {
+@@ -502,8 +519,9 @@
+     class="doc-viewer"
+     class:narrow
+     class:scrolled
+-    id="doc-viewer"
+-    role="dialog"
++    class:doc-page-view={page}
++    id={page ? 'doc-page' : 'doc-viewer'}
++    role={page ? 'region' : 'dialog'}
+     aria-label="Document: {title}"
+     data-kind={doc?.kind ?? ''}
+     data-doc-style={docStyle === 'auto' ? null : docStyle}
+@@ -516,17 +534,19 @@
+     <div
+       class="doc-titlebar"
+       role="toolbar"
+-      tabindex="0"
+-      aria-label="Move the document window with the arrow keys; Shift and the arrows resize it"
++      tabindex={page ? undefined : 0}
++      aria-label={page ? 'Document' : 'Move the document window with the arrow keys; Shift and the arrows resize it'}
+       onpointerdown={(e) => startDrag(e, 'move')}
+       onpointermove={onDrag}
+       onpointerup={endDrag}
+       onpointercancel={endDrag}
+       onkeydown={(e) => onKeys(e, false)}
+     >
+-      <button class="doc-back" id="doc-back" aria-label="Back" title="Back" onclick={() => onback()}
+-        ><Icon name="chevron-left" /></button
+-      >
++      {#if !page}
++        <button class="doc-back" id="doc-back" aria-label="Back" title="Back" onclick={() => onback()}
++          ><Icon name="chevron-left" /></button
++        >
++      {/if}
+       <div class="doc-heading">
+         <h3 class="doc-title" id="doc-title">{title}</h3>
+         <div class="doc-path" id="doc-path">
+@@ -541,9 +561,22 @@
+           ><Icon name="external-link" size={14} />Open on {repoFile.host}</a
+         >
+       {/if}
+-      <button class="doc-close" id="doc-close" aria-label="Close" title="Close" onclick={() => onclose()}
+-        ><Icon name="x" size={13} /></button
+-      >
++      {#if pageHref && !page}
++        <!-- The document's own page (ATM-806): in place, or a new tab with ⌘-click -->
++        <a
++          class="doc-action doc-open-page"
++          id="doc-open-page"
++          href={pageHref}
++          title="Open as a page"
++          aria-label="Open as a page"
++          onclick={(e) => onopenpage?.(e)}><Icon name="maximize-2" size={14} /></a
++        >
++      {/if}
++      {#if !page}
++        <button class="doc-close" id="doc-close" aria-label="Close" title="Close" onclick={() => onclose()}
++          ><Icon name="x" size={13} /></button
++        >
++      {/if}
+     </div>
+     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (a click only clears the
+          text fragment's mark) -->
+diff --git a/dashboard/src/routes/projects/[id]/documents/[...path]/+page.svelte b/dashboard/src/routes/projects/[id]/documents/[...path]/+page.svelte
+new file mode 100644
+index 00000000..a4a3344d
+--- /dev/null
++++ b/dashboard/src/routes/projects/[id]/documents/[...path]/+page.svelte
+@@ -0,0 +1 @@
++<!-- A document's own page (/projects/<id>/documents/docs/x.md, ATM-806): the layout's app shows it -->
+diff --git a/dashboard/src/routes/w/[workspace]/projects/[id]/documents/[...path]/+page.svelte b/dashboard/src/routes/w/[workspace]/projects/[id]/documents/[...path]/+page.svelte
+new file mode 100644
+index 00000000..b1abde82
+--- /dev/null
++++ b/dashboard/src/routes/w/[workspace]/projects/[id]/documents/[...path]/+page.svelte
+@@ -0,0 +1,2 @@
++<!-- A document's own page in workspace <w> (/w/<w>/projects/<id>/documents/docs/x.md, ATM-806): the layout's app
++     shows it -->
+diff --git a/dashboard/tests/e2e/documents.spec.ts b/dashboard/tests/e2e/documents.spec.ts
+index 9960ef00..e520ad61 100644
+--- a/dashboard/tests/e2e/documents.spec.ts
++++ b/dashboard/tests/e2e/documents.spec.ts
+@@ -964,3 +964,61 @@ test.describe('the document viewer: tables', () => {
+     expect((await viewer(page).boundingBox())!.width).toBeLessThanOrEqual(360);
+   });
+ });
++
++// ATM-806 (docs/tab-focused-layout-design.md §5.3): a document's own page, /projects/<id>/documents/<path>, the
++// viewer's parts at the page's width
++test.describe('a document’s page', () => {
++  const docPage = (page: Page) => page.locator('#doc-page');
++  const CODE = Array.from({ length: 120 }, (_, i) => `const line${i + 1} = ${i + 1};`).join('\n') + '\n';
++
++  test('opens at its address: the document as the viewer shows it, in the page, with nothing to move or close', async ({
++    page,
++    tasksServer,
++  }) => {
++    tasksServer.setDocument(projectDocument('docs/design.md', DESIGN));
++    tasksServer.use(PROJECT);
++    await page.goto('/projects/fixture/documents/docs/design.md');
++    await expect(docPage(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
++    await expect(docPage(page)).toHaveAttribute('role', 'region');
++    await expect(docPage(page).locator('#doc-title')).toHaveText('The design');
++    await expect(docPage(page).locator('#doc-path')).toHaveText('docs/design.md');
++    await expect(docPage(page).locator('.compmd-page h2')).toHaveText('Routes');
++    // A page, not a window: no Back, ×, grip or floating viewer
++    await expect(docPage(page).locator('#doc-back, #doc-close, #doc-grip')).toHaveCount(0);
++    await expect(viewer(page)).toHaveCount(0);
++    expect((await docPage(page).boundingBox())!.width).toBeGreaterThan(800);
++    // Escape leaves it where it is
++    await page.keyboard.press('Escape');
++    await expect(docPage(page)).toBeVisible();
++  });
++
++  test('the viewer links to it; Back returns to where it was opened from', async ({ page, tasksServer }) => {
++    await openWithDocument(page, tasksServer);
++    const link = viewer(page).locator('#doc-open-page');
++    await expect(link).toHaveAttribute('href', '/projects/fixture/documents/docs/design.md');
++    await link.click();
++    await expect(docPage(page).locator('#doc-title')).toHaveText('The design');
++    await expect(viewer(page)).toHaveCount(0);
++    expect(addressOf(page)).toBe('/projects/fixture/documents/docs/design.md');
++    await page.goBack();
++    await expect(docPage(page)).toHaveCount(0);
++    await expect(viewer(page).locator('#doc-title')).toHaveText('The design');
++  });
++
++  test('a link to lines opens the page at them, marked', async ({ page, tasksServer }) => {
++    tasksServer.setDocument(
++      projectDocument('src/app.ts', CODE, {
++        kind: 'code',
++        language: 'ts',
++        document: '```ts\n' + CODE + '```\n',
++        line_offset: 1,
++        lines: 120,
++      }),
++    );
++    tasksServer.use(PROJECT);
++    await page.goto('/projects/fixture/documents/src/app.ts:L40-L42');
++    await expect(docPage(page).locator('#doc-path')).toHaveText('src/app.ts · lines 40–42');
++    await expect(docPage(page).locator('#doc-gutter .marked')).toHaveText(['40', '41', '42']);
++    await expect(docPage(page).locator('#doc-line-mark')).toBeInViewport();
++  });
++});
+diff --git a/dashboard/tests/e2e/serve.mjs b/dashboard/tests/e2e/serve.mjs
+index 92ee93eb..50507693 100644
+--- a/dashboard/tests/e2e/serve.mjs
++++ b/dashboard/tests/e2e/serve.mjs
+@@ -13,7 +13,7 @@ const ASSETS = root + 'dist/assets/';
+ const PAGE = root + 'dist/tasks-dashboard.html';
+ // As atm serve's (atm-api's pages.rs; src/lib/address.ts PAGE_PATH), in a workspace too (/w/<w>/…)
+ const PAGE_PATH =
+-  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64})?)?|board|list|progress|agents|reviews|new)?\/?)?$/;
++  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|reviews|new)?\/?)?$/;
+ // As atm serve's asset route (atm-api's assets.rs): plain names, known extensions, no symlinks; every
+ // asset readable cross-origin (the sandbox's frames have an opaque origin), a frame document sandboxed
+ const ASSET = /^\/assets\/((?:[A-Za-z0-9_@][A-Za-z0-9._@-]*\/)*[A-Za-z0-9_@][A-Za-z0-9._@-]*\.(js|wasm|html))$/;
+diff --git a/dashboard/tests/unit/address.test.ts b/dashboard/tests/unit/address.test.ts
+index 6e904605..0f027538 100644
+--- a/dashboard/tests/unit/address.test.ts
++++ b/dashboard/tests/unit/address.test.ts
+@@ -437,6 +437,61 @@ describe('a task’s page in the address', () => {
+   });
+ });
+ 
++// ATM-806: a document's own page, /projects/<id>/documents/<path> (its parsing is documents.ts's documentPageOf)
++describe('a document’s page in the address', () => {
++  it('reads the path’s segments after documents, the query kept; the Documents list is still a tab', () => {
++    expect(params('/projects/abc/documents/docs/x.md:L40?task=T-1')).toEqual([
++      ['project', 'abc'],
++      ['view', 'documents'],
++      ['docpage', 'docs/x.md:L40'],
++      ['task', 'T-1'],
++    ]);
++    expect(params('/projects/abc/documents')).toEqual([
++      ['project', 'abc'],
++      ['view', 'documents'],
++    ]);
++    expect(params('/projects/abc/kanban?docpage=x.md')).toEqual([
++      ['project', 'abc'],
++      ['view', 'kanban'],
++    ]);
++  });
++
++  it('writes it in the path, on its own tab only, round trip whole', () => {
++    const write = (entries: [string, string][]) => formatAddress(new URLSearchParams(entries));
++    expect(
++      write([
++        ['project', 'abc'],
++        ['view', 'documents'],
++        ['docpage', 'docs/a b.md#h'],
++      ]),
++    ).toBe('/projects/abc/documents/docs/a%20b.md%23h');
++    expect(
++      write([
++        ['project', 'abc'],
++        ['view', 'list'],
++        ['docpage', 'docs/x.md'],
++      ]),
++    ).toBe('/projects/abc/list');
++    const address = '/w/work/projects/abc/documents/src/app.ts:L40-L45?task=T-1';
++    expect(formatAddress(addressParams(address))).toBe(address);
++  });
++
++  it('is one of the dashboard’s pages; a segment . or .. or an empty one is not', () => {
++    for (const path of [
++      '/projects/abc/documents/README.md',
++      '/projects/abc/documents/docs/guides/svelte.md',
++      '/w/work/projects/abc/documents/src/app.ts:L40',
++    ])
++      expect(isPagePath(path), path).toBe(true);
++    for (const path of [
++      '/projects/abc/documents/../x.md',
++      '/projects/abc/documents/docs/./x.md',
++      '/projects/abc/documents/docs//x.md',
++    ])
++      expect(isPagePath(path), path).toBe(false);
++  });
++});
++
+ describe('a review in the address (ATM-574)', () => {
+   it('reads a review’s page from the path, and its view from the query', () => {
+     expect(params('/projects/abc/reviews/CR-7?round=3&against=1&file=src/a.rs')).toEqual([
+diff --git a/dashboard/tests/unit/documents.test.ts b/dashboard/tests/unit/documents.test.ts
+index 4ef25b56..56e3df65 100644
+--- a/dashboard/tests/unit/documents.test.ts
++++ b/dashboard/tests/unit/documents.test.ts
+@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
+ import {
+   clampGeometry,
+   defaultGeometry,
++  documentPageAddress,
++  documentPageOf,
+   documentTitle,
+   isGeometry,
+   loadDocument,
+@@ -154,6 +156,47 @@ describe('the address: ?doc=<path>:L<n> (T-429)', () => {
+   });
+ });
+ 
++// ATM-806 (docs/tab-focused-layout-design.md §5.3): a document's own page, /projects/<id>/documents/<path>
++describe('a document’s page in the address', () => {
++  it('reads the document, its lines or its heading, from the path as ?doc= writes them', () => {
++    expect(documentPageOf('/projects/abc/documents/README.md')).toEqual({ path: 'README.md' });
++    expect(documentPageOf('/projects/abc/documents/docs/guides/svelte.md')).toEqual({ path: 'docs/guides/svelte.md' });
++    expect(documentPageOf('/projects/abc/documents/src/app.ts:L40-L45')).toEqual({
++      path: 'src/app.ts',
++      lines: [40, 45],
++    });
++    expect(documentPageOf('/w/work/projects/abc/documents/docs/x.md%23routes')).toEqual({
++      path: 'docs/x.md',
++      heading: 'routes',
++    });
++    expect(documentPageOf('/projects/abc/documents/docs/my%20notes.md')).toEqual({ path: 'docs/my notes.md' });
++  });
++
++  it('none for the Documents list, another page, or a path with . or ..', () => {
++    for (const other of [
++      '/projects/abc/documents',
++      '/projects/abc/kanban?doc=docs/x.md',
++      '/projects/abc/tasks/ATM-7',
++      '/projects/abc/documents/../secret.md',
++      '/projects/abc/documents/docs/%2E%2E/x.md',
++      '/projects/abc/documents/./x.md',
++    ])
++      expect(documentPageOf(other), other).toBeNull();
++  });
++
++  it('writes the page in the address’s workspace, each segment encoded on its own, the round trip whole', () => {
++    expect(documentPageAddress('/projects/abc/kanban?task=T-1', 'abc', { path: 'docs/x.md' })).toBe(
++      '/projects/abc/documents/docs/x.md',
++    );
++    expect(documentPageAddress('/w/work/board', 'abc', { path: 'src/app.ts', lines: [40, 40] })).toBe(
++      '/w/work/projects/abc/documents/src/app.ts:L40',
++    );
++    const heading = documentPageAddress('/', 'abc', { path: 'docs/my notes.md', heading: 'routes' });
++    expect(heading).toBe('/projects/abc/documents/docs/my%20notes.md%23routes');
++    expect(documentPageOf(heading)).toEqual({ path: 'docs/my notes.md', heading: 'routes' });
++  });
++});
++
+ describe('the title', () => {
+   const md = (text: string) => ({ path: 'docs/the-design.md', kind: 'markdown' as const, text });
+   it('a Markdown document’s first heading, after its frontmatter and outside code', () => {
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index e8d37669..3a9897c0 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -321,6 +321,7 @@ text the page reads, never a file it looks up.
+ | `/new` | the app's new tab: a chooser of scope and item (docs/sidebar-overhaul-design.md §3, ATM-755) |
+ | `/projects/<id>/reviews/<CR>` | a review's page (ATM-574; its reference letters, digits, `-` and `.`, at most 64) on its Overview, `…/<CR>/diffs` and `…/<CR>/comments` its other sub-tabs (ATM-697), with `?round=&against=&file=` the view and the file gone to and `?comment=c12` a comment in view (never a `#` anchor: the app's `atm://` links carry none), titled by the project's key, the reference and the title. A click opens it in place; ⌘ or Ctrl, or a middle click, in a new tab (ATM-698). In the browser it is a page of its own, without the dashboard's title bar and view tabs; in the app it is in a tab, under the window's title bar and its tabs (ATM-574) |
+ | `/projects/<id>/tasks/<key>` | a task's own page (ATM-805, docs/tab-focused-layout-design.md §5.3; its key or ID letters, digits, `-` and `.`, at most 64, found as `?task=` finds one: an earlier key, an alias or the ID too): the details panel's content at the page's width, in the project's page, Back returning to where it was opened from. The details panel links to it (*Open as a page*) |
++| `/projects/<id>/documents/<path>` | a document's own page (ATM-806, docs/tab-focused-layout-design.md §5.3): the document viewer's parts (the gutter, the contents, find, *Open on GitHub*) at the page's width, in the project's page. The path as `?doc=` writes it: `…/docs/x.md:L40-L45` its lines, `…/docs/x.md%23routes` a heading; its segments never `.` or `..`. The viewer links to it (*Open as a page*); a link to another document from the page opens that one's page |
+ | `/w/<w>`, `/w/<w>/…` | any of the above in workspace `<w>` (§2.8, T-457): `/w/<w>` its landing page. Without `/w/<w>`, `default`'s; `/` itself opens the workspace opened last |
+ 
+ What is open over a page is in the query: `?task=T-1` a task's details, `?doc=docs/x.md:L40` (or `#heading`, encoded) a
+@@ -328,7 +329,8 @@ document in the viewer, `?sprint=active` the Sprint filter. Settings, Help, What
+ above every tab, in no address (ATM-697); an older address's `?about` or `?help` opens its dialog and leaves the
+ address. The server ignores the query. The paths are atm-api's `pages.rs` (and `PAGE_PATH` in
+ `dashboard/src/lib/address.ts`): a tab is lowercase letters, nothing deeper than a tab but a review under `reviews`
+-and its `diffs` or `comments`, and a task under `tasks`; any other path gets `404`. An old link from before T-429 (`/#project=<id>&view=list&doc=…`) still opens: the page reads the
++and its `diffs` or `comments`, a task under `tasks`, and a document's path under `documents`; any other path gets
++`404`. An old link from before T-429 (`/#project=<id>&view=list&doc=…`) still opens: the page reads the
+ old parameters from its hash and moves to the new address.
+ 
+ ### 2.8 `api/v2/workspaces`: the workspaces (ADR-003, T-456)
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index f3340ff6..de325e79 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1538,6 +1538,13 @@ input as `?task=` is: found among the loaded tasks (`findTask`), never fetched,
+ names no task says so in text. The page shows what the details panel shows, through the same component. No new route,
+ command or field.
+ 
++**A document's own page (ATM-806).** One more page path, `/projects/<id>/documents/<path>` (and under `/w/<w>`),
++answered with the same page and CSP as `/` (I13), matched by `PAGE_PATH` and `pages.rs` (one or more segments, none
++empty, `.` or `..`; an encoded `%2E%2E` reaches no file either, as the server looks none up here, and the page refuses
++it once decoded, ATM-676). The path is the page's input as `?doc=` is: parsed by the same `docOf` rules and resolved
++inside the project (`resolvePath`), then read through the documents route, which checks it as it always does (I19: git's
++files, never ignored ones, never outside the project). No new route, command or field.
++
+ **Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record
+ their invariants in the entries above as they landed. Together:
+ 
