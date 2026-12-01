@@ -21336,11 +21336,11 @@
       "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §3 and §9.1 (ATM-790, approved on CR-201).\n\nA **Layout** choice in Settings ▸ Appearance: project-focused or tab-focused, kept with the app's settings and applied at once, without a reload. The default as the design's §8.1 proposes.\n\n## Tests\nUnit tests for the setting and its store; e2e: switching applies at once and survives a reload.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T01:04:11Z",
+      "updated_at": "2026-12-01T01:14:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21353,7 +21353,24 @@
       ],
       "sprint": "Tab Focused Layout",
       "started_at": "2026-12-01T01:04:11Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "bb4255d40a099a5952f955dbfbc775ebdfe5d771",
+      "code_reviews": [
+        {
+          "id": "01a22f2a-ee35-7408-9d5b-636f9ca32fc6",
+          "ref": "CR-207"
+        }
+      ],
+      "review_requested_at": "2026-12-01T01:14:32Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-01T01:14:32Z",
+          "kind": "review",
+          "text": "CR-207: The layout setting: Project-focused or Tab-focused",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a22eab-b809-7030-9eeb-30597e8c5125",

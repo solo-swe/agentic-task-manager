@@ -1,0 +1,333 @@
+diff --git a/dashboard/src/App.svelte b/dashboard/src/App.svelte
+index c9751c39..8c2ff4df 100644
+--- a/dashboard/src/App.svelte
++++ b/dashboard/src/App.svelte
+@@ -50,7 +50,9 @@
+     return () => query.removeEventListener('change', onChange);
+   });
+ 
+-  $effect(() => applyAppearance(document.documentElement, dashboard.theme, dashboard.mode, dashboard.docSize));
++  $effect(() =>
++    applyAppearance(document.documentElement, dashboard.theme, dashboard.mode, dashboard.docSize, dashboard.layout),
++  );
+ 
+   // Remember the view per project (FR-5): every change to filters, tab, panel or board options is saved
+   $effect(() => dashboard.saveView());
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 6b4f4502..9949c20d 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -1402,6 +1402,48 @@ button.menu-trigger:hover,
+   color: var(--text);
+   font-weight: 600;
+ }
++/* The app's layout (ATM-803): two choices, each with a line saying what it is */
++.layout-choices {
++  display: flex;
++  flex-direction: column;
++  border: 1px solid var(--border);
++  border-radius: var(--radius-lg);
++  overflow: hidden;
++}
++.layout-choice {
++  display: flex;
++  align-items: flex-start;
++  gap: var(--space-3);
++  padding: var(--space-3) var(--space-4);
++  background: var(--surface);
++  cursor: pointer;
++}
++.layout-choice + .layout-choice {
++  border-top: 1px solid var(--border);
++}
++.layout-choice.active {
++  background: var(--surface2);
++}
++.layout-choice input {
++  margin: var(--space-1) 0 0;
++  accent-color: var(--accent);
++}
++.layout-text {
++  display: flex;
++  flex-direction: column;
++  gap: var(--space-1);
++}
++.layout-name {
++  font-size: var(--text-sm);
++  color: var(--text);
++}
++.layout-choice.active .layout-name {
++  font-weight: 600;
++}
++.layout-note {
++  font-size: var(--text-xs);
++  color: var(--text-muted);
++}
+ .theme-picker {
+   position: relative;
+   display: flex;
+diff --git a/dashboard/src/lib/appearance.ts b/dashboard/src/lib/appearance.ts
+index fd845ca0..1fb52115 100644
+--- a/dashboard/src/lib/appearance.ts
++++ b/dashboard/src/lib/appearance.ts
+@@ -63,12 +63,46 @@ export function knownDocSize(id: unknown): DocSize {
+   return DOC_SIZES.find((s) => s.id === id)?.id ?? DEFAULT_DOC_SIZE;
+ }
+ 
++/** How the app lays out its window (ATM-803, docs/tab-focused-layout-design.md §3): project-focused, the webapp's page
++ * with its tabs in the title bar, or tab-focused, the tabs in a sidebar the window's height. The webapp has no choice:
++ * it is project-focused */
++export const LAYOUTS = [
++  {
++    id: 'project',
++    name: 'Project-focused',
++    note: 'Tabs in the title bar, each with its project and items, as on the web',
++  },
++  {
++    id: 'tab',
++    name: 'Tab-focused',
++    note: 'Tabs in a sidebar, pinned and open; tasks and documents open as pages',
++  },
++] as const;
++export type Layout = (typeof LAYOUTS)[number]['id'];
++export const DEFAULT_LAYOUT: Layout = 'project';
++
++export function knownLayout(id: unknown): Layout {
++  return LAYOUTS.find((l) => l.id === id)?.id ?? DEFAULT_LAYOUT;
++}
++
++/** The layout shown: the chosen one in the app, project-focused on the web */
++export function layoutIn(chosen: Layout, app: boolean): Layout {
++  return app ? chosen : DEFAULT_LAYOUT;
++}
++
+ export function resolveMode(pref: ModePref, systemPrefersLight: boolean): Mode {
+   return pref === 'system' ? (systemPrefersLight ? 'light' : 'dark') : pref;
+ }
+ 
+-export function applyAppearance(root: HTMLElement, theme: string, mode: Mode, docSize: DocSize = DEFAULT_DOC_SIZE) {
++export function applyAppearance(
++  root: HTMLElement,
++  theme: string,
++  mode: Mode,
++  docSize: DocSize = DEFAULT_DOC_SIZE,
++  layout: Layout = DEFAULT_LAYOUT,
++) {
+   root.dataset.theme = theme;
+   root.dataset.mode = mode;
+   root.dataset.docSize = docSize;
++  root.dataset.layout = layout;
+ }
+diff --git a/dashboard/src/lib/prefs.ts b/dashboard/src/lib/prefs.ts
+index 4f2941e6..64df82a7 100644
+--- a/dashboard/src/lib/prefs.ts
++++ b/dashboard/src/lib/prefs.ts
+@@ -21,6 +21,8 @@ export interface Prefs {
+   docStyle: string;
+   /** How large a document's text is: a size id (see appearance.ts DOC_SIZES) */
+   docSize: string;
++  /** The app's layout: a layout id (see appearance.ts LAYOUTS; ATM-803) */
++  layout: string;
+   /** The overview shows only active projects (lib/projects.ts) */
+   overviewActiveOnly: boolean;
+   /** The overview's tab: 'projects' or 'board' (lib/routes.ts) */
+diff --git a/dashboard/src/lib/shell/SettingsPanel.svelte b/dashboard/src/lib/shell/SettingsPanel.svelte
+index 9ee49731..0589c655 100644
+--- a/dashboard/src/lib/shell/SettingsPanel.svelte
++++ b/dashboard/src/lib/shell/SettingsPanel.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { inApp } from '../api/http';
+-  import { DOC_SIZES, DOC_STYLES, MODE_LABELS, MODE_PREFS, THEMES, type ModePref } from '../appearance';
++  import { DOC_SIZES, DOC_STYLES, LAYOUTS, MODE_LABELS, MODE_PREFS, THEMES, type ModePref } from '../appearance';
+   import type { IconName } from '../ui/Icon.svelte';
+   import { dashboard } from '../state.svelte';
+   import Icon from '../ui/Icon.svelte';
+@@ -112,8 +112,27 @@
+     {#each DOC_SIZES as size (size.id)}<option value={size.id}>{size.name}</option>{/each}
+   </select>
+ </div>
+-<!-- What needs you, from the app: the count on its icon (T-518) and a notification when it goes up (T-520) -->
+ {#if inApp}
++  <!-- The app's layout (ATM-803, docs/tab-focused-layout-design.md §3): applied at once; the web has no choice -->
++  <div class="menu-label" id="layout-label">Layout</div>
++  <div class="layout-choices" role="radiogroup" aria-labelledby="layout-label" id="layout-control">
++    {#each LAYOUTS as layout (layout.id)}
++      <label class="layout-choice" class:active={dashboard.layoutChoice === layout.id} data-layout={layout.id}>
++        <input
++          type="radio"
++          name="layout"
++          value={layout.id}
++          checked={dashboard.layoutChoice === layout.id}
++          onchange={() => dashboard.setLayout(layout.id)}
++        />
++        <span class="layout-text">
++          <span class="layout-name">{layout.name}</span>
++          <span class="layout-note">{layout.note}</span>
++        </span>
++      </label>
++    {/each}
++  </div>
++  <!-- What needs you, from the app: the count on its icon (T-518) and a notification when it goes up (T-520) -->
+   <div class="menu-label">What needs you</div>
+   <div class="settings-row">
+     <label class="auto-refresh-toggle" title="The number of tasks that need you, on the app's icon"
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index 04157508..96346bcf 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -28,13 +28,17 @@ import { getPref, setPref, storageAvailable } from './prefs';
+ import { dashboardBuild, dashboardVersion } from './release-notes';
+ import {
+   DEFAULT_DOC_STYLE,
++  DEFAULT_LAYOUT,
+   isModePref,
+   knownDocSize,
+   knownDocStyle,
++  knownLayout,
+   knownTheme,
++  layoutIn,
+   resolveMode,
+   type DocSize,
+   type DocStyle,
++  type Layout,
+   type Mode,
+   type ModePref,
+ } from './appearance';
+@@ -412,6 +416,10 @@ export class DashboardState {
+   docStyle = $state<DocStyle>(knownDocStyle(getPref('docStyle', DEFAULT_DOC_STYLE)));
+   /** The size of a document's text (ATM-691), per browser like its style */
+   docSize = $state<DocSize>(knownDocSize(getPref('docSize', 'medium')));
++  /** The app's layout as chosen in Settings (ATM-803), kept with the app's other settings */
++  layoutChoice = $state<Layout>(knownLayout(getPref('layout', DEFAULT_LAYOUT)));
++  /** The layout shown: the choice in the app, project-focused on the web (docs/tab-focused-layout-design.md §1) */
++  layout = $derived<Layout>(layoutIn(this.layoutChoice, inApp));
+   systemPrefersLight = $state(prefersLight());
+   mode = $derived<Mode>(resolveMode(this.modePref, this.systemPrefersLight));
+ 
+@@ -1071,6 +1079,12 @@ export class DashboardState {
+     setPref('docSize', this.docSize);
+   }
+ 
++  /** Another layout, applied at once: the tabs, their addresses and the active one stay (ATM-803) */
++  setLayout(id: string) {
++    this.layoutChoice = knownLayout(id);
++    setPref('layout', this.layoutChoice);
++  }
++
+   setAutoRefreshSeconds(seconds: number) {
+     this.autoRefreshSeconds = seconds;
+     setPref('autoRefreshSeconds', seconds);
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index cbac7bab..e12e89af 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -132,6 +132,56 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(page.locator('#settings-overlay')).not.toHaveClass(/open/);
+   });
+ 
++  // ATM-803 (docs/tab-focused-layout-design.md §3): the app's layout, Project-focused by default, applied at once and
++  // kept; the web has no such choice
++  test('the layout setting: Project-focused by default; Tab-focused applies at once and is kept', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp();
++    tasksServer.use('standard');
++    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
++    await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
++    const html = page.locator('html');
++    await expect(html).toHaveAttribute('data-layout', 'project');
++
++    await tasksServer.chooseMenu({ kind: 'settings' });
++    const sheet = page.locator('#settings-sheet');
++    const choices = sheet.locator('#layout-control');
++    await expect(choices.locator('.layout-name')).toHaveText(['Project-focused', 'Tab-focused']);
++    await expect(choices.locator('input[value="project"]')).toBeChecked();
++    await choices.locator('[data-layout="tab"]').click();
++    await expect(choices.locator('input[value="tab"]')).toBeChecked();
++    await expect(html).toHaveAttribute('data-layout', 'tab');
++    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('atm-dashboard') ?? '{}').layout)).toBe('tab');
++    // The page it was on stays
++    await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/kanban`));
++    await page.keyboard.press('Escape');
++
++    // A reload (the app restores its kept tabs, whatever the page): the choice is kept
++    await page.reload();
++    await expect(html).toHaveAttribute('data-layout', 'tab');
++    await page.locator('#settings-btn').click();
++    await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
++    await expect(page.locator('#settings-sheet #layout-control input[value="tab"]')).toBeChecked();
++    await page.locator('#settings-sheet #layout-control [data-layout="project"]').click();
++    await expect(html).toHaveAttribute('data-layout', 'project');
++  });
++
++  test('the web has no layout setting, and is project-focused whatever the app chose', async ({
++    page,
++    tasksServer,
++  }) => {
++    await page.addInitScript(() => localStorage.setItem('atm-dashboard', JSON.stringify({ layout: 'tab' })));
++    tasksServer.use('standard');
++    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
++    await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
++    await expect(page.locator('html')).toHaveAttribute('data-layout', 'project');
++    await page.locator('#settings-btn').click();
++    await expect(page.locator('#theme-select')).toBeVisible();
++    await expect(page.locator('#layout-control')).toHaveCount(0);
++  });
++
+   // In WebKit too, the app's engine on macOS: the tab chooser's list was clipped by the tabs' strip (ATM-684)
+   test(
+     'the title bar (T-513): on macOS the system’s buttons and menu bar; elsewhere the page draws them',
+diff --git a/dashboard/tests/unit/appearance.test.ts b/dashboard/tests/unit/appearance.test.ts
+index f88537ba..9b971123 100644
+--- a/dashboard/tests/unit/appearance.test.ts
++++ b/dashboard/tests/unit/appearance.test.ts
+@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest';
+ import {
+   applyAppearance,
+   DEFAULT_DOC_STYLE,
++  DEFAULT_LAYOUT,
+   DOC_SIZES,
+   DOC_STYLES,
+   isModePref,
+   knownDocSize,
+   knownDocStyle,
++  knownLayout,
+   knownTheme,
++  LAYOUTS,
++  layoutIn,
+   resolveMode,
+   THEMES,
+ } from '../../src/lib/appearance';
+@@ -52,11 +56,26 @@ describe('appearance', () => {
+     for (const bad of ['gigantic', '', null, 2]) expect(knownDocSize(bad)).toBe('medium');
+   });
+ 
+-  it('applies theme, mode and text size as attributes on the root element', () => {
++  it('applies theme, mode, text size and layout as attributes on the root element', () => {
+     const root = document.createElement('html');
+     applyAppearance(root, 'default', 'light');
+-    expect(root.dataset).toMatchObject({ theme: 'default', mode: 'light', docSize: 'medium' });
+-    applyAppearance(root, 'default', 'dark', 'large');
+-    expect(root.dataset).toMatchObject({ mode: 'dark', docSize: 'large' });
++    expect(root.dataset).toMatchObject({ theme: 'default', mode: 'light', docSize: 'medium', layout: 'project' });
++    applyAppearance(root, 'default', 'dark', 'large', 'tab');
++    expect(root.dataset).toMatchObject({ mode: 'dark', docSize: 'large', layout: 'tab' });
++  });
++
++  it('layouts (ATM-803): Project-focused first and the default, then Tab-focused, each with its line', () => {
++    expect(LAYOUTS.map((l) => l.id)).toEqual(['project', 'tab']);
++    expect(DEFAULT_LAYOUT).toBe('project');
++    for (const layout of LAYOUTS) expect(layout.note).not.toBe('');
++    expect(knownLayout('tab')).toBe('tab');
++    for (const bad of ['sidebar', '', null, 1]) expect(knownLayout(bad)).toBe('project');
++  });
++
++  it('the layout shown: the choice in the app, project-focused on the web whatever was chosen', () => {
++    expect(layoutIn('tab', true)).toBe('tab');
++    expect(layoutIn('project', true)).toBe('project');
++    expect(layoutIn('tab', false)).toBe('project');
++    expect(layoutIn('project', false)).toBe('project');
+   });
+ });
