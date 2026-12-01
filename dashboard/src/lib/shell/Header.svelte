@@ -19,6 +19,9 @@
   import { openReviewPage } from '../reviews/open';
   import { hostsPageBars } from './title-bar.svelte';
 
+  /** On a task's or a document's own page (App.svelte knows it from the address): it puts its own title in the bar */
+  let { ownPage = false }: { ownPage?: boolean } = $props();
+
   const onProject = $derived(dashboard.route.page === 'project');
   // A project's page is titled by its name alone (T-271); while loading, the name it had (kept, or as the workspace
   // lists it: T-525, the title no longer flips to "Task Dashboard" and back on a switch), and without one "Task
@@ -63,6 +66,14 @@
   const chooser = $derived(inApp && !dashboard.withSidebar);
   // Tab-focused, the app's title bar carries the tab's bar (ATM-830): no row of its own under it
   const hosted = $derived(hostsPageBars());
+  // There, the tasks' search, counts and pills only where they are about the tasks shown: a project's Board, List and
+  // Dependencies, not its Timeline, Overview or a task's or a document's own page (which put their own title there);
+  // a reviews list keeps its search (Hakan, CR-228)
+  const onTaskViews = $derived(
+    onProject && !ownPage && (dashboard.tab === 'kanban' || dashboard.tab === 'list' || dashboard.tab === 'graph'),
+  );
+  // All projects': its Overview, Board and List (its search on those two)
+  const onAllShown = $derived(route.page === 'overview' && (onAllTasks || dashboard.overviewTab === 'projects'));
 </script>
 
 <!-- What a project's page says of itself: its counts, the archive's toggle, what needs you -->
@@ -158,14 +169,20 @@
 {#if hosted}
   <!-- Tab-focused (ATM-830): the tab's search, summary and pills in the window's title bar, the page right under it -->
   {#if onProject}
-    <AppTitleBar {title} end={appEnd} lead={tabSearch} summary={projectSubtitle} trail={tabPills} />
+    <AppTitleBar
+      {title}
+      end={appEnd}
+      lead={onTaskViews || (reviewSearch && !ownPage) ? tabSearch : undefined}
+      summary={onTaskViews ? projectSubtitle : undefined}
+      trail={onTaskViews ? tabPills : undefined}
+    />
   {:else}
     <AppTitleBar
       {title}
       end={appEnd}
       lead={onAllTasks || reviewSearch ? overviewSearch : undefined}
-      summary={overviewSubtitle}
-      trail={route.page === 'overview' ? overviewPills : undefined}
+      summary={onAllShown ? overviewSubtitle : undefined}
+      trail={onAllShown ? overviewPills : undefined}
     />
   {/if}
 {:else}

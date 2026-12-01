@@ -31,6 +31,27 @@ body {
   min-width: 0;
 }
 
+/* Tab-focused (ATM-830, Hakan in CR-228): the title bar carries the tab's bar, and every tab's content starts the same
+   room under it (--tab-content-top); the pages' own room at their top gives way to it. Tested by app.spec.ts's "every
+   tab's content starts the same room under the title bar". The webapp and the project-focused layout are untouched */
+html[data-layout='tab'] #app-main {
+  padding-top: var(--tab-content-top);
+}
+html[data-layout='tab'] .graph-section > .sub-tabs,
+html[data-layout='tab'] .projects-overview > .sub-tabs {
+  padding-top: 0;
+}
+html[data-layout='tab'] .graph-section > .view-panels:first-child > .view-panel {
+  padding-top: 0;
+}
+html[data-layout='tab'] :is(.review-list, .inbox-page, .documents-page, .project-view) {
+  padding-top: 0;
+}
+/* All projects' toolbar with nothing in it takes no room (its margin would push the page down) */
+html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
+  display: none;
+}
+
 /* Title and version chip share a row; the row carries the title's bottom margin */
 .title-row {
   display: flex;
@@ -2510,6 +2531,20 @@ button.repo-ref {
   border-radius: var(--radius-xl);
   box-shadow: none;
 }
+/* Tab-focused (ATM-830, Hakan in CR-228): a document's page is the tab's content, not a window: no frame, its reading
+   column centered; its title row is up in the app's title bar. The webapp's and the project-focused layout's are as
+   above */
+html[data-layout='tab'] .doc-viewer.doc-page-view {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+/* "Doc:" before its title, in the app's title bar only */
+#app-titlebar-page .doc-title::before {
+  content: 'Doc: ';
+  color: var(--text-muted);
+  font-weight: 500;
+}
 .doc-titlebar {
   display: flex;
   align-items: center;
@@ -3140,6 +3175,28 @@ button.repo-ref {
 .task-page-missing {
   color: var(--text-muted);
 }
+/* Tab-focused (ATM-830, Hakan in CR-228): a task's page is the tab's content, not a panel: the whole width, no frame;
+   its header is up in the app's title bar. The webapp's and the project-focused layout's are as above */
+html[data-layout='tab'] .task-page-panel.detail-panel {
+  max-width: none;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+#app-titlebar-page .detail-head {
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding-left: var(--space-3);
+}
+#app-titlebar-page .detail-head h3 {
+  overflow: hidden;
+  font-size: var(--text-md);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 /* The keys a task had before its number moved at a merge (ATM-637, ADR-009) */
 .detail-moved {
   margin: calc(-1 * var(--space-3)) 0 var(--space-5);
@@ -3321,16 +3378,8 @@ a.detail-dep-item {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-/* In the app's title bar, tab-focused (ATM-830): the sub-tabs on its line, a little smaller; the Filters button its
-   icon (its label for screen readers), its popup opening under it to the right */
-#app-titlebar-page .sub-tabs {
-  flex: none;
-  padding: 0;
-}
-#app-titlebar-page .sub-tab {
-  padding: var(--space-1) var(--space-4);
-  font-size: var(--text-sm);
-}
+/* In the app's title bar, tab-focused (ATM-830): the Filters button its icon (its label for screen readers), its popup
+   opening under it to the right */
 #app-titlebar-page .filters-label {
   clip-path: inset(50%);
   height: 1px;

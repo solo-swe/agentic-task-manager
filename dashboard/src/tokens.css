@@ -52,6 +52,8 @@
   --space-8: 20px;
   --space-9: 24px;
   --space-10: 32px;
+  /* Tab-focused (ATM-830): the room between the app's title bar and every tab's content, the same on each */
+  --tab-content-top: var(--space-7);
 }
 
 /* Corner radii: small parts (chips, badges), controls, cards and panels, large surfaces; a pill's ends and a circle */

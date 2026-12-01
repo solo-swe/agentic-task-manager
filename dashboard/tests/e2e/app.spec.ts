@@ -590,6 +590,57 @@ test.describe('the dashboard in the atm app', () => {
   );
 
   // ATM-700 (docs/tabs-and-navigation-design.md §4.2): a question stays on its tab; the app's own stay above every tab
+  // ATM-830 (Hakan, CR-228): tab-focused, a review's title row is up in the title bar, its buttons drawn whole
+  test('tab-focused, a review’s title and decisions are in the title bar: Approve whole, Poke just left of it', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    const header = {
+      id: 'r2',
+      reference: 'CR-2',
+      number: 2,
+      title: 'Trim the names',
+      status: 'waiting',
+      tasks: [],
+      author: 'claude:a',
+      reviewers: [],
+      created: '2026-11-17T10:00:00Z',
+      updated: '2026-11-17T10:00:00Z',
+    };
+    tasksServer
+      .setReviews({ reviews: [{ review: header, branch: null, chains: 0, open: 0, needs_you: true }], you: 'Ana' })
+      .setReview('CR-2', {
+        review: header,
+        summary: '',
+        branch: null,
+        rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
+        chains: [],
+        view: { round: 1, against: null, files: [] },
+        needs_you: true,
+        you: 'Ana',
+      });
+    await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2`);
+    const bar = page.locator('#app-titlebar');
+    const approve = bar.locator('#review-approve');
+    await expect(approve).toBeVisible();
+    await expect(bar.locator('#dashboard-title')).toHaveCount(0);
+    // Drawn as the page draws it: a button with its padding and corners, whole inside the bar
+    await expect(approve).not.toHaveCSS('border-top-left-radius', '0px');
+    const [a, b] = [(await approve.boundingBox())!, (await bar.boundingBox())!];
+    expect(a.y).toBeGreaterThanOrEqual(b.y);
+    expect(a.y + a.height).toBeLessThanOrEqual(b.y + b.height);
+    expect(a.width).toBeGreaterThan(60);
+    // Poke, when there is one, right before it
+    const poke = bar.locator('#review-poke');
+    if (await poke.count()) {
+      const p = (await poke.boundingBox())!;
+      expect(a.x - (p.x + p.width)).toBeGreaterThanOrEqual(0);
+      expect(a.x - (p.x + p.width)).toBeLessThanOrEqual(24);
+    }
+  });
+
   test('a Submit review form left open is there again on its tab; Settings stays open across a switch', async ({
     page,
     tasksServer,
@@ -1351,6 +1402,124 @@ test.describe('the dashboard in the atm app', () => {
     await page.locator('#app-sidebar-toggle').click();
     await expect(sidebar).toBeVisible();
     await expect.poll(async () => Math.round((await box(bar)).x)).toBe(edge);
+  });
+
+  // ATM-830 (Hakan, CR-228): tab-focused, the title bar carries the tab's bar and the content starts under it, the same
+  // room on every tab: one constant (--tab-content-top)
+  test('tab-focused: every tab’s content starts the same room under the title bar', async ({ page, tasksServer }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n'));
+    const id = tasksServer.projectId;
+    /** From the title bar's bottom to the first thing drawn in the page: a box with a border or a background, text, an
+     * image or a control, or a page's header (the Overview's centers its name on its logo's height) */
+    const gap = () =>
+      page.evaluate(() => {
+        const bar = document.querySelector('#app-titlebar')!.getBoundingClientRect().bottom;
+        let top = Infinity;
+        for (const el of document.querySelectorAll<HTMLElement>('#app-main *')) {
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          const s = getComputedStyle(el);
+          if (s.visibility === 'hidden') continue;
+          const boxed =
+            parseFloat(s.borderTopWidth) > 0 ||
+            (s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.backgroundColor !== 'transparent');
+          const text = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim());
+          if (boxed || text || el.matches('header, img, svg, canvas, input')) top = Math.min(top, r.top);
+        }
+        return Math.round(top - bar);
+      });
+    const pages = [
+      `/projects/${id}/project`,
+      `/projects/${id}/kanban`,
+      `/projects/${id}/timeline`,
+      `/projects/${id}/reviews`,
+      `/projects/${id}/documents`,
+      `/projects/${id}/inbox`,
+      `/projects/${id}/progress`,
+      `/projects/${id}/documents/docs/design.md`,
+      '/projects',
+      '/board',
+      '/timeline',
+      '/reviews',
+      '/progress',
+    ];
+    const gaps: Record<string, number> = {};
+    for (const path of pages) {
+      await page.goto(path);
+      await expect(page.locator('#app-main')).toBeVisible();
+      // Drawn and settled: the same gap twice
+      let last = NaN;
+      await expect
+        .poll(async () => {
+          const now = await gap();
+          const same = now === last;
+          last = now;
+          return same && Number.isFinite(now);
+        })
+        .toBe(true);
+      gaps[path] = last;
+    }
+    console.log('content under the title bar (px):', JSON.stringify(gaps));
+    expect(Object.keys(gaps)).toHaveLength(pages.length);
+    const want = gaps[`/projects/${id}/kanban`];
+    for (const [path, at] of Object.entries(gaps)) expect(Math.abs(at - want), path).toBeLessThanOrEqual(2);
+  });
+
+  // ATM-830 (Hakan, CR-228): what each tab puts in the title bar, tab-focused
+  test('tab-focused: the title bar has the tasks’ search and counts on the task views only; a task’s or a document’s page its own title', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n'));
+    const id = tasksServer.projectId;
+    const bar = page.locator('#app-titlebar');
+    // The Board: the search, Filters, counts and pills up there; its sub-tabs in the tab's content
+    await page.goto(`/projects/${id}/kanban`);
+    await expect(bar.locator('#filters')).toBeVisible();
+    await expect(bar.locator('#subtitle')).toContainText('tasks');
+    await expect(page.locator('#app-main #tab-list')).toBeVisible();
+    await expect(bar.locator('.sub-tab')).toHaveCount(0);
+    const key = (await page.locator('#kanban .kanban-card').first().getAttribute('data-id'))!;
+    // The Timeline and the Overview: none of the tasks' bar
+    for (const view of ['timeline', 'project']) {
+      await page.goto(`/projects/${id}/${view}`);
+      await expect(bar.locator('#dashboard-title')).toBeVisible();
+      await expect(bar.locator('#filters, #subtitle, #in-tab-trail')).toHaveCount(0);
+    }
+    // Analysis: its sub-tabs in the content
+    await page.goto(`/projects/${id}/progress`);
+    await expect(page.locator('#app-main #tab-agents')).toBeVisible();
+    // A task's page: its key and name in the tab title's place, nothing of the tasks' bar; no panel around it
+    await page.goto(`/projects/${id}/tasks/${key}`);
+    await expect(bar.locator('#detail-key')).toBeVisible();
+    await expect(bar.locator('#dashboard-title, #filters, #subtitle')).toHaveCount(0);
+    await expect(page.locator('#task-page .task-page-panel')).toHaveCSS('border-top-width', '0px');
+    // A document's page: "Doc:" and its title, its links; no frame around it
+    await page.goto(`/projects/${id}/documents/docs/design.md`);
+    await expect(bar.locator('#doc-title')).toContainText('design');
+    expect(await bar.locator('#doc-title').evaluate((e) => getComputedStyle(e, '::before').content)).toBe('"Doc: "');
+    await expect(bar.locator('#dashboard-title, #filters, #subtitle')).toHaveCount(0);
+    await expect(page.locator('#doc-page')).toHaveCSS('border-top-width', '0px');
+  });
+
+  test('project-focused, the pages are as on the web: the task’s and the document’s pages in their frames, the tab’s bar under the title bar', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'project' });
+    tasksServer.use('standard');
+    tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n'));
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/kanban`);
+    await expect(page.locator('.topbar.in-tab #filters')).toBeVisible();
+    await expect(page.locator('#app-titlebar-page')).toHaveCount(0);
+    await page.goto(`/projects/${id}/documents/docs/design.md`);
+    await expect(page.locator('#app-main #doc-title')).toContainText('design');
+    await expect(page.locator('#doc-page')).toHaveCSS('border-top-width', '1px');
   });
 
   test('hidden, the sidebar is a rail of icons beside the page; pointing at it shows the sidebar over the page; Show Sidebar pins it (ATM-771)', async ({

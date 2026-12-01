@@ -1537,6 +1537,15 @@
   :global(#app-titlebar-page) .review-divider {
     height: var(--space-6);
   }
+  /* The decisions on the bar's 40px line: a little smaller, whole */
+  :global(#app-titlebar-page) .review-title-row :global(.review-button) {
+    padding: var(--space-1) var(--space-5);
+    font-size: var(--text-sm);
+  }
+  :global(#app-titlebar-page) .review-split-button .more {
+    padding-left: var(--space-2);
+    padding-right: var(--space-2);
+  }
   .review-bar {
     flex-wrap: wrap;
     padding-top: var(--space-4);
@@ -1629,8 +1638,9 @@
     color: var(--text-muted);
     white-space: nowrap;
   }
-  /* Buttons, as the dashboard's dialogs draw theirs; a comment box's are ComposerActions' (ATM-612), which these reach */
-  .review-page :global(.review-button) {
+  /* Buttons, as the dashboard's dialogs draw theirs; a comment box's are ComposerActions' (ATM-612), which these reach.
+     The title row's too, which tab-focused is up in the app's title bar, out of the page (ATM-830) */
+  :is(.review-page, .review-title-row) :global(.review-button) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1646,10 +1656,10 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  .review-page :global(.review-button:hover:not(:disabled)) {
+  :is(.review-page, .review-title-row) :global(.review-button:hover:not(:disabled)) {
     border-color: color-mix(in srgb, var(--text-muted) 60%, var(--border));
   }
-  .review-page :global(.review-button.primary) {
+  :is(.review-page, .review-title-row) :global(.review-button.primary) {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--on-accent);
@@ -1661,7 +1671,7 @@
   .review-button.danger {
     color: var(--red);
   }
-  .review-page :global(.review-button:disabled) {
+  :is(.review-page, .review-title-row) :global(.review-button:disabled) {
     opacity: 0.5;
     cursor: default;
   }
@@ -1685,6 +1695,14 @@
   .review-submit-anchor {
     position: relative;
     margin-left: auto;
+  }
+  /* In the app's title bar (ATM-830): the decisions whole at the row's right end, Poke just left of Approve (only the
+     first takes the room before them) */
+  :global(#app-titlebar-page) .review-submit-anchor {
+    flex: none;
+  }
+  :global(#app-titlebar-page) .review-submit-anchor + .review-submit-anchor {
+    margin-left: 0;
   }
   .review-split-button {
     display: flex;

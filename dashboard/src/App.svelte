@@ -116,7 +116,7 @@
   <!-- The atm app's sidebar (T-515): the workspace's projects, left of the page; tab-focused only (ATM-804) -->
   {#if dashboard.withSidebar}<Sidebar />{/if}
   <!-- One layout for every page: the title bar, a main area that takes the rest of the window, the status bar -->
-  <Header />
+  <Header ownPage={dashboard.route.page === 'project' && (!!taskPage || !!docPage)} />
   <main class="app-main" id="app-main">
     {#if dashboard.route.page === 'project' && taskPage}
       <!-- A task's own page (/projects/<id>/tasks/<key>, ATM-805) -->

@@ -41,6 +41,7 @@
     archived,
     onclose,
     actions,
+    titleHost,
   }: {
     task: Task;
     /** Whether it is the archive's (listed with "Include archived") */
@@ -49,6 +50,8 @@
     onclose?: () => void;
     /** More in the header, before the × (the panel's link to the task's page) */
     actions?: Snippet;
+    /** Draws the header (given) where the host wants it: the app's title bar, tab-focused (ATM-830) */
+    titleHost?: Snippet<[Snippet]>;
   } = $props();
 
   /** A link in a task's text to a document of the project opens the document viewer */
@@ -208,18 +211,22 @@
   const was = $derived(movedFrom(task, typeof dashboard.meta?.key === 'string' ? dashboard.meta.key : undefined));
 </script>
 
-<div class="detail-head">
-  <h3>
-    <span style="color:var(--text-muted)" id="detail-key"><TaskKey {task} /></span>
-    {task.name}{#if archived}<span class="archived-tag" id="detail-archived"> · archived</span>{/if}
-  </h3>
-  {#if actions || onclose}
-    <div class="detail-head-actions">
-      {@render actions?.()}
-      {#if onclose}<button class="detail-close" aria-label="Close" onclick={onclose}>&times;</button>{/if}
-    </div>
-  {/if}
-</div>
+<!-- Its header, where the host wants it: a task's own page, tab-focused, has it up in the app's title bar (ATM-830) -->
+{#snippet head()}
+  <div class="detail-head">
+    <h3>
+      <span style="color:var(--text-muted)" id="detail-key"><TaskKey {task} /></span>
+      {task.name}{#if archived}<span class="archived-tag" id="detail-archived"> · archived</span>{/if}
+    </h3>
+    {#if actions || onclose}
+      <div class="detail-head-actions">
+        {@render actions?.()}
+        {#if onclose}<button class="detail-close" aria-label="Close" onclick={onclose}>&times;</button>{/if}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+{#if titleHost}{@render titleHost(head)}{:else}{@render head()}{/if}
 {#if was.length}
   <!-- Its number moved when two branches gave the same one (ADR-009): its old key still finds it -->
   <p class="detail-moved" id="detail-moved" title="Two branches gave this number; the merge moved this task">

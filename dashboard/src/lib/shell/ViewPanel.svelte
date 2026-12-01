@@ -7,7 +7,6 @@
   import { dashboard } from '../state.svelte';
   import AgentsTab from '../agents/AgentsTab.svelte';
   import DepGraph from '../graph/DepGraph.svelte';
-  import InTitleBar from './InTitleBar.svelte';
   import ItemTabs from './ItemTabs.svelte';
   import KanbanBoard from '../kanban/KanbanBoard.svelte';
   import ProgressTab from '../progress/ProgressTab.svelte';
@@ -60,17 +59,15 @@
     </div>
   {/if}
   {#if subViews.length > 1}
-    <!-- Up in the app's title bar, tab-focused (ATM-830) -->
-    <InTitleBar>
-      <SubTabs
-        views={subViews}
-        current={view}
-        onselect={selectView}
-        idPrefix="tab-"
-        panel={(id) => `panel-${id}`}
-        label={item === 'tasks' ? 'Tasks' : 'Analysis'}
-      />
-    </InTitleBar>
+    <!-- In the tab's content, whatever the layout (Hakan, CR-228) -->
+    <SubTabs
+      views={subViews}
+      current={view}
+      onselect={selectView}
+      idPrefix="tab-"
+      panel={(id) => `panel-${id}`}
+      label={item === 'tasks' ? 'Tasks' : 'Analysis'}
+    />
   {/if}
   <div class="view-panels">
     {#if view === 'kanban' || view === 'list' || view === 'graph'}<ScopeBar />{/if}
