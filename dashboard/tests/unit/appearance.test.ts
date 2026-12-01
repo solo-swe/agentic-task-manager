@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   applyAppearance,
   DEFAULT_DOC_STYLE,
+  DEFAULT_LAYOUT,
   DOC_SIZES,
   DOC_STYLES,
   isModePref,
   knownDocSize,
   knownDocStyle,
+  knownLayout,
   knownTheme,
+  LAYOUTS,
+  layoutIn,
   resolveMode,
   THEMES,
 } from '../../src/lib/appearance';
@@ -52,11 +56,26 @@ describe('appearance', () => {
     for (const bad of ['gigantic', '', null, 2]) expect(knownDocSize(bad)).toBe('medium');
   });
 
-  it('applies theme, mode and text size as attributes on the root element', () => {
+  it('applies theme, mode, text size and layout as attributes on the root element', () => {
     const root = document.createElement('html');
     applyAppearance(root, 'default', 'light');
-    expect(root.dataset).toMatchObject({ theme: 'default', mode: 'light', docSize: 'medium' });
-    applyAppearance(root, 'default', 'dark', 'large');
-    expect(root.dataset).toMatchObject({ mode: 'dark', docSize: 'large' });
+    expect(root.dataset).toMatchObject({ theme: 'default', mode: 'light', docSize: 'medium', layout: 'project' });
+    applyAppearance(root, 'default', 'dark', 'large', 'tab');
+    expect(root.dataset).toMatchObject({ mode: 'dark', docSize: 'large', layout: 'tab' });
+  });
+
+  it('layouts (ATM-803): Project-focused first and the default, then Tab-focused, each with its line', () => {
+    expect(LAYOUTS.map((l) => l.id)).toEqual(['project', 'tab']);
+    expect(DEFAULT_LAYOUT).toBe('project');
+    for (const layout of LAYOUTS) expect(layout.note).not.toBe('');
+    expect(knownLayout('tab')).toBe('tab');
+    for (const bad of ['sidebar', '', null, 1]) expect(knownLayout(bad)).toBe('project');
+  });
+
+  it('the layout shown: the choice in the app, project-focused on the web whatever was chosen', () => {
+    expect(layoutIn('tab', true)).toBe('tab');
+    expect(layoutIn('project', true)).toBe('project');
+    expect(layoutIn('tab', false)).toBe('project');
+    expect(layoutIn('project', false)).toBe('project');
   });
 });

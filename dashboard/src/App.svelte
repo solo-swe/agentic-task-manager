@@ -50,7 +50,9 @@
     return () => query.removeEventListener('change', onChange);
   });
 
-  $effect(() => applyAppearance(document.documentElement, dashboard.theme, dashboard.mode, dashboard.docSize));
+  $effect(() =>
+    applyAppearance(document.documentElement, dashboard.theme, dashboard.mode, dashboard.docSize, dashboard.layout),
+  );
 
   // Remember the view per project (FR-5): every change to filters, tab, panel or board options is saved
   $effect(() => dashboard.saveView());

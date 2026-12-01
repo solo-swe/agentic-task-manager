@@ -132,6 +132,56 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#settings-overlay')).not.toHaveClass(/open/);
   });
 
+  // ATM-803 (docs/tab-focused-layout-design.md §3): the app's layout, Project-focused by default, applied at once and
+  // kept; the web has no such choice
+  test('the layout setting: Project-focused by default; Tab-focused applies at once and is kept', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+    await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+    const html = page.locator('html');
+    await expect(html).toHaveAttribute('data-layout', 'project');
+
+    await tasksServer.chooseMenu({ kind: 'settings' });
+    const sheet = page.locator('#settings-sheet');
+    const choices = sheet.locator('#layout-control');
+    await expect(choices.locator('.layout-name')).toHaveText(['Project-focused', 'Tab-focused']);
+    await expect(choices.locator('input[value="project"]')).toBeChecked();
+    await choices.locator('[data-layout="tab"]').click();
+    await expect(choices.locator('input[value="tab"]')).toBeChecked();
+    await expect(html).toHaveAttribute('data-layout', 'tab');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('atm-dashboard') ?? '{}').layout)).toBe('tab');
+    // The page it was on stays
+    await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/kanban`));
+    await page.keyboard.press('Escape');
+
+    // A reload (the app restores its kept tabs, whatever the page): the choice is kept
+    await page.reload();
+    await expect(html).toHaveAttribute('data-layout', 'tab');
+    await page.locator('#settings-btn').click();
+    await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
+    await expect(page.locator('#settings-sheet #layout-control input[value="tab"]')).toBeChecked();
+    await page.locator('#settings-sheet #layout-control [data-layout="project"]').click();
+    await expect(html).toHaveAttribute('data-layout', 'project');
+  });
+
+  test('the web has no layout setting, and is project-focused whatever the app chose', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.addInitScript(() => localStorage.setItem('atm-dashboard', JSON.stringify({ layout: 'tab' })));
+    tasksServer.use('standard');
+    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+    await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-layout', 'project');
+    await page.locator('#settings-btn').click();
+    await expect(page.locator('#theme-select')).toBeVisible();
+    await expect(page.locator('#layout-control')).toHaveCount(0);
+  });
+
   // In WebKit too, the app's engine on macOS: the tab chooser's list was clipped by the tabs' strip (ATM-684)
   test(
     'the title bar (T-513): on macOS the system’s buttons and menu bar; elsewhere the page draws them',

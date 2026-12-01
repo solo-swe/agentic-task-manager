@@ -21,6 +21,8 @@ export interface Prefs {
   docStyle: string;
   /** How large a document's text is: a size id (see appearance.ts DOC_SIZES) */
   docSize: string;
+  /** The app's layout: a layout id (see appearance.ts LAYOUTS; ATM-803) */
+  layout: string;
   /** The overview shows only active projects (lib/projects.ts) */
   overviewActiveOnly: boolean;
   /** The overview's tab: 'projects' or 'board' (lib/routes.ts) */

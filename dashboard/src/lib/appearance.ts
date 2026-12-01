@@ -63,12 +63,46 @@ export function knownDocSize(id: unknown): DocSize {
   return DOC_SIZES.find((s) => s.id === id)?.id ?? DEFAULT_DOC_SIZE;
 }
 
+/** How the app lays out its window (ATM-803, docs/tab-focused-layout-design.md §3): project-focused, the webapp's page
+ * with its tabs in the title bar, or tab-focused, the tabs in a sidebar the window's height. The webapp has no choice:
+ * it is project-focused */
+export const LAYOUTS = [
+  {
+    id: 'project',
+    name: 'Project-focused',
+    note: 'Tabs in the title bar, each with its project and items, as on the web',
+  },
+  {
+    id: 'tab',
+    name: 'Tab-focused',
+    note: 'Tabs in a sidebar, pinned and open; tasks and documents open as pages',
+  },
+] as const;
+export type Layout = (typeof LAYOUTS)[number]['id'];
+export const DEFAULT_LAYOUT: Layout = 'project';
+
+export function knownLayout(id: unknown): Layout {
+  return LAYOUTS.find((l) => l.id === id)?.id ?? DEFAULT_LAYOUT;
+}
+
+/** The layout shown: the chosen one in the app, project-focused on the web */
+export function layoutIn(chosen: Layout, app: boolean): Layout {
+  return app ? chosen : DEFAULT_LAYOUT;
+}
+
 export function resolveMode(pref: ModePref, systemPrefersLight: boolean): Mode {
   return pref === 'system' ? (systemPrefersLight ? 'light' : 'dark') : pref;
 }
 
-export function applyAppearance(root: HTMLElement, theme: string, mode: Mode, docSize: DocSize = DEFAULT_DOC_SIZE) {
+export function applyAppearance(
+  root: HTMLElement,
+  theme: string,
+  mode: Mode,
+  docSize: DocSize = DEFAULT_DOC_SIZE,
+  layout: Layout = DEFAULT_LAYOUT,
+) {
   root.dataset.theme = theme;
   root.dataset.mode = mode;
   root.dataset.docSize = docSize;
+  root.dataset.layout = layout;
 }
