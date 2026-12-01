@@ -21601,11 +21601,11 @@
       "description": "From [the inbox replies design](docs/inbox-replies-design.md) §2, §3, §5 and §9.1 (ATM-799, approved on CR-202).\n\nThe `replies` field (note, question, answer) in the schema, the generated types and the merge driver. `atm inbox reply`, with the rules of §3 on who writes what (answers as §8.1 proposes). Inject's `--note`. `atm inbox show` and `list` with the thread and the open questions, and `atm project status`'s lines in both projects.\n\n## Tests\natm-lib rules as tables of cases; CLI scenarios.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T01:49:29Z",
+      "updated_at": "2026-12-01T02:06:24Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21618,7 +21618,24 @@
       ],
       "sprint": "Tab Focused Layout",
       "started_at": "2026-12-01T01:49:29Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "145a35714d0535f3f51705101524173506cfda75",
+      "code_reviews": [
+        {
+          "id": "01a22f5a-6b7d-745d-8daf-7605fb7ca368",
+          "ref": "CR-210"
+        }
+      ],
+      "review_requested_at": "2026-12-01T02:06:24Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-01T02:06:24Z",
+          "kind": "review",
+          "text": "CR-210: Inbox replies in atm: the field, atm inbox reply, inject --note, the status lines",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a22eab-b809-7030-9eeb-3060e0e41265",
