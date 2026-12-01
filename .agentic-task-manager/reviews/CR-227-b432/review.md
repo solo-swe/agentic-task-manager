@@ -2,12 +2,12 @@
 id = "01a232a5-7cd4-7405-ad6d-e446515fb432"
 number = 227
 title = "A polished timeline strip on the Overview, with a link to the Timeline"
-status = "open"
+status = "approved"
 tasks = ["ATM-828"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T17:27:15Z
-updated = 2026-12-01T17:27:15Z
+updated = 2026-12-01T18:21:02Z
 +++
 
 The Overview's *The last 14 days* card, redrawn: no more fat day blocks, and a link instead of a hidden click.

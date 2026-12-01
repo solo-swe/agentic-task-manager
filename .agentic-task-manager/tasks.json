@@ -21520,14 +21520,14 @@
       "description": "The Overview's *The last 14 days* strip (ATM-819, `TimelineStrip.svelte`) looks rough: each day's bar is as wide as the day, so the bars are fat blocks. Make it look polished and professional, and replace the whole-strip button with a clear link.\n\n## Change\n- Day bars: narrow columns with a gap, rounded tops, started and done side by side or stacked in the theme's colors; a light baseline and day ticks (week starts labeled).\n- Sprint bars thin and labeled, releases as small markers, hover text kept.\n- An explicit *Open the Timeline* link in the card's header (to the Timeline at those two weeks); the strip itself is no longer a button.\n- A short summary line (N started, M done) beside the title.\n\n## Tests\nComponent tests and the strip's e2e spec updated.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/timeline/TimelineStrip.svelte",
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-01T17:03:53Z",
-      "updated_at": "2026-12-01T17:27:16Z",
+      "updated_at": "2026-12-01T18:21:17Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21549,15 +21549,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T17:27:16Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T17:27:16Z",
           "kind": "review",
           "text": "CR-227: A polished timeline strip on the Overview, with a link to the Timeline",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T18:21:02Z",
+          "kind": "note",
+          "text": "Approved: in CR-227 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T18:21:17Z",
+          "kind": "outcome",
+          "text": "Polished Overview timeline strip approved in CR-227",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T17:27:16Z",
+          "to": "2026-12-01T18:21:02Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T18:21:17Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23290-17a4-75be-808b-39037b87fac3",
