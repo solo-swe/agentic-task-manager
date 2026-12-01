@@ -22045,14 +22045,14 @@
       "description": "Hakan: in the app, the New Tab page (the chooser of scope and item, ATM-755) shows a scrollbar and no status bar.\n\n## Cause\n`App.svelte` draws the New Tab page without the `Footer`, and sizes its main area `min-height: calc(100vh - 40px)` on top of the body's padding (and, tab-focused, the content's top room), so it is always taller than the window.\n\n## Change\nThe New Tab page laid out as every other page: its main area takes the rest of the window (`app-main`), the status bar under it. No scrollbar while the chooser fits.\n\n## Tests\nAn e2e test in the app, in both layouts: the New Tab page has the status bar at the window's bottom and the page doesn't scroll.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/App.svelte",
         "dashboard/tests/e2e/app.spec.ts"
       ],
       "created_at": "2026-12-01T20:22:19Z",
-      "updated_at": "2026-12-01T20:22:22Z",
+      "updated_at": "2026-12-01T20:23:52Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22065,7 +22065,24 @@
       "review": "async",
       "number": 835,
       "started_at": "2026-12-01T20:22:22Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "2aec0b3e841b28e3b4c68fa7d04d558c5fc05834",
+      "code_reviews": [
+        {
+          "id": "01a23347-2b7c-7680-a16c-d6167f56c598",
+          "ref": "CR-234"
+        }
+      ],
+      "review_requested_at": "2026-12-01T20:23:52Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-01T20:23:52Z",
+          "kind": "review",
+          "text": "CR-234: The New Tab page fits the window, with the status bar",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     }
   ]
 }

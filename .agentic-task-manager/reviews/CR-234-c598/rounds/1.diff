@@ -1,0 +1,168 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index bd3351d5..2323c01f 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -61,6 +61,8 @@ American English throughout, and the Apache License 2.0.
+ - **Analysis' Agents sub-tab** shows the Agents (it showed Progress), a project's and All projects'; the Agents tab no
+   longer stops drawing over duplicate bar keys (ATM-830).
+ - **A document reloaded unchanged** isn't drawn again, so its line numbers no longer blink (ATM-830).
++- **The New Tab page** (ATM-835) fits the window, with the status bar under it, as every page; it scrolled, with
++  none.
+ - **The tab-focused window** (ATM-833) never scrolls sideways: a swipe no longer slides the title bar under macOS's
+   window buttons, and a sheet or menu opened leaves the title bar in place.
+ 
+diff --git a/dashboard/src/App.svelte b/dashboard/src/App.svelte
+index 817e3ac9..78aee521 100644
+--- a/dashboard/src/App.svelte
++++ b/dashboard/src/App.svelte
+@@ -106,7 +106,9 @@
+   <!-- The new tab (ATM-755): its chooser of scope and item, under the window's sidebar and title bar -->
+   {#if dashboard.withSidebar}<Sidebar />{/if}
+   {#if inApp}<AppTitleBar title="New Tab" end={reviewEnd} />{/if}
+-  <main class="new-tab-main" id="app-main"><NewTabPage /></main>
++  <!-- As every page: the rest of the window, the status bar under it (Hakan, ATM-835: it scrolled, with none) -->
++  <main class="app-main" id="app-main"><NewTabPage /></main>
++  <Footer />
+ {:else if reviewing}
+   <!-- A review's page in the browser (ATM-574): the whole window -->
+   <div class="review-window" id="review-window">
+@@ -182,10 +184,6 @@
+     flex: 1;
+     min-height: 0;
+   }
+-  /* The new tab's chooser, under the app's title bar */
+-  .new-tab-main {
+-    min-height: calc(100vh - 40px);
+-  }
+   /* A document's own page (ATM-806): the viewer down to the status bar (basis 0, as the boards, T-265), scrolling
+      inside it, up to a reading width */
+   .document-page {
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-activity-panel-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-activity-panel-linux.png
+index 7e942a12..e7ee8fa8 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-activity-panel-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-activity-panel-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-progress-panel-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-progress-panel-linux.png
+index 76b50ce7..d1b41bd6 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-progress-panel-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-progress-panel-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png
+index 9cc7cb30..13fead7a 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-dark-linux.png
+index 6bc3fdda..2a2a127c 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-dark-linux.png
+index faeac725..d530d80f 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-light-linux.png
+index d8427b19..1498a15c 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-light-linux.png
+index 5bb1644d..ff038f2b 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-activity-panel-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-activity-panel-linux.png
+index 35175e6e..ae7ea423 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-activity-panel-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-activity-panel-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-progress-panel-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-progress-panel-linux.png
+index 3f4f6bf9..21bcb42d 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-progress-panel-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-progress-panel-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-detail-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-detail-linux.png
+index 4bec0b75..14c51daf 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-detail-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-detail-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-page-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-page-linux.png
+index 6e80a603..1e1e077c 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-page-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-page-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-dark-linux.png
+index 31edee50..f430bd8b 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-light-linux.png
+index 91e6e9ae..786c206d 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-dark-linux.png
+index a3cc0214..523b10b3 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-light-linux.png
+index 30b45b6a..00d068e8 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-dark-linux.png
+index 1db7411c..3fe587e1 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-light-linux.png
+index 57fa46b1..6a9975e7 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-dark-linux.png
+index 2ebe51b2..ae2892b6 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-light-linux.png
+index 6ac916c8..a13e0297 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-detail-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-detail-linux.png
+index 0f8a213a..98510445 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-detail-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-detail-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-filter-panel-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-filter-panel-linux.png
+index f16e79ad..c94351cf 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-filter-panel-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-filter-panel-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-page-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-page-linux.png
+index c5208526..8aad14c0 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-page-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-page-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-topbar-filters-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-topbar-filters-linux.png
+index 7eb958b6..d877b41c 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-topbar-filters-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-topbar-filters-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-dark-linux.png
+index 67775413..481a1e4d 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-light-linux.png
+index e55004b4..e6048dd0 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-about-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-about-linux.png
+index f00b00a8..7d3cde60 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-about-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-about-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-blocked-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-blocked-linux.png
+index 1fa3dd32..ba800b61 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-blocked-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-blocked-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-linux.png
+index e19f7c43..02c768c6 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-footer-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-footer-linux.png
+index eb83a5bf..24fd7977 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-footer-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-footer-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-about-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-about-linux.png
+index 1c829239..ba4bec9f 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-about-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-about-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-blocked-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-blocked-linux.png
+index d17dd801..7fc73ba3 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-blocked-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-blocked-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-linux.png
+index a24aa6fa..d5df30c9 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-footer-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-footer-linux.png
+index 24454e14..545d0852 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-footer-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-footer-linux.png differ
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 316118eb..bd090cd3 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -1447,6 +1447,25 @@ test.describe('the dashboard in the atm app', () => {
+     expect(width).toBeLessThanOrEqual(middle.width);
+   });
+ 
++  // Hakan (ATM-835): the New Tab page scrolled, with no status bar
++  for (const layout of ['tab', 'project'] as const) {
++    test(`${layout}-focused, the New Tab page fits the window, with the status bar at its bottom`, async ({
++      page,
++      tasksServer,
++    }) => {
++      await tasksServer.asApp({ layout });
++      tasksServer.use('standard');
++      await page.goto('/new');
++      await expect(page.locator('#new-tab-scopes')).toBeVisible();
++      const bar = page.locator('#status-bar');
++      await expect(bar).toBeVisible();
++      const { height } = page.viewportSize()!;
++      const box = (await bar.boundingBox())!;
++      expect(Math.round(box.y + box.height)).toBe(height);
++      expect(await page.evaluate(() => document.scrollingElement!.scrollHeight)).toBeLessThanOrEqual(height);
++    });
++  }
++
+   // Hakan (ATM-833): the ⋮ button's sheet locked the scroll (Bits UI: the body's overflow), which moved the title bar
+   // down by the body's padding; a menu's lock is the same
+   test(
