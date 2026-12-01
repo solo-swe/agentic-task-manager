@@ -2,12 +2,12 @@
 id = "01a23097-2f37-77e6-8a36-46ff1cbf73b7"
 number = 219
 title = "Triage skill: a question to the requester instead of a guess, decisions as notes"
-status = "open"
+status = "approved"
 tasks = ["ATM-813"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T07:52:24Z
-updated = 2026-12-01T07:52:24Z
+updated = 2026-12-01T07:53:24Z
 +++
 
 The triage skill asks instead of guessing, and records its decisions in the item's thread (docs/inbox-replies-design.md §3, §7).
