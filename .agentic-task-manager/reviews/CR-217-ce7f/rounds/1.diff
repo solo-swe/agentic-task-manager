@@ -1,0 +1,304 @@
+diff --git a/dashboard/src/lib/documents-page/DocumentsPage.svelte b/dashboard/src/lib/documents-page/DocumentsPage.svelte
+index a5cfe0b7..7ae24d6f 100644
+--- a/dashboard/src/lib/documents-page/DocumentsPage.svelte
++++ b/dashboard/src/lib/documents-page/DocumentsPage.svelte
+@@ -19,7 +19,6 @@
+     type DocumentsView,
+     type Folder,
+   } from '../document-list';
+-  import { withDoc } from '../documents';
+   import { formatAgoOrDate } from '../format';
+   import { latest } from '../latest';
+   import { currentAddress, navigate } from '../navigation';
+@@ -135,8 +134,9 @@
+     navigate(withDocumentsList(currentAddress(), { ...list, view }));
+   }
+ 
+-  /** A document over this page, in the viewer: in place (a step Back undoes), or ⌘-click a new tab */
+-  const hrefOf = (path: string) => withDoc(currentAddress(), { path });
++  /** A document over this page, in the viewer, or tab-focused its own page in the tab (ATM-809): in place (a step Back
++   * undoes), or ⌘-click a new tab */
++  const hrefOf = (path: string) => dashboard.documentAddress({ path });
+   function openDocument(e: MouseEvent, path: string) {
+     if (e.button !== 0 && e.button !== 1) return;
+     // In the browser a new tab is the browser's own, from the link
+diff --git a/dashboard/src/lib/shell/ReviewsTab.svelte b/dashboard/src/lib/shell/ReviewsTab.svelte
+index 927a517e..4910f19a 100644
+--- a/dashboard/src/lib/shell/ReviewsTab.svelte
++++ b/dashboard/src/lib/shell/ReviewsTab.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { page as router } from '$app/state';
+   import { onDestroy, untrack } from 'svelte';
+-  import { addressOf, reviewListOf, reviewOf, withReview, withReviewList } from '../address';
++  import { addressOf, reviewListOf, reviewOf, taskPageAddress, withReview, withReviewList } from '../address';
+   import { watchWorkingCopy } from '../api/changes';
+   import { inApp, v1FileUrl } from '../api/http';
+   import { setWindowTitle } from '../api/shell';
+@@ -276,8 +276,11 @@
+   const foreign = (key: string) => (dashboard.findTask(key) ? null : (dashboard.refOf(key).address ?? null));
+   /** A task's own page: its project's list with its details, for a link's address and a tab of its own */
+   function taskPage(key: string): string {
+-    return foreign(key) ?? withTask(withView(listAddress, 'list'), key);
++    return foreign(key) ?? ownPage(key) ?? withTask(withView(listAddress, 'list'), key);
+   }
++  /** Tab-focused (ATM-809): this project's task opens its own page in the tab, not its details over the review */
++  const ownPage = (key: string) =>
++    dashboard.withSidebar && project ? taskPageAddress(currentAddress(), project, key) : null;
+   const taskLinks: TaskLinks = {
+     known: (key) => !!dashboard.findTask(key) || !!foreign(key),
+     open(key, newTab) {
+@@ -287,7 +290,7 @@
+         if (inApp) tabActions().open(address);
+         else window.open(address, '_blank', 'noopener');
+       } else if (elsewhere) go(elsewhere);
+-      else go(withTask(currentAddress(), key));
++      else go(ownPage(key) ?? withTask(currentAddress(), key));
+     },
+   };
+ </script>
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index b3ebba2b..8944bdc2 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -55,7 +55,7 @@ import {
+   type ListSort,
+ } from './filters';
+ import { dialogOf, withDialog, type DialogId } from './dialogs';
+-import { docOf, withDoc, type DocumentRef } from './documents';
++import { docOf, documentPageAddress, withDoc, type DocumentRef } from './documents';
+ import { back, closeTo, currentAddress, entryState, navigate } from './navigation';
+ 
+ /** How many of the document viewer's own history entries lead to this one (0: not the viewer's) */
+@@ -76,7 +76,15 @@ import {
+   type OverviewTab,
+   type Route,
+ } from './routes';
+-import { addressParams, formatAddress, taskPageOf, withBoardHidden, withWorkspace, workspaceOf } from './address';
++import {
++  addressParams,
++  formatAddress,
++  taskPageAddress,
++  taskPageOf,
++  withBoardHidden,
++  withWorkspace,
++  workspaceOf,
++} from './address';
+ import type { BoardScope } from './allboard';
+ import type { BurndownRange } from './burndown';
+ import type { ActivityRange } from './insights';
+@@ -1134,12 +1142,28 @@ export class DashboardState {
+     void this.address;
+     void this.tab;
+     void this.projectId;
++    const page = this.pageOfTask(taskLabel(task));
++    if (page) return page;
+     return withTask(currentAddress(), taskLabel(task));
+   }
+ 
++  /** Tab-focused, on a project's page (ATM-809, docs/tab-focused-layout-design.md §5.2, §8.2): where task `key` opens,
++   * its own page in the tab; none elsewhere, where its details open over the page */
++  private pageOfTask(key: string): string | null {
++    if (!this.withSidebar || this.peeking || this.route.page !== 'project' || !this.projectId) return null;
++    return taskPageAddress(currentAddress(), this.projectId, key);
++  }
++
+   /** A task's details, in the address (?task=) on a project's page: opening them is a new history entry, so Back
+-   * closes them; another task's replace them in place. A task opened on the Omniboard isn't in the address (T-411). */
++   * closes them; another task's replace them in place. A task opened on the Omniboard isn't in the address (T-411).
++   * Tab-focused, the task's own page instead, in the tab, Back returning to where it was opened from (ATM-809) */
+   showDetail(id: string) {
++    const found = this.findTask(id);
++    const page = found ? this.pageOfTask(taskLabel(found)) : null;
++    if (page) {
++      navigate(page);
++      return;
++    }
+     const wasOpen = this.detailOpen;
+     const task = this.openDetail(id);
+     if (!task || this.peeking || this.route.page !== 'project') return;
+@@ -1200,7 +1224,26 @@ export class DashboardState {
+ 
+   /** Opens a file of the project in the document viewer: a new history entry, marked as the viewer's, so the
+    * browser's Back (and the viewer's) returns to the previous document or to the task */
++  /** Where document `ref` opens from this page, for a link: tab-focused, on a project's page, its own page in the tab
++   * (ATM-809); else the viewer over this page (`?doc=`) */
++  documentAddress(ref: DocumentRef): string {
++    void this.address;
++    const page = this.pageOfDocument(ref);
++    return page ?? withDoc(currentAddress(), ref);
++  }
++
++  private pageOfDocument(ref: DocumentRef): string | null {
++    if (!this.withSidebar || this.peeking || this.route.page !== 'project' || !this.projectId) return null;
++    return documentPageAddress(currentAddress(), this.projectId, ref);
++  }
++
+   openDocument(ref: DocumentRef) {
++    // Tab-focused, on a project's page: the document's own page, in the tab (ATM-809)
++    const page = this.pageOfDocument(ref);
++    if (page) {
++      navigate(page);
++      return;
++    }
+     this.docRef = ref;
+     // How many of the viewer's entries lead here, so Close can go back past all of them
+     const depth = documentDepth() + 1;
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 181fa8d1..097aee83 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -1,6 +1,6 @@
+ // The dashboard in the atm app (T-457): the same page, its data from the app's commands over Tauri's IPC (mocked here
+ // as `@tauri-apps/api/mocks` does, backed by the fixture's data), never from HTTP.
+-import { addressOf, expect, loadFixture, openView, test } from './helpers';
++import { addressOf, expect, loadFixture, openView, projectDocument, test } from './helpers';
+ import { PREFS_KEY } from '../../src/lib/prefs';
+ 
+ test.describe('the dashboard in the atm app', () => {
+@@ -210,6 +210,52 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(page.locator('#in-tab-scope-name')).toHaveText('Standard Project');
+   });
+ 
++  // ATM-809 (docs/tab-focused-layout-design.md §5.2, §8.2): tab-focused, a click opens a page in the tab, as a link in
++  // a browser; project-focused, the details and the viewer over the page, as the webapp
++  for (const layout of ['tab', 'project'] as const) {
++    test(`${layout}-focused: a card and a document open ${layout === 'tab' ? 'their own page in the tab' : 'over the page'}; Back returns to the board (ATM-809)`, async ({
++      page,
++      tasksServer,
++    }) => {
++      await tasksServer.asApp({ layout });
++      tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n'));
++      tasksServer.use('standard');
++      tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
++      await page.goto('/');
++      const card = page.locator('#kanban .kanban-card').first();
++      const id = (await card.getAttribute('data-id'))!;
++      await card.click();
++      if (layout === 'tab') {
++        await expect(page.locator('#task-page')).toBeVisible();
++        await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/tasks/${id}$`));
++        await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
++      } else {
++        await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
++        await expect.poll(() => addressOf(page)).toContain(`task=${id}`);
++        await expect(page.locator('#task-page')).toHaveCount(0);
++      }
++      await tasksServer.chooseMenu({ kind: 'back' });
++      await expect(page.locator('#kanban')).toBeVisible();
++      await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
++
++      // A document from the Documents page (a link while the app runs: a tab of its own)
++      await tasksServer.pushLink(`/projects/${tasksServer.projectId}/documents`);
++      await page.locator('[data-folder="docs"]').click();
++      await page.locator('[data-path="docs/design.md"]').click();
++      if (layout === 'tab') {
++        await expect(page.locator('#doc-page')).toBeVisible();
++        await expect.poll(() => addressOf(page)).toMatch(/\/documents\/docs\/design\.md$/);
++        await expect(page.locator('#doc-viewer')).toHaveCount(0);
++      } else {
++        await expect(page.locator('#doc-viewer')).toBeVisible();
++        await expect.poll(() => addressOf(page)).toContain('doc=docs');
++      }
++      await tasksServer.chooseMenu({ kind: 'back' });
++      await expect(page.locator('#documents-list')).toBeVisible();
++      await expect(page.locator('#doc-page, #doc-viewer')).toHaveCount(0);
++    });
++  }
++
+   test('the web has no layout setting, and is project-focused whatever the app chose', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index f4d2a9a6..b8fea6d7 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1223,6 +1223,15 @@ export class TasksServer {
+       }
+       case 'project_reviews':
+         return body ? { ok: this.reviewList ?? { reviews: [], you: 'Ana' } } : unknown;
++      // The documents, as their routes answer them (ATM-809's specs open them in the app)
++      case 'project_documents':
++        if (project !== this.projectId) return unknown;
++        this.documentListRequests.push(String(args.q ?? ''));
++        return { ok: this.listedDocuments(String(args.q ?? '')) };
++      case 'document': {
++        const found = project === this.projectId ? this.documents.get(String(args.path ?? '')) : undefined;
++        return found ? { ok: found } : { error: { kind: 'not_found', message: 'not in the project' } };
++      }
+       case 'project_inbox':
+       case 'add_inbox_item':
+       case 'edit_inbox_item':
+diff --git a/dashboard/tests/unit/tab-focused-clicks.test.ts b/dashboard/tests/unit/tab-focused-clicks.test.ts
+new file mode 100644
+index 00000000..63bb9c18
+--- /dev/null
++++ b/dashboard/tests/unit/tab-focused-clicks.test.ts
+@@ -0,0 +1,67 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import { appTabs } from '../../src/lib/app-tabs.svelte';
++import { currentAddress } from '../../src/lib/navigation';
++import { dashboard } from '../../src/lib/state.svelte';
++import type { Task } from '../../src/lib/types';
++import standard from '../fixtures/standard.json';
++import { loadIntoDashboard } from './components.helpers';
++
++// ATM-809 (docs/tab-focused-layout-design.md §5.2, §8.2): tab-focused, a task and a document open their own page in the
++// tab; project-focused, as on the web, the details and the viewer over the page. The layouts are the app's
++vi.mock('../../src/lib/api/http', async (original) => ({
++  ...(await original<typeof import('../../src/lib/api/http')>()),
++  inApp: true,
++}));
++
++const BOARD = '/projects/fixture/kanban';
++
++describe('what a task’s and a document’s click opens, by layout (ATM-809)', () => {
++  beforeEach(() => {
++    sessionStorage.clear();
++    loadIntoDashboard(standard);
++    dashboard.route = { page: 'project', id: 'fixture' };
++    dashboard.projectId = 'fixture';
++    dashboard.peeking = false;
++    history.replaceState(null, '', BOARD);
++    appTabs.start(BOARD);
++  });
++  afterEach(() => {
++    dashboard.layoutChoice = 'project';
++    dashboard.detailOpen = false;
++    dashboard.docRef = null;
++  });
++
++  it('tab-focused, a card opens the task’s page in the tab, and its link names that page; no panel over the board', () => {
++    dashboard.layoutChoice = 'tab';
++    const task = dashboard.findTask('T-001') as Task;
++    expect(dashboard.taskAddress(task)).toBe('/projects/fixture/tasks/T-001');
++    dashboard.showDetail('T-001');
++    expect(currentAddress()).toBe('/projects/fixture/tasks/T-001');
++    expect(dashboard.detailOpen).toBe(false);
++  });
++
++  it('tab-focused, a document opens its page in the tab; no viewer over the page', () => {
++    dashboard.layoutChoice = 'tab';
++    dashboard.openDocument({ path: 'docs/plan.md' });
++    expect(currentAddress()).toBe('/projects/fixture/documents/docs/plan.md');
++    expect(dashboard.docRef).toBeNull();
++  });
++
++  it('project-focused, the details and the viewer over the page, as on the web', () => {
++    const task = dashboard.findTask('T-001') as Task;
++    expect(dashboard.taskAddress(task)).toMatch(/\?task=T-001$/);
++    dashboard.showDetail('T-001');
++    expect(currentAddress()).toMatch(/^\/projects\/fixture\/kanban\?task=T-001$/);
++    expect(dashboard.detailOpen).toBe(true);
++    dashboard.openDocument({ path: 'docs/plan.md' });
++    expect(dashboard.docRef).toEqual({ path: 'docs/plan.md' });
++  });
++
++  it('tab-focused, a task opened from All projects (peeking) still opens over the page', () => {
++    dashboard.layoutChoice = 'tab';
++    dashboard.route = { page: 'overview' };
++    dashboard.showDetail('T-001');
++    expect(currentAddress()).toBe(BOARD);
++    expect(dashboard.detailOpen).toBe(true);
++  });
++});
