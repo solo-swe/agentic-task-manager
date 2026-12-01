@@ -306,6 +306,8 @@ for (const mode of ['dark', 'light'] as const) {
 for (const mode of ['dark', 'light'] as const) {
   test(`visual: update notice (${mode})`, async ({ page, tasksServer }) => {
     await page.emulateMedia({ colorScheme: mode });
+    // The Overview's last two weeks (ATM-819) are drawn from now: a fixed clock, so the strip doesn't move with time
+    await page.clock.setFixedTime(new Date('2026-04-06T12:00:00Z'));
     await tasksServer.serverBuild('newer-build');
     await openDashboard(page, tasksServer.withAtmSummary(), 'standard');
     await expect(page.locator('#subtitle')).toContainText('loaded from tasks.json');
