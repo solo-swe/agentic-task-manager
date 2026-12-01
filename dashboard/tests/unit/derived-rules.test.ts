@@ -32,7 +32,7 @@ const ALLOWED: Record<string, string> = {
   'lib/vocab.ts': 'kindOf itself: a status’s kind in atm’s resolved vocabulary (ATM-718)',
   'lib/work.ts': 'shows the times a task holds in its details',
   'lib/cardfacts.ts': 'shows when a card’s status was set ("done 2 h ago")',
-  'lib/details/DetailPanel.svelte': 'shows a task’s times and review state',
+  'lib/details/TaskDetails.svelte': 'shows a task’s times and review state (the panel’s and the task page’s, ATM-805)',
   'lib/kanban/KanbanCard.svelte': 'shows the review state’s label on the card',
   'lib/overview/ProjectCard.svelte': 'shows when the last task was done',
   'lib/overview/AllProjectsBoard.svelte': 'shows when a card was done',

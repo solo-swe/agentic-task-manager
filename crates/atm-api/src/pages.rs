@@ -5,7 +5,8 @@
 /// tasks as a list, ATM-751), `progress`, `agents`, `reviews` (every project's, ATM-575), `new` (the app's new tab,
 /// ATM-751), `projects`, `projects/<id>`, `projects/<id>/<tab>` (a tab in lowercase letters: `inbox` and `documents`
 /// too) or a review's page, `projects/<id>/reviews/<CR>` (its reference: letters, digits, `-` and `.`, as `CR-8.2`),
-/// on its Overview, or `…/<CR>/diffs` or `…/<CR>/comments`, its other sub-tabs (ATM-697).
+/// on its Overview, or `…/<CR>/diffs` or `…/<CR>/comments`, its other sub-tabs (ATM-697), or a task's page,
+/// `projects/<id>/tasks/<key>` (its key or ID, the same characters; ATM-805).
 fn is_form(rest: &str) -> bool {
     if matches!(
         rest,
@@ -27,7 +28,7 @@ fn is_form(rest: &str) -> bool {
     match parts.as_slice() {
         [id] => !id.is_empty(),
         [id, t] => !id.is_empty() && tab(t),
-        [id, "reviews", r] | [id, "reviews", r, "diffs" | "comments"] => {
+        [id, "reviews" | "tasks", r] | [id, "reviews", r, "diffs" | "comments"] => {
             !id.is_empty() && reference(r)
         }
         _ => false,
@@ -87,6 +88,10 @@ mod tests {
             "/w/work/new",
             "/projects/abcd1234/inbox",
             "/projects/abcd1234/documents",
+            // A task's own page (ATM-805)
+            "/projects/abcd1234/tasks/ATM-7",
+            "/projects/abcd1234/tasks/T-001/",
+            "/w/work/projects/abcd1234/tasks/0193c0de-77aa",
         ] {
             assert!(is_page(page), "{page}");
         }
@@ -118,6 +123,9 @@ mod tests {
             "/new/x",
             "/list/x",
             "/news",
+            "/projects/abcd1234/tasks/ATM-7/notes",
+            "/projects/abcd1234/tasks/ATM 7",
+            "/projects//tasks/ATM-7",
             "",
         ] {
             assert!(!is_page(other), "{other}");

@@ -3025,7 +3025,7 @@ button.repo-ref {
   display: none;
 }
 /* "▲ N more" / "▼ N more", the Kanban columns' hints; the panel's bottom corners aren't the hint's. The top one is
-   28px tall: a rail click puts its group just below it (HINT_HEIGHT in DetailPanel.svelte) */
+   28px tall: a rail click puts its group just below it (HINT_HEIGHT in TaskDetails.svelte) */
 .detail-scroll .kanban-more {
   box-sizing: border-box;
   height: 28px;
@@ -3051,6 +3051,46 @@ button.repo-ref {
   margin-bottom: 0;
   padding-right: 0;
   line-height: 1.3;
+}
+/* The header's buttons: the task's page (ATM-805), then the × */
+.detail-head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.detail-open-page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+}
+.detail-open-page:hover {
+  color: var(--text);
+  background: var(--surface2);
+}
+/* A task's own page (ATM-805): the details at the page's width, up to a reading width, scrolling inside as the
+   panel does */
+.task-page {
+  display: flex;
+  justify-content: center;
+  height: 100%;
+  min-height: 0;
+}
+.task-page-panel.detail-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 960px;
+  max-height: none;
+  height: 100%;
+  overflow: hidden;
+  padding: var(--space-7) var(--space-8);
+}
+.task-page-missing {
+  color: var(--text-muted);
 }
 /* The keys a task had before its number moved at a merge (ATM-637, ADR-009) */
 .detail-moved {

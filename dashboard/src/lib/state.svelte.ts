@@ -76,7 +76,7 @@ import {
   type OverviewTab,
   type Route,
 } from './routes';
-import { addressParams, formatAddress, withBoardHidden, withWorkspace, workspaceOf } from './address';
+import { addressParams, formatAddress, taskPageOf, withBoardHidden, withWorkspace, workspaceOf } from './address';
 import type { BoardScope } from './allboard';
 import type { BurndownRange } from './burndown';
 import type { ActivityRange } from './insights';
@@ -1291,8 +1291,9 @@ export class DashboardState {
   syncSprintParam() {
     const selection = [...this.filters.sprint];
     if (this.#sprintParam === 'pending' || this.route.page !== 'project' || !this.sprints.sprints.length) return;
-    // Only on the views it filters (ATM-784): a review's page, the Inbox and the Documents never gain it
-    if (!SPRINT_VIEWS.has(this.tab)) return;
+    // Only on the views it filters (ATM-784): a review's page, the Inbox and the Documents never gain it, nor a task's
+    // page (ATM-805), whose tab reads as the default view
+    if (!SPRINT_VIEWS.has(this.tab) || taskPageOf(currentAddress())) return;
     const linked = sprintParamOf(currentAddress(), this.sprints);
     if (linked && sameSelection(linked, selection)) {
       this.#sprintParam = 'synced';

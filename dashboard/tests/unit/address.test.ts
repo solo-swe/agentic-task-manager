@@ -18,6 +18,8 @@ import {
   reviewListOf,
   reviewOf,
   reviewProjectsOf,
+  taskPageAddress,
+  taskPageOf,
   withBoardHidden,
   withReview,
   withReviewList,
@@ -360,6 +362,78 @@ describe('the workspace in the address (ADR-003 §5)', () => {
       'new/+page.svelte',
     ])
       expect(existsSync(join(routes, page)), page).toBe(true);
+  });
+});
+
+// ATM-805 (docs/tab-focused-layout-design.md §5.3): a task's own page, /projects/<id>/tasks/<key>
+describe('a task’s page in the address', () => {
+  it('reads the task from the path, the query kept', () => {
+    expect(params('/projects/abc/tasks/ATM-7?sprint=S1')).toEqual([
+      ['project', 'abc'],
+      ['view', 'tasks'],
+      ['taskpage', 'ATM-7'],
+      ['sprint', 'S1'],
+    ]);
+    expect(params('/w/work/projects/abc/tasks/T-001')).toEqual([
+      ['workspace', 'work'],
+      ['project', 'abc'],
+      ['view', 'tasks'],
+      ['taskpage', 'T-001'],
+    ]);
+    // Deeper, or under another tab, is no page; the query can't name one
+    expect(params('/projects/abc/tasks/ATM-7/x')).toEqual([]);
+    expect(params('/projects/abc/list/ATM-7')).toEqual([]);
+    expect(params('/projects/abc/kanban?taskpage=ATM-7')).toEqual([
+      ['project', 'abc'],
+      ['view', 'kanban'],
+    ]);
+  });
+
+  it('writes it in the path, on its own view only', () => {
+    const write = (entries: [string, string][]) => formatAddress(new URLSearchParams(entries));
+    expect(
+      write([
+        ['project', 'abc'],
+        ['view', 'tasks'],
+        ['taskpage', 'ATM 7/x'],
+      ]),
+    ).toBe('/projects/abc/tasks/ATM%207%2Fx');
+    expect(
+      write([
+        ['project', 'abc'],
+        ['view', 'list'],
+        ['taskpage', 'ATM-7'],
+      ]),
+    ).toBe('/projects/abc/list');
+    const address = '/w/work/projects/abc/tasks/ATM-7?doc=docs/x.md';
+    expect(formatAddress(addressParams(address))).toBe(address);
+  });
+
+  it('taskPageOf and taskPageAddress: the key, and the page in the address’s workspace with nothing over it', () => {
+    expect(taskPageOf('/projects/abc/tasks/ATM-7')).toBe('ATM-7');
+    expect(taskPageOf('/w/work/projects/abc/tasks/0193c0de-77aa')).toBe('0193c0de-77aa');
+    for (const other of ['/projects/abc', '/projects/abc/kanban?task=ATM-7', '/projects/abc/tasks', '/board'])
+      expect(taskPageOf(other)).toBeNull();
+    expect(taskPageAddress('/projects/abc/kanban?task=ATM-7&sprint=S1', 'abc', 'ATM-7')).toBe(
+      '/projects/abc/tasks/ATM-7',
+    );
+    expect(taskPageAddress('/w/work/board', 'xyz', 'XY-2')).toBe('/w/work/projects/xyz/tasks/XY-2');
+  });
+
+  it('is one of the dashboard’s pages, its key letters, digits, - and . (at most 64)', () => {
+    for (const path of ['/projects/abc/tasks/ATM-7', '/projects/abc/tasks/T-001/', '/w/work/projects/abc/tasks/a.b-1'])
+      expect(isPagePath(path), path).toBe(true);
+    for (const path of [
+      '/projects/abc/tasks/ATM 7',
+      '/projects/abc/tasks/ATM_7',
+      '/projects/abc/tasks/ATM-7/notes',
+      '/projects/abc/tasks/' + 'a'.repeat(65),
+    ])
+      expect(isPagePath(path), path).toBe(false);
+  });
+
+  it('belongs to the Tasks item', () => {
+    expect(itemOf('/projects/abc/tasks/ATM-7')).toBe('tasks');
   });
 });
 

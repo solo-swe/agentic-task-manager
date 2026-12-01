@@ -19,7 +19,8 @@
   import { inApp } from './lib/api/http';
   import { projectDocuments } from './lib/project-documents';
   import { page } from '$app/state';
-  import { addressOf, reviewOf } from './lib/address';
+  import { addressOf, reviewOf, taskPageOf } from './lib/address';
+  import TaskPage from './lib/details/TaskPage.svelte';
   import AppTitleBar from './lib/shell/AppTitleBar.svelte';
   import ReviewsTab from './lib/shell/ReviewsTab.svelte';
   import NewTabPage from './lib/shell/NewTabPage.svelte';
@@ -28,6 +29,8 @@
 
   // A project's address naming a review (/projects/<id>/reviews/CR-7) shows that review alone, over the whole window
   const reviewing = $derived(dashboard.route.page === 'project' && !!reviewOf(addressOf(page.url)).review);
+  // One naming a task's own page (/projects/<id>/tasks/ATM-7, ATM-805): the task, in the page's place
+  const taskPage = $derived(taskPageOf(addressOf(page.url)));
 
   // The document viewer's files (ATM-571): the shown project's working copy; on the Omniboard, that of the project
   // whose task is open over it (T-411)
@@ -84,7 +87,10 @@
   <!-- One layout for every page: the title bar, a main area that takes the rest of the window, the status bar -->
   <Header />
   <main class="app-main" id="app-main">
-    {#if dashboard.route.page === 'project'}
+    {#if dashboard.route.page === 'project' && taskPage}
+      <!-- A task's own page (/projects/<id>/tasks/<key>, ATM-805) -->
+      <TaskPage reference={taskPage} />
+    {:else if dashboard.route.page === 'project'}
       <ViewPanel />
     {:else}
       <LandingPage />
