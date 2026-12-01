@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page as router } from '$app/state';
   import { onDestroy, untrack } from 'svelte';
-  import { addressOf, reviewListOf, reviewOf, withReview, withReviewList } from '../address';
+  import { addressOf, reviewListOf, reviewOf, taskPageAddress, withReview, withReviewList } from '../address';
   import { watchWorkingCopy } from '../api/changes';
   import { inApp, v1FileUrl } from '../api/http';
   import { setWindowTitle } from '../api/shell';
@@ -276,8 +276,11 @@
   const foreign = (key: string) => (dashboard.findTask(key) ? null : (dashboard.refOf(key).address ?? null));
   /** A task's own page: its project's list with its details, for a link's address and a tab of its own */
   function taskPage(key: string): string {
-    return foreign(key) ?? withTask(withView(listAddress, 'list'), key);
+    return foreign(key) ?? ownPage(key) ?? withTask(withView(listAddress, 'list'), key);
   }
+  /** Tab-focused (ATM-809): this project's task opens its own page in the tab, not its details over the review */
+  const ownPage = (key: string) =>
+    dashboard.withSidebar && project ? taskPageAddress(currentAddress(), project, key) : null;
   const taskLinks: TaskLinks = {
     known: (key) => !!dashboard.findTask(key) || !!foreign(key),
     open(key, newTab) {
@@ -287,7 +290,7 @@
         if (inApp) tabActions().open(address);
         else window.open(address, '_blank', 'noopener');
       } else if (elsewhere) go(elsewhere);
-      else go(withTask(currentAddress(), key));
+      else go(ownPage(key) ?? withTask(currentAddress(), key));
     },
   };
 </script>

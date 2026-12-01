@@ -1,6 +1,6 @@
 // The dashboard in the atm app (T-457): the same page, its data from the app's commands over Tauri's IPC (mocked here
 // as `@tauri-apps/api/mocks` does, backed by the fixture's data), never from HTTP.
-import { addressOf, expect, loadFixture, openView, test } from './helpers';
+import { addressOf, expect, loadFixture, openView, projectDocument, test } from './helpers';
 import { PREFS_KEY } from '../../src/lib/prefs';
 
 test.describe('the dashboard in the atm app', () => {
@@ -209,6 +209,52 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('.item-tabs')).toBeVisible();
     await expect(page.locator('#in-tab-scope-name')).toHaveText('Standard Project');
   });
+
+  // ATM-809 (docs/tab-focused-layout-design.md §5.2, §8.2): tab-focused, a click opens a page in the tab, as a link in
+  // a browser; project-focused, the details and the viewer over the page, as the webapp
+  for (const layout of ['tab', 'project'] as const) {
+    test(`${layout}-focused: a card and a document open ${layout === 'tab' ? 'their own page in the tab' : 'over the page'}; Back returns to the board (ATM-809)`, async ({
+      page,
+      tasksServer,
+    }) => {
+      await tasksServer.asApp({ layout });
+      tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n'));
+      tasksServer.use('standard');
+      tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
+      await page.goto('/');
+      const card = page.locator('#kanban .kanban-card').first();
+      const id = (await card.getAttribute('data-id'))!;
+      await card.click();
+      if (layout === 'tab') {
+        await expect(page.locator('#task-page')).toBeVisible();
+        await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/tasks/${id}$`));
+        await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
+      } else {
+        await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+        await expect.poll(() => addressOf(page)).toContain(`task=${id}`);
+        await expect(page.locator('#task-page')).toHaveCount(0);
+      }
+      await tasksServer.chooseMenu({ kind: 'back' });
+      await expect(page.locator('#kanban')).toBeVisible();
+      await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
+
+      // A document from the Documents page (a link while the app runs: a tab of its own)
+      await tasksServer.pushLink(`/projects/${tasksServer.projectId}/documents`);
+      await page.locator('[data-folder="docs"]').click();
+      await page.locator('[data-path="docs/design.md"]').click();
+      if (layout === 'tab') {
+        await expect(page.locator('#doc-page')).toBeVisible();
+        await expect.poll(() => addressOf(page)).toMatch(/\/documents\/docs\/design\.md$/);
+        await expect(page.locator('#doc-viewer')).toHaveCount(0);
+      } else {
+        await expect(page.locator('#doc-viewer')).toBeVisible();
+        await expect.poll(() => addressOf(page)).toContain('doc=docs');
+      }
+      await tasksServer.chooseMenu({ kind: 'back' });
+      await expect(page.locator('#documents-list')).toBeVisible();
+      await expect(page.locator('#doc-page, #doc-viewer')).toHaveCount(0);
+    });
+  }
 
   test('the web has no layout setting, and is project-focused whatever the app chose', async ({
     page,

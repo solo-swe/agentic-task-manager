@@ -55,7 +55,7 @@ import {
   type ListSort,
 } from './filters';
 import { dialogOf, withDialog, type DialogId } from './dialogs';
-import { docOf, withDoc, type DocumentRef } from './documents';
+import { docOf, documentPageAddress, withDoc, type DocumentRef } from './documents';
 import { back, closeTo, currentAddress, entryState, navigate } from './navigation';
 
 /** How many of the document viewer's own history entries lead to this one (0: not the viewer's) */
@@ -76,7 +76,15 @@ import {
   type OverviewTab,
   type Route,
 } from './routes';
-import { addressParams, formatAddress, taskPageOf, withBoardHidden, withWorkspace, workspaceOf } from './address';
+import {
+  addressParams,
+  formatAddress,
+  taskPageAddress,
+  taskPageOf,
+  withBoardHidden,
+  withWorkspace,
+  workspaceOf,
+} from './address';
 import type { BoardScope } from './allboard';
 import type { BurndownRange } from './burndown';
 import type { ActivityRange } from './insights';
@@ -1134,12 +1142,28 @@ export class DashboardState {
     void this.address;
     void this.tab;
     void this.projectId;
+    const page = this.pageOfTask(taskLabel(task));
+    if (page) return page;
     return withTask(currentAddress(), taskLabel(task));
   }
 
+  /** Tab-focused, on a project's page (ATM-809, docs/tab-focused-layout-design.md §5.2, §8.2): where task `key` opens,
+   * its own page in the tab; none elsewhere, where its details open over the page */
+  private pageOfTask(key: string): string | null {
+    if (!this.withSidebar || this.peeking || this.route.page !== 'project' || !this.projectId) return null;
+    return taskPageAddress(currentAddress(), this.projectId, key);
+  }
+
   /** A task's details, in the address (?task=) on a project's page: opening them is a new history entry, so Back
-   * closes them; another task's replace them in place. A task opened on the Omniboard isn't in the address (T-411). */
+   * closes them; another task's replace them in place. A task opened on the Omniboard isn't in the address (T-411).
+   * Tab-focused, the task's own page instead, in the tab, Back returning to where it was opened from (ATM-809) */
   showDetail(id: string) {
+    const found = this.findTask(id);
+    const page = found ? this.pageOfTask(taskLabel(found)) : null;
+    if (page) {
+      navigate(page);
+      return;
+    }
     const wasOpen = this.detailOpen;
     const task = this.openDetail(id);
     if (!task || this.peeking || this.route.page !== 'project') return;
@@ -1200,7 +1224,26 @@ export class DashboardState {
 
   /** Opens a file of the project in the document viewer: a new history entry, marked as the viewer's, so the
    * browser's Back (and the viewer's) returns to the previous document or to the task */
+  /** Where document `ref` opens from this page, for a link: tab-focused, on a project's page, its own page in the tab
+   * (ATM-809); else the viewer over this page (`?doc=`) */
+  documentAddress(ref: DocumentRef): string {
+    void this.address;
+    const page = this.pageOfDocument(ref);
+    return page ?? withDoc(currentAddress(), ref);
+  }
+
+  private pageOfDocument(ref: DocumentRef): string | null {
+    if (!this.withSidebar || this.peeking || this.route.page !== 'project' || !this.projectId) return null;
+    return documentPageAddress(currentAddress(), this.projectId, ref);
+  }
+
   openDocument(ref: DocumentRef) {
+    // Tab-focused, on a project's page: the document's own page, in the tab (ATM-809)
+    const page = this.pageOfDocument(ref);
+    if (page) {
+      navigate(page);
+      return;
+    }
     this.docRef = ref;
     // How many of the viewer's entries lead here, so Close can go back past all of them
     const depth = documentDepth() + 1;

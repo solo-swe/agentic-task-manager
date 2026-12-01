@@ -1223,6 +1223,15 @@ export class TasksServer {
       }
       case 'project_reviews':
         return body ? { ok: this.reviewList ?? { reviews: [], you: 'Ana' } } : unknown;
+      // The documents, as their routes answer them (ATM-809's specs open them in the app)
+      case 'project_documents':
+        if (project !== this.projectId) return unknown;
+        this.documentListRequests.push(String(args.q ?? ''));
+        return { ok: this.listedDocuments(String(args.q ?? '')) };
+      case 'document': {
+        const found = project === this.projectId ? this.documents.get(String(args.path ?? '')) : undefined;
+        return found ? { ok: found } : { error: { kind: 'not_found', message: 'not in the project' } };
+      }
       case 'project_inbox':
       case 'add_inbox_item':
       case 'edit_inbox_item':
