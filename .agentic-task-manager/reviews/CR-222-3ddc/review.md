@@ -2,12 +2,12 @@
 id = "01a230d1-8b8d-75d5-98ba-3dc7bce73ddc"
 number = 222
 title = "The Timeline page in Analysis"
-status = "open"
+status = "changes_requested"
 tasks = ["ATM-817"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T08:56:08Z
-updated = 2026-12-01T08:56:08Z
+updated = 2026-12-01T09:05:07Z
 +++
 
 A project's Timeline, Analysis's third sub-tab at `/projects/<id>/timeline` (docs/timeline-design.md §2, §3, §8.3), on ATM-816's route.

@@ -22649,7 +22649,7 @@
       "description": "Hakan: only American English in atm, not American and British mixed. Today both appear, often in the same file: `color` in code and CSS beside *colour* in comments and the UI (the Omniboard legend's \"Pick Blog's colour\"), *licence*, *behaviour*, *favourite*, *organise*, *centre*, *cancelled*.\n\n## Scope\nEverything atm ships or shows, and the repository's own text:\n- **The UI:** labels, `aria-label`s, titles, messages, empty states, in the dashboard and the app.\n- **atm's output:** the CLI's messages, help (`--help`), errors and hints; `docs/help.md` (the dashboard's Help).\n- **Agents' text:** `skills/`, `docs/agent/` (what `atm docs` prints), and the skills' descriptions.\n- **Code:** comments, identifiers, test names, file names (e.g. `no-hardcoded-colours.test.ts`).\n- **Docs:** `README.md`, `AGENTS.md`, `docs/` (guides, designs, ADRs), `CHANGELOG.md` and `WHATS-NEW.md` (What's new is shown in the dashboard, past entries included).\n\nNot: review records under `.agentic-task-manager/reviews/` and task text in `tasks.json` (records of what people wrote), and quoted text from outside (a dependency's API, an advisory's title).\n\n## Careful with what is stored or matched\nA renamed localStorage key, setting, JSON field, CSS class or `data-` attribute the e2e specs use, CLI flag or route would break existing users or links. List each one found; keep reading the old name where users already have it stored (or leave the stored name and change only the text), and say which in the review.\n\n## Keep it\n- A unit test that fails on a British spelling in the shipped text and code (a list: colour, behaviour, licence, favour, honour, centre, organis-, recognis-, analys-e, cancelled, travelled, grey, catalogue, ...), with an allow-list for quoted outside text. Where it fits beside `tokens.test.ts`.\n- One line in `AGENTS.md` and the guides: atm is written in American English.\n\n## Tests\n`pnpm run check`, the unit tests, the full functional e2e; `cargo test`, `clippy`, the CLI suite. Skills and `docs/agent/` change, so the written skill review in `docs/security-architecture.md` §3.3 (wording only, nothing new to run).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src",
@@ -22663,7 +22663,7 @@
         "README.md"
       ],
       "created_at": "2026-12-01T00:57:19Z",
-      "updated_at": "2026-12-01T08:56:13Z",
+      "updated_at": "2026-12-01T09:13:09Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22676,7 +22676,24 @@
       "review": "async",
       "number": 824,
       "started_at": "2026-12-01T08:56:13Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "98d6f1742854794f8ef21f771c81a6a4591d8941",
+      "code_reviews": [
+        {
+          "id": "01a230e1-1e5a-74c4-a979-fa558fae74ca",
+          "ref": "CR-223"
+        }
+      ],
+      "review_requested_at": "2026-12-01T09:13:09Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-01T09:13:09Z",
+          "kind": "review",
+          "text": "CR-223: American English everywhere in atm",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a22f1c-17ec-7133-aeab-224c1dbfce25",

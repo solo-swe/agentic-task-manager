@@ -1,0 +1,901 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "10b2ba43e40a3c53ea86ed1bf61abe19e5c8c8e0",
+    "head": "98d6f1742854794f8ef21f771c81a6a4591d8941"
+  },
+  "files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "AGENTS.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "CHANGELOG.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "Cargo.toml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "README.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "WHATS-NEW.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/src/badge.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/src/integration_tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/src/windows.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "branding/README.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "branding/demo-tasks.json",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "branding/generate.mjs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-cli/src/commands.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-cli/src/commands/maintenance.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-cli/src/commands/project.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-cli/src/commands/task.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-cli/src/commands/task/state.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-cli/src/main.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-cli/src/output.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-cli/src/process.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/migrate.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/settings.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-vcs/src/diff.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/build/favicon.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/build/workspace.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/playwright.config.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/app.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/agents.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/agents/AgentsTab.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/appearance.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/card-state.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/compmd-runtime.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/compmd.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/details/ReviewLink.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/dialogs/AboutDialog.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/documents/CompMd.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/graph/DepGraph.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/graph/GraphControls.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/graph/layout.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/graph/placeholder.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/insights.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/kanban.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/kanban/KanbanCard.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/overview/AllProjectsBoard.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/overview/OverviewActivity.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/overview/OverviewProgress.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/overview/ProjectColorLegend.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/plugin-info.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/prefs.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/progress/ActivityDeepDive.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/progress/ActivityWidget.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/progress/ProgressWidget.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/progress/SprintTable.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/progress/TaskTimeHistogram.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/progress/TimeSplitBar.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/progress/VelocityChart.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/project-colors.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/projects.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/render-turns.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/repo.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/reviews/DiffCode.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/reviews/RenderedSide.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/shell/AppTitleBar.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/shell/Sidebar.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/state.svelte.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/tabs.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/tasks/TaskCard.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/ui/Icon.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/ui/LinePlus.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/ui/Logo.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/ui/ProjectLogo.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/ui/Ring.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/view-store.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/work.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/ayu.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/catppuccin.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/doc-styles.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/gruvbox.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/hand-drawn.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/high-contrast.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/index.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/night-owl.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/noctis.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/nord.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/solarized.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/sticky-notes.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/sublime-material.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/tokyo-night.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/tokens.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/virtual-modules.d.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/agents.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/all-projects-board.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/app.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/detail.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/documents.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/graph-zoom.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/graph.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/helpers.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/logo.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/overview-activity.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/overview-progress.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/performance.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/progress.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/reviews.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/saved-view.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/theme.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/AboutDialog.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/AllProjectsBoard.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/Filters.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/ProjectLogo.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/ReviewFile.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/ReviewLink.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/Sidebar.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/american-english.test.ts",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/card-state.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/compmd-processor.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/compmd.helpers.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/compmd.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/derived-rules.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/favicon.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/list-groups.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/no-hardcoded-colors.test.ts",
+      "status": {
+        "renamed": {
+          "from": "dashboard/tests/unit/no-hardcoded-colours.test.ts"
+        }
+      },
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/plugin-info.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/project-colors.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/readme-logo.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/render-turns.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/repo.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/security-invariants.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/theme-contrast.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/theme.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/tokens.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "deny.toml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/activity-popup-review.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/adr/ADR-004-compmd-in-tauri-through-its-own-protocol.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/adr/ADR-009-task-keys-plain-from-creation.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/agent/packs.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/all-projects-kanban-proposal.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/app-desktop-ui-design.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/better-way-to-distribute-atm.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/cli-output-design.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/code-review-design.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/codebase-audit-2026-11.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/compmd-rendering-design.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/dashboard-derived-state.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/dashboard-v2-requirements.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/diff-viewer-profile.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/guides/rust.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/guides/svelte.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/guides/tauri.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/inbox-design.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/multi-project-api.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/porting-to-rust.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/progress-tab-review.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/project-cards-proposal.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/project-stats-proposal.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/rendered-document-research.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/review-performance.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-review.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/sprints-and-releases-design.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/tab-focused-layout-design.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/tabs-and-navigation-design.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/theme-validation.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/themes.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/timeline-design.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/tracker-fields-research.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/v3-requirements.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/v3-ui-feedback.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/v4/dashboard.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/v4/data-model.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/hostile.test.mjs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/notes.test.mjs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/output.test.mjs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/sandbox-verdict.test.mjs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/scenarios/review-modes.json",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/scenarios/with-user.json",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/serve.test.mjs",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-12-01T09:13:09Z"
+}
