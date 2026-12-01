@@ -2087,7 +2087,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 831,
+    "next_number": 832,
     "review": "async"
   },
   "tasks": [
@@ -22819,7 +22819,8 @@
         "01a23290-17a4-75be-808b-390125c9bd00",
         "01a23290-17a4-75be-808b-390226eb2caa",
         "01a23290-17a4-75be-808b-39037b87fac3",
-        "01a23290-17a4-75be-808b-39049429c5cc"
+        "01a23290-17a4-75be-808b-39049429c5cc",
+        "01a232aa-fb6d-71dc-bdd0-0809fd2f647e"
       ],
       "files": [
         "Cargo.toml",
@@ -22829,7 +22830,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-01T00:58:20Z",
-      "updated_at": "2026-12-01T17:03:57Z",
+      "updated_at": "2026-12-01T17:33:18Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23028,7 +23029,7 @@
       "description": "In the tab-focused layout the app's title bar holds little but a short title (`ATM-Tasks`), and each tab draws its own bar below it (search, summary, filters, a document's or a review's title and actions). Move each tab's bar content into the app's title bar, for every tab the same way (All items, a project's tabs, documents, code reviews, the Timeline, Agents, …), so the tab's content starts right below the title bar.\n\n## Change\n- A slot in `AppTitleBar.svelte` (after the tabs, in the drag region's free space) where the active page puts its bar: its title or summary, search, filters and actions; the page draws no bar of its own in the tab-focused layout.\n- The project-focused layout keeps its header as it is.\n- Narrow windows: what doesn't fit goes into an overflow menu.\n- The window's drag region stays usable (empty space in the title bar drags).\n\n## Tests\nComponent tests for the slot, the layout's e2e specs for a few tabs (a project's Board, a document, a review).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/shell/AppTitleBar.svelte",
@@ -23036,7 +23037,7 @@
         "dashboard/src/App.svelte"
       ],
       "created_at": "2026-12-01T17:03:53Z",
-      "updated_at": "2026-12-01T17:03:53Z",
+      "updated_at": "2026-12-01T17:27:22Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23047,7 +23048,42 @@
       ],
       "sprint": "Tab Focused Layout",
       "review": "async",
-      "number": 830
+      "number": 830,
+      "started_at": "2026-12-01T17:27:22Z",
+      "started_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "01a232aa-fb6d-71dc-bdd0-0809fd2f647e",
+      "name": "Inbox items named with their project's key: ATM-IN-15",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "inbox"
+      ],
+      "description": "An inbox item's ID, `IN-15`, is ambiguous across projects: ATM's IN-15 and CMD's IN-15 read the same. Name items with their project's key, as tasks are (`ATM-12`): **`ATM-IN-15`**.\n\n## Change\n- **Shown:** everywhere an item is named, `<key>-IN-<n>`: atm's output (`atm inbox …`, `--json` too, as a `key` beside `id` the way tasks have one), the REST API's answers, the dashboard (the Inbox page, the Timeline's inbox lane, links, badges, hover text), notes and the reviews that cite one. A project without a key keeps `IN-<n>`.\n- **Accepted:** every command and route taking an item takes `ATM-IN-15`, any case, and still `IN-15` (within the project); another project's key (`CMD-IN-15` in ATM) is refused, saying which project it names.\n- **Stored:** decide in the task whether `inbox.json` keeps `IN-<n>` (the key derived, as a task's is, so renaming a key renames its items and old files and merges need nothing), which is the likely choice; if it changes, `atm db migrate` moves old files over.\n- **Docs:** `docs/agent/` (the inbox topic) and the skills' examples say `ATM-IN-15`; `docs/inbox-design.md` notes the change; `docs/security-architecture.md` if an accepted input changes.\n\n## Tests\n`atm-common` (parsing `KEY-IN-n`, `IN-n`, refusals), atm-lib's inbox rules, a CLI scenario (a command by `ATM-IN-n` and by `IN-n`, another key refused), the dashboard's unit tests and the inbox e2e spec.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-common/src/inbox.rs",
+        "crates/atm-lib/src/inbox.rs",
+        "dashboard/src/lib/inbox",
+        "docs/agent"
+      ],
+      "created_at": "2026-12-01T17:33:16Z",
+      "updated_at": "2026-12-01T17:33:16Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T17:33:16Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 831
     }
   ]
 }
