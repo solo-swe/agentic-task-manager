@@ -2,12 +2,12 @@
 id = "01a23341-64c9-758f-a0ce-52cbfcbb493b"
 number = 233
 title = "atm under the Apache License 2.0"
-status = "open"
+status = "approved"
 tasks = ["ATM-834"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T20:17:33Z
-updated = 2026-12-01T20:17:33Z
+updated = 2026-12-01T20:28:47Z
 +++
 
 atm's license changes from MIT to the Apache License 2.0, from 0.46.0 on.

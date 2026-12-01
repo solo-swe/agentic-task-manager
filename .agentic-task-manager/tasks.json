@@ -21988,7 +21988,7 @@
       "description": "Hakan: atm's license changes from MIT to the Apache License 2.0, from 0.46.0 on.\n\n## Change\n- `LICENSE`: the Apache License 2.0's text, as the Apache Software Foundation publishes it, with its appendix's notice filled in for Hakan Serce.\n- `Cargo.toml`'s `license` (every crate takes the workspace's), `packaging/homebrew-formula.sh`'s `license`.\n- `README.md`: the badge, the layout's note, the License section.\n- The footer and the About dialog read the license from `Cargo.toml` (`plugin-info.ts`): `© <year> Hakan Serce · Apache License 2.0`, with its comment and tests.\n- `docs/themes.md`: the note on why a GPL theme is left out.\n- `deny.toml`: atm's own crates stay accepted (`Apache-2.0` is allowed).\n- The third-party notices stay: the themes' palettes and CompMD are MIT, theirs.\n- `CHANGELOG.md` and `WHATS-NEW.md` say so in 0.46.0.\n\n## Tests\nThe unit tests that name the license (`plugin-info`, `Footer`, `AboutDialog`), `footer.spec.ts`; the screenshots that show the footer are regenerated in the release (ATM-825).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "LICENSE",
@@ -22005,7 +22005,7 @@
         "WHATS-NEW.md"
       ],
       "created_at": "2026-12-01T20:15:22Z",
-      "updated_at": "2026-12-01T20:17:33Z",
+      "updated_at": "2026-12-01T20:28:56Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22027,15 +22027,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T20:17:33Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T20:17:33Z",
           "kind": "review",
           "text": "CR-233: atm under the Apache License 2.0",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T20:28:48Z",
+          "kind": "note",
+          "text": "Approved: in CR-233 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T20:28:56Z",
+          "kind": "outcome",
+          "text": "CR-233 approved: atm under the Apache License 2.0 from 0.46.0",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T20:17:33Z",
+          "to": "2026-12-01T20:28:48Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T20:28:56Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23345-c3c4-761a-b5b0-d4a37730d0b0",
