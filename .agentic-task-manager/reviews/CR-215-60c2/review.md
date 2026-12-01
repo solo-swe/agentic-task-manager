@@ -2,12 +2,12 @@
 id = "01a2306c-8719-768c-be32-c1863ef860c2"
 number = 215
 title = "Sidebar rows drag with the pointer (CR-214 c1)"
-status = "open"
+status = "approved"
 tasks = ["ATM-807"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T07:05:48Z
-updated = 2026-12-01T07:05:48Z
+updated = 2026-12-01T07:09:23Z
 +++
 
 The fix for CR-214's comment c1 (dragging did not work in the app, and showed a + cursor while dragging).
