@@ -11,6 +11,7 @@
   import { pageActions } from '../menu-actions';
   import { currentAddress, navigate } from '../navigation';
   import { tabActions } from '../tab-actions';
+  import { dashboard } from '../state.svelte';
 
   const tabs = tabActions();
   const deps: MenuDeps = {
@@ -19,6 +20,10 @@
     openTab: (address, background) => tabs.open(address, background),
     closeTab: (id) => tabs.close(id),
     openWindow,
+    // Pin and Unpin where pinned tabs show: the tab-focused sidebar (ATM-807)
+    get pinTab() {
+      return dashboard.withSidebar ? (id: string, pinned: boolean) => tabs.place(id, pinned) : undefined;
+    },
     copy: pageActions.copy,
     canGo: (delta) => appTabs.canGo(delta),
     back: pageActions.back,

@@ -155,6 +155,7 @@ describe('the app’s menu on the page (T-512)', () => {
       close: () => did.push('close'),
       step: (s: 1 | -1) => did.push(`step ${s}`),
       move: () => {},
+      place: () => {},
       toWindow: () => did.push('window'),
     };
     for (const kind of ['new_tab', 'close_tab', 'next_tab', 'previous_tab', 'move_tab_to_new_window'] as const)

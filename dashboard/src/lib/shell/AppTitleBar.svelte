@@ -75,29 +75,41 @@
        (T-535); Back and Forward left of it (ATM-695), with it -->
   {#if !sidebarOpen}<HistoryArrows />{/if}
   {#if dashboard.withSidebar && !sidebarOpen}<SidebarToggle />{/if}
-  <!-- The window's tabs (T-514), each an address (lib/app-tabs.svelte.ts), in the reusable strip (ui/TitleBarTabs) -->
-  <TitleBarTabs
-    tabs={appTabs.tabs}
-    active={appTabs.active}
-    idPrefix="app-tab-"
-    onselect={tabs.select}
-    onclose={(id) => tabs.close(id)}
-    onnew={() => tabs.open()}
-    onmove={tabs.move}
-    name={(tab) => titleOf(tab).title}
-  >
-    {#snippet label(tab)}
-      {@const shown = titleOf(tab)}
-      <span class="app-tab-icon" title={hoverOf(tab)}><Icon name={shown.icon} size={15} /></span>
-      {#if tab.id === appTabs.active}
-        <!-- The tab shown: its title is the page's heading. No project chooser: the sidebar's scope does its job, and a
-             tab doesn't change project in place (ATM-753, docs/sidebar-overhaul-design.md §2.3) -->
-        <h1 id="dashboard-title" title={hoverOf(tab)}>{shown.title}</h1>
-      {:else}
-        <span class="app-tab-name" title={hoverOf(tab)}>{shown.title}</span>
+  {#if dashboard.withSidebar}
+    <!-- Tab-focused (ATM-807, docs/tab-focused-layout-design.md §5.2): the tabs are the sidebar's; the bar over the
+         page shows the tab's title, and drags the window -->
+    {@const shown = appTabs.current ? titleOf(appTabs.current) : null}
+    <div class="app-titlebar-title" id="app-titlebar-title">
+      {#if shown}
+        <span class="app-tab-icon"><Icon name={shown.icon} size={15} /></span>
+        <h1 id="dashboard-title" title={appTabs.current ? hoverOf(appTabs.current) : undefined}>{shown.title}</h1>
       {/if}
-    {/snippet}
-  </TitleBarTabs>
+    </div>
+  {:else}
+    <!-- The window's tabs (T-514), each an address (lib/app-tabs.svelte.ts), in the reusable strip (ui/TitleBarTabs) -->
+    <TitleBarTabs
+      tabs={appTabs.tabs}
+      active={appTabs.active}
+      idPrefix="app-tab-"
+      onselect={tabs.select}
+      onclose={(id) => tabs.close(id)}
+      onnew={() => tabs.open()}
+      onmove={tabs.move}
+      name={(tab) => titleOf(tab).title}
+    >
+      {#snippet label(tab)}
+        {@const shown = titleOf(tab)}
+        <span class="app-tab-icon" title={hoverOf(tab)}><Icon name={shown.icon} size={15} /></span>
+        {#if tab.id === appTabs.active}
+          <!-- The tab shown: its title is the page's heading. No project chooser: the sidebar's scope does its job, and a
+             tab doesn't change project in place (ATM-753, docs/sidebar-overhaul-design.md §2.3) -->
+          <h1 id="dashboard-title" title={hoverOf(tab)}>{shown.title}</h1>
+        {:else}
+          <span class="app-tab-name" title={hoverOf(tab)}>{shown.title}</span>
+        {/if}
+      {/snippet}
+    </TitleBarTabs>
+  {/if}
   <!-- At the bar's right end, on the tab's line: the workspace picker, the charts, the ⋯ -->
   <div class="app-titlebar-end" id="app-titlebar-end" data-no-drag>{@render end?.()}</div>
   {#if shell && !shell.system_window_buttons}
@@ -133,6 +145,15 @@
     user-select: none;
     /* Over the page's header pinned under it */
     z-index: 50;
+  }
+  /* Tab-focused: the tab's title, where the strip is project-focused; the rest of the bar still drags the window */
+  .app-titlebar-title {
+    align-items: center;
+    display: flex;
+    flex: 1 1 auto;
+    gap: var(--space-2);
+    min-width: 0;
+    padding-left: var(--space-3);
   }
   .app-titlebar-end {
     align-items: center;

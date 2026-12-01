@@ -21588,13 +21588,13 @@
       "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §5 and §9.5.\n\nThe tab-focused sidebar: New Tab, the Pinned and Open sections and their rows, dragging between sections, the right-click items, and the rail when the sidebar is hidden. Grouping as the design's §8.3 proposes.\n\n## Tests\nComponent tests; e2e specs, tagged `@webkit` for the sidebar's layout.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-305851ffd103"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T05:55:25Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21605,7 +21605,9 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T05:55:25Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305d7321d0e9",
@@ -21615,7 +21617,7 @@
       "labels": [
         "layout"
       ],
-      "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §5, §7 and §9.6.\n\nA tab's `pinned` field in `app-tabs.svelte.ts`. In tab-focused, the windows kept on quit hold only the pinned tabs; what opens with none pinned as §8.5 proposes. Project-focused shows pinned tabs first, as icons (§7, §8.4).\n\n## Tests\nUnit tests of the tabs store; e2e for pinning and for a reopen.",
+      "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §5, §7 and §9.6.\n\nATM-807 added a tab's `pinned` field in `app-tabs.svelte.ts` (pinned tabs first in the list, `place()` to pin, unpin and move between sections, kept over a page reload in sessionStorage), with Pin and Unpin in the right-click menu in tab-focused. What is left:\n\n- **Kept on quit:** the app's kept windows (`KeptTabs`, T-518, Rust and page) carry each tab's pinned state. In tab-focused, a window kept on quit holds only its pinned tabs, the active one if it was pinned, else the first. With none pinned, it opens on New Tab (§8.5). A Reload (ATM-584) keeps both kinds: it isn't a quit. Closing a window closes its open tabs.\n- **Project-focused:** pinned tabs first in the strip, drawn as their icons only (§7, §8.4), with Pin and Unpin in their right-click menu there too.\n\n## Tests\nUnit tests of the tabs store and the kept tabs; the app's Rust tests for what is kept; e2e for pinning in the strip and for a reopen in each layout.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -21624,7 +21626,7 @@
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T06:12:52Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",

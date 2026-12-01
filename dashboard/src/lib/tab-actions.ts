@@ -39,6 +39,8 @@ export interface TabActions {
   close(id?: string): void;
   step(step: 1 | -1): void;
   move(id: string, to: number): void;
+  /** Tab `id` into the sidebar's Pinned section or its Open one, at place `at` there (ATM-807) */
+  place(id: string, pinned: boolean, at?: number): void;
   /** The active tab into a window of its own */
   toWindow(): void;
 }
@@ -91,6 +93,7 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
     },
     step: (step) => go(leaving(() => tabs.step(step)) ?? undefined),
     move: (id, to) => tabs.move(id, to),
+    place: (id, pinned, at) => tabs.place(id, pinned, at),
     toWindow: () => {
       const tab = tabs.current;
       if (!tab) return;

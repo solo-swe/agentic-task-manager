@@ -1,43 +1,7 @@
 // The dashboard in the atm app (T-457): the same page, its data from the app's commands over Tauri's IPC (mocked here
 // as `@tauri-apps/api/mocks` does, backed by the fixture's data), never from HTTP.
-import type { Page } from '@playwright/test';
 import { addressOf, expect, loadFixture, openView, test } from './helpers';
 import { PREFS_KEY } from '../../src/lib/prefs';
-
-/** Where the sidebar's open scope list is: under its button, whole in the window, on top where it is */
-async function scopesPlaced(page: Page) {
-  return page.evaluate(() => {
-    const button = document.querySelector('#app-sidebar-scope')!.getBoundingClientRect();
-    const sidebar = document.querySelector('#app-sidebar')!;
-    const list = document.querySelector('#app-sidebar-scopes')!.getBoundingClientRect();
-    const at = (x: number, y: number) => !!document.elementFromPoint(x, y)?.closest('#app-sidebar-scopes');
-    const nameShown = [...document.querySelectorAll('#app-sidebar-scopes .app-sidebar-name')].every(
-      (n) => n.scrollWidth <= n.clientWidth + 1,
-    );
-    return {
-      underButton: list.top - button.bottom >= 0 && list.top - button.bottom < 16,
-      alignedLeft: Math.abs(list.left - button.left) < 16,
-      inWindow: list.left >= 0 && list.right <= window.innerWidth && list.bottom <= window.innerHeight,
-      outsideSidebar: !sidebar.contains(document.querySelector('#app-sidebar-scopes')),
-      sidebarScrolled: sidebar.scrollTop,
-      // On top at its corners and middle: over the sidebar's edge too when it is wider than the sidebar
-      onTop: at(list.left + 4, list.top + 4) && at(list.right - 4, list.bottom - 4) && at(list.right - 4, list.top + 4),
-      wide: list.width >= 240,
-      nameShown,
-    };
-  });
-}
-
-const SCOPES_PLACED = {
-  underButton: true,
-  alignedLeft: true,
-  inWindow: true,
-  outsideSidebar: true,
-  sidebarScrolled: 0,
-  onTop: true,
-  wide: true,
-  nameShown: true,
-};
 
 test.describe('the dashboard in the atm app', () => {
   test('loads its projects and their tasks through the app’s commands, with no request to a server', async ({
@@ -236,7 +200,8 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#in-tab-scope')).toHaveCount(0);
     // The same page, in the same tab
     await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/kanban`));
-    await expect(page.locator('.title-bar-tab')).toHaveCount(1);
+    await expect(page.locator('#app-sidebar [role="tab"]')).toHaveCount(1);
+    await expect(page.locator('.title-bar-tab')).toHaveCount(0);
     await tasksServer.chooseMenu({ kind: 'settings' });
     await page.locator('#settings-sheet #layout-control [data-layout="project"]').click();
     await page.keyboard.press('Escape');
@@ -277,11 +242,10 @@ test.describe('the dashboard in the atm app', () => {
       await expect(page.locator('#app-tab-new')).toBeVisible();
       await expect(page.locator('#app-titlebar [role="tab"]')).toHaveCount(1);
       await expect(page.locator('#app-titlebar .view-tab')).toHaveCount(0);
-      // No project chooser in the tab (ATM-753): the sidebar's scope does its job; inside the tab only the subtitle
-      // line; no reload button or version chip
+      // No project chooser in the tab's label (ATM-753): project-focused, it is on the tab's line, under the bar
+      // (ATM-804); no reload button or version chip
       await expect(page.locator('#app-titlebar #project-selector')).toHaveCount(0);
-      await expect(page.locator('#project-selector')).toHaveCount(0);
-      await expect(page.locator('#app-sidebar #app-sidebar-scope')).toBeVisible();
+      await expect(page.locator('#in-tab-scope #project-selector')).toBeVisible();
       // Search and Filters inside the tab, on the subtitle's line, before it; not in the title bar
       await expect(page.locator('.topbar.in-tab .in-tab-row #filters')).toBeVisible();
       await expect(page.locator('#app-titlebar #filters')).toHaveCount(0);
@@ -794,23 +758,20 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#app-tab-t2-label')).toContainText('Standard Project - CR-2');
     expect(tasksServer.httpRequests).toEqual([]);
 
-    // From the review's tab, another project's page from the sidebar: a new tab of its own, labelled by it (ATM-753:
-    // the sidebar never changes the tab shown; ATM-581's tab became the project's)
+    // From the review's tab, + : a new tab of its own on All projects (ATM-804), the review's tab left as it was
     await tabs.nth(1).click();
     await expect(page.locator('#review-page')).toBeVisible();
-    await page.locator('#app-sidebar-scope').click();
-    await page.locator('#app-sidebar-scopes [data-scope="second"]').click();
-    await page.locator('#app-sidebar [data-item="overview"]').click();
+    await page.locator('#app-tab-new').click();
     await expect(tabs).toHaveCount(3);
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#dashboard-title')).toHaveText(/^Minimal Project - /);
-    await expect.poll(() => addressOf(page)).toMatch(/^\/projects\/second\/project(\?|$)/);
+    await expect(page.locator('#dashboard-title')).toHaveText('All - Overview');
+    await expect.poll(() => addressOf(page)).toMatch(/^\/projects(\?|$)/);
     // The other tabs are as they were
     await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project');
     await expect(page.locator('#app-tab-t2-label')).toContainText('Standard Project - CR-2');
   });
 
-  test('tabs are addresses (T-514): + opens the chooser, a click goes back, × closes, the menu steps', async ({
+  test('tabs are addresses (T-514): + opens All projects, a click goes back, × closes, the menu steps', async ({
     page,
     tasksServer,
   }) => {
@@ -823,28 +784,17 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#dashboard-title')).toHaveText(/^Standard Project - /);
     await expect(tabs).toHaveCount(1);
 
-    // + : a second tab, on the chooser of scope and item (ATM-755)
+    // + : a second tab, on All projects' Overview (ATM-804); its chevron picks a project, in this tab; Back returns
     await page.locator('#app-tab-new').click();
     await expect(tabs).toHaveCount(2);
-    await expect(page.locator('#dashboard-title')).toHaveText('New Tab');
+    await expect(page.locator('#dashboard-title')).toHaveText('All - Overview');
     await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-    await expect.poll(() => addressOf(page)).toBe('/new');
-    await expect(page.locator('#new-tab-scopes [data-scope]')).toHaveCount(3);
-    // Choosing: the page in this tab; Back returns to the chooser
-    await page.locator('#new-tab-scopes [data-scope="second"]').click();
-    await page.locator('#new-tab-items [data-item="tasks"]').click();
+    await expect.poll(() => addressOf(page)).toBe('/projects');
+    await page.locator('#in-tab-scope #project-selector').click();
+    await page.locator('#project-option-second').click();
     await expect(tabs).toHaveCount(2);
-    await expect(page.locator('#dashboard-title')).toHaveText('Minimal Project - Tasks');
-    // (with its Sprint filter, as the board writes it: T-323)
-    await expect.poll(() => addressOf(page)).toMatch(/^\/projects\/second\/kanban(\?|$)/);
+    await expect(page.locator('#dashboard-title')).toHaveText(/^Minimal Project - /);
     await tasksServer.chooseMenu({ kind: 'back' });
-    await expect(page.locator('#new-tab')).toBeVisible();
-    await expect(page.locator('#dashboard-title')).toHaveText('New Tab');
-    // And the keys: All, its Overview, Enter
-    await page.locator('#new-tab').focus();
-    await page.keyboard.press('ArrowUp');
-    await page.keyboard.press('ArrowUp');
-    await page.keyboard.press('Enter');
     await expect(page.locator('#dashboard-title')).toHaveText(/^All - /);
     // The other tab keeps its project's name, and a click goes back to where it was
     await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project');
@@ -889,7 +839,7 @@ test.describe('the dashboard in the atm app', () => {
     await page.locator('#app-tab-new').click();
     await expect(tabs).toHaveCount(4);
     await expect(tabs.nth(3)).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#dashboard-title')).toHaveText('New Tab');
+    await expect(page.locator('#dashboard-title')).toHaveText('All - Overview');
     // The others where they were
     await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project');
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'false');
@@ -1053,9 +1003,9 @@ test.describe('the dashboard in the atm app', () => {
 
     // A new tab: its own history, Back going nowhere
     await page.locator('#app-tab-new').click();
-    await expect(page.locator('#dashboard-title')).toHaveText('New Tab');
+    await expect(page.locator('#dashboard-title')).toHaveText('All - Overview');
     await tasksServer.chooseMenu({ kind: 'back' });
-    await expect(page.locator('#dashboard-title')).toHaveText('New Tab');
+    await expect(page.locator('#dashboard-title')).toHaveText('All - Overview');
     // Back to the first tab: as it was left, and its Back still the list (the switch added nothing)
     await page.locator('#app-titlebar [role="tab"]').nth(0).click();
     await expect.poll(at).toBe(`${base}/kanban`);
@@ -1075,14 +1025,14 @@ test.describe('the dashboard in the atm app', () => {
     page,
     tasksServer,
   }) => {
-    await tasksServer.asApp();
+    await tasksServer.asApp({ layout: 'tab' });
     tasksServer.use('standard');
     tasksServer.link(`/projects/${tasksServer.projectId}/list`);
     await page.goto('/');
     await expect(page.locator('#panel-list')).toBeVisible();
     const at = () => addressOf(page).split('?')[0];
     const base = `/projects/${tasksServer.projectId}`;
-    // The sidebar is open: they are in its top strip, before its toggle
+    // Tab-focused, the sidebar is open: they are in its top strip, before its toggle
     const strip = page.locator('#app-sidebar-top');
     const backArrow = strip.locator('#app-back');
     const forwardArrow = strip.locator('#app-forward');
@@ -1138,11 +1088,11 @@ test.describe('the dashboard in the atm app', () => {
     await page.keyboard.press('Escape');
 
     // A new tab: its own history, both disabled; back to the first, the arrows follow it
-    await page.locator('#app-tab-new').click();
+    await page.locator('#app-sidebar-new').click();
     await expect(page.locator('#dashboard-title')).toHaveText('New Tab');
     await expect(backArrow).toBeDisabled();
     await expect(forwardArrow).toBeDisabled();
-    await page.locator('#app-titlebar [role="tab"]').nth(0).click();
+    await page.locator('#app-sidebar [role="tab"]').nth(0).click();
     await expect.poll(at).toBe(`${base}/list`);
     await expect(forwardArrow).toBeEnabled();
 
@@ -1155,141 +1105,181 @@ test.describe('the dashboard in the atm app', () => {
     await expect.poll(at).toBe(`${base}/kanban`);
   });
 
-  test('the sidebar (ATM-753): a scope and its items; an item opens a new tab, ⌘-clicked in the background; a task too; its button and menu hide it', async ({
-    page,
-    tasksServer,
-  }) => {
-    await tasksServer.asApp();
-    tasksServer.addProject('second', 'minimal', 'Second Project');
-    tasksServer.use('standard');
-    await page.goto('/');
-    const sidebar = page.locator('#app-sidebar');
-    const tabs = page.locator('#app-titlebar [role="tab"]');
-    await expect.poll(() => tasksServer.menuState?.sidebar).toBe(true);
-    // Two projects: the landing page is All projects', and so is the sidebar's scope, with its four items
-    const scope = page.locator('#app-sidebar-scope');
-    await expect(scope).toHaveAttribute('data-scope', '');
-    await expect(sidebar.locator('.app-sidebar-link')).toHaveText(['Overview', 'Tasks', 'Code Reviews', 'Analysis']);
-    await expect(sidebar.locator('[data-item="overview"]')).toHaveAttribute('aria-current', 'page');
-    // The page's item row is the sidebar's job in the app
-    await expect(page.locator('.item-tabs')).toHaveCount(0);
-
-    // The scope's menu: All, then the projects, each with its progress bar, its empty track too: not the sidebar's
-    // own colour (T-533)
-    await scope.click();
-    const menu = page.locator('#app-sidebar-scopes');
-    await expect(menu.locator('[data-scope]')).toHaveCount(3);
-    await expect(menu.locator('.app-sidebar-bar')).toHaveCount(2);
-    // It floats just under its button, in the window, over the items: never inside the sidebar, clipped by it or
-    // scrolled to (ATM-774)
-    expect(await scopesPlaced(page)).toMatchObject(SCOPES_PLACED);
-    const colours = await page.evaluate(() => ({
-      sidebar: getComputedStyle(document.querySelector('#app-sidebar')!).backgroundColor,
-      tracks: [...document.querySelectorAll('#app-sidebar-scopes .app-sidebar-bar')].map(
-        (b) => getComputedStyle(b).backgroundColor,
-      ),
-    }));
-    for (const track of colours.tracks) expect(track).not.toBe(colours.sidebar);
-    // Choosing a scope changes the sidebar only, never the tab
-    await menu.locator(`[data-scope="${tasksServer.projectId}"]`).click();
-    await expect(scope).toHaveAttribute('data-scope', tasksServer.projectId);
-    await expect(sidebar.locator('.app-sidebar-link')).toHaveCount(6);
-    await expect(tabs).toHaveCount(1);
-    await expect(page.locator('#dashboard-title')).toHaveText(/^All - /);
-
-    // An item opens its page in a new tab, shown
-    await sidebar.locator('[data-item="tasks"]').click();
-    await expect(tabs).toHaveCount(2);
-    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#dashboard-title')).toHaveText(/^Standard Project - /);
-    await expect(page.locator('#kanban')).toBeVisible();
-    await expect(sidebar.locator('[data-item="tasks"]')).toHaveAttribute('aria-current', 'page');
-    // Even the page the tab shows: a new tab again
-    await sidebar.locator('[data-item="tasks"]').click();
-    await expect(tabs).toHaveCount(3);
-    // ⌘-click (Ctrl-click): in the background, right of this one
-    await sidebar.locator('[data-item="analysis"]').click({ modifiers: ['ControlOrMeta'] });
-    await expect(tabs).toHaveCount(4);
-    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
-    // The scope follows the active tab: the first tab is All projects'
-    await tabs.nth(0).click();
-    await expect(scope).toHaveAttribute('data-scope', '');
-    await tabs.nth(1).click();
-    await expect(scope).toHaveAttribute('data-scope', tasksServer.projectId);
-    await tabs.nth(3).click();
-    await expect(page.locator('#progress')).toBeVisible();
-    for (const i of [3, 2]) await page.locator('.title-bar-tab').nth(i).locator('.title-bar-tab-close').click();
-    await expect(tabs).toHaveCount(2);
-
-    // ⌘-click on a task's card opens its details in a new tab
-    await tabs.nth(1).click();
-    await expect(page.locator('#dashboard-title')).toHaveText(/^Standard Project - /);
-    const card = page.locator('#kanban .kanban-card').first();
-    const id = await card.getAttribute('data-id');
-    await card.click({ modifiers: ['ControlOrMeta'] });
-    await expect(tabs).toHaveCount(3);
-    // In the background, right of this tab, which stays as it was (ATM-698)
-    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
-    await tabs.nth(2).click();
-    await expect.poll(() => addressOf(page)).toContain(`task=${id}`);
-    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
-
-    // The title bar's button, then the menu's Show Sidebar
-    await page.locator('#app-sidebar-toggle').click();
-    await expect(sidebar).toHaveCount(0);
-    await expect.poll(() => tasksServer.menuState?.sidebar).toBe(false);
-    await tasksServer.chooseMenu({ kind: 'toggle_sidebar' });
-    await expect(sidebar).toBeVisible();
-  });
-
+  // ATM-807 (docs/tab-focused-layout-design.md §5.1): the tab-focused sidebar is the window's tabs. In WebKit too: its
+  // sections share the window's height
   test(
-    'the scope list floats over the sidebar’s edge at its own width when the sidebar is at its narrowest (ATM-774)',
+    'the tab-focused sidebar (ATM-807): New Tab, Pinned and Open; a row shows its tab, × closes it, right-click pins it; no strip; its button and menu hide it',
     { tag: '@webkit' },
     async ({ page, tasksServer }) => {
-      await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({ sidebarWidth: 180 })), PREFS_KEY);
-      await tasksServer.asApp();
-      tasksServer.addProject('second', 'minimal', 'A project with a rather long name');
+      await tasksServer.asApp({ layout: 'tab' });
+      tasksServer.addProject('second', 'minimal', 'Second Project');
       tasksServer.use('standard');
-      await page.goto('/');
+      await page.goto(`/projects/${tasksServer.projectId}/kanban`);
       const sidebar = page.locator('#app-sidebar');
+      const pinned = page.locator('#app-sidebar-pinned [role="tab"]');
+      const open = page.locator('#app-sidebar-open [role="tab"]');
+      const names = (section: 'pinned' | 'open') => page.locator(`#app-sidebar-${section} .app-sidebar-name`);
+      await expect.poll(() => tasksServer.menuState?.sidebar).toBe(true);
+      // No strip: the bar over the page has the tab's title; no item tabs or chevron in the tab
+      await expect(page.locator('.title-bar-tab')).toHaveCount(0);
+      await expect(page.locator('#app-titlebar-title #dashboard-title')).toHaveText('Standard Project - Tasks');
+      await expect(page.locator('.item-tabs')).toHaveCount(0);
+      await expect(page.locator('#in-tab-scope')).toHaveCount(0);
+      // The one tab, open and shown; Pinned empty, saying how to pin
+      await expect(names('open')).toHaveText(['Standard Project - Tasks']);
+      await expect(open.first()).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('#app-sidebar-pinned-empty')).toBeVisible();
+
+      // New Tab: the chooser of scope and item (ATM-755), a new open tab at the bottom; choosing goes there, in it
+      await page.locator('#app-sidebar-new').click();
+      await expect(open).toHaveCount(2);
+      await expect(page.locator('#dashboard-title')).toHaveText('New Tab');
+      await expect.poll(() => addressOf(page)).toBe('/new');
+      await page.locator('#new-tab-scopes [data-scope="second"]').click();
+      await page.locator('#new-tab-items [data-item="tasks"]').click();
+      await expect(open).toHaveCount(2);
+      await expect(names('open')).toHaveText(['Standard Project - Tasks', 'Minimal Project - Tasks']);
+      await expect(open.nth(1)).toHaveAttribute('aria-selected', 'true');
+      // A row shows its tab, as it was left
+      await open.nth(0).click();
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${tasksServer.projectId}/kanban`));
+      await expect(page.locator('#dashboard-title')).toHaveText('Standard Project - Tasks');
+
+      // Right-click ▸ Pin: into Pinned, first; ▸ Unpin brings it back, first among the open
+      await open.nth(1).click({ button: 'right' });
+      await page.locator('#app-context-menu [data-item="pin"]').click();
+      await expect(names('pinned')).toHaveText(['Minimal Project - Tasks']);
+      await expect(names('open')).toHaveText(['Standard Project - Tasks']);
+      await expect(page.locator('#app-sidebar-pinned-empty')).toHaveCount(0);
+      await pinned.first().click({ button: 'right' });
+      await expect(page.locator('#app-context-menu [data-item="pin"]')).toHaveCount(0);
+      await page.locator('#app-context-menu [data-item="unpin"]').click();
+      await expect(pinned).toHaveCount(0);
+      await expect(names('open')).toHaveText(['Minimal Project - Tasks', 'Standard Project - Tasks']);
+
+      // × on a row closes its tab; the one shown stays
+      await open.nth(0).hover();
+      await page.locator('#app-sidebar-open .app-sidebar-tab').nth(0).locator('.app-sidebar-tab-close').click();
+      await expect(names('open')).toHaveText(['Standard Project - Tasks']);
+      await expect(page.locator('#dashboard-title')).toHaveText('Standard Project - Tasks');
+
+      // Full height, from the window's top; the bar right of it
+      const side = (await sidebar.boundingBox())!;
+      expect(side.y).toBe(0);
+      expect(Math.round(side.height)).toBe(page.viewportSize()!.height);
+      await expect
+        .poll(async () => Math.round((await page.locator('#app-titlebar').boundingBox())!.x))
+        .toBe(Math.round(side.x + side.width));
+
+      // Its button, then the menu's Show Sidebar
+      await page.locator('#app-sidebar-toggle').click();
+      await expect(sidebar).toHaveCount(0);
+      await expect.poll(() => tasksServer.menuState?.sidebar).toBe(false);
+      await tasksServer.chooseMenu({ kind: 'toggle_sidebar' });
       await expect(sidebar).toBeVisible();
-      expect((await sidebar.boundingBox())!.width).toBeLessThanOrEqual(181);
-      await page.locator('#app-sidebar-scope').click();
-      await expect(page.locator('#app-sidebar-scopes [data-scope]')).toHaveCount(3);
-      expect(await scopesPlaced(page)).toMatchObject(SCOPES_PLACED);
-      // Wider than the sidebar: over its edge, onto the page
-      const list = (await page.locator('#app-sidebar-scopes').boundingBox())!;
-      expect(list.x + list.width).toBeGreaterThan((await sidebar.boundingBox())!.width);
-      // A choice still works, and closes it
-      await page.locator('#app-sidebar-scopes [data-scope="second"]').click();
-      await expect(page.locator('#app-sidebar-scope')).toHaveAttribute('data-scope', 'second');
-      await expect(page.locator('#app-sidebar-scopes')).toHaveCount(0);
     },
   );
 
-  test('the sidebar is the window’s full height and the title bar only right of it, its tabs from its edge; closed, the bar the whole width (T-535)', async ({
+  test('the tab-focused sidebar’s rows drag within their section and between Pinned and Open (ATM-807)', async ({
     page,
     tasksServer,
   }) => {
-    await tasksServer.asApp();
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
+    await page.goto('/');
+    await expect(page.locator('#app-sidebar')).toBeVisible();
+    await tasksServer.pushLink(`/projects/${tasksServer.projectId}/list`);
+    await tasksServer.pushLink(`/projects/${tasksServer.projectId}/progress`);
+    const names = (section: 'pinned' | 'open') => page.locator(`#app-sidebar-${section} .app-sidebar-name`);
+    const row = (name: string) => page.locator('.app-sidebar-tab', { hasText: name });
+    await expect(names('open')).toHaveText([
+      'Standard Project - Tasks',
+      'Standard Project - Tasks',
+      'Standard Project - Analysis',
+    ]);
+    // The last onto the first: before it
+    await row('Analysis').dragTo(row('Tasks').first());
+    await expect(names('open')).toHaveText([
+      'Standard Project - Analysis',
+      'Standard Project - Tasks',
+      'Standard Project - Tasks',
+    ]);
+    // Onto Pinned's free space: pinned
+    await row('Analysis').dragTo(page.locator('#app-sidebar-pinned'));
+    await expect(names('pinned')).toHaveText(['Standard Project - Analysis']);
+    await expect(names('open')).toHaveCount(2);
+    // And back onto an open row: unpinned, before it
+    await row('Analysis').dragTo(page.locator('#app-sidebar-open .app-sidebar-tab').nth(1));
+    await expect(names('pinned')).toHaveCount(0);
+    await expect(names('open')).toHaveText([
+      'Standard Project - Tasks',
+      'Standard Project - Analysis',
+      'Standard Project - Tasks',
+    ]);
+  });
+
+  test('a narrow sidebar keeps its rows whole: titles cut short, × and badges in view; many pinned tabs scroll in half the height (ATM-807)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({ sidebarWidth: 180 })), PREFS_KEY);
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    await page.setViewportSize({ width: 1200, height: 600 });
+    tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
+    await page.goto('/');
+    const sidebar = page.locator('#app-sidebar');
+    await expect(sidebar).toBeVisible();
+    expect((await sidebar.boundingBox())!.width).toBeLessThanOrEqual(181);
+    for (let i = 0; i < 12; i++) await tasksServer.pushLink(`/projects/${tasksServer.projectId}/list`);
+    await expect(page.locator('#app-sidebar-open [role="tab"]')).toHaveCount(13);
+    // Every row within the sidebar, its × too
+    const rows = await page.locator('#app-sidebar-open .app-sidebar-tab').evaluateAll((all) =>
+      all.map((r) => {
+        const row = r.getBoundingClientRect();
+        const close = r.querySelector('.app-sidebar-tab-close')!.getBoundingClientRect();
+        return row.right <= 181 && close.right <= row.right + 1;
+      }),
+    );
+    expect(rows.every(Boolean)).toBe(true);
+    // Twelve of them pinned: Pinned stops at half the height and scrolls; Open is still in reach
+    for (let i = 0; i < 12; i++) {
+      await page.locator('#app-sidebar-open [role="tab"]').nth(0).click({ button: 'right' });
+      await page.locator('#app-context-menu [data-item="pin"]').click();
+    }
+    await expect(page.locator('#app-sidebar-pinned [role="tab"]')).toHaveCount(12);
+    const sizes = await page.evaluate(() => {
+      const section = document.querySelector('#app-sidebar-pinned')!;
+      const open = document.querySelector('#app-sidebar-open')!.getBoundingClientRect();
+      return {
+        pinned: section.getBoundingClientRect().height,
+        scrolls: section.scrollHeight > section.clientHeight,
+        openInView: open.top < innerHeight && open.height > 0,
+        sidebar: document.querySelector('#app-sidebar')!.getBoundingClientRect().height,
+      };
+    });
+    expect(sizes.pinned).toBeLessThanOrEqual(sizes.sidebar / 2 + 1);
+    expect(sizes.scrolls).toBe(true);
+    expect(sizes.openInView).toBe(true);
+  });
+
+  test('the sidebar is the window’s full height and the title bar only right of it; closed, the bar the whole width (T-535)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
     tasksServer.use('standard');
     await page.goto('/');
     const sidebar = page.locator('#app-sidebar');
     const bar = page.locator('#app-titlebar');
     const box = async (l: ReturnType<typeof page.locator>) => (await l.boundingBox())!;
     await expect(sidebar).toBeVisible();
-    // Open: the sidebar from the window's top, the bar starting at its edge, the first tab right after the bar's start
+    // Open: the sidebar from the window's top, the bar starting at its edge
     const side = await box(sidebar);
     expect(side.y).toBe(0);
     const edge = Math.round(side.x + side.width);
     await expect.poll(async () => Math.round((await box(bar)).x)).toBe(edge);
-    // The first tab starts right at the sidebar's edge, its border the sidebar's: one line there, not two
-    const firstTab = page.locator('.title-bar-tab').first();
-    expect(Math.round((await box(firstTab)).x)).toBe(edge);
-    await expect(firstTab).toHaveCSS('border-left-style', 'none');
     // The button is in the sidebar's top strip, not the bar; the strip drags the window
     await expect(page.locator('#app-sidebar-top #app-sidebar-toggle')).toBeVisible();
     await expect(bar.locator('#app-sidebar-toggle')).toHaveCount(0);
@@ -1312,14 +1302,18 @@ test.describe('the dashboard in the atm app', () => {
     page,
     tasksServer,
   }) => {
-    await tasksServer.asApp();
+    await tasksServer.asApp({ layout: 'tab' });
     tasksServer.use('standard');
-    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+    tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
+    await page.goto('/');
+    await expect(page.locator('#kanban')).toBeVisible();
+    await tasksServer.pushLink(`/projects/${tasksServer.projectId}/reviews`);
     const sidebar = page.locator('#app-sidebar');
     const rail = page.locator('#app-sidebar-rail');
     const bar = page.locator('#app-titlebar');
-    const tabs = page.locator('#app-titlebar [role="tab"]');
+    const tabs = page.locator('#app-sidebar [role="tab"]');
     const box = async (l: ReturnType<typeof page.locator>) => (await l.boundingBox())!;
+    await tabs.nth(0).click();
     await expect(sidebar).toBeVisible();
     await expect(rail).toHaveCount(0);
     await page.locator('#app-sidebar-toggle').click();
@@ -1333,28 +1327,30 @@ test.describe('the dashboard in the atm app', () => {
     expect(Math.round(barBox.x)).toBe(0);
     const main = await box(page.locator('#app-main'));
     expect(main.x).toBeGreaterThanOrEqual(strip.x + strip.width);
-    await expect(rail.locator('.app-sidebar-rail-item')).toHaveCount(6);
-    await expect(rail.locator('[data-item="tasks"]')).toHaveAttribute('aria-current', 'page');
-    // The rail does the sidebar's job: the page doesn't get the webapp's item row back, only Tasks' sub-tabs
+    // The tabs' icons, the shown one marked
+    const icons = rail.locator('.app-sidebar-rail-item');
+    await expect(icons).toHaveCount(2);
+    await expect(icons.nth(0)).toHaveAttribute('aria-current', 'page');
+    await expect(icons.nth(1)).toHaveAttribute('title', 'Standard Project - Code Reviews');
+    // The rail does the sidebar's job: no item row in the page, only Tasks' sub-tabs
     await expect(page.locator('.item-tabs')).toHaveCount(0);
     await expect(page.locator('#tab-kanban')).toBeVisible();
     // Pointing at it: the whole sidebar over the page, which stays where it is
-    await rail.locator('[data-item="overview"]').hover();
+    await icons.nth(0).hover();
     await expect(sidebar).toBeVisible();
     await expect(sidebar).toHaveClass(/peeking/);
     expect(Math.round((await box(sidebar)).x)).toBe(0);
     expect((await box(page.locator('#app-main'))).x).toBe(main.x);
-    // A click on one of its items opens it in a new tab, as the sidebar's items do
-    await sidebar.locator('[data-item="analysis"]').click();
-    await expect(tabs).toHaveCount(2);
-    await expect.poll(() => addressOf(page)).toMatch(/\/progress(\?|$)/);
+    // A row there shows its tab
+    await tabs.nth(1).click();
+    await expect.poll(() => addressOf(page)).toMatch(/\/reviews(\?|$)/);
     // The pointer leaving: hidden again, still the rail; nothing was saved
     await page.mouse.move(600, 400);
     await expect(sidebar).toHaveCount(0);
     await expect(rail).toBeVisible();
-    // A rail icon's own click opens its item too
-    await rail.locator('[data-item="reviews"]').click();
-    await expect(tabs).toHaveCount(3);
+    // A rail icon's own click shows its tab too
+    await icons.nth(0).click();
+    await expect.poll(() => addressOf(page)).toMatch(/\/kanban(\?|$)/);
     await page.mouse.move(600, 400);
     await expect(sidebar).toHaveCount(0);
     // Show Sidebar pins it: the sidebar takes its room, no rail
@@ -1397,15 +1393,16 @@ test.describe('the dashboard in the atm app', () => {
     // A narrow tab: they give way, the subtitle stays
     await page.setViewportSize({ width: 1100, height: 900 });
     await expect(trail).toBeVisible();
-    await page.setViewportSize({ width: 900, height: 900 });
+    // (project-focused, no sidebar: the tab's line is the window's width)
+    await page.setViewportSize({ width: 700, height: 900 });
     await expect(trail).toBeHidden();
     await expect(page.locator('#subtitle')).toBeVisible();
     // All projects: its activity is its tab's too (ATM-736), on every page of the scope, never the window's
     await page.setViewportSize({ width: 1400, height: 900 });
-    await page.locator('#app-sidebar-scope').click();
-    await page.locator('#app-sidebar-scopes [data-scope=""]').click();
+    await page.locator('#in-tab-scope #project-selector').click();
+    await page.locator('#project-option-overview').click();
     for (const item of ['overview', 'tasks', 'analysis', 'reviews']) {
-      await page.locator(`#app-sidebar [data-item="${item}"]`).click();
+      await page.locator(`.item-tabs #item-${item}`).click();
       await expect(page.locator('#dashboard-title'), item).toHaveText(/^All - /);
       await expect(trail.locator('#activity-card'), item).toBeVisible();
       await expect(trail.locator('#progress-card'), item).toHaveCount(0);

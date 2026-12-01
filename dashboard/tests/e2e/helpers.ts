@@ -1050,11 +1050,11 @@ export class TasksServer {
    * (the default workspace's projects, their tasks as atm's views, claims, worktrees, search, logos). Requests the page
    * still makes to the server's routes are recorded in `httpRequests`: the app has none to answer them.
    *
-   * `layout` (ATM-804): the layout chosen in Settings unless the page has one kept already. Tab-focused by default, the
-   * layout with the sidebar most of the app's specs are about; `project` for the default layout's own; `null` for none
-   * chosen (the default's: project-focused).
+   * `layout` (ATM-804): the layout chosen in Settings unless the page has one kept already. Project-focused by
+   * default, the layout with the tab strip most of the app's specs are about; `tab` for the tab-focused sidebar's
+   * (ATM-807); `null` for none chosen (the default's: project-focused).
    */
-  async asApp({ layout = 'tab' }: { layout?: 'project' | 'tab' | null } = {}) {
+  async asApp({ layout = 'project' }: { layout?: 'project' | 'tab' | null } = {}) {
     if (layout) {
       await this.page.addInitScript((chosen) => {
         try {

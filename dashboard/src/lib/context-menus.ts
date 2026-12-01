@@ -56,6 +56,8 @@ export interface MenuDeps {
   closeTab(id: string): void;
   /** A new window at `address`; whether it opened */
   openWindow(address: string): Promise<boolean>;
+  /** Pin tab `id`, or unpin it (ATM-807): only where the window shows pinned tabs, the tab-focused sidebar */
+  pinTab?(id: string, pinned: boolean): void;
   copy(text: string): Promise<void>;
   canGo(delta: -1 | 1): boolean;
   back(): void;
@@ -96,8 +98,18 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
       const tabs = deps.tabs();
       const tab = tabs.find((t) => t.id === target.id);
       if (!tab) return [];
-      const others = tabs.filter((t) => t.id !== tab.id);
+      // Close Other Tabs leaves the pinned ones, as browsers do
+      const others = tabs.filter((t) => t.id !== tab.id && !t.pinned);
+      const { pinTab } = deps;
+      const pinning: MenuItem[] = pinTab
+        ? [
+            tab.pinned
+              ? { id: 'unpin', label: 'Unpin', run: () => pinTab(tab.id, false) }
+              : { id: 'pin', label: 'Pin', run: () => pinTab(tab.id, true) },
+          ]
+        : [];
       return [
+        ...pinning,
         { id: 'new-tab', label: 'New Tab', run: () => deps.openTab() },
         { id: 'duplicate', label: 'Duplicate', run: () => deps.openTab(tab.address) },
         {

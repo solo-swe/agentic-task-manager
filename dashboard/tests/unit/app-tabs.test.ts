@@ -195,6 +195,89 @@ describe('the app’s tabs (T-514): a tab is an address', () => {
   });
 });
 
+describe('pinned tabs (ATM-807)', () => {
+  const pins = (tabs: AppTabs) => tabs.tabs.map((t) => `${t.address}${t.pinned ? '*' : ''}`);
+  function four() {
+    const tabs = new AppTabs();
+    tabs.start('/a');
+    for (const a of ['/b', '/c', '/d']) tabs.open(a);
+    return tabs;
+  }
+
+  it('pinning puts a tab at the end of the pinned ones, first in the list; unpinning, first among the open', () => {
+    const tabs = four();
+    tabs.place(tabs.tabs[2].id, true);
+    tabs.place(tabs.tabs[3].id, true);
+    expect(pins(tabs)).toEqual(['/c*', '/d*', '/a', '/b']);
+    expect(tabs.pinnedCount).toBe(2);
+    tabs.place(tabs.tabs[0].id, false);
+    expect(pins(tabs)).toEqual(['/d*', '/c', '/a', '/b']);
+  });
+
+  it('a place in its section: within it, or into the other, kept within bounds', () => {
+    const tabs = four();
+    tabs.place(tabs.tabs[3].id, false, 0);
+    expect(pins(tabs)).toEqual(['/d', '/a', '/b', '/c']);
+    tabs.place(tabs.tabs[2].id, true, 5);
+    expect(pins(tabs)).toEqual(['/b*', '/d', '/a', '/c']);
+    tabs.place(tabs.tabs[3].id, true, 0);
+    expect(pins(tabs)).toEqual(['/c*', '/b*', '/d', '/a']);
+    tabs.place(tabs.tabs[2].id, false, 99);
+    expect(pins(tabs)).toEqual(['/c*', '/b*', '/a', '/d']);
+    tabs.place('nope', true);
+    expect(pins(tabs)).toEqual(['/c*', '/b*', '/a', '/d']);
+  });
+
+  it('a drag along the strip keeps a tab in its section', () => {
+    const tabs = four();
+    tabs.place(tabs.tabs[0].id, true);
+    tabs.move(tabs.tabs[0].id, 3);
+    expect(pins(tabs)).toEqual(['/a*', '/b', '/c', '/d']);
+    tabs.move(tabs.tabs[3].id, 0);
+    expect(pins(tabs)).toEqual(['/a*', '/d', '/b', '/c']);
+  });
+
+  it('a tab opened from a pinned one is the first open tab, never pinned; + appends', () => {
+    const tabs = four();
+    tabs.place(tabs.tabs[0].id, true);
+    tabs.place(tabs.tabs[1].id, true);
+    tabs.select(tabs.tabs[0].id);
+    tabs.open('/e');
+    tabs.select(tabs.tabs[0].id);
+    tabs.append('/f');
+    expect(pins(tabs)).toEqual(['/a*', '/b*', '/e', '/c', '/d', '/f']);
+  });
+
+  it('kept over a reload with their pins; a list mixing them comes back pinned first', () => {
+    const storage = new Map<string, string>();
+    const store = {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => void storage.set(k, v),
+    } as unknown as Storage;
+    const tabs = new AppTabs(store);
+    tabs.start('/a');
+    tabs.open('/b');
+    tabs.place(tabs.tabs[1].id, true);
+    const again = new AppTabs(store);
+    // The page comes back where its active tab was
+    again.start('/b');
+    expect(pins(again)).toEqual(['/b*', '/a']);
+    storage.set(
+      'atm-app-tabs',
+      JSON.stringify({
+        tabs: [
+          { id: 't1', address: '/x' },
+          { id: 't2', address: '/y', pinned: true },
+        ],
+        active: 't1',
+      }),
+    );
+    const mixed = new AppTabs(store);
+    mixed.start('/x');
+    expect(pins(mixed)).toEqual(['/y*', '/x']);
+  });
+});
+
 describe('what the tabs do (T-514)', () => {
   function setup() {
     const went: string[] = [];

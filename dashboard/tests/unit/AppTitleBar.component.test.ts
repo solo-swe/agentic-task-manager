@@ -69,6 +69,8 @@ describe('AppTitleBar (T-513)', () => {
 
   it('names each tab by the page in its own address, chosen or not (T-525, ATM-754): its scope, its item and its icon', async () => {
     app({ system_menu_bar: true, system_window_buttons: true });
+    // The strip is project-focused's
+    dashboard.layoutChoice = 'project';
     dashboard.projects = [
       { id: 'fixture', name: 'Standard Project', path: '', missing: false, summary: { key: 'STD' } },
     ] as unknown as typeof dashboard.projects;
@@ -81,6 +83,18 @@ describe('AppTitleBar (T-513)', () => {
     const icons = [...container.querySelectorAll('.app-tab-icon svg')].map((s) => s.getAttribute('class'));
     expect(icons).toEqual([expect.stringContaining('square-kanban'), expect.stringContaining('layout-dashboard')]);
     dashboard.projects = [];
+  });
+
+  it('tab-focused, no strip: the bar shows the active tab’s title and icon (ATM-807)', async () => {
+    app({ system_menu_bar: true, system_window_buttons: true });
+    appTabs.open('/projects/fixture/reviews');
+    const { container } = render(AppTitleBar, { title: 'Standard Project' });
+    expect(container.querySelector('.title-bar-tab')).toBeNull();
+    expect(container.querySelector('#app-tab-new')).toBeNull();
+    expect(container.querySelector('#app-titlebar-title #dashboard-title')).toHaveTextContent('fixture - Code Reviews');
+    expect(container.querySelector('#app-titlebar-title .app-tab-icon svg')?.getAttribute('class')).toContain(
+      'file-diff',
+    );
   });
 
   it('on Windows and Linux draws its own buttons and the app’s menus', async () => {

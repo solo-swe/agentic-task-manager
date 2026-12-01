@@ -108,7 +108,7 @@ test.describe('the Inbox page', () => {
     // Half written, another tab and back: still there
     await box.fill('Half written');
     await page.locator('#app-tab-new').click();
-    await expect(page.locator('#new-tab')).toBeVisible();
+    await expect(page.locator('#projects-overview')).toBeVisible();
     await page.locator('#app-titlebar [role="tab"]').first().click();
     await expect(page.locator('#inbox-add-text')).toHaveValue('Half written');
   });
