@@ -2,12 +2,12 @@
 id = "01a232bb-230f-763c-b8c1-4443fa7cb6d4"
 number = 228
 title = "Each tab's bar in the app's title bar"
-status = "open"
+status = "approved"
 tasks = ["ATM-830"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T17:50:54Z
-updated = 2026-12-01T19:28:27Z
+updated = 2026-12-01T19:31:32Z
 +++
 
 Round 5: what you found in the app.

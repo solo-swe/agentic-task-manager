@@ -2,12 +2,12 @@
 id = "01a232ee-1608-70e3-8460-9c006ea45595"
 number = 230
 title = "The timeline strip on All projects' Overview"
-status = "open"
+status = "approved"
 tasks = ["ATM-829"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T18:46:33Z
-updated = 2026-12-01T19:11:00Z
+updated = 2026-12-01T19:31:37Z
 +++
 
 Your notes on the last round:

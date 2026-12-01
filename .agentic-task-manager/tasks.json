@@ -21611,7 +21611,7 @@
       "description": "All projects' Overview gets the last 14 days too, as the project's Overview has (new-3's look): the tasks started and done per day summed over the projects shown, their sprints and releases (in each project's color), and an *Open the Timeline* link to All projects' Timeline at those two weeks.\n\n## Change\n- Share the strip's drawing between the two (a strip component taking its data), the project one from `loadTimeline`, the All one from `loadAllTimeline` plus the day counts (from the summaries, or a `bucket=day` route on the all-projects timeline if atm needs it).\n- Placed on All projects' Overview page.\n\n## Tests\nComponent tests, an e2e spec.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a23290-17a4-75be-808b-390226eb2caa"
       ],
@@ -21620,7 +21620,7 @@
         "dashboard/src/lib/overview/ProjectsOverview.svelte"
       ],
       "created_at": "2026-12-01T17:03:53Z",
-      "updated_at": "2026-12-01T18:46:33Z",
+      "updated_at": "2026-12-01T19:31:45Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21642,15 +21642,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T18:46:33Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T18:46:33Z",
           "kind": "review",
           "text": "CR-230: The timeline strip on All projects' Overview",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T19:31:37Z",
+          "kind": "note",
+          "text": "Approved: in CR-230 (round 3)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T19:31:45Z",
+          "kind": "outcome",
+          "text": "All projects Overview timeline strip, approved in CR-230 after 3 rounds",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T18:46:33Z",
+          "to": "2026-12-01T19:31:37Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T19:31:45Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23290-17a4-75be-808b-39049429c5cc",
@@ -21663,7 +21683,7 @@
       "description": "In the tab-focused layout the app's title bar holds little but a short title (`ATM-Tasks`), and each tab draws its own bar below it (search, summary, filters, a document's or a review's title and actions). Move each tab's bar content into the app's title bar, for every tab the same way (All items, a project's tabs, documents, code reviews, the Timeline, Agents, …), so the tab's content starts right below the title bar.\n\n## Change\n- A slot in `AppTitleBar.svelte` (after the tabs, in the drag region's free space) where the active page puts its bar: its title or summary, search, filters and actions; the page draws no bar of its own in the tab-focused layout.\n- The project-focused layout keeps its header as it is.\n- Narrow windows: what doesn't fit goes into an overflow menu.\n- The window's drag region stays usable (empty space in the title bar drags).\n\n## Tests\nComponent tests for the slot, the layout's e2e specs for a few tabs (a project's Board, a document, a review).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/shell/AppTitleBar.svelte",
@@ -21671,7 +21691,7 @@
         "dashboard/src/App.svelte"
       ],
       "created_at": "2026-12-01T17:03:53Z",
-      "updated_at": "2026-12-01T17:50:54Z",
+      "updated_at": "2026-12-01T19:31:39Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21693,15 +21713,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T17:50:54Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T17:50:54Z",
           "kind": "review",
           "text": "CR-228: Each tab's bar in the app's title bar",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T19:31:32Z",
+          "kind": "note",
+          "text": "Approved: in CR-228 (round 5)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T19:31:39Z",
+          "kind": "outcome",
+          "text": "Tab bars in the app title bar, approved in CR-228 after 5 rounds",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T17:50:54Z",
+          "to": "2026-12-01T19:31:32Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T19:31:39Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a232aa-fb6d-71dc-bdd0-0809fd2f647e",
