@@ -2,12 +2,12 @@
 id = "01a23329-432f-7045-bc79-9d1f0bc875af"
 number = 232
 title = "All projects' in-review cards link their code review; the tab-focused window never scrolls sideways"
-status = "open"
+status = "approved"
 tasks = ["ATM-833"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T19:51:11Z
-updated = 2026-12-01T19:51:11Z
+updated = 2026-12-01T19:59:55Z
 +++
 
 Two follow-ups: All projects' in-review cards link their code review, and the tab-focused window never scrolls sideways.

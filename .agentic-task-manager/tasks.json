@@ -21893,7 +21893,7 @@
       "description": "Two follow-ups from Hakan, after ATM-832 and ATM-830.\n\n## The CR link on All projects' cards\nA project's in-review card links its code review (`ReviewLink`, its reference and where it stands). All projects' Board and List show none: their cards come from each project's summary, which carries no review.\n- atm's summary: a review column's card carries `review` (`{id, ref, status}`), as a task view's `derived.review` has it (`crates/atm-lib/src/summary.rs`, the schema's `BoardCard`).\n- `AllProjectsBoard.svelte` and `AllProjectsList.svelte` draw `ReviewLink` on in-review cards, in the card's project.\n\n## The window never scrolls sideways (tab-focused)\nA two-finger sideways swipe on something wider than the window scrolled the whole page, its title bar too, under macOS's window buttons. Tab-focused only (the webapp and project-focused untouched): the root never scrolls sideways, the body clips, the title bar's page part cuts what doesn't fit.\n\n## Tests\nThe summary's unit test, an e2e test on All's Board and List, and one in `app.spec.ts` for the sideways scroll.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/summary.rs",
@@ -21908,7 +21908,7 @@
         "dashboard/tests/e2e/app.spec.ts"
       ],
       "created_at": "2026-12-01T19:50:46Z",
-      "updated_at": "2026-12-01T19:51:11Z",
+      "updated_at": "2026-12-01T20:01:41Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21930,15 +21930,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T19:51:11Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T19:51:11Z",
           "kind": "review",
           "text": "CR-232: All projects' in-review cards link their code review; the tab-focused window never scrolls sideways",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T19:59:56Z",
+          "kind": "note",
+          "text": "Approved: in CR-232 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T20:01:41Z",
+          "kind": "outcome",
+          "text": "CR-232 approved. Follow-up commit cd818548 (scroll lock leaves the title bar in place, sidebar toggle first) came after the approval: in the release review",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T19:51:11Z",
+          "to": "2026-12-01T19:59:56Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T20:01:41Z",
+      "completed_by": "claude:c8e6a7cf"
     }
   ]
 }
