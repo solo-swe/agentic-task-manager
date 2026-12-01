@@ -13,6 +13,9 @@ export interface AppTab {
   id: string;
   address: string;
   history: { entries: HistoryEntry[]; at: number };
+  /** Pinned (ATM-807, docs/tab-focused-layout-design.md §5.1): in the sidebar's Pinned section, before the open tabs.
+   * The pinned tabs always come first in the list */
+  pinned?: boolean;
 }
 
 /** A tab's history, starting at `address` */
@@ -27,7 +30,17 @@ function withHistory(tab: Partial<AppTab> & { id: string; address: string }): Ap
     history.entries.length > 0 &&
     history.at >= 0 &&
     history.at < history.entries.length;
-  return { id: tab.id, address: tab.address, history: usable ? history : historyAt(tab.address) };
+  return {
+    id: tab.id,
+    address: tab.address,
+    history: usable ? history : historyAt(tab.address),
+    ...(tab.pinned ? { pinned: true } : {}),
+  };
+}
+
+/** The list with its pinned tabs first, each section in its own order (a list kept by an older page may mix them) */
+function pinnedFirst(tabs: AppTab[]): AppTab[] {
+  return [...tabs.filter((t) => t.pinned), ...tabs.filter((t) => !t.pinned)];
 }
 
 /** How many entries a tab's history keeps: the oldest go first */
@@ -56,7 +69,13 @@ export class AppTabs implements TabHistory {
    * itself, the active one following `address`; else with one tab at `address` */
   start(address: string, restored: KeptTabs | null = null): string | null {
     if (restored && restored.addresses.length > 0) {
-      this.tabs = restored.addresses.map((a) => ({ id: `t${this.#next++}`, address: a, history: historyAt(a) }));
+      // The first `pinned` are pinned (ATM-808)
+      this.tabs = restored.addresses.map((a, at) => ({
+        id: `t${this.#next++}`,
+        address: a,
+        history: historyAt(a),
+        ...(at < (restored.pinned ?? 0) ? { pinned: true } : {}),
+      }));
       this.active = (this.tabs[restored.active] ?? this.tabs[0]).id;
       this.#save();
       return this.current!.address;
@@ -64,7 +83,7 @@ export class AppTabs implements TabHistory {
     try {
       const kept = JSON.parse(this.#storage?.getItem(STORE) ?? 'null') as { tabs: AppTab[]; active: string } | null;
       if (kept && kept.tabs.length > 0 && kept.tabs.some((t) => t.id === kept.active)) {
-        this.tabs = kept.tabs.map(withHistory);
+        this.tabs = pinnedFirst(kept.tabs.map(withHistory));
         this.active = kept.active;
         this.#next = Math.max(...kept.tabs.map((t) => Number(t.id.replace(/\D/g, '')) || 0)) + 1;
         this.follow(address);
@@ -78,7 +97,8 @@ export class AppTabs implements TabHistory {
     return null;
   }
 
-  /** The tabs as the app keeps them for the next start (T-518): their addresses, in order, and the active one's place */
+  /** The tabs as the app keeps them for the next start (T-518): their addresses, in order, the active one's place, and
+   * how many of the first are pinned (ATM-808) */
   get kept(): KeptTabs {
     return {
       addresses: this.tabs.map((t) => t.address),
@@ -86,6 +106,7 @@ export class AppTabs implements TabHistory {
         0,
         this.tabs.findIndex((t) => t.id === this.active),
       ),
+      pinned: this.pinnedCount,
     };
   }
 
@@ -160,7 +181,8 @@ export class AppTabs implements TabHistory {
   open(address: string, background = false): string | undefined {
     const tab: AppTab = { id: `t${this.#next++}`, address, history: historyAt(address) };
     const at = this.tabs.findIndex((t) => t.id === this.active);
-    this.tabs.splice(at < 0 ? this.tabs.length : at + 1, 0, tab);
+    // Beside its opener; an opener that is pinned opens it first among the open tabs (a new tab is never pinned)
+    this.tabs.splice(at < 0 ? this.tabs.length : Math.max(at + 1, this.pinnedCount), 0, tab);
     if (background && at >= 0) {
       this.#save();
       return undefined;
@@ -215,12 +237,36 @@ export class AppTabs implements TabHistory {
     return this.select(this.tabs[Math.min(at, this.tabs.length - 1)].id);
   }
 
-  /** Move tab `id` to place `to` (a drag) */
+  /** Move tab `id` to place `to` (a drag along the strip), within its own section: a pinned tab stays among the pinned,
+   * an open one among the open */
   move(id: string, to: number) {
     const at = this.tabs.findIndex((t) => t.id === id);
     if (at < 0) return;
     const [tab] = this.tabs.splice(at, 1);
-    this.tabs.splice(Math.max(0, Math.min(to, this.tabs.length)), 0, tab);
+    const pinned = this.pinnedCount;
+    const [low, high] = tab.pinned ? [0, pinned] : [pinned, this.tabs.length];
+    this.tabs.splice(Math.max(low, Math.min(to, high)), 0, tab);
+    this.#save();
+  }
+
+  /** How many tabs are pinned: they are the first ones */
+  get pinnedCount(): number {
+    return this.tabs.filter((t) => t.pinned).length;
+  }
+
+  /** Tab `id` into the Pinned section (`pinned`) or the Open one, at place `at` in it (ATM-807: a drag between or within
+   * the sidebar's sections, Pin and Unpin): pinned at the end of the Pinned ones by default, unpinned at the start of
+   * the open ones, next to where it was */
+  place(id: string, pinned: boolean, at?: number) {
+    const from = this.tabs.findIndex((t) => t.id === id);
+    if (from < 0) return;
+    const [tab] = this.tabs.splice(from, 1);
+    if (pinned) tab.pinned = true;
+    else delete tab.pinned;
+    const count = this.pinnedCount;
+    const size = pinned ? count : this.tabs.length - count;
+    const within = Math.max(0, Math.min(at ?? (pinned ? count : 0), size));
+    this.tabs.splice(pinned ? within : count + within, 0, tab);
     this.#save();
   }
 

@@ -265,6 +265,22 @@ widget and the Project tab show, by atm's rules, so the dashboard draws them and
 Never cached (no `ETag`): the figures run to now. The app's command is `project_stats`; the CLI's `atm project stats`,
 and `atm project status` prints the forecast.
 
+### 2.5b `…/timeline`: what happened in a window, and what is planned in it (ATM-816)
+
+atm-lib's `timeline` (docs/timeline-design.md §2, §4): one read, so the page never reads every task, review and inbox
+item itself. `from` and `to`: a date (`2026-11-01`, its day's start; for `to`, its last second) or a time (ISO 8601);
+without `to`, now; without `from`, the 30 days before `to`; a window that ends before it starts, or a date that isn't
+one, is `400`.
+
+| Route | Query | Answer |
+|---|---|---|
+| `GET api/v2/workspaces/<w>/projects/<p>/timeline` (and `api/v1/projects/<p>/timeline`) | `from`, `to`, `bucket` (`day` or `week`) | `{from, to, bucket, sprints, releases, tasks, reviews, inbox}`: sprints overlapping the window (one going runs to now; a planned one only with dates), releases made or planned in it, tasks started and done (the archive's too; with a bucket, `{start, started, done}` per bucket), reviews open in it with their rounds and decision, inbox items added and decided |
+| `GET api/v2/workspaces/<w>/timeline` (and `api/timeline`, the default workspace's) | `from`, `to` (no bucket: `400`) | All projects': `{from, to, projects: [{id, name, sprints, releases}]}`, each listed project's (its key, else its name), a missing or unreadable one left out |
+
+Read only, with an `ETag` (`304` while unchanged). *Now* is to the minute, so a sprint or review still going moves the
+answer once a minute, not on every poll. The app's commands are `project_timeline` and `timeline`; the CLI's
+`atm project timeline [--from --to --bucket] [--json]`, a plain list, oldest first.
+
 ### 2.6 `documents` and `files`: a project's files for the document viewer
 
 The document viewer's routes (T-392, docs/compmd-viewer-design.md §4), answered by atm-lib (`lib/documents.py`), which
@@ -316,10 +332,12 @@ text the page reads, never a file it looks up.
 | Path | The page shows |
 |---|---|
 | `/` | the landing page: the overview with two or more projects, the project with one (whose address it then takes) |
-| `/projects` | the overview's project cards; `/board`, `/progress`, `/agents` and `/reviews` (every project's reviews, ATM-575, narrowed to some projects by `?projects=atm,compmd`, ATM-757) its other tabs; `/list` every project's tasks as a list (the sidebar's Tasks item, ATM-751; its page is ATM-752's) |
+| `/projects` | the overview's project cards; `/board`, `/progress`, `/agents`, `/timeline` (each project's sprints and releases over time, ATM-818: the window as a project's Timeline has it, the projects left out as the Board's `?hide=`) and `/reviews` (every project's reviews, ATM-575, narrowed to some projects by `?projects=atm,compmd`, ATM-757) its other tabs; `/list` every project's tasks as a list (the sidebar's Tasks item, ATM-751; its page is ATM-752's) |
 | `/projects/<id>` | a project on its Overview (the `project` tab; until ATM-751 its saved tab); `/projects/<id>/<tab>` on a tab (`kanban`, `list`, `graph`, `progress`, `agents`, `project`, `reviews`, and the sidebar's `inbox` and `documents`, ATM-751). The Reviews list's filter and search in the query (ATM-697): `?q=&status=waiting,live&author=&reviewer=&tasks=&branch=` |
 | `/new` | the app's new tab: a chooser of scope and item (docs/sidebar-overhaul-design.md §3, ATM-755) |
 | `/projects/<id>/reviews/<CR>` | a review's page (ATM-574; its reference letters, digits, `-` and `.`, at most 64) on its Overview, `…/<CR>/diffs` and `…/<CR>/comments` its other sub-tabs (ATM-697), with `?round=&against=&file=` the view and the file gone to and `?comment=c12` a comment in view (never a `#` anchor: the app's `atm://` links carry none), titled by the project's key, the reference and the title. A click opens it in place; ⌘ or Ctrl, or a middle click, in a new tab (ATM-698). In the browser it is a page of its own, without the dashboard's title bar and view tabs; in the app it is in a tab, under the window's title bar and its tabs (ATM-574) |
+| `/projects/<id>/tasks/<key>` | a task's own page (ATM-805, docs/tab-focused-layout-design.md §5.3; its key or ID letters, digits, `-` and `.`, at most 64, found as `?task=` finds one: an earlier key, an alias or the ID too): the details panel's content at the page's width, in the project's page, Back returning to where it was opened from. The details panel links to it (*Open as a page*) |
+| `/projects/<id>/documents/<path>` | a document's own page (ATM-806, docs/tab-focused-layout-design.md §5.3): the document viewer's parts (the gutter, the contents, find, *Open on GitHub*) at the page's width, in the project's page. The path as `?doc=` writes it: `…/docs/x.md:L40-L45` its lines, `…/docs/x.md%23routes` a heading; its segments never `.` or `..`. The viewer links to it (*Open as a page*); a link to another document from the page opens that one's page |
 | `/w/<w>`, `/w/<w>/…` | any of the above in workspace `<w>` (§2.8, T-457): `/w/<w>` its landing page. Without `/w/<w>`, `default`'s; `/` itself opens the workspace opened last |
 
 What is open over a page is in the query: `?task=T-1` a task's details, `?doc=docs/x.md:L40` (or `#heading`, encoded) a
@@ -327,7 +345,8 @@ document in the viewer, `?sprint=active` the Sprint filter. Settings, Help, What
 above every tab, in no address (ATM-697); an older address's `?about` or `?help` opens its dialog and leaves the
 address. The server ignores the query. The paths are atm-api's `pages.rs` (and `PAGE_PATH` in
 `dashboard/src/lib/address.ts`): a tab is lowercase letters, nothing deeper than a tab but a review under `reviews`
-and its `diffs` or `comments`; any other path gets `404`. An old link from before T-429 (`/#project=<id>&view=list&doc=…`) still opens: the page reads the
+and its `diffs` or `comments`, a task under `tasks`, and a document's path under `documents`; any other path gets
+`404`. An old link from before T-429 (`/#project=<id>&view=list&doc=…`) still opens: the page reads the
 old parameters from its hash and moves to the new address.
 
 ### 2.8 `api/v2/workspaces`: the workspaces (ADR-003, T-456)
@@ -438,17 +457,23 @@ with a reason or `injected` into tasks. Under `api/v2/workspaces/<w>/projects/<p
 | Route | Body | Does | Answer |
 |---|---|---|---|
 | `GET inbox?state=&archived=` | — | the items `state` names (`created`, the open ones, by default; `discarded`, `injected`, `all`), of the archive with `archived=1`, newest first; also at `api/v1/projects/<p>/inbox` | `200`, `{items, created, discarded, injected}` (the counts are the whole inbox's or archive's), with an `ETag`: `304` while it is unchanged |
+| `GET inbox/asked` | — | *Asked of you* (ATM-814, docs/inbox-replies-design.md §4): across the user's registered projects, the open items this project left there (`from_project`) with a question waiting on it; read only; also at `api/v1/projects/<p>/inbox/asked` | `200`, `{asked: [{project, project_name, item}]}` (the project's ID, its key or name, the item with its thread), with an `ETag`: `304` while it is unchanged |
 | `POST inbox` | `{text}` | an item added, as the user (`atm inbox add`) | `201`, `{item}` |
 | `PATCH inbox/<IN>` | `{text}` | an open item's text (`atm inbox edit`) | `200`, `{item}` |
 | `POST inbox/<IN>/decisions` | `{decision: "discarded", reason}` or `{decision: "restored"}` | a person's decision (`atm inbox discard`, `restore`) | `201`, `{item}` |
+| `POST inbox/<IN>/replies` | `{kind: "note" \| "question" \| "answer", body, answers?}` | a reply on the item, as the user (`atm inbox reply`, ATM-811; docs/inbox-replies-design.md §3): a note in any state, a question while it is open, an answer naming the question it answers (`answers: "r1"`) | `201`, `{reply}` (its `id`, `r<n>`, `kind`, `body`, `by`, `at`, `answers`) |
 
 - **The same checks as the review routes** (§2.9): the server's own `Origin`, the session token, JSON (at most 1 MB),
   each body an object with exactly its fields, acting as the user at the machine: so the inbox's own rule, that an
   agent doesn't add, edit or restore, holds whatever environment started the server. v1's path takes no change.
 - **No route injects an item**: the tasks an item became are an agent's to record (`atm inbox inject`), in the triage
   skill, with the user.
+- **A reply is this project's**: the body names no author and no origin (`from_project` is refused), so the page
+  never answers as the project an item came from; that is `atm inbox reply --project`, run in that project. The
+  listing's items carry their `replies`, each question with its `open`, and the item's `open_questions` and
+  `waiting_on_requester`; a reply changes the listing's `ETag`.
 - The app's commands do the same, one each: `project_inbox` (with `which` and `archived`), `add_inbox_item`,
-  `edit_inbox_item` and `decide_inbox_item`.
+  `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item` (with `id` and `reply`) and `inbox_asked` (ATM-814).
 
 ## 3. `GET /api/projects`
 
@@ -599,7 +624,7 @@ worktree) is left alone, or two installs would restart the server in turn and ev
 The open dashboard compares `build` with its own to offer a reload.
 
 The old per-project servers (0.10.0–0.14.0) answer `{atm, folder, pid}`. The `folder` key identifies one, which is how
-`atm db migrate` recognises and stops it.
+`atm db migrate` recognizes and stops it.
 
 ## 5. Files in atm's state folder
 

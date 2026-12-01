@@ -28,13 +28,17 @@ import { getPref, setPref, storageAvailable } from './prefs';
 import { dashboardBuild, dashboardVersion } from './release-notes';
 import {
   DEFAULT_DOC_STYLE,
+  DEFAULT_LAYOUT,
   isModePref,
   knownDocSize,
   knownDocStyle,
+  knownLayout,
   knownTheme,
+  layoutIn,
   resolveMode,
   type DocSize,
   type DocStyle,
+  type Layout,
   type Mode,
   type ModePref,
 } from './appearance';
@@ -51,7 +55,7 @@ import {
   type ListSort,
 } from './filters';
 import { dialogOf, withDialog, type DialogId } from './dialogs';
-import { docOf, withDoc, type DocumentRef } from './documents';
+import { docOf, documentPageAddress, withDoc, type DocumentRef } from './documents';
 import { back, closeTo, currentAddress, entryState, navigate } from './navigation';
 
 /** How many of the document viewer's own history entries lead to this one (0: not the viewer's) */
@@ -72,7 +76,15 @@ import {
   type OverviewTab,
   type Route,
 } from './routes';
-import { addressParams, formatAddress, withBoardHidden, withWorkspace, workspaceOf } from './address';
+import {
+  addressParams,
+  formatAddress,
+  taskPageAddress,
+  taskPageOf,
+  withBoardHidden,
+  withWorkspace,
+  workspaceOf,
+} from './address';
 import type { BoardScope } from './allboard';
 import type { BurndownRange } from './burndown';
 import type { ActivityRange } from './insights';
@@ -171,7 +183,7 @@ export class DashboardState {
   /** The projects the Omniboard last left out (ATM-796), by id: what it shows when its address doesn't say; remembered
    * per browser */
   boardHidden = $state.raw<string[]>(savedBoardHidden());
-  /** The projects' colours picked for the All projects board (ATM-795), by project id: palette indices */
+  /** The projects' colors picked for the All projects board (ATM-795), by project id: palette indices */
   projectColorPicks = $state.raw<Record<string, number>>(getPref('projectColors', {}));
   /** Every listed project's tasks and claims, for the overview's views across projects (Agents T-333, Activity T-328,
    * Progress T-329): loaded while the overview is shown, refreshed with it */
@@ -374,9 +386,9 @@ export class DashboardState {
   filterClosedSprints = $state(false);
   /** The Progress tab's burndown range (part of the saved view) */
   progressRange = $state<BurndownRange>('sprint');
-  /** Tasks outside the search and filters: left out of the graph, or greyed out in it */
+  /** Tasks outside the search and filters: left out of the graph, or grayed out in it */
   graphFiltered = $state<'hide' | 'dim'>('hide');
-  /** The graph greys out done tasks, whatever the filters (part of the saved view) */
+  /** The graph grays out done tasks, whatever the filters (part of the saved view) */
   graphDimDone = $state(false);
   /** The graph keeps the matching tasks fitted; panning or zooming turns it off (part of the saved view) */
   graphAutoFit = $state(true);
@@ -412,6 +424,13 @@ export class DashboardState {
   docStyle = $state<DocStyle>(knownDocStyle(getPref('docStyle', DEFAULT_DOC_STYLE)));
   /** The size of a document's text (ATM-691), per browser like its style */
   docSize = $state<DocSize>(knownDocSize(getPref('docSize', 'medium')));
+  /** The app's layout as chosen in Settings (ATM-803), kept with the app's other settings */
+  layoutChoice = $state<Layout>(knownLayout(getPref('layout', DEFAULT_LAYOUT)));
+  /** The layout shown: the choice in the app, project-focused on the web (docs/tab-focused-layout-design.md §1) */
+  layout = $derived<Layout>(layoutIn(this.layoutChoice, inApp));
+  /** Whether the window has the app's sidebar: tab-focused only (ATM-804); project-focused, as the webapp, has the
+   * page's item tabs and its project chooser instead (docs/tab-focused-layout-design.md §4) */
+  withSidebar = $derived(this.layout === 'tab');
   systemPrefersLight = $state(prefersLight());
   mode = $derived<Mode>(resolveMode(this.modePref, this.systemPrefersLight));
 
@@ -1029,7 +1048,7 @@ export class DashboardState {
     navigate(withBoardHidden(currentAddress(), hidden));
   }
 
-  /** A project's colour on the All projects board picked (ATM-795), or with `null` its own again; kept per browser */
+  /** A project's color on the All projects board picked (ATM-795), or with `null` its own again; kept per browser */
   pickProjectColor(id: string, index: number | null) {
     const rest = Object.fromEntries(Object.entries(this.projectColorPicks).filter(([key]) => key !== id));
     this.projectColorPicks = index === null ? rest : { ...rest, [id]: index };
@@ -1069,6 +1088,12 @@ export class DashboardState {
   setDocSize(id: string) {
     this.docSize = knownDocSize(id);
     setPref('docSize', this.docSize);
+  }
+
+  /** Another layout, applied at once: the tabs, their addresses and the active one stay (ATM-803) */
+  setLayout(id: string) {
+    this.layoutChoice = knownLayout(id);
+    setPref('layout', this.layoutChoice);
   }
 
   setAutoRefreshSeconds(seconds: number) {
@@ -1117,12 +1142,28 @@ export class DashboardState {
     void this.address;
     void this.tab;
     void this.projectId;
+    const page = this.pageOfTask(taskLabel(task));
+    if (page) return page;
     return withTask(currentAddress(), taskLabel(task));
   }
 
+  /** Tab-focused, on a project's page (ATM-809, docs/tab-focused-layout-design.md §5.2, §8.2): where task `key` opens,
+   * its own page in the tab; none elsewhere, where its details open over the page */
+  private pageOfTask(key: string): string | null {
+    if (!this.withSidebar || this.peeking || this.route.page !== 'project' || !this.projectId) return null;
+    return taskPageAddress(currentAddress(), this.projectId, key);
+  }
+
   /** A task's details, in the address (?task=) on a project's page: opening them is a new history entry, so Back
-   * closes them; another task's replace them in place. A task opened on the Omniboard isn't in the address (T-411). */
+   * closes them; another task's replace them in place. A task opened on the Omniboard isn't in the address (T-411).
+   * Tab-focused, the task's own page instead, in the tab, Back returning to where it was opened from (ATM-809) */
   showDetail(id: string) {
+    const found = this.findTask(id);
+    const page = found ? this.pageOfTask(taskLabel(found)) : null;
+    if (page) {
+      navigate(page);
+      return;
+    }
     const wasOpen = this.detailOpen;
     const task = this.openDetail(id);
     if (!task || this.peeking || this.route.page !== 'project') return;
@@ -1183,7 +1224,26 @@ export class DashboardState {
 
   /** Opens a file of the project in the document viewer: a new history entry, marked as the viewer's, so the
    * browser's Back (and the viewer's) returns to the previous document or to the task */
+  /** Where document `ref` opens from this page, for a link: tab-focused, on a project's page, its own page in the tab
+   * (ATM-809); else the viewer over this page (`?doc=`) */
+  documentAddress(ref: DocumentRef): string {
+    void this.address;
+    const page = this.pageOfDocument(ref);
+    return page ?? withDoc(currentAddress(), ref);
+  }
+
+  private pageOfDocument(ref: DocumentRef): string | null {
+    if (!this.withSidebar || this.peeking || this.route.page !== 'project' || !this.projectId) return null;
+    return documentPageAddress(currentAddress(), this.projectId, ref);
+  }
+
   openDocument(ref: DocumentRef) {
+    // Tab-focused, on a project's page: the document's own page, in the tab (ATM-809)
+    const page = this.pageOfDocument(ref);
+    if (page) {
+      navigate(page);
+      return;
+    }
     this.docRef = ref;
     // How many of the viewer's entries lead here, so Close can go back past all of them
     const depth = documentDepth() + 1;
@@ -1277,8 +1337,9 @@ export class DashboardState {
   syncSprintParam() {
     const selection = [...this.filters.sprint];
     if (this.#sprintParam === 'pending' || this.route.page !== 'project' || !this.sprints.sprints.length) return;
-    // Only on the views it filters (ATM-784): a review's page, the Inbox and the Documents never gain it
-    if (!SPRINT_VIEWS.has(this.tab)) return;
+    // Only on the views it filters (ATM-784): a review's page, the Inbox and the Documents never gain it, nor a task's
+    // page (ATM-805), whose tab reads as the default view
+    if (!SPRINT_VIEWS.has(this.tab) || taskPageOf(currentAddress())) return;
     const linked = sprintParamOf(currentAddress(), this.sprints);
     if (linked && sameSelection(linked, selection)) {
       this.#sprintParam = 'synced';

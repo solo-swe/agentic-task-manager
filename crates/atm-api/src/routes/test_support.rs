@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex};
 
 use atm_common::{Error, Result};
-use atm_lib::inbox::{ItemDecision, ItemEdit, Listing, NewItem};
+use atm_lib::inbox::{ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
 use atm_lib::query::Filters;
 use atm_lib::review_drafts::{Draft, DraftUpdate, NewDraft, Place};
 use atm_lib::review_pages::ReviewQuery;
@@ -15,6 +15,7 @@ use atm_lib::review_requests::{
 };
 use atm_lib::reviews::{CommentId, ReviewHeader, ReviewId, ReviewRef, Status};
 use atm_lib::stats::StatsQuery;
+use atm_lib::timeline::{Bucket, Window};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use serde_json::{Map, Value, json};
@@ -62,10 +63,14 @@ pub(super) enum Call {
     UpdateDraft(ReviewRef, String, DraftUpdate),
     RemoveDraft(ReviewRef, String),
     Inbox(Listing, bool),
+    Asked,
+    /// The project's timeline: its ID, the window, the bucket, now
+    Timeline(String, Window, Option<Bucket>, i64),
     InboxAsUser,
     AddItem(NewItem),
     EditItem(String, ItemEdit),
     DecideItem(String, ItemDecision),
+    ReplyToItem(String, ItemReply),
 }
 
 impl PartialEq for Call {
@@ -165,6 +170,10 @@ pub(super) struct FakeProject {
     pub inbox: Result<Value>,
     /// What a change of its inbox answers (the item); an error refuses to open the project as the user
     pub inbox_changes: Result<Result<Value>>,
+    /// What *Asked of you* answers (ATM-814)
+    pub asked: Result<Vec<Value>>,
+    /// What its timeline answers (ATM-816)
+    pub timeline: Result<Value>,
     /// What listing its documents answers (ATM-765)
     pub documents: Result<Value>,
     /// What its documents' listing is made from: none without git
@@ -191,6 +200,10 @@ impl Default for FakeProject {
             live_stamp: Ok(None),
             inbox: Ok(json!({"items": [], "created": 0, "discarded": 0, "injected": 0})),
             inbox_changes: Ok(Ok(json!({"id": "IN-1", "state": "created"}))),
+            asked: Ok(Vec::new()),
+            timeline: Ok(
+                json!({"sprints": [], "releases": [], "tasks": [], "reviews": [], "inbox": []}),
+            ),
             documents: Ok(
                 json!({"documents": [{"path": "README.md", "title": "Read me"}], "submodules": [], "more": 0}),
             ),
@@ -462,6 +475,17 @@ impl ProjectSource for Bound<FakeProject> {
         self.fake.inbox.clone()
     }
 
+    fn asked_of(&self) -> Result<Vec<Value>> {
+        self.calls.note(Call::Asked);
+        self.fake.asked.clone()
+    }
+
+    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Value> {
+        self.calls
+            .note(Call::Timeline(self.id.clone(), window, bucket, now));
+        self.fake.timeline.clone()
+    }
+
     fn inbox_as_user(&self) -> Result<Box<dyn InboxChanges>> {
         self.calls.note(Call::InboxAsUser);
         Ok(Box::new(Bound {
@@ -489,6 +513,11 @@ impl InboxChanges for Bound<FakeInbox> {
     fn decide_item(&mut self, id: &str, decision: &ItemDecision) -> Result<Value> {
         self.calls
             .note(Call::DecideItem(id.into(), decision.clone()));
+        self.fake.0.clone()
+    }
+
+    fn reply_to_item(&mut self, id: &str, reply: &ItemReply) -> Result<Value> {
+        self.calls.note(Call::ReplyToItem(id.into(), reply.clone()));
         self.fake.0.clone()
     }
 }

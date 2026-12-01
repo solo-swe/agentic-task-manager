@@ -1,0 +1,600 @@
+diff --git a/dashboard/src/App.svelte b/dashboard/src/App.svelte
+index 1500e9b2..817e3ac9 100644
+--- a/dashboard/src/App.svelte
++++ b/dashboard/src/App.svelte
+@@ -116,7 +116,7 @@
+   <!-- The atm app's sidebar (T-515): the workspace's projects, left of the page; tab-focused only (ATM-804) -->
+   {#if dashboard.withSidebar}<Sidebar />{/if}
+   <!-- One layout for every page: the title bar, a main area that takes the rest of the window, the status bar -->
+-  <Header />
++  <Header ownPage={dashboard.route.page === 'project' && (!!taskPage || !!docPage)} />
+   <main class="app-main" id="app-main">
+     {#if dashboard.route.page === 'project' && taskPage}
+       <!-- A task's own page (/projects/<id>/tasks/<key>, ATM-805) -->
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index c3c07314..0bfb60ee 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -31,6 +31,27 @@ body {
+   min-width: 0;
+ }
+ 
++/* Tab-focused (ATM-830, Hakan in CR-228): the title bar carries the tab's bar, and every tab's content starts the same
++   room under it (--tab-content-top); the pages' own room at their top gives way to it. Tested by app.spec.ts's "every
++   tab's content starts the same room under the title bar". The webapp and the project-focused layout are untouched */
++html[data-layout='tab'] #app-main {
++  padding-top: var(--tab-content-top);
++}
++html[data-layout='tab'] .graph-section > .sub-tabs,
++html[data-layout='tab'] .projects-overview > .sub-tabs {
++  padding-top: 0;
++}
++html[data-layout='tab'] .graph-section > .view-panels:first-child > .view-panel {
++  padding-top: 0;
++}
++html[data-layout='tab'] :is(.review-list, .inbox-page, .documents-page, .project-view) {
++  padding-top: 0;
++}
++/* All projects' toolbar with nothing in it takes no room (its margin would push the page down) */
++html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
++  display: none;
++}
++
+ /* Title and version chip share a row; the row carries the title's bottom margin */
+ .title-row {
+   display: flex;
+@@ -2510,6 +2531,20 @@ button.repo-ref {
+   border-radius: var(--radius-xl);
+   box-shadow: none;
+ }
++/* Tab-focused (ATM-830, Hakan in CR-228): a document's page is the tab's content, not a window: no frame, its reading
++   column centered; its title row is up in the app's title bar. The webapp's and the project-focused layout's are as
++   above */
++html[data-layout='tab'] .doc-viewer.doc-page-view {
++  border: none;
++  border-radius: 0;
++  background: transparent;
++}
++/* "Doc:" before its title, in the app's title bar only */
++#app-titlebar-page .doc-title::before {
++  content: 'Doc: ';
++  color: var(--text-muted);
++  font-weight: 500;
++}
+ .doc-titlebar {
+   display: flex;
+   align-items: center;
+@@ -3140,6 +3175,28 @@ button.repo-ref {
+ .task-page-missing {
+   color: var(--text-muted);
+ }
++/* Tab-focused (ATM-830, Hakan in CR-228): a task's page is the tab's content, not a panel: the whole width, no frame;
++   its header is up in the app's title bar. The webapp's and the project-focused layout's are as above */
++html[data-layout='tab'] .task-page-panel.detail-panel {
++  max-width: none;
++  padding: 0;
++  border: none;
++  border-radius: 0;
++  background: transparent;
++}
++#app-titlebar-page .detail-head {
++  flex: 1 1 auto;
++  align-items: center;
++  min-width: 0;
++  margin: 0;
++  padding-left: var(--space-3);
++}
++#app-titlebar-page .detail-head h3 {
++  overflow: hidden;
++  font-size: var(--text-md);
++  white-space: nowrap;
++  text-overflow: ellipsis;
++}
+ /* The keys a task had before its number moved at a merge (ATM-637, ADR-009) */
+ .detail-moved {
+   margin: calc(-1 * var(--space-3)) 0 var(--space-5);
+@@ -3321,16 +3378,8 @@ a.detail-dep-item {
+   outline: 2px solid var(--accent);
+   outline-offset: -2px;
+ }
+-/* In the app's title bar, tab-focused (ATM-830): the sub-tabs on its line, a little smaller; the Filters button its
+-   icon (its label for screen readers), its popup opening under it to the right */
+-#app-titlebar-page .sub-tabs {
+-  flex: none;
+-  padding: 0;
+-}
+-#app-titlebar-page .sub-tab {
+-  padding: var(--space-1) var(--space-4);
+-  font-size: var(--text-sm);
+-}
++/* In the app's title bar, tab-focused (ATM-830): the Filters button its icon (its label for screen readers), its popup
++   opening under it to the right */
+ #app-titlebar-page .filters-label {
+   clip-path: inset(50%);
+   height: 1px;
+diff --git a/dashboard/src/lib/details/TaskDetails.svelte b/dashboard/src/lib/details/TaskDetails.svelte
+index 3d7407f5..d4353506 100644
+--- a/dashboard/src/lib/details/TaskDetails.svelte
++++ b/dashboard/src/lib/details/TaskDetails.svelte
+@@ -41,6 +41,7 @@
+     archived,
+     onclose,
+     actions,
++    titleHost,
+   }: {
+     task: Task;
+     /** Whether it is the archive's (listed with "Include archived") */
+@@ -49,6 +50,8 @@
+     onclose?: () => void;
+     /** More in the header, before the × (the panel's link to the task's page) */
+     actions?: Snippet;
++    /** Draws the header (given) where the host wants it: the app's title bar, tab-focused (ATM-830) */
++    titleHost?: Snippet<[Snippet]>;
+   } = $props();
+ 
+   /** A link in a task's text to a document of the project opens the document viewer */
+@@ -208,18 +211,22 @@
+   const was = $derived(movedFrom(task, typeof dashboard.meta?.key === 'string' ? dashboard.meta.key : undefined));
+ </script>
+ 
+-<div class="detail-head">
+-  <h3>
+-    <span style="color:var(--text-muted)" id="detail-key"><TaskKey {task} /></span>
+-    {task.name}{#if archived}<span class="archived-tag" id="detail-archived"> · archived</span>{/if}
+-  </h3>
+-  {#if actions || onclose}
+-    <div class="detail-head-actions">
+-      {@render actions?.()}
+-      {#if onclose}<button class="detail-close" aria-label="Close" onclick={onclose}>&times;</button>{/if}
+-    </div>
+-  {/if}
+-</div>
++<!-- Its header, where the host wants it: a task's own page, tab-focused, has it up in the app's title bar (ATM-830) -->
++{#snippet head()}
++  <div class="detail-head">
++    <h3>
++      <span style="color:var(--text-muted)" id="detail-key"><TaskKey {task} /></span>
++      {task.name}{#if archived}<span class="archived-tag" id="detail-archived"> · archived</span>{/if}
++    </h3>
++    {#if actions || onclose}
++      <div class="detail-head-actions">
++        {@render actions?.()}
++        {#if onclose}<button class="detail-close" aria-label="Close" onclick={onclose}>&times;</button>{/if}
++      </div>
++    {/if}
++  </div>
++{/snippet}
++{#if titleHost}{@render titleHost(head)}{:else}{@render head()}{/if}
+ {#if was.length}
+   <!-- Its number moved when two branches gave the same one (ADR-009): its old key still finds it -->
+   <p class="detail-moved" id="detail-moved" title="Two branches gave this number; the merge moved this task">
+diff --git a/dashboard/src/lib/details/TaskPage.svelte b/dashboard/src/lib/details/TaskPage.svelte
+index 48d1f6ad..cb6cfd04 100644
+--- a/dashboard/src/lib/details/TaskPage.svelte
++++ b/dashboard/src/lib/details/TaskPage.svelte
+@@ -1,6 +1,10 @@
+ <script lang="ts">
+   // A task's own page (ATM-805, docs/tab-focused-layout-design.md §5.3): /projects/<id>/tasks/<key>, the details
+-  // panel's content at the page's width, in either layout and on the web. Back returns to where it was opened from
++  // panel's content at the page's width, in either layout and on the web. Back returns to where it was opened from.
++  // Tab-focused (ATM-830), its header is up in the app's title bar, in the tab title's place, and the details fill the
++  // tab's content (app.css)
++  import type { Snippet } from 'svelte';
++  import InTitleBar from '../shell/InTitleBar.svelte';
+   import { dashboard } from '../state.svelte';
+   import TaskDetails from './TaskDetails.svelte';
+ 
+@@ -15,10 +19,12 @@
+   });
+ </script>
+ 
++{#snippet inTitleBar(head: Snippet)}<InTitleBar replacesTitle>{@render head()}</InTitleBar>{/snippet}
++
+ <div class="task-page" id="task-page" data-task={task?.id ?? ''}>
+   {#if task}
+     <div class="detail-panel task-page-panel">
+-      <TaskDetails {task} {archived} />
++      <TaskDetails {task} {archived} titleHost={inTitleBar} />
+     </div>
+   {:else if dashboard.loaded}
+     <p class="task-page-missing" id="task-page-missing">
+diff --git a/dashboard/src/lib/overview/ProjectsOverview.svelte b/dashboard/src/lib/overview/ProjectsOverview.svelte
+index 7654db7d..726b8d98 100644
+--- a/dashboard/src/lib/overview/ProjectsOverview.svelte
++++ b/dashboard/src/lib/overview/ProjectsOverview.svelte
+@@ -18,7 +18,6 @@
+   import AllTimelinePage from '../timeline/AllTimelinePage.svelte';
+   import type { IconName } from '../ui/Icon.svelte';
+   import ItemTabs from '../shell/ItemTabs.svelte';
+-  import InTitleBar from '../shell/InTitleBar.svelte';
+   import SubTabs from '../shell/SubTabs.svelte';
+   import InfoTip from '../ui/InfoTip.svelte';
+   import OverviewAgents from './OverviewAgents.svelte';
+@@ -84,17 +83,15 @@
+     <ItemTabs {items} current={item} onselect={selectItem} label="All projects" />
+   {/if}
+   {#if subViews.length > 1}
+-    <!-- Up in the app's title bar, tab-focused (ATM-830) -->
+-    <InTitleBar>
+-      <SubTabs
+-        views={subViews}
+-        current={tab}
+-        onselect={(next) => dashboard.selectOverviewTab(next)}
+-        idPrefix="overview-tab-"
+-        panel={() => 'overview-panel'}
+-        label={item === 'tasks' ? 'Tasks' : 'Analysis'}
+-      />
+-    </InTitleBar>
++    <!-- In the tab's content, whatever the layout (Hakan, CR-228) -->
++    <SubTabs
++      views={subViews}
++      current={tab}
++      onselect={(next) => dashboard.selectOverviewTab(next)}
++      idPrefix="overview-tab-"
++      panel={() => 'overview-panel'}
++      label={item === 'tasks' ? 'Tasks' : 'Analysis'}
++    />
+   {/if}
+   <div class="projects-toolbar">
+     {#if onTasks}
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index cf20447e..cc760202 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -1537,6 +1537,15 @@
+   :global(#app-titlebar-page) .review-divider {
+     height: var(--space-6);
+   }
++  /* The decisions on the bar's 40px line: a little smaller, whole */
++  :global(#app-titlebar-page) .review-title-row :global(.review-button) {
++    padding: var(--space-1) var(--space-5);
++    font-size: var(--text-sm);
++  }
++  :global(#app-titlebar-page) .review-split-button .more {
++    padding-left: var(--space-2);
++    padding-right: var(--space-2);
++  }
+   .review-bar {
+     flex-wrap: wrap;
+     padding-top: var(--space-4);
+@@ -1629,8 +1638,9 @@
+     color: var(--text-muted);
+     white-space: nowrap;
+   }
+-  /* Buttons, as the dashboard's dialogs draw theirs; a comment box's are ComposerActions' (ATM-612), which these reach */
+-  .review-page :global(.review-button) {
++  /* Buttons, as the dashboard's dialogs draw theirs; a comment box's are ComposerActions' (ATM-612), which these reach.
++     The title row's too, which tab-focused is up in the app's title bar, out of the page (ATM-830) */
++  :is(.review-page, .review-title-row) :global(.review-button) {
+     display: inline-flex;
+     align-items: center;
+     justify-content: center;
+@@ -1646,10 +1656,10 @@
+     white-space: nowrap;
+     cursor: pointer;
+   }
+-  .review-page :global(.review-button:hover:not(:disabled)) {
++  :is(.review-page, .review-title-row) :global(.review-button:hover:not(:disabled)) {
+     border-color: color-mix(in srgb, var(--text-muted) 60%, var(--border));
+   }
+-  .review-page :global(.review-button.primary) {
++  :is(.review-page, .review-title-row) :global(.review-button.primary) {
+     background: var(--accent);
+     border-color: var(--accent);
+     color: var(--on-accent);
+@@ -1661,7 +1671,7 @@
+   .review-button.danger {
+     color: var(--red);
+   }
+-  .review-page :global(.review-button:disabled) {
++  :is(.review-page, .review-title-row) :global(.review-button:disabled) {
+     opacity: 0.5;
+     cursor: default;
+   }
+@@ -1686,6 +1696,14 @@
+     position: relative;
+     margin-left: auto;
+   }
++  /* In the app's title bar (ATM-830): the decisions whole at the row's right end, Poke just left of Approve (only the
++     first takes the room before them) */
++  :global(#app-titlebar-page) .review-submit-anchor {
++    flex: none;
++  }
++  :global(#app-titlebar-page) .review-submit-anchor + .review-submit-anchor {
++    margin-left: 0;
++  }
+   .review-split-button {
+     display: flex;
+   }
+diff --git a/dashboard/src/lib/shell/Header.svelte b/dashboard/src/lib/shell/Header.svelte
+index eb9e5325..f17d584e 100644
+--- a/dashboard/src/lib/shell/Header.svelte
++++ b/dashboard/src/lib/shell/Header.svelte
+@@ -19,6 +19,9 @@
+   import { openReviewPage } from '../reviews/open';
+   import { hostsPageBars } from './title-bar.svelte';
+ 
++  /** On a task's or a document's own page (App.svelte knows it from the address): it puts its own title in the bar */
++  let { ownPage = false }: { ownPage?: boolean } = $props();
++
+   const onProject = $derived(dashboard.route.page === 'project');
+   // A project's page is titled by its name alone (T-271); while loading, the name it had (kept, or as the workspace
+   // lists it: T-525, the title no longer flips to "Task Dashboard" and back on a switch), and without one "Task
+@@ -63,6 +66,14 @@
+   const chooser = $derived(inApp && !dashboard.withSidebar);
+   // Tab-focused, the app's title bar carries the tab's bar (ATM-830): no row of its own under it
+   const hosted = $derived(hostsPageBars());
++  // There, the tasks' search, counts and pills only where they are about the tasks shown: a project's Board, List and
++  // Dependencies, not its Timeline, Overview or a task's or a document's own page (which put their own title there);
++  // a reviews list keeps its search (Hakan, CR-228)
++  const onTaskViews = $derived(
++    onProject && !ownPage && (dashboard.tab === 'kanban' || dashboard.tab === 'list' || dashboard.tab === 'graph'),
++  );
++  // All projects': its Overview, Board and List (its search on those two)
++  const onAllShown = $derived(route.page === 'overview' && (onAllTasks || dashboard.overviewTab === 'projects'));
+ </script>
+ 
+ <!-- What a project's page says of itself: its counts, the archive's toggle, what needs you -->
+@@ -158,14 +169,20 @@
+ {#if hosted}
+   <!-- Tab-focused (ATM-830): the tab's search, summary and pills in the window's title bar, the page right under it -->
+   {#if onProject}
+-    <AppTitleBar {title} end={appEnd} lead={tabSearch} summary={projectSubtitle} trail={tabPills} />
++    <AppTitleBar
++      {title}
++      end={appEnd}
++      lead={onTaskViews || (reviewSearch && !ownPage) ? tabSearch : undefined}
++      summary={onTaskViews ? projectSubtitle : undefined}
++      trail={onTaskViews ? tabPills : undefined}
++    />
+   {:else}
+     <AppTitleBar
+       {title}
+       end={appEnd}
+       lead={onAllTasks || reviewSearch ? overviewSearch : undefined}
+-      summary={overviewSubtitle}
+-      trail={route.page === 'overview' ? overviewPills : undefined}
++      summary={onAllShown ? overviewSubtitle : undefined}
++      trail={onAllShown ? overviewPills : undefined}
+     />
+   {/if}
+ {:else}
+diff --git a/dashboard/src/lib/shell/ViewPanel.svelte b/dashboard/src/lib/shell/ViewPanel.svelte
+index e5a7e377..fd9568c8 100644
+--- a/dashboard/src/lib/shell/ViewPanel.svelte
++++ b/dashboard/src/lib/shell/ViewPanel.svelte
+@@ -7,7 +7,6 @@
+   import { dashboard } from '../state.svelte';
+   import AgentsTab from '../agents/AgentsTab.svelte';
+   import DepGraph from '../graph/DepGraph.svelte';
+-  import InTitleBar from './InTitleBar.svelte';
+   import ItemTabs from './ItemTabs.svelte';
+   import KanbanBoard from '../kanban/KanbanBoard.svelte';
+   import ProgressTab from '../progress/ProgressTab.svelte';
+@@ -60,17 +59,15 @@
+     </div>
+   {/if}
+   {#if subViews.length > 1}
+-    <!-- Up in the app's title bar, tab-focused (ATM-830) -->
+-    <InTitleBar>
+-      <SubTabs
+-        views={subViews}
+-        current={view}
+-        onselect={selectView}
+-        idPrefix="tab-"
+-        panel={(id) => `panel-${id}`}
+-        label={item === 'tasks' ? 'Tasks' : 'Analysis'}
+-      />
+-    </InTitleBar>
++    <!-- In the tab's content, whatever the layout (Hakan, CR-228) -->
++    <SubTabs
++      views={subViews}
++      current={view}
++      onselect={selectView}
++      idPrefix="tab-"
++      panel={(id) => `panel-${id}`}
++      label={item === 'tasks' ? 'Tasks' : 'Analysis'}
++    />
+   {/if}
+   <div class="view-panels">
+     {#if view === 'kanban' || view === 'list' || view === 'graph'}<ScopeBar />{/if}
+diff --git a/dashboard/src/tokens.css b/dashboard/src/tokens.css
+index aec2d520..8739f9e0 100644
+--- a/dashboard/src/tokens.css
++++ b/dashboard/src/tokens.css
+@@ -52,6 +52,8 @@
+   --space-8: 20px;
+   --space-9: 24px;
+   --space-10: 32px;
++  /* Tab-focused (ATM-830): the room between the app's title bar and every tab's content, the same on each */
++  --tab-content-top: var(--space-7);
+ }
+ 
+ /* Corner radii: small parts (chips, badges), controls, cards and panels, large surfaces; a pill's ends and a circle */
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 7d3f93b7..60b9da86 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -590,6 +590,57 @@ test.describe('the dashboard in the atm app', () => {
+   );
+ 
+   // ATM-700 (docs/tabs-and-navigation-design.md §4.2): a question stays on its tab; the app's own stay above every tab
++  // ATM-830 (Hakan, CR-228): tab-focused, a review's title row is up in the title bar, its buttons drawn whole
++  test('tab-focused, a review’s title and decisions are in the title bar: Approve whole, Poke just left of it', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'tab' });
++    tasksServer.use('standard');
++    const header = {
++      id: 'r2',
++      reference: 'CR-2',
++      number: 2,
++      title: 'Trim the names',
++      status: 'waiting',
++      tasks: [],
++      author: 'claude:a',
++      reviewers: [],
++      created: '2026-11-17T10:00:00Z',
++      updated: '2026-11-17T10:00:00Z',
++    };
++    tasksServer
++      .setReviews({ reviews: [{ review: header, branch: null, chains: 0, open: 0, needs_you: true }], you: 'Ana' })
++      .setReview('CR-2', {
++        review: header,
++        summary: '',
++        branch: null,
++        rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
++        chains: [],
++        view: { round: 1, against: null, files: [] },
++        needs_you: true,
++        you: 'Ana',
++      });
++    await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2`);
++    const bar = page.locator('#app-titlebar');
++    const approve = bar.locator('#review-approve');
++    await expect(approve).toBeVisible();
++    await expect(bar.locator('#dashboard-title')).toHaveCount(0);
++    // Drawn as the page draws it: a button with its padding and corners, whole inside the bar
++    await expect(approve).not.toHaveCSS('border-top-left-radius', '0px');
++    const [a, b] = [(await approve.boundingBox())!, (await bar.boundingBox())!];
++    expect(a.y).toBeGreaterThanOrEqual(b.y);
++    expect(a.y + a.height).toBeLessThanOrEqual(b.y + b.height);
++    expect(a.width).toBeGreaterThan(60);
++    // Poke, when there is one, right before it
++    const poke = bar.locator('#review-poke');
++    if (await poke.count()) {
++      const p = (await poke.boundingBox())!;
++      expect(a.x - (p.x + p.width)).toBeGreaterThanOrEqual(0);
++      expect(a.x - (p.x + p.width)).toBeLessThanOrEqual(24);
++    }
++  });
++
+   test('a Submit review form left open is there again on its tab; Settings stays open across a switch', async ({
+     page,
+     tasksServer,
+@@ -1353,6 +1404,124 @@ test.describe('the dashboard in the atm app', () => {
+     await expect.poll(async () => Math.round((await box(bar)).x)).toBe(edge);
+   });
+ 
++  // ATM-830 (Hakan, CR-228): tab-focused, the title bar carries the tab's bar and the content starts under it, the same
++  // room on every tab: one constant (--tab-content-top)
++  test('tab-focused: every tab’s content starts the same room under the title bar', async ({ page, tasksServer }) => {
++    await tasksServer.asApp({ layout: 'tab' });
++    tasksServer.use('standard');
++    tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n'));
++    const id = tasksServer.projectId;
++    /** From the title bar's bottom to the first thing drawn in the page: a box with a border or a background, text, an
++     * image or a control, or a page's header (the Overview's centers its name on its logo's height) */
++    const gap = () =>
++      page.evaluate(() => {
++        const bar = document.querySelector('#app-titlebar')!.getBoundingClientRect().bottom;
++        let top = Infinity;
++        for (const el of document.querySelectorAll<HTMLElement>('#app-main *')) {
++          const r = el.getBoundingClientRect();
++          if (r.width === 0 || r.height === 0) continue;
++          const s = getComputedStyle(el);
++          if (s.visibility === 'hidden') continue;
++          const boxed =
++            parseFloat(s.borderTopWidth) > 0 ||
++            (s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.backgroundColor !== 'transparent');
++          const text = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim());
++          if (boxed || text || el.matches('header, img, svg, canvas, input')) top = Math.min(top, r.top);
++        }
++        return Math.round(top - bar);
++      });
++    const pages = [
++      `/projects/${id}/project`,
++      `/projects/${id}/kanban`,
++      `/projects/${id}/timeline`,
++      `/projects/${id}/reviews`,
++      `/projects/${id}/documents`,
++      `/projects/${id}/inbox`,
++      `/projects/${id}/progress`,
++      `/projects/${id}/documents/docs/design.md`,
++      '/projects',
++      '/board',
++      '/timeline',
++      '/reviews',
++      '/progress',
++    ];
++    const gaps: Record<string, number> = {};
++    for (const path of pages) {
++      await page.goto(path);
++      await expect(page.locator('#app-main')).toBeVisible();
++      // Drawn and settled: the same gap twice
++      let last = NaN;
++      await expect
++        .poll(async () => {
++          const now = await gap();
++          const same = now === last;
++          last = now;
++          return same && Number.isFinite(now);
++        })
++        .toBe(true);
++      gaps[path] = last;
++    }
++    console.log('content under the title bar (px):', JSON.stringify(gaps));
++    expect(Object.keys(gaps)).toHaveLength(pages.length);
++    const want = gaps[`/projects/${id}/kanban`];
++    for (const [path, at] of Object.entries(gaps)) expect(Math.abs(at - want), path).toBeLessThanOrEqual(2);
++  });
++
++  // ATM-830 (Hakan, CR-228): what each tab puts in the title bar, tab-focused
++  test('tab-focused: the title bar has the tasks’ search and counts on the task views only; a task’s or a document’s page its own title', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'tab' });
++    tasksServer.use('standard');
++    tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n'));
++    const id = tasksServer.projectId;
++    const bar = page.locator('#app-titlebar');
++    // The Board: the search, Filters, counts and pills up there; its sub-tabs in the tab's content
++    await page.goto(`/projects/${id}/kanban`);
++    await expect(bar.locator('#filters')).toBeVisible();
++    await expect(bar.locator('#subtitle')).toContainText('tasks');
++    await expect(page.locator('#app-main #tab-list')).toBeVisible();
++    await expect(bar.locator('.sub-tab')).toHaveCount(0);
++    const key = (await page.locator('#kanban .kanban-card').first().getAttribute('data-id'))!;
++    // The Timeline and the Overview: none of the tasks' bar
++    for (const view of ['timeline', 'project']) {
++      await page.goto(`/projects/${id}/${view}`);
++      await expect(bar.locator('#dashboard-title')).toBeVisible();
++      await expect(bar.locator('#filters, #subtitle, #in-tab-trail')).toHaveCount(0);
++    }
++    // Analysis: its sub-tabs in the content
++    await page.goto(`/projects/${id}/progress`);
++    await expect(page.locator('#app-main #tab-agents')).toBeVisible();
++    // A task's page: its key and name in the tab title's place, nothing of the tasks' bar; no panel around it
++    await page.goto(`/projects/${id}/tasks/${key}`);
++    await expect(bar.locator('#detail-key')).toBeVisible();
++    await expect(bar.locator('#dashboard-title, #filters, #subtitle')).toHaveCount(0);
++    await expect(page.locator('#task-page .task-page-panel')).toHaveCSS('border-top-width', '0px');
++    // A document's page: "Doc:" and its title, its links; no frame around it
++    await page.goto(`/projects/${id}/documents/docs/design.md`);
++    await expect(bar.locator('#doc-title')).toContainText('design');
++    expect(await bar.locator('#doc-title').evaluate((e) => getComputedStyle(e, '::before').content)).toBe('"Doc: "');
++    await expect(bar.locator('#dashboard-title, #filters, #subtitle')).toHaveCount(0);
++    await expect(page.locator('#doc-page')).toHaveCSS('border-top-width', '0px');
++  });
++
++  test('project-focused, the pages are as on the web: the task’s and the document’s pages in their frames, the tab’s bar under the title bar', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'project' });
++    tasksServer.use('standard');
++    tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n'));
++    const id = tasksServer.projectId;
++    await page.goto(`/projects/${id}/kanban`);
++    await expect(page.locator('.topbar.in-tab #filters')).toBeVisible();
++    await expect(page.locator('#app-titlebar-page')).toHaveCount(0);
++    await page.goto(`/projects/${id}/documents/docs/design.md`);
++    await expect(page.locator('#app-main #doc-title')).toContainText('design');
++    await expect(page.locator('#doc-page')).toHaveCSS('border-top-width', '1px');
++  });
++
+   test('hidden, the sidebar is a rail of icons beside the page; pointing at it shows the sidebar over the page; Show Sidebar pins it (ATM-771)', async ({
+     page,
+     tasksServer,

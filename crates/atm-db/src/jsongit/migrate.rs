@@ -425,7 +425,7 @@ fn drop_key_final(paths: &Paths) -> Result<usize> {
     Ok(dropped)
 }
 
-/// The unfinished tasks labelled `interactive` without a `with`, unless the migration ran already.
+/// The unfinished tasks labeled `interactive` without a `with`, unless the migration ran already.
 fn interactive_tasks(document: &Value, vocab: &Vocabulary) -> Vec<usize> {
     let done = document
         .get("meta")
@@ -455,7 +455,7 @@ fn interactive_tasks(document: &Value, vocab: &Vocabulary) -> Vec<usize> {
         .collect()
 }
 
-/// Tasks labelled `interactive` (work done with the user, T-240) get `with: user` (SR-6.5), once: the change is
+/// Tasks labeled `interactive` (work done with the user, T-240) get `with: user` (SR-6.5), once: the change is
 /// recorded in `meta.migrations`, so a `with` taken off later isn't put back. The label stays. Only unfinished tasks
 /// in `tasks.json`; nothing is written when none has the label. How many tasks it changed.
 fn migrate_interactive(paths: &Paths) -> Result<usize> {
@@ -777,7 +777,7 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> 
     if together > 0 {
         let tasks = some_tasks(together);
         lines.push(format!(
-            "Gave {tasks} labelled interactive `with: user` (done together with you; unattended loops skip them)."
+            "Gave {tasks} labeled interactive `with: user` (done together with you; unattended loops skip them)."
         ));
     }
     let relabelled = count("interactive_label_moved");

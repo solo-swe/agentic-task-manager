@@ -1,0 +1,22 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "fcbb262e883499e75b1d56e7858fb98b58010aed",
+    "head": "e1e87a79a0ca7ee23d4073d3ec9054c2b7080607"
+  },
+  "files": [
+    {
+      "path": "crates/atm-cli/src/commands/claim.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/claims.test.mjs",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-12-01T21:04:45Z"
+}

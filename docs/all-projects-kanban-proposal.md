@@ -37,7 +37,7 @@ All projects   [ Projects | Board ]   [ Search… ]                  [ Group by 
 
 - The All projects page gets **two tabs**, styled like a project's tabs: **Projects** (today's cards, the default)
   and **Board**. The choice is remembered, and `#view=board` links to it.
-- Each card has a **project chip** (logo or monogram and short name, in the project's colour), like the branch chip
+- Each card has a **project chip** (logo or monogram and short name, in the project's color), like the branch chip
   on worktree cards. Clicking a card opens that task in its project; clicking the chip opens the project.
 - **Active only** (shared with the cards view) hides projects with nothing open and nothing done lately.
 - A **search box** that works like a project's search, over the text of the tasks on the board: ID, name,

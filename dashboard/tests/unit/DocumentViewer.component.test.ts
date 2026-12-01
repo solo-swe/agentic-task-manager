@@ -75,6 +75,25 @@ describe('DocumentViewer, with a source of its own', () => {
     expect(on.onclose).toHaveBeenCalledOnce();
   });
 
+  // Hakan, CR-228: in the app every reload answers the document whole (the viewer keeps the one shown when it is the
+  // same, so the page isn't drawn again; jsdom draws no layout, so that part is the app's to see)
+  it('a reload answering the same document keeps it shown; a changed one is shown', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
+    const files = { 'docs/plan.md': '# The plan\n\nShip it.' };
+    const source = roundSource(files);
+    const props = { source, ref: { path: 'docs/plan.md' }, refresh: { every: null, reloadedAt: 1 }, ...handlers() };
+    const { rerender } = render(DocumentViewer, props);
+    const shown = await screen.findByText(/Ship it\./);
+    await rerender({ ...props, refresh: { every: null, reloadedAt: 2 } });
+    await vi.waitFor(() => expect(source.asked).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByText(/Ship it\./)).toBe(shown);
+    files['docs/plan.md'] = '# The plan\n\nShip it today.';
+    await rerender({ ...props, refresh: { every: null, reloadedAt: 3 } });
+    expect(await screen.findByText(/Ship it today\./)).toBeInTheDocument();
+  });
+
   it('a file the source hasn’t says so; with no source, nothing shows', async () => {
     const on = handlers();
     const { unmount } = render(DocumentViewer, {

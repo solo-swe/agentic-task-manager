@@ -34,6 +34,8 @@
     idPrefix?: string;
     /** A tab's name in words: with it, when the tabs don't all fit, a **More ⌄** menu lists those out of view */
     name?: (tab: T) => string;
+    /** A tab drawn compact, as browsers draw pinned tabs: its label's own width, no × (ATM-808) */
+    compact?: (tab: T) => boolean;
   }
   let {
     tabs,
@@ -47,6 +49,7 @@
     ariaLabel = 'Tabs',
     idPrefix = 'title-bar-tab-',
     name,
+    compact,
   }: Props = $props();
 
   const elements: Record<string, HTMLElement> = {};
@@ -255,6 +258,7 @@
       {#each tabs as tab, index (tab.id)}
         <div
           class="title-bar-tab"
+          class:compact={compact?.(tab)}
           class:selected={tab.id === active}
           class:dragging={dragging === tab.id}
           class:sliding={dragging !== null && dragging !== tab.id}
@@ -283,7 +287,7 @@
             onpointercancel={onpointerup}
           ></button>
           <div class="title-bar-tab-label" id="{idPrefix}{tab.id}-label">{@render label(tab)}</div>
-          {#if onclose}
+          {#if onclose && !compact?.(tab)}
             <button
               class="title-bar-tab-close"
               title="Close Tab"
@@ -467,6 +471,11 @@
   }
   .title-bar-tab + .title-bar-tab {
     border-left: none;
+  }
+  /* Compact (a pinned tab, ATM-808): as wide as its icon */
+  .title-bar-tab.compact {
+    flex: 0 0 auto;
+    padding: 0 var(--space-3);
   }
   .title-bar-tab.selected {
     background: var(--bg);

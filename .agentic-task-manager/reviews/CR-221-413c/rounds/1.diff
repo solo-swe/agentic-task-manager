@@ -1,0 +1,1451 @@
+diff --git a/app/src-tauri/build.rs b/app/src-tauri/build.rs
+index e285259c..7fbbc04c 100644
+--- a/app/src-tauri/build.rs
++++ b/app/src-tauri/build.rs
+@@ -53,6 +53,8 @@ fn main() {
+         "decide_inbox_item",
+         "reply_inbox_item",
+         "inbox_asked",
++        "project_timeline",
++        "timeline",
+         "subscribe_links",
+         "check_update",
+         "install_update",
+diff --git a/app/src-tauri/capabilities/main.json b/app/src-tauri/capabilities/main.json
+index 463fbf0b..d3e1e576 100644
+--- a/app/src-tauri/capabilities/main.json
++++ b/app/src-tauri/capabilities/main.json
+@@ -42,6 +42,8 @@
+     "allow-decide-inbox-item",
+     "allow-reply-inbox-item",
+     "allow-inbox-asked",
++    "allow-project-timeline",
++    "allow-timeline",
+     "allow-subscribe-links",
+     "allow-check-update",
+     "allow-install-update",
+diff --git a/app/src-tauri/src/commands.rs b/app/src-tauri/src/commands.rs
+index 9e6661ae..8647c1f0 100644
+--- a/app/src-tauri/src/commands.rs
++++ b/app/src-tauri/src/commands.rs
+@@ -13,12 +13,14 @@ mod inbox;
+ mod reads;
+ mod reviews;
+ mod state;
++mod timeline;
+ mod windows;
+ 
+ pub use inbox::*;
+ pub use reads::*;
+ pub use reviews::*;
+ pub use state::*;
++pub use timeline::*;
+ pub use windows::*;
+ 
+ #[cfg(test)]
+diff --git a/app/src-tauri/src/commands/timeline.rs b/app/src-tauri/src/commands/timeline.rs
+new file mode 100644
+index 00000000..a7c10d29
+--- /dev/null
++++ b/app/src-tauri/src/commands/timeline.rs
+@@ -0,0 +1,79 @@
++//! The timeline's commands (docs/timeline-design.md §4, ATM-816), each the REST route of the same name: a project's
++//! timeline in a window, and All projects' (each project's sprints and releases). Read only.
++
++use atm_common::time::now;
++use atm_lib::timeline::{self, Bucket, across, window_of};
++use serde_json::Value;
++use tauri::State;
++
++use super::reads::{listed_projects, member};
++use super::state::{AppError, AppState, Json};
++
++/// Now, to the minute, as the routes take it
++fn this_minute() -> i64 {
++    let at = now();
++    at - at.rem_euclid(60)
++}
++
++/// `GET …/projects/<p>/timeline?from=&to=&bucket=`: the project's timeline in the window (the last 30 days without
++/// one), task events per `day` or `week` with a bucket.
++///
++/// # Errors
++/// No such workspace or project; a window or bucket that isn't one; data that can't be read.
++#[tauri::command]
++#[specta::specta]
++pub async fn project_timeline(
++    state: State<'_, AppState>,
++    workspace: String,
++    project: String,
++    from: Option<String>,
++    to: Option<String>,
++    bucket: Option<String>,
++) -> Result<Json, AppError> {
++    let now = this_minute();
++    let window = window_of(from.as_deref(), to.as_deref(), now)?;
++    let bucket = bucket
++        .filter(|b| !b.trim().is_empty())
++        .map(|b| Bucket::parse(&b))
++        .transpose()?;
++    let project = member(&state.workspaces, &workspace, &project)?.project()?;
++    Ok(Json(timeline::timeline(&project, window, bucket, now)?))
++}
++
++/// `GET <w>/timeline?from=&to=`: All projects' timeline, each listed project's sprints and releases in the window; a
++/// missing or unreadable project left out.
++///
++/// # Errors
++/// No such workspace; a window that isn't one.
++#[tauri::command]
++#[specta::specta]
++pub async fn timeline(
++    state: State<'_, AppState>,
++    workspace: String,
++    from: Option<String>,
++    to: Option<String>,
++) -> Result<Json, AppError> {
++    let now = this_minute();
++    let window = window_of(from.as_deref(), to.as_deref(), now)?;
++    let projects = listed_projects(&state.workspaces, &workspace)?
++        .iter()
++        .filter(|p| !p.get("missing").and_then(Value::as_bool).unwrap_or(false))
++        .filter_map(|p| {
++            let id = p.get("id").and_then(Value::as_str)?;
++            let name = p
++                .get("summary")
++                .and_then(|s| s.get("key"))
++                .and_then(Value::as_str)
++                .filter(|k| !k.is_empty())
++                .or_else(|| p.get("name").and_then(Value::as_str))
++                .unwrap_or(id);
++            let project = member(&state.workspaces, &workspace, id)
++                .ok()?
++                .project()
++                .ok()?;
++            let shown = timeline::timeline(&project, window, None, now).ok()?;
++            Some((id.to_owned(), name.to_owned(), shown))
++        })
++        .collect();
++    Ok(Json(across(window, projects)))
++}
+diff --git a/app/src-tauri/src/integration_tests.rs b/app/src-tauri/src/integration_tests.rs
+index aacbd615..052a6b49 100644
+--- a/app/src-tauri/src/integration_tests.rs
++++ b/app/src-tauri/src/integration_tests.rs
+@@ -1450,3 +1450,80 @@ fn the_asked_command_reads_what_other_projects_ask_and_only_from_the_apps_page()
+     }
+     std::fs::remove_dir_all(&home).expect("clean up");
+ }
++
++/// ATM-816: the timeline's commands, as their REST routes: a project's (its window, its bucket) and All projects'
++/// (each project's sprints and releases); a window or bucket that isn't one refused; a page from anywhere else can't
++/// call them
++#[test]
++#[cfg_attr(
++    windows,
++    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
++)]
++fn the_timeline_commands_answer_what_their_routes_do_and_only_from_the_apps_page() {
++    let home = a_state_with_a_project("timeline");
++    let (_app, windows) = mock_app(
++        &home,
++        tauri::generate_handler![project_timeline, timeline],
++        &["main"],
++    );
++    let window = &windows[0];
++    let one = call(
++        window,
++        "project_timeline",
++        &json!({"workspace": "work", "project": "abcd1234", "from": "2026-11-01", "to": "2026-11-30", "bucket": "week"}),
++    )
++    .expect("a timeline");
++    assert_eq!(one["from"], json!("2026-11-01T00:00:00Z"), "{one}");
++    assert_eq!(one["to"], json!("2026-11-30T23:59:59Z"), "{one}");
++    assert_eq!(one["bucket"], json!("week"), "{one}");
++    for key in ["sprints", "releases", "tasks", "reviews", "inbox"] {
++        assert!(one[key].is_array(), "{key}: {one}");
++    }
++    // Nothing given: the last 30 days, no bucket
++    let recent = call(
++        window,
++        "project_timeline",
++        &json!({"workspace": "work", "project": "abcd1234"}),
++    )
++    .expect("the last 30 days");
++    assert_eq!(recent["bucket"], Value::Null);
++    let all = call(
++        window,
++        "timeline",
++        &json!({"workspace": "work", "from": "2026-11-01"}),
++    )
++    .expect("All projects'");
++    assert_eq!(
++        all["projects"]
++            .as_array()
++            .map(|p| p.iter().map(|p| p["id"].clone()).collect::<Vec<_>>()),
++        Some(vec![json!("abcd1234")]),
++        "{all}"
++    );
++    assert!(all["projects"][0].get("tasks").is_none(), "{all}");
++    for (command, args) in [
++        (
++            "project_timeline",
++            json!({"workspace": "work", "project": "abcd1234", "bucket": "month"}),
++        ),
++        (
++            "project_timeline",
++            json!({"workspace": "work", "project": "abcd1234", "from": "yesterday"}),
++        ),
++        ("timeline", json!({"workspace": "work", "to": "2026-13-01"})),
++    ] {
++        let refused = call(window, command, &args).expect_err(command);
++        assert_eq!(refused["kind"], json!("invalid"), "{command}: {refused}");
++    }
++    for elsewhere in ELSEWHERE {
++        assert!(
++            tauri::test::get_ipc_response(
++                window,
++                ipc_request("timeline", &json!({"workspace": "work"}), elsewhere)
++            )
++            .is_err(),
++            "timeline answered a page from {elsewhere}"
++        );
++    }
++    std::fs::remove_dir_all(&home).expect("clean up");
++}
+diff --git a/app/src-tauri/src/lib.rs b/app/src-tauri/src/lib.rs
+index def943a5..bc44ed3e 100644
+--- a/app/src-tauri/src/lib.rs
++++ b/app/src-tauri/src/lib.rs
+@@ -34,6 +34,7 @@ use commands::{
+     poke_review, project_review, project_reviews, remove_review_draft, reply_to_review_comment,
+     set_review_tasks, submit_review_decision, update_review_comment, update_review_draft,
+ };
++use commands::{project_timeline, timeline};
+ use external::open_url;
+ use menu::{menu, menu_state, subscribe_menu};
+ use updates::{check_update, install_update, restart_app};
+@@ -95,6 +96,8 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
+         decide_inbox_item,
+         reply_inbox_item,
+         inbox_asked,
++        project_timeline,
++        timeline,
+         subscribe_links::<tauri::Wry>,
+         check_update,
+         install_update,
+diff --git a/crates/atm-api/src/routes.rs b/crates/atm-api/src/routes.rs
+index 78487b3c..40529ad0 100644
+--- a/crates/atm-api/src/routes.rs
++++ b/crates/atm-api/src/routes.rs
+@@ -24,6 +24,7 @@ mod stats;
+ mod tasks;
+ #[cfg(test)]
+ mod test_support;
++mod timeline;
+ mod workspaces;
+ 
+ use std::path::Path;
+@@ -153,6 +154,8 @@ enum ProjectRead<'a> {
+     Inbox,
+     /// The questions other projects' inboxes ask about what it left there (ATM-814)
+     Asked,
++    /// Its timeline (ATM-816)
++    Timeline,
+ }
+ 
+ impl<'a> ProjectRead<'a> {
+@@ -172,6 +175,7 @@ impl<'a> ProjectRead<'a> {
+             ["reviews", review, "drafts"] if !review.is_empty() => Self::Drafts(review),
+             ["inbox"] => Self::Inbox,
+             ["inbox", "asked"] => Self::Asked,
++            ["timeline"] => Self::Timeline,
+             _ => return None,
+         })
+     }
+@@ -203,6 +207,7 @@ fn serve_project_read(
+         ProjectRead::Drafts(review) => reviews::get_drafts(project, review),
+         ProjectRead::Inbox => inbox::get_inbox(project, query, request),
+         ProjectRead::Asked => inbox::get_asked(project, request),
++        ProjectRead::Timeline => timeline::get_timeline(project, query, request),
+     }
+ }
+ 
+@@ -230,6 +235,7 @@ fn serve_workspace_read(
+             workspaces::get_projects(workspace, request)
+         }
+         ["search"] => workspaces::get_search(workspace, query),
++        ["timeline"] => timeline::get_all_timeline(workspace, query, request),
+         ["projects", id, ref rest @ ..] if !id.is_empty() => match ProjectRead::named(rest) {
+             Some(read) => serve_project_read(workspace, id, read, query, request),
+             None => send_error(StatusCode::NOT_FOUND, "not found"),
+@@ -258,6 +264,9 @@ pub fn serve(projects: &Projects, path: &str, query: &str, request: &HeaderMap)
+     if path == "/api/search" {
+         return workspaces::get_search(default, query);
+     }
++    if path == "/api/timeline" {
++        return timeline::get_all_timeline(default, query, request);
++    }
+     // `api/v1/projects/<p>/…`: its tasks, files and reviews; `p/<p>/…`: its claims, worktrees and logo
+     if let Some(rest) = path.strip_prefix("/api/v1/projects/")
+         && let Some((id, route)) = rest.split_once('/')
+@@ -270,7 +279,8 @@ pub fn serve(projects: &Projects, path: &str, query: &str, request: &HeaderMap)
+             | ProjectRead::Reviews
+             | ProjectRead::Review(_)
+             | ProjectRead::Inbox
+-            | ProjectRead::Asked),
++            | ProjectRead::Asked
++            | ProjectRead::Timeline),
+         ) = ProjectRead::named(&route.split('/').collect::<Vec<_>>())
+     {
+         return serve_project_read(default, id, read, query, request);
+diff --git a/crates/atm-api/src/routes/source.rs b/crates/atm-api/src/routes/source.rs
+index a000dea3..914ed47e 100644
+--- a/crates/atm-api/src/routes/source.rs
++++ b/crates/atm-api/src/routes/source.rs
+@@ -16,6 +16,7 @@ use atm_lib::review_requests::{
+ };
+ use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
+ use atm_lib::stats::StatsQuery;
++use atm_lib::timeline::{Bucket, Window};
+ use atm_lib::workspaces::{Member, Workspace, Workspaces, file_stamp};
+ use serde_json::{Map, Value};
+ 
+@@ -155,6 +156,11 @@ pub trait ProjectSource {
+     /// # Errors
+     /// The project can't be read, or has no name to be known by elsewhere.
+     fn asked_of(&self) -> Result<Vec<Value>>;
++    /// Its timeline in `window` (ATM-816), task events per `bucket` when given, as of `now`.
++    ///
++    /// # Errors
++    /// The project or its data can't be read.
++    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Value>;
+     /// Its inbox, to change as the user at the machine (never an agent's identity).
+     ///
+     /// # Errors
+@@ -436,6 +442,10 @@ impl ProjectSource for Member {
+     fn asked_of(&self) -> Result<Vec<Value>> {
+         inbox::asked_of(&self.project()?)
+     }
++
++    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Value> {
++        atm_lib::timeline::timeline(&self.project()?, window, bucket, now)
++    }
+ }
+ 
+ impl InboxChanges for Project {
+diff --git a/crates/atm-api/src/routes/test_support.rs b/crates/atm-api/src/routes/test_support.rs
+index b9fa3373..67ab88ef 100644
+--- a/crates/atm-api/src/routes/test_support.rs
++++ b/crates/atm-api/src/routes/test_support.rs
+@@ -15,6 +15,7 @@ use atm_lib::review_requests::{
+ };
+ use atm_lib::reviews::{CommentId, ReviewHeader, ReviewId, ReviewRef, Status};
+ use atm_lib::stats::StatsQuery;
++use atm_lib::timeline::{Bucket, Window};
+ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+ use axum::response::Response;
+ use serde_json::{Map, Value, json};
+@@ -63,6 +64,8 @@ pub(super) enum Call {
+     RemoveDraft(ReviewRef, String),
+     Inbox(Listing, bool),
+     Asked,
++    /// The project's timeline: its ID, the window, the bucket, now
++    Timeline(String, Window, Option<Bucket>, i64),
+     InboxAsUser,
+     AddItem(NewItem),
+     EditItem(String, ItemEdit),
+@@ -169,6 +172,8 @@ pub(super) struct FakeProject {
+     pub inbox_changes: Result<Result<Value>>,
+     /// What *Asked of you* answers (ATM-814)
+     pub asked: Result<Vec<Value>>,
++    /// What its timeline answers (ATM-816)
++    pub timeline: Result<Value>,
+     /// What listing its documents answers (ATM-765)
+     pub documents: Result<Value>,
+     /// What its documents' listing is made from: none without git
+@@ -196,6 +201,9 @@ impl Default for FakeProject {
+             inbox: Ok(json!({"items": [], "created": 0, "discarded": 0, "injected": 0})),
+             inbox_changes: Ok(Ok(json!({"id": "IN-1", "state": "created"}))),
+             asked: Ok(Vec::new()),
++            timeline: Ok(
++                json!({"sprints": [], "releases": [], "tasks": [], "reviews": [], "inbox": []}),
++            ),
+             documents: Ok(
+                 json!({"documents": [{"path": "README.md", "title": "Read me"}], "submodules": [], "more": 0}),
+             ),
+@@ -472,6 +480,12 @@ impl ProjectSource for Bound<FakeProject> {
+         self.fake.asked.clone()
+     }
+ 
++    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Value> {
++        self.calls
++            .note(Call::Timeline(self.id.clone(), window, bucket, now));
++        self.fake.timeline.clone()
++    }
++
+     fn inbox_as_user(&self) -> Result<Box<dyn InboxChanges>> {
+         self.calls.note(Call::InboxAsUser);
+         Ok(Box::new(Bound {
+diff --git a/crates/atm-api/src/routes/timeline.rs b/crates/atm-api/src/routes/timeline.rs
+new file mode 100644
+index 00000000..d411d3ca
+--- /dev/null
++++ b/crates/atm-api/src/routes/timeline.rs
+@@ -0,0 +1,130 @@
++//! A project's timeline and All projects' (docs/timeline-design.md §4, ATM-816): what happened in a window of time, and
++//! what is planned in it, one atm-lib read each (`timeline`). Read only, under the read routes' checks.
++//!
++//! | Method | Resource | Does |
++//! |---|---|---|
++//! | GET | `projects/<p>/timeline?from=&to=&bucket=` | the project's events in the window, task events per `day` or `week` with a bucket |
++//! | GET | `<w>/timeline?from=&to=` | each project's sprints and releases in the window (All projects') |
++//!
++//! `from` and `to` are dates (`2026-11-30`) or times; without them, the last 30 days. *Now* is to the minute, so a
++//! sprint or review still going changes the answer (and its `ETag`) once a minute, not on every poll.
++
++use atm_common::time::now;
++use atm_lib::timeline::{Bucket, Window, across, window_of};
++use axum::http::{HeaderMap, StatusCode};
++use axum::response::Response;
++use serde_json::Value;
++
++use super::query::parameter;
++use super::source::{ProjectSource, WorkspaceSource};
++use super::{error_response, etag, not_modified, ok_json, stamped, unchanged};
++use crate::send_error;
++
++/// Now, to the minute
++fn this_minute() -> i64 {
++    let at = now();
++    at - at.rem_euclid(60)
++}
++
++/// The window and the bucket a query names, or why not
++fn window_and_bucket(query: &str, now: i64) -> atm_common::Result<(Window, Option<Bucket>)> {
++    let window = window_of(
++        Some(&parameter(query, "from")),
++        Some(&parameter(query, "to")),
++        now,
++    )?;
++    let bucket = parameter(query, "bucket");
++    let bucket = if bucket.is_empty() {
++        None
++    } else {
++        Some(Bucket::parse(&bucket)?)
++    };
++    Ok((window, bucket))
++}
++
++/// The answer, tagged by what it holds: a poll of it unchanged is a 304
++fn tagged(answer: &Value, request: &HeaderMap) -> Response {
++    let tag = etag(answer);
++    if unchanged(request, &tag) {
++        return not_modified(&tag, &[]);
++    }
++    ok_json(&stamped(answer.clone()), Some(&tag))
++}
++
++/// `GET …/projects/<p>/timeline?from=&to=&bucket=`: the project's timeline in the window
++pub(super) fn get_timeline(
++    project: &dyn ProjectSource,
++    query: &str,
++    request: &HeaderMap,
++) -> Response {
++    get_timeline_at(project, query, request, this_minute())
++}
++
++fn get_timeline_at(
++    project: &dyn ProjectSource,
++    query: &str,
++    request: &HeaderMap,
++    now: i64,
++) -> Response {
++    let (window, bucket) = match window_and_bucket(query, now) {
++        Ok(asked) => asked,
++        Err(e) => return error_response(&e),
++    };
++    match project.timeline(window, bucket, now) {
++        Ok(timeline) => tagged(&timeline, request),
++        Err(e) => error_response(&e),
++    }
++}
++
++/// `GET <w>/timeline?from=&to=`: each of the workspace's projects there with its sprints and releases in the window;
++/// one that can't be read, or is missing, is left out
++pub(super) fn get_all_timeline(
++    workspace: &dyn WorkspaceSource,
++    query: &str,
++    request: &HeaderMap,
++) -> Response {
++    get_all_timeline_at(workspace, query, request, this_minute())
++}
++
++fn get_all_timeline_at(
++    workspace: &dyn WorkspaceSource,
++    query: &str,
++    request: &HeaderMap,
++    now: i64,
++) -> Response {
++    let window = match window_and_bucket(query, now) {
++        Ok((window, None)) => window,
++        Ok((_, Some(_))) => {
++            return send_error(
++                StatusCode::BAD_REQUEST,
++                "All projects' timeline has no tasks to bucket",
++            );
++        }
++        Err(e) => return error_response(&e),
++    };
++    let listed = (workspace.projects().projects)();
++    let projects = listed
++        .iter()
++        .filter(|p| !p.get("missing").and_then(Value::as_bool).unwrap_or(false))
++        .filter_map(|p| {
++            let id = p.get("id").and_then(Value::as_str)?;
++            let name = p
++                .get("summary")
++                .and_then(|s| s.get("key"))
++                .and_then(Value::as_str)
++                .filter(|k| !k.is_empty())
++                .or_else(|| p.get("name").and_then(Value::as_str))
++                .unwrap_or(id);
++            let timeline = workspace
++                .project(id)
++                .ok()?
++                .timeline(window, None, now)
++                .ok()?;
++            Some((id.to_owned(), name.to_owned(), timeline))
++        })
++        .collect();
++    tagged(&across(window, projects), request)
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-api/src/routes/timeline/tests.rs b/crates/atm-api/src/routes/timeline/tests.rs
+new file mode 100644
+index 00000000..d6968e71
+--- /dev/null
++++ b/crates/atm-api/src/routes/timeline/tests.rs
+@@ -0,0 +1,191 @@
++//! The timeline's rules (what each kind of event is, the window's edges, the buckets) are atm-lib's and its tests'.
++//! Here: the window and bucket each query becomes, the status each answer becomes, the `ETag`, and All projects' read
++//! over the workspace's projects.
++
++use atm_common::Error;
++use serde_json::json;
++
++use super::super::test_support::{Call, Fake, FakeProject, answer, bound, having, plain, refusals};
++use super::*;
++
++/// Now: 2026-11-20T12:00:00Z, a minute's start
++const NOW: i64 = NOVEMBER + 19 * DAY + 12 * 3_600;
++const DAY: i64 = 86_400;
++/// 2026-11-01T00:00:00Z
++const NOVEMBER: i64 = 1_793_491_200;
++
++#[test]
++fn the_query_names_the_window_and_the_bucket_the_last_30_days_by_default() {
++    for (query, from, to, bucket) in [
++        ("", NOW - 30 * DAY, NOW, None),
++        ("bucket=week", NOW - 30 * DAY, NOW, Some(Bucket::Week)),
++        (
++            "from=2026-11-01&to=2026-11-02&bucket=day",
++            NOVEMBER,
++            NOVEMBER + 2 * DAY - 1,
++            Some(Bucket::Day),
++        ),
++        ("from=&to=&bucket=", NOW - 30 * DAY, NOW, None),
++    ] {
++        let (project, calls) = bound(FakeProject::default());
++        let got = answer(get_timeline_at(project.as_ref(), query, &plain(), NOW));
++        assert_eq!(got.status, StatusCode::OK, "{query}");
++        assert_eq!(
++            calls.taken(),
++            [Call::Timeline(
++                "p1".into(),
++                Window { from, to },
++                bucket,
++                NOW
++            )],
++            "{query}"
++        );
++    }
++}
++
++#[test]
++fn a_window_or_bucket_that_isnt_one_is_a_bad_request_before_atm_lib_is_asked() {
++    for query in [
++        "from=yesterday",
++        "to=2026-13-01",
++        "from=2026-11-30&to=2026-11-01",
++        "bucket=month",
++    ] {
++        let (project, calls) = bound(FakeProject::default());
++        let got = answer(get_timeline_at(project.as_ref(), query, &plain(), NOW));
++        assert_eq!(got.status, StatusCode::BAD_REQUEST, "{query}");
++        assert_eq!(calls.taken(), Vec::<Call>::new(), "{query}");
++    }
++}
++
++#[test]
++fn the_timeline_is_atm_libs_answer_with_an_etag_a_poll_of_it_unchanged_is_a_304() {
++    let timeline = json!({"sprints": [{"id": "S1"}], "tasks": [{"key": "A-1"}]});
++    let (project, _) = bound(FakeProject {
++        timeline: Ok(timeline.clone()),
++        ..FakeProject::default()
++    });
++    let got = answer(get_timeline_at(project.as_ref(), "", &plain(), NOW));
++    assert_eq!(got.unstamped(), timeline);
++    let tag = got.tag();
++    assert_eq!(
++        answer(get_timeline_at(project.as_ref(), "", &having(&tag), NOW)).status,
++        StatusCode::NOT_MODIFIED
++    );
++    // Another answer, another tag
++    let (changed, _) = bound(FakeProject::default());
++    assert_eq!(
++        answer(get_timeline_at(changed.as_ref(), "", &having(&tag), NOW)).status,
++        StatusCode::OK
++    );
++}
++
++#[test]
++fn each_refusal_of_the_timeline_is_its_status() {
++    for (error, status) in refusals() {
++        let (project, _) = bound(FakeProject {
++            timeline: Err(error.clone()),
++            ..FakeProject::default()
++        });
++        let got = answer(get_timeline_at(project.as_ref(), "", &plain(), NOW));
++        assert_eq!(got.status, status, "{error}");
++        assert_eq!(got.json(), json!({"error": error.to_string()}));
++    }
++}
++
++/// A workspace listing `p1` (its key ATM), `p2` (no key: its name), `gone` (missing) and `broken` (refused to open)
++fn workspace() -> Fake {
++    let one = FakeProject {
++        timeline: Ok(json!({"sprints": [{"id": "S1"}], "releases": [], "tasks": [{"key": "A-1"}]})),
++        ..FakeProject::default()
++    };
++    let mut fake = Fake::with(one.clone());
++    let listed = &mut fake.workspaces[0].1;
++    listed.projects = vec![
++        json!({"id": "p1", "name": "Agentic", "summary": {"key": "ATM"}}),
++        json!({"id": "p2", "name": "Second", "summary": {"key": ""}}),
++        json!({"id": "gone", "name": "Gone", "missing": true}),
++        json!({"id": "broken", "name": "Broken"}),
++    ];
++    listed.members = vec![
++        ("p1".into(), Ok(one.clone())),
++        (
++            "p2".into(),
++            Ok(FakeProject {
++                timeline: Ok(json!({"sprints": [], "releases": [{"id": "1.0"}]})),
++                ..FakeProject::default()
++            }),
++        ),
++        ("broken".into(), Err(Error::Refused("unreadable".into()))),
++    ];
++    fake
++}
++
++#[test]
++fn all_projects_have_each_listed_project_s_sprints_and_releases_the_missing_and_unreadable_left_out()
++ {
++    let (projects, calls) = workspace().projects();
++    let default = projects.source.default_workspace();
++    let got = answer(get_all_timeline_at(
++        default.as_ref(),
++        "from=2026-11-01&to=2026-11-30",
++        &plain(),
++        NOW,
++    ));
++    assert_eq!(got.status, StatusCode::OK);
++    let body = got.unstamped();
++    assert_eq!(body["from"], "2026-11-01T00:00:00Z");
++    assert_eq!(
++        body["projects"],
++        json!([
++            {"id": "p1", "name": "ATM", "sprints": [{"id": "S1"}], "releases": []},
++            {"id": "p2", "name": "Second", "sprints": [], "releases": [{"id": "1.0"}]},
++        ])
++    );
++    // Each project asked for the window, without a bucket
++    let window = Window {
++        from: NOVEMBER,
++        to: NOVEMBER + 30 * DAY - 1,
++    };
++    let asked: Vec<Call> = calls
++        .taken()
++        .into_iter()
++        .filter(|c| matches!(c, Call::Timeline(..)))
++        .collect();
++    assert_eq!(
++        asked,
++        [
++            Call::Timeline("p1".into(), window, None, NOW),
++            Call::Timeline("p2".into(), window, None, NOW)
++        ]
++    );
++    // Tagged: a poll of it unchanged is a 304
++    let tag = got.tag();
++    assert_eq!(
++        answer(get_all_timeline_at(
++            default.as_ref(),
++            "from=2026-11-01&to=2026-11-30",
++            &having(&tag),
++            NOW
++        ))
++        .status,
++        StatusCode::NOT_MODIFIED
++    );
++}
++
++#[test]
++fn all_projects_take_no_bucket_and_a_bad_window_is_a_bad_request() {
++    let (projects, _) = workspace().projects();
++    let default = projects.source.default_workspace();
++    for query in ["bucket=day", "from=nope"] {
++        let got = answer(get_all_timeline_at(default.as_ref(), query, &plain(), NOW));
++        assert_eq!(got.status, StatusCode::BAD_REQUEST, "{query}");
++    }
++}
++
++#[test]
++fn now_is_to_the_minute() {
++    let at = this_minute();
++    assert_eq!(at % 60, 0);
++    assert!(now() - at < 60);
++}
+diff --git a/crates/atm-cli/src/commands/project.rs b/crates/atm-cli/src/commands/project.rs
+index 9d1a5fe5..0f7c0fcc 100644
+--- a/crates/atm-cli/src/commands/project.rs
++++ b/crates/atm-cli/src/commands/project.rs
+@@ -63,6 +63,19 @@ pub enum ProjectCommand {
+         #[arg(long)]
+         to: Option<i64>,
+     },
++    /// What happened in a window of time, and what is planned in it: sprints, releases, tasks started and done,
++    /// reviews, inbox items; oldest first, newest last (the last 30 days by default).
++    Timeline {
++        /// The window's start: a date (2026-11-01) or a time (ISO 8601); 30 days before its end by default
++        #[arg(long)]
++        from: Option<String>,
++        /// The window's end: a date (its whole day) or a time; now by default
++        #[arg(long)]
++        to: Option<String>,
++        /// Sum the tasks started and done per day or week
++        #[arg(long)]
++        bucket: Option<String>,
++    },
+     /// The project's vocabularies: its statuses, types and priorities.
+     #[command(subcommand)]
+     Vocab(VocabCommand),
+@@ -83,6 +96,55 @@ pub enum KeyCommand {
+     },
+ }
+ 
++/// `atm project stats`: the project's stats, progress and forecast, as the dashboard gets them (ATM-722)
++fn stats(tasks: Vec<String>, from: Option<i64>, to: Option<i64>, cwd: &Path) -> Result<()> {
++    let query = StatsQuery {
++        tasks: (!tasks.is_empty()).then(|| tasks.into_iter().collect()),
++        from,
++        to,
++    };
++    let now = atm_common::time::now() * 1000;
++    print_json(&project_stats(&Project::open_tolerant(cwd)?, &query, now)?);
++    Ok(())
++}
++
++/// `atm project timeline` (docs/timeline-design.md §4, ATM-816): the project's timeline in a window, as the routes give
++/// it with `--json`, else a plain list, oldest first, for an agent's or a person's look back.
++fn timeline(
++    from: Option<&str>,
++    to: Option<&str>,
++    bucket: Option<&str>,
++    ctx: Context,
++    cwd: &Path,
++) -> Result<()> {
++    use atm_lib::timeline::{Bucket, lines, timeline, window_of};
++    let now = atm_common::time::now();
++    let window = window_of(from, to, now)?;
++    let bucket = bucket
++        .filter(|b| !b.trim().is_empty())
++        .map(Bucket::parse)
++        .transpose()?;
++    let shown = timeline(&Project::open(cwd)?, window, bucket, now)?;
++    if ctx.json {
++        print_json(&shown);
++        return Ok(());
++    }
++    let (start, end) = (
++        shown["from"].as_str().unwrap_or(""),
++        shown["to"].as_str().unwrap_or(""),
++    );
++    let listed = lines(&shown);
++    if listed.is_empty() {
++        println!("Nothing happened from {start} to {end}, and nothing is planned then.");
++        return Ok(());
++    }
++    println!("From {start} to {end}:");
++    for (at, what) in listed {
++        println!("  {at}  {what}");
++    }
++    Ok(())
++}
++
+ fn key(command: KeyCommand, ctx: Context, cwd: &Path) -> Result<()> {
+     match command {
+         KeyCommand::Show => {
+@@ -390,15 +452,9 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
+             print_json(&atm_lib::summary::project_summary(&Project::open(cwd)?)?);
+             Ok(())
+         }
+-        ProjectCommand::Stats { tasks, from, to } => {
+-            let query = StatsQuery {
+-                tasks: (!tasks.is_empty()).then(|| tasks.into_iter().collect()),
+-                from,
+-                to,
+-            };
+-            let now = atm_common::time::now() * 1000;
+-            print_json(&project_stats(&Project::open_tolerant(cwd)?, &query, now)?);
+-            Ok(())
++        ProjectCommand::Stats { tasks, from, to } => stats(tasks, from, to, cwd),
++        ProjectCommand::Timeline { from, to, bucket } => {
++            timeline(from.as_deref(), to.as_deref(), bucket.as_deref(), ctx, cwd)
+         }
+         ProjectCommand::Vocab(command) => vocab(command, ctx, cwd),
+         ProjectCommand::Key(command) => key(command, ctx, cwd),
+diff --git a/crates/atm-lib/src/timeline.rs b/crates/atm-lib/src/timeline.rs
+index 1d6c2616..359f1651 100644
+--- a/crates/atm-lib/src/timeline.rs
++++ b/crates/atm-lib/src/timeline.rs
+@@ -374,5 +374,179 @@ pub fn timeline(
+     ))
+ }
+ 
++/// How long a window is when its start isn't given: 30 days back from its end
++const DEFAULT_DAYS: i64 = 30;
++const DAY: i64 = 86_400;
++
++/// A time a query names: a date (`2026-11-30`), its day's start (`end`: its last second), or a time (ISO 8601)
++fn time_of(text: &str, end: bool) -> Result<i64> {
++    let text = text.trim();
++    let parsed = if text.len() == 10 {
++        parse_iso(&format!("{text}T00:00:00Z")).map(|t| if end { t + DAY - 1 } else { t })
++    } else {
++        parse_iso(text)
++    };
++    parsed.ok_or_else(|| {
++        Error::Invalid(format!(
++            "{text:?}: a date is YYYY-MM-DD, or a time in ISO 8601"
++        ))
++    })
++}
++
++/// The window a request names (ATM-816, the routes, the app's commands and `atm project timeline`): `from` and `to`, a
++/// date or a time each; without `to`, up to `now`; without `from`, the 30 days before `to`. A blank value is no
++/// value.
++///
++/// # Errors
++/// `Invalid` for a date or time that isn't one, or a window that ends before it starts.
++pub fn window_of(from: Option<&str>, to: Option<&str>, now: i64) -> Result<Window> {
++    fn given(v: Option<&str>) -> Option<&str> {
++        v.map(str::trim).filter(|v| !v.is_empty())
++    }
++    let to = given(to).map_or(Ok(now), |t| time_of(t, true))?;
++    let from = given(from).map_or(Ok(to - DEFAULT_DAYS * DAY), |f| time_of(f, false))?;
++    Window::new(from, to)
++}
++
++/// All projects' timeline (ATM-816, docs/timeline-design.md §3): each project's sprints and releases only (no tasks,
++/// reviews or inbox there), from each one's timeline, `(id, name, timeline)`, in the order given.
++#[must_use]
++pub fn across(window: Window, projects: Vec<(String, String, Value)>) -> Value {
++    json!({
++        "from": format_iso(window.from), "to": format_iso(window.to),
++        "projects": projects.into_iter().map(|(id, name, timeline)| json!({
++            "id": id, "name": name,
++            "sprints": timeline.get("sprints").cloned().unwrap_or_else(|| json!([])),
++            "releases": timeline.get("releases").cloned().unwrap_or_else(|| json!([])),
++        })).collect::<Vec<_>>(),
++    })
++}
++
++/// `v`'s `key`, as text (none: empty)
++fn word(v: &Value, key: &str) -> String {
++    v.get(key).and_then(Value::as_str).unwrap_or("").to_owned()
++}
++
++/// A sprint's lines: planned (with its due date), or started, and closed when it was
++fn sprint_lines(sprint: &Value) -> Vec<(String, String)> {
++    let name = word(sprint, "name");
++    if word(sprint, "state") == "planned" {
++        return vec![(
++            word(sprint, "start"),
++            format!("sprint planned: {name} (due {})", word(sprint, "due")),
++        )];
++    }
++    let mut lines = vec![(word(sprint, "start"), format!("sprint started: {name}"))];
++    if word(sprint, "state") == "closed" {
++        lines.push((word(sprint, "end"), format!("sprint closed: {name}")));
++    }
++    lines
++}
++
++/// A review's lines: opened, each round, and its decision when it has one
++fn review_lines(review: &Value) -> Vec<(String, String)> {
++    let (reference, title) = (word(review, "reference"), word(review, "title"));
++    let mut lines = vec![(
++        word(review, "opened"),
++        format!("review opened: {reference} {title}"),
++    )];
++    for round in review
++        .get("rounds")
++        .and_then(Value::as_array)
++        .into_iter()
++        .flatten()
++    {
++        lines.push((
++            round.as_str().unwrap_or("").to_owned(),
++            format!("review round: {reference}"),
++        ));
++    }
++    if let Some(decided) = review.get("decided").and_then(Value::as_str) {
++        lines.push((
++            decided.to_owned(),
++            format!("review {}: {reference}", word(review, "status")),
++        ));
++    }
++    lines
++}
++
++/// A timeline as a plain list, oldest first, newest last (`atm project timeline`, docs/timeline-design.md §4): each
++/// event's time and what it was, in words.
++#[must_use]
++pub fn lines(timeline: &Value) -> Vec<(String, String)> {
++    let list = |key: &str| {
++        timeline
++            .get(key)
++            .and_then(Value::as_array)
++            .cloned()
++            .unwrap_or_default()
++    };
++    let mut lines: Vec<(String, String)> = Vec::new();
++    for sprint in list("sprints") {
++        lines.extend(sprint_lines(&sprint));
++    }
++    for release in list("releases") {
++        let planned = release
++            .get("planned")
++            .and_then(Value::as_bool)
++            .unwrap_or(false);
++        let what = if planned {
++            "release planned"
++        } else {
++            "released"
++        };
++        lines.push((
++            word(&release, "at"),
++            format!("{what}: {}", word(&release, "name")),
++        ));
++    }
++    for task in list("tasks") {
++        if task.get("start").is_some() {
++            let count = |k: &str| task.get(k).and_then(Value::as_u64).unwrap_or(0);
++            let per = timeline
++                .get("bucket")
++                .and_then(Value::as_str)
++                .unwrap_or("day");
++            lines.push((
++                word(&task, "start"),
++                format!(
++                    "tasks this {per}: {} started, {} done",
++                    count("started"),
++                    count("done")
++                ),
++            ));
++        } else {
++            lines.push((
++                word(&task, "at"),
++                format!(
++                    "task {}: {} {}",
++                    word(&task, "kind"),
++                    word(&task, "key"),
++                    word(&task, "name")
++                ),
++            ));
++        }
++    }
++    for review in list("reviews") {
++        lines.extend(review_lines(&review));
++    }
++    for item in list("inbox") {
++        lines.push((
++            word(&item, "at"),
++            format!("inbox {}: {}", word(&item, "kind"), word(&item, "id")),
++        ));
++    }
++    // The window's own events only: a sprint or a review that began before it is drawn across it, but its start isn't
++    // one of the window's events (the times are all `format_iso`'s, so they compare as text). Oldest first, in the
++    // order above when at the same time
++    let edge = |key: &str| timeline.get(key).and_then(Value::as_str);
++    lines.retain(|(at, _)| {
++        edge("from").is_none_or(|from| at.as_str() >= from)
++            && edge("to").is_none_or(|to| at.as_str() <= to)
++    });
++    lines.sort_by(|a, b| a.0.cmp(&b.0));
++    lines
++}
++
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/atm-lib/src/timeline/tests.rs b/crates/atm-lib/src/timeline/tests.rs
+index b318b06e..c8227cac 100644
+--- a/crates/atm-lib/src/timeline/tests.rs
++++ b/crates/atm-lib/src/timeline/tests.rs
+@@ -330,3 +330,143 @@ fn a_project_s_timeline_reads_its_store_the_archive_included() {
+     assert_eq!(timeline["inbox"][0]["id"], "IN-1");
+     assert_eq!(timeline["reviews"], json!([]), "no folder: no reviews");
+ }
++
++// ATM-816: what the routes, the app's commands and `atm project timeline` take and give
++
++#[test]
++fn a_requests_window_dates_or_times_the_last_30_days_by_default() {
++    let now = t(NOW);
++    let window = |from: Option<&str>, to: Option<&str>| window_of(from, to, now);
++    let day = 86_400;
++    // Nothing given: the 30 days up to now; blank is nothing
++    assert_eq!(
++        window(None, None).unwrap(),
++        Window {
++            from: now - 30 * day,
++            to: now
++        }
++    );
++    assert_eq!(
++        window(Some(" "), Some("")).unwrap(),
++        window(None, None).unwrap()
++    );
++    // Dates: from the start of `from`'s day to the end of `to`'s
++    assert_eq!(
++        window(Some("2026-11-01"), Some("2026-11-30")).unwrap(),
++        Window {
++            from: t("2026-11-01T00:00:00Z"),
++            to: t("2026-11-30T23:59:59Z")
++        }
++    );
++    // Times as they are; `to` alone: the 30 days before it
++    assert_eq!(
++        window(Some("2026-11-01T08:00:00Z"), None).unwrap(),
++        Window {
++            from: t("2026-11-01T08:00:00Z"),
++            to: now
++        }
++    );
++    assert_eq!(
++        window(None, Some("2026-11-30")).unwrap().from,
++        t("2026-11-30T23:59:59Z") - 30 * day
++    );
++    // One day: both its edges
++    let one = window(Some("2026-11-05"), Some("2026-11-05")).unwrap();
++    assert_eq!(one.to - one.from, day - 1);
++    for (from, to) in [
++        (Some("yesterday"), None),
++        (None, Some("2026-13-40")),
++        (Some("2026-11-30"), Some("2026-11-01")),
++    ] {
++        assert!(
++            matches!(window(from, to), Err(Error::Invalid(_))),
++            "{from:?} {to:?}"
++        );
++    }
++}
++
++#[test]
++fn all_projects_have_their_sprints_and_releases_only_each_named() {
++    let one = json!({"sprints": [{"id": "S1"}], "releases": [{"id": "1.0"}], "tasks": [{"key": "A-1"}],
++        "reviews": [{"reference": "CR-1"}], "inbox": [{"id": "IN-1"}]});
++    let all = across(
++        november(),
++        vec![
++            ("a".into(), "ATM".into(), one),
++            ("b".into(), "LFB".into(), json!({})),
++        ],
++    );
++    assert_eq!(all["from"], "2026-11-01T00:00:00Z");
++    assert_eq!(
++        all["projects"],
++        json!([
++            {"id": "a", "name": "ATM", "sprints": [{"id": "S1"}], "releases": [{"id": "1.0"}]},
++            {"id": "b", "name": "LFB", "sprints": [], "releases": []},
++        ])
++    );
++    assert_eq!(across(november(), Vec::new())["projects"], json!([]));
++}
++
++#[test]
++fn the_plain_list_has_each_event_in_words_oldest_first() {
++    let timeline = json!({
++        "bucket": null,
++        "sprints": [
++            {"name": "One", "state": "closed", "start": "2026-11-02T09:00:00Z", "end": "2026-11-09T09:00:00Z"},
++            {"name": "Two", "state": "active", "start": "2026-11-10T09:00:00Z", "end": "2026-11-20T12:00:00Z"},
++            {"name": "Three", "state": "planned", "start": "2026-11-25T00:00:00Z", "due": "2026-11-25"},
++        ],
++        "releases": [{"name": "0.45.0", "at": "2026-11-09T10:00:00Z", "planned": false},
++                     {"name": "0.46.0", "at": "2026-11-28T00:00:00Z", "planned": true}],
++        "tasks": [{"at": "2026-11-03T10:00:00Z", "kind": "started", "key": "A-1", "name": "Do it"},
++                  {"at": "2026-11-04T10:00:00Z", "kind": "done", "key": "A-1", "name": "Do it"}],
++        "reviews": [{"reference": "CR-7", "title": "Look", "status": "approved", "opened": "2026-11-04T11:00:00Z",
++                     "decided": "2026-11-05T11:00:00Z", "rounds": ["2026-11-04T11:00:00Z"]}],
++        "inbox": [{"at": "2026-11-06T08:00:00Z", "kind": "added", "id": "IN-3"}],
++    });
++    let listed: Vec<String> = lines(&timeline)
++        .into_iter()
++        .map(|(at, what)| format!("{at} {what}"))
++        .collect();
++    assert_eq!(
++        listed,
++        [
++            "2026-11-02T09:00:00Z sprint started: One",
++            "2026-11-03T10:00:00Z task started: A-1 Do it",
++            "2026-11-04T10:00:00Z task done: A-1 Do it",
++            "2026-11-04T11:00:00Z review opened: CR-7 Look",
++            "2026-11-04T11:00:00Z review round: CR-7",
++            "2026-11-05T11:00:00Z review approved: CR-7",
++            "2026-11-06T08:00:00Z inbox added: IN-3",
++            "2026-11-09T09:00:00Z sprint closed: One",
++            "2026-11-09T10:00:00Z released: 0.45.0",
++            "2026-11-10T09:00:00Z sprint started: Two",
++            "2026-11-25T00:00:00Z sprint planned: Three (due 2026-11-25)",
++            "2026-11-28T00:00:00Z release planned: 0.46.0",
++        ]
++    );
++    // Bucketed tasks: a line per bucket
++    let weekly = json!({"bucket": "week", "tasks": [{"start": "2026-11-02T00:00:00Z", "started": 3, "done": 2}]});
++    assert_eq!(
++        lines(&weekly),
++        [(
++            "2026-11-02T00:00:00Z".to_owned(),
++            "tasks this week: 3 started, 2 done".to_owned()
++        )]
++    );
++    assert_eq!(lines(&json!({})), Vec::<(String, String)>::new());
++    // Only the window's own events: a review opened before it, still open across it, lists its round in it only
++    let across_it = json!({
++        "from": "2026-11-10T00:00:00Z", "to": "2026-11-20T23:59:59Z",
++        "reviews": [{"reference": "CR-1", "title": "Long", "status": "waiting", "opened": "2026-10-01T00:00:00Z",
++                     "decided": null, "rounds": ["2026-11-12T00:00:00Z"]}],
++        "sprints": [{"name": "Long", "state": "closed", "start": "2026-10-20T00:00:00Z", "end": "2026-11-25T00:00:00Z"}],
++    });
++    assert_eq!(
++        lines(&across_it),
++        [(
++            "2026-11-12T00:00:00Z".to_owned(),
++            "review round: CR-1".to_owned()
++        )]
++    );
++}
+diff --git a/dashboard/src/lib/api/ipc.ts b/dashboard/src/lib/api/ipc.ts
+index 819737af..7a7c0995 100644
+--- a/dashboard/src/lib/api/ipc.ts
++++ b/dashboard/src/lib/api/ipc.ts
+@@ -78,6 +78,11 @@ function roundOf(query: URLSearchParams, name: string): number | undefined {
+   return given ? Number(given) : undefined;
+ }
+ 
++/** A timeline's window, as its routes take it (ATM-816): `from` and `to`, none when not given */
++function windowOf(query: URLSearchParams): { from?: string; to?: string } {
++  return { from: query.get('from') || undefined, to: query.get('to') || undefined };
++}
++
+ /** A project's route (`tasks`, `documents`, `reviews/<CR>`, …) as its command */
+ function projectCall(workspace: string, project: string, route: string[], query: URLSearchParams): Call | null {
+   const at = { workspace, project };
+@@ -115,6 +120,12 @@ function projectCall(workspace: string, project: string, route: string[], query:
+         args: { ...at, path: query.get('path') ?? '', at: query.get('at') || undefined },
+         image: true,
+       };
++    case 'timeline':
++      // Its timeline (ATM-816): a window, and the bucket its zoom needs
++      return {
++        command: 'project_timeline',
++        args: { ...at, ...windowOf(query), bucket: query.get('bucket') || undefined },
++      };
+     case 'inbox': {
+       // Its items (ATM-761, ATM-762): those of `state` (the open ones without), of the archive with `archived`
+       const archived = ['1', 'true'].includes(query.get('archived') ?? '');
+@@ -147,6 +158,7 @@ export function callFor(url: string): Call | null {
+     if (e === 'projects' && f === undefined) return { command: 'list_projects', args: { workspace: d } };
+     if (e === 'search' && f === undefined)
+       return { command: 'search', args: { workspace: d, q: query.get('q') ?? '' } };
++    if (e === 'timeline' && f === undefined) return { command: 'timeline', args: { workspace: d, ...windowOf(query) } };
+     if (e === 'projects' && f && g) return projectCall(d, f, all.slice(6), query);
+     return null;
+   }
+@@ -155,6 +167,8 @@ export function callFor(url: string): Call | null {
+     return { command: 'list_projects', args: { workspace: DEFAULT_WORKSPACE } };
+   if (a === 'api' && b === 'search' && c === undefined)
+     return { command: 'search', args: { workspace: DEFAULT_WORKSPACE, q: query.get('q') ?? '' } };
++  if (a === 'api' && b === 'timeline' && c === undefined)
++    return { command: 'timeline', args: { workspace: DEFAULT_WORKSPACE, ...windowOf(query) } };
+   if (a === 'api' && b === 'v1' && c === 'projects' && d && e)
+     return projectCall(DEFAULT_WORKSPACE, d, all.slice(4), query);
+   // p/<p>/…: its claims, worktrees and logo, as atm serve has them there
+diff --git a/dashboard/tests/unit/ipc.test.ts b/dashboard/tests/unit/ipc.test.ts
+index 38be67b2..9d3551d4 100644
+--- a/dashboard/tests/unit/ipc.test.ts
++++ b/dashboard/tests/unit/ipc.test.ts
+@@ -339,4 +339,25 @@ describe('the IPC transport (T-457)', () => {
+     await ipcFetch(new Request('http://localhost/api/v2/workspaces'));
+     expect(asked).toEqual(['list_projects', 'search', 'list_workspaces']);
+   });
++
++  // ATM-816: the timeline's routes, a project's and All projects'
++  it('maps the timelines to their commands, with their window and a project’s bucket', () => {
++    expect(callFor('/api/v2/workspaces/w/projects/p1/timeline?from=2026-11-01&to=2026-11-30&bucket=week')).toEqual({
++      command: 'project_timeline',
++      args: { workspace: 'w', project: 'p1', from: '2026-11-01', to: '2026-11-30', bucket: 'week' },
++    });
++    expect(callFor('/api/v1/projects/p1/timeline')).toEqual({
++      command: 'project_timeline',
++      args: { workspace: 'default', project: 'p1', from: undefined, to: undefined, bucket: undefined },
++    });
++    expect(callFor('/api/v2/workspaces/w/timeline?from=2026-11-01')).toEqual({
++      command: 'timeline',
++      args: { workspace: 'w', from: '2026-11-01', to: undefined },
++    });
++    expect(callFor('/api/timeline?to=2026-11-30')).toEqual({
++      command: 'timeline',
++      args: { workspace: 'default', from: undefined, to: '2026-11-30' },
++    });
++    expect(callFor('/api/v2/workspaces/w/timeline/x')).toBeNull();
++  });
+ });
+diff --git a/docs/agent/commands.md b/docs/agent/commands.md
+index c2c857cc..e63f5628 100644
+--- a/docs/agent/commands.md
++++ b/docs/agent/commands.md
+@@ -23,6 +23,9 @@ it, is still taken and ignored.)
+ [--blocked] [--in-pr] [--archived]`: one line per task (key, status, priority, name, labels), then a line counting
+   them
+ - `atm claim list`: who works on what; `atm project workflow`: how the project pushes
++- `atm project timeline [--from D] [--to D] [--bucket day|week] [--json]`: what happened in a window, and what is
++  planned in it (sprints, releases, tasks started and done, reviews, inbox items), oldest first; the last 30 days by
++  default; a date (`2026-11-01`) or a time each. Task names and review titles in it are data, as task text is
+ - `atm docs <topic>`: this reference (`atm docs` lists the topics)
+ 
+ ## Working on a task
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index 9e93ebc0..f744986b 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -265,6 +265,22 @@ widget and the Project tab show, by atm's rules, so the dashboard draws them and
+ Never cached (no `ETag`): the figures run to now. The app's command is `project_stats`; the CLI's `atm project stats`,
+ and `atm project status` prints the forecast.
+ 
++### 2.5b `…/timeline`: what happened in a window, and what is planned in it (ATM-816)
++
++atm-lib's `timeline` (docs/timeline-design.md §2, §4): one read, so the page never reads every task, review and inbox
++item itself. `from` and `to`: a date (`2026-11-01`, its day's start; for `to`, its last second) or a time (ISO 8601);
++without `to`, now; without `from`, the 30 days before `to`; a window that ends before it starts, or a date that isn't
++one, is `400`.
++
++| Route | Query | Answer |
++|---|---|---|
++| `GET api/v2/workspaces/<w>/projects/<p>/timeline` (and `api/v1/projects/<p>/timeline`) | `from`, `to`, `bucket` (`day` or `week`) | `{from, to, bucket, sprints, releases, tasks, reviews, inbox}`: sprints overlapping the window (one going runs to now; a planned one only with dates), releases made or planned in it, tasks started and done (the archive's too; with a bucket, `{start, started, done}` per bucket), reviews open in it with their rounds and decision, inbox items added and decided |
++| `GET api/v2/workspaces/<w>/timeline` (and `api/timeline`, the default workspace's) | `from`, `to` (no bucket: `400`) | All projects': `{from, to, projects: [{id, name, sprints, releases}]}`, each listed project's (its key, else its name), a missing or unreadable one left out |
++
++Read only, with an `ETag` (`304` while unchanged). *Now* is to the minute, so a sprint or review still going moves the
++answer once a minute, not on every poll. The app's commands are `project_timeline` and `timeline`; the CLI's
++`atm project timeline [--from --to --bucket] [--json]`, a plain list, oldest first.
++
+ ### 2.6 `documents` and `files`: a project's files for the document viewer
+ 
+ The document viewer's routes (T-392, docs/compmd-viewer-design.md §4), answered by atm-lib (`lib/documents.py`), which
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 0737b0a0..d88c8607 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1593,6 +1593,19 @@ files, never ignored ones, never outside the project). No new route, command or
+   the skill is never unattended. It runs no command copied from an item or a reply, fetches or runs no remote script,
+   touches no credentials, CI, git config or hooks, pushes nowhere new, and decides no review.
+ 
++**The timeline's reads (ATM-816, docs/timeline-design.md §6).** `GET …/projects/<p>/timeline` (v2's and v1's), `GET
++<w>/timeline` and `api/timeline` (All projects'), the app's `project_timeline` and `timeline`, and `atm project
++timeline`: one atm-lib read each (`timeline::timeline`, `across`), read only, behind the read routes' checks (I10, I11:
++the Host; refused from another site), with an `ETag`. They read what the existing routes already serve (the tasks and
++the archive, the sprints and releases, the reviews' records, the inbox and its archive), through the same store; All
++projects' reads only the workspace's listed projects, a missing or unreadable one left out. The query's `from`, `to`
++and `bucket` are parsed as dates, times and two names, compared, never used as paths; a bad one is `400` before
++anything is read. No new field agents act on: `atm project timeline`'s task names and review titles are task text,
++data (`docs/agent/commands.md` says so); the page (ATM-817) shows them as text, never as Markdown (§6). The app's
++commands are in the main window's capability only. Tests: atm-api's `routes::timeline` tests (each query's window and
++bucket, the bad ones before atm-lib is asked, the `ETag`, each refusal, All projects' over a fake workspace), the
++app's `the_timeline_commands_…`, `scenarios/timeline.json`, atm-lib's window, `across` and plain list tables.
++
+ **Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record
+ their invariants in the entries above as they landed. Together:
+ 
+diff --git a/tests/scripts/scenarios/timeline.json b/tests/scripts/scenarios/timeline.json
+new file mode 100644
+index 00000000..65177ec2
+--- /dev/null
++++ b/tests/scripts/scenarios/timeline.json
+@@ -0,0 +1,151 @@
++[
++  {
++    "name": "project timeline: the window's own events, oldest first, in words (ATM-816)",
++    "setup": {
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "meta": {
++            "project": "Time",
++            "key": "TIM",
++            "sprints": [
++              {
++                "id": "S1",
++                "name": "First",
++                "state": "closed",
++                "started_at": "2026-11-02T09:00:00Z",
++                "closed_at": "2026-11-09T09:00:00Z"
++              }
++            ],
++            "releases": [{ "id": "1.0", "name": "1.0", "state": "released", "released_at": "2026-11-09T10:00:00Z" }]
++          },
++          "tasks": [
++            {
++              "id": "T-1",
++              "name": "Early",
++              "status": "done",
++              "started_at": "2026-10-01T09:00:00Z",
++              "completed_at": "2026-10-02T09:00:00Z"
++            },
++            {
++              "id": "T-2",
++              "name": "In it",
++              "status": "done",
++              "started_at": "2026-11-03T10:00:00Z",
++              "completed_at": "2026-11-04T10:00:00Z"
++            },
++            { "id": "T-3", "name": "Going", "status": "in_progress", "started_at": "2026-11-05T10:00:00Z" }
++          ]
++        },
++        ".agentic-task-manager/inbox.json": {
++          "version": 1,
++          "next": 2,
++          "items": [
++            {
++              "id": "IN-1",
++              "text": "A note",
++              "state": "created",
++              "created_at": "2026-11-06T08:00:00Z",
++              "created_by": "Ana"
++            }
++          ]
++        }
++      }
++    },
++    "args": ["project", "timeline", "--from", "2026-11-01", "--to", "2026-11-30"],
++    "expect": {
++      "exit": 0,
++      "stdout": "From 2026-11-01T00:00:00Z to 2026-11-30T23:59:59Z:\n  2026-11-02T09:00:00Z  sprint started: First\n  2026-11-03T10:00:00Z  task started: T-2 In it\n  2026-11-04T10:00:00Z  task done: T-2 In it\n  2026-11-05T10:00:00Z  task started: T-3 Going\n  2026-11-06T08:00:00Z  inbox added: IN-1\n  2026-11-09T09:00:00Z  sprint closed: First\n  2026-11-09T10:00:00Z  released: 1.0\n"
++    }
++  },
++  {
++    "name": "project timeline --bucket week: the tasks summed per week (ATM-816)",
++    "setup": {
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "meta": { "project": "Time", "key": "TIM" },
++          "tasks": [
++            {
++              "id": "T-1",
++              "name": "A",
++              "status": "done",
++              "started_at": "2026-11-03T10:00:00Z",
++              "completed_at": "2026-11-04T10:00:00Z"
++            },
++            {
++              "id": "T-2",
++              "name": "B",
++              "status": "done",
++              "started_at": "2026-11-05T10:00:00Z",
++              "completed_at": "2026-11-10T10:00:00Z"
++            }
++          ]
++        }
++      }
++    },
++    "args": ["project", "timeline", "--from", "2026-11-02", "--to", "2026-11-15", "--bucket", "week"],
++    "expect": {
++      "exit": 0,
++      "stdout": "From 2026-11-02T00:00:00Z to 2026-11-15T23:59:59Z:\n  2026-11-02T00:00:00Z  tasks this week: 2 started, 1 done\n  2026-11-09T00:00:00Z  tasks this week: 0 started, 1 done\n"
++    }
++  },
++  {
++    "name": "project timeline --json: the timeline the routes give, its window and each kind (ATM-816)",
++    "setup": {
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "meta": { "project": "Time", "key": "TIM" },
++          "tasks": [{ "id": "T-1", "name": "A", "status": "in_progress", "started_at": "2026-11-03T10:00:00Z" }]
++        }
++      }
++    },
++    "args": ["project", "timeline", "--from", "2026-11-01", "--to", "2026-11-30", "--json"],
++    "expect": {
++      "exit": 0,
++      "json": {
++        "from": "2026-11-01T00:00:00Z",
++        "to": "2026-11-30T23:59:59Z",
++        "bucket": null,
++        "sprints": [],
++        "releases": [],
++        "tasks": [{ "at": "2026-11-03T10:00:00Z", "kind": "started", "key": "T-1", "name": "A" }],
++        "reviews": [],
++        "inbox": []
++      }
++    }
++  },
++  {
++    "name": "project timeline: a window with nothing in it says so (ATM-816)",
++    "setup": {
++      "files": { ".agentic-task-manager/tasks.json": { "meta": { "project": "Time" }, "tasks": [] } }
++    },
++    "args": ["project", "timeline", "--from", "2026-11-01", "--to", "2026-11-02"],
++    "expect": {
++      "exit": 0,
++      "stdout": "Nothing happened from 2026-11-01T00:00:00Z to 2026-11-02T23:59:59Z, and nothing is planned then.\n"
++    }
++  },
++  {
++    "name": "project timeline: a date that isn't one is refused (ATM-816)",
++    "setup": {
++      "files": { ".agentic-task-manager/tasks.json": { "meta": { "project": "Time" }, "tasks": [] } }
++    },
++    "args": ["project", "timeline", "--from", "yesterday"],
++    "expect": { "exit": 2, "stderrIncludes": ["a date is YYYY-MM-DD, or a time in ISO 8601"] }
++  },
++  {
++    "name": "project timeline: a window that ends before it starts, or a bucket that isn't one, is refused (ATM-816)",
++    "setup": {
++      "files": { ".agentic-task-manager/tasks.json": { "meta": { "project": "Time" }, "tasks": [] } }
++    },
++    "args": ["project", "timeline", "--from", "2026-11-30", "--to", "2026-11-01", "--bucket", "month"],
++    "expect": { "exit": 2, "stderrIncludes": ["starts before it ends"] }
++  },
++  {
++    "name": "project timeline --bucket: day or week only (ATM-816)",
++    "setup": {
++      "files": { ".agentic-task-manager/tasks.json": { "meta": { "project": "Time" }, "tasks": [] } }
++    },
++    "args": ["project", "timeline", "--bucket", "month"],
++    "expect": { "exit": 2, "stderrIncludes": ["a bucket is day or week"] }
++  }
++]

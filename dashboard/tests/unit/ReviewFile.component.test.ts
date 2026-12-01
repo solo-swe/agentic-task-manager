@@ -114,7 +114,7 @@ describe('when a card is made', () => {
     expect(inView(entry(5000, 5100, null))).toBe(true);
   });
 
-  it('later, when the page is idle; or after a moment where there is no idle callback; either can be cancelled', () => {
+  it('later, when the page is idle; or after a moment where there is no idle callback; either can be canceled', () => {
     const request = vi.fn((act: () => void, options: { timeout: number }) => (void [act, options], 3));
     const cancel = vi.fn();
     vi.stubGlobal('requestIdleCallback', request);

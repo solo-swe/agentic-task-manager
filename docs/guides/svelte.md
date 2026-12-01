@@ -6,6 +6,8 @@ atm's own rules for the dashboard in `dashboard/`, served by `atm serve` and lat
 [layered-architecture.md](../layered-architecture.md) §6, and the commands and test conventions in
 [AGENTS.md](../../AGENTS.md).
 
+Written in American English, its UI text, names and comments alike: `color`, `behavior`, `center`, `gray` (ATM-824).
+
 ## Basics
 
 - **Svelte 5 with runes** and TypeScript in strict mode. No legacy `$:` statements and no `export let`; props use

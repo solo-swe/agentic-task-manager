@@ -1,164 +1,192 @@
 import { fireEvent, render } from '@testing-library/svelte';
+import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appTabs } from '../../src/lib/app-tabs.svelte';
 import type { ProjectEntry, ProjectSummary } from '../../src/lib/load';
-import { setPref } from '../../src/lib/prefs';
 import Sidebar from '../../src/lib/shell/Sidebar.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import { summary as fullSummary } from './summary.helpers';
 
-// The app's sidebar (ATM-753, docs/sidebar-overhaul-design.md §2): a scope selector and the scope's items
+// The tab-focused sidebar (ATM-807, docs/tab-focused-layout-design.md §5.1): New Tab, the Pinned tabs, the Open ones.
+// The app's, in its tab-focused layout
+vi.mock('../../src/lib/api/http', async (original) => ({
+  ...(await original<typeof import('../../src/lib/api/http')>()),
+  inApp: true,
+}));
+dashboard.layoutChoice = 'tab';
 
-const summary = (percent: number, review = 0, blocked = 0, codeReviews = 0): ProjectSummary =>
-  fullSummary({
+const summary = (codeReviews = 0, inbox = 0): ProjectSummary => ({
+  ...fullSummary({
     total: 10,
-    done: percent / 10,
-    percent,
-    needs_you: { review, blocked_on_user: blocked, together: 0, code_reviews: codeReviews },
-  });
-const project = (id: string, name: string, s: ProjectSummary | null, missing = false): ProjectEntry => ({
+    done: 4,
+    percent: 40,
+    needs_you: { review: 0, blocked_on_user: 0, together: 0, code_reviews: codeReviews },
+  }),
+  key: 'ALP',
+  inbox: { open: inbox, questions: 0 },
+});
+const project = (id: string, name: string, s: ProjectSummary | null): ProjectEntry => ({
   id,
   name,
   path: `/work/${id}`,
-  missing,
+  missing: false,
   summary: s,
 });
 
-const items = (container: HTMLElement) =>
-  [...container.querySelectorAll<HTMLAnchorElement>('.app-sidebar-link')].map((a) => a.dataset.item);
-const scopeButton = (container: HTMLElement) => container.querySelector<HTMLElement>('#app-sidebar-scope')!;
+/** Each section's rows, by title */
+const rows = (container: HTMLElement, section: 'pinned' | 'open') =>
+  [...container.querySelectorAll<HTMLElement>(`#app-sidebar-${section} .app-sidebar-tab`)].map(
+    (row) => row.querySelector('.app-sidebar-name')?.textContent,
+  );
+const row = (container: HTMLElement, address: string) =>
+  container.querySelector<HTMLElement>(`.app-sidebar-tab[data-address="${address}"]`)!;
+/** A row's tab: the button over it */
+const tabOf = (container: HTMLElement, address: string) =>
+  row(container, address).querySelector<HTMLElement>('.app-sidebar-tab-select')!;
 
-describe('Sidebar (ATM-753)', () => {
+describe('the tab-focused sidebar (ATM-807)', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    dashboard.projects = [
-      project('a', 'Alpha', summary(40, 1, 0, 2)),
-      project('b', 'Beta', summary(90, 0, 2, 1)),
-      project('c', 'Gone', null, true),
-    ];
+    dashboard.projects = [project('a', 'Alpha', summary(2, 3)), project('b', 'Beta', null)];
     dashboard.projectsLoaded = true;
-    dashboard.route = { page: 'project', id: 'a' };
-    dashboard.tab = 'kanban';
     dashboard.sidebarOpen = true;
     appTabs.start('/projects/a/kanban');
+    appTabs.open('/projects/a/inbox');
+    appTabs.open('/projects/a/reviews');
+    appTabs.open('/projects/b/kanban');
+    appTabs.select(appTabs.tabs[0].id);
   });
   afterEach(() => history.replaceState(null, '', '/'));
 
-  it('the scope is the active tab’s project, with what needs you; its six items, the page shown marked', () => {
+  it('New Tab, then Pinned (empty, saying how to pin) and Open, each row named by its page, the active one selected', () => {
     const { container } = render(Sidebar);
-    expect(scopeButton(container)).toHaveAttribute('data-scope', 'a');
-    expect(scopeButton(container)).toHaveTextContent('Alpha');
-    // What needs you: a review and two code reviews
-    expect(scopeButton(container).querySelector('.app-sidebar-badge')).toHaveTextContent('3');
-    expect(items(container)).toEqual(['overview', 'inbox', 'tasks', 'reviews', 'documents', 'analysis']);
-    const tasks = container.querySelector('[data-item="tasks"]')!;
-    expect(tasks).toHaveAttribute('aria-current', 'page');
-    expect(tasks).toHaveAttribute('href', '/projects/a/kanban');
-    expect(container.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
-    // Code Reviews: the reviews waiting on you; no badge on the others
-    expect(container.querySelector('[data-item="reviews"] .app-sidebar-badge')).toHaveTextContent('2');
-    expect(container.querySelector('[data-item="inbox"] .app-sidebar-badge')).toBeNull();
-    // The page leaves room for it
-    expect(document.documentElement.style.getPropertyValue('--sidebar-offset')).toBe('240px');
+    expect(container.querySelector('#app-sidebar-new')).toHaveTextContent('New Tab');
+    expect(rows(container, 'pinned')).toEqual([]);
+    expect(container.querySelector('#app-sidebar-pinned-empty')).not.toBeNull();
+    expect(rows(container, 'open')).toEqual(['ALP - Tasks', 'ALP - Inbox', 'ALP - Code Reviews', 'Beta - Tasks']);
+    expect(row(container, '/projects/a/kanban')).toHaveClass('current');
+    const active = tabOf(container, '/projects/a/kanban');
+    expect(active).toHaveAttribute('role', 'tab');
+    expect(active).toHaveAttribute('aria-selected', 'true');
+    expect(active).toHaveAttribute('tabindex', '0');
+    // Named by its title, and found by the right-click menu by its ID
+    expect(active.id).toBe(`app-tab-${appTabs.tabs[0].id}`);
+    expect(document.getElementById(active.getAttribute('aria-labelledby')!)).toHaveTextContent('ALP - Tasks');
+    expect(tabOf(container, '/projects/b/kanban')).toHaveAttribute('aria-selected', 'false');
+    expect(tabOf(container, '/projects/b/kanban')).toHaveAttribute('tabindex', '-1');
   });
 
-  it('Inbox: the items waiting in the project’s inbox, from its summary (ATM-762)', () => {
-    dashboard.projects = [{ ...project('a', 'Alpha', { ...summary(40), inbox: { open: 4 } }) }];
+  it('a row’s badge is its page’s: the inbox’s items, the reviews waiting on you; none elsewhere', () => {
     const { container } = render(Sidebar);
-    expect(container.querySelector('[data-item="inbox"] .app-sidebar-badge')).toHaveTextContent('4');
+    const badge = (address: string) => row(container, address).querySelector('.app-sidebar-badge')?.textContent;
+    expect(badge('/projects/a/inbox')).toBe('3');
+    expect(badge('/projects/a/reviews')).toBe('2');
+    expect(badge('/projects/a/kanban')).toBeUndefined();
   });
 
-  it('on All projects’ page: All, its four items, the reviews waiting summed over the projects', async () => {
-    dashboard.route = { page: 'overview' };
-    dashboard.overviewTab = 'progress';
+  it('each row carries its project’s color at its left edge; a page of no project, none', () => {
+    appTabs.open('/projects');
     const { container } = render(Sidebar);
-    expect(scopeButton(container)).toHaveAttribute('data-scope', '');
-    expect(scopeButton(container)).toHaveTextContent('All projects');
-    expect(items(container)).toEqual(['overview', 'tasks', 'reviews', 'analysis']);
-    expect(container.querySelector('[data-item="analysis"]')).toHaveAttribute('aria-current', 'page');
-    expect(container.querySelector('[data-item="tasks"]')).toHaveAttribute('href', '/board');
-    expect(container.querySelector('[data-item="reviews"] .app-sidebar-badge')).toHaveTextContent('3');
+    expect(row(container, '/projects/a/kanban').style.getPropertyValue('--project-color')).not.toBe('');
+    expect(row(container, '/projects/a/kanban').querySelector('.app-sidebar-tab-mark')).not.toBeNull();
+    expect(row(container, '/projects').querySelector('.app-sidebar-tab-mark')).toBeNull();
   });
 
-  it('follows the active tab: another project’s page changes the scope', async () => {
+  it('a click shows the tab; × closes it; a middle click too; New Tab opens the chooser at the bottom of Open', async () => {
     const { container } = render(Sidebar);
-    dashboard.route = { page: 'project', id: 'b' };
-    await Promise.resolve();
-    expect(scopeButton(container)).toHaveAttribute('data-scope', 'b');
-    expect(container.querySelector('[data-item="overview"]')).toHaveAttribute('href', '/projects/b/project');
+    await fireEvent.click(tabOf(container, '/projects/b/kanban'));
+    expect(appTabs.current?.address).toBe('/projects/b/kanban');
+    await fireEvent.click(row(container, '/projects/a/inbox').querySelector('.app-sidebar-tab-close')!);
+    expect(appTabs.tabs.map((t) => t.address)).not.toContain('/projects/a/inbox');
+    expect(appTabs.current?.address).toBe('/projects/b/kanban');
+    await fireEvent(tabOf(container, '/projects/a/reviews'), new MouseEvent('auxclick', { button: 1, bubbles: true }));
+    expect(appTabs.tabs.map((t) => t.address)).not.toContain('/projects/a/reviews');
+    await fireEvent.click(container.querySelector('#app-sidebar-new')!);
+    expect(appTabs.tabs.at(-1)?.address).toBe('/new');
+    expect(appTabs.current?.address).toBe('/new');
   });
 
-  it('a scope kept in the preferences holds on the first tab until it changes; another page follows again', async () => {
-    setPref('sidebarScope', 'b');
+  it('pinned tabs are a section of their own, first; dragged rows move within a section and between them', async () => {
+    appTabs.place(appTabs.tabs[3].id, true);
     const { container } = render(Sidebar);
-    await Promise.resolve();
-    expect(scopeButton(container)).toHaveAttribute('data-scope', 'b');
-    // Not the page's scope: no item marked
-    expect(container.querySelectorAll('[aria-current="page"]')).toHaveLength(0);
-    dashboard.route = { page: 'overview' };
-    await Promise.resolve();
-    expect(scopeButton(container)).toHaveAttribute('data-scope', '');
+    expect(rows(container, 'pinned')).toEqual(['Beta - Tasks']);
+    expect(container.querySelector('#app-sidebar-pinned-empty')).toBeNull();
+    // With the pointer (CR-214): pressed on the row's tab, moved past the threshold over `to` (its upper half: no
+    // layout here, so every box is at 0), let go; the click that follows is no select
+    const drag = async (from: HTMLElement, to: HTMLElement) => {
+      const button = from.querySelector<HTMLElement>('.app-sidebar-tab-select')!;
+      const shown = appTabs.active;
+      const pointAt = document.elementFromPoint;
+      document.elementFromPoint = () =>
+        to.classList.contains('app-sidebar-tab') ? to.querySelector('.app-sidebar-tab-select') : to;
+      await fireEvent.pointerDown(button, { button: 0, pointerId: 1, clientY: 0 });
+      await fireEvent.pointerMove(button, { pointerId: 1, clientY: -10 });
+      expect(from).toHaveClass('dragging');
+      await fireEvent.pointerUp(button, { pointerId: 1, clientY: -10 });
+      await fireEvent.click(button);
+      document.elementFromPoint = pointAt;
+      expect(appTabs.active).toBe(shown);
+    };
+    // Open's last row dropped on its first: before it
+    await drag(row(container, '/projects/a/reviews'), row(container, '/projects/a/kanban'));
+    expect(rows(container, 'open')).toEqual(['ALP - Code Reviews', 'ALP - Tasks', 'ALP - Inbox']);
+    // Its first dropped on its last: before it, past the gap it leaves
+    await drag(row(container, '/projects/a/reviews'), row(container, '/projects/a/inbox'));
+    expect(rows(container, 'open')).toEqual(['ALP - Tasks', 'ALP - Code Reviews', 'ALP - Inbox']);
+    // Into Pinned, on its free space: pinned, at its end
+    await drag(row(container, '/projects/a/inbox'), container.querySelector('#app-sidebar-pinned')!);
+    expect(rows(container, 'pinned')).toEqual(['Beta - Tasks', 'ALP - Inbox']);
+    expect(rows(container, 'open')).toEqual(['ALP - Tasks', 'ALP - Code Reviews']);
+    // Back to Open, before its first row: unpinned
+    await drag(row(container, '/projects/b/kanban'), row(container, '/projects/a/kanban'));
+    expect(rows(container, 'pinned')).toEqual(['ALP - Inbox']);
+    expect(rows(container, 'open')).toEqual(['Beta - Tasks', 'ALP - Tasks', 'ALP - Code Reviews']);
+    expect(appTabs.tabs.map((t) => !!t.pinned)).toEqual([true, false, false, false]);
   });
 
-  it('a switch of tab ends the choice by hand: back on its tab, the scope is the page’s again', async () => {
-    setPref('sidebarScope', 'b');
+  it('a press that moves less than the threshold is a click, not a drag; a drag let go outside the sections moves nothing', async () => {
     const { container } = render(Sidebar);
-    await Promise.resolve();
-    expect(scopeButton(container)).toHaveAttribute('data-scope', 'b');
-    const first = appTabs.active!;
-    appTabs.open('/projects/a/list');
-    await Promise.resolve();
-    appTabs.select(first);
-    await Promise.resolve();
-    expect(scopeButton(container)).toHaveAttribute('data-scope', 'a');
+    const button = tabOf(container, '/projects/b/kanban');
+    await fireEvent.pointerDown(button, { button: 0, pointerId: 1, clientY: 0 });
+    await fireEvent.pointerMove(button, { pointerId: 1, clientY: 3 });
+    expect(row(container, '/projects/b/kanban')).not.toHaveClass('dragging');
+    await fireEvent.pointerUp(button, { pointerId: 1, clientY: 3 });
+    await fireEvent.click(button);
+    expect(appTabs.current?.address).toBe('/projects/b/kanban');
+    const before = appTabs.tabs.map((t) => t.address);
+    const pointAt = document.elementFromPoint;
+    document.elementFromPoint = () => document.body;
+    await fireEvent.pointerDown(button, { button: 0, pointerId: 1, clientY: 0 });
+    await fireEvent.pointerMove(button, { pointerId: 1, clientY: 40 });
+    await fireEvent.pointerUp(button, { pointerId: 1, clientY: 40 });
+    document.elementFromPoint = pointAt;
+    expect(appTabs.tabs.map((t) => t.address)).toEqual(before);
   });
 
-  it('a missing project kept in the preferences is All projects', async () => {
-    setPref('sidebarScope', 'c');
-    const { container } = render(Sidebar);
-    await Promise.resolve();
-    expect(scopeButton(container)).toHaveAttribute('data-scope', '');
-  });
-
-  it('an item always opens a new tab, shown; ⌘-click in the background; never the tab shown', async () => {
-    const { container } = render(Sidebar);
-    const first = appTabs.active;
-    // Even the page the tab already shows
-    await fireEvent.click(container.querySelector('[data-item="tasks"]')!);
-    expect(appTabs.tabs).toHaveLength(2);
-    expect(appTabs.current?.address).toBe('/projects/a/kanban');
-    expect(appTabs.active).not.toBe(first);
-    const shown = appTabs.active;
-    await fireEvent.click(container.querySelector('[data-item="analysis"]')!, { metaKey: true });
-    expect(appTabs.tabs).toHaveLength(3);
-    expect(appTabs.active).toBe(shown);
-    expect(appTabs.tabs.map((t) => t.address)).toContain('/projects/a/progress');
-  });
-
-  it('the arrows on its edge resize it, kept within bounds; hidden, it takes no room', async () => {
+  it('the arrows on its edge resize it, kept within bounds', async () => {
     const { container } = render(Sidebar);
     const edge = container.querySelector<HTMLElement>('#app-sidebar-edge')!;
     await fireEvent.keyDown(edge, { key: 'ArrowRight' });
     expect(container.querySelector<HTMLElement>('#app-sidebar')!.style.width).toBe('256px');
     for (let i = 0; i < 20; i++) await fireEvent.keyDown(edge, { key: 'ArrowLeft' });
     expect(container.querySelector<HTMLElement>('#app-sidebar')!.style.width).toBe('180px');
-    dashboard.sidebarOpen = false;
-    await Promise.resolve();
-    expect(container.querySelector('#app-sidebar')).toBeNull();
+    expect(document.documentElement.style.getPropertyValue('--sidebar-offset')).toBe('180px');
   });
 });
 
-describe('the hidden sidebar’s rail (ATM-771)', () => {
+describe('the hidden sidebar’s rail (ATM-771, ATM-807)', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    dashboard.projects = [project('a', 'Alpha', summary(40, 1, 0, 2)), project('b', 'Beta', summary(90))];
+    dashboard.projects = [project('a', 'Alpha', summary(2))];
     dashboard.projectsLoaded = true;
-    dashboard.route = { page: 'project', id: 'a' };
-    dashboard.tab = 'kanban';
     dashboard.sidebarOpen = false;
     appTabs.start('/projects/a/kanban');
+    appTabs.open('/projects/a/reviews');
+    // The reviews' tab pinned (now first) and shown
+    appTabs.place(appTabs.tabs[1].id, true);
+    appTabs.select(appTabs.tabs[0].id);
   });
   afterEach(() => {
     dashboard.sidebarOpen = true;
@@ -166,110 +194,64 @@ describe('the hidden sidebar’s rail (ATM-771)', () => {
   });
 
   const rail = (container: HTMLElement) => container.querySelector<HTMLElement>('#app-sidebar-rail');
-  const railItems = (container: HTMLElement) =>
-    [...container.querySelectorAll<HTMLAnchorElement>('.app-sidebar-rail-item')].map((a) => a.dataset.item);
   const zone = (container: HTMLElement) => container.querySelector<HTMLElement>('.app-sidebar-zone')!;
+  const railItems = (container: HTMLElement) =>
+    [...container.querySelectorAll<HTMLElement>('.app-sidebar-rail-item')].map((b) => b.getAttribute('title'));
 
-  it('hidden: the rail, the scope’s icon and each item’s icon and badge, no labels; the page leaves its room', () => {
+  it('hidden: a rail of the tabs’ icons, pinned first, with their badges and no labels; the page leaves its room', () => {
     const { container } = render(Sidebar);
     expect(container.querySelector('#app-sidebar')).toBeNull();
-    expect(rail(container)).not.toBeNull();
-    expect(container.querySelector('#app-sidebar-rail-scope')).toHaveAttribute('data-scope', 'a');
-    expect(container.querySelector('#app-sidebar-rail-scope')).toHaveAttribute('title', 'Alpha');
-    expect(railItems(container)).toEqual(['overview', 'inbox', 'tasks', 'reviews', 'documents', 'analysis']);
-    // Icons only: the names are their labels and titles, never text
+    expect(railItems(container)).toEqual(['ALP - Code Reviews', 'ALP - Tasks']);
     expect(rail(container)!.textContent?.replace(/\d/g, '').trim()).toBe('');
-    const reviews = container.querySelector('.app-sidebar-rail-item[data-item="reviews"]')!;
-    expect(reviews).toHaveAttribute('aria-label', 'Code Reviews (2 waiting for you)');
-    expect(reviews.querySelector('.app-sidebar-rail-badge')).toHaveTextContent('2');
-    expect(container.querySelector('.app-sidebar-rail-item[data-item="tasks"]')).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    const reviews = container.querySelector('.app-sidebar-rail-item[title="ALP - Code Reviews"]')!;
+    expect(reviews).toHaveAttribute('aria-label', 'ALP - Code Reviews (2 waiting for you)');
+    expect(reviews).toHaveAttribute('aria-current', 'page');
     expect(document.documentElement.style.getPropertyValue('--sidebar-offset')).toBe('0px');
     expect(document.documentElement.style.getPropertyValue('--sidebar-rail')).toBe('44px');
   });
 
-  it('All projects: its icon, and All’s items', async () => {
-    dashboard.route = { page: 'overview' };
-    setPref('sidebarScope', '');
+  it('a click on an icon shows its tab', async () => {
     const { container } = render(Sidebar);
-    await Promise.resolve();
-    expect(container.querySelector('#app-sidebar-rail-scope')).toHaveAttribute('title', 'All projects');
-    expect(railItems(container)).not.toContain('inbox');
+    await fireEvent.click(container.querySelector('.app-sidebar-rail-item[title="ALP - Tasks"]')!);
+    expect(appTabs.current?.address).toBe('/projects/a/kanban');
   });
 
   it('the pointer resting on it shows the whole sidebar over the page, which keeps its room; leaving hides it, unsaved', async () => {
     vi.useFakeTimers();
     const { container } = render(Sidebar);
     await fireEvent.mouseEnter(zone(container));
-    // Not at once: a quick click on an icon is the icon's
     await vi.advanceTimersByTimeAsync(200);
     expect(container.querySelector('#app-sidebar')).toBeNull();
     await vi.advanceTimersByTimeAsync(100);
     vi.useRealTimers();
-    const shown = container.querySelector('#app-sidebar')!;
-    expect(shown).not.toBeNull();
-    expect(shown).toHaveClass('peeking');
+    expect(container.querySelector('#app-sidebar')).toHaveClass('peeking');
     expect(document.documentElement.style.getPropertyValue('--sidebar-offset')).toBe('0px');
-    expect(dashboard.sidebarOpen).toBe(false);
     await fireEvent.mouseLeave(zone(container));
     expect(container.querySelector('#app-sidebar')).toBeNull();
     expect(dashboard.sidebarOpen).toBe(false);
   });
 
-  it('the keyboard’s focus in it shows it; the focus leaving, or Escape, hides it; a click’s focus doesn’t hold it', async () => {
+  it('the keyboard’s focus in it shows it; the focus leaving, or Escape, hides it; a click’s focus doesn’t', async () => {
     const { container } = render(Sidebar);
-    const tasks = container.querySelector<HTMLElement>('.app-sidebar-rail-item[data-item="tasks"]')!;
-    await fireEvent.focusIn(tasks);
+    const icon = container.querySelector<HTMLElement>('.app-sidebar-rail-item')!;
+    await fireEvent.focusIn(icon);
     expect(container.querySelector('#app-sidebar')).not.toBeNull();
-    await fireEvent.focusOut(tasks, { relatedTarget: document.body });
+    await fireEvent.focusOut(icon, { relatedTarget: document.body });
     expect(container.querySelector('#app-sidebar')).toBeNull();
-    await fireEvent.focusIn(tasks);
+    await fireEvent.focusIn(icon);
     await fireEvent.keyDown(zone(container), { key: 'Escape' });
     expect(container.querySelector('#app-sidebar')).toBeNull();
-    // A click's focus doesn't show it, nor hold it once the pointer leaves
-    await fireEvent.mouseEnter(zone(container));
-    await fireEvent.pointerDown(tasks);
-    await fireEvent.focusIn(tasks);
-    expect(container.querySelector('#app-sidebar')).toBeNull();
-    await fireEvent.mouseLeave(zone(container));
+    await fireEvent.pointerDown(icon);
+    await fireEvent.focusIn(icon);
     expect(container.querySelector('#app-sidebar')).toBeNull();
   });
 
-  it('a quick click on an icon: its item, and no sidebar shown over the rail', async () => {
-    vi.useFakeTimers();
-    const { container } = render(Sidebar);
-    await fireEvent.mouseEnter(zone(container));
-    const reviews = container.querySelector<HTMLElement>('.app-sidebar-rail-item[data-item="reviews"]')!;
-    await fireEvent.pointerDown(reviews);
-    await fireEvent.click(reviews);
-    await vi.advanceTimersByTimeAsync(1000);
-    vi.useRealTimers();
-    expect(appTabs.current?.address).toBe('/projects/a/reviews');
-    expect(container.querySelector('#app-sidebar')).toBeNull();
-  });
-
-  it('a rail icon opens its item as the sidebar’s does: a new tab, ⌘-click in the background', async () => {
-    const { container } = render(Sidebar);
-    const first = appTabs.active;
-    await fireEvent.click(container.querySelector('.app-sidebar-rail-item[data-item="reviews"]')!);
-    expect(appTabs.tabs).toHaveLength(2);
-    expect(appTabs.current?.address).toBe('/projects/a/reviews');
-    expect(appTabs.active).not.toBe(first);
-    const shown = appTabs.active;
-    await fireEvent.click(container.querySelector('.app-sidebar-rail-item[data-item="analysis"]')!, { metaKey: true });
-    expect(appTabs.tabs).toHaveLength(3);
-    expect(appTabs.active).toBe(shown);
-  });
-
-  it('shown again (Show Sidebar), no rail; the sidebar takes its room', async () => {
+  it('shown again (Show Sidebar), no rail; the sidebar takes its room', () => {
     const { container } = render(Sidebar);
     dashboard.sidebarOpen = true;
-    await Promise.resolve();
+    flushSync();
     expect(rail(container)).toBeNull();
     expect(container.querySelector('#app-sidebar')).not.toHaveClass('peeking');
     expect(document.documentElement.style.getPropertyValue('--sidebar-rail')).toBe('0px');
-    expect(document.documentElement.style.getPropertyValue('--sidebar-offset')).toBe('240px');
   });
 });

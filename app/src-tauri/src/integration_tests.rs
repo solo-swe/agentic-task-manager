@@ -953,7 +953,7 @@ fn each_review_command_answers_what_the_page_reads() {
     let wrong = call(
         window,
         "create_review",
-        &on(json!({"opening": {"title": "x", "colour": "red"}})),
+        &on(json!({"opening": {"title": "x", "color": "red"}})),
     )
     .expect_err("not an opening");
     assert_eq!(wrong["kind"], json!("invalid"), "{wrong}");
@@ -1042,14 +1042,17 @@ fn a_windows_page_saves_its_tabs_and_gets_back_those_it_comes_back_with() {
     );
     let (main, other) = (&windows[0], &windows[1]);
     assert_eq!(call(main, "restored_tabs", &json!({})), Ok(Value::Null));
+    // The first pinned, the others closing on quit (ATM-808): a Reload brings back them all
     let tabs = session::Tabs {
         addresses: vec!["/board".into(), "/projects/abc".into()],
         active: 1,
+        pinned: 1,
+        open_close_on_quit: true,
     };
     app.state::<AppState>()
         .session()
         .restore("main", tabs.clone());
-    let back = json!({"addresses": ["/board", "/projects/abc"], "active": 1});
+    let back = json!({"addresses": ["/board", "/projects/abc"], "active": 1, "pinned": 1, "open_close_on_quit": true});
     assert_eq!(call(other, "restored_tabs", &json!({})), Ok(Value::Null));
     assert_eq!(call(main, "restored_tabs", &json!({})), Ok(back.clone()));
     assert_eq!(call(main, "restored_tabs", &json!({})), Ok(Value::Null));
@@ -1334,5 +1337,193 @@ fn the_inbox_commands_answer_what_the_page_reads_and_only_from_the_apps_page() {
             .map(Vec::len),
         Some(1)
     );
+    std::fs::remove_dir_all(&home).expect("clean up");
+}
+
+/// ATM-811: a reply, as its REST route: a question and its answer as the user, in the item's thread; a body naming
+/// another project or a kind there isn't refused; a page from anywhere else can't call it
+#[test]
+#[cfg_attr(
+    windows,
+    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
+)]
+fn the_reply_command_writes_the_thread_as_the_user_and_only_from_the_apps_page() {
+    let home = a_state_with_a_project("inbox-replies");
+    let (_app, windows) = mock_app(
+        &home,
+        tauri::generate_handler![project_inbox, add_inbox_item, reply_inbox_item],
+        &["main"],
+    );
+    let window = &windows[0];
+    let on = |extra: Value| {
+        let mut args = json!({"workspace": "work", "project": "abcd1234"});
+        args.as_object_mut()
+            .expect("an object")
+            .extend(extra.as_object().expect("an object").clone());
+        args
+    };
+    let reply = |body: Value| {
+        call(
+            window,
+            "reply_inbox_item",
+            &on(json!({"id": "IN-1", "reply": body})),
+        )
+    };
+    call(
+        window,
+        "add_inbox_item",
+        &on(json!({"item": {"text": "A note"}})),
+    )
+    .expect("an item");
+    let question = reply(json!({"kind": "question", "body": "Which board?"})).expect("a question");
+    assert_eq!(question["reply"]["id"], json!("r1"), "{question}");
+    let answered = reply(json!({"kind": "answer", "body": "All of them.", "answers": "r1"}))
+        .expect("an answer");
+    assert_eq!(answered["reply"]["answers"], json!("r1"), "{answered}");
+    assert!(
+        !answered["reply"]["by"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("claude:"),
+        "as the user at the machine: {answered}"
+    );
+    for refused in [
+        json!({"kind": "answer", "body": "x", "answers": "r1", "from_project": "LFB"}),
+        json!({"kind": "comment", "body": "x"}),
+        json!(["note", "x"]),
+    ] {
+        let error = reply(refused.clone()).expect_err("refused");
+        assert_eq!(error["kind"], json!("invalid"), "{refused}: {error}");
+    }
+    for elsewhere in ELSEWHERE {
+        assert!(
+            tauri::test::get_ipc_response(
+                window,
+                ipc_request(
+                    "reply_inbox_item",
+                    &on(json!({"id": "IN-1", "reply": {"kind": "note", "body": "x"}})),
+                    elsewhere
+                )
+            )
+            .is_err(),
+            "reply_inbox_item answered a page from {elsewhere}"
+        );
+    }
+    let listed = call(
+        window,
+        "project_inbox",
+        &on(json!({"which": null, "archived": false})),
+    )
+    .expect("the inbox");
+    let thread = &listed["items"][0]["replies"];
+    assert_eq!(thread.as_array().map(Vec::len), Some(2), "{listed}");
+    assert_eq!(thread[0]["open"], json!(false), "{listed}");
+    std::fs::remove_dir_all(&home).expect("clean up");
+}
+
+/// ATM-814: *Asked of you*, as its REST route: read only; no other project registered, nothing asked; an unknown
+/// project its error; a page from anywhere else can't call it
+#[test]
+#[cfg_attr(
+    windows,
+    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
+)]
+fn the_asked_command_reads_what_other_projects_ask_and_only_from_the_apps_page() {
+    let home = a_state_with_a_project("inbox-asked");
+    let (_app, windows) = mock_app(&home, tauri::generate_handler![inbox_asked], &["main"]);
+    let window = &windows[0];
+    let at = json!({"workspace": "work", "project": "abcd1234"});
+    assert_eq!(call(window, "inbox_asked", &at), Ok(json!({"asked": []})));
+    let unknown = call(
+        window,
+        "inbox_asked",
+        &json!({"workspace": "work", "project": "nope"}),
+    )
+    .expect_err("no such project");
+    assert_eq!(unknown["kind"], json!("not_found"), "{unknown}");
+    for elsewhere in ELSEWHERE {
+        assert!(
+            tauri::test::get_ipc_response(window, ipc_request("inbox_asked", &at, elsewhere))
+                .is_err(),
+            "inbox_asked answered a page from {elsewhere}"
+        );
+    }
+    std::fs::remove_dir_all(&home).expect("clean up");
+}
+
+/// ATM-816: the timeline's commands, as their REST routes: a project's (its window, its bucket) and All projects'
+/// (each project's sprints and releases); a window or bucket that isn't one refused; a page from anywhere else can't
+/// call them
+#[test]
+#[cfg_attr(
+    windows,
+    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
+)]
+fn the_timeline_commands_answer_what_their_routes_do_and_only_from_the_apps_page() {
+    let home = a_state_with_a_project("timeline");
+    let (_app, windows) = mock_app(
+        &home,
+        tauri::generate_handler![project_timeline, timeline],
+        &["main"],
+    );
+    let window = &windows[0];
+    let one = call(
+        window,
+        "project_timeline",
+        &json!({"workspace": "work", "project": "abcd1234", "from": "2026-11-01", "to": "2026-11-30", "bucket": "week"}),
+    )
+    .expect("a timeline");
+    assert_eq!(one["from"], json!("2026-11-01T00:00:00Z"), "{one}");
+    assert_eq!(one["to"], json!("2026-11-30T23:59:59Z"), "{one}");
+    assert_eq!(one["bucket"], json!("week"), "{one}");
+    for key in ["sprints", "releases", "tasks", "reviews", "inbox"] {
+        assert!(one[key].is_array(), "{key}: {one}");
+    }
+    // Nothing given: the last 30 days, no bucket
+    let recent = call(
+        window,
+        "project_timeline",
+        &json!({"workspace": "work", "project": "abcd1234"}),
+    )
+    .expect("the last 30 days");
+    assert_eq!(recent["bucket"], Value::Null);
+    let all = call(
+        window,
+        "timeline",
+        &json!({"workspace": "work", "from": "2026-11-01"}),
+    )
+    .expect("All projects'");
+    assert_eq!(
+        all["projects"]
+            .as_array()
+            .map(|p| p.iter().map(|p| p["id"].clone()).collect::<Vec<_>>()),
+        Some(vec![json!("abcd1234")]),
+        "{all}"
+    );
+    assert!(all["projects"][0].get("tasks").is_none(), "{all}");
+    for (command, args) in [
+        (
+            "project_timeline",
+            json!({"workspace": "work", "project": "abcd1234", "bucket": "month"}),
+        ),
+        (
+            "project_timeline",
+            json!({"workspace": "work", "project": "abcd1234", "from": "yesterday"}),
+        ),
+        ("timeline", json!({"workspace": "work", "to": "2026-13-01"})),
+    ] {
+        let refused = call(window, command, &args).expect_err(command);
+        assert_eq!(refused["kind"], json!("invalid"), "{command}: {refused}");
+    }
+    for elsewhere in ELSEWHERE {
+        assert!(
+            tauri::test::get_ipc_response(
+                window,
+                ipc_request("timeline", &json!({"workspace": "work"}), elsewhere)
+            )
+            .is_err(),
+            "timeline answered a page from {elsewhere}"
+        );
+    }
     std::fs::remove_dir_all(&home).expect("clean up");
 }

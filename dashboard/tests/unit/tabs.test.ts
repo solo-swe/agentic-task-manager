@@ -60,13 +60,17 @@ describe('the items’ views', () => {
   it('a project’s views are its items’ in order; each view is in exactly one item', () => {
     expect(ITEMS.flatMap((item) => PROJECT_ITEM_VIEWS[item])).toEqual([...VIEWS]);
     expect(PROJECT_ITEM_VIEWS.tasks).toEqual(['kanban', 'list', 'graph']);
+    // The Timeline, an item of its own (ATM-827)
+    expect(PROJECT_ITEM_VIEWS.timeline).toEqual(['timeline']);
     expect(PROJECT_ITEM_VIEWS.analysis).toEqual(['progress', 'agents']);
     for (const view of VIEWS) expect(PROJECT_ITEM_VIEWS[itemOfView(view)]).toContain(view);
   });
 
-  it('All projects has four items, Tasks with the Board and the List; every overview tab is in one', () => {
+  it('All projects has five items, Tasks with the Board and the List; every overview tab is in one', () => {
     expect(Object.keys(ALL_ITEM_VIEWS)).toEqual(ALL_ITEMS);
     expect(ALL_ITEM_VIEWS.tasks).toEqual(['board', 'list']);
+    // The Timeline (ATM-818), an item of its own (ATM-827)
+    expect(ALL_ITEM_VIEWS.timeline).toEqual(['timeline']);
     expect(ALL_ITEM_VIEWS.analysis).toEqual(['progress', 'agents']);
     expect(OVERVIEW_TABS.map(itemOfOverviewTab)).toEqual([
       'overview',
@@ -74,6 +78,7 @@ describe('the items’ views', () => {
       'tasks',
       'analysis',
       'analysis',
+      'timeline',
       'reviews',
     ]);
   });

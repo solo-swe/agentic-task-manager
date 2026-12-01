@@ -42,7 +42,7 @@ Inbox item, §1); the build becomes tasks of the sprint *Sidebar overhaul* once 
       "id": "IN-11",
       "text": "maybe a dark sidebar?",
       "state": "discarded",
-      "reason": "The themes already set the sidebar's colours.",
+      "reason": "The themes already set the sidebar's colors.",
       "created_at": "…", "created_by": "Hakan Serce",
       "decided_at": "…", "decided_by": "Hakan Serce"
     }
@@ -52,7 +52,7 @@ Inbox item, §1); the build becomes tasks of the sprint *Sidebar overhaul* once 
 
 | Field | What |
 |---|---|
-| `id` | `IN-<n>`, per project, from `next`; never reused (a merge that gives two the same number renumbers as tasks do) |
+| `id` | `IN-<n>`, per project, from `next`; never reused (a merge that gives two the same number renumbers as tasks do). Named `<key>-IN-<n>` (`ATM-IN-12`, ATM-831): derived from the project's key, never stored, given out as `key`, so it names one item across projects; commands take either name |
 | `text` | Markdown, as task text renders (CompMD); at most 20,000 characters, not empty |
 | `state` | `created`, `discarded` or `injected` |
 | `reason` | discarded only: why, at most 500 characters, required |

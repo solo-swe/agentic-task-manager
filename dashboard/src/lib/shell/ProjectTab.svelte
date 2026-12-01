@@ -11,6 +11,7 @@
   import ProjectLogo from '../ui/ProjectLogo.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
   import TaskTimeHistogram from '../progress/TaskTimeHistogram.svelte';
+  import TimelineStrip from '../timeline/TimelineStrip.svelte';
 
   // The project as a whole (docs/project-stats-proposal.md, T-252): who worked on it, how it pushes, and its
   // vocabularies, Information on the left; Stats on the right (T-253). From the history, archived tasks too, and
@@ -138,6 +139,9 @@
       </InfoTip>
     </h2>
   </header>
+
+  <!-- The last two weeks (ATM-819, docs/timeline-design.md §5): a click opens the Timeline there -->
+  {#if dashboard.projectId}<TimelineStrip project={dashboard.projectId} />{/if}
 
   <div class="project-columns">
     <section class="project-card" id="project-info" aria-labelledby="project-info-title">

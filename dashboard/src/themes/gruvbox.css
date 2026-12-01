@@ -1,9 +1,9 @@
 /* Gruvbox theme. Palette: https://github.com/morhetz/gruvbox (dark and light, medium contrast; VS Code port
-   jdinhlife.gruvbox, MIT). Colours that missed the contrast targets were moved to the nearest passing shade, as noted
-   per block; the graph node fills are the type colours mixed into the surface. Contrast is checked by
+   jdinhlife.gruvbox, MIT). Colors that missed the contrast targets were moved to the nearest passing shade, as noted
+   per block; the graph node fills are the type colors mixed into the surface. Contrast is checked by
    tests/unit/theme-contrast.test.ts (targets in docs/theme-validation.md). */
 
-/* Adjusted for contrast (nearest passing colour, see docs/theme-validation.md):
+/* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - purple: #b16286 -> #b36588 (label contrast)
    - burndown series #3987e5/#d95926 (the Default dark pair), which passes the chart validator on this surface */
 :root[data-theme='gruvbox'] {
@@ -35,7 +35,7 @@
   --series-scope: #d95926;
 }
 
-/* Adjusted for contrast (nearest passing colour, see docs/theme-validation.md):
+/* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - text-muted: #7c6f64 -> #776b60 (muted text contrast)
    - yellow: #b57614 -> #ae7113 (label contrast)
    - burndown series #1a5ad8/#e0580a (the Catppuccin light pair), which passes the chart validator on this surface */

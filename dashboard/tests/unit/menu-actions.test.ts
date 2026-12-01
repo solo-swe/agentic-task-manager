@@ -16,7 +16,7 @@ import { pluginInfo } from '../../src/lib/plugin-info';
 import type { ViewId } from '../../src/lib/tabs';
 
 /** A stand-in for the dashboard, recording what each action did */
-function target(onProject = true): MenuTarget & { did: string[] } {
+function target(onProject = true, withSidebar = true): MenuTarget & { did: string[] } {
   const did: string[] = [];
   return {
     did,
@@ -27,6 +27,7 @@ function target(onProject = true): MenuTarget & { did: string[] } {
     settingsOpen: false,
     filtersOpen: false,
     sidebarOpen: true,
+    withSidebar,
     toggleSidebar: () => did.push('sidebar'),
     openDialog: (id) => did.push(`dialog ${id}`),
     openWhatsNew: () => did.push('whats new'),
@@ -122,6 +123,13 @@ describe('the app’s menu on the page (T-512)', () => {
     expect(t.did).toEqual(['sidebar']);
   });
 
+  it('project-focused, Show Sidebar does nothing and shows unchecked: there is no sidebar (ATM-804)', () => {
+    const t = target(true, false);
+    runMenuAction({ kind: 'toggle_sidebar' }, t, page());
+    expect(t.did).toEqual([]);
+    expect(menuStateOf(t).sidebar).toBe(false);
+  });
+
   it('in the menus the page draws, Quit and New Window are the window’s, the system’s items the webview’s', () => {
     const did: string[] = [];
     const window: WindowActions = {
@@ -147,6 +155,7 @@ describe('the app’s menu on the page (T-512)', () => {
       close: () => did.push('close'),
       step: (s: 1 | -1) => did.push(`step ${s}`),
       move: () => {},
+      place: () => {},
       toWindow: () => did.push('window'),
     };
     for (const kind of ['new_tab', 'close_tab', 'next_tab', 'previous_tab', 'move_tab_to_new_window'] as const)

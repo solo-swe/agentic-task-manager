@@ -1,10 +1,10 @@
 /* Nord theme. Palette: https://www.nordtheme.com (Polar Night, Snow Storm, Frost, Aurora). Nord has no pink; #c8879f
    sits between Aurora red and purple.
-   Colours that missed the contrast targets were moved to the nearest passing shade, as noted per block; the
-   graph node fills are the type colours mixed into the background. Contrast is checked by
+   Colors that missed the contrast targets were moved to the nearest passing shade, as noted per block; the
+   graph node fills are the type colors mixed into the background. Contrast is checked by
    tests/unit/theme-contrast.test.ts (targets in docs/theme-validation.md). */
 
-/* Adjusted for contrast (nearest passing colour, see docs/theme-validation.md):
+/* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - red: #bf616a -> #d18d94 (label contrast)
    - purple: #b48ead -> #b995b2 (label contrast)
    - pink: #c8879f -> #cb8ea5 (label contrast)
@@ -39,7 +39,7 @@
   --series-scope: #e06c3c;
 }
 
-/* Adjusted for contrast (nearest passing colour, see docs/theme-validation.md):
+/* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - accent: #5e81ac -> #5879a2 (label contrast)
    - green: #a3be8c -> #6c7d5c (label contrast)
    - yellow: #ebcb8b -> #887651 (label contrast)

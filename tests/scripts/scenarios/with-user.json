@@ -58,7 +58,7 @@
     }
   },
   {
-    "name": "migrate gives tasks labelled interactive with: user, finished ones too, and moves the label to it, once (SR-6.5, ATM-721)",
+    "name": "migrate gives tasks labeled interactive with: user, finished ones too, and moves the label to it, once (SR-6.5, ATM-721)",
     "setup": {
       "files": {
         ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
@@ -73,7 +73,7 @@
     },
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "Gave 1 task labelled interactive `with: user` (done together with you; unattended loops skip them).\nMoved the label interactive to `with: user` on 2 tasks, finished ones too: `with: user` alone says the work was done with you.\n",
+      "stdout": "Gave 1 task labeled interactive `with: user` (done together with you; unattended loops skip them).\nMoved the label interactive to `with: user` on 2 tasks, finished ones too: `with: user` alone says the work was done with you.\n",
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": { "migrations": ["interactive-label", "interactive-label-moved"] },

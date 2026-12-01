@@ -17,7 +17,7 @@ test.describe('Footer', () => {
       // The ATM logo and name come first, before the copyright
       await expect(footer.locator('#footer-brand')).toHaveText('Agentic Task Manager (atm)');
       await expect(footer.locator('#footer-brand #footer-logo svg')).toBeVisible();
-      await expect(footer).toContainText(/Agentic Task Manager \(atm\)\s*© \d{4} Hakan Serce · MIT License/);
+      await expect(footer).toContainText(/Agentic Task Manager \(atm\)\s*© \d{4} Hakan Serce · Apache License 2\.0/);
       await expect(footer.locator('#footer-github')).toHaveAttribute('href', repository as string);
     }
   });

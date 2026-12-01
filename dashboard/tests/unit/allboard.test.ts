@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { allBoard, allBoardLanes, BOARD_COLUMNS, boardOf, withoutActiveSprint } from '../../src/lib/allboard';
+import {
+  allBoard,
+  allBoardLanes,
+  BOARD_COLUMNS,
+  boardOf,
+  cardStatus,
+  withoutActiveSprint,
+} from '../../src/lib/allboard';
+import { shortAgent } from '../../src/lib/claims';
 import type { BoardCard, BoardColumnId, ProjectEntry } from '../../src/lib/load';
 import { emptyBoard, olderServer, summary } from './summary.helpers';
 
@@ -182,5 +190,34 @@ describe('the active sprints or all tasks (T-340)', () => {
     expect(boardOf(older, 'active')).toBe(older.summary!.board);
     expect(withoutActiveSprint([older], 'active')).toEqual([]);
     expect(boardOf({ ...older, missing: true }, 'active')).toBeNull();
+  });
+});
+
+// A card's state in words, the board's and All's List's (ATM-832: the List's cards say it as the board's do)
+describe('cardStatus', () => {
+  const NOW = Date.parse('2026-12-01T12:00:00Z');
+  const since = '2026-12-01T10:00:00Z';
+
+  it('at work: who and since when; nobody named, nothing', () => {
+    const line = cardStatus(card('A', { by: 'claude:ab12', since }), 'active', NOW)!;
+    expect(line.startsWith(`${shortAgent('claude:ab12')} · `)).toBe(true);
+    expect(cardStatus(card('A'), 'active', NOW)).toBeNull();
+  });
+
+  it('waiting for a review, or blocked: how long it waits, and on whom', () => {
+    expect(cardStatus(card('A', { since }), 'review', NOW)).toEqual(expect.any(String));
+    const blocked = cardStatus(card('A', { since, waiting_on: 'user', questions: 2 }), 'blocked', NOW)!;
+    expect(blocked).toEqual(expect.any(String));
+    expect(blocked.length).toBeGreaterThan(0);
+  });
+
+  it('done: when; to do: what it waits for, or done with you; else nothing', () => {
+    expect(cardStatus(card('A', { completed_at: since }), 'done', NOW)).toMatch(/^Done /);
+    expect(cardStatus(card('A'), 'done', NOW)).toBeNull();
+    expect(
+      cardStatus(card('A', { waiting_for: ['t1', 't2'], waiting_for_labels: ['ATM-1', 'ATM-2'] }), 'todo', NOW),
+    ).toBe('Waits on ATM-1, ATM-2');
+    expect(cardStatus(card('A', { with_user: true }), 'todo', NOW)).toBe('With you');
+    expect(cardStatus(card('A'), 'todo', NOW)).toBeNull();
   });
 });

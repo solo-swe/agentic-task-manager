@@ -1,0 +1,1039 @@
+diff --git a/app/src-tauri/build.rs b/app/src-tauri/build.rs
+index 6f3d69c0..e285259c 100644
+--- a/app/src-tauri/build.rs
++++ b/app/src-tauri/build.rs
+@@ -52,6 +52,7 @@ fn main() {
+         "edit_inbox_item",
+         "decide_inbox_item",
+         "reply_inbox_item",
++        "inbox_asked",
+         "subscribe_links",
+         "check_update",
+         "install_update",
+diff --git a/app/src-tauri/capabilities/main.json b/app/src-tauri/capabilities/main.json
+index 60c5bd38..463fbf0b 100644
+--- a/app/src-tauri/capabilities/main.json
++++ b/app/src-tauri/capabilities/main.json
+@@ -41,6 +41,7 @@
+     "allow-edit-inbox-item",
+     "allow-decide-inbox-item",
+     "allow-reply-inbox-item",
++    "allow-inbox-asked",
+     "allow-subscribe-links",
+     "allow-check-update",
+     "allow-install-update",
+diff --git a/app/src-tauri/src/commands/inbox.rs b/app/src-tauri/src/commands/inbox.rs
+index 5b67b192..7f903b86 100644
+--- a/app/src-tauri/src/commands/inbox.rs
++++ b/app/src-tauri/src/commands/inbox.rs
+@@ -43,6 +43,22 @@ pub async fn project_inbox(
+     })))
+ }
+ 
++/// `GET …/inbox/asked` (ATM-814): *Asked of you*, the open items this project left in the user's other registered
++/// projects with a question waiting on it, each with the project it is in. Read only.
++///
++/// # Errors
++/// No such workspace or project; a project with no name to be known by elsewhere.
++#[tauri::command]
++#[specta::specta]
++pub async fn inbox_asked(
++    state: State<'_, AppState>,
++    workspace: String,
++    project: String,
++) -> Result<Json, AppError> {
++    let project = member(&state.workspaces, &workspace, &project)?.project()?;
++    Ok(Json(json!({ "asked": inbox::asked_of(&project)? })))
++}
++
+ /// `POST …/inbox`: an item added, as the user.
+ ///
+ /// # Errors
+diff --git a/app/src-tauri/src/integration_tests.rs b/app/src-tauri/src/integration_tests.rs
+index 3532104f..aacbd615 100644
+--- a/app/src-tauri/src/integration_tests.rs
++++ b/app/src-tauri/src/integration_tests.rs
+@@ -1420,3 +1420,33 @@ fn the_reply_command_writes_the_thread_as_the_user_and_only_from_the_apps_page()
+     assert_eq!(thread[0]["open"], json!(false), "{listed}");
+     std::fs::remove_dir_all(&home).expect("clean up");
+ }
++
++/// ATM-814: *Asked of you*, as its REST route: read only; no other project registered, nothing asked; an unknown
++/// project its error; a page from anywhere else can't call it
++#[test]
++#[cfg_attr(
++    windows,
++    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
++)]
++fn the_asked_command_reads_what_other_projects_ask_and_only_from_the_apps_page() {
++    let home = a_state_with_a_project("inbox-asked");
++    let (_app, windows) = mock_app(&home, tauri::generate_handler![inbox_asked], &["main"]);
++    let window = &windows[0];
++    let at = json!({"workspace": "work", "project": "abcd1234"});
++    assert_eq!(call(window, "inbox_asked", &at), Ok(json!({"asked": []})));
++    let unknown = call(
++        window,
++        "inbox_asked",
++        &json!({"workspace": "work", "project": "nope"}),
++    )
++    .expect_err("no such project");
++    assert_eq!(unknown["kind"], json!("not_found"), "{unknown}");
++    for elsewhere in ELSEWHERE {
++        assert!(
++            tauri::test::get_ipc_response(window, ipc_request("inbox_asked", &at, elsewhere))
++                .is_err(),
++            "inbox_asked answered a page from {elsewhere}"
++        );
++    }
++    std::fs::remove_dir_all(&home).expect("clean up");
++}
+diff --git a/app/src-tauri/src/lib.rs b/app/src-tauri/src/lib.rs
+index d28e7a8c..def943a5 100644
+--- a/app/src-tauri/src/lib.rs
++++ b/app/src-tauri/src/lib.rs
+@@ -26,7 +26,8 @@ use commands::{
+     version, worktrees,
+ };
+ use commands::{
+-    add_inbox_item, decide_inbox_item, edit_inbox_item, project_inbox, reply_inbox_item,
++    add_inbox_item, decide_inbox_item, edit_inbox_item, inbox_asked, project_inbox,
++    reply_inbox_item,
+ };
+ use commands::{
+     add_review_comment, add_review_draft, close_review, create_review, list_review_drafts,
+@@ -93,6 +94,7 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
+         edit_inbox_item,
+         decide_inbox_item,
+         reply_inbox_item,
++        inbox_asked,
+         subscribe_links::<tauri::Wry>,
+         check_update,
+         install_update,
+diff --git a/crates/atm-api/src/routes.rs b/crates/atm-api/src/routes.rs
+index 586916b3..78487b3c 100644
+--- a/crates/atm-api/src/routes.rs
++++ b/crates/atm-api/src/routes.rs
+@@ -151,6 +151,8 @@ enum ProjectRead<'a> {
+     Drafts(&'a str),
+     /// Its inbox's items (ATM-761)
+     Inbox,
++    /// The questions other projects' inboxes ask about what it left there (ATM-814)
++    Asked,
+ }
+ 
+ impl<'a> ProjectRead<'a> {
+@@ -169,6 +171,7 @@ impl<'a> ProjectRead<'a> {
+             ["reviews", review] if !review.is_empty() => Self::Review(review),
+             ["reviews", review, "drafts"] if !review.is_empty() => Self::Drafts(review),
+             ["inbox"] => Self::Inbox,
++            ["inbox", "asked"] => Self::Asked,
+             _ => return None,
+         })
+     }
+@@ -199,6 +202,7 @@ fn serve_project_read(
+         ProjectRead::Review(review) => reviews::get_review(project, review, query, request),
+         ProjectRead::Drafts(review) => reviews::get_drafts(project, review),
+         ProjectRead::Inbox => inbox::get_inbox(project, query, request),
++        ProjectRead::Asked => inbox::get_asked(project, request),
+     }
+ }
+ 
+@@ -265,7 +269,8 @@ pub fn serve(projects: &Projects, path: &str, query: &str, request: &HeaderMap)
+             | ProjectRead::Files
+             | ProjectRead::Reviews
+             | ProjectRead::Review(_)
+-            | ProjectRead::Inbox),
++            | ProjectRead::Inbox
++            | ProjectRead::Asked),
+         ) = ProjectRead::named(&route.split('/').collect::<Vec<_>>())
+     {
+         return serve_project_read(default, id, read, query, request);
+diff --git a/crates/atm-api/src/routes/inbox.rs b/crates/atm-api/src/routes/inbox.rs
+index dfcab673..be9bf7ae 100644
+--- a/crates/atm-api/src/routes/inbox.rs
++++ b/crates/atm-api/src/routes/inbox.rs
+@@ -5,6 +5,7 @@
+ //! | Method | Resource | Does |
+ //! |---|---|---|
+ //! | GET | `inbox?state=&archived=` | the items (the open ones by default) |
++//! | GET | `inbox/asked` | the questions other projects ask about what this one left there (ATM-814) |
+ //! | POST | `inbox` | an item added |
+ //! | PATCH | `inbox/<IN>` | an open item's text |
+ //! | POST | `inbox/<IN>/decisions` | discarded (with a reason) or restored |
+@@ -50,6 +51,21 @@ pub(super) fn get_inbox(project: &dyn ProjectSource, query: &str, request: &Head
+     ok_json(&stamped(listed), Some(&tag))
+ }
+ 
++/// `GET …/inbox/asked` (ATM-814, docs/inbox-replies-design.md §4): *Asked of you*, the open items this project left in
++/// the user's other registered projects with a question waiting on it, each with the project it is in. Read only;
++/// tagged by what it holds, so a poll of it unchanged is a 304.
++pub(super) fn get_asked(project: &dyn ProjectSource, request: &HeaderMap) -> Response {
++    let asked = match project.asked_of() {
++        Ok(asked) => asked,
++        Err(e) => return error_response(&e),
++    };
++    let tag = etag(&serde_json::json!(["asked", &asked]));
++    if unchanged(request, &tag) {
++        return not_modified(&tag, &[]);
++    }
++    ok_json(&stamped(serde_json::json!({ "asked": asked })), Some(&tag))
++}
++
+ /// The answer to an inbox change: 201 with the item made, 200 with the item changed, or atm-lib's refusal.
+ fn answer(made: bool, result: atm_common::Result<Value>) -> Response {
+     answer_as("item", made, result)
+diff --git a/crates/atm-api/src/routes/inbox/tests.rs b/crates/atm-api/src/routes/inbox/tests.rs
+index cf12797f..72c644e0 100644
+--- a/crates/atm-api/src/routes/inbox/tests.rs
++++ b/crates/atm-api/src/routes/inbox/tests.rs
+@@ -116,6 +116,42 @@ fn the_list_is_atm_libs_answer_stamped_with_an_etag_a_poll_of_it_unchanged_is_a_
+     );
+ }
+ 
++#[test]
++fn asked_of_you_is_atm_libs_answer_with_an_etag_a_poll_of_it_unchanged_is_a_304() {
++    let asked = vec![json!({"project": "p2", "project_name": "LFB", "item": {"id": "IN-4"}})];
++    let (project, calls) = bound(FakeProject {
++        asked: Ok(asked.clone()),
++        ..FakeProject::default()
++    });
++    let got = answer(get_asked(project.as_ref(), &plain()));
++    assert_eq!(got.status, StatusCode::OK);
++    assert_eq!(got.unstamped(), json!({ "asked": asked }));
++    assert_eq!(calls.taken(), [Call::Asked]);
++    let tag = got.tag();
++    assert_eq!(
++        answer(get_asked(project.as_ref(), &having(&tag))).status,
++        StatusCode::NOT_MODIFIED
++    );
++    // None asked: an empty list, its own tag
++    let (none, _) = bound(FakeProject::default());
++    let empty = answer(get_asked(none.as_ref(), &having(&tag)));
++    assert_eq!(empty.unstamped(), json!({ "asked": [] }));
++    assert_ne!(empty.tag(), tag);
++}
++
++#[test]
++fn each_refusal_of_asked_of_you_is_its_status() {
++    for (error, status) in refusals() {
++        let (project, _) = bound(FakeProject {
++            asked: Err(error.clone()),
++            ..FakeProject::default()
++        });
++        let got = answer(get_asked(project.as_ref(), &plain()));
++        assert_eq!(got.status, status, "{error}");
++        assert_eq!(got.json(), json!({"error": error.to_string()}));
++    }
++}
++
+ #[test]
+ fn each_refusal_of_the_list_is_its_status() {
+     for (error, status) in refusals() {
+diff --git a/crates/atm-api/src/routes/source.rs b/crates/atm-api/src/routes/source.rs
+index beefe4fc..a000dea3 100644
+--- a/crates/atm-api/src/routes/source.rs
++++ b/crates/atm-api/src/routes/source.rs
+@@ -150,6 +150,11 @@ pub trait ProjectSource {
+     /// # Errors
+     /// The project or its inbox can't be read.
+     fn inbox(&self, which: Listing, archived: bool) -> Result<Value>;
++    /// *Asked of you* (ATM-814): the open items it left in the user's other projects with a question waiting on it.
++    ///
++    /// # Errors
++    /// The project can't be read, or has no name to be known by elsewhere.
++    fn asked_of(&self) -> Result<Vec<Value>>;
+     /// Its inbox, to change as the user at the machine (never an agent's identity).
+     ///
+     /// # Errors
+@@ -427,6 +432,10 @@ impl ProjectSource for Member {
+     fn inbox_as_user(&self) -> Result<Box<dyn InboxChanges>> {
+         Ok(Box::new(self.project_as_user()?))
+     }
++
++    fn asked_of(&self) -> Result<Vec<Value>> {
++        inbox::asked_of(&self.project()?)
++    }
+ }
+ 
+ impl InboxChanges for Project {
+diff --git a/crates/atm-api/src/routes/test_support.rs b/crates/atm-api/src/routes/test_support.rs
+index 7ab7383c..b9fa3373 100644
+--- a/crates/atm-api/src/routes/test_support.rs
++++ b/crates/atm-api/src/routes/test_support.rs
+@@ -62,6 +62,7 @@ pub(super) enum Call {
+     UpdateDraft(ReviewRef, String, DraftUpdate),
+     RemoveDraft(ReviewRef, String),
+     Inbox(Listing, bool),
++    Asked,
+     InboxAsUser,
+     AddItem(NewItem),
+     EditItem(String, ItemEdit),
+@@ -166,6 +167,8 @@ pub(super) struct FakeProject {
+     pub inbox: Result<Value>,
+     /// What a change of its inbox answers (the item); an error refuses to open the project as the user
+     pub inbox_changes: Result<Result<Value>>,
++    /// What *Asked of you* answers (ATM-814)
++    pub asked: Result<Vec<Value>>,
+     /// What listing its documents answers (ATM-765)
+     pub documents: Result<Value>,
+     /// What its documents' listing is made from: none without git
+@@ -192,6 +195,7 @@ impl Default for FakeProject {
+             live_stamp: Ok(None),
+             inbox: Ok(json!({"items": [], "created": 0, "discarded": 0, "injected": 0})),
+             inbox_changes: Ok(Ok(json!({"id": "IN-1", "state": "created"}))),
++            asked: Ok(Vec::new()),
+             documents: Ok(
+                 json!({"documents": [{"path": "README.md", "title": "Read me"}], "submodules": [], "more": 0}),
+             ),
+@@ -463,6 +467,11 @@ impl ProjectSource for Bound<FakeProject> {
+         self.fake.inbox.clone()
+     }
+ 
++    fn asked_of(&self) -> Result<Vec<Value>> {
++        self.calls.note(Call::Asked);
++        self.fake.asked.clone()
++    }
++
+     fn inbox_as_user(&self) -> Result<Box<dyn InboxChanges>> {
+         self.calls.note(Call::InboxAsUser);
+         Ok(Box::new(Bound {
+diff --git a/crates/atm-lib/src/inbox.rs b/crates/atm-lib/src/inbox.rs
+index 34d33339..ec5e54e7 100644
+--- a/crates/atm-lib/src/inbox.rs
++++ b/crates/atm-lib/src/inbox.rs
+@@ -829,18 +829,68 @@ pub fn asked_elsewhere(project: &Project) -> Result<Vec<(String, usize)>> {
+         .filter_map(|other| {
+             let waiting = items(&other.store().inbox(false).ok()?)
+                 .iter()
+-                .filter(|i| {
+-                    i.get("from_project")
+-                        .and_then(Value::as_str)
+-                        .is_some_and(|f| f.eq_ignore_ascii_case(&name))
+-                        && waits_on_requester(i)
+-                })
++                .filter(|i| asked_of_requester(i, &name))
+                 .count();
+             (waiting > 0).then(|| (project_name(other).unwrap_or_default(), waiting))
+         })
+         .collect())
+ }
+ 
++/// Whether `item` is one the project named `name` left there, with a question waiting on it
++fn asked_of_requester(item: &Value, name: &str) -> bool {
++    item.get("from_project")
++        .and_then(Value::as_str)
++        .is_some_and(|f| f.eq_ignore_ascii_case(name))
++        && waits_on_requester(item)
++}
++
++/// The items `inbox` (another project's, `there`: `{id, name}`) holds that the project named `name` left, with a
++/// question waiting on it: each `{project, project_name, item}`, the item with its thread (ATM-814, the requester's
++/// *Asked of you*), oldest question first as the inbox lists them.
++#[must_use]
++pub fn asked_in(name: &str, there: (&str, &str), inbox: &Value) -> Vec<Value> {
++    items(inbox)
++        .iter()
++        .filter(|i| asked_of_requester(i, name))
++        .map(|i| {
++            json!({
++                "project": there.0,
++                "project_name": there.1,
++                "item": with_thread(i.clone()),
++            })
++        })
++        .collect()
++}
++
++/// *Asked of you* (docs/inbox-replies-design.md §4, ATM-814): across the user's registered projects, the open items
++/// this project left there (`from_project`) with a question waiting on it, each with the project it is in. Read only,
++/// as `asked_elsewhere` counts them; a project that can't be read is left out.
++///
++/// # Errors
++/// When this project has no name to be known by elsewhere.
++pub fn asked_of(project: &Project) -> Result<Vec<Value>> {
++    let name = project_name(project)?;
++    Ok(crate::foreign::other_projects(project.root())
++        .iter()
++        .flat_map(|other| {
++            let Ok(document) = other.store().document() else {
++                return Vec::new();
++            };
++            let id = document
++                .get("meta")
++                .and_then(|m| m.get("id"))
++                .and_then(Value::as_str)
++                .unwrap_or_default()
++                .to_owned();
++            let shown = project_name(other).unwrap_or_else(|_| id.clone());
++            match other.store().inbox(false) {
++                Ok(inbox) => asked_in(&name, (&id, &shown), &inbox),
++                Err(_) => Vec::new(),
++            }
++        })
++        .collect())
++}
++
+ /// How many items wait in the inbox (created): the status line's and the dashboard's badge.
+ ///
+ /// # Errors
+diff --git a/crates/atm-lib/src/inbox/tests.rs b/crates/atm-lib/src/inbox/tests.rs
+index 1d80b171..5168fac1 100644
+--- a/crates/atm-lib/src/inbox/tests.rs
++++ b/crates/atm-lib/src/inbox/tests.rs
+@@ -1022,6 +1022,56 @@ fn questions_waiting_counts_this_projects_own_open_items_with_an_open_question()
+     assert_eq!(questions_waiting(&p).unwrap(), 1, "IN-1 only");
+ }
+ 
++// Asked of you (ATM-814, docs/inbox-replies-design.md §4)
++
++#[test]
++fn asked_in_lists_the_items_this_project_left_there_with_a_question_waiting_on_it() {
++    let asking = |id: &str, from: Option<&str>, state: &str, answered: bool| {
++        let mut it = item(
++            id,
++            state,
++            (state != "created").then_some("2026-11-24T10:00:00Z"),
++        );
++        let mut replies = vec![json!({"id": "r1", "kind": "question", "body": "?"})];
++        if answered {
++            replies.push(json!({"id": "r2", "kind": "answer", "answers": "r1", "body": "!"}));
++        }
++        it["replies"] = json!(replies);
++        if let Some(from) = from {
++            it["from_project"] = json!(from);
++        }
++        it
++    };
++    let there = inbox(&[
++        asking("IN-1", Some("LFB"), "created", false),
++        asking("IN-2", Some("lfb"), "created", false),
++        asking("IN-3", Some("LFB"), "created", true),
++        asking("IN-4", Some("LFB"), "injected", false),
++        asking("IN-5", Some("OTHER"), "created", false),
++        asking("IN-6", None, "created", false),
++        item("IN-7", "created", None),
++    ]);
++    let asked = asked_in("LFB", ("abcd1234", "ATM"), &there);
++    // Waiting on LFB: open, from LFB (any case), its question unanswered
++    assert_eq!(
++        asked
++            .iter()
++            .map(|a| a["item"]["id"].as_str().unwrap_or_default())
++            .collect::<Vec<_>>(),
++        ["IN-1", "IN-2"]
++    );
++    assert_eq!(asked[0]["project"], "abcd1234");
++    assert_eq!(asked[0]["project_name"], "ATM");
++    // With the thread as atm reads it
++    assert_eq!(asked[0]["item"]["open_questions"], json!(["r1"]));
++    assert_eq!(asked[0]["item"]["waiting_on_requester"], true);
++    assert_eq!(asked_in("NONE", ("x", "X"), &there), Vec::<Value>::new());
++    assert_eq!(
++        asked_in("LFB", ("x", "X"), &atm_common::inbox::empty_inbox()),
++        Vec::<Value>::new()
++    );
++}
++
+ // The page's reply (ATM-811, docs/inbox-replies-design.md §5)
+ 
+ #[test]
+diff --git a/dashboard/src/lib/api/http.ts b/dashboard/src/lib/api/http.ts
+index adedd31d..6b4ab0db 100644
+--- a/dashboard/src/lib/api/http.ts
++++ b/dashboard/src/lib/api/http.ts
+@@ -81,6 +81,12 @@ export function inboxUrl(project: string, state: InboxState = 'created', archive
+   return projectRoute(project, 'inbox') + (text ? `?${text}` : '');
+ }
+ 
++/** *Asked of you* (GET …/projects/<id>/inbox/asked, ATM-814): the questions other projects' inboxes ask about what
++ * this one left there */
++export function askedUrl(project: string): string {
++  return projectRoute(project, 'inbox/asked');
++}
++
+ /** A project's documents (GET …/projects/<id>/documents without a path, ATM-765): those `q` names, every one without */
+ export function documentsUrl(project: string, q = ''): string {
+   const query = q.trim();
+diff --git a/dashboard/src/lib/api/inbox.ts b/dashboard/src/lib/api/inbox.ts
+index c72ab6d0..80eb7db5 100644
+--- a/dashboard/src/lib/api/inbox.ts
++++ b/dashboard/src/lib/api/inbox.ts
+@@ -1,7 +1,7 @@
+ // A project's inbox (docs/inbox-design.md §6–§7, ATM-762): its items, read as the other routes are (conditionally, by
+ // `ETag`), and the page's changes, as the user: add, edit, discard with a reason, restore. Injecting is an agent's
+ // (the triage skill's), never the page's.
+-import { browserFetch, fetchFile, inboxUrl, type Fetch, type InboxState, type Validators } from './http';
++import { askedUrl, browserFetch, fetchFile, inboxUrl, type Fetch, type InboxState, type Validators } from './http';
+ import { send, type ChangeResult } from './review-changes';
+ 
+ /** What a task an item became is now, as atm answers it (ATM-773): another project's names its `project` */
+@@ -96,6 +96,39 @@ export async function loadInbox(
+   };
+ }
+ 
++/** An item this project left in another project, with a question waiting on it (ATM-814, *Asked of you*) */
++export interface AskedItem {
++  /** The project it is in: its ID, and its key or name */
++  project: string;
++  project_name: string;
++  item: InboxItem;
++}
++
++export type AskedResult = { unchanged: true } | { unchanged: false; asked: AskedItem[]; validators: Validators };
++
++/** *Asked of you*: the questions other projects' inboxes ask about what this one left there; anything unexpected in
++ * the answer left out */
++export async function loadAsked(
++  project: string,
++  fetchFn: Fetch = browserFetch,
++  since?: Validators,
++): Promise<AskedResult> {
++  const file = await fetchFile(askedUrl(project), fetchFn, since);
++  if (file.unchanged) return file;
++  const data = (file.data ?? {}) as { asked?: unknown };
++  const asked = (Array.isArray(data.asked) ? data.asked : []).filter(
++    (a): a is AskedItem =>
++      !!a &&
++      typeof a === 'object' &&
++      typeof a.project === 'string' &&
++      typeof a.project_name === 'string' &&
++      !!a.item &&
++      typeof a.item.id === 'string' &&
++      typeof a.item.text === 'string',
++  );
++  return { unchanged: false, asked, validators: file.validators };
++}
++
+ const item = (id: string) => `/${encodeURIComponent(id)}`;
+ 
+ /** A new item, as the user */
+diff --git a/dashboard/src/lib/api/ipc.ts b/dashboard/src/lib/api/ipc.ts
+index 28857a31..819737af 100644
+--- a/dashboard/src/lib/api/ipc.ts
++++ b/dashboard/src/lib/api/ipc.ts
+@@ -90,6 +90,8 @@ function projectCall(workspace: string, project: string, route: string[], query:
+       args: { ...at, review, round: roundOf(query, 'round'), against: roundOf(query, 'against') },
+     };
+   }
++  // Asked of you (ATM-814): the questions other projects' inboxes ask about what this one left there
++  if (first === 'inbox' && review === 'asked' && more.length === 0) return { command: 'inbox_asked', args: at };
+   if (route.length !== 1) return null;
+   switch (first) {
+     case 'tasks':
+diff --git a/dashboard/src/lib/inbox/AskedOfYou.svelte b/dashboard/src/lib/inbox/AskedOfYou.svelte
+new file mode 100644
+index 00000000..e466c159
+--- /dev/null
++++ b/dashboard/src/lib/inbox/AskedOfYou.svelte
+@@ -0,0 +1,140 @@
++<script lang="ts">
++  // *Asked of you* (ATM-814, docs/inbox-replies-design.md §4): on this project's Inbox page, the items it left in the
++  // user's other projects that wait on an answer from here, read across the registered projects. Each says the
++  // project it is in, the item and its open questions, and links to that project's inbox, where it is answered (as a
++  // person there, ATM-810's rule). Shown only when there is one; asked again with the page's inbox.
++  import { untrack } from 'svelte';
++  import { loadAsked, type AskedItem } from '../api/inbox';
++  import type { Validators } from '../api/http';
++  import CompMd from '../documents/CompMd.svelte';
++  import { latest } from '../latest';
++  import { itemAddress } from '../sidebar';
++  import { dashboard } from '../state.svelte';
++
++  let { project, refresh = 0 }: { project: string; refresh?: number } = $props();
++
++  let asked = $state.raw<AskedItem[]>([]);
++  let validators: Validators | undefined;
++  let askedFor = '';
++  const loads = latest();
++
++  async function load() {
++    const id = project;
++    if (id !== askedFor) [validators, asked] = [undefined, []];
++    askedFor = id;
++    const ask = loads.ask();
++    try {
++      const result = await loadAsked(id, undefined, validators);
++      if (ask.current() && !result.unchanged) [asked, validators] = [result.asked, result.validators];
++    } catch (e) {
++      // Another project's inbox is extra: this page works without it (logged only)
++      console.error('Asking what other projects ask of this one failed:', e);
++    } finally {
++      ask.done();
++    }
++  }
++  // Asked for this project, and again each time the page asks for its own inbox
++  $effect(() => {
++    void [project, refresh];
++    untrack(() => void load());
++  });
++
++  /** The open questions on an item, in its thread's order */
++  const questionsOf = (entry: AskedItem) => (entry.item.replies ?? []).filter((r) => r.kind === 'question' && r.open);
++  const firstLine = (text: string) =>
++    text
++      .trim()
++      .split('\n')[0]
++      .replace(/^#+\s*/, '');
++</script>
++
++{#if asked.length}
++  <section class="inbox-asked" id="inbox-asked" aria-labelledby="inbox-asked-heading">
++    <h2 class="inbox-asked-heading" id="inbox-asked-heading">Asked of you</h2>
++    <p class="inbox-asked-lead">
++      Questions other projects ask about what this one left in their inbox. Answer them there.
++    </p>
++    <ul class="inbox-asked-items">
++      {#each asked as entry (`${entry.project}:${entry.item.id}`)}
++        <li class="inbox-asked-item" data-project={entry.project} data-item={entry.item.id}>
++          <div class="inbox-asked-head">
++            <span class="inbox-asked-project">{entry.project_name}</span>
++            <span class="inbox-id">{entry.item.id}</span>
++            <span class="inbox-asked-title">{firstLine(entry.item.text)}</span>
++            {#if itemAddress(dashboard.workspace, entry.project, 'inbox')}
++              <a class="inbox-asked-open" href={itemAddress(dashboard.workspace, entry.project, 'inbox')}
++                >Answer in {entry.project_name}'s inbox</a
++              >
++            {/if}
++          </div>
++          {#each questionsOf(entry) as question (question.id)}
++            <div class="inbox-asked-question" data-reply={question.id}>
++              <span class="inbox-asked-by">{question.id} · {question.by ?? ''}</span>
++              <CompMd text={question.body} />
++            </div>
++          {/each}
++        </li>
++      {/each}
++    </ul>
++  </section>
++{/if}
++
++<style>
++  .inbox-asked {
++    border: 1px solid var(--accent);
++    border-radius: var(--radius-lg);
++    display: flex;
++    flex-direction: column;
++    gap: var(--space-3);
++    padding: var(--space-6) var(--space-7);
++  }
++  .inbox-asked-heading {
++    font-size: var(--text-md);
++    margin: 0;
++  }
++  .inbox-asked-lead {
++    color: var(--text-muted);
++    font-size: var(--text-sm);
++    margin: 0;
++  }
++  .inbox-asked-items {
++    display: flex;
++    flex-direction: column;
++    gap: var(--space-5);
++    list-style: none;
++    margin: 0;
++    padding: 0;
++  }
++  .inbox-asked-head {
++    align-items: baseline;
++    display: flex;
++    flex-wrap: wrap;
++    gap: var(--space-4);
++  }
++  .inbox-asked-project {
++    border: 1px solid var(--border);
++    border-radius: var(--radius-pill);
++    font-size: var(--text-xs);
++    padding: 0 var(--space-3);
++  }
++  .inbox-id {
++    color: var(--text-muted);
++    font-family: 'SF Mono', Menlo, Consolas, monospace;
++  }
++  .inbox-asked-title {
++    font-weight: 600;
++  }
++  .inbox-asked-open {
++    color: var(--accent);
++    font-size: var(--text-sm);
++    margin-left: auto;
++  }
++  .inbox-asked-question {
++    border-left: 2px solid var(--border);
++    padding-left: var(--space-5);
++  }
++  .inbox-asked-by {
++    color: var(--text-muted);
++    font-size: var(--text-xs);
++  }
++</style>
+diff --git a/dashboard/src/lib/inbox/InboxPage.svelte b/dashboard/src/lib/inbox/InboxPage.svelte
+index c9c9aecc..8dcb56ea 100644
+--- a/dashboard/src/lib/inbox/InboxPage.svelte
++++ b/dashboard/src/lib/inbox/InboxPage.svelte
+@@ -33,6 +33,7 @@
+   import Dialog from '../ui/Dialog.svelte';
+   import { QUESTION_MARKS, questionMark } from '../inbox-replies';
+   import InboxThread from './InboxThread.svelte';
++  import AskedOfYou from './AskedOfYou.svelte';
+ 
+   const project = $derived(dashboard.projectId);
+   const list = $derived(inboxListOf(dashboard.address));
+@@ -46,9 +47,12 @@
+   let asked = '';
+   const loads = latest();
+ 
++  /** How many times the inbox was asked for: *Asked of you* is asked again with it */
++  let loadCount = $state(0);
+   async function load() {
+     const id = project;
+     if (!id) return;
++    loadCount += 1;
+     const key = JSON.stringify([id, list.archived]);
+     // Another listing: asked afresh, not by the last one's validators
+     if (key !== asked) validators = undefined;
+@@ -208,6 +212,9 @@
+ 
+   {#if problem}<p class="inbox-problem" role="alert" id="inbox-problem">{problem}</p>{/if}
+ 
++  <!-- What other projects ask of this one (ATM-814): asked again with this inbox -->
++  {#if project}<AskedOfYou {project} refresh={loadCount} />{/if}
++
+   {#if listing && !shownItems.length}
+     <p class="inbox-empty" id="inbox-empty">
+       {list.state === 'created' && !list.archived
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 9d67b300..8a7769dd 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -498,6 +498,8 @@ export class TasksServer {
+   /** The default project's inbox (ATM-762), and its archive, newest first; atm's rules for its changes, played */
+   inbox: FixtureInboxItem[] = [];
+   inboxArchive: FixtureInboxItem[] = [];
++  /** What the default project's *Asked of you* answers (ATM-814): items it left in other projects, waiting on it */
++  askedOfYou: { project: string; project_name: string; item: FixtureInboxItem }[] = [];
+   /** The inbox listings asked for (their query), and the changes the page sent with their session token */
+   inboxRequests: string[] = [];
+   inboxChanges: { method: string; path: string; body: unknown; session: string | undefined }[] = [];
+@@ -825,6 +827,8 @@ export class TasksServer {
+       const url = new URL(request.url());
+       const answer = ([status, body]: [number, unknown]) =>
+         route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
++      // Asked of you (ATM-814): what other projects' inboxes ask about what this one left there
++      if (request.method() === 'GET' && rest === '/asked') return answer([200, { asked: this.askedOfYou }]);
+       if (request.method() === 'GET') {
+         this.inboxRequests.push(url.search);
+         return answer(
+@@ -1273,6 +1277,8 @@ export class TasksServer {
+         const found = project === this.projectId ? this.documents.get(String(args.path ?? '')) : undefined;
+         return found ? { ok: found } : { error: { kind: 'not_found', message: 'not in the project' } };
+       }
++      case 'inbox_asked':
++        return project === this.projectId ? { ok: { asked: this.askedOfYou } } : unknown;
+       case 'project_inbox':
+       case 'add_inbox_item':
+       case 'edit_inbox_item':
+diff --git a/dashboard/tests/e2e/inbox.spec.ts b/dashboard/tests/e2e/inbox.spec.ts
+index 14afb487..38b54324 100644
+--- a/dashboard/tests/e2e/inbox.spec.ts
++++ b/dashboard/tests/e2e/inbox.spec.ts
+@@ -145,6 +145,44 @@ test.describe('the Inbox page', () => {
+     await expect(rows(page).first()).toHaveAttribute('data-item', 'IN-5');
+   });
+ 
++  // ATM-814 (docs/inbox-replies-design.md §4): the requester's project shows what other projects ask of it
++  test('Asked of you: a question another project asks about an item left there, with a link to answer it there', async ({
++    page,
++    tasksServer,
++  }) => {
++    tasksServer.addProject('second', 'minimal', 'Second Project');
++    tasksServer.askedOfYou = [
++      {
++        project: 'second',
++        project_name: 'SEC',
++        item: {
++          id: 'IN-7',
++          text: 'Your API drops the sprint\n\nSeen on 0.45',
++          state: 'created',
++          from_project: 'STD',
++          replies: [{ id: 'r1', kind: 'question', body: 'Which **route**?', by: 'Ana', open: true }],
++          waiting_on_requester: true,
++        },
++      },
++    ];
++    await openInbox(page, tasksServer);
++    const asked = page.locator('#inbox-asked');
++    await expect(asked).toBeVisible();
++    const entry = asked.locator('.inbox-asked-item[data-item="IN-7"]');
++    await expect(entry.locator('.inbox-asked-project')).toHaveText('SEC');
++    await expect(entry.locator('.inbox-asked-title')).toHaveText('Your API drops the sprint');
++    await expect(entry.locator('.inbox-asked-question strong')).toHaveText('route');
++    // The link opens that project's inbox, where it is answered
++    await entry.locator('.inbox-asked-open').click();
++    await expect(page).toHaveURL(/\/projects\/second\/inbox$/);
++  });
++
++  test('Asked of you: nothing asked, no section', async ({ page, tasksServer }) => {
++    await openInbox(page, tasksServer);
++    await expect(page.locator('#inbox-items')).toBeVisible();
++    await expect(page.locator('#inbox-asked')).toHaveCount(0);
++  });
++
+   test('a reply atm refuses says why, and the text stays', async ({ page, tasksServer }) => {
+     await openInbox(page, tasksServer);
+     await page.locator('.inbox-chip[data-state="discarded"]').click();
+diff --git a/dashboard/tests/unit/AskedOfYou.component.test.ts b/dashboard/tests/unit/AskedOfYou.component.test.ts
+new file mode 100644
+index 00000000..a0db6290
+--- /dev/null
++++ b/dashboard/tests/unit/AskedOfYou.component.test.ts
+@@ -0,0 +1,85 @@
++import { render, waitFor } from '@testing-library/svelte';
++import { beforeEach, describe, expect, it, vi } from 'vitest';
++import type { AskedItem } from '../../src/lib/api/inbox';
++import AskedOfYou from '../../src/lib/inbox/AskedOfYou.svelte';
++import { dashboard } from '../../src/lib/state.svelte';
++
++// Asked of you (ATM-814, docs/inbox-replies-design.md §4): what other projects ask of this one, on its Inbox page
++
++const loadAsked = vi.fn();
++vi.mock('../../src/lib/api/inbox', async (original) => ({
++  ...(await original<typeof import('../../src/lib/api/inbox')>()),
++  loadAsked: (...args: unknown[]) => loadAsked(...args),
++}));
++
++const entry = (project: string, id: string, questions: { id: string; body: string; open: boolean }[]): AskedItem => ({
++  project,
++  project_name: project.toUpperCase(),
++  item: {
++    id,
++    text: `${id}: a bug in the API\n\nMore`,
++    state: 'created',
++    from_project: 'LFB',
++    replies: questions.map((q) => ({ ...q, kind: 'question' as const, by: 'Ana' })),
++  },
++});
++
++describe('AskedOfYou', () => {
++  beforeEach(() => {
++    loadAsked.mockReset();
++    dashboard.workspace = 'default';
++  });
++
++  it('each item another project asks about: its project, its first line, its open questions, a link to answer there', async () => {
++    loadAsked.mockResolvedValue({
++      unchanged: false,
++      validators: {},
++      asked: [
++        entry('atm', 'IN-4', [
++          { id: 'r1', body: 'Which version?', open: false },
++          { id: 'r2', body: 'Still on 0.45?', open: true },
++        ]),
++        entry('cmd', 'IN-9', [{ id: 'r1', body: 'Steps?', open: true }]),
++      ],
++    });
++    const { container } = render(AskedOfYou, { project: 'lfb' });
++    await waitFor(() => expect(container.querySelector('#inbox-asked')).not.toBeNull());
++    expect(loadAsked).toHaveBeenCalledWith('lfb', undefined, undefined);
++    const items = [...container.querySelectorAll<HTMLElement>('.inbox-asked-item')];
++    expect(items.map((i) => [i.dataset.project, i.dataset.item])).toEqual([
++      ['atm', 'IN-4'],
++      ['cmd', 'IN-9'],
++    ]);
++    expect(items[0].querySelector('.inbox-asked-project')).toHaveTextContent('ATM');
++    expect(items[0].querySelector('.inbox-asked-title')).toHaveTextContent('IN-4: a bug in the API');
++    // Only the open question
++    expect([...items[0].querySelectorAll<HTMLElement>('.inbox-asked-question')].map((q) => q.dataset.reply)).toEqual([
++      'r2',
++    ]);
++    expect(items[0].querySelector('.inbox-asked-open')).toHaveAttribute('href', '/projects/atm/inbox');
++    expect(items[0].querySelector('.inbox-asked-open')).toHaveTextContent("Answer in ATM's inbox");
++  });
++
++  it('nothing asked, or the read failing: no section', async () => {
++    loadAsked.mockResolvedValue({ unchanged: false, validators: {}, asked: [] });
++    const empty = render(AskedOfYou, { project: 'lfb' });
++    await waitFor(() => expect(loadAsked).toHaveBeenCalled());
++    expect(empty.container.querySelector('#inbox-asked')).toBeNull();
++    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
++    loadAsked.mockRejectedValue(new Error('HTTP 500'));
++    const failed = render(AskedOfYou, { project: 'lfb' });
++    await waitFor(() => expect(logged).toHaveBeenCalled());
++    expect(failed.container.querySelector('#inbox-asked')).toBeNull();
++    logged.mockRestore();
++  });
++
++  it('asked again on each refresh of the page’s inbox, by its validators', async () => {
++    loadAsked.mockResolvedValue({ unchanged: false, validators: { etag: '"a1"' }, asked: [] });
++    const { rerender } = render(AskedOfYou, { project: 'lfb', refresh: 1 });
++    await waitFor(() => expect(loadAsked).toHaveBeenCalledTimes(1));
++    loadAsked.mockResolvedValue({ unchanged: true });
++    await rerender({ project: 'lfb', refresh: 2 });
++    await waitFor(() => expect(loadAsked).toHaveBeenCalledTimes(2));
++    expect(loadAsked).toHaveBeenLastCalledWith('lfb', undefined, { etag: '"a1"' });
++  });
++});
+diff --git a/dashboard/tests/unit/inbox.test.ts b/dashboard/tests/unit/inbox.test.ts
+index 544a58ba..bf7044b0 100644
+--- a/dashboard/tests/unit/inbox.test.ts
++++ b/dashboard/tests/unit/inbox.test.ts
+@@ -1,8 +1,16 @@
+ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import { inboxListOf, withInboxList } from '../../src/lib/address';
+-import { inboxUrl, type Fetch } from '../../src/lib/api/http';
+-import { addItem, discardItem, editItem, loadInbox, replyToItem, restoreItem } from '../../src/lib/api/inbox';
++import { askedUrl, inboxUrl, type Fetch } from '../../src/lib/api/http';
++import {
++  addItem,
++  discardItem,
++  editItem,
++  loadAsked,
++  loadInbox,
++  replyToItem,
++  restoreItem,
++} from '../../src/lib/api/inbox';
+ import { callFor } from '../../src/lib/api/ipc';
+ import { setApiWorkspace } from '../../src/lib/api/workspace';
+ 
+@@ -114,6 +122,37 @@ describe('loadInbox', () => {
+   });
+ });
+ 
++// ATM-814: Asked of you, the questions other projects' inboxes ask about what this one left there
++describe('loadAsked', () => {
++  const asked = (body: unknown) =>
++    vi.fn(
++      async () => new Response(JSON.stringify(body), { status: 200, headers: { ETag: '"a1"' } }),
++    ) as unknown as Fetch;
++  const entry = { project: 'p2', project_name: 'ATM', item: { id: 'IN-4', text: 'A bug', state: 'created' } };
++
++  it('its route and command: under the project’s inbox', () => {
++    expect(askedUrl('p1')).toBe('/api/v1/projects/p1/inbox/asked');
++    setApiWorkspace('w');
++    expect(askedUrl('p1')).toBe('/api/v2/workspaces/w/projects/p1/inbox/asked');
++    expect(callFor('/api/v2/workspaces/w/projects/p1/inbox/asked')).toEqual({
++      command: 'inbox_asked',
++      args: { workspace: 'w', project: 'p1' },
++    });
++    expect(callFor('/api/v1/projects/p1/inbox/asked/x')).toBeNull();
++  });
++
++  it('each entry with its project and item; anything unexpected left out; a 304 is unchanged', async () => {
++    const result = await loadAsked(
++      'p1',
++      asked({ asked: [entry, { project: 'p3' }, null, { ...entry, item: { id: 5 } }, { ...entry, project_name: 1 }] }),
++    );
++    expect(result).toEqual({ unchanged: false, asked: [entry], validators: { etag: '"a1"' } });
++    expect(await loadAsked('p1', asked({}))).toMatchObject({ asked: [] });
++    const fetch = vi.fn(async () => new Response(null, { status: 304 })) as unknown as Fetch;
++    expect(await loadAsked('p1', fetch, { etag: '"a1"' })).toEqual({ unchanged: true });
++  });
++});
++
+ describe('the inbox’s changes', () => {
+   it('in the browser, each is its route under the project’s inbox, with the page’s token, as JSON', async () => {
+     const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index f2793e87..9e93ebc0 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -441,6 +441,7 @@ with a reason or `injected` into tasks. Under `api/v2/workspaces/<w>/projects/<p
+ | Route | Body | Does | Answer |
+ |---|---|---|---|
+ | `GET inbox?state=&archived=` | — | the items `state` names (`created`, the open ones, by default; `discarded`, `injected`, `all`), of the archive with `archived=1`, newest first; also at `api/v1/projects/<p>/inbox` | `200`, `{items, created, discarded, injected}` (the counts are the whole inbox's or archive's), with an `ETag`: `304` while it is unchanged |
++| `GET inbox/asked` | — | *Asked of you* (ATM-814, docs/inbox-replies-design.md §4): across the user's registered projects, the open items this project left there (`from_project`) with a question waiting on it; read only; also at `api/v1/projects/<p>/inbox/asked` | `200`, `{asked: [{project, project_name, item}]}` (the project's ID, its key or name, the item with its thread), with an `ETag`: `304` while it is unchanged |
+ | `POST inbox` | `{text}` | an item added, as the user (`atm inbox add`) | `201`, `{item}` |
+ | `PATCH inbox/<IN>` | `{text}` | an open item's text (`atm inbox edit`) | `200`, `{item}` |
+ | `POST inbox/<IN>/decisions` | `{decision: "discarded", reason}` or `{decision: "restored"}` | a person's decision (`atm inbox discard`, `restore`) | `201`, `{item}` |
+@@ -456,7 +457,7 @@ with a reason or `injected` into tasks. Under `api/v2/workspaces/<w>/projects/<p
+   listing's items carry their `replies`, each question with its `open`, and the item's `open_questions` and
+   `waiting_on_requester`; a reply changes the listing's `ETag`.
+ - The app's commands do the same, one each: `project_inbox` (with `which` and `archived`), `add_inbox_item`,
+-  `edit_inbox_item`, `decide_inbox_item` and `reply_inbox_item` (with `id` and `reply`).
++  `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item` (with `id` and `reply`) and `inbox_asked` (ATM-814).
+ 
+ ## 3. `GET /api/projects`
+ 
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 2d8f1bb9..0737b0a0 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1573,6 +1573,16 @@ files, never ignored ones, never outside the project). No new route, command or
+   command above, so atm's rules decide (a refusal shows as atm says it). Tests: `InboxThread.component.test.ts`,
+   `inbox.spec.ts` "an item opens on its thread…". The
+   summary's `inbox.questions` is a count.
++- **Asked of you (ATM-814):** `GET …/projects/<p>/inbox/asked` (v2's and v1's) and the app's `inbox_asked`, one
++  atm-lib read (`inbox::asked_of`): across the user's registered projects only (`foreign::other_projects`, never a
++  path), the open items this project left there (`from_project`, its key or ID) with a question waiting on it, each
++  with that project's ID and key and the item's thread. Read only, with an `ETag`, behind I11's read checks (the Host;
++  refused from another site); no change is routed there (a POST is refused). A project that can't be read is left
++  out. The page shows the questions as text through CompMD (untrusted, as task text) and links to that project's
++  inbox, where a person of it answers through its own route (above); the page never writes into another project.
++  Tests: atm-lib's `asked_in_…` table, atm-api's `asked_of_you_…` and its refusals, the app's
++  `the_asked_command_…`, `serve.test.mjs` "asked of you (ATM-814)…", `AskedOfYou.component.test.ts`,
++  `inbox.spec.ts` "Asked of you…".
+ - **The triage skill (ATM-813), so a written skill review** (no API key for the sandbox run; §3.3): `/atm-triage-inbox`
+   reads each item's thread before proposing; instead of guessing, it proposes a question for the requester's thread,
+   and records each decision as a note (`atm inbox inject … --note-file`, `atm inbox reply --note`), all on the user's
+diff --git a/tests/scripts/serve.test.mjs b/tests/scripts/serve.test.mjs
+index 79e49095..b71790bd 100644
+--- a/tests/scripts/serve.test.mjs
++++ b/tests/scripts/serve.test.mjs
+@@ -1538,6 +1538,57 @@ describe('serve', () => {
+     atm(['service', 'stop'], root);
+   });
+ 
++  test('asked of you (ATM-814): another registered project’s question on what this one left there; read only, with an ETag', async () => {
++    const atmHome = home();
++    const atm = atmIn(atmHome);
++    const root = project({ meta: { id: 'lfb00001', key: 'LFB', project: 'Requester' }, tasks: [] });
++    const other = project({ meta: { id: 'atm00001', key: 'ATM', project: 'Other' }, tasks: [] });
++    const question = { id: 'r1', kind: 'question', by: 'Hakan', at: '2026-11-24T10:00:00Z', body: 'Which route?' };
++    const item = (id, from, replies) => ({
++      id,
++      text: `${id} text`,
++      state: 'created',
++      created_at: '2026-11-24T09:00:00Z',
++      created_by: 'claude:abc',
++      ...(from ? { from_project: from } : {}),
++      replies,
++    });
++    fs.writeFileSync(
++      path.join(other, '.agentic-task-manager', 'inbox.json'),
++      JSON.stringify({
++        version: 1,
++        next: 4,
++        items: [
++          item('IN-1', 'LFB', [question]),
++          item('IN-2', 'LFB', [question, { ...question, id: 'r2', kind: 'answer', answers: 'r1', body: 'This one' }]),
++          item('IN-3', null, [question]),
++        ],
++      }),
++    );
++    const port = ports();
++    assert.equal(atm(['service', '--port', String(port)], root).code, 0);
++    assert.equal(atm(['workspace', 'add-project', 'default', other], root).code, 0);
++    const origin = `http://localhost:${port}`;
++    const asked = `${origin}/api/v2/workspaces/default/projects/lfb00001/inbox/asked`;
++    let r = await fetch(asked);
++    assert.equal(r.status, 200, await r.clone().text());
++    const body = await r.json();
++    // Only the open item LFB left there whose question is unanswered
++    assert.deepEqual(
++      body.asked.map((a) => [a.project, a.project_name, a.item.id, a.item.open_questions]),
++      [['atm00001', 'ATM', 'IN-1', ['r1']]],
++    );
++    const tag = r.headers.get('etag');
++    assert.ok(tag);
++    assert.equal((await fetch(asked, { headers: { 'If-None-Match': tag } })).status, 304);
++    // v1's path too; the other project asks nothing of itself; a change is no route here
++    assert.equal((await fetch(`${origin}/api/v1/projects/lfb00001/inbox/asked`)).status, 200);
++    r = await fetch(`${origin}/api/v2/workspaces/default/projects/atm00001/inbox/asked`);
++    assert.deepEqual((await r.json()).asked, []);
++    assert.equal((await fetch(asked, { method: 'POST', headers: { Origin: origin } })).status, 403);
++    atm(['service', 'stop'], root);
++  });
++
+   test('review reads (ATM-574): the list, a review’s page for each view, a round’s sides; read-only, as the user', async () => {
+     const atmHome = home();
+     const atm = atmIn(atmHome);

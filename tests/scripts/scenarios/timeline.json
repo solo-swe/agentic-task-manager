@@ -1,0 +1,151 @@
+[
+  {
+    "name": "project timeline: the window's own events, oldest first, in words (ATM-816)",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": {
+            "project": "Time",
+            "key": "TIM",
+            "sprints": [
+              {
+                "id": "S1",
+                "name": "First",
+                "state": "closed",
+                "start": "2026-11-02T09:00:00Z",
+                "end": "2026-11-09T09:00:00Z"
+              }
+            ],
+            "releases": [{ "id": "1.0", "name": "1.0", "state": "released", "released_at": "2026-11-09T10:00:00Z" }]
+          },
+          "tasks": [
+            {
+              "id": "T-1",
+              "name": "Early",
+              "status": "done",
+              "started_at": "2026-10-01T09:00:00Z",
+              "completed_at": "2026-10-02T09:00:00Z"
+            },
+            {
+              "id": "T-2",
+              "name": "In it",
+              "status": "done",
+              "started_at": "2026-11-03T10:00:00Z",
+              "completed_at": "2026-11-04T10:00:00Z"
+            },
+            { "id": "T-3", "name": "Going", "status": "in_progress", "started_at": "2026-11-05T10:00:00Z" }
+          ]
+        },
+        ".agentic-task-manager/inbox.json": {
+          "version": 1,
+          "next": 2,
+          "items": [
+            {
+              "id": "IN-1",
+              "text": "A note",
+              "state": "created",
+              "created_at": "2026-11-06T08:00:00Z",
+              "created_by": "Ana"
+            }
+          ]
+        }
+      }
+    },
+    "args": ["project", "timeline", "--from", "2026-11-01", "--to", "2026-11-30"],
+    "expect": {
+      "exit": 0,
+      "stdout": "From 2026-11-01T00:00:00Z to 2026-11-30T23:59:59Z:\n  2026-11-02T09:00:00Z  sprint started: First\n  2026-11-03T10:00:00Z  task started: T-2 In it\n  2026-11-04T10:00:00Z  task done: T-2 In it\n  2026-11-05T10:00:00Z  task started: T-3 Going\n  2026-11-06T08:00:00Z  inbox added: TIM-IN-1\n  2026-11-09T09:00:00Z  sprint closed: First\n  2026-11-09T10:00:00Z  released: 1.0\n"
+    }
+  },
+  {
+    "name": "project timeline --bucket week: the tasks summed per week (ATM-816)",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": { "project": "Time", "key": "TIM" },
+          "tasks": [
+            {
+              "id": "T-1",
+              "name": "A",
+              "status": "done",
+              "started_at": "2026-11-03T10:00:00Z",
+              "completed_at": "2026-11-04T10:00:00Z"
+            },
+            {
+              "id": "T-2",
+              "name": "B",
+              "status": "done",
+              "started_at": "2026-11-05T10:00:00Z",
+              "completed_at": "2026-11-10T10:00:00Z"
+            }
+          ]
+        }
+      }
+    },
+    "args": ["project", "timeline", "--from", "2026-11-02", "--to", "2026-11-15", "--bucket", "week"],
+    "expect": {
+      "exit": 0,
+      "stdout": "From 2026-11-02T00:00:00Z to 2026-11-15T23:59:59Z:\n  2026-11-02T00:00:00Z  tasks this week: 2 started, 1 done\n  2026-11-09T00:00:00Z  tasks this week: 0 started, 1 done\n"
+    }
+  },
+  {
+    "name": "project timeline --json: the timeline the routes give, its window and each kind (ATM-816)",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": { "project": "Time", "key": "TIM" },
+          "tasks": [{ "id": "T-1", "name": "A", "status": "in_progress", "started_at": "2026-11-03T10:00:00Z" }]
+        }
+      }
+    },
+    "args": ["project", "timeline", "--from", "2026-11-01", "--to", "2026-11-30", "--json"],
+    "expect": {
+      "exit": 0,
+      "json": {
+        "from": "2026-11-01T00:00:00Z",
+        "to": "2026-11-30T23:59:59Z",
+        "bucket": null,
+        "sprints": [],
+        "releases": [],
+        "tasks": [{ "at": "2026-11-03T10:00:00Z", "kind": "started", "key": "T-1", "name": "A" }],
+        "reviews": [],
+        "inbox": []
+      }
+    }
+  },
+  {
+    "name": "project timeline: a window with nothing in it says so (ATM-816)",
+    "setup": {
+      "files": { ".agentic-task-manager/tasks.json": { "meta": { "project": "Time" }, "tasks": [] } }
+    },
+    "args": ["project", "timeline", "--from", "2026-11-01", "--to", "2026-11-02"],
+    "expect": {
+      "exit": 0,
+      "stdout": "Nothing happened from 2026-11-01T00:00:00Z to 2026-11-02T23:59:59Z, and nothing is planned then.\n"
+    }
+  },
+  {
+    "name": "project timeline: a date that isn't one is refused (ATM-816)",
+    "setup": {
+      "files": { ".agentic-task-manager/tasks.json": { "meta": { "project": "Time" }, "tasks": [] } }
+    },
+    "args": ["project", "timeline", "--from", "yesterday"],
+    "expect": { "exit": 2, "stderrIncludes": ["a date is YYYY-MM-DD, or a time in ISO 8601"] }
+  },
+  {
+    "name": "project timeline: a window that ends before it starts, or a bucket that isn't one, is refused (ATM-816)",
+    "setup": {
+      "files": { ".agentic-task-manager/tasks.json": { "meta": { "project": "Time" }, "tasks": [] } }
+    },
+    "args": ["project", "timeline", "--from", "2026-11-30", "--to", "2026-11-01", "--bucket", "month"],
+    "expect": { "exit": 2, "stderrIncludes": ["starts before it ends"] }
+  },
+  {
+    "name": "project timeline --bucket: day or week only (ATM-816)",
+    "setup": {
+      "files": { ".agentic-task-manager/tasks.json": { "meta": { "project": "Time" }, "tasks": [] } }
+    },
+    "args": ["project", "timeline", "--bucket", "month"],
+    "expect": { "exit": 2, "stderrIncludes": ["a bucket is day or week"] }
+  }
+]

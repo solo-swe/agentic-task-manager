@@ -32,13 +32,13 @@ const ALLOWED: Record<string, string> = {
   'lib/vocab.ts': 'kindOf itself: a status’s kind in atm’s resolved vocabulary (ATM-718)',
   'lib/work.ts': 'shows the times a task holds in its details',
   'lib/cardfacts.ts': 'shows when a card’s status was set ("done 2 h ago")',
-  'lib/details/DetailPanel.svelte': 'shows a task’s times and review state',
+  'lib/details/TaskDetails.svelte': 'shows a task’s times and review state (the panel’s and the task page’s, ATM-805)',
   'lib/kanban/KanbanCard.svelte': 'shows the review state’s label on the card',
   'lib/overview/ProjectCard.svelte': 'shows when the last task was done',
-  'lib/overview/AllProjectsBoard.svelte': 'shows when a card was done',
-  'lib/allboard.ts': 'sorts the Omniboard’s done cards by when, as the summary serves them',
-  'lib/graph/DepGraph.svelte': 'colours a node by its status’s kind',
-  'lib/progress/ProgressWidget.svelte': 'colours the status split by kind',
+  'lib/allboard.ts':
+    'sorts the Omniboard’s done cards by when, as the summary serves them, and says when a card was done (its board’s and its List’s, ATM-832)',
+  'lib/graph/DepGraph.svelte': 'colors a node by its status’s kind',
+  'lib/progress/ProgressWidget.svelte': 'colors the status split by kind',
   'lib/kanban.ts': 'orders a column’s cards by when they entered it',
   'lib/projectinfo.ts': 'counts the vocabulary’s statuses for the Project tab',
   // Still the dashboard's, to move (ATM-722's review: the agents' lanes and the Activity timeline)

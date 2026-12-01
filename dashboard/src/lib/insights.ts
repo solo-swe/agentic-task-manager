@@ -46,7 +46,7 @@ export interface ActivitySeries {
   totalCompleted: number;
   /** Task types that have completions, most completed first */
   types: { type: string; count: number }[];
-  /** Agents that worked in the period, by name (unattributed last): the order their colours follow */
+  /** Agents that worked in the period, by name (unattributed last): the order their colors follow */
   agents: string[];
   /** Stretches of at least MIN_IDLE_MS when no agent worked on any task, between the first start and now */
   idle: { start: number; end: number }[];

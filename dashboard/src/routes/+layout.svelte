@@ -142,9 +142,11 @@
     if (inApp) void reportMenuState(menuStateOf(dashboard));
   });
 
-  // In the atm app, the window's tabs are kept for the next start as they change (T-518)
+  // In the atm app, the window's tabs are kept for the next start as they change (T-518); tab-focused, the open ones
+  // close when the app quits, the pinned ones come back (ATM-808)
   $effect(() => {
-    if (inApp && appTabs.tabs.length > 0) void saveTabs(appTabs.kept);
+    if (inApp && appTabs.tabs.length > 0)
+      void saveTabs({ ...appTabs.kept, open_close_on_quit: dashboard.layout === 'tab' });
   });
 
   // In the atm app, what needs the user: the workspace's count on the app's icon and a notification when it goes up,

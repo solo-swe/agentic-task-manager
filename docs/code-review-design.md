@@ -103,7 +103,7 @@ flowchart TB
 ```
 
 Blue: a Rust crate. Green: a folder of Svelte components in the dashboard. Amber: the link, the one place the task
-manager and the code review meet. Grey: outside atm.
+manager and the code review meet. Gray: outside atm.
 
 - **Document viewer** (`atm-docs`, new): what `atm-lib/src/documents.rs` does now, a project's file read with its
   checks, plus a file **at a revision** (through atm-vcs), which a review's old side needs. In the dashboard,
@@ -641,7 +641,7 @@ That needs authentication of its own; no task for it yet.
   once (a formatter, a generated folder) floods it. The viewer redraws at most every second or two, and files the
   review's base and ignore rules leave out (generated, ignored) don't show.
 - **Write routes in the browser** are a new kind of entry point for atm's server. The checks above are the usual
-  defence (a token the page holds, the origin, no CORS); they get tests like I10's, and the security review in the
+  defense (a token the page holds, the origin, no CORS); they get tests like I10's, and the security review in the
   release that adds them.
 - **Forged records.** A review's approval is a file anyone with commit access writes, as a task's is today. It records
   a review, it doesn't authorize anything: `main`'s ruleset (I21) stays the gate.

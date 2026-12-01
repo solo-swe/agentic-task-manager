@@ -125,7 +125,7 @@ impl NeedsYou {
 
 /// The overlay icon's size, in pixels (Windows draws it at 16×16).
 const SIZE: u32 = 16;
-/// The badge's colour and its text's (RGBA).
+/// The badge's color and its text's (RGBA).
 const RED: [u8; 4] = [0xd9, 0x30, 0x25, 0xff];
 const WHITE: [u8; 4] = [0xff, 0xff, 0xff, 0xff];
 
@@ -158,13 +158,13 @@ fn glyph(c: char) -> [u8; 5] {
 pub fn overlay_icon(count: u32) -> Vec<u8> {
     let size = SIZE as usize;
     let mut pixels = vec![0u8; size * size * 4];
-    let mut put = |x: usize, y: usize, colour: [u8; 4]| {
+    let mut put = |x: usize, y: usize, color: [u8; 4]| {
         if x < size && y < size {
             let at = (y * size + x) * 4;
-            pixels[at..at + 4].copy_from_slice(&colour);
+            pixels[at..at + 4].copy_from_slice(&color);
         }
     };
-    // The disc, in half pixels from its centre (each pixel's middle), so it stays whole numbers
+    // The disc, in half pixels from its center (each pixel's middle), so it stays whole numbers
     let diameter = i64::from(SIZE);
     for (y, row) in (0..diameter).zip(0..size) {
         for (x, col) in (0..diameter).zip(0..size) {

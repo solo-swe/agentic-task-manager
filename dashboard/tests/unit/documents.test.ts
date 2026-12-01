@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   clampGeometry,
   defaultGeometry,
+  documentPageAddress,
+  documentPageOf,
   documentTitle,
   isGeometry,
   loadDocument,
@@ -151,6 +153,47 @@ describe('the address: ?doc=<path>:L<n> (T-429)', () => {
     expect(pathToCopy({ path: 'docs/x.md' })).toBe('docs/x.md');
     expect(pathToCopy({ path: 'src/app.ts', lines: [40, 40] })).toBe('src/app.ts#L40');
     expect(pathToCopy({ path: 'src/app.ts', lines: [40, 45] })).toBe('src/app.ts#L40-L45');
+  });
+});
+
+// ATM-806 (docs/tab-focused-layout-design.md §5.3): a document's own page, /projects/<id>/documents/<path>
+describe('a document’s page in the address', () => {
+  it('reads the document, its lines or its heading, from the path as ?doc= writes them', () => {
+    expect(documentPageOf('/projects/abc/documents/README.md')).toEqual({ path: 'README.md' });
+    expect(documentPageOf('/projects/abc/documents/docs/guides/svelte.md')).toEqual({ path: 'docs/guides/svelte.md' });
+    expect(documentPageOf('/projects/abc/documents/src/app.ts:L40-L45')).toEqual({
+      path: 'src/app.ts',
+      lines: [40, 45],
+    });
+    expect(documentPageOf('/w/work/projects/abc/documents/docs/x.md%23routes')).toEqual({
+      path: 'docs/x.md',
+      heading: 'routes',
+    });
+    expect(documentPageOf('/projects/abc/documents/docs/my%20notes.md')).toEqual({ path: 'docs/my notes.md' });
+  });
+
+  it('none for the Documents list, another page, or a path with . or ..', () => {
+    for (const other of [
+      '/projects/abc/documents',
+      '/projects/abc/kanban?doc=docs/x.md',
+      '/projects/abc/tasks/ATM-7',
+      '/projects/abc/documents/../secret.md',
+      '/projects/abc/documents/docs/%2E%2E/x.md',
+      '/projects/abc/documents/./x.md',
+    ])
+      expect(documentPageOf(other), other).toBeNull();
+  });
+
+  it('writes the page in the address’s workspace, each segment encoded on its own, the round trip whole', () => {
+    expect(documentPageAddress('/projects/abc/kanban?task=T-1', 'abc', { path: 'docs/x.md' })).toBe(
+      '/projects/abc/documents/docs/x.md',
+    );
+    expect(documentPageAddress('/w/work/board', 'abc', { path: 'src/app.ts', lines: [40, 40] })).toBe(
+      '/w/work/projects/abc/documents/src/app.ts:L40',
+    );
+    const heading = documentPageAddress('/', 'abc', { path: 'docs/my notes.md', heading: 'routes' });
+    expect(heading).toBe('/projects/abc/documents/docs/my%20notes.md%23routes');
+    expect(documentPageOf(heading)).toEqual({ path: 'docs/my notes.md', heading: 'routes' });
   });
 });
 

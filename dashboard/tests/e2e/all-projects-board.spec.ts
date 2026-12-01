@@ -97,8 +97,8 @@ test.describe('All projects board', () => {
     await expect(column(page, 'todo').locator('.kanban-count')).toHaveText('13');
   });
 
-  // ATM-795 (IN-13): each project's cards marked with its colour, a legend naming them; a colour picked is kept
-  test('each project’s cards carry its colour, the legend names them; a colour picked is kept after a reload', async ({
+  // ATM-795 (IN-13): each project's cards marked with its color, a legend naming them; a color picked is kept
+  test('each project’s cards carry its color, the legend names them; a color picked is kept after a reload', async ({
     page,
     tasksServer,
   }) => {
@@ -114,7 +114,7 @@ test.describe('All projects board', () => {
     const legend = page.locator('#board-legend');
     // In the workspace's order of projects, as the board has them
     await expect(legend.locator('.board-legend-item')).toHaveText([/Blog/, /Shop/]);
-    // Blog's swatch: another colour, the first of the palette that isn't its own
+    // Blog's swatch: another color, the first of the palette that isn't its own
     const item = legend.locator('.board-legend-item[data-project="blog"]');
     const own = Number(await item.getAttribute('data-color'));
     const other = own === 0 ? 1 : 0;
@@ -439,8 +439,14 @@ test.describe('All projects board', () => {
     await expect(list.locator('.list-group-name')).toHaveText(['To Do', 'In progress', 'Blocked', 'Done']);
     // Every card the summaries carry, in the board's order: To Do's 3 of its 13, and the 10 Shop's summary leaves out
     const todo = list.locator('.list-group[data-group="todo"]');
-    await expect(todo.locator('.all-list-row .kanban-card-id')).toHaveText(['B-1', 'T-008', 'T-009']);
+    await expect(todo.locator('.all-list-row .task-id')).toHaveText(['B-1', 'T-008', 'T-009']);
     await expect(todo.locator('.all-list-row').first().locator('.board-project-name')).toHaveText('Blog');
+    // Each a card as a project's List draws it (ATM-832): its key, its name, its chips, its column's state
+    const first = todo.locator('.all-list-row').first();
+    await expect(first).toHaveClass(/task-card/);
+    await expect(first).toHaveClass(/kind-todo/);
+    await expect(first.locator('.task-name')).not.toBeEmpty();
+    await expect(first.locator('.task-meta .badge').filter({ hasText: 'To Do' })).toHaveCount(1);
     await expect(todo.locator('.list-group-count')).toHaveText('13 tasks');
     await expect(todo.locator('.board-more')).toHaveText(['+ 10 more in Shop']);
     // The options are the board's: the search narrows it
@@ -457,6 +463,47 @@ test.describe('All projects board', () => {
     await page.goBack();
     await expect(page.locator('#all-board')).toBeVisible();
     await expect(page.locator('#overview-tab-board')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  // Hakan (ATM-832): an in-review card links its code review, on the board and the List, as a project's cards do
+  test('an in-review card links its code review on the Board and the List; a click opens the review’s page', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.clock.setFixedTime(NOW);
+    tasksServer.addProject(
+      'docs',
+      'minimal',
+      'Docs',
+      summary({
+        last_activity: '2026-03-01T11:00:00Z',
+        board: board({
+          review: [
+            boardCard('D-1', 'Style guide', {
+              since: '2026-03-01T10:00:00Z',
+              review: { id: 'r-7', ref: 'CR-7', status: 'waiting' },
+            }),
+            boardCard('D-2', 'No review yet', { since: '2026-03-01T10:30:00Z' }),
+          ],
+        }),
+      }),
+    );
+    await openDashboard(page, tasksServer, 'standard');
+    await openView(page, 'board', { overview: true });
+    const card = (id: string) => page.locator(`#all-board .board-card[data-project="docs"][data-id="${id}"]`);
+    const link = card('D-1').locator('.card-review .review-link.prominent');
+    await expect(link).toHaveAttribute('data-review', 'CR-7');
+    await expect(link.locator('.review-link-status')).toHaveText('Waiting for review');
+    await expect(card('D-2').locator('.review-link')).toHaveCount(0);
+
+    await page.locator('#overview-tab-list').click();
+    const row = page.locator('#all-list .all-list-row[data-project="docs"][data-id="D-1"]');
+    await expect(row.locator('.card-review .review-link')).toHaveAttribute('data-review', 'CR-7');
+    await expect(page.locator('#all-list .all-list-row[data-id="D-2"] .review-link')).toHaveCount(0);
+    // It opens the review's page in the card's project, not the task's details
+    await row.locator('.review-link').click();
+    await expect(page).toHaveURL(/\/projects\/docs\/reviews\/CR-7/);
+    await expect(page.locator('#detail-overlay.open')).toHaveCount(0);
   });
 
   test('Active only applies to the board too', async ({ page, tasksServer }) => {

@@ -1,5 +1,5 @@
 // What a task's card shows of its state (ATM-683): the same for the Task List's card and the Kanban's, worked out
-// once. Its sprint and that sprint's colour, its type's style, whether it is stranded in a closed sprint, its kind,
+// once. Its sprint and that sprint's color, its type's style, whether it is stranded in a closed sprint, its kind,
 // the claim on it, who it waits on, and the code review it waits on.
 import type { Claim } from './claims';
 import type { SprintModel } from './sprints';
@@ -21,7 +21,7 @@ export interface CardContext {
 export interface CardState {
   /** Its sprint's ID; undefined: the backlog */
   sprint: string | undefined;
-  /** Its sprint's colour, by the sprint's place in the project's sprints; the backlog muted */
+  /** Its sprint's color, by the sprint's place in the project's sprints; the backlog muted */
   sprintColor: string;
   typeStyle: ReturnType<typeof typeStyle>;
   /** Open in a closed sprint: the badge says so */

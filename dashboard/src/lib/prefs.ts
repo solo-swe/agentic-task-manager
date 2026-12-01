@@ -21,6 +21,8 @@ export interface Prefs {
   docStyle: string;
   /** How large a document's text is: a size id (see appearance.ts DOC_SIZES) */
   docSize: string;
+  /** The app's layout: a layout id (see appearance.ts LAYOUTS; ATM-803) */
+  layout: string;
   /** The overview shows only active projects (lib/projects.ts) */
   overviewActiveOnly: boolean;
   /** The overview's tab: 'projects' or 'board' (lib/routes.ts) */
@@ -45,7 +47,7 @@ export interface Prefs {
   needsYouNotify: boolean;
   /** The Documents page's open folders, by project id (ATM-766): their paths */
   documentFolders: Record<string, string[]>;
-  /** The colours picked for projects on the All projects board, by project id (ATM-795): an index of the palette */
+  /** The colors picked for projects on the All projects board, by project id (ATM-795): an index of the palette */
   projectColors: Record<string, number>;
   /** The projects the Omniboard (its Board and List) leaves out, by id (ATM-796) */
   boardHidden: string[];

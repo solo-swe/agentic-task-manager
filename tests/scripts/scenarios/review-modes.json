@@ -47,7 +47,7 @@
         }
       }
     },
-    "args": ["task", "state", "T-1", "done", "--note", "Check the colours"],
+    "args": ["task", "state", "T-1", "done", "--note", "Check the colors"],
     "env": { "ATM_AGENT": "claude:abcd1234", "ATM_NOW": "2026-05-02T10:00:00Z" },
     "expect": {
       "stdoutIncludes": ["T-1: in_progress -> done"],
@@ -67,7 +67,7 @@
               "completed_by": "claude:abcd1234",
               "sprint_review": "pending",
               "notes": [
-                { "at": "2026-05-02T10:00:00Z", "by": "claude:abcd1234", "kind": "review", "text": "Check the colours" }
+                { "at": "2026-05-02T10:00:00Z", "by": "claude:abcd1234", "kind": "review", "text": "Check the colors" }
               ]
             }
           ]

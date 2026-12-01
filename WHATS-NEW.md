@@ -2,10 +2,19 @@
 
 The short version, for people using atm. The full list of changes, for developers, is in CHANGELOG.md.
 
+## [0.46.0] - 2026-12-01
+
+- A new tab-focused layout for the app: your tabs in a sidebar, pinned ones kept, and each tab's tools in the title bar so its content has more room.
+- Tasks and documents open as pages of their own, in their tab.
+- Reply on inbox ideas: leave a note, ask a question, answer one. Agents ask instead of guessing.
+- A Timeline of sprints, releases, tasks and reviews, for one project or all of them, and the last two weeks on the Overview.
+- Inbox ideas are named with their project, like ATM-IN-15, so each name says where it belongs.
+- atm's license is now the Apache License 2.0 (it was MIT).
+
 ## [0.45.0] - 2026-11-30
 
 - Find text in a document or a review with ⌘F, every match highlighted.
-- On the board of all projects, each project has its own colour, and you can choose which projects it shows.
+- On the board of all projects, each project has its own color, and you can choose which projects it shows.
 - The Inbox shows what became of each idea: planned, in progress, closed or discarded.
 - Tasks, comments and documents can draw wireframes, cards and columns.
 - Reviews are more reliable: later rounds show only the review's own changes, and resolving a comment shows at once.
@@ -77,7 +86,7 @@ The short version, for people using atm. The full list of changes, for developer
   works on a project before you give it a key.
 - A task can depend on a task in another of your projects, and shows that task's status and a link to it.
 - Codex, Copilot, Cursor, OpenCode and Antigravity can use atm's skills too, not just Claude Code.
-- atm's output in the terminal is easier to read: lined-up columns, sections and colours.
+- atm's output in the terminal is easier to read: lined-up columns, sections and colors.
 - Links in the app (About, Help, pull requests) open in your browser.
 
 ## [0.37.0] - 2026-11-13
@@ -167,7 +176,7 @@ The short version, for people using atm. The full list of changes, for developer
 
 ## [0.26.0] - 2026-11-02
 
-- The Projects Overview has Activity, Progress and Agents views of all your projects together, each project in its own colour.
+- The Projects Overview has Activity, Progress and Agents views of all your projects together, each project in its own color.
 - Project cards show at a glance what is being worked on, what comes next and what needs you.
 - Task List cards show more: how a task starts, how it ended, who worked on it and for how long.
 - The dependency graph keeps the tasks you're looking at in view as you filter, and glides to each new view.
@@ -195,10 +204,10 @@ The short version, for people using atm. The full list of changes, for developer
 ## [0.23.0] - 2026-10-30
 
 - The Kanban board keeps all its columns when you filter by status, so the board doesn't change shape.
-- Grey out finished tasks in the dependency graph with the new "Dim done" button, to see what's left.
+- Gray out finished tasks in the dependency graph with the new "Dim done" button, to see what's left.
 - The dependency graph is laid out more clearly: chains run in straight lines, with fewer crossing arrows.
 - Hover a task in the dependency graph to light up everything it waits for.
-- A new Sticky notes theme: your Kanban on a blackboard or a whiteboard, with tasks as colourful sticky notes.
+- A new Sticky notes theme: your Kanban on a blackboard or a whiteboard, with tasks as colorful sticky notes.
 - A new Hand-drawn theme: your Kanban sketched in pencil on a notebook page, or in white pen on a black one.
 
 ## [0.22.0] - 2026-10-27
@@ -231,7 +240,7 @@ The short version, for people using atm. The full list of changes, for developer
 - Long or many labels on a Kanban card stay on one line; click "+N" to see them all.
 - With many phases, the Phase filter shows only the active ones, with a button for the finished ones.
 - The About dialog names the project you're looking at, with its logo.
-- The Idle number in Activity fits on one line, and its colour now matches the charts.
+- The Idle number in Activity fits on one line, and its color now matches the charts.
 
 ## [0.18.0] - 2026-10-26
 
@@ -266,7 +275,7 @@ The short version, for people using atm. The full list of changes, for developer
 
 ## [0.14.0] - 2026-10-25
 
-- Five more colour themes: Ayu, Night Owl, Gruvbox, Noctis and Sublime Material, each in light and dark.
+- Five more color themes: Ayu, Night Owl, Gruvbox, Noctis and Sublime Material, each in light and dark.
 - Pick a theme with the arrow keys; the menu opens on the one you use.
 - The Progress tab can show only the phases you're working on, hiding ones finished a while ago.
 - Task descriptions show formatting: headings, lists, code and links.
@@ -285,7 +294,7 @@ The short version, for people using atm. The full list of changes, for developer
 
 ## [0.12.0] - 2026-10-24
 
-- Light and dark mode, and six colour themes.
+- Light and dark mode, and six color themes.
 - A new top bar with your progress and recent activity; click either for the details.
 - Search tasks by keyword, and see how many tasks each filter would show.
 - An Agents tab shows who worked on what, and when.

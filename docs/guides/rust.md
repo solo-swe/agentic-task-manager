@@ -4,6 +4,8 @@ atm's own Rust rules, for the Rust port of atm-cli ([porting-to-rust.md](../port
 ([better-way-to-distribute-atm.md](../better-way-to-distribute-atm.md)). General Rust idioms apply on top of these;
 [AGENTS.md](../../AGENTS.md) has the development notes for the whole repository.
 
+Written in American English, atm's output, names and comments alike: `labeled`, `canceled`, `license` (ATM-824).
+
 ## Toolchain and lints
 
 - **Pinned toolchain** in `rust-toolchain.toml`. Upgrades happen in their own commit.
@@ -33,7 +35,7 @@ atm's own Rust rules, for the Rust port of atm-cli ([porting-to-rust.md](../port
 
 - **Ask first.** A new dependency is proposed to the user with the reason and the alternatives before it is added.
 - Versions live in `[workspace.dependencies]`; crates use `dep.workspace = true`.
-- cargo-deny must pass: licences, advisories, bans.
+- cargo-deny must pass: licenses, advisories, bans.
 
 ## Command-line tools
 
@@ -79,10 +81,10 @@ atm's own Rust rules, for the Rust port of atm-cli ([porting-to-rust.md](../port
   file reads well as a whole.
 - **When the tests hurt the code's readability, they move out** to a file of their own, `foo/tests.rs`, declared at
   the bottom of `foo.rs` with `#[cfg(test)] mod tests;`. When that file grows large, `foo/tests/` holds one file per
-  group of behaviours.
+  group of behaviors.
 - **Integration tests** are in the crate's `tests/` directory, one file per area (e.g. `tests/sprints.rs`). An area
   that grows large is a directory, `tests/<area>/main.rs`, with a module per group. The scenarios in
-  `tests/scripts/scenarios/` stay the shared check of behaviour: the Rust `atm` passes them as the Python one does.
+  `tests/scripts/scenarios/` stay the shared check of behavior: the Rust `atm` passes them as the Python one does.
 - **About 400 lines is a guideline for when a file reads badly, not a threshold.** Judge how the tests affect reading
   the code before splitting: 30 lines of code under 200 lines of tests is worth splitting, while 230 lines of code
   with 300 lines of tests may read fine as one file. Test data (fixtures, tables of cases) may be longer, in files of
@@ -93,5 +95,5 @@ atm's own Rust rules, for the Rust port of atm-cli ([porting-to-rust.md](../port
   which criterion doesn't report: benchmarks record each iteration's time in `iter_custom` and compute the
   percentiles from the measurement-phase samples.
 - **Shared fixtures** move into an `atm-test-support` crate once several crates need them.
-- Test names say the behaviour: `close_carries_unfinished_tasks`, not `test_close`.
+- Test names say the behavior: `close_carries_unfinished_tasks`, not `test_close`.
 - Rust crates keep at least 99% line coverage.

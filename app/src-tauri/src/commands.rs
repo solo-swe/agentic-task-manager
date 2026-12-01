@@ -13,12 +13,14 @@ mod inbox;
 mod reads;
 mod reviews;
 mod state;
+mod timeline;
 mod windows;
 
 pub use inbox::*;
 pub use reads::*;
 pub use reviews::*;
 pub use state::*;
+pub use timeline::*;
 pub use windows::*;
 
 #[cfg(test)]

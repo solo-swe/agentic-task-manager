@@ -38,6 +38,7 @@ pub mod stats;
 pub mod status;
 pub mod summary;
 pub mod tasks;
+pub mod timeline;
 pub mod vocabulary;
 pub mod waiting;
 pub mod work;

@@ -1,8 +1,16 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { inboxListOf, withInboxList } from '../../src/lib/address';
-import { inboxUrl, type Fetch } from '../../src/lib/api/http';
-import { addItem, discardItem, editItem, loadInbox, restoreItem } from '../../src/lib/api/inbox';
+import { askedUrl, inboxUrl, type Fetch } from '../../src/lib/api/http';
+import {
+  addItem,
+  discardItem,
+  editItem,
+  loadAsked,
+  loadInbox,
+  replyToItem,
+  restoreItem,
+} from '../../src/lib/api/inbox';
 import { callFor } from '../../src/lib/api/ipc';
 import { setApiWorkspace } from '../../src/lib/api/workspace';
 
@@ -114,6 +122,37 @@ describe('loadInbox', () => {
   });
 });
 
+// ATM-814: Asked of you, the questions other projects' inboxes ask about what this one left there
+describe('loadAsked', () => {
+  const asked = (body: unknown) =>
+    vi.fn(
+      async () => new Response(JSON.stringify(body), { status: 200, headers: { ETag: '"a1"' } }),
+    ) as unknown as Fetch;
+  const entry = { project: 'p2', project_name: 'ATM', item: { id: 'IN-4', text: 'A bug', state: 'created' } };
+
+  it('its route and command: under the project’s inbox', () => {
+    expect(askedUrl('p1')).toBe('/api/v1/projects/p1/inbox/asked');
+    setApiWorkspace('w');
+    expect(askedUrl('p1')).toBe('/api/v2/workspaces/w/projects/p1/inbox/asked');
+    expect(callFor('/api/v2/workspaces/w/projects/p1/inbox/asked')).toEqual({
+      command: 'inbox_asked',
+      args: { workspace: 'w', project: 'p1' },
+    });
+    expect(callFor('/api/v1/projects/p1/inbox/asked/x')).toBeNull();
+  });
+
+  it('each entry with its project and item; anything unexpected left out; a 304 is unchanged', async () => {
+    const result = await loadAsked(
+      'p1',
+      asked({ asked: [entry, { project: 'p3' }, null, { ...entry, item: { id: 5 } }, { ...entry, project_name: 1 }] }),
+    );
+    expect(result).toEqual({ unchanged: false, asked: [entry], validators: { etag: '"a1"' } });
+    expect(await loadAsked('p1', asked({}))).toMatchObject({ asked: [] });
+    const fetch = vi.fn(async () => new Response(null, { status: 304 })) as unknown as Fetch;
+    expect(await loadAsked('p1', fetch, { etag: '"a1"' })).toEqual({ unchanged: true });
+  });
+});
+
 describe('the inbox’s changes', () => {
   it('in the browser, each is its route under the project’s inbox, with the page’s token, as JSON', async () => {
     const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
@@ -124,12 +163,14 @@ describe('the inbox’s changes', () => {
     await editItem('p1', 'IN-1', 'Better');
     await discardItem('p1', 'IN-1', 'Not now.');
     await restoreItem('p1', 'IN-1');
+    await replyToItem('p1', 'IN-1', { kind: 'answer', body: 'Yes.', answers: 'r1' });
     const inbox = '/api/v2/workspaces/default/projects/p1/inbox';
     expect(fetch.mock.calls.map(([url, init]) => [url, init!.method, JSON.parse(String(init!.body))])).toEqual([
       [inbox, 'POST', { text: 'A note' }],
       [`${inbox}/IN-1`, 'PATCH', { text: 'Better' }],
       [`${inbox}/IN-1/decisions`, 'POST', { decision: 'discarded', reason: 'Not now.' }],
       [`${inbox}/IN-1/decisions`, 'POST', { decision: 'restored' }],
+      [`${inbox}/IN-1/replies`, 'POST', { kind: 'answer', body: 'Yes.', answers: 'r1' }],
     ]);
     expect((fetch.mock.calls[0][1]!.headers as Record<string, string>)['X-Atm-Session']).toBe(TOKEN);
   });
@@ -163,12 +204,14 @@ describe('the inbox’s changes', () => {
     await editItem('p1', 'IN-1', 'Better');
     await discardItem('p1', 'IN-1', 'Not now.');
     await restoreItem('p1', 'IN-1');
+    await replyToItem('p1', 'IN-1', { kind: 'note', body: 'One task.' });
     const at = { workspace: 'w', project: 'p1' };
     expect(calls).toEqual([
       ['add_inbox_item', { ...at, item: { text: 'A note' } }],
       ['edit_inbox_item', { ...at, id: 'IN-1', edit: { text: 'Better' } }],
       ['decide_inbox_item', { ...at, id: 'IN-1', decision: { decision: 'discarded', reason: 'Not now.' } }],
       ['decide_inbox_item', { ...at, id: 'IN-1', decision: { decision: 'restored' } }],
+      ['reply_inbox_item', { ...at, id: 'IN-1', reply: { kind: 'note', body: 'One task.' } }],
     ]);
   });
 });

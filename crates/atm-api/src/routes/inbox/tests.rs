@@ -42,6 +42,10 @@ fn only_a_projects_inbox_takes_changes() {
             "/api/v2/workspaces/work/projects/p1/inbox/IN-3/decisions",
             true,
         ),
+        (
+            "/api/v2/workspaces/work/projects/p1/inbox/IN-3/replies",
+            true,
+        ),
         ("/api/v2/workspaces/work/projects/p1/inboxes", false),
         ("/api/v2/workspaces//projects/p1/inbox", false),
         ("/api/v2/workspaces/work/projects//inbox", false),
@@ -110,6 +114,42 @@ fn the_list_is_atm_libs_answer_stamped_with_an_etag_a_poll_of_it_unchanged_is_a_
         answer(get_inbox(changed.as_ref(), "", &having(&tag))).status,
         StatusCode::OK
     );
+}
+
+#[test]
+fn asked_of_you_is_atm_libs_answer_with_an_etag_a_poll_of_it_unchanged_is_a_304() {
+    let asked = vec![json!({"project": "p2", "project_name": "LFB", "item": {"id": "IN-4"}})];
+    let (project, calls) = bound(FakeProject {
+        asked: Ok(asked.clone()),
+        ..FakeProject::default()
+    });
+    let got = answer(get_asked(project.as_ref(), &plain()));
+    assert_eq!(got.status, StatusCode::OK);
+    assert_eq!(got.unstamped(), json!({ "asked": asked }));
+    assert_eq!(calls.taken(), [Call::Asked]);
+    let tag = got.tag();
+    assert_eq!(
+        answer(get_asked(project.as_ref(), &having(&tag))).status,
+        StatusCode::NOT_MODIFIED
+    );
+    // None asked: an empty list, its own tag
+    let (none, _) = bound(FakeProject::default());
+    let empty = answer(get_asked(none.as_ref(), &having(&tag)));
+    assert_eq!(empty.unstamped(), json!({ "asked": [] }));
+    assert_ne!(empty.tag(), tag);
+}
+
+#[test]
+fn each_refusal_of_asked_of_you_is_its_status() {
+    for (error, status) in refusals() {
+        let (project, _) = bound(FakeProject {
+            asked: Err(error.clone()),
+            ..FakeProject::default()
+        });
+        let got = answer(get_asked(project.as_ref(), &plain()));
+        assert_eq!(got.status, status, "{error}");
+        assert_eq!(got.json(), json!({"error": error.to_string()}));
+    }
 }
 
 #[test]
@@ -188,6 +228,63 @@ fn each_change_reaches_its_call_as_the_user_with_its_status() {
 }
 
 #[test]
+fn a_reply_reaches_its_call_as_the_user_and_is_201_with_the_reply() {
+    let stored =
+        json!({"id": "r2", "kind": "answer", "answers": "r1", "body": "Yes.", "by": "Hakan Serce"});
+    for (body, reply) in [
+        (
+            json!({"kind": "answer", "body": "Yes.", "answers": "r1"}),
+            ItemReply {
+                kind: "answer".into(),
+                body: "Yes.".into(),
+                answers: Some("r1".into()),
+            },
+        ),
+        (
+            json!({"kind": "note", "body": "One task."}),
+            ItemReply {
+                kind: "note".into(),
+                body: "One task.".into(),
+                answers: None,
+            },
+        ),
+    ] {
+        let (got, calls) = send(
+            Fake::with(FakeProject {
+                inbox_changes: Ok(Ok(stored.clone())),
+                ..FakeProject::default()
+            }),
+            &Method::POST,
+            "/IN-3/replies",
+            body.clone(),
+        );
+        assert_eq!(got.status, StatusCode::CREATED, "{body}");
+        assert_eq!(got.unstamped(), json!({ "reply": stored }));
+        assert_eq!(got.header("cache-control"), "no-store");
+        let mut expected = opened();
+        expected.push(Call::ReplyToItem("IN-3".into(), reply));
+        assert_eq!(calls, expected, "{body}");
+    }
+}
+
+#[test]
+fn each_refusal_of_a_reply_is_its_status() {
+    for (error, status) in refusals() {
+        let (got, _) = send(
+            Fake::with(FakeProject {
+                inbox_changes: Ok(Err(error.clone())),
+                ..FakeProject::default()
+            }),
+            &Method::POST,
+            "/IN-3/replies",
+            json!({"kind": "question", "body": "Which?"}),
+        );
+        assert_eq!(got.status, status, "{error}");
+        assert_eq!(got.json(), json!({"error": error.to_string()}));
+    }
+}
+
+#[test]
 fn a_body_that_isnt_the_request_is_a_bad_request_and_atm_lib_changes_nothing() {
     for (method, resource, body) in [
         // An unknown field: deny_unknown_fields
@@ -206,6 +303,19 @@ fn a_body_that_isnt_the_request_is_a_bad_request_and_atm_lib_changes_nothing() {
             "/IN-3/decisions",
             json!({"decision": "discarded", "why": "x"}),
         ),
+        // A reply is this project's: no origin, no author from the body
+        (
+            Method::POST,
+            "/IN-3/replies",
+            json!({"kind": "answer", "body": "x", "answers": "r1", "from_project": "LFB"}),
+        ),
+        (
+            Method::POST,
+            "/IN-3/replies",
+            json!({"kind": "note", "body": "x", "by": "claude:a"}),
+        ),
+        (Method::POST, "/IN-3/replies", json!({"kind": "note"})),
+        (Method::POST, "/IN-3/replies", json!(["note", "x"])),
     ] {
         let (got, calls) = send(ok(), &method, resource, body.clone());
         assert_eq!(got.status, StatusCode::BAD_REQUEST, "{body}");
@@ -224,6 +334,13 @@ fn a_resource_no_route_has_is_404_and_a_method_it_isnt_for_405_before_the_projec
             "/IN-3/decisions",
             StatusCode::METHOD_NOT_ALLOWED,
         ),
+        (Method::GET, "/IN-3/replies", StatusCode::METHOD_NOT_ALLOWED),
+        (
+            Method::PATCH,
+            "/IN-3/replies",
+            StatusCode::METHOD_NOT_ALLOWED,
+        ),
+        (Method::POST, "/IN-3/replies/r1", StatusCode::NOT_FOUND),
         (Method::POST, "/IN-3/injections", StatusCode::NOT_FOUND),
         (Method::POST, "/IN-3/decisions/x", StatusCode::NOT_FOUND),
         (Method::PATCH, "//", StatusCode::NOT_FOUND),

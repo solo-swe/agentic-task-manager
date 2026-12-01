@@ -1,0 +1,974 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2042a366..2323c01f 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -4,6 +4,68 @@ All notable changes to atm and its task dashboard. The format follows
+ [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
+ The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0, with the Claude Code plugin).
+ 
++## [0.46.0] - 2026-12-01
++
++The sprint *Tab Focused Layout*: the app's layout setting and its tab-focused layout, the task's and the document's own
++pages, replies on inbox items, a timeline, inbox items named with their project's key, `claim hold` on Windows,
++American English throughout, and the Apache License 2.0.
++
++### Added
++- **The layout setting** (ATM-803): Settings ▸ Appearance ▸ Layout in the app, Project-focused or Tab-focused, kept
++  and applied at once. The browser stays project-focused.
++- **The project-focused layout** (ATM-804): each tab shows the web page's header and item tabs, + on All projects.
++  Pinned tabs come first in the strip as their icons (ATM-808).
++- **The tab-focused layout:**
++  - **The sidebar** (ATM-807): New Tab, the Pinned and Open sections, rows dragged within and between them, Pin and
++    Unpin in their right-click menu. Hidden, it is a rail of icons; pointing at it shows it over the page.
++  - **Pinned tabs are kept on quit** (ATM-808); the open ones close, and a window without pinned tabs opens on New Tab.
++  - **Clicks open pages in the tab** (ATM-809): a card opens the task's page, a document link the document's page.
++  - **Each tab's bar is in the app's title bar** (ATM-830): its search, summary, sub-tabs, a review's title and
++    decisions, a document's title (*Doc:*) and actions, a task's header. The tab's content starts right under it, the
++    same room on every tab (`--tab-content-top`). The sidebar's toggle comes before Back and Forward (ATM-833).
++  - A tab is titled by what it shows: a task's key, a document's file name.
++- **The task's page** (ATM-805) at `/projects/<id>/tasks/<key>`, and **the document's page** (ATM-806) at
++  `/projects/<id>/documents/<path>`: the details panel's and the viewer's parts at the page's width.
++- **Replies on inbox items** (ATM-810 to ATM-814): notes, questions and answers on an item.
++  - `atm inbox reply`, `atm inbox inject --note`; `atm inbox show` and `list` show the thread and open questions, and
++    `atm project status` the questions in both projects.
++  - `POST …/inbox/<IN>/replies` and the app's `reply_inbox_item`.
++  - On the Inbox page: the thread, the reply box, *Question for you*, the Waiting on you filter and the badge.
++  - *Asked of you*: the questions other projects ask about items this project left there.
++  - `/atm-triage-inbox` asks the requester with a question instead of guessing, and records its decisions as notes.
++- **The Timeline** (ATM-815 to ATM-819, ATM-827 to ATM-829):
++  - `atm_lib::timeline`: a window's events (sprints, releases, tasks started and done, reviews, the inbox), by day or
++    week. `GET …/projects/<id>/timeline` and `GET …/timeline`, the app's `project_timeline` and `timeline`, and
++    `atm project timeline [--from --to] [--json]`.
++  - A Timeline tab of its own, a project's and All projects': lanes, zoom, pan and a line for now; All projects' a lane
++    per project in its color with the burndown on top and the project filter.
++  - The last two weeks as a strip on a project's Overview and on All projects' Overview (a row per project, with a
++    legend), and an *Open the Timeline* link.
++- **Inbox items named with their project's key** (ATM-831): `ATM-IN-15`. The CLI and the routes take it beside
++  `IN-15`; the stored ID is unchanged.
++- **All projects' in-review cards link their code review** (ATM-833): the summary's review cards carry `review`
++  (`{id, ref, status}`).
++
++### Changed
++- **atm is under the Apache License 2.0** (ATM-834), from this release on; earlier releases stay under the MIT License.
++  `LICENSE`, `Cargo.toml`'s `license` (`Apache-2.0`), the Homebrew formula's, the README, and the footer and About
++  (`© 2026 Hakan Serce · Apache License 2.0`). The themes' palettes and CompMD keep their own MIT licenses.
++- **All projects' List** (ATM-832) draws its tasks as cards, as a project's List does.
++- **American English** (ATM-824) across the UI, atm's output, `docs/agent/`, the docs, code and tests;
++  `american-english.test.ts` checks it.
++- **Document line numbers** (ATM-830) are left out where they would overlap the one above (frontmatter, blank lines).
++
++### Fixed
++- **`atm claim hold` on Windows** (ATM-823): the watcher opens the shell's process once and retries, and the tests wait
++  for the events they check rather than a fixed time.
++- **Analysis' Agents sub-tab** shows the Agents (it showed Progress), a project's and All projects'; the Agents tab no
++  longer stops drawing over duplicate bar keys (ATM-830).
++- **A document reloaded unchanged** isn't drawn again, so its line numbers no longer blink (ATM-830).
++- **The New Tab page** (ATM-835) fits the window, with the status bar under it, as every page; it scrolled, with
++  none.
++- **The tab-focused window** (ATM-833) never scrolls sideways: a swipe no longer slides the title bar under macOS's
++  window buttons, and a sheet or menu opened leaves the title bar in place.
++
+ ## [0.45.0] - 2026-11-30
+ 
+ The sprint *Fixes, packs and the next designs*: the review page's fixes, three more bundled CompMD packs, find in
+diff --git a/Cargo.lock b/Cargo.lock
+index d43daedd..144f5f64 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -259,7 +259,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-api"
+-version = "0.45.0"
++version = "0.46.0"
+ dependencies = [
+  "atm-common",
+  "atm-lib",
+@@ -272,7 +272,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-app"
+-version = "0.45.0"
++version = "0.46.0"
+ dependencies = [
+  "atm-api",
+  "atm-common",
+@@ -295,7 +295,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-cli"
+-version = "0.45.0"
++version = "0.46.0"
+ dependencies = [
+  "anstream",
+  "anstyle",
+@@ -312,7 +312,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-common"
+-version = "0.45.0"
++version = "0.46.0"
+ dependencies = [
+  "dirs",
+  "jiff",
+@@ -323,7 +323,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-db"
+-version = "0.45.0"
++version = "0.46.0"
+ dependencies = [
+  "atm-common",
+  "atm-fs",
+@@ -334,7 +334,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-docs"
+-version = "0.45.0"
++version = "0.46.0"
+ dependencies = [
+  "atm-common",
+  "atm-fs",
+@@ -344,7 +344,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-fs"
+-version = "0.45.0"
++version = "0.46.0"
+ dependencies = [
+  "atm-common",
+  "notify",
+@@ -356,7 +356,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-lib"
+-version = "0.45.0"
++version = "0.46.0"
+ dependencies = [
+  "atm-common",
+  "atm-db",
+@@ -370,7 +370,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-review"
+-version = "0.45.0"
++version = "0.46.0"
+ dependencies = [
+  "atm-common",
+  "atm-fs",
+@@ -383,7 +383,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-vcs"
+-version = "0.45.0"
++version = "0.46.0"
+ dependencies = [
+  "atm-common",
+  "serde_json",
+diff --git a/Cargo.toml b/Cargo.toml
+index 5a7bbd97..4ed85928 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -9,12 +9,12 @@ resolver = "3"
+ # atm's version, the one source (T-477): the dashboard is stamped with it, and CHANGELOG.md and WHATS-NEW.md need an
+ # entry for it (dashboard/scripts/check-versions.mjs). The dashboard's About dialog shows the description, the author,
+ # the license and the repository
+-version = "0.45.0"
++version = "0.46.0"
+ description = "File-based task management for agentic development. Decompose requirements into tasks, execute them in loops, and watch progress on a live HTML dashboard."
+ authors = ["Hakan Serce <hakanserce@gmail.com>"]
+ edition = "2024"
+ rust-version = "1.99"
+-license = "MIT"
++license = "Apache-2.0"
+ repository = "https://github.com/solo-swe/agentic-task-manager"
+ publish = false
+ 
+diff --git a/LICENSE b/LICENSE
+index e19f7e24..34396f5f 100644
+--- a/LICENSE
++++ b/LICENSE
+@@ -1,21 +1,202 @@
+-MIT License
+-
+-Copyright (c) 2026 Hakan Serce
+-
+-Permission is hereby granted, free of charge, to any person obtaining a copy
+-of this software and associated documentation files (the "Software"), to deal
+-in the Software without restriction, including without limitation the rights
+-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+-copies of the Software, and to permit persons to whom the Software is
+-furnished to do so, subject to the following conditions:
+-
+-The above copyright notice and this permission notice shall be included in all
+-copies or substantial portions of the Software.
+-
+-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+-SOFTWARE.
++
++                                 Apache License
++                           Version 2.0, January 2004
++                        http://www.apache.org/licenses/
++
++   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
++
++   1. Definitions.
++
++      "License" shall mean the terms and conditions for use, reproduction,
++      and distribution as defined by Sections 1 through 9 of this document.
++
++      "Licensor" shall mean the copyright owner or entity authorized by
++      the copyright owner that is granting the License.
++
++      "Legal Entity" shall mean the union of the acting entity and all
++      other entities that control, are controlled by, or are under common
++      control with that entity. For the purposes of this definition,
++      "control" means (i) the power, direct or indirect, to cause the
++      direction or management of such entity, whether by contract or
++      otherwise, or (ii) ownership of fifty percent (50%) or more of the
++      outstanding shares, or (iii) beneficial ownership of such entity.
++
++      "You" (or "Your") shall mean an individual or Legal Entity
++      exercising permissions granted by this License.
++
++      "Source" form shall mean the preferred form for making modifications,
++      including but not limited to software source code, documentation
++      source, and configuration files.
++
++      "Object" form shall mean any form resulting from mechanical
++      transformation or translation of a Source form, including but
++      not limited to compiled object code, generated documentation,
++      and conversions to other media types.
++
++      "Work" shall mean the work of authorship, whether in Source or
++      Object form, made available under the License, as indicated by a
++      copyright notice that is included in or attached to the work
++      (an example is provided in the Appendix below).
++
++      "Derivative Works" shall mean any work, whether in Source or Object
++      form, that is based on (or derived from) the Work and for which the
++      editorial revisions, annotations, elaborations, or other modifications
++      represent, as a whole, an original work of authorship. For the purposes
++      of this License, Derivative Works shall not include works that remain
++      separable from, or merely link (or bind by name) to the interfaces of,
++      the Work and Derivative Works thereof.
++
++      "Contribution" shall mean any work of authorship, including
++      the original version of the Work and any modifications or additions
++      to that Work or Derivative Works thereof, that is intentionally
++      submitted to Licensor for inclusion in the Work by the copyright owner
++      or by an individual or Legal Entity authorized to submit on behalf of
++      the copyright owner. For the purposes of this definition, "submitted"
++      means any form of electronic, verbal, or written communication sent
++      to the Licensor or its representatives, including but not limited to
++      communication on electronic mailing lists, source code control systems,
++      and issue tracking systems that are managed by, or on behalf of, the
++      Licensor for the purpose of discussing and improving the Work, but
++      excluding communication that is conspicuously marked or otherwise
++      designated in writing by the copyright owner as "Not a Contribution."
++
++      "Contributor" shall mean Licensor and any individual or Legal Entity
++      on behalf of whom a Contribution has been received by Licensor and
++      subsequently incorporated within the Work.
++
++   2. Grant of Copyright License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      copyright license to reproduce, prepare Derivative Works of,
++      publicly display, publicly perform, sublicense, and distribute the
++      Work and such Derivative Works in Source or Object form.
++
++   3. Grant of Patent License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      (except as stated in this section) patent license to make, have made,
++      use, offer to sell, sell, import, and otherwise transfer the Work,
++      where such license applies only to those patent claims licensable
++      by such Contributor that are necessarily infringed by their
++      Contribution(s) alone or by combination of their Contribution(s)
++      with the Work to which such Contribution(s) was submitted. If You
++      institute patent litigation against any entity (including a
++      cross-claim or counterclaim in a lawsuit) alleging that the Work
++      or a Contribution incorporated within the Work constitutes direct
++      or contributory patent infringement, then any patent licenses
++      granted to You under this License for that Work shall terminate
++      as of the date such litigation is filed.
++
++   4. Redistribution. You may reproduce and distribute copies of the
++      Work or Derivative Works thereof in any medium, with or without
++      modifications, and in Source or Object form, provided that You
++      meet the following conditions:
++
++      (a) You must give any other recipients of the Work or
++          Derivative Works a copy of this License; and
++
++      (b) You must cause any modified files to carry prominent notices
++          stating that You changed the files; and
++
++      (c) You must retain, in the Source form of any Derivative Works
++          that You distribute, all copyright, patent, trademark, and
++          attribution notices from the Source form of the Work,
++          excluding those notices that do not pertain to any part of
++          the Derivative Works; and
++
++      (d) If the Work includes a "NOTICE" text file as part of its
++          distribution, then any Derivative Works that You distribute must
++          include a readable copy of the attribution notices contained
++          within such NOTICE file, excluding those notices that do not
++          pertain to any part of the Derivative Works, in at least one
++          of the following places: within a NOTICE text file distributed
++          as part of the Derivative Works; within the Source form or
++          documentation, if provided along with the Derivative Works; or,
++          within a display generated by the Derivative Works, if and
++          wherever such third-party notices normally appear. The contents
++          of the NOTICE file are for informational purposes only and
++          do not modify the License. You may add Your own attribution
++          notices within Derivative Works that You distribute, alongside
++          or as an addendum to the NOTICE text from the Work, provided
++          that such additional attribution notices cannot be construed
++          as modifying the License.
++
++      You may add Your own copyright statement to Your modifications and
++      may provide additional or different license terms and conditions
++      for use, reproduction, or distribution of Your modifications, or
++      for any such Derivative Works as a whole, provided Your use,
++      reproduction, and distribution of the Work otherwise complies with
++      the conditions stated in this License.
++
++   5. Submission of Contributions. Unless You explicitly state otherwise,
++      any Contribution intentionally submitted for inclusion in the Work
++      by You to the Licensor shall be under the terms and conditions of
++      this License, without any additional terms or conditions.
++      Notwithstanding the above, nothing herein shall supersede or modify
++      the terms of any separate license agreement you may have executed
++      with Licensor regarding such Contributions.
++
++   6. Trademarks. This License does not grant permission to use the trade
++      names, trademarks, service marks, or product names of the Licensor,
++      except as required for reasonable and customary use in describing the
++      origin of the Work and reproducing the content of the NOTICE file.
++
++   7. Disclaimer of Warranty. Unless required by applicable law or
++      agreed to in writing, Licensor provides the Work (and each
++      Contributor provides its Contributions) on an "AS IS" BASIS,
++      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
++      implied, including, without limitation, any warranties or conditions
++      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
++      PARTICULAR PURPOSE. You are solely responsible for determining the
++      appropriateness of using or redistributing the Work and assume any
++      risks associated with Your exercise of permissions under this License.
++
++   8. Limitation of Liability. In no event and under no legal theory,
++      whether in tort (including negligence), contract, or otherwise,
++      unless required by applicable law (such as deliberate and grossly
++      negligent acts) or agreed to in writing, shall any Contributor be
++      liable to You for damages, including any direct, indirect, special,
++      incidental, or consequential damages of any character arising as a
++      result of this License or out of the use or inability to use the
++      Work (including but not limited to damages for loss of goodwill,
++      work stoppage, computer failure or malfunction, or any and all
++      other commercial damages or losses), even if such Contributor
++      has been advised of the possibility of such damages.
++
++   9. Accepting Warranty or Additional Liability. While redistributing
++      the Work or Derivative Works thereof, You may choose to offer,
++      and charge a fee for, acceptance of support, warranty, indemnity,
++      or other liability obligations and/or rights consistent with this
++      License. However, in accepting such obligations, You may act only
++      on Your own behalf and on Your sole responsibility, not on behalf
++      of any other Contributor, and only if You agree to indemnify,
++      defend, and hold each Contributor harmless for any liability
++      incurred by, or claims asserted against, such Contributor by reason
++      of your accepting any such warranty or additional liability.
++
++   END OF TERMS AND CONDITIONS
++
++   APPENDIX: How to apply the Apache License to your work.
++
++      To apply the Apache License to your work, attach the following
++      boilerplate notice, with the fields enclosed by brackets "[]"
++      replaced with your own identifying information. (Don't include
++      the brackets!)  The text should be enclosed in the appropriate
++      comment syntax for the file format. We also recommend that a
++      file or class name and description of purpose be included on the
++      same "printed page" as the copyright notice for easier
++      identification within third-party archives.
++
++   Copyright 2026 Hakan Serce
++
++   Licensed under the Apache License, Version 2.0 (the "License");
++   you may not use this file except in compliance with the License.
++   You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++   Unless required by applicable law or agreed to in writing, software
++   distributed under the License is distributed on an "AS IS" BASIS,
++   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++   See the License for the specific language governing permissions and
++   limitations under the License.
+diff --git a/README.md b/README.md
+index 38cddb09..70cadf77 100644
+--- a/README.md
++++ b/README.md
+@@ -8,7 +8,7 @@
+ 
+ **One program to install. Nothing else to set up. Works with any language.**
+ 
+-![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
++![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)
+ 
+ > [!NOTE]
+ > **Used the Claude Code plugin (0.32.0 and before)?** atm is now the `atm` command, with its own skills. Your
+@@ -798,7 +798,7 @@ agentic-task-manager/
+ ├── .github/workflows/           # CI, the release, the Homebrew formula and the skills export
+ ├── AGENTS.md                    # Development notes for agents
+ ├── README.md                    # This file
+-└── LICENSE                      # MIT
++└── LICENSE                      # Apache License 2.0
+ ```
+ 
+ ---
+@@ -873,7 +873,7 @@ Contributions welcome! Please open an issue or PR on [GitHub](https://github.com
+ 
+ ## License
+ 
+-MIT - see [LICENSE](LICENSE).
++Apache License 2.0 - see [LICENSE](LICENSE). Releases before 0.46.0 were under the MIT License.
+ 
+ ## Author
+ 
+diff --git a/WHATS-NEW.md b/WHATS-NEW.md
+index 284dad3e..06afc9bb 100644
+--- a/WHATS-NEW.md
++++ b/WHATS-NEW.md
+@@ -2,6 +2,15 @@
+ 
+ The short version, for people using atm. The full list of changes, for developers, is in CHANGELOG.md.
+ 
++## [0.46.0] - 2026-12-01
++
++- A new tab-focused layout for the app: your tabs in a sidebar, pinned ones kept, and each tab's tools in the title bar so its content has more room.
++- Tasks and documents open as pages of their own, in their tab.
++- Reply on inbox ideas: leave a note, ask a question, answer one. Agents ask instead of guessing.
++- A Timeline of sprints, releases, tasks and reviews, for one project or all of them, and the last two weeks on the Overview.
++- Inbox ideas are named with their project, like ATM-IN-15, so each name says where it belongs.
++- atm's license is now the Apache License 2.0 (it was MIT).
++
+ ## [0.45.0] - 2026-11-30
+ 
+ - Find text in a document or a review with ⌘F, every match highlighted.
+diff --git a/dashboard/src/App.svelte b/dashboard/src/App.svelte
+index 817e3ac9..78aee521 100644
+--- a/dashboard/src/App.svelte
++++ b/dashboard/src/App.svelte
+@@ -106,7 +106,9 @@
+   <!-- The new tab (ATM-755): its chooser of scope and item, under the window's sidebar and title bar -->
+   {#if dashboard.withSidebar}<Sidebar />{/if}
+   {#if inApp}<AppTitleBar title="New Tab" end={reviewEnd} />{/if}
+-  <main class="new-tab-main" id="app-main"><NewTabPage /></main>
++  <!-- As every page: the rest of the window, the status bar under it (Hakan, ATM-835: it scrolled, with none) -->
++  <main class="app-main" id="app-main"><NewTabPage /></main>
++  <Footer />
+ {:else if reviewing}
+   <!-- A review's page in the browser (ATM-574): the whole window -->
+   <div class="review-window" id="review-window">
+@@ -182,10 +184,6 @@
+     flex: 1;
+     min-height: 0;
+   }
+-  /* The new tab's chooser, under the app's title bar */
+-  .new-tab-main {
+-    min-height: calc(100vh - 40px);
+-  }
+   /* A document's own page (ATM-806): the viewer down to the status bar (basis 0, as the boards, T-265), scrolling
+      inside it, up to a reading width */
+   .document-page {
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 54f2116a..501f2f66 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -37,15 +37,20 @@ body {
+ html[data-layout='tab'] #app-main {
+   padding-top: var(--tab-content-top);
+ }
+-/* The window never scrolls sideways (Hakan, ATM-830): a two-finger swipe on something wider than it slid the whole
+-   page, its title bar too, left under macOS's window buttons. A wide view scrolls itself (a board, a table) */
++/* The window never scrolls sideways (Hakan, ATM-833): a two-finger swipe on something wider than it slid the whole
++   page, its title bar too, left under macOS's window buttons. A wide view scrolls itself (a board, a table). The body's
++   overflow, not the root's: the body's goes to the window, as a menu's scroll lock (Bits UI: the body's overflow
++   hidden) expects; set on the root, it made the body a scroll box of its own, and the title bar, sticky in it, moved
++   down by the body's padding. The page's content clips itself, so the window has nothing wider to scroll to */
+ html[data-layout='tab'] {
+-  overflow-x: hidden;
+   overscroll-behavior-x: none;
+ }
+ html[data-layout='tab'] body {
+   overflow-x: clip;
+ }
++html[data-layout='tab'] #app-main {
++  overflow-x: clip;
++}
+ html[data-layout='tab'] .graph-section > .sub-tabs,
+ html[data-layout='tab'] .projects-overview > .sub-tabs {
+   padding-top: 0;
+diff --git a/dashboard/src/lib/dialogs/AboutDialog.svelte b/dashboard/src/lib/dialogs/AboutDialog.svelte
+index 8b2308ff..01e097f0 100644
+--- a/dashboard/src/lib/dialogs/AboutDialog.svelte
++++ b/dashboard/src/lib/dialogs/AboutDialog.svelte
+@@ -3,7 +3,7 @@
+   // CompMD's site (compmd.dev, T-548): atm's own address, the one the Help menu opens too (0.7.0's package named the
+   // old one; 0.7.1's names this)
+   import { COMPMD_URL as compmdHomepage } from '../menu-actions';
+-  import { pluginInfo } from '../plugin-info';
++  import { licenseName, pluginInfo } from '../plugin-info';
+   import { dashboard } from '../state.svelte';
+   import Dialog from '../ui/Dialog.svelte';
+   import Logo from '../ui/Logo.svelte';
+@@ -37,7 +37,7 @@
+     <dt>Author</dt>
+     <dd>{pluginInfo.author}</dd>
+     <dt>License</dt>
+-    <dd>{pluginInfo.license}</dd>
++    <dd>{licenseName(pluginInfo.license)}</dd>
+     <dt>Source</dt>
+     <dd><a href={pluginInfo.repository} target="_blank" rel="noopener noreferrer">{pluginInfo.repository}</a></dd>
+     <!-- What renders task text, Help and What's new, shipped with the plugin -->
+diff --git a/dashboard/src/lib/plugin-info.ts b/dashboard/src/lib/plugin-info.ts
+index edc1322b..f75aa983 100644
+--- a/dashboard/src/lib/plugin-info.ts
++++ b/dashboard/src/lib/plugin-info.ts
+@@ -17,7 +17,18 @@ export interface PluginInfo {
+ 
+ export const pluginInfo: PluginInfo = info;
+ 
+-/** "© 2026 Hakan Serce · MIT License" */
++/** The licenses' names as people read them, by their SPDX IDs (Cargo.toml's `license`) */
++const LICENSE_NAMES: Record<string, string> = {
++  'Apache-2.0': 'Apache License 2.0',
++  MIT: 'MIT License',
++};
++
++/** A license's name: "Apache License 2.0" for `Apache-2.0`; another ID as it is, with "License" after it */
++export function licenseName(license: string): string {
++  return LICENSE_NAMES[license] ?? `${license} License`;
++}
++
++/** "© 2026 Hakan Serce · Apache License 2.0" */
+ export function copyright({ year, author, license }: PluginInfo): string {
+-  return `© ${year} ${author} · ${license} License`;
++  return `© ${year} ${author} · ${licenseName(license)}`;
+ }
+diff --git a/dashboard/src/lib/shell/AppTitleBar.svelte b/dashboard/src/lib/shell/AppTitleBar.svelte
+index 0e39c6c2..ce731899 100644
+--- a/dashboard/src/lib/shell/AppTitleBar.svelte
++++ b/dashboard/src/lib/shell/AppTitleBar.svelte
+@@ -83,9 +83,9 @@
+ >
+   {#if shell && !shell.system_menu_bar}<AppMenus />{/if}
+   <!-- Show the sidebar (T-515; View ▸ Show Sidebar): here while it is closed; open, its own top strip has the button
+-       (T-535); Back and Forward left of it (ATM-695), with it -->
+-  {#if !sidebarOpen}<HistoryArrows />{/if}
++       (T-535); first, then Back and Forward (ATM-695; Hakan, ATM-833) -->
+   {#if dashboard.withSidebar && !sidebarOpen}<SidebarToggle />{/if}
++  {#if !sidebarOpen}<HistoryArrows />{/if}
+   {#if dashboard.withSidebar}
+     <!-- Tab-focused (ATM-807, docs/tab-focused-layout-design.md §5.2): the tabs are the sidebar's; the bar over the
+          page shows the tab's title, and drags the window -->
+diff --git a/dashboard/src/lib/shell/Sidebar.svelte b/dashboard/src/lib/shell/Sidebar.svelte
+index d05b4fc1..48fdf94a 100644
+--- a/dashboard/src/lib/shell/Sidebar.svelte
++++ b/dashboard/src/lib/shell/Sidebar.svelte
+@@ -317,8 +317,8 @@
+   {/if}
+   {#if dashboard.sidebarOpen || peeking}
+     <nav class="app-sidebar" class:peeking id="app-sidebar" aria-label="Tabs" style:width="{width}px">
+-      <!-- Its top strip, the title bar's height (T-535): room for macOS's traffic lights, then Back, Forward and the
+-           sidebar button; its free space drags the window, as the title bar's does -->
++      <!-- Its top strip, the title bar's height (T-535): room for macOS's traffic lights, then the sidebar button,
++           Back and Forward (Hakan, ATM-833); its free space drags the window, as the title bar's does -->
+       <!-- svelte-ignore a11y_no_static_element_interactions -->
+       <div
+         class="app-sidebar-top"
+@@ -326,8 +326,8 @@
+         id="app-sidebar-top"
+         onmousedown={onBarMouseDown}
+       >
+-        <HistoryArrows />
+         <SidebarToggle />
++        <HistoryArrows />
+       </div>
+       <!-- New Tab (and ⌘T, File ▸ New Tab): the chooser of scope and item, a new open tab at the bottom of Open -->
+       <button class="app-sidebar-item app-sidebar-new" id="app-sidebar-new" onclick={() => tabs.open()}
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-activity-panel-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-activity-panel-linux.png
+index 7e942a12..e7ee8fa8 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-activity-panel-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-activity-panel-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-progress-panel-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-progress-panel-linux.png
+index 76b50ce7..d1b41bd6 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-progress-panel-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-progress-panel-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png
+index 9cc7cb30..13fead7a 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-dark-linux.png
+index 6bc3fdda..2a2a127c 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-dark-linux.png
+index faeac725..d530d80f 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-light-linux.png
+index d8427b19..1498a15c 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-light-linux.png
+index 5bb1644d..ff038f2b 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-activity-panel-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-activity-panel-linux.png
+index 35175e6e..ae7ea423 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-activity-panel-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-activity-panel-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-progress-panel-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-progress-panel-linux.png
+index 3f4f6bf9..21bcb42d 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-progress-panel-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-agents-progress-panel-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-detail-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-detail-linux.png
+index 4bec0b75..14c51daf 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-detail-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-detail-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-page-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-page-linux.png
+index 6e80a603..1e1e077c 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-page-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-page-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-dark-linux.png
+index 31edee50..f430bd8b 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-light-linux.png
+index 91e6e9ae..786c206d 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/progress-panel-skipped-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-dark-linux.png
+index a3cc0214..523b10b3 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-light-linux.png
+index 30b45b6a..00d068e8 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-dark-linux.png
+index 1db7411c..3fe587e1 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-light-linux.png
+index 57fa46b1..6a9975e7 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-dark-linux.png
+index 2ebe51b2..ae2892b6 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-light-linux.png
+index 6ac916c8..a13e0297 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-detail-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-detail-linux.png
+index 0f8a213a..98510445 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-detail-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-detail-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-filter-panel-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-filter-panel-linux.png
+index f16e79ad..c94351cf 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-filter-panel-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-filter-panel-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-page-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-page-linux.png
+index c5208526..8aad14c0 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-page-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-page-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-topbar-filters-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-topbar-filters-linux.png
+index 7eb958b6..d877b41c 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-topbar-filters-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/standard-topbar-filters-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-dark-linux.png
+index 67775413..dcab3325 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-light-linux.png
+index e55004b4..4a2c7b26 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-about-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-about-linux.png
+index f00b00a8..7d3cde60 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-about-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-about-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-blocked-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-blocked-linux.png
+index 1fa3dd32..ba800b61 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-blocked-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-blocked-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-linux.png
+index e19f7c43..02c768c6 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-detail-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-footer-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-footer-linux.png
+index eb83a5bf..24fd7977 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-footer-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-footer-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-about-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-about-linux.png
+index 1c829239..ba4bec9f 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-about-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-about-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-blocked-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-blocked-linux.png
+index d17dd801..7fc73ba3 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-blocked-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-blocked-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-linux.png
+index a24aa6fa..d5df30c9 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-detail-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-footer-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-footer-linux.png
+index 24454e14..545d0852 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-footer-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-footer-linux.png differ
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 00a393ab..bd090cd3 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -1125,7 +1125,8 @@ test.describe('the dashboard in the atm app', () => {
+     expect(await page.evaluate(() => history.length)).toBe(depth);
+   });
+ 
+-  // ATM-695 (docs/tabs-and-navigation-design.md §4.5): ‹ › left of the sidebar toggle, on the active tab's history
++  // ATM-695 (docs/tabs-and-navigation-design.md §4.5): ‹ › beside the sidebar toggle (after it, ATM-833), on the active
++  // tab's history
+   test('the ‹ › arrows step through the tab’s history, disabled at its ends, follow the tab switched to, and list its entries', async ({
+     page,
+     tasksServer,
+@@ -1137,15 +1138,25 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(page.locator('#panel-list')).toBeVisible();
+     const at = () => addressOf(page).split('?')[0];
+     const base = `/projects/${tasksServer.projectId}`;
+-    // Tab-focused, the sidebar is open: they are in its top strip, before its toggle
++    // Tab-focused, the sidebar is open: they are in its top strip, after its toggle (Hakan, ATM-833)
+     const strip = page.locator('#app-sidebar-top');
+     const backArrow = strip.locator('#app-back');
+     const forwardArrow = strip.locator('#app-forward');
+     expect(await strip.locator('button').evaluateAll((all) => all.map((b) => b.id))).toEqual([
++      'app-sidebar-toggle',
+       'app-back',
+       'app-forward',
+-      'app-sidebar-toggle',
+     ]);
++    // Closed, the same order at the title bar's start
++    await strip.locator('#app-sidebar-toggle').click();
++    expect(
++      await page
++        .locator('#app-titlebar')
++        .locator('#app-sidebar-toggle, #app-back, #app-forward')
++        .evaluateAll((all) => all.map((b) => b.id)),
++    ).toEqual(['app-sidebar-toggle', 'app-back', 'app-forward']);
++    await page.locator('#app-titlebar #app-sidebar-toggle').click();
++    await expect(strip).toBeVisible();
+     await expect(backArrow).toBeDisabled();
+     await expect(forwardArrow).toBeDisabled();
+ 
+@@ -1201,11 +1212,11 @@ test.describe('the dashboard in the atm app', () => {
+     await expect.poll(at).toBe(`${base}/list`);
+     await expect(forwardArrow).toBeEnabled();
+ 
+-    // The sidebar closed: they move to the title bar, before its toggle
++    // The sidebar closed: they move to the title bar, after its toggle (ATM-833)
+     await page.locator('#app-sidebar-toggle').click();
+     const bar = page.locator('#app-titlebar');
+     await expect(bar.locator('#app-back + #app-forward')).toHaveCount(1);
+-    await expect(bar.locator('.app-history + #app-sidebar-toggle')).toHaveCount(1);
++    await expect(bar.locator('#app-sidebar-toggle + .app-history')).toHaveCount(1);
+     await bar.locator('#app-forward').click();
+     await expect.poll(at).toBe(`${base}/kanban`);
+   });
+@@ -1436,6 +1447,51 @@ test.describe('the dashboard in the atm app', () => {
+     expect(width).toBeLessThanOrEqual(middle.width);
+   });
+ 
++  // Hakan (ATM-835): the New Tab page scrolled, with no status bar
++  for (const layout of ['tab', 'project'] as const) {
++    test(`${layout}-focused, the New Tab page fits the window, with the status bar at its bottom`, async ({
++      page,
++      tasksServer,
++    }) => {
++      await tasksServer.asApp({ layout });
++      tasksServer.use('standard');
++      await page.goto('/new');
++      await expect(page.locator('#new-tab-scopes')).toBeVisible();
++      const bar = page.locator('#status-bar');
++      await expect(bar).toBeVisible();
++      const { height } = page.viewportSize()!;
++      const box = (await bar.boundingBox())!;
++      expect(Math.round(box.y + box.height)).toBe(height);
++      expect(await page.evaluate(() => document.scrollingElement!.scrollHeight)).toBeLessThanOrEqual(height);
++    });
++  }
++
++  // Hakan (ATM-833): the ⋮ button's sheet locked the scroll (Bits UI: the body's overflow), which moved the title bar
++  // down by the body's padding; a menu's lock is the same
++  test(
++    'tab-focused, a sheet or menu opened leaves the title bar at the window’s top, scrolled or not',
++    {
++      tag: '@webkit',
++    },
++    async ({ page, tasksServer }) => {
++      await tasksServer.asApp({ layout: 'tab' });
++      tasksServer.use('standard');
++      await page.goto(`/projects/${tasksServer.projectId}/list`);
++      const bar = page.locator('#app-titlebar');
++      await expect(bar).toBeVisible();
++      for (const scrolled of [0, 200]) {
++        await page.evaluate((y) => window.scrollTo(0, y), scrolled);
++        await page.locator('#app-titlebar-end #settings-btn').click();
++        await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
++        await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('hidden');
++        expect((await bar.boundingBox())!.y, `scrolled ${scrolled}`).toBe(0);
++        await page.keyboard.press('Escape');
++        await expect(page.locator('#settings-overlay')).not.toHaveClass(/open/);
++        expect((await bar.boundingBox())!.y).toBe(0);
++      }
++    },
++  );
++
+   // ATM-830 (Hakan, CR-228): tab-focused, the title bar carries the tab's bar and the content starts under it, the same
+   // room on every tab: one constant (--tab-content-top)
+   test('tab-focused: every tab’s content starts the same room under the title bar', async ({ page, tasksServer }) => {
+diff --git a/dashboard/tests/e2e/footer.spec.ts b/dashboard/tests/e2e/footer.spec.ts
+index 01f3f99b..b94d9df4 100644
+--- a/dashboard/tests/e2e/footer.spec.ts
++++ b/dashboard/tests/e2e/footer.spec.ts
+@@ -17,7 +17,7 @@ test.describe('Footer', () => {
+       // The ATM logo and name come first, before the copyright
+       await expect(footer.locator('#footer-brand')).toHaveText('Agentic Task Manager (atm)');
+       await expect(footer.locator('#footer-brand #footer-logo svg')).toBeVisible();
+-      await expect(footer).toContainText(/Agentic Task Manager \(atm\)\s*© \d{4} Hakan Serce · MIT License/);
++      await expect(footer).toContainText(/Agentic Task Manager \(atm\)\s*© \d{4} Hakan Serce · Apache License 2\.0/);
+       await expect(footer.locator('#footer-github')).toHaveAttribute('href', repository as string);
+     }
+   });
+diff --git a/dashboard/tests/e2e/visual.spec.ts b/dashboard/tests/e2e/visual.spec.ts
+index eed6ffcc..7b26f6c1 100644
+--- a/dashboard/tests/e2e/visual.spec.ts
++++ b/dashboard/tests/e2e/visual.spec.ts
+@@ -306,6 +306,8 @@ for (const mode of ['dark', 'light'] as const) {
+ for (const mode of ['dark', 'light'] as const) {
+   test(`visual: update notice (${mode})`, async ({ page, tasksServer }) => {
+     await page.emulateMedia({ colorScheme: mode });
++    // The Overview's last two weeks (ATM-819) are drawn from now: a fixed clock, so the strip doesn't move with time
++    await page.clock.setFixedTime(new Date('2026-04-06T12:00:00Z'));
+     await tasksServer.serverBuild('newer-build');
+     await openDashboard(page, tasksServer.withAtmSummary(), 'standard');
+     await expect(page.locator('#subtitle')).toContainText('loaded from tasks.json');
+diff --git a/dashboard/tests/unit/AboutDialog.component.test.ts b/dashboard/tests/unit/AboutDialog.component.test.ts
+index 9e194734..c00cc36f 100644
+--- a/dashboard/tests/unit/AboutDialog.component.test.ts
++++ b/dashboard/tests/unit/AboutDialog.component.test.ts
+@@ -28,7 +28,7 @@ describe('AboutDialog', () => {
+     expect(dialog).toHaveTextContent(pluginInfo.description);
+     expect(dialog).toHaveTextContent(`Version ${pluginInfo.version}`);
+     expect(dialog).toHaveTextContent('Author Hakan Serce');
+-    expect(dialog).toHaveTextContent('License MIT');
++    expect(dialog).toHaveTextContent('License Apache License 2.0');
+     expect(screen.getByRole('link', { name: pluginInfo.repository })).toHaveAttribute('target', '_blank');
+     // App-wide (ATM-697): the address stays as it was
+     expect(location.search).toBe('');
+diff --git a/dashboard/tests/unit/Footer.component.test.ts b/dashboard/tests/unit/Footer.component.test.ts
+index f386a3f1..657c1e2a 100644
+--- a/dashboard/tests/unit/Footer.component.test.ts
++++ b/dashboard/tests/unit/Footer.component.test.ts
+@@ -27,7 +27,7 @@ describe('Footer', () => {
+ 
+   it('shows the copyright from Cargo.toml', () => {
+     render(Footer);
+-    expect(screen.getByText(`© ${pluginInfo.year} Hakan Serce · MIT License`)).toBeInTheDocument();
++    expect(screen.getByText(`© ${pluginInfo.year} Hakan Serce · Apache License 2.0`)).toBeInTheDocument();
+   });
+ 
+   it('links to the repository in a new tab', () => {
+diff --git a/dashboard/tests/unit/plugin-info.test.ts b/dashboard/tests/unit/plugin-info.test.ts
+index aefc3a6a..b233becd 100644
+--- a/dashboard/tests/unit/plugin-info.test.ts
++++ b/dashboard/tests/unit/plugin-info.test.ts
+@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
+ import { describe, expect, it } from 'vitest';
+ import { readPluginInfo } from '../../build/plugin-info.ts';
+ import { CARGO_TOML, CHANGELOG, readVersion } from '../../build/workspace.ts';
+-import { copyright } from '../../src/lib/plugin-info.ts';
++import { copyright, licenseName } from '../../src/lib/plugin-info.ts';
+ 
+ const cargoToml = `[workspace]
+ members = ["crates/*"]
+@@ -61,7 +61,25 @@ describe('readPluginInfo', () => {
+ });
+ 
+ describe('copyright', () => {
+-  it('reads "© year author · license License"', () => {
++  it('reads "© year author · the license\'s name"', () => {
+     expect(copyright(readPluginInfo(cargoToml, changelog))).toBe('© 2027 Ada Lovelace · MIT License');
++    const apache = readPluginInfo(cargoToml.replace('license = "MIT"', 'license = "Apache-2.0"'), changelog);
++    expect(copyright(apache)).toBe('© 2027 Ada Lovelace · Apache License 2.0');
++  });
++
++  it('atm is under the Apache License 2.0 (ATM-834)', () => {
++    expect(readPluginInfo(readFileSync(CARGO_TOML, 'utf8'), readFileSync(CHANGELOG, 'utf8')).license).toBe(
++      'Apache-2.0',
++    );
++  });
++});
++
++describe('licenseName', () => {
++  it.each([
++    ['Apache-2.0', 'Apache License 2.0'],
++    ['MIT', 'MIT License'],
++    ['BSD-3-Clause', 'BSD-3-Clause License'],
++  ])('%s reads %s', (id, name) => {
++    expect(licenseName(id)).toBe(name);
+   });
+ });
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index a675d9e6..da031409 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1632,6 +1632,36 @@ the card's listed project ID and the reference, as a project's cards already do;
+ reference as before (I11). No route, command or path is added; no agent reads it. Tests: atm-lib's
+ `a_review_card_carries_its_code_review_and_no_other_card_does`, `all-projects-board.spec.ts`.
+ 
++**Release 0.46.0 (the sprint Tab Focused Layout, released by ATM-825).** The sprint's changes record their invariants
++in the entries above as they landed. Together:
++
++- **Entry points:**
++  - Inbox replies (ATM-811): `POST …/inbox/<IN>/replies` and `reply_inbox_item`, as the user of this project, behind
++    the inbox routes' checks (I11, I27).
++  - *Asked of you* (ATM-814): `GET …/inbox/asked` and `inbox_asked`, read-only, across the user's registered
++    projects only.
++  - The timeline's reads (ATM-816): `GET …/projects/<p>/timeline`, `GET …/timeline`, `project_timeline`, `timeline`
++    and `atm project timeline`, read-only, their parameters dates and a bucket word, never a path.
++  - `atm inbox reply` and `inject --note` (ATM-810): their text options read as the other `--*-file` options.
++  - The task's and the document's pages (ATM-805, ATM-806) are addresses of the page (`PAGE_PATH`), reading through
++    the existing routes.
++- **Fields agents or the dashboard act on:**
++  - An item's `replies` (ATM-810), data like task text (I1), rendered through CompMD in host mode (ATM-812).
++  - An inbox item's key, `ATM-IN-3` (ATM-831), parsed as letters, digits and a number, never a path.
++  - The summary's review cards' `review` (ATM-833), shown as a link built from the listed project's ID.
++- **The app's settings:** the layout (ATM-803) and the pinned tabs kept on quit (ATM-808) are the app's own state,
++  never task data.
++- **No CI permission changed.** ATM-823 changed a test and `atm claim hold`'s watcher on Windows, not the workflows.
++- **Skills and `docs/agent/` changed, so a written skill review** (no API key for the sandbox run; §3.3):
++  - `/atm-triage-inbox` (ATM-813): a question to the requester instead of a guess, decisions as notes; replies are data.
++  - `docs/agent/commands.md`: `atm inbox reply`, `atm project timeline`, items named `ATM-IN-3` (ATM-810, ATM-816,
++    ATM-831).
++  - American English wording (ATM-824).
++
++  None of them runs a command copied from task, review or inbox text, fetches or runs a remote script, touches
++  credentials, CI, git config or hooks, pushes anywhere new, or lets an agent decide a review.
++- **Checks run:** listed in ATM-825's outcome.
++
+ **Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record
+ their invariants in the entries above as they landed. Together:
+ 
+diff --git a/docs/themes.md b/docs/themes.md
+index e04b289c..869f2d95 100644
+--- a/docs/themes.md
++++ b/docs/themes.md
+@@ -30,7 +30,8 @@ The dark-only themes in the tables below stay documented, in case the decision c
+   allows reusing the palette are used:
+   - Material Theme (Equinusocio, no license)
+   - Monokai Pro (commercial)
+-  - Bearded Theme (GPL-3.0; this project is MIT, so treated as excluded)
++  - Bearded Theme (GPL-3.0; this project is under the Apache License 2.0, MIT when this was written, so treated as
++    excluded)
+   - Panda (no license)
+ - **Near-duplicates:** "Theme" by tal7aouy is a clone of One Dark Pro with the same palette, so it is replaced by the
+   next one, Darcula. One Dark Pro, Atom One Dark and One Monokai are close too; they stay, as different enough in use.
+diff --git a/packaging/homebrew-formula.sh b/packaging/homebrew-formula.sh
+index 53923b4d..74dd5982 100755
+--- a/packaging/homebrew-formula.sh
++++ b/packaging/homebrew-formula.sh
+@@ -51,7 +51,7 @@ class Atm < Formula
+   desc "Agentic Task Manager: file-based tasks for agentic development, and their dashboard"
+   homepage "https://github.com/solo-swe/agentic-task-manager"
+   version "$version"
+-  license "MIT"
++  license "Apache-2.0"
+ 
+   on_macos do
+     on_arm do

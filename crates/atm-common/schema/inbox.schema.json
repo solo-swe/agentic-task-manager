@@ -40,6 +40,32 @@
         "renumbered_from": {
           "type": "string",
           "description": "The number a merge took from it, when both branches gave it to different items: theirs moved to the next free one"
+        },
+        "replies": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/InboxReply" },
+          "description": "Its thread, oldest first (docs/inbox-replies-design.md §2, ATM-810): notes, questions to the requester and their answers; kept through every state, never edited or removed"
+        }
+      }
+    },
+    "InboxReply": {
+      "type": "object",
+      "required": ["id", "kind", "body"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^r[1-9][0-9]*$", "description": "r<n>, per item, never reused" },
+        "kind": { "enum": ["note", "question", "answer"] },
+        "answers": { "type": "string", "description": "An answer only: the ID of the question it answers" },
+        "body": { "type": "string", "description": "Markdown, as task text renders; not empty, at most 20,000 characters" },
+        "by": { "type": "string", "description": "Who wrote it, as atm names actors" },
+        "at": { "type": "string", "description": "ISO 8601, when" },
+        "from_project": {
+          "type": "string",
+          "description": "The project it came from, when it answers from the project the item came from (--project)"
+        },
+        "open": {
+          "type": "boolean",
+          "description": "A question as read only, never stored: whether no answer names it yet"
         }
       }
     }

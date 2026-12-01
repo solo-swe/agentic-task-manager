@@ -14,9 +14,9 @@ pub const SCHEME: &str = "atm";
 /// A link longer than this is refused: no page's address comes near it.
 const MAX_LINK: usize = 4096;
 /// The first part of a page's path: the dashboard's pages (`docs/multi-project-api.md` §2.7; All's `list` and the
-/// new tab, `new`, ATM-751).
-const PAGES: [&str; 8] = [
-    "projects", "board", "list", "progress", "agents", "reviews", "new", "w",
+/// new tab, `new`, ATM-751; All's `timeline`, ATM-818).
+const PAGES: [&str; 9] = [
+    "projects", "board", "list", "progress", "agents", "timeline", "reviews", "new", "w",
 ];
 
 /// The dashboard address an `atm://` link opens (`/projects/abc/list?task=T-1`), or none for anything else: another
@@ -193,6 +193,11 @@ mod tests {
         assert_eq!(
             link_address("atm://progress?sprint=S+1&release=0.41.0").as_deref(),
             Some("/progress?sprint=S+1&release=0.41.0")
+        );
+        // All projects' Timeline at a window (ATM-818)
+        assert_eq!(
+            link_address("atm://timeline?from=2026-11-01&to=2026-11-30").as_deref(),
+            Some("/timeline?from=2026-11-01&to=2026-11-30")
         );
         // A review's sub-tab and a comment in view (ATM-697), the Reviews list's filter
         assert_eq!(

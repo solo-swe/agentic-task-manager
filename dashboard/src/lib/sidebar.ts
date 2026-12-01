@@ -1,5 +1,5 @@
-// The app's sidebar (ATM-753, docs/sidebar-overhaul-design.md §2): a scope (All projects, or one project) and its
-// items, each opening that scope's page in a new tab. What it shows and where an item goes, apart from the component.
+// A scope (All projects, or one project) and its items, each opening that scope's page (ATM-753,
+// docs/sidebar-overhaul-design.md §2): 0.44.0's sidebar had them; the new tab's chooser does (ATM-755).
 import { ALL_ITEMS, formatAddress, ITEMS, type Item } from './address';
 import { ALL_ITEM_VIEWS, PROJECT_ITEM_VIEWS } from './tabs';
 
@@ -28,28 +28,8 @@ export function itemAddress(workspace: string, scope: Scope, item: Item): string
   return formatAddress(params);
 }
 
-/** A scope chosen by hand, and on what: the active tab and the scope its page had then */
-export interface ScopeChoice {
-  scope: Scope;
-  tab: string | null;
-  pageScope: Scope | undefined;
-}
-
-/** The sidebar's scope (§2.1): it follows the active tab's page; a choice by hand holds while the active tab and its
- * page's scope stay what they were when it was made (a switch of tab ends it: the component forgets it then). A page of
- * no scope (the landing page, the new tab) keeps the last one followed */
-export function sidebarScope(
-  page: Scope | undefined,
-  tab: string | null,
-  choice: ScopeChoice | null,
-  last: Scope,
-): Scope {
-  if (choice && choice.tab === tab && choice.pageScope === page) return choice.scope;
-  return page === undefined ? last : page;
-}
-
-/** A scope as the preferences keep it ('' for All projects), and back; a project no longer listed is All */
-export const scopePref = (scope: Scope): string => scope ?? '';
+/** A scope as the preferences kept it ('' for All projects): the new tab's first choice; a project no longer listed is
+ * All. 0.44.0's sidebar wrote it; the tab-focused sidebar (ATM-807) has no scope */
 export function scopeFromPref(pref: string, projects: readonly { id: string; missing?: boolean }[]): Scope {
   return projects.some((p) => p.id === pref && !p.missing) ? pref : null;
 }

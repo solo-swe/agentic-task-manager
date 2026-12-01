@@ -226,7 +226,7 @@ and `none` (otherwise), and the agent decides which by reading text. A field mak
 and checked by atm (`atm done` on a `blocker` or `async` task refuses, as `atm done` on a todo task does).
 
 **Where the mode comes from**: the task's `review`, else its component's (5.3), else the project's default
-(`meta.review`; `none` when absent, which is today's behaviour). `/atm:create-tasks` proposes a mode for each task,
+(`meta.review`; `none` when absent, which is today's behavior). `/atm:create-tasks` proposes a mode for each task,
 as it proposes a priority.
 
 **`batch` in detail.** The first `batch` task in a sprint makes atm add a task to it, *End of S-25 review*. Each

@@ -9,12 +9,16 @@
 // A task atm can't find says nothing of the work, so it is left out; an item none of whose tasks are found is where
 // it was when injected, tasks created. A task of another project has no sprint (atm reads none from there), so it is
 // planned only by being started.
+// - `waiting` (ATM-812, docs/inbox-replies-design.md §4, §8.3): first, beside the others rather than one of them, the
+//   items with a question waiting on you.
 import type { InboxItem, TaskState } from './api/inbox';
+import { questionMark } from './inbox-replies';
 
-export type InboxFilter = 'created' | 'tasks' | 'planned' | 'progress' | 'closed' | 'discarded' | 'all';
+export type InboxFilter = 'waiting' | 'created' | 'tasks' | 'planned' | 'progress' | 'closed' | 'discarded' | 'all';
 
 /** The filters in the page's order, with their labels */
 export const INBOX_FILTERS: readonly { filter: InboxFilter; label: string }[] = [
+  { filter: 'waiting', label: 'Waiting on you' },
   { filter: 'created', label: 'Not processed' },
   { filter: 'tasks', label: 'Tasks created' },
   { filter: 'planned', label: 'Planned' },
@@ -40,21 +44,29 @@ export function outcomeOf(states: readonly TaskState[]): 'tasks' | 'planned' | '
   return found.some((s) => !!s.sprint) ? 'planned' : 'tasks';
 }
 
-/** The filter an item is under (never `all`) */
-export function filterOf(item: InboxItem): Exclude<InboxFilter, 'all'> {
+/** The filter an item is under by what became of it (never `all`, nor `waiting`, which is beside the others) */
+export function filterOf(item: InboxItem): Exclude<InboxFilter, 'all' | 'waiting'> {
   if (item.state === 'injected') return outcomeOf(item.task_states ?? []);
   return item.state === 'discarded' ? 'discarded' : 'created';
 }
 
+/** Whether a question on `item` waits on you */
+const waitsOnYou = (item: InboxItem) => questionMark(item) === 'for-you';
+
 /** The items under `filter`, in their order */
 export function itemsUnder(items: readonly InboxItem[], filter: InboxFilter): InboxItem[] {
-  return filter === 'all' ? [...items] : items.filter((i) => filterOf(i) === filter);
+  if (filter === 'all') return [...items];
+  if (filter === 'waiting') return items.filter(waitsOnYou);
+  return items.filter((i) => filterOf(i) === filter);
 }
 
 /** How many items each filter has */
 export function filterCounts(items: readonly InboxItem[]): Record<InboxFilter, number> {
   const counts = Object.fromEntries(INBOX_FILTERS.map((f) => [f.filter, 0])) as Record<InboxFilter, number>;
-  for (const item of items) counts[filterOf(item)] += 1;
+  for (const item of items) {
+    counts[filterOf(item)] += 1;
+    if (waitsOnYou(item)) counts.waiting += 1;
+  }
   counts.all = items.length;
   return counts;
 }

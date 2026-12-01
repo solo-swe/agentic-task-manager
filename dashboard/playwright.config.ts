@@ -16,7 +16,7 @@ export default defineConfig({
   snapshotPathTemplate: '{testDir}/__screenshots__/{testFilePath}/{arg}-{platform}{ext}',
   // Strict on purpose: any visual change should be deliberate (regenerate baselines). Loosen per test, if ever.
   // The default per-pixel threshold (0.2) misses e.g. a green -> cyan text color change.
-  // A few dozen pixels may differ (T-345): anti-aliasing moves a little from run to run; a real change (a colour, a
+  // A few dozen pixels may differ (T-345): anti-aliasing moves a little from run to run; a real change (a color, a
   // moved element) differs in many more
   expect: { toHaveScreenshot: { threshold: 0.05, maxDiffPixels: 50 } },
   use: {

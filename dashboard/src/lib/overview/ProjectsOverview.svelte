@@ -10,12 +10,13 @@
   import { addressOf, boardHiddenOf, withBoardHidden, type Item } from '../address';
   import { currentAddress, navigate } from '../navigation';
   import BoardProjects from './BoardProjects.svelte';
-  import { inApp } from '../api/http';
   import type { OverviewTab } from '../routes';
   import { dashboard } from '../state.svelte';
   import { ALL_ITEM_VIEWS, itemOfOverviewTab } from '../tabs';
   import AllProjectsBoard from './AllProjectsBoard.svelte';
   import AllProjectsList from './AllProjectsList.svelte';
+  import AllTimelinePage from '../timeline/AllTimelinePage.svelte';
+  import AllTimelineStrip from '../timeline/AllTimelineStrip.svelte';
   import type { IconName } from '../ui/Icon.svelte';
   import ItemTabs from '../shell/ItemTabs.svelte';
   import SubTabs from '../shell/SubTabs.svelte';
@@ -31,7 +32,7 @@
   // How many projects the option hides (or would): it shows only when there is one
   const inactive = $derived(ordered.length - active.length);
   const tab = $derived(dashboard.overviewTab);
-  // The page's items (ATM-752): Overview, Tasks, Code Reviews, Analysis; Tasks' and Analysis' views as sub-tabs
+  // The page's items (ATM-752): Overview, Tasks, Timeline (ATM-827), Code Reviews, Analysis; Tasks' and Analysis' views as sub-tabs
   const item = $derived(itemOfOverviewTab(tab));
   const items = Object.keys(ALL_ITEM_VIEWS) as Item[];
 
@@ -42,6 +43,7 @@
     list: 'List',
     progress: 'Progress',
     agents: 'Agents',
+    timeline: 'Timeline',
     reviews: 'Code Reviews',
   };
   const ICONS = {
@@ -50,21 +52,24 @@
     list: 'list-todo',
     progress: 'trending-up',
     agents: 'bot',
+    timeline: 'calendar',
     reviews: 'file-diff',
   } as const satisfies Record<OverviewTab, IconName>;
   const subViews = $derived((ALL_ITEM_VIEWS[item] ?? []).map((id) => ({ id, label: LABELS[id], icon: ICONS[id] })));
   const onTasks = $derived(tab === 'board' || tab === 'list');
+  // The views the project filter applies to: the Omniboard's and the Timeline (ATM-818)
+  const filtered = $derived(onTasks || tab === 'timeline');
 
-  // The projects the Omniboard (its Board and List) leaves out (ATM-796): the address's `?hide=`, so a reload, Back and
-  // a link keep them; without it, the last choice. One the workspace doesn't list is left out of it
+  // The projects the Omniboard (its Board and List) and the Timeline leave out (ATM-796): the address's `?hide=`, so a
+  // reload, Back and a link keep them; without it, the last choice. One the workspace doesn't list is left out of it
   const known = $derived(ordered.map((p) => p.id));
   const addressHidden = $derived(boardHiddenOf(addressOf(router.url), known));
   const hidden = $derived(addressHidden ?? dashboard.boardHidden.filter((id) => known.includes(id)));
   const onTasksShown = $derived(shown.filter((p) => !hidden.includes(p.id)));
   const noSprint = $derived(withoutActiveSprint(onTasksShown, dashboard.boardScope));
-  // The remembered choice written into the address, so the page's link opens the same board
+  // The remembered choice written into the address, so the page's link opens the same view
   $effect(() => {
-    if (onTasks && addressHidden === null && hidden.length) {
+    if (filtered && addressHidden === null && hidden.length) {
       untrack(() => navigate(withBoardHidden(currentAddress(), hidden), { replace: true }));
     }
   });
@@ -73,11 +78,13 @@
 
 <!-- On the board, the page doesn't scroll: the board takes the window's height and its columns scroll (T-265) -->
 <section class="projects-overview" class:on-board={tab === 'board'} id="projects-overview">
-  {#if !inApp}
-    <!-- The webapp's only: in the app the sidebar's items, its rail and the new tab's chooser do its job (ATM-753) -->
+  {#if !dashboard.withSidebar}
+    <!-- The webapp's and the app's project-focused layout's (ATM-804): tab-focused, the sidebar's items, its rail and
+         the new tab's chooser do its job (ATM-753) -->
     <ItemTabs {items} current={item} onselect={selectItem} label="All projects" />
   {/if}
   {#if subViews.length > 1}
+    <!-- In the tab's content, whatever the layout (Hakan, CR-228) -->
     <SubTabs
       views={subViews}
       current={tab}
@@ -135,6 +142,9 @@
         >
       {/if}
     {/if}
+    {#if tab === 'timeline' && (shown.length > 1 || hidden.length)}
+      <BoardProjects projects={shown} {hidden} onchoose={(next) => dashboard.setBoardHidden(next)} />
+    {/if}
     {#if inactive}
       <label
         class="projects-active-only"
@@ -160,8 +170,10 @@
     role="tabpanel"
     aria-labelledby={subViews.length > 1 ? `overview-tab-${tab}` : `item-${item}`}
   >
-    {#if onTasks && !onTasksShown.length && shown.length}
+    {#if filtered && !onTasksShown.length && shown.length}
       <p class="kanban-empty" id="board-none-shown">Every project is left out: choose those to show under Projects.</p>
+    {:else if tab === 'timeline'}
+      <AllTimelinePage projects={onTasksShown} />
     {:else if tab === 'board'}
       <AllProjectsBoard projects={onTasksShown} />
     {:else if tab === 'list'}
@@ -173,6 +185,8 @@
     {:else if tab === 'reviews'}
       <OverviewReviews projects={shown} />
     {:else}
+      <!-- The last two weeks of the projects shown, above their cards (ATM-829) -->
+      {#if shown.length}<AllTimelineStrip projects={shown} />{/if}
       <div class="projects-grid" id="projects-grid">
         {#each shown as project (project.id)}
           <ProjectCard {project} />

@@ -4,16 +4,18 @@
   // project's summary: what is ready, at work, waiting and done lately, in the active sprints or all of them), the same
   // search and options, but no cap per column: every card the summaries carry, and "+ N more" for what they leave out
   // (they carry a project's first cards of each column). A row opens the task's details over the list, as a card does.
-  import { allBoard, type AllBoardCard } from '../allboard';
+  import { allBoard, cardStatus, type AllBoardCard } from '../allboard';
+  import { projectColor, projectColors } from '../project-colors';
   import { boardSearch } from './board-search.svelte';
   import type { ProjectEntry } from '../load';
   import { dashboard } from '../state.svelte';
   import { followInPlace } from '../new-tab-clicks';
   import { withTask } from '../routes';
-  import { priorityStyle, typeStyle } from '../theme';
+  import { kindStyle, priorityStyle, typeStyle } from '../theme';
   import { DEFAULT_VOCABULARY, priorityRank } from '../vocab';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
+  import ReviewLink from '../details/ReviewLink.svelte';
 
   let { projects }: { projects: ProjectEntry[] } = $props();
 
@@ -23,6 +25,14 @@
     allBoard(projects, Infinity, search.match, dashboard.boardScope).filter((g) => g.cards.length || g.more.length),
   );
   const tasksText = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
+  // Each project's color (ATM-795), as on the board: its chip's monogram
+  const colors = $derived(
+    projectColors(
+      projects.map((p) => p.id),
+      dashboard.projectColorPicks,
+    ),
+  );
+  const colorOf = (id: string) => projectColor(colors.get(id) ?? 0);
 
   function open(row: AllBoardCard) {
     void dashboard.openOnBoard(row.project.id, row.card.id);
@@ -38,37 +48,74 @@
           >{search.match ? `${group.cards.length} of ${group.total}` : tasksText(group.total)}</span
         >
       </header>
-      <ul class="all-list-rows">
+      <!-- Cards as a project's List draws them (TaskCard, Hakan in CR-228): its key, its name and chips, who and when at
+           its right; from what the summaries carry, so no description, notes or dependencies' links -->
+      <div class="task-grid all-list-rows">
         {#each group.cards as row (row.project.id + '/' + row.card.id)}
           {@const card = row.card}
           {@const ts = typeStyle(card.type ?? '')}
-          <li class="all-list-row" data-id={card.id} data-project={row.project.id}>
-            <button
-              class="board-project-chip"
-              title="Open {row.project.name}"
-              onclick={() => dashboard.openProject(row.project.id)}
-              ><ProjectLogo project={row.project} size={14} /><span class="board-project-name">{row.project.name}</span
-              ></button
-            >
-            <span class="kanban-card-id"><TaskKey task={card} /></span>
-            <a
-              class="all-list-name card-link"
-              href={withTask(dashboard.projectAddress(row.project.id), card.key ?? card.id)}
-              onclick={(e) => followInPlace(e, () => open(row))}>{card.name}</a
-            >
-            {#if card.type}<span class="badge" style="background:{ts.bg};color:{ts.color}">{card.type}</span>{/if}
-            {#if card.priority}
-              {@const ps = priorityStyle(priorityRank(DEFAULT_VOCABULARY, card.priority))}
-              <span
-                class="badge priority-badge"
-                data-priority={card.priority}
-                style="background:{ps.bg};color:{ps.color}">{card.priority}</span
+          {@const ks = kindStyle(group.id)}
+          {@const line = cardStatus(card, group.id, dashboard.loadedAt)}
+          <div
+            class="task-card kind-{group.id} all-list-row"
+            data-id={card.id}
+            data-project={row.project.id}
+            style:--project-color={colorOf(row.project.id)}
+          >
+            <div class="task-id"><TaskKey task={card} /></div>
+            <div class="task-body">
+              <a
+                class="task-name all-list-name card-link"
+                href={withTask(dashboard.projectAddress(row.project.id), card.key ?? card.id)}
+                onclick={(e) => followInPlace(e, () => open(row))}>{card.name}</a
               >
-            {/if}
-            {#if card.sprint}<span class="all-list-sprint" title="Sprint: {card.sprint}">{card.sprint}</span>{/if}
-          </li>
+              <div class="task-meta">
+                <button
+                  class="board-project-chip"
+                  title="Open {row.project.name}"
+                  onclick={() => dashboard.openProject(row.project.id)}
+                  ><ProjectLogo project={row.project} size={14} /><span class="board-project-name"
+                    >{row.project.name}</span
+                  ></button
+                >
+                {#if card.sprint}<span class="badge all-list-sprint" title="Sprint: {card.sprint}">{card.sprint}</span
+                  >{/if}
+                {#if card.type}<span class="badge" style="background:{ts.bg};color:{ts.color}">{card.type}</span>{/if}
+                <span class="badge" style="background:{ks.bg};color:{ks.color}">{group.label}</span>
+                {#if card.priority}
+                  {@const ps = priorityStyle(priorityRank(DEFAULT_VOCABULARY, card.priority))}
+                  <span
+                    class="badge priority-badge"
+                    data-priority={card.priority}
+                    style="background:{ps.bg};color:{ps.color}">{card.priority}</span
+                  >
+                {/if}
+                {#if card.labels.length}
+                  <span class="label-chips"
+                    >{#each card.labels as label (label)}<span class="label-chip" data-label={label}>{label}</span
+                      >{/each}</span
+                  >
+                {/if}
+              </div>
+              <!-- Its code review, as a project's card links it (ATM-832, from the summary) -->
+              {#if group.id === 'review' && card.review}
+                <div class="card-review">
+                  <ReviewLink
+                    project={row.project.id}
+                    reference={card.review.ref}
+                    status={card.review.status}
+                    prominent
+                  />
+                </div>
+              {/if}
+            </div>
+            <div class="task-facts" class:empty={!line}>
+              {#if line}<div class="task-fact task-fact-time all-list-status">{line}</div>{/if}
+            </div>
+            <div class="task-tags"></div>
+          </div>
         {/each}
-      </ul>
+      </div>
       {#each group.more as more (more.project.id)}
         <button
           class="kanban-show-all board-more"
@@ -96,34 +143,9 @@
     flex-direction: column;
     gap: var(--space-6);
   }
-  .all-list-rows {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-  }
-  .all-list-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-3) var(--space-5);
-    min-width: 0;
-  }
-  .all-list-row + .all-list-row {
-    border-top: 1px solid var(--border);
-  }
-  .all-list-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+  /* The cards are a project's List's (app.css: .task-grid, .task-card); the sprint a quiet chip */
   .all-list-sprint {
     color: var(--text-muted);
-    font-size: var(--text-sm);
-    white-space: nowrap;
+    background: var(--surface2);
   }
 </style>

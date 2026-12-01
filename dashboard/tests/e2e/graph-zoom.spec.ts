@@ -293,7 +293,7 @@ test.describe('auto-fit and fitting the matches (T-341)', () => {
   const fitAll = (page: Page) => page.locator('#graph-fit-all');
   const fitMatches = (page: Page) => page.locator('#graph-fit-matches');
   const mode = (page: Page, m: 'hide' | 'dim') => page.locator(`#graph-filtered [data-mode="${m}"]`);
-  /** The matching (not greyed-out) nodes' box on screen, against the graph's */
+  /** The matching (not grayed-out) nodes' box on screen, against the graph's */
   async function matchesOnScreen(page: Page) {
     return svg(page).evaluate((el) => {
       const box = el.getBoundingClientRect();
@@ -364,7 +364,7 @@ test.describe('auto-fit and fitting the matches (T-341)', () => {
     await expect(zoomLabel(page)).toHaveText(zoom!);
   });
 
-  test('Fit matches is disabled until greyed-out tasks are laid out too', async ({ page, tasksServer }) => {
+  test('Fit matches is disabled until grayed-out tasks are laid out too', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'large-90', AUTO_FIT);
     await expect(fitAll(page)).toBeEnabled();
     await expect(fitMatches(page)).toBeDisabled();

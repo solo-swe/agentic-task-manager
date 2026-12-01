@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A project's logo (p/<id>/logo, which api/projects lists), or its monogram: the initials on a colour picked from
+  // A project's logo (p/<id>/logo, which api/projects lists), or its monogram: the initials on a color picked from
   // its id. The box has its size from the start, so nothing moves while the image loads; an image that fails to load
   // gives way to the monogram. Decorative: the project's name is always next to it.
   import { inApp } from '../api/http';
@@ -14,7 +14,7 @@
   }: {
     project: { id: string; name: string; logo?: string | null };
     size?: number;
-    /** The monogram's colour where a page gives the project one (the All projects board's, ATM-795); else its own */
+    /** The monogram's color where a page gives the project one (the All projects board's, ATM-795); else its own */
     color?: string | null;
   } = $props();
 

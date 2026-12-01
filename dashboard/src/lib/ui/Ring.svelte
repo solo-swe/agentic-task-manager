@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A ring meter: one share of a whole (done / total), the arc in the entity's colour on a neutral track. Skipped
+  // A ring meter: one share of a whole (done / total), the arc in the entity's color on a neutral track. Skipped
   // tasks are not in the whole: a thin muted arc just outside the ring shows their share of all tasks, ending at the
   // top where the done arc starts.
   let {

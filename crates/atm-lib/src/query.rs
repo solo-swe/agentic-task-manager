@@ -286,13 +286,13 @@ fn foreign_views(task: &Task, lookup: &mut crate::foreign::Lookup) -> Map<String
 /// Where the project's code reviews stand (ATM-621), read once for all the task views: each review's status by its
 /// ID, and the references of those atm can't read (ATM-617). None in a project without reviews.
 #[derive(Default)]
-struct ReviewStatuses {
+pub(crate) struct ReviewStatuses {
     by_id: std::collections::HashMap<String, &'static str>,
     unreadable: HashSet<String>,
 }
 
 impl ReviewStatuses {
-    fn of(project: &Project) -> Self {
+    pub(crate) fn of(project: &Project) -> Self {
         use crate::reviews::ReviewStore as _;
         let Ok(store) = crate::reviews::store(project) else {
             return Self::default();
@@ -314,7 +314,7 @@ impl ReviewStatuses {
 
     /// The statuses of task `t`'s code reviews (`code_reviews`: their IDs and references), by review ID: its status,
     /// or `unreadable`; one this working copy doesn't have (another branch's) is left out
-    fn of_task(&self, t: &Task) -> Map<String, Value> {
+    pub(crate) fn of_task(&self, t: &Task) -> Map<String, Value> {
         let mut out = Map::new();
         for link in t
             .get("code_reviews")

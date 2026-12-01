@@ -1,12 +1,12 @@
-// A colour for each project on the All projects board (ATM-795, inbox IN-13), so a card says whose it is at a glance:
+// A color for each project on the All projects board (ATM-795, inbox IN-13), so a card says whose it is at a glance:
 // the palette the sprints and the monograms use (theme tokens, readable in light and dark), each project its own.
 import { idHash } from './projects';
 import { PHASE_PALETTE } from './theme';
 
-/** How many colours there are to pick from */
+/** How many colors there are to pick from */
 export const PROJECT_COLOR_COUNT = PHASE_PALETTE.length;
 
-/** A palette index's colour: a theme token */
+/** A palette index's color: a theme token */
 export function projectColor(index: number): string {
   return PHASE_PALETTE[((index % PROJECT_COLOR_COUNT) + PROJECT_COLOR_COUNT) % PROJECT_COLOR_COUNT];
 }
@@ -16,10 +16,10 @@ const isIndex = (index: unknown): index is number =>
   Number.isInteger(index) && (index as number) >= 0 && (index as number) < PROJECT_COLOR_COUNT;
 
 /**
- * Each of the projects' colours, as a palette index: the one the user picked; else its own, the colour its monogram
+ * Each of the projects' colors, as a palette index: the one the user picked; else its own, the color its monogram
  * has (from its ID), unless a project before it (by ID: the same whatever order they load in) has that one already,
  * when it takes the next one free. A pick is kept as it was picked, even one another project has. Distinct while
- * there are colours to go round; past that, its own again.
+ * there are colors to go round; past that, its own again.
  */
 export function projectColors(ids: readonly string[], picked: Readonly<Record<string, number>>): Map<string, number> {
   const colors = new Map<string, number>();

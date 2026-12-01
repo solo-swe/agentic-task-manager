@@ -19,7 +19,6 @@
     type DocumentsView,
     type Folder,
   } from '../document-list';
-  import { withDoc } from '../documents';
   import { formatAgoOrDate } from '../format';
   import { latest } from '../latest';
   import { currentAddress, navigate } from '../navigation';
@@ -135,8 +134,9 @@
     navigate(withDocumentsList(currentAddress(), { ...list, view }));
   }
 
-  /** A document over this page, in the viewer: in place (a step Back undoes), or ⌘-click a new tab */
-  const hrefOf = (path: string) => withDoc(currentAddress(), { path });
+  /** A document over this page, in the viewer, or tab-focused its own page in the tab (ATM-809): in place (a step Back
+   * undoes), or ⌘-click a new tab */
+  const hrefOf = (path: string) => dashboard.documentAddress({ path });
   function openDocument(e: MouseEvent, path: string) {
     if (e.button !== 0 && e.button !== 1) return;
     // In the browser a new tab is the browser's own, from the link

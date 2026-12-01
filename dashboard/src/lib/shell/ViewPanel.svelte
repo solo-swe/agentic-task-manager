@@ -3,8 +3,7 @@
   // as sub-tabs under them where it has more than one (Tasks: Board · List · Dependencies; Analysis: Progress · Agents)
   import { ITEMS, type Item } from '../address';
   import { itemOfView, PROJECT_ITEM_VIEWS, VIEW_ICONS, VIEW_LABELS, type ViewId } from '../tabs';
-  import { inApp } from '../api/http';
-  import { reviewsWaiting } from '../projects';
+  import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
   import { dashboard } from '../state.svelte';
   import AgentsTab from '../agents/AgentsTab.svelte';
   import DepGraph from '../graph/DepGraph.svelte';
@@ -18,6 +17,7 @@
   import ScopeBar from './ScopeBar.svelte';
   import SubTabs from './SubTabs.svelte';
   import TaskGrid from '../tasks/TaskGrid.svelte';
+  import TimelinePage from '../timeline/TimelinePage.svelte';
 
   const view = $derived(dashboard.tab);
   const item = $derived(itemOfView(view));
@@ -26,7 +26,16 @@
   );
   /** The project's code reviews waiting on the user (ATM-606), from its summary: the Code Reviews item's badge */
   const reviewsForYou = $derived(reviewsWaiting(dashboard.projects.find((p) => p.id === dashboard.projectId)));
+  const shownProject = $derived(dashboard.projects.find((p) => p.id === dashboard.projectId));
   const badges = $derived({
+    // The Inbox: its items waiting, and the questions waiting on you (ATM-812, docs/inbox-replies-design.md §4)
+    inbox: {
+      count: inboxBadge(shownProject),
+      says: inboxQuestions(shownProject)
+        ? `waiting in the inbox, ${inboxQuestions(shownProject)} a question for you`
+        : 'waiting in the inbox',
+      id: 'inbox-waiting',
+    },
     reviews: {
       count: reviewsForYou,
       says: 'waiting for you: a decision, a round, or an answer to read',
@@ -38,17 +47,19 @@
   // (state.svelte.ts onNavigate). An item opens on its first view
   const selectItem = (next: Item) => next !== item && dashboard.selectTab(PROJECT_ITEM_VIEWS[next][0]);
   const selectView = (next: ViewId) => dashboard.selectTab(next);
-  // The item row is the webapp's only (docs/sidebar-overhaul-design.md §2.3, §5): in the app the sidebar's items do its
-  // job (ATM-753), and with the sidebar hidden its rail (ATM-771) and the new tab's chooser (ATM-755) do
+  // The item row is the webapp's and the app's project-focused layout's (ATM-804, docs/tab-focused-layout-design.md §4):
+  // tab-focused, the sidebar's items do its job (ATM-753), and with the sidebar hidden its rail (ATM-771) and the new
+  // tab's chooser (ATM-755) do
 </script>
 
 <div class="graph-section" id="graph-section">
-  {#if !inApp}
+  {#if !dashboard.withSidebar}
     <div class="view-header">
       <ItemTabs items={ITEMS} current={item} onselect={selectItem} {badges} label="Project" />
     </div>
   {/if}
   {#if subViews.length > 1}
+    <!-- In the tab's content, whatever the layout (Hakan, CR-228) -->
     <SubTabs
       views={subViews}
       current={view}
@@ -76,6 +87,16 @@
       <!-- Mounted only while selected: its ~2 elements per task would otherwise re-render on every reload, and its
            state (zoom, Live) lives in the dashboard state anyway -->
       {#if view === 'agents'}<AgentsTab />{/if}
+    </div>
+    <div
+      class="view-panel"
+      id="panel-timeline"
+      role="tabpanel"
+      aria-labelledby="tab-timeline"
+      hidden={view !== 'timeline'}
+    >
+      <!-- Mounted only while selected: it asks the server for its window, and again now and then (ATM-817) -->
+      {#if view === 'timeline'}<TimelinePage />{/if}
     </div>
     <div
       class="view-panel"

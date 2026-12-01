@@ -66,7 +66,7 @@ There is no renderer for the whole review, and none for a whole file: there is o
 - **Highlighting takes turns** (`render-turns.ts`, ATM-587): a run shows its text plain at once, and is highlighted by
   CompMD when its turn comes, one at a time, nearest the view first, when the page is idle.
 - **Each `<CompMd>` is a CompMD sandbox view of its own** (`createSandbox(…).open(…)` in `CompMd.svelte`), with its
-  listeners and a colour-scheme watcher.
+  listeners and a color-scheme watcher.
 
 ## Method
 
@@ -106,7 +106,7 @@ app itself). All runs one at a time, on this Mac, three per variant; tables give
 | Variant | What it changes |
 | --- | --- |
 | baseline | nothing |
-| leak fix | a cancelled highlighting turn never runs, even once picked; a destroyed `CompMd` never draws |
+| leak fix | a canceled highlighting turn never runs, even once picked; a destroyed `CompMd` never draws |
 | leak fix + relayout | also: a card laid out once after its diff is given back |
 | no-cv | the cards' `content-visibility: auto` removed |
 | leak fix + no-cv | both |
@@ -159,7 +159,7 @@ So what is needed on screen is about 21 MB, of which about 8 MB is CompMD's.
 **What held the rest**, found by heap snapshots (544 markers, 512 of them on detached elements after two fast passes):
 
 1. **A render after its renderer was destroyed (ours).** Every detached renderer was held the same way: a
-   `MediaQueryList` `change` listener, its closure, CompMD's colour-scheme watcher (minified `_n`), its target `#t` (the
+   `MediaQueryList` `change` listener, its closure, CompMD's color-scheme watcher (minified `_n`), its target `#t` (the
    `.compmd-page`), and the whole card's detached diff through it. CompMD's renderers remove that listener in
    `destroy()`, so these views were never destroyed. `render-turns.ts` takes the next turn off the queue, then waits
    up to 150 ms for the page to be idle before rendering. A card given back in that time destroys its `CompMd`, whose
@@ -229,7 +229,7 @@ for turns) WebKit draws it in 1.09 s with no frame over 180 ms. Each part proces
 
 | # | Option | Memory | Speed | Complexity | Side effects and risks | Who |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | **Fix the render after destroy:** a cancelled turn never runs, even once picked; a destroyed `CompMd` never draws | −17 to −21 MB at every phase's end alone; with 2, see 2 | none | about 15 lines in `render-turns.ts` and `CompMd.svelte`, unit tests | none: it is a correctness bug, and draws nothing a reader could see (its element is gone) | atm |
+| 1 | **Fix the render after destroy:** a canceled turn never runs, even once picked; a destroyed `CompMd` never draws | −17 to −21 MB at every phase's end alone; with 2, see 2 | none | about 15 lines in `render-turns.ts` and `CompMd.svelte`, unit tests | none: it is a correctness bug, and draws nothing a reader could see (its element is gone) | atm |
 | 2 | **Drop `content-visibility: auto`** from the file cards | with 1: the session flat at 21–37 MB, 11–15k nodes (from up to 175 MB, 171k); alone: 44–56 MB | none measurable, either engine | 2 lines of CSS; the estimate's `min-height` for a loading card (ATM-615) stays useful, `contain-intrinsic-size` goes | the browser lays out the cards near the view rather than skipping those off screen: at most about 38 made cards on CR-1, whose rows are bounded by `FAR` and `CHUNK`. A review whose made cards are very tall (several 5,000-row files within 3,200 px) lays out more; the chunking caps a file's rows. The ATM-615 squeeze can't recur (it came from `content-visibility`) | atm |
 | 3 | **A memory bound in the long-review spec:** DOM nodes alive after passes down and back, after a forced GC | keeps 1 and 2 | — | a test (CDP in Chromium) | none | atm |
 | 4 | **Faster highlighting in WebKit** (CompMD): the TypeScript grammar's 1.3 s, and the per-run cost; for example off the main thread, grammars prepared ahead, the regex engine WebKit runs fastest, or tokenizing in slices that yield | none | the app: up to 97% of its jank (plain variant: 0.25 s against 10–11 s blocked in a skim) | CompMD's | — | CompMD |
@@ -269,7 +269,7 @@ for turns) WebKit draws it in 1.09 s with no frame over 180 ms. Each part proces
 
 ## Built (ATM-620, 2026-11-19): 1, 2 and 3
 
-- **1, the render after destroy:** `render-turns.ts` marks a cancelled turn, and one picked to go next but cancelled
+- **1, the render after destroy:** `render-turns.ts` marks a canceled turn, and one picked to go next but canceled
   before the page was idle never renders (the next one goes); `CompMd.svelte` never draws once destroyed (a text whose
   CompMD loaded after it was gone). Unit and component tests for both paths.
 - **2, `content-visibility` dropped** from `ReviewFile.svelte`'s cards (with `contain-intrinsic-size`); a loading card's

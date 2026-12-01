@@ -5,14 +5,17 @@
 //! | Method | Resource | Does |
 //! |---|---|---|
 //! | GET | `inbox?state=&archived=` | the items (the open ones by default) |
+//! | GET | `inbox/asked` | the questions other projects ask about what this one left there (ATM-814) |
 //! | POST | `inbox` | an item added |
 //! | PATCH | `inbox/<IN>` | an open item's text |
 //! | POST | `inbox/<IN>/decisions` | discarded (with a reason) or restored |
+//! | POST | `inbox/<IN>/replies` | a reply: a note, a question or an answer (ATM-811) |
 //!
-//! No route injects an item: an agent records the tasks an item became, with `atm inbox inject`.
+//! No route injects an item: an agent records the tasks an item became, with `atm inbox inject`. A reply is this
+//! project's: answering from the project an item came from is the CLI's `--project`.
 
 use atm_common::py::to_json;
-use atm_lib::inbox::{ItemDecision, ItemEdit, NewItem, listing_of};
+use atm_lib::inbox::{ItemDecision, ItemEdit, ItemReply, NewItem, listing_of};
 use atm_lib::review_requests::request_from;
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
@@ -48,16 +51,36 @@ pub(super) fn get_inbox(project: &dyn ProjectSource, query: &str, request: &Head
     ok_json(&stamped(listed), Some(&tag))
 }
 
+/// `GET …/inbox/asked` (ATM-814, docs/inbox-replies-design.md §4): *Asked of you*, the open items this project left in
+/// the user's other registered projects with a question waiting on it, each with the project it is in. Read only;
+/// tagged by what it holds, so a poll of it unchanged is a 304.
+pub(super) fn get_asked(project: &dyn ProjectSource, request: &HeaderMap) -> Response {
+    let asked = match project.asked_of() {
+        Ok(asked) => asked,
+        Err(e) => return error_response(&e),
+    };
+    let tag = etag(&serde_json::json!(["asked", &asked]));
+    if unchanged(request, &tag) {
+        return not_modified(&tag, &[]);
+    }
+    ok_json(&stamped(serde_json::json!({ "asked": asked })), Some(&tag))
+}
+
 /// The answer to an inbox change: 201 with the item made, 200 with the item changed, or atm-lib's refusal.
 fn answer(made: bool, result: atm_common::Result<Value>) -> Response {
+    answer_as("item", made, result)
+}
+
+/// The answer to a change: 201 with what it made, 200 with what it changed, under `field`; or atm-lib's refusal.
+fn answer_as(field: &str, made: bool, result: atm_common::Result<Value>) -> Response {
     match result {
-        Ok(item) => send(
+        Ok(value) => send(
             if made {
                 StatusCode::CREATED
             } else {
                 StatusCode::OK
             },
-            to_json(&stamped(serde_json::json!({ "item": item }))).into_bytes(),
+            to_json(&stamped(serde_json::json!({ field: value }))).into_bytes(),
             "application/json",
             None,
             &[],
@@ -82,6 +105,7 @@ enum Route<'a> {
     Add,
     Edit(&'a str),
     Decide(&'a str),
+    Reply(&'a str),
 }
 
 /// The route for `method` on `resource` (past `inbox`): a resource no route has is 404, one the method isn't for 405.
@@ -93,7 +117,8 @@ fn route<'a>(
         ("POST", []) => Route::Add,
         ("PATCH", [item]) => Route::Edit(item),
         ("POST", [item, "decisions"]) => Route::Decide(item),
-        (_, [] | [_] | [_, "decisions"]) => {
+        ("POST", [item, "replies"]) => Route::Reply(item),
+        (_, [] | [_] | [_, "decisions" | "replies"]) => {
             return Err((StatusCode::METHOD_NOT_ALLOWED, "not with this method"));
         }
         _ => return Err((StatusCode::NOT_FOUND, "not found")),
@@ -138,6 +163,16 @@ fn decide(inbox: &mut dyn InboxChanges, item: &str, body: Value) -> Response {
     )
 }
 
+fn reply(inbox: &mut dyn InboxChanges, item: &str, body: Value) -> Response {
+    answer_as(
+        "reply",
+        true,
+        object(body)
+            .and_then(request_from::<ItemReply>)
+            .and_then(|r| inbox.reply_to_item(item, &r)),
+    )
+}
+
 /// An inbox change, to its route by method and resource; the project is opened only for a route there is.
 #[must_use]
 pub fn serve_inbox_change(
@@ -172,6 +207,7 @@ pub fn serve_inbox_change(
         Route::Add => add(inbox, body),
         Route::Edit(item) => edit(inbox, item, body),
         Route::Decide(item) => decide(inbox, item, body),
+        Route::Reply(item) => reply(inbox, item, body),
     }
 }
 

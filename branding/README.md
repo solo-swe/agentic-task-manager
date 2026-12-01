@@ -7,7 +7,7 @@ the demo project or the pages in `generate.mjs`, then regenerate.
 
 | File | What it is | Where it's used |
 |---|---|---|
-| `atm-logo.svg` | The logo in the accent blue (`#2f81f7`, the favicon's colour) | The README's header |
+| `atm-logo.svg` | The logo in the accent blue (`#2f81f7`, the favicon's color) | The README's header |
 | `atm-logo.png` | 512×512, the blue logo on the light face, edge to edge (GitHub rounds the corners itself; T-504) | The GitHub org's avatar (avatars take only PNG, JPG or GIF) |
 | `app-icon.png` | 1024×1024 on Apple's icon grid: the body an 824×824 squircle (the continuous-corner shape of macOS icons) in the middle, with a transparent margin, a soft shadow and a hairline edge; the light face; the logo in the accent blue (T-504) | The source of the app's icons, `app/src-tauri/icons/` (below) |
 | `social-preview-dark.png`, `social-preview-light.png` | 1280×640: the logo, name and tagline, how to install, and the dashboard (T-279), on dark and on light | GitHub's social preview, shown when the repository is linked: one of them |

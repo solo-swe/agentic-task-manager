@@ -225,13 +225,13 @@ test.describe('the document viewer', () => {
     await follow(page, '/projects/fixture/list?doc=docs/long.md');
     await expect(viewer(page).locator('.doc-page .compmd')).toHaveAttribute('data-compmd', 'ready');
     // The page stands apart from the desk under it
-    const colours = await viewer(page).evaluate((el) => ({
+    const colors = await viewer(page).evaluate((el) => ({
       desk: getComputedStyle(el.querySelector('.doc-body')!).backgroundColor,
       page: getComputedStyle(el.querySelector('.doc-page')!).backgroundColor,
       border: getComputedStyle(el.querySelector('.doc-page')!).borderTopStyle,
     }));
-    expect(colours.page).not.toBe(colours.desk);
-    expect(colours.border).toBe('solid');
+    expect(colors.page).not.toBe(colors.desk);
+    expect(colors.border).toBe('solid');
 
     const titleSize = () => page.locator('#doc-title').evaluate((h) => parseFloat(getComputedStyle(h).fontSize));
     expect(await titleSize()).toBe(15);
@@ -433,7 +433,7 @@ test.describe('the document viewer: lines, images, refreshing', () => {
     expect(Math.abs(sizes.gutterHeight - sizes.codeHeight)).toBeLessThan(2);
   });
 
-  test('code is highlighted by CompMD (Shiki), coloured tokens, the gutter still beside its lines', async ({
+  test('code is highlighted by CompMD (Shiki), colored tokens, the gutter still beside its lines', async ({
     page,
     tasksServer,
   }) => {
@@ -441,18 +441,18 @@ test.describe('the document viewer: lines, images, refreshing', () => {
     await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
     await follow(page, '/projects/fixture/list?doc=src/app.ts');
     const code = page.locator('#doc-viewer .compmd-page pre code');
-    // The keyword `const` is a token of its own, coloured unlike the plain text around it
+    // The keyword `const` is a token of its own, colored unlike the plain text around it
     const keyword = code.locator('span', { hasText: /^const$/ }).first();
     await expect(keyword).toBeVisible();
-    const [keywordColour, codeColour] = await Promise.all([
+    const [keywordColor, codeColor] = await Promise.all([
       keyword.evaluate((el) => getComputedStyle(el).color),
       code.evaluate((el) => getComputedStyle(el).color),
     ]);
-    expect(keywordColour).not.toBe(codeColour);
-    // Its colours follow the dashboard's mode (its color-scheme), not only the OS's
+    expect(keywordColor).not.toBe(codeColor);
+    // Its colors follow the dashboard's mode (its color-scheme), not only the OS's
     await openMenu(page, '#settings-btn');
     await page.locator('.mode-btn[data-mode="light"]').click();
-    await expect.poll(() => keyword.evaluate((el) => getComputedStyle(el).color)).not.toBe(keywordColour);
+    await expect.poll(() => keyword.evaluate((el) => getComputedStyle(el).color)).not.toBe(keywordColor);
     await expect(page.locator('#doc-gutter div')).toHaveCount(120);
     const tops = await page.locator('#doc-viewer').evaluate((el) => {
       const g = el.querySelector('#doc-gutter')!.getBoundingClientRect();
@@ -491,7 +491,7 @@ test.describe('the document viewer: lines, images, refreshing', () => {
   /** The gutter's row for a line, and the text box CompMD drew it in, both in the viewport */
   const rowOf = (page: Page, line: number) => page.locator(`#doc-gutter div[data-line="${line}"]`);
 
-  test('a Markdown document: every line numbered, 1, 2, 3…, each beside its text; blank lines in the gaps', async ({
+  test('a Markdown document: its lines numbered in order, each beside its text, blank lines in the gaps; none over another', async ({
     page,
     tasksServer,
   }) => {
@@ -499,12 +499,18 @@ test.describe('the document viewer: lines, images, refreshing', () => {
     await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
     await follow(page, '/projects/fixture/list?doc=docs/spec.md');
     const numbers = page.locator('#doc-gutter div');
-    await expect(numbers).toHaveCount(MARKDOWN_LINES);
-    // No line skipped: the frontmatter's three lines and the blank ones count
-    expect((await numbers.allTextContents()).map((t) => t.trim())).toEqual(
-      Array.from({ length: MARKDOWN_LINES }, (_, i) => String(i + 1)),
+    await expect(rowOf(page, MARKDOWN_LINES)).toHaveCount(1);
+    // In order from 1 to the last; a number that would sit on another isn't drawn (Hakan, CR-228: the frontmatter's
+    // lines, which draw nothing, were drawn on top of each other), so each has its line's room
+    const shown = (await numbers.allTextContents()).map((t) => Number(t.trim()));
+    expect(shown[0]).toBe(1);
+    expect(shown).toEqual([...shown].sort((a, b) => a - b));
+    expect(shown.length).toBeGreaterThan(MARKDOWN_LINES * 0.8);
+    const middles = await numbers.evaluateAll((rows) =>
+      rows.map((r) => r.getBoundingClientRect().top + r.getBoundingClientRect().height / 2),
     );
-    await expect(rowOf(page, 2)).toHaveClass(/blank/);
+    for (let i = 1; i < middles.length; i++) expect(middles[i] - middles[i - 1]).toBeGreaterThanOrEqual(17);
+    await expect(rowOf(page, 5)).toHaveClass(/blank/);
     await expect(rowOf(page, 4)).not.toHaveClass(/blank/);
     const place = await page.locator('#doc-viewer').evaluate((el) => {
       const mid = (r: DOMRect) => r.top + r.height / 2;
@@ -962,5 +968,101 @@ test.describe('the document viewer: tables', () => {
     expect(await table.evaluate((t) => t.scrollWidth > t.clientWidth)).toBe(true);
     // The viewer itself is no wider than the window
     expect((await viewer(page).boundingBox())!.width).toBeLessThanOrEqual(360);
+  });
+});
+
+// ATM-806 (docs/tab-focused-layout-design.md §5.3): a document's own page, /projects/<id>/documents/<path>, the
+// viewer's parts at the page's width
+test.describe('a document’s page', () => {
+  const docPage = (page: Page) => page.locator('#doc-page');
+  const CODE = Array.from({ length: 120 }, (_, i) => `const line${i + 1} = ${i + 1};`).join('\n') + '\n';
+
+  test('opens at its address: the document as the viewer shows it, in the page, with nothing to move or close', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.setDocument(projectDocument('docs/design.md', DESIGN));
+    tasksServer.use(PROJECT);
+    await page.goto('/projects/fixture/documents/docs/design.md');
+    await expect(docPage(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+    await expect(docPage(page)).toHaveAttribute('role', 'region');
+    await expect(docPage(page).locator('#doc-title')).toHaveText('The design');
+    await expect(docPage(page).locator('#doc-path')).toHaveText('docs/design.md');
+    await expect(docPage(page).locator('.compmd-page h2')).toHaveText('Routes');
+    // A page, not a window: no Back, ×, grip or floating viewer
+    await expect(docPage(page).locator('#doc-back, #doc-close, #doc-grip')).toHaveCount(0);
+    await expect(viewer(page)).toHaveCount(0);
+    expect((await docPage(page).boundingBox())!.width).toBeGreaterThan(800);
+    // Escape leaves it where it is
+    await page.keyboard.press('Escape');
+    await expect(docPage(page)).toBeVisible();
+  });
+
+  test('the viewer links to it; Back returns to where it was opened from', async ({ page, tasksServer }) => {
+    await openWithDocument(page, tasksServer);
+    const link = viewer(page).locator('#doc-open-page');
+    await expect(link).toHaveAttribute('href', '/projects/fixture/documents/docs/design.md');
+    await link.click();
+    await expect(docPage(page).locator('#doc-title')).toHaveText('The design');
+    await expect(viewer(page)).toHaveCount(0);
+    expect(addressOf(page)).toBe('/projects/fixture/documents/docs/design.md');
+    await page.goBack();
+    await expect(docPage(page)).toHaveCount(0);
+    await expect(viewer(page).locator('#doc-title')).toHaveText('The design');
+  });
+
+  test('a link to lines opens the page at them, marked', async ({ page, tasksServer }) => {
+    tasksServer.setDocument(
+      projectDocument('src/app.ts', CODE, {
+        kind: 'code',
+        language: 'ts',
+        document: '```ts\n' + CODE + '```\n',
+        line_offset: 1,
+        lines: 120,
+      }),
+    );
+    tasksServer.use(PROJECT);
+    await page.goto('/projects/fixture/documents/src/app.ts:L40-L42');
+    await expect(docPage(page).locator('#doc-path')).toHaveText('src/app.ts · lines 40–42');
+    await expect(docPage(page).locator('#doc-gutter .marked')).toHaveText(['40', '41', '42']);
+    await expect(docPage(page).locator('#doc-line-mark')).toBeInViewport();
+  });
+
+  // Hakan, CR-228: tab-focused, a gray desk showed around the page, the line numbers inside it
+  test('tab-focused: the document is the tab’s content, edge to edge under the title bar, on no desk', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.setDocument(projectDocument('docs/design.md', DESIGN));
+    tasksServer.use(PROJECT);
+    await page.goto('/projects/fixture/documents/docs/design.md');
+    await expect(docPage(page).locator('.doc-body')).toBeVisible();
+    const look = await page.evaluate(() => {
+      const viewer = document.querySelector<HTMLElement>('#doc-page')!;
+      const box = viewer.getBoundingClientRect();
+      const bar = document.querySelector('#app-titlebar')!.getBoundingClientRect();
+      const main = document.querySelector('#app-main')!.getBoundingClientRect();
+      const page = getComputedStyle(viewer).getPropertyValue('--doc-page').trim();
+      const probe = document.createElement('span');
+      probe.style.color = page;
+      document.body.append(probe);
+      const pageColor = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        top: Math.round(box.top - bar.bottom),
+        left: Math.round(box.left - main.left),
+        right: Math.round(main.right - box.right),
+        border: getComputedStyle(viewer).borderTopWidth,
+        desk: getComputedStyle(viewer.querySelector('.doc-body')!).backgroundColor,
+        pageColor,
+      };
+    });
+    expect(look.top).toBe(0);
+    // Out of the window's side padding, to the content area's edges (the padding is the main area's own)
+    expect(look.left).toBeLessThanOrEqual(-20);
+    expect(look.right).toBeLessThanOrEqual(-20);
+    expect(look.border).toBe('0px');
+    expect(look.desk).toBe(look.pageColor);
   });
 });

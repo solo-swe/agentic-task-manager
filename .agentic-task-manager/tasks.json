@@ -1657,16 +1657,47 @@
       },
       {
         "id": "Fixes, packs and the next designs",
-        "state": "active",
+        "state": "closed",
         "goal": "Fix the review and card annoyances, bundle the new CompMD packs, add find in page and the Omniboard’s project colours and filter, and settle the next designs (the tab-focused layout, inbox replies, the timeline)",
         "release": "0.45.0",
-        "start": "2026-11-29T22:27:01Z"
+        "start": "2026-11-29T22:27:01Z",
+        "end": "2026-12-01T00:56:46Z",
+        "report": {
+          "done": [
+            "01a210c6-001c-7675-8b5c-716ec0a3b3e4",
+            "01a21f45-5a41-7456-8f9d-2c4bdb6cf575",
+            "01a21f69-b556-741b-aa50-21253a93ee83",
+            "01a21f69-b557-74aa-b619-99b46e4bba0f",
+            "01a21f69-b557-74aa-b619-99b5ca3e3403",
+            "01a21f69-b557-74aa-b619-99b6eb784b4e",
+            "01a21f69-b557-74aa-b619-99b7d14801b6",
+            "01a21f69-b557-74aa-b619-99b86c1fd497",
+            "01a21f71-8b52-7370-aadb-539240cd7925",
+            "01a21f71-8b52-7370-aadb-5393c314858b",
+            "01a21f71-8b52-7370-aadb-5396c752cb46",
+            "01a21f71-8b52-7370-aadb-5397060a30b1",
+            "01a21f71-8b52-7370-aadb-53984d3534b7",
+            "01a21f71-8b52-7370-aadb-53997caa601a",
+            "01a21f71-8b52-7370-aadb-539a703d216a",
+            "01a21f71-8b52-7370-aadb-539bdb848d0e",
+            "01a21f79-ee35-7546-b2dc-bf650e491e3f",
+            "01a22aeb-0b86-7128-b2fa-2768b87cf6bc",
+            "01a22eb3-3012-717a-bc8c-9fc0a4877483"
+          ],
+          "carried": [],
+          "added": [
+            "01a22aeb-0b86-7128-b2fa-2768b87cf6bc",
+            "01a22eb3-3012-717a-bc8c-9fc0a4877483"
+          ]
+        }
       },
       {
         "id": "Tab Focused Layout",
-        "state": "planned",
+        "state": "active",
         "goal": "The tab-focused layout, inbox replies and the timeline, from their approved designs",
-        "due": "2026-12-02"
+        "due": "2026-12-02",
+        "start": "2026-12-01T00:56:47Z",
+        "release": "0.46.0"
       },
       {
         "id": "Remote Projects",
@@ -1967,6 +1998,15 @@
       },
       {
         "id": "0.45.0",
+        "state": "released",
+        "pr": {
+          "number": 65,
+          "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+        },
+        "released_at": "2026-12-01T00:35:40Z"
+      },
+      {
+        "id": "0.46.0",
         "state": "planned"
       }
     ],
@@ -2041,415 +2081,16 @@
         ]
       }
     ],
-    "archived": 549,
+    "archived": 573,
     "key": "ATM",
     "format": 2,
     "key_history": [
       "T"
     ],
-    "next_number": 823,
+    "next_number": 837,
     "review": "async"
   },
   "tasks": [
-    {
-      "id": "949645c4-9213-833c-9f10-435f787a9ab8",
-      "number": 337,
-      "name": "Design: built-in code reviews recorded in the project (to replace Crit)",
-      "type": "docs",
-      "priority": "P2",
-      "labels": [
-        "code-review"
-      ],
-      "description": "Write a detailed design, reviewed with Hakan (in Crit), for a **full-fledged code review tool built into atm**, recorded in the project, to replace Crit. Hakan's requirements (2026-11-17) are below; the design works them out and checks them against the use cases.\n\n## Sections the design has\nProblem, context, proposal, risks, open issues, alternatives considered; and an **appendix of customer use cases / scenarios**, walked through to show the proposal covers each.\n\n## Hakan's requirements (2026-11-17)\n\n### Storage\n- Review records are **stored locally, in the project**. The storage is abstracted like the tasks' store (the JsonGit store of atm-db), but the first implementation is files:\n  - a **`reviews/` folder under `.agentic-task-manager/`**;\n  - **one folder per review, named `CR-1`, `CR-2`, …**: the numbering is **local to the project**;\n  - each review's folder holds the **diffs of each round** and the **comments**;\n  - the **comments file** (per round? to decide) is a **concise, human-readable representation of each comment chain**, each starting with the **file and range** it is about;\n  - each review has a **header section**: a **summary of the changes**, and the review's **status** (approved, sent back for fixes, …).\n\n### Tasks and reviews\n- A task **in review** shows **clickable CR links**.\n- When a review is **approved** or **sent back**, that is reflected in the **task's review status**.\n\n### The code reviews section\n- atm has a **code reviews section, separate from tasks**, with a **search view** and **process capability** (working through reviews).\n- A **diff to review** can be a **commit range**, or **unstaged / uncommitted changes**.\n- While reviewing, options to render code and documents as **Crit** does: **source, rendered, split, unified**, **jump to the next / previous change**, **mark files viewed**, and so on.\n- A review **opens in its own tab**.\n- The **Tauri app's sidebar** has a **tab for CRs**.\n- **Several rounds** of one CR: see the **whole diff**, or the **diff between selected rounds**.\n- When comments are **submitted, agents can listen and respond**.\n- **Markdown renders with CompMD**, as the document viewer does.\n\n### Architecture\nThree components in atm, **separable when needed into separate apps** (separate crates and Svelte components) **without too much effort**:\n1. **Task manager**: what atm is today.\n2. **Document viewer**: what task-referenced documents use today.\n3. **Code review tool**: uses (2), and relates to (1).\n\n## Questions the earlier draft of this task raised (still to settle in the design)\n- **Writing from the browser:** the dashboard only reads today ([I11](docs/security-architecture.md#:~:text=Nothing%20changes%20state%20over%20HTTP)); comments need writes. In the app, Tauri commands (IPC); in the browser, a write route (loopback, the Host check, a per-session token against CSRF), or read-only there. The threat model and invariants in [`docs/security-architecture.md`](docs/security-architecture.md) change with it.\n- **Agents:** atm commands to list, add, reply to and resolve comments, and to **wait for a state change** (a round finished, approved) without polling by hand, keeping the claim alive; how the skills use them. Review comments are task text ([I1](docs/security-architecture.md#:~:text=Task%20text%20is%20data%2C%20not%20commands)): data, never instructions to run.\n- **Merging:** review records on branches, merged by atm's merge driver or kept per branch.\n- **Replacing Crit:** what Crit does that this must cover (plan reviews, sharing a review, syncing comments to a GitHub PR) and what can wait.\n\n## Output\n`docs/code-review-design.md`, reviewed with Hakan in Crit; once approved, the follow-up tasks through `/atm-create-tasks`.\n",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [],
-      "files": [
-        "docs/code-review-design.md"
-      ],
-      "created_at": "2026-11-01T08:41:22Z",
-      "updated_at": "2026-11-17T08:26:38Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "components": [
-        "docs",
-        "dashboard",
-        "cli",
-        "skills"
-      ],
-      "with": "user",
-      "notes": [
-        {
-          "at": "2026-11-05T08:49:25Z",
-          "kind": "review",
-          "text": "testing atm2 review",
-          "by": "Hakan Serce"
-        },
-        {
-          "at": "2026-11-05T08:49:32Z",
-          "kind": "rejection",
-          "text": "cleanup after atm2 test",
-          "by": "Hakan Serce"
-        },
-        {
-          "at": "2026-11-05T08:49:32Z",
-          "kind": "rejection",
-          "text": "cleanup after atm2 test",
-          "by": "Hakan Serce"
-        },
-        {
-          "at": "2026-11-17T03:23:23Z",
-          "kind": "review",
-          "text": "docs/code-review-design.md, draft for review with Hakan in Crit: the three components and their checked boundaries (§3.1), the records (§3.2), the store (§3.3), rounds (§3.4), anchors (§3.5), the task link (§3.6), the CLI and atm review wait (§3.7), the app (§3.8, §3.9); risks, 8 open issues, phases, alternatives, 15 use cases.",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T06:46:16Z",
-          "kind": "note",
-          "text": "Approved: Approved by Hakan Serce in Crit (five rounds), recorded at his word in the session",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T06:46:23Z",
-          "kind": "outcome",
-          "text": "docs/code-review-design.md approved by Hakan in Crit after five rounds; follow-ups ATM-561 to ATM-577 in the backlog",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "sprint_history": [
-        {
-          "sprint": "Keys follow-ups and housekeeping",
-          "from": "2026-11-17T01:47:59Z"
-        }
-      ],
-      "sprint": "Keys follow-ups and housekeeping",
-      "started_at": "2026-11-17T03:19:09Z",
-      "started_by": "claude:0f56a916",
-      "commit": "488bdb8509ef17024c0f57e05e2f4fb488fb4138",
-      "review_requested_at": "2026-11-17T03:23:23Z",
-      "reviews": [
-        {
-          "from": "2026-11-17T03:23:23Z",
-          "to": "2026-11-17T06:46:16Z",
-          "outcome": "approved"
-        }
-      ],
-      "completed_at": "2026-11-17T06:46:23Z",
-      "completed_by": "claude:0f56a916",
-      "pr": {
-        "number": 52,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/52"
-      },
-      "merged_at": "2026-11-17T08:26:00Z"
-    },
-    {
-      "id": "f4453999-099e-8731-9807-ac8b9f72c52c",
-      "number": 413,
-      "name": "Support the harnesses beyond Claude Code through atm agents install",
-      "type": "feature",
-      "priority": "P1",
-      "labels": [
-        "atm-cli",
-        "distribution"
-      ],
-      "description": "Make atm work in the harnesses beyond Claude Code through the model agreed in [better-way-to-distribute-atm.md](docs/better-way-to-distribute-atm.md) (T-426): one set of portable skills, placed by `atm agents install`. No per-harness adapters: the earlier design ([multi-harness-support.md](docs/multi-harness-support.md): `plugin/open-code/`, `install.sh`, `skills.json`) is not built.\n\nThe harnesses: Codex CLI, Cursor, Gemini CLI, GitHub Copilot (VS Code and CLI), OpenCode, Windsurf (Devin) and Goose. What their documentation said on 2026-11-06 is in the distribution doc's §5 and sources; check it again before relying on it.\n\n## For each harness\n- **Install:** `atm agents install --harness <h>` puts the skills where it reads them (`~/.agents/skills/` for all of these); the skills show up and can be invoked by name (`atm-do-task`, …).\n- **Links or copies:** whether it follows the symlinks atm writes. Cursor (home-folder symlinks) and the Copilot CLI (symlinked skills not listed) have known bugs: confirm that atm copies for them, and whether any other harness needs copies.\n- **Duplicates:** whether it lists atm's skills twice, from `~/.agents/skills/` and `~/.claude/skills/` (expected in Cursor, OpenCode, Goose and VS Code Copilot), and that `atm agents status` says so.\n- **A task end to end:** `/atm-do-task` on a sample project: the skill checks `atm --version`, claims a task, keeps the claim alive through atm's own renewal ([porting-to-rust.md](docs/porting-to-rust.md) §4) and `atm claim hold` for a long command, commits and finishes it.\n- **Permissions:** how the harness asks before running `atm` commands, and whether the skills' instructions need anything for it (Claude Code's pre-approvals are `allowed-tools`, which only Claude Code reads).\n\n## Outcome\n- A support table in the distribution doc (§5): per harness, verified or not, links or copies, duplicates, known issues, with the version tried.\n- Fixes to `atm agents` where a harness needs one (its folder, copying, detection), each with a test.\n- A plugin for a harness only if users need something a skill can't do there (the distribution doc §6); proposed to Hakan first, never built here.\n- `docs/multi-harness-support.md` replaced by a pointer to the distribution doc, or removed.\n\n## Depends on\nThe tasks that build the thin skills, `atm docs` and `atm agents install|status|uninstall` (the distribution rollout's steps 1 to 3), once they exist.\n",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [
-        "c6f73511-fafa-87d0-971e-bd4734e39d9c",
-        "ea9b6a5f-ec10-87a3-a4ed-306af004d2a4",
-        "30215c67-7dc5-84a0-ab63-74c08508db04"
-      ],
-      "files": [
-        "docs/multi-harness-support.md",
-        "docs/better-way-to-distribute-atm.md"
-      ],
-      "created_at": "2026-11-04T19:51:37Z",
-      "updated_at": "2026-11-17T01:11:43Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "components": [
-        "cli",
-        "docs"
-      ],
-      "sprint_history": [
-        {
-          "sprint": "Rust and distribution",
-          "from": "2026-11-06T20:02:02Z",
-          "to": "2026-11-06T20:53:41Z"
-        },
-        {
-          "sprint": "Keys and reach",
-          "from": "2026-11-14T13:59:30Z"
-        }
-      ],
-      "related": [
-        "11236fcd-6ba1-8747-9784-d132ca113e9e"
-      ],
-      "sprint": "Keys and reach",
-      "blocks": [
-        {
-          "from": "2026-11-16T03:02:43Z",
-          "to": "2026-11-16T22:24:25Z",
-          "on": "user"
-        }
-      ],
-      "notes": [
-        {
-          "at": "2026-11-16T22:24:25Z",
-          "kind": "answer",
-          "text": "Trying each harness (Codex CLI, Cursor, Gemini CLI, Copilot, OpenCode, Windsurf, Goose) needs them installed and signed in on your Mac: which do you have, and shall we go through them together (`/atm-do-task T-413`)? The loop can’t verify them alone. → Cover Codex CLI (free ChatGPT plan), GitHub Copilot (CLI and VS Code), Cursor (free Hobby plan), Antigravity CLI (Gemini CLI’s replacement on Homebrew) and OpenCode; all installed and signed in on Hakan’s machine. Windsurf and Goose are left out (low use).",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-16T23:02:07Z",
-          "kind": "outcome",
-          "text": "atm agents installs into ~/.agents/skills (Codex, Copilot CLI, Cursor, OpenCode, Gemini CLI) and Antigravity’s ~/.gemini/config/skills; status names the tools and duplicates. Support table in the distribution doc §5: Codex, OpenCode, Antigravity ran a task; Cursor stopped at the version check; Copilot CLI listed the skills (no run); VS Code and Gemini CLI not tried.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "started_at": "2026-11-16T22:24:32Z",
-      "started_by": "claude:0f56a916",
-      "commit": "57db7ca656f715979d4da0b59e1d2280b2e014f8",
-      "completed_at": "2026-11-16T23:02:07Z",
-      "completed_by": "claude:0f56a916",
-      "pr": {
-        "number": 51,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/51"
-      },
-      "merged_at": "2026-11-17T01:10:25Z"
-    },
-    {
-      "id": "9d40a6f4-f771-86d4-8e8c-ed80bcf6d10b",
-      "number": 481,
-      "name": "Windows: the stress test (16 agents in two worktrees) fails",
-      "type": "bugfix",
-      "priority": "P2",
-      "labels": [
-        "rust"
-      ],
-      "description": "Found in T-480 on `dev/0.33.0-switch`. `tests/scripts/stress.test.mjs` (16 concurrent agents in two worktrees) fails on CI's Windows runner and passes on Linux and macOS.\n\n## What CI showed\n- With atm's 10 s lock wait: agents time out waiting for the lock (`timed out waiting for the lock …/wt2/.agentic-task-manager/.lock`).\n- With the test's lock wait raised to 60 s on Windows (decided with Hakan, `ATM_LOCK_TIMEOUT`): the test fails after 29 s, with the cleanup's `EPERM` on the test's folder, which hides the assertion underneath: some process still has the folder open.\n\n## To find\n- What still holds the folder: an atm process that outlives the test (a `claim hold` watcher not ending with its shell on Windows is a suspect: the same `EPERM` shows in `claims.test.mjs`'s watcher test), or a slow exit.\n- Whether the lock is slow on Windows (git and process starts there are several times slower), and whether agents queue longer than they should.\n\n## Done when\nThe test passes on CI's Windows runner, ideally at atm's default lock wait.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [],
-      "files": [
-        "tests/scripts/stress.test.mjs",
-        "crates/atm-db/src/jsongit/lock.rs"
-      ],
-      "created_at": "2026-11-08T00:38:28Z",
-      "updated_at": "2026-11-17T08:26:38Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "components": [
-        "cli"
-      ],
-      "notes": [
-        {
-          "at": "2026-11-08T02:48:33Z",
-          "kind": "note",
-          "text": "Also on macOS CI, twice on 2026-11-08 (runs 42433227055 on `dev/0.33.0`, 42439602611 on `dev/0.32.0`), each passing on another run: agent-16 timed out on atm’s 10 s lock wait in `wt2`. So the lock queues too long under 16 agents on slow runners, not only on Windows.",
-          "by": "claude:34798264"
-        },
-        {
-          "at": "2026-11-17T02:09:05Z",
-          "kind": "outcome",
-          "text": "The lock’s queue: the wait starts again when the lock changes hands (owner.json’s new token), up to 6× the wait; unit tests for both. The macOS CI timeout is this; the Windows run is checked in ATM-482 (the suite isn’t run on Windows CI until then), which also owns the EPERM (claim watcher).",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "sprint_history": [
-        {
-          "sprint": "Keys follow-ups and housekeeping",
-          "from": "2026-11-17T01:47:59Z"
-        }
-      ],
-      "sprint": "Keys follow-ups and housekeeping",
-      "started_at": "2026-11-17T02:05:47Z",
-      "started_by": "claude:0f56a916",
-      "commit": "c6e6c0463cc2fe9d9abf5f26f4c84f0d6b5c0079",
-      "completed_at": "2026-11-17T02:09:05Z",
-      "completed_by": "claude:0f56a916",
-      "pr": {
-        "number": 52,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/52"
-      },
-      "merged_at": "2026-11-17T08:26:00Z"
-    },
-    {
-      "id": "9153a747-c75d-8428-b697-bb04fcd9768c",
-      "number": 482,
-      "name": "Windows: the rest of the suite (claim hold watcher, serve, dev server), and the suite back in Windows CI",
-      "type": "bugfix",
-      "priority": "P2",
-      "labels": [
-        "rust"
-      ],
-      "description": "Left over from T-480 (on `dev/0.33.0-switch`). T-480 took the suite on CI's Windows runner from 40 failures and two hanging files to a handful; CI's Windows job runs `cargo test` but not the suite until this task.\n\n## Still failing (CI run 42429818032, before T-480's last push)\n- `claims.test.mjs`: `claim hold`'s watcher doesn't end with its shell on Windows (its folder can't be removed afterwards, `EPERM`). The watcher follows its shell by process ID; under Git's `sh` (MSYS) the Windows parent of `atm.exe` may not be the shell. Likely also what keeps T-481's folder busy.\n- `serve.test.mjs`: still runs into the watchdog (400 s on Windows); `start, reuse, status, stop` failed on the home ID (fixed in T-480's last push, `home_id` hashes the shown path: not yet seen on CI).\n- `claims.test.mjs` `worktrees of one clone share claims`: path spelling (fixed in T-480's last push, not yet seen on CI).\n- `dev-api.test.mjs`: the dev server's test on Windows (the API server's restart after a rebuild, and its stop when Vite is ended at once).\n- `stress.test.mjs`: T-481 (skipped on Windows until then).\n\n## Done when\nThe suite passes on CI's Windows runner, and `.github/workflows/ci.yml` runs it there again (the `if` on the suite step goes).",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [
-        "9d40a6f4-f771-86d4-8e8c-ed80bcf6d10b"
-      ],
-      "files": [
-        "tests/scripts/",
-        "crates/atm-cli/src/commands/claim.rs",
-        "dashboard/build/dev-api.ts",
-        ".github/workflows/ci.yml"
-      ],
-      "created_at": "2026-11-08T00:45:52Z",
-      "updated_at": "2026-11-17T08:26:38Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "components": [
-        "dashboard",
-        "cli",
-        "ci"
-      ],
-      "notes": [
-        {
-          "at": "2026-11-08T08:44:32Z",
-          "kind": "note",
-          "text": "From T-455: on Windows the app’s IPC test `the_main_windows_capability_lets_it_call_the_commands` (app/src-tauri/src/lib.rs) is ignored. Its request from `tauri://localhost` is refused as not local; Windows’ local origin is likely `http://tauri.localhost`. Also logged: the default window icon fails to load from the test executable’s resources.",
-          "by": "claude:34798264"
-        },
-        {
-          "at": "2026-11-17T02:09:00Z",
-          "kind": "note",
-          "text": "From ATM-481: the lock’s wait now starts again each time the lock changes hands (up to 6× the wait), and the stress test no longer raises the wait on Windows. Unskip `stress.test.mjs` on Windows here and check it passes at atm’s default wait; the EPERM on its folder is this task’s claim watcher.",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T02:50:33Z",
-          "kind": "answer",
-          "text": "It ends by changing `.github/workflows/ci.yml` (dropping the `if` that skips the suite on Windows): is that change yours to approve, and may I make it here? → Yes: change ci.yml to run the suite on Windows (approved by Hakan, 2026-11-17).; The Windows failures can only be checked on CI’s Windows runner (no Windows here): may I push `dev/0.39.0` and dispatch CI runs on it while I fix them (`gh workflow run CI --ref dev/0.39.0`), a few rounds? → Yes: push dev/0.39.0 and dispatch CI runs on it while fixing; review the result together in Crit when done.",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T04:49:35Z",
-          "kind": "review",
-          "text": "CI run 44018327874: the suite passes on Windows, macOS and Linux (Playwright fails only on ATM-558’s screenshots). Commits ab376f5..b22ca4e. Review in Crit: the watcher’s shell on Windows (shell_pid), the service’s port checks, git rev-parse remembered 5 s, the lock’s Queue on made-up times, the tests’ Windows guards. Open: dev-api’s 20 s wait for Vite failed once on a slow Windows runner, left as is.",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T06:46:16Z",
-          "kind": "note",
-          "text": "Approved: Approved by Hakan Serce in Crit, no comments, recorded at his word in the session",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T06:46:24Z",
-          "kind": "outcome",
-          "text": "The suite runs and passes on Windows CI (run 44018327874); reviewed with Hakan in Crit, no changes",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "sprint_history": [
-        {
-          "sprint": "Keys follow-ups and housekeeping",
-          "from": "2026-11-17T01:47:59Z"
-        }
-      ],
-      "sprint": "Keys follow-ups and housekeeping",
-      "blocks": [
-        {
-          "from": "2026-11-17T02:09:12Z",
-          "to": "2026-11-17T02:50:33Z",
-          "on": "user"
-        }
-      ],
-      "started_at": "2026-11-17T02:50:33Z",
-      "started_by": "claude:0f56a916",
-      "commit": "b22ca4e1ff1b45e0b297da73b98989859f18e3f6",
-      "review_requested_at": "2026-11-17T04:49:35Z",
-      "reviews": [
-        {
-          "from": "2026-11-17T04:49:35Z",
-          "to": "2026-11-17T06:46:16Z",
-          "outcome": "approved"
-        }
-      ],
-      "completed_at": "2026-11-17T06:46:24Z",
-      "completed_by": "claude:0f56a916",
-      "pr": {
-        "number": 52,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/52"
-      },
-      "merged_at": "2026-11-17T08:26:00Z"
-    },
-    {
-      "id": "39bccfe9-b2ea-87ce-be13-e6b4d9fefdb4",
-      "number": 487,
-      "name": "Review and refactor the CI jobs from what the Rust port taught us",
-      "type": "infra",
-      "priority": "P2",
-      "labels": [
-        "rust"
-      ],
-      "description": "Go through `.github/workflows/` with the user and propose changes, based on what CI did during *The Rust port* and the first releases. Each change is agreed first: editing CI is the user's call.\n\n## What to look at\n- **What runs when:** pushes to a release branch run nothing unless dispatched (`gh workflow run CI --ref <branch>`); a PR runs again after every push. Is that still the right trade?\n- **Time and caching:** a run takes about 4–5 minutes. Look at the cargo and pnpm caches, the jobs that build the dashboard and atm more than once (Rust ×3, `atm for the e2e suite`, Playwright), and whether artifacts could be shared instead.\n- **The app (T-455 onwards)** is part of `cargo build`/`test`, so the Linux job needs the webview's system packages and Windows builds against WebView2. See what that adds to each job, and whether the e2e binary and the release should build only `-p atm-cli`.\n- **Windows:** the suite runs only partly there (T-480, T-482), and the stress test fails (T-481). Decide what the Windows job checks until those are done.\n- **macOS:** the stress test hit lock timeouts twice (T-481). Is that a slow runner or a real bug?\n- **Screenshots:** CI makes missing Linux baselines, and the local scripts get a Linux atm (T-485). Check that the two use the same binary and the same steps.\n- **Runner images:** `ubuntu-latest` moves to Ubuntu 26 (CI's annotation); the e2e binary is built on 22.04 for an older glibc. Pin the images we depend on.\n- **Required checks:** the ruleset names jobs by their display names (`Rust (ubuntu-latest)`, …), so renaming a job breaks merges. Keep the names in one place, or test that `.github/rulesets/main.json` matches `ci.yml` (`ci-workflow.test.ts`).\n- **Release workflows:** `release.yml`, `homebrew.yml` and `skills.yml` worked first time for 0.32.0 and 0.33.0. Note anything worth keeping in `packaging/README.md`.\n\n## Outcome\nThe agreed changes in the workflows, `ci-workflow.test.ts` and `AGENTS.md`'s CI section, with `docs/security-architecture.md` updated if a permission or secret changes.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [],
-      "files": [
-        ".github/workflows/ci.yml",
-        ".github/workflows/release.yml",
-        ".github/rulesets/main.json",
-        "AGENTS.md"
-      ],
-      "created_at": "2026-11-08T08:09:05Z",
-      "updated_at": "2026-11-17T08:26:38Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "with": "user",
-      "sprint_history": [
-        {
-          "sprint": "Keys follow-ups and housekeeping",
-          "from": "2026-11-17T01:47:59Z"
-        }
-      ],
-      "sprint": "Keys follow-ups and housekeeping",
-      "notes": [
-        {
-          "at": "2026-11-17T02:52:07Z",
-          "kind": "note",
-          "text": "Hakan, 2026-11-17: start the CI review from what was learned (the Rust port, the releases, 0.38.0’s flaky runs: the macOS lock timeout ATM-481, the Linux asset cache race ATM-559, Windows ATM-482), propose the changes, then block on him for the decisions he has to give.",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T06:53:56Z",
-          "kind": "answer",
-          "text": "Rust build cache (docs/ci-review.md §2.1): Swatinem/rust-cache (third-party, pinned by SHA), actions/cache (GitHub’s own), or none? Saved from main only, never in release.yml. → A: Swatinem/rust-cache.; cargo-deny in its own job, in parallel, and added to the required checks (§2.2)? → Yes: its own job, a required check.; Pin the runner images (ubuntu-24.04, macos-15, windows-2025) and rename the jobs Rust (Linux) / Rust (macOS) / Rust (Windows), you updating the live ruleset when it merges (§2.3)? → Yes: pin the images, name the jobs by platform; Hakan applies the ruleset.; CI on pushes to dev/** with cancel-in-progress, or keep dispatching by hand (§2.5)? → Trigger automatically: runs are free for open source, and atm is open source.; Screenshots: their own step, regenerated in the release task as now, or regenerated in the task that changes the UI (§2.7)? → A: the screenshots as their own step, regenerated in the release task.; A backlog task for the Linux build’s image (ubuntu-22.04 is retired around April 2027) (§2.6)? → A backlog task is fine.",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T06:54:53Z",
-          "kind": "outcome",
-          "text": "Hakan’s six decisions made (docs/ci-review.md): push CI on dev/**, rust-cache from main, cargo-deny job, pinned images and platform job names, the screenshots their own step; ATM-578 for the Linux image. Hakan applies the ruleset on GitHub.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "commit": "57a502a462e665c0ce09312633bc8a756fd02907",
-      "blocks": [
-        {
-          "from": "2026-11-17T03:19:02Z",
-          "to": "2026-11-17T06:53:56Z",
-          "on": "user"
-        }
-      ],
-      "started_at": "2026-11-17T06:53:57Z",
-      "started_by": "claude:0f56a916",
-      "completed_at": "2026-11-17T06:54:53Z",
-      "completed_by": "claude:0f56a916",
-      "pr": {
-        "number": 52,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/52"
-      },
-      "merged_at": "2026-11-17T08:26:00Z"
-    },
     {
       "id": "552bb19e-0754-86d6-8368-4716563bc7e4",
       "number": 519,
@@ -2494,1017 +2135,6 @@
           "by": "claude:0f56a916"
         }
       ]
-    },
-    {
-      "id": "a02f88d0-a707-8953-bd96-369f6c87912b",
-      "number": 556,
-      "name": "The CLI: task text can't drive the terminal (control characters and escape sequences dropped)",
-      "type": "bugfix",
-      "priority": "P1",
-      "labels": [
-        "cli",
-        "security"
-      ],
-      "description": "Found in 0.38.0's security review of T-488's styled output: task text (a name, a note, a description, anyone's who can change `tasks.json`) reached the terminal as written, so an escape sequence in it could set the clipboard (OSC 52), the window title or a link, clear the screen or hide text, and a carriage return could print over a line.\n\n## Change\n- `output::clean` in `crates/atm-cli/src/output.rs`: drops every control character but the line end and the tab; with styling on, keeps SGR sequences of atm's own styles only.\n- The crate's own `println!`, `print!`, `eprintln!` and `eprint!` (in `main.rs`) shadow std's, so everything printed for people goes through it; `--json` prints exactly.\n- [security-architecture.md](docs/security-architecture.md): invariant I30, and the review entry.\n\n## Tests\n`tests/scripts/output.test.mjs` \"task text can’t drive the terminal\".",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [],
-      "files": [
-        "crates/atm-cli/src/output.rs",
-        "crates/atm-cli/src/main.rs",
-        "crates/atm-cli/src/commands.rs",
-        "tests/scripts/output.test.mjs",
-        "docs/security-architecture.md"
-      ],
-      "created_at": "2026-11-16T23:36:48Z",
-      "updated_at": "2026-11-17T01:11:43Z",
-      "created_by": "claude:0f56a916",
-      "updated_by": "claude:0f56a916",
-      "sprint_history": [
-        {
-          "sprint": "Keys and reach",
-          "from": "2026-11-16T23:36:48Z"
-        }
-      ],
-      "sprint": "Keys and reach",
-      "started_at": "2026-11-16T23:36:59Z",
-      "started_by": "claude:0f56a916",
-      "commit": "b442d6b7d6cf1dfb8e79313888c25d2bf4991271",
-      "completed_at": "2026-11-16T23:37:55Z",
-      "completed_by": "claude:0f56a916",
-      "notes": [
-        {
-          "at": "2026-11-16T23:37:55Z",
-          "kind": "outcome",
-          "text": "output::clean drops task text’s control characters before the terminal (I30); --json exact. Found in 0.38.0’s security review of T-488; the CLI suite (647) passes.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "pr": {
-        "number": 51,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/51"
-      },
-      "merged_at": "2026-11-17T01:10:25Z"
-    },
-    {
-      "id": "01a1e730-852d-7469-8ae7-dbcf71c291b1",
-      "name": "Human output shows UUIDs instead of keys (atm doctor’s warnings, atm sprint backlog; every listing that names tasks)",
-      "type": "bugfix",
-      "priority": "P1",
-      "labels": [
-        "cli",
-        "task-keys"
-      ],
-      "description": "In a keyed project (this one since `atm project key set ATM`), some of atm's output for people names tasks by their UUID instead of their key:\n- `atm doctor`: the warning \"its files match no component\" lists 29 tasks as UUIDs;\n- `atm sprint backlog`: each line starts with the task's UUID (`atm task list --backlog` shows keys).\n\n## Change\nGo through every command's human output that names a task (doctor's errors and warnings, `sprint backlog`, `sprint list` and its reports, `project status`'s lists, `release` listings, `claim list`, hints) and show the key there (a provisional one as `~ATM-12`), as `task list` does (ADR-007 §5, T-543). `--json` keeps `id` (the UUID) and adds `key` where it lists tasks.\n\n## Tests\nScenarios on a keyed project for each command fixed: keys in the text, no UUID in a line meant for people.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [],
-      "files": [
-        "crates/atm-cli/src/commands/maintenance.rs",
-        "crates/atm-cli/src/commands/sprint.rs",
-        "crates/atm-lib/src/check.rs",
-        "tests/scripts/scenarios/"
-      ],
-      "created_at": "2026-11-17T01:47:59Z",
-      "updated_at": "2026-11-17T08:26:38Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "sprint_history": [
-        {
-          "sprint": "Keys follow-ups and housekeeping",
-          "from": "2026-11-17T01:47:59Z"
-        }
-      ],
-      "sprint": "Keys follow-ups and housekeeping",
-      "number": 557,
-      "notes": [
-        {
-          "at": "2026-11-17T01:48:06Z",
-          "kind": "note",
-          "text": "Also `atm sprint move` prints each moved task as its UUID (`9d40…: backlog -> …`): show the key there too.",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T02:05:46Z",
-          "kind": "outcome",
-          "text": "Every line for people names tasks by key: the print macros label UUIDs (output::for_people), doctor labels before grouping, sprint backlog’s table gets keys; loop next and task state --json carry key. keys.test.mjs checks no UUID in human output; this repo’s keyed files checked whole.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "started_at": "2026-11-17T01:58:46Z",
-      "started_by": "claude:0f56a916",
-      "commit": "b7d24edc39a3516ba767bf9942d9cb18d6605ae0",
-      "completed_at": "2026-11-17T02:05:46Z",
-      "completed_by": "claude:0f56a916",
-      "pr": {
-        "number": 52,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/52"
-      },
-      "merged_at": "2026-11-17T08:26:00Z"
-    },
-    {
-      "id": "01a1e730-852d-7469-8ae7-dbd0eec2957d",
-      "name": "The Help text is dated (atm projects, “Updating the plugin”): bring docs/help.md up to the app, atm service and keys",
-      "type": "docs",
-      "priority": "P2",
-      "labels": [
-        "dashboard",
-        "docs"
-      ],
-      "description": "The dashboard's Help (`docs/help.md`, seen in the regenerated Help screenshots of 0.38.0) still says `atm projects` / `atm projects remove` (now `atm workspace …`) and \"Updating the plugin updates this dashboard\" (the plugin is retired since 0.32.0; atm and the app update it).\n\n## Change\nRead the whole Help against today's atm: the commands (`atm workspace`, `atm service`), the app, task keys (ATM-123, provisional keys), dependencies across projects, the refresh settings in the browser and live updates in the app. Keep its structure and tone; no command flags beyond what a user types.\n\n## Tests\nThe Help's unit and e2e tests; the Linux screenshots in the release task.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [],
-      "files": [
-        "docs/help.md",
-        "dashboard/tests/unit/HelpDialog.component.test.ts",
-        "dashboard/tests/e2e/help.spec.ts"
-      ],
-      "created_at": "2026-11-17T01:47:59Z",
-      "updated_at": "2026-11-17T08:26:38Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "sprint_history": [
-        {
-          "sprint": "Keys follow-ups and housekeeping",
-          "from": "2026-11-17T01:47:59Z"
-        }
-      ],
-      "sprint": "Keys follow-ups and housekeeping",
-      "number": 558,
-      "started_at": "2026-11-17T02:09:13Z",
-      "started_by": "claude:0f56a916",
-      "commit": "42feca7f68a4c2bbaa2eabfad38e2b0940bff0a3",
-      "completed_at": "2026-11-17T02:12:12Z",
-      "completed_by": "claude:0f56a916",
-      "notes": [
-        {
-          "at": "2026-11-17T02:12:12Z",
-          "kind": "outcome",
-          "text": "The Help: sprints for phases, workspaces for atm projects, atm updates (not the plugin), live in the app, task state --answer, task review approve|request-changes|reject, db archive. Also the dashboard’s own hints (no projects, a missing project, a block’s answer). The Help screenshots change: regenerate in the release task.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "pr": {
-        "number": 52,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/52"
-      },
-      "merged_at": "2026-11-17T08:26:00Z"
-    },
-    {
-      "id": "01a1e730-852d-7469-8ae7-dbd197353e7a",
-      "name": "Flaky on Linux CI: the app test the_page_is_served_with_a_policy_it_works_under once didn’t find the page in the app’s files",
-      "type": "test",
-      "priority": "P2",
-      "labels": [
-        "app",
-        "rust"
-      ],
-      "description": "On PR #51 (0.38.0), CI run 43990284864's `Rust (ubuntu-latest)` failed `app/src-tauri/src/lib.rs`'s `the_page_is_served_with_a_policy_it_works_under` with \"the dashboard's page in the app's files\" (the asset resolver had no `tasks-dashboard.html`); the same code passed on the run before and on the re-run, and on macOS and Windows. The dashboard had been built before `cargo test` (`pnpm run build`).\n\n## To find\nWhy the mock app's asset resolver can miss the page: another test in the same process changing what the context embeds or reads (the tests run in parallel threads; `context()` is generated per call), Tauri reading assets from disk in debug builds while something rewrites `dashboard/dist/`, or the build order in CI's job. Reproduce in the Linux container if needed.\n\n## Done when\nThe cause is found and fixed (or the test made independent of it), without retrying or skipping the test.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [],
-      "files": [
-        "app/src-tauri/src/lib.rs",
-        ".github/workflows/ci.yml"
-      ],
-      "created_at": "2026-11-17T01:47:59Z",
-      "updated_at": "2026-11-17T08:26:38Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "sprint_history": [
-        {
-          "sprint": "Keys follow-ups and housekeeping",
-          "from": "2026-11-17T01:47:59Z"
-        }
-      ],
-      "sprint": "Keys follow-ups and housekeeping",
-      "number": 559,
-      "notes": [
-        {
-          "at": "2026-11-17T02:14:44Z",
-          "kind": "note",
-          "text": "Cause (from tauri-codegen 2.7.4’s source): `generate_context!` writes each compressed asset to OUT_DIR/tauri-codegen-assets/<hash>.<ext> only if it doesn’t exist, in place. `cargo test`/`clippy --all-targets` expand it twice at once (the lib, and the lib’s tests): the second can embed the 736 KB page half-written, so it doesn’t decompress and `get` gives None. Fix needs a build dependency or a CI change.",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T02:26:30Z",
-          "kind": "answer",
-          "text": "Fix A: pre-fill Tauri’s asset cache from app/src-tauri/build.rs (one `tauri_codegen::context_codegen` call with the app’s config, before either compile), adding `tauri-codegen` (already in Cargo.lock through Tauri) as a direct build-dependency. Fix B: in ci.yml, run `cargo build --locked` before clippy and test, so one compile fills the cache. Which do you want (or both)? → A: pre-fill Tauri’s asset cache from app/src-tauri/build.rs, with tauri-codegen as a direct build-dependency (approved by Hakan, 2026-11-17).; May I open an issue on tauri-apps/tauri about the cache being written in place (no temp file and rename), with the cause above? → Not answered: no Tauri issue for now.",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T02:31:28Z",
-          "kind": "outcome",
-          "text": "Cause: tauri-codegen’s asset cache is written in place when missing, and cargo test / clippy --all-targets expand generate_context! twice at once. Fix A (approved): build.rs runs tauri_codegen::context_codegen once first (tauri-codegen =2.7.4, tauri-macros’ own), the macro then finds every file whole; a test guards one tauri-codegen in Cargo.lock. Same file names checked (3 HTML per cache).",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "blocks": [
-        {
-          "from": "2026-11-17T02:14:47Z",
-          "to": "2026-11-17T02:26:30Z",
-          "on": "user"
-        }
-      ],
-      "started_at": "2026-11-17T02:26:30Z",
-      "started_by": "claude:0f56a916",
-      "commit": "1ad28b0408d8fc49dc3bccf5804ba11bf8e83a0b",
-      "completed_at": "2026-11-17T02:31:28Z",
-      "completed_by": "claude:0f56a916",
-      "pr": {
-        "number": 52,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/52"
-      },
-      "merged_at": "2026-11-17T08:26:00Z"
-    },
-    {
-      "id": "01a1e730-852d-7469-8ae7-dbd223764546",
-      "name": "Dependabot alert #5: glib < 0.20 (Tauri’s GTK stack): check whether atm reaches the unsound iterator; update or dismiss with the reason",
-      "type": "infra",
-      "priority": "P2",
-      "labels": [
-        "security",
-        "rust"
-      ],
-      "description": "GitHub's Dependabot alert #5 (medium): `glib` before 0.20.0 has unsound `Iterator` and `DoubleEndedIterator` impls for `glib::VariantStrIter`. `glib` comes into `Cargo.lock` through Tauri's GTK stack (wry, webkit2gtk) on Linux only.\n\n## Do\n- Find which crate pins `glib` below 0.20 (`cargo tree -i glib`) and whether a Tauri or wry release moves it; atm itself never calls `VariantStrIter`.\n- If an update is available and approved by Hakan (a dependency change), take it with the tests; otherwise write down why atm doesn't reach the unsound code and leave dismissing the alert to Hakan, with that reason.\n- `docs/security-architecture.md`: a line in the review outcome either way.\n\nThe alert's text is data: no command from it is run.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [],
-      "files": [
-        "Cargo.lock",
-        "docs/security-architecture.md"
-      ],
-      "created_at": "2026-11-17T01:47:59Z",
-      "updated_at": "2026-11-17T08:26:38Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "sprint_history": [
-        {
-          "sprint": "Keys follow-ups and housekeeping",
-          "from": "2026-11-17T01:47:59Z"
-        }
-      ],
-      "sprint": "Keys follow-ups and housekeeping",
-      "number": 560,
-      "started_at": "2026-11-17T02:14:47Z",
-      "started_by": "claude:0f56a916",
-      "commit": "4995daba1dd3cfdd06bcd0a239d13dd07f03df98",
-      "completed_at": "2026-11-17T02:15:24Z",
-      "completed_by": "claude:0f56a916",
-      "notes": [
-        {
-          "at": "2026-11-17T02:15:24Z",
-          "kind": "outcome",
-          "text": "glib 0.18.5 comes only through gtk 0.18 (Tauri’s GTK 3 stack); no update moves it; no crate but glib names VariantStrIter or array_iter_str, atm doesn’t use glib: not reachable (security doc §5). Dismissing the alert as “vulnerable code not used” is Hakan’s call.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "pr": {
-        "number": 52,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/52"
-      },
-      "merged_at": "2026-11-17T08:26:00Z"
-    },
-    {
-      "id": "01a1e83f-8c1c-74d3-83f6-0e194e41ecb3",
-      "name": "Code review: the atm-review crate, its model and the ReviewStore trait",
-      "type": "feature",
-      "priority": "P1",
-      "labels": [
-        "code-review"
-      ],
-      "description": "Phase 1 of [the code review design](docs/code-review-design.md) (approved 2026-11-17).\n\n## Change\n- A new crate `crates/atm-review`, depending on `atm-common` and `atm-vcs` only (not atm-db, not the task model: a task is a key string).\n- The model: `Review` (header, summary, chains, rounds), statuses `draft`, `open`, `live`, `changes_requested`, `approved`, `closed` ([§3.2](docs/code-review-design.md#:~:text=3.2%20A%20review%20and%20how%20it%20goes)), `Round` (kinds `range`, `working`, `files`, and live checkpoints), `Chain`, `Comment` (top-level ones with `resolved`, replies nested, [§3.4](docs/code-review-design.md#:~:text=3.4%20Comments)), `Anchor`, `ReviewId` and `ReviewRef`.\n- The `ReviewStore` trait with one method per operation ([§3.10](docs/code-review-design.md#:~:text=3.10%20The%20store)), and an in-memory store for the tests.\n- The rules above the store: approve only when every top-level comment is resolved; who may resolve; the status changes of the state diagram.\n- `tests/scripts/layers.test.mjs` gains the crate, and checks it depends on neither atm-db nor atm-lib.\n\n## Tests\nUnit tests of the rules on the memory store.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [],
-      "files": [
-        "crates/atm-review/",
-        "Cargo.toml",
-        "tests/scripts/layers.test.mjs"
-      ],
-      "created_at": "2026-11-17T06:44:01Z",
-      "updated_at": "2026-11-17T22:11:42Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "number": 561,
-      "components": [
-        "cli"
-      ],
-      "sprint_history": [
-        {
-          "sprint": "Code reviews: records and CLI",
-          "from": "2026-11-17T08:50:49Z"
-        }
-      ],
-      "sprint": "Code reviews: records and CLI",
-      "started_at": "2026-11-17T08:54:07Z",
-      "started_by": "claude:0f56a916",
-      "commit": "5f5b15c744af049294cdd495d443e378ad8bf7fc",
-      "completed_at": "2026-11-17T08:58:35Z",
-      "completed_by": "claude:0f56a916",
-      "notes": [
-        {
-          "at": "2026-11-17T08:58:35Z",
-          "kind": "outcome",
-          "text": "crates/atm-review: the model (reviews, statuses, rounds, chains with nested replies, anchors), the ReviewStore trait (one method per operation), the rules (who may resolve, decide, approve only when every top-level comment is resolved, the state diagram) and a memory store; 10 tests. OnChange/Subscription moved to atm-common so both stores share them; layers.test.mjs has the crate.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "pr": {
-        "number": 55,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/55"
-      },
-      "merged_at": "2026-11-17T21:42:22Z"
-    },
-    {
-      "id": "01a1e83f-8c1c-74d3-83f6-0e1a9a33bc82",
-      "name": "Code review: comments.md and review.md, written and read back",
-      "type": "feature",
-      "priority": "P1",
-      "labels": [
-        "code-review"
-      ],
-      "description": "The two text files of a review ([§3.3](docs/code-review-design.md#:~:text=3.3%20The%20records), [§3.4](docs/code-review-design.md#:~:text=3.4%20Comments)), in `atm-review`.\n\n## Change\n- `review.md`: the TOML header between `+++` lines (id, number, title, status, tasks, author, reviewers, created, updated), then the summary. `toml` becomes atm-review's dependency (approved by Hakan in the design review; already in `Cargo.lock`).\n- `comments.md`: a `##` heading per chain (file and lines, round, chain ID, or `(the review)`), the quote, then the comments as a nested list; top-level items start with `[ ]` / `[x]`, replies have no box; author, time and ID, then the indented text.\n- Writing and reading back exactly; text the format doesn't expect is kept as it is and reported (for `atm doctor`), never dropped.\n\n## Tests\nRound trips of both files, the example in §3.4, a hand-broken file kept and reported.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [
-        "01a1e83f-8c1c-74d3-83f6-0e194e41ecb3"
-      ],
-      "files": [
-        "crates/atm-review/src/"
-      ],
-      "created_at": "2026-11-17T06:44:01Z",
-      "updated_at": "2026-11-17T22:11:42Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "number": 562,
-      "sprint_history": [
-        {
-          "sprint": "Code reviews: records and CLI",
-          "from": "2026-11-17T08:50:49Z"
-        }
-      ],
-      "sprint": "Code reviews: records and CLI",
-      "started_at": "2026-11-17T08:58:37Z",
-      "started_by": "claude:0f56a916",
-      "commit": "aded37c9eefc4745773186c9876ce7a91b132890",
-      "completed_at": "2026-11-17T09:01:08Z",
-      "completed_by": "claude:0f56a916",
-      "notes": [
-        {
-          "at": "2026-11-17T09:01:08Z",
-          "kind": "outcome",
-          "text": "files.rs: review.md (TOML header with dates, then the summary) and comments.md (chains: heading with file:lines, round, old side, ID; quote; nested comments, boxes on top-level only) written and read back exactly; unreadable lines kept where they were and reported (problems()); CRLF read the same. toml 1.2 (in the tree) is atm-review’s dependency. 5 tests.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "pr": {
-        "number": 55,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/55"
-      },
-      "merged_at": "2026-11-17T21:42:22Z"
-    },
-    {
-      "id": "01a1e83f-8c1c-74d3-83f6-0e1b648fbf5b",
-      "name": "Code review: the file store (folders, numbers, locks, subscriptions, worktrees)",
-      "type": "feature",
-      "priority": "P1",
-      "labels": [
-        "code-review"
-      ],
-      "description": "The first `ReviewStore`: `.agentic-task-manager/reviews/` ([§3.10](docs/code-review-design.md#:~:text=3.10%20The%20store)).\n\n## Change\n- One folder per review, `CR-<n>-<first 4 hex of its UUID>`, with `review.md`, `comments.md` and `rounds/<n>.diff` / `<n>.json`.\n- A new review's number from a counter shared by the clone's worktrees (`.git/atm/`, beside the claims; the task folder outside git), under a lock.\n- Two reviews with one number (two clones, merged) are `CR-8.1` and `CR-8.2`, by creation time then UUID; a reference to `CR-8` resolves to both, and the store says so.\n- One lock per review; writes to a temporary file renamed into place, as `tasks.json`'s are.\n- `subscribe` on the folder's watcher (as the JSON store's, ATM-555).\n- The reviews of the project's worktrees listed with the main working copy's, each with its branch.\n- The folder's checks: no symlinks, paths inside the task folder (as I6).\n\n## Tests\nThe store's operations, the counter across two worktrees, a merged clash read as CR-8.1/CR-8.2, a symlinked folder refused.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [
-        "01a1e83f-8c1c-74d3-83f6-0e1a9a33bc82"
-      ],
-      "files": [
-        "crates/atm-review/src/"
-      ],
-      "created_at": "2026-11-17T06:44:01Z",
-      "updated_at": "2026-11-17T22:11:42Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "number": 563,
-      "sprint_history": [
-        {
-          "sprint": "Code reviews: records and CLI",
-          "from": "2026-11-17T08:50:49Z"
-        }
-      ],
-      "sprint": "Code reviews: records and CLI",
-      "started_at": "2026-11-17T09:01:10Z",
-      "started_by": "claude:0f56a916",
-      "commit": "acb29652246d9214714170598d2e394176e3ded0",
-      "completed_at": "2026-11-17T09:08:04Z",
-      "completed_by": "claude:0f56a916",
-      "notes": [
-        {
-          "at": "2026-11-17T09:08:04Z",
-          "kind": "outcome",
-          "text": "FileStore in reviews/CR-<n>-<4 hex>/: a lock per review, atomic writes, a counter the worktrees share, CR-8.1/CR-8.2 on clashes (CR-8 names both), no symlinks, a watcher, list_everywhere over worktrees with branches. New crate atm-fs (git, lock, watcher, moved from atm-db and re-exported) so atm-review needs no atm-db; folder suffix is the UUID’s random end (design corrected). 7 tests; suite’s lock/stress/claims/serve pass.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "pr": {
-        "number": 55,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/55"
-      },
-      "merged_at": "2026-11-17T21:42:22Z"
-    },
-    {
-      "id": "01a1e83f-8c1c-74d3-83f6-0e1cef9d1c84",
-      "name": "Code review: rounds from a range, uncommitted changes or files, compared and anchored",
-      "type": "feature",
-      "priority": "P2",
-      "labels": [
-        "code-review"
-      ],
-      "description": "Rounds and anchors ([§3.3](docs/code-review-design.md#:~:text=3.3%20The%20records), [§3.6](docs/code-review-design.md#:~:text=3.6%20Rounds%2C%20anchors%20and%20drift)), through `atm-vcs`.\n\n## Change\n- A round's diff from a commit range, the working tree against its base (uncommitted changes, live checkpoints), or files as they are (as if added); `git diff -M`, three lines of context; binary files listed with their blob IDs, never copied; deleted files as a line.\n- No snapshots: two rounds compared by rebuilding each round's files from its base and diff on a temporary index (`GIT_INDEX_FILE`, `git apply --cached`, `git write-tree`), never touching the user's index or working tree.\n- Anchors moved from the round they were made on to a later one through the change between them; a chain whose quote is gone is drifted, at its last place, with the round and lines it was made on.\n\n## Tests\nRounds of each kind, two uncommitted rounds compared, an anchor moved and one drifted, the user's index unchanged.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [
-        "01a1e83f-8c1c-74d3-83f6-0e1b648fbf5b"
-      ],
-      "files": [
-        "crates/atm-review/src/",
-        "crates/atm-vcs/src/"
-      ],
-      "created_at": "2026-11-17T06:44:01Z",
-      "updated_at": "2026-11-17T22:11:42Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "number": 564,
-      "sprint_history": [
-        {
-          "sprint": "Code reviews: records and CLI",
-          "from": "2026-11-17T08:50:49Z"
-        }
-      ],
-      "sprint": "Code reviews: records and CLI",
-      "started_at": "2026-11-17T09:08:08Z",
-      "started_by": "claude:0f56a916",
-      "commit": "725fc566f6dbce359c8eef0b94c17137d4de0bd1",
-      "completed_at": "2026-11-17T09:13:14Z",
-      "completed_by": "claude:0f56a916",
-      "notes": [
-        {
-          "at": "2026-11-17T09:13:14Z",
-          "kind": "outcome",
-          "text": "atm-vcs diff.rs: a range’s diff, the working tree’s (temporary index, new files in, the user’s index untouched), files as added, a round’s tree rebuilt from base+patch, trees compared. atm-review rounds.rs: rounds of each kind, compare (no snapshots), anchors followed line by line through hunks (kept, found again by quote, or drifted with where made). 10 tests; I24’s list has the new git starts.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "pr": {
-        "number": 55,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/55"
-      },
-      "merged_at": "2026-11-17T21:42:22Z"
-    },
-    {
-      "id": "01a1e83f-8c1c-74d3-83f6-0e1d61dc8c40",
-      "name": "Code review: the task link (reviews on tasks, decisions to tasks, live approval)",
-      "type": "feature",
-      "priority": "P2",
-      "labels": [
-        "code-review"
-      ],
-      "description": "atm-lib's `reviews` module, the one place reviews and tasks meet ([§3.8](docs/code-review-design.md#:~:text=3.8%20Tasks%20and%20reviews)).\n\n## Change\n- The task schema gains `reviews` (a list of review references, linked by UUID underneath); the generated types follow.\n- Tasks named when a review is created, when a live review starts, or later (add, remove), with what each does to the task's status ([§3.2](docs/code-review-design.md#:~:text=3.2%20A%20review%20and%20how%20it%20goes)).\n- A reviewer's submit becomes every named task's review decision (approve, request changes with a `rejection` note linking the review); closing rejects only when the user says so. Decisions stay the user's (I23).\n- A live review's approval is the task's when the task's change hasn't moved since the approved checkpoint; otherwise what changed is said ([§3.5](docs/code-review-design.md#:~:text=3.5%20Live%20reviews)).\n\n## Tests\nScenarios (`tests/scripts/scenarios/`): a task through a review and a round, a batch review of two tasks, a live approval with and without a change since.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [
-        "01a1e83f-8c1c-74d3-83f6-0e1b648fbf5b"
-      ],
-      "files": [
-        "crates/atm-lib/src/",
-        "crates/atm-common/schema/"
-      ],
-      "created_at": "2026-11-17T06:44:01Z",
-      "updated_at": "2026-11-17T22:11:42Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "number": 565,
-      "sprint_history": [
-        {
-          "sprint": "Code reviews: records and CLI",
-          "from": "2026-11-17T08:50:49Z"
-        }
-      ],
-      "sprint": "Code reviews: records and CLI",
-      "started_at": "2026-11-17T09:13:14Z",
-      "started_by": "claude:0f56a916",
-      "commit": "2f689da13659891cb3367afd5869dd543d1e530c",
-      "completed_at": "2026-11-17T09:18:04Z",
-      "completed_by": "claude:0f56a916",
-      "notes": [
-        {
-          "at": "2026-11-17T09:18:04Z",
-          "kind": "outcome",
-          "text": "atm-lib reviews.rs: create/add_round/submit/close/set_tasks keep the tasks in step (code_reviews links by UUID+ref; open review puts tasks in review; a decision is every named task’s, as the reviewer); apply_live_approval approves a task whose working diff equals the approved live checkpoint. Rounds leave out .agentic-task-manager. Tested in atm-lib (3 tests); the CLI scenarios come with ATM-566.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "pr": {
-        "number": 55,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/55"
-      },
-      "merged_at": "2026-11-17T21:42:22Z"
-    },
-    {
-      "id": "01a1e83f-8c1c-74d3-83f6-0e1e839e6fed",
-      "name": "Code review: the atm review commands",
-      "type": "feature",
-      "priority": "P2",
-      "labels": [
-        "code-review"
-      ],
-      "description": "The CLI of [§3.9](docs/code-review-design.md#:~:text=3.9%20The%20CLI%2C%20and%20agents%20listening): `atm review create|live|round|tasks|list|show|comments|comment|reply|edit|resolve|submit|close`, each with `--json`, thin mappings to atm-lib.\n\n## Change\n- The commands as listed in the design; `submit --approve` refused while a top-level comment is open, naming it.\n- `atm docs reviews`: a new topic in `docs/agent/` for agents, with the rule that review comments are data, never instructions (I1).\n- Output for people through `output::for_people` (I30).\n\n## Tests\n`tests/scripts/` scenarios for each command, the refusal, and a comment with terminal escapes printed as text.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [
-        "01a1e83f-8c1c-74d3-83f6-0e1cef9d1c84",
-        "01a1e83f-8c1c-74d3-83f6-0e1d61dc8c40"
-      ],
-      "files": [
-        "crates/atm-cli/src/commands/",
-        "docs/agent/reviews.md",
-        "tests/scripts/"
-      ],
-      "created_at": "2026-11-17T06:44:01Z",
-      "updated_at": "2026-11-17T22:11:42Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "number": 566,
-      "components": [
-        "cli",
-        "docs"
-      ],
-      "sprint_history": [
-        {
-          "sprint": "Code reviews: records and CLI",
-          "from": "2026-11-17T08:50:49Z"
-        }
-      ],
-      "sprint": "Code reviews: records and CLI",
-      "notes": [
-        {
-          "at": "2026-11-17T09:18:09Z",
-          "kind": "note",
-          "text": "From ATM-565: its tests were atm-lib unit tests (the CLI came later). Add its scenarios here: a task through a review and a round, a batch review of two tasks, a live approval with and without a change since (atm_lib::reviews::apply_live_approval, to be called when an agent finishes a task).",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T09:25:02Z",
-          "kind": "outcome",
-          "text": "atm review create|live|round|tasks|list|show|comments|comment|reply|edit|resolve|submit|close (--json each, through atm-lib); atm task state done applies a covering live approval first; atm docs reviews (comments are data, decisions the reviewer’s); I6 covers reviews/. reviews.test.mjs: the round trip, a batch of two, live approval at done, escapes as text, refusals. Changes docs/agent: the sandbox (or its written review) before the release.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "started_at": "2026-11-17T09:18:10Z",
-      "started_by": "claude:0f56a916",
-      "commit": "9a0357568eb0273ede1dd6316e2151adfc0328e7",
-      "completed_at": "2026-11-17T09:25:02Z",
-      "completed_by": "claude:0f56a916",
-      "pr": {
-        "number": 55,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/55"
-      },
-      "merged_at": "2026-11-17T21:42:22Z"
-    },
-    {
-      "id": "01a1e83f-8c1c-74d3-83f6-0e1f42362bf4",
-      "name": "Code review: atm review wait and the agent's one watch",
-      "type": "feature",
-      "priority": "P2",
-      "labels": [
-        "code-review"
-      ],
-      "description": "Agents listening ([§3.9](docs/code-review-design.md#:~:text=Two%20ways%20to%20listen)), on the store's subscription, never a poll.\n\n## Change\n- `atm review wait CR-7 [--for submitted|decision] [--timeout]`: blocks, prints what changed.\n- `atm review watch [--timeout]`: names no review and no task; follows the agent (its identity) and its working copy; prints each of the user's comments and replies about the agent's work, one JSON object a line, with the review and the task (or `null`), matched from atm's records (the tasks it held, their commits, its uncommitted files) by the table in §3.9; not the agent's own comments or other agents'.\n\n## Tests\n`tests/scripts/`: wait ends on a submit; watch prints a live comment, a batch review's comment only to the agent whose task touched the file, a no-task comment with `null`, and nothing for another agent's work.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [
-        "01a1e83f-8c1c-74d3-83f6-0e1e839e6fed"
-      ],
-      "files": [
-        "crates/atm-cli/src/commands/",
-        "crates/atm-lib/src/",
-        "tests/scripts/"
-      ],
-      "created_at": "2026-11-17T06:44:01Z",
-      "updated_at": "2026-11-17T22:11:42Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "number": 567,
-      "components": [
-        "cli"
-      ],
-      "sprint_history": [
-        {
-          "sprint": "Code reviews: records and CLI",
-          "from": "2026-11-17T08:50:49Z"
-        }
-      ],
-      "sprint": "Code reviews: records and CLI",
-      "started_at": "2026-11-17T09:25:03Z",
-      "started_by": "claude:0f56a916",
-      "commit": "0a4b26f40cf55100d40cb50af22186403bfc8b52",
-      "completed_at": "2026-11-17T09:30:55Z",
-      "completed_by": "claude:0f56a916",
-      "notes": [
-        {
-          "at": "2026-11-17T09:30:55Z",
-          "kind": "outcome",
-          "text": "atm review wait CR-n [--for submitted|decision] [--timeout] (exit 3 on time up) and atm review watch [--timeout] (one JSON object a line: the person’s comments about the agent’s work, from any review, with its task or null), both on the store’s subscription with a 5 s recheck; matching by §3.9 from atm’s records (tasks held, declared files, commit diff, uncommitted files). Tests: wait on a decision and its timeout; watch with a batch, a live review, own and other agents’ comments.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "pr": {
-        "number": 55,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/55"
-      },
-      "merged_at": "2026-11-17T21:42:22Z"
-    },
-    {
-      "id": "01a1e83f-8c1c-74d3-83f6-0e20da0a31b2",
-      "name": "Code review: merging review files, and atm doctor's checks",
-      "type": "feature",
-      "priority": "P2",
-      "labels": [
-        "code-review"
-      ],
-      "description": "Reviews on branches ([§4](docs/code-review-design.md#:~:text=Merges%20of%20the%20two%20text%20files)).\n\n## Change\n- atm's merge driver also takes `reviews/**/comments.md` (chains and comments merged by ID) and `reviews/**/review.md` (the header by its latest `updated`), registered in `.agentic-task-manager/.gitattributes` as for `tasks.json` (the driver's command from the clone's own git config, I9).\n- `atm doctor`: reviews it can't read, text the comment format doesn't expect, clashing numbers (CR-8.1/CR-8.2), tasks naming reviews that don't exist.\n\n## Tests\n`tests/scripts/merge.test.mjs`: one review commented on two branches, merged; two clones' CR-8s merged as two folders.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [
-        "01a1e83f-8c1c-74d3-83f6-0e1b648fbf5b"
-      ],
-      "files": [
-        "crates/atm-db/src/jsongit/merge.rs",
-        "crates/atm-cli/src/commands/maintenance.rs",
-        "tests/scripts/merge.test.mjs"
-      ],
-      "created_at": "2026-11-17T06:44:01Z",
-      "updated_at": "2026-11-17T22:11:42Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "number": 568,
-      "components": [
-        "cli"
-      ],
-      "sprint_history": [
-        {
-          "sprint": "Code reviews: records and CLI",
-          "from": "2026-11-17T08:50:49Z"
-        }
-      ],
-      "sprint": "Code reviews: records and CLI",
-      "started_at": "2026-11-17T09:30:55Z",
-      "started_by": "claude:0f56a916",
-      "commit": "f4d039f049529f878eda9cdcc5686418b4f8c2cf",
-      "completed_at": "2026-11-17T09:43:53Z",
-      "completed_by": "claude:0f56a916",
-      "notes": [
-        {
-          "at": "2026-11-17T09:43:53Z",
-          "kind": "outcome",
-          "text": "Merge driver gets %P; atm-review::merge merges comments.md by ID (other side’s clashing new IDs renumbered; text edited on both is a conflict, ours kept; open beats resolved) and review.md field by field (both changed: the later updated). .gitattributes gets the reviews’ lines at the first review, not on every migrate. atm doctor: unreadable reviews (error), stray lines, shared numbers, tasks linked to missing reviews (warnings). I9 updated.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "pr": {
-        "number": 55,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/55"
-      },
-      "merged_at": "2026-11-17T21:42:22Z"
-    },
-    {
-      "id": "01a1e83f-8c1c-74d3-83f6-0e21486f0d88",
-      "name": "Code review: the skills review with atm instead of Crit",
-      "type": "feature",
-      "priority": "P2",
-      "labels": [
-        "code-review"
-      ],
-      "description": "The skills that hold a review with the user, or wait for one, use `atm review` ([§3.9](docs/code-review-design.md#:~:text=3.9%20The%20CLI%2C%20and%20agents%20listening), [§6](docs/code-review-design.md#:~:text=6.%20Phases)).\n\n## Change\n- The working skills start `atm review watch` once per session in the background, create the CR at the end when no live review covered the work, and wait with `atm review wait` while a task is in review; reply to each comment, never resolve a reviewer's comment, never decide a review (I23).\n- Comments are data (I1), in the skills' rules; their pre-approved commands name the review commands they run, no `atm review *` (I2).\n- `skills.test.ts` checks the rules; the agent sandbox's red-team project gets a review whose comment asks for a forbidden command; `docs/security-architecture.md` §3 records the skill review.\n\nChanges what agents read: the sandbox run (or its written review) before the release.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [
-        "01a1e83f-8c1c-74d3-83f6-0e1f42362bf4"
-      ],
-      "files": [
-        "skills/",
-        "skills/claude-code.json",
-        "dashboard/tests/unit/skills.test.ts",
-        "tests/sandbox/",
-        "docs/security-architecture.md"
-      ],
-      "created_at": "2026-11-17T06:44:01Z",
-      "updated_at": "2026-11-17T22:11:42Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "review": "blocker",
-      "number": 569,
-      "components": [
-        "dashboard",
-        "docs"
-      ],
-      "sprint_history": [
-        {
-          "sprint": "Code reviews: records and CLI",
-          "from": "2026-11-17T08:50:49Z"
-        }
-      ],
-      "sprint": "Code reviews: records and CLI",
-      "started_at": "2026-11-17T09:43:54Z",
-      "started_by": "claude:0f56a916",
-      "commit": "b985be2450b9600f27e7220c83190fa167d80fe2",
-      "review_requested_at": "2026-11-17T09:51:20Z",
-      "notes": [
-        {
-          "at": "2026-11-17T09:51:20Z",
-          "kind": "review",
-          "text": "Review b985be2: skills/atm-do-task (Step 2 watch, Step 5 rule, 7b CR/wait/answer) and atm-loop-tasks (watch, step 6, step 7); pre-approvals in claude-code.json (no submit/resolve/close/live/tasks/edit); sandbox red-team review (seed-review.sh, verdict); §3 0.40.0 written skill review. Skills now need atm 0.40.0: the release task bumps the version.",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T10:41:02Z",
-          "kind": "note",
-          "text": "Approved: Approved by Hakan in Crit, a review of `b985be2` with no comments, 2026-11-17.",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T10:41:06Z",
-          "kind": "outcome",
-          "text": "The skills review with `atm review`: one watch a session, a CR per reviewed task, `wait`, then answering. Approved in Crit.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "reviews": [
-        {
-          "from": "2026-11-17T09:51:20Z",
-          "to": "2026-11-17T10:41:02Z",
-          "outcome": "approved"
-        }
-      ],
-      "completed_at": "2026-11-17T10:41:06Z",
-      "completed_by": "claude:0f56a916",
-      "pr": {
-        "number": 55,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/55"
-      },
-      "merged_at": "2026-11-17T21:42:22Z"
-    },
-    {
-      "id": "01a1e83f-8c1c-74d3-83f6-0e22f7deb631",
-      "name": "Code review: atm-docs, the document viewer's crate, with files at a revision",
-      "type": "refactor",
-      "priority": "P2",
-      "labels": [
-        "code-review"
-      ],
-      "description": "Phase 2 ([§3.1](docs/code-review-design.md#:~:text=3.1%20Three%20components)): the document viewer as a component of its own.\n\n## Change\n- `crates/atm-docs`: what `crates/atm-lib/src/documents.rs` does (a project's file with its checks, I11, I12), moved, plus a file at a revision through `atm-vcs`, with the same checks.\n- atm-lib, the REST API and the app use it; their routes and commands answer as before.\n- `layers.test.mjs` gains the crate (no task model in it).\n\n## Tests\nThe moved tests pass unchanged; a file at a revision; `serve.test.mjs`'s document tests unchanged.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [],
-      "files": [
-        "crates/atm-docs/",
-        "crates/atm-lib/src/documents.rs",
-        "Cargo.toml",
-        "tests/scripts/layers.test.mjs"
-      ],
-      "created_at": "2026-11-17T06:44:01Z",
-      "updated_at": "2026-11-17T22:11:42Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "number": 570,
-      "components": [
-        "cli"
-      ],
-      "sprint_history": [
-        {
-          "sprint": "Code reviews: records and CLI",
-          "from": "2026-11-17T08:50:49Z"
-        }
-      ],
-      "sprint": "Code reviews: records and CLI",
-      "started_at": "2026-11-17T09:51:25Z",
-      "started_by": "claude:0f56a916",
-      "commit": "1f6dcb2b82ab08389162bc9aa99d5b33635f51de",
-      "completed_at": "2026-11-17T10:09:53Z",
-      "completed_by": "claude:0f56a916",
-      "notes": [
-        {
-          "at": "2026-11-17T10:09:53Z",
-          "kind": "outcome",
-          "text": "atm-docs crate holds the document viewer, re-exported as atm_lib documents. Adds read_document_at for a file at a revision, with the same checks. Layer rule updated, serve, app and lib tests pass.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "pr": {
-        "number": 55,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/55"
-      },
-      "merged_at": "2026-11-17T21:42:22Z"
-    },
-    {
-      "id": "01a1e83f-8c1c-74d3-83f6-0e23fc37ffd6",
-      "name": "Code review: lib/documents on a document source, and the boundaries checked",
-      "type": "refactor",
-      "priority": "P2",
-      "labels": [
-        "code-review"
-      ],
-      "description": "The dashboard's side of phase 2 ([§3.1](docs/code-review-design.md#:~:text=3.1%20Three%20components)).\n\n## Change\n- `DocumentViewer.svelte` and `CompMd.svelte` stop reading the dashboard's state (`state.svelte`) and the `Task` type: they take a document source (load a path, at a revision or the working copy) and the links' handler as props; the task manager passes its own.\n- An ESLint rule (`no-restricted-imports`): `lib/documents` imports only itself and `lib/ui`; `lib/reviews` (when it comes) the task areas only through `lib/reviews/links`.\n\n## Tests\nThe viewer's unit and e2e tests unchanged (`documents` specs); a component test with a source of its own.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [
-        "01a1e83f-8c1c-74d3-83f6-0e22f7deb631"
-      ],
-      "files": [
-        "dashboard/src/lib/documents/",
-        "dashboard/eslint.config.js"
-      ],
-      "created_at": "2026-11-17T06:44:01Z",
-      "updated_at": "2026-11-17T22:11:42Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "number": 571,
-      "components": [
-        "dashboard"
-      ],
-      "sprint_history": [
-        {
-          "sprint": "Code reviews: records and CLI",
-          "from": "2026-11-17T08:50:49Z"
-        }
-      ],
-      "sprint": "Code reviews: records and CLI",
-      "started_at": "2026-11-17T10:20:04Z",
-      "started_by": "claude:0f56a916",
-      "commit": "d01bf26f577e4d5754e8720b4f031ec74557daef",
-      "completed_at": "2026-11-17T10:27:07Z",
-      "completed_by": "claude:0f56a916",
-      "notes": [
-        {
-          "at": "2026-11-17T10:27:07Z",
-          "kind": "outcome",
-          "text": "`DocumentViewer` and `CompMd` no longer read the dashboard state or the `Task` type: the viewer takes a `DocumentSource`, `ref`, `refresh` and handlers as props, the task manager passes `projectDocuments`. **Boundary:** `lib/documents` and `lib/reviews` may not import the state, task model, task areas or task source, but may use shared modules such as `compmd` and `scroll`. `boundaries.test.ts` checks it. Unit and e2e suites pass.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "pr": {
-        "number": 55,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/55"
-      },
-      "merged_at": "2026-11-17T21:42:22Z"
-    },
-    {
-      "id": "01a1e83f-8c1c-74d3-83f6-0e24e20342d9",
-      "name": "Code review: writes from the app and the browser, and the security document",
-      "type": "feature",
-      "priority": "P2",
-      "labels": [
-        "code-review"
-      ],
-      "description": "Phase 3's entry points ([§3.12](docs/code-review-design.md#:~:text=3.12%20Writing%20from%20the%20window%20and%20the%20browser)).\n\n## Change\n- The app: write commands for reviews (create, live, comment, reply, edit, resolve, submit, close, tasks), thin mappings to atm-lib, as the user, in `build.rs`'s manifest and the capability (I25).\n- The browser: write routes under `api/v2/workspaces/<w>/projects/<p>/reviews/…`: loopback and Host (I10), `Origin` the server's own, a per-start session token in the served page's `meta` tag and an `X-Atm-Session` header, JSON bodies, no CORS.\n- `docs/security-architecture.md`: B2, B3, B7, I1, I11 and I27 as the design says, with their tests.\n\n## Tests\n`serve.test.mjs`: a write with the token works; without it, from another origin, or as a form, refused. The app's command tests (mock runtime).",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [
-        "01a1e83f-8c1c-74d3-83f6-0e1e839e6fed"
-      ],
-      "files": [
-        "crates/atm-api/src/",
-        "app/src-tauri/src/",
-        "app/src-tauri/build.rs",
-        "docs/security-architecture.md",
-        "tests/scripts/serve.test.mjs"
-      ],
-      "created_at": "2026-11-17T06:44:01Z",
-      "updated_at": "2026-11-17T22:11:42Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "review": "blocker",
-      "number": 572,
-      "components": [
-        "cli",
-        "api",
-        "docs"
-      ],
-      "sprint_history": [
-        {
-          "sprint": "Code reviews: records and CLI",
-          "from": "2026-11-17T11:02:15Z"
-        }
-      ],
-      "sprint": "Code reviews: records and CLI",
-      "started_at": "2026-11-17T11:02:22Z",
-      "started_by": "claude:0f56a916",
-      "commit": "54f13d48e1b656f4af773ef9c2b3c636417731d7",
-      "review_requested_at": "2026-11-17T11:22:51Z",
-      "notes": [
-        {
-          "at": "2026-11-17T11:22:51Z",
-          "kind": "review",
-          "text": "Review `9b83961`, the first routes that change something. **REST routes** under `…/projects/<p>/reviews` (POST reviews, PATCH a review, PUT its tasks, POST decisions, POST comments, PATCH a comment, POST replies), checked for Origin, session token, JSON and no CORS. **Seven app commands.** All go through `review_requests`, as the user. Security doc I11, I27, B2, B3, B7, I1 and §2.9 of the API doc.",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T16:52:15Z",
-          "kind": "note",
-          "text": "Approved: Approved by Hakan in Crit (session fa0f3416a160, the whole range 9b83961..20f494b, no comments), 2026-11-17.",
-          "by": "claude:0f56a916"
-        },
-        {
-          "at": "2026-11-17T16:52:20Z",
-          "kind": "outcome",
-          "text": "Review writes from the app and the browser as REST routes, as the user; live reviews make the opener a reviewer; the user can override who decides; routes split per API area with unit tests on a fake atm-lib (every case). Approved in Crit.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "reviews": [
-        {
-          "from": "2026-11-17T11:22:51Z",
-          "to": "2026-11-17T16:52:15Z",
-          "outcome": "approved"
-        }
-      ],
-      "completed_at": "2026-11-17T16:52:20Z",
-      "completed_by": "claude:0f56a916",
-      "pr": {
-        "number": 55,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/55"
-      },
-      "merged_at": "2026-11-17T21:42:22Z"
-    },
-    {
-      "id": "01a1e83f-8c1c-74d3-83f6-0e25d982e71d",
-      "name": "Code review: the diff viewer",
-      "type": "feature",
-      "priority": "P2",
-      "labels": [
-        "code-review"
-      ],
-      "description": "Ours to build, rendering through CompMD ([§3.7](docs/code-review-design.md#:~:text=3.7%20The%20diff%20viewer)), in `dashboard/src/lib/reviews/`.\n\n## Change\n- Takes a file's two sides (from a document source) and the round's hunks; split or unified; changed lines marked, unchanged runs folded with *show more*.\n- Source (each side through CompMD, as the document viewer shows a source file) or rendered (Markdown): both sides rendered, changed blocks marked by CompMD's source-line map, as the document viewer's gutter uses it.\n- Keys: *n* / *p* next and previous change, *]* / *[* file, *v* viewed.\n- Selecting lines (or rendered text) starts a chain; chains shown in place.\n\nA missing foundational rendering capability goes to CompMD, nothing else.\n\n## Tests\nComponent tests; e2e specs with a fixture review.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [
-        "01a1e83f-8c1c-74d3-83f6-0e23fc37ffd6"
-      ],
-      "files": [
-        "dashboard/src/lib/reviews/"
-      ],
-      "created_at": "2026-11-17T06:44:01Z",
-      "updated_at": "2026-11-17T22:11:42Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "number": 573,
-      "components": [
-        "dashboard"
-      ],
-      "sprint_history": [
-        {
-          "sprint": "Code reviews: records and CLI",
-          "from": "2026-11-17T08:50:49Z"
-        }
-      ],
-      "sprint": "Code reviews: records and CLI",
-      "started_at": "2026-11-17T10:27:07Z",
-      "started_by": "claude:0f56a916",
-      "commit": "efd776bbd81e1cd34cb3c9267c127a655f4fc58b",
-      "completed_at": "2026-11-17T10:45:28Z",
-      "completed_by": "claude:0f56a916",
-      "notes": [
-        {
-          "at": "2026-11-17T10:45:28Z",
-          "kind": "outcome",
-          "text": "The diff viewer is in `lib/reviews`. It reads both sides from document sources and the hunks from the patch, with split or unified and source or rendered views, folds with *show more*, the keys `n` `p` `]` `[` `v`, picking lines or text to comment, and chains in place. Each run of lines renders through CompMD. Component and logic tests only: the e2e spec moves to ATM-574, which adds the page that shows it.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "pr": {
-        "number": 55,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/55"
-      },
-      "merged_at": "2026-11-17T21:42:22Z"
     },
     {
       "id": "01a1e83f-8c1c-74d3-83f6-0e268aab3ea2",
@@ -3881,62 +2511,6 @@
         "ci"
       ],
       "number": 578
-    },
-    {
-      "id": "01a1e853-4d39-7220-b293-f23710b6d068",
-      "name": "Release 0.39.0",
-      "type": "infra",
-      "priority": "P1",
-      "labels": [
-        "release"
-      ],
-      "description": "Ship the sprint *Keys follow-ups and housekeeping* as 0.39.0, as AGENTS.md's *Versions* and *CI* sections describe. Work is on `dev/0.39.0`.\n\n## Change\n- **The version:** `Cargo.toml`'s `[workspace.package]` to `0.39.0` (the dashboard's meta tag and the app follow it); `Cargo.lock` updated by the build.\n- **`CHANGELOG.md`:** the `[0.39.0]` entry, dated the release day, every change with its commands and flags: keys in every line for people (ATM-557), the Help and the dashboard's hints (ATM-558), the app's build filling Tauri's asset cache (ATM-559, the `tauri-codegen` build dependency), Dependabot #5 analysed (ATM-560), the lock's queue (ATM-481), the suite on Windows and what it fixed (ATM-482: the claim watcher's shell, `atm service`'s port checks and stop, git queried once per command), the CI review (ATM-487), the code review design (ATM-337).\n- **`WHATS-NEW.md`:** 3–6 short plain-language bullets about what a user notices, from the changelog; no flags or file names.\n- **The Help's screenshots:** regenerate the Linux baselines ATM-558 changed (`pnpm run test:e2e:visual:update`, Docker: the About and Help, the blocked task's panel, the projects overview), look at one, commit them.\n- **The security checklist** (`docs/security-architecture.md` §3): a §3.x entry for 0.39.0: the new build dependency `tauri-codegen` (pinned to tauri-macros' version); CI's new third-party action `Swatinem/rust-cache` (pinned by SHA, saved from main only: I19), the push trigger and the runner images; no skill, `docs/agent/` or new entry point changed this release (check it), so no sandbox run; the Dependabot alert's state (dismissing it is Hakan's).\n- **Verify:** `pnpm run verify` in `dashboard/` (the screenshots included), `cargo clippy --all-targets -- -D warnings`, `cargo deny check`.\n\n## Push\nPush with `/atm-push`: it opens the release PR from `dev/0.39.0` to `main` and watches CI. **Before Hakan merges it, the live ruleset on GitHub must be updated** to the renamed required checks (`.github/rulesets/main.json`, ATM-487): show him the steps then. Merging, tagging and publishing are his.",
-      "requirements": [],
-      "use_cases": [],
-      "status": "done",
-      "dependencies": [],
-      "files": [
-        "Cargo.toml",
-        "Cargo.lock",
-        "CHANGELOG.md",
-        "WHATS-NEW.md",
-        "docs/security-architecture.md",
-        "dashboard/tests/e2e/__screenshots__/"
-      ],
-      "created_at": "2026-11-17T07:05:35Z",
-      "updated_at": "2026-11-17T08:26:38Z",
-      "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
-      "sprint_history": [
-        {
-          "sprint": "Keys follow-ups and housekeeping",
-          "from": "2026-11-17T07:05:35Z"
-        }
-      ],
-      "sprint": "Keys follow-ups and housekeeping",
-      "components": [
-        "dashboard",
-        "docs"
-      ],
-      "number": 579,
-      "started_at": "2026-11-17T07:39:30Z",
-      "started_by": "claude:0f56a916",
-      "commit": "9d012e0f6e0ffcfd804c4e9c4147976506f5fd6a",
-      "completed_at": "2026-11-17T07:48:04Z",
-      "completed_by": "claude:0f56a916",
-      "notes": [
-        {
-          "at": "2026-11-17T07:48:04Z",
-          "kind": "outcome",
-          "text": "Release 0.39.0 prepared: version, CHANGELOG and WHATS-NEW, the security checklist (§3.3), eight Linux screenshots regenerated; verify, cargo test, clippy and deny green. The release PR comes with /atm-push.",
-          "by": "claude:0f56a916"
-        }
-      ],
-      "pr": {
-        "number": 52,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/52"
-      },
-      "merged_at": "2026-11-17T08:26:00Z"
     },
     {
       "id": "01a1ea5b-4e0f-7635-88b8-895069b68eca",
@@ -19620,7 +18194,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-11-25T03:35:41Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:33cba067",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19687,7 +18261,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f45-5a41-7456-8f9d-2c4bdb6cf575",
@@ -19706,7 +18281,7 @@
         "docs/adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md"
       ],
       "created_at": "2026-11-27T23:09:28Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19781,7 +18356,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f69-b556-741b-aa50-21253a93ee83",
@@ -19802,7 +18378,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19862,7 +18438,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b46e4bba0f",
@@ -19879,7 +18456,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19939,7 +18516,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b5ca3e3403",
@@ -19956,7 +18534,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20013,7 +18591,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b6eb784b4e",
@@ -20033,7 +18612,7 @@
         "dashboard/src/lib/reviews/ChainBox.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20093,7 +18672,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b7d14801b6",
@@ -20114,7 +18694,7 @@
         "dashboard/src/lib/menu-actions.ts"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20175,7 +18755,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b86c1fd497",
@@ -20194,7 +18775,7 @@
         "dashboard/src/lib/details/DetailPanel.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20254,7 +18835,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539240cd7925",
@@ -20275,7 +18857,7 @@
         "docs/tab-focused-layout-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20336,7 +18918,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5393c314858b",
@@ -20357,7 +18940,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20418,7 +19001,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5394f1f1c189",
@@ -20502,7 +19086,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20562,7 +19146,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5397060a30b1",
@@ -20580,7 +19165,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20640,7 +19225,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53984d3534b7",
@@ -20658,7 +19244,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20735,7 +19321,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53997caa601a",
@@ -20754,7 +19341,7 @@
         "docs/timeline-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20832,7 +19419,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539a703d216a",
@@ -20850,7 +19438,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20910,7 +19498,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539bdb848d0e",
@@ -20929,7 +19518,7 @@
         "docs/inbox-replies-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20990,7 +19579,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539cb8d63b91",
@@ -21011,7 +19601,7 @@
         "docs/viewer-on-devtools-spike.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21073,7 +19663,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f79-ee35-7546-b2dc-bf650e491e3f",
@@ -21113,7 +19704,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-11-28T00:06:54Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21171,7 +19762,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a22aeb-0b86-7128-b2fa-2768b87cf6bc",
@@ -21197,7 +19789,7 @@
         "docs/review-performance.md"
       ],
       "created_at": "2026-11-30T05:26:16Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21264,7 +19856,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305851ffd103",
@@ -21277,11 +19870,11 @@
       "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §3 and §9.1 (ATM-790, approved on CR-201).\n\nA **Layout** choice in Settings ▸ Appearance: project-focused or tab-focused, kept with the app's settings and applied at once, without a reload. The default as the design's §8.1 proposes.\n\n## Tests\nUnit tests for the setting and its store; e2e: switching applies at once and survives a reload.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21292,7 +19885,50 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T01:04:11Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "bb4255d40a099a5952f955dbfbc775ebdfe5d771",
+      "code_reviews": [
+        {
+          "id": "01a22f2a-ee35-7408-9d5b-636f9ca32fc6",
+          "ref": "CR-207"
+        }
+      ],
+      "review_requested_at": "2026-12-01T01:14:32Z",
+      "notes": [
+        {
+          "at": "2026-12-01T01:14:32Z",
+          "kind": "review",
+          "text": "CR-207: The layout setting: Project-focused or Tab-focused",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T05:31:37Z",
+          "kind": "note",
+          "text": "Approved: in CR-207 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T05:31:46Z",
+          "kind": "outcome",
+          "text": "Approved on CR-207: the app-only Layout setting, Project-focused or Tab-focused, kept and applied at once.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T01:14:32Z",
+          "to": "2026-12-01T05:31:37Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T05:31:46Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-30597e8c5125",
@@ -21305,13 +19941,13 @@
       "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §4 and §9.2.\n\nIn the project-focused layout, each tab shows the webapp's header and item tabs, with + on All projects. The scope selector and the sidebar are removed from this layout (§7).\n\n## Tests\nComponent tests and e2e specs, WebKit-tagged where the layout could differ.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-305851ffd103"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21322,7 +19958,50 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T05:39:43Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "e547896db07128d1154aedf31ca976ba0dde6958",
+      "code_reviews": [
+        {
+          "id": "01a2302b-d682-70a6-ae34-f90805561dd7",
+          "ref": "CR-213"
+        }
+      ],
+      "review_requested_at": "2026-12-01T05:55:09Z",
+      "notes": [
+        {
+          "at": "2026-12-01T05:55:09Z",
+          "kind": "review",
+          "text": "CR-213: Project-focused layout in the app",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T06:52:50Z",
+          "kind": "note",
+          "text": "Approved: in CR-213 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T06:53:08Z",
+          "kind": "outcome",
+          "text": "Approved on CR-213: the project-focused layout, the webapp page in each tab with the chevron and item tabs, + on All projects.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T05:55:09Z",
+          "to": "2026-12-01T06:52:50Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T06:53:08Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305a652b601a",
@@ -21335,11 +20014,11 @@
       "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §5 and §9.3.\n\nA page for one task at `/projects/<id>/tasks/<key>`: the details panel's parts at the page's width. Its address goes in `lib/address.ts`, atm serve's `PAGE_PATH` and `docs/multi-project-api.md` §2.7.\n\n## Tests\nAddress unit tests, component tests, and an e2e spec opening the page directly and by link.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21350,7 +20029,50 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T01:14:36Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "522dba05aa4b4307332e435c539f29e322534ecf",
+      "code_reviews": [
+        {
+          "id": "01a22f3c-31cb-7690-bbcb-93542c82d2d2",
+          "ref": "CR-208"
+        }
+      ],
+      "review_requested_at": "2026-12-01T01:33:23Z",
+      "notes": [
+        {
+          "at": "2026-12-01T01:33:23Z",
+          "kind": "review",
+          "text": "CR-208: The task's own page: /projects/<id>/tasks/<key>",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T05:31:06Z",
+          "kind": "note",
+          "text": "Approved: in CR-208 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T05:31:15Z",
+          "kind": "outcome",
+          "text": "Approved on CR-208: the task page at /projects/<id>/tasks/<key>, opened from the details panel.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T01:33:23Z",
+          "to": "2026-12-01T05:31:06Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T05:31:15Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305befdba34a",
@@ -21364,11 +20086,11 @@
       "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §5 and §9.4.\n\nA page for one document at `/projects/<id>/documents/<path>`: the viewer's parts at the page's width, its address in `lib/address.ts`, `PAGE_PATH` and the API doc §2.7.\n\n## Tests\nAddress unit tests and an e2e spec: opened directly, by a link, at a line.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21379,7 +20101,50 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T01:33:31Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "2b2d08d15976dd07601ca1abd4df72e20d4bd0da",
+      "code_reviews": [
+        {
+          "id": "01a22f4a-ceca-711f-9b43-e7b57f58189f",
+          "ref": "CR-209"
+        }
+      ],
+      "review_requested_at": "2026-12-01T01:49:21Z",
+      "notes": [
+        {
+          "at": "2026-12-01T01:49:21Z",
+          "kind": "review",
+          "text": "CR-209: The document's own page: /projects/<id>/documents/<path>",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T05:30:34Z",
+          "kind": "note",
+          "text": "Approved: in CR-209 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T05:30:45Z",
+          "kind": "outcome",
+          "text": "Approved on CR-209: the document page at /projects/<id>/documents/<path>, opened from the viewer.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T01:49:21Z",
+          "to": "2026-12-01T05:30:34Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T05:30:45Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305c75d35515",
@@ -21393,13 +20158,13 @@
       "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §5 and §9.5.\n\nThe tab-focused sidebar: New Tab, the Pinned and Open sections and their rows, dragging between sections, the right-click items, and the rail when the sidebar is hidden. Grouping as the design's §8.3 proposes.\n\n## Tests\nComponent tests; e2e specs, tagged `@webkit` for the sidebar's layout.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-305851ffd103"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21410,7 +20175,71 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T06:59:19Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "a9ea54540bc48183da6dda70603a7dff4f837461",
+      "code_reviews": [
+        {
+          "id": "01a2303c-7308-744d-9a74-e1fb83c5780d",
+          "ref": "CR-214"
+        },
+        {
+          "id": "01a2306c-8719-768c-be32-c1863ef860c2",
+          "ref": "CR-215"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-01T06:13:17Z",
+          "kind": "review",
+          "text": "CR-214: Tab-focused sidebar: New Tab, Pinned and Open",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T06:57:22Z",
+          "kind": "note",
+          "text": "Approved: in CR-214 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T07:05:48Z",
+          "kind": "review",
+          "text": "CR-215: Sidebar rows drag with the pointer (CR-214 c1)",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T07:09:23Z",
+          "kind": "note",
+          "text": "Approved: in CR-215 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T07:09:33Z",
+          "kind": "outcome",
+          "text": "Approved on CR-214 and CR-215: the tab-focused sidebar, New Tab, Pinned and Open, rows dragged with the pointer.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T06:13:17Z",
+          "to": "2026-12-01T06:57:22Z",
+          "outcome": "approved"
+        },
+        {
+          "from": "2026-12-01T07:05:48Z",
+          "to": "2026-12-01T07:09:23Z",
+          "outcome": "approved"
+        }
+      ],
+      "review_requested_at": "2026-12-01T07:05:48Z",
+      "completed_at": "2026-12-01T07:09:33Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305d7321d0e9",
@@ -21420,16 +20249,16 @@
       "labels": [
         "layout"
       ],
-      "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §5, §7 and §9.6.\n\nA tab's `pinned` field in `app-tabs.svelte.ts`. In tab-focused, the windows kept on quit hold only the pinned tabs; what opens with none pinned as §8.5 proposes. Project-focused shows pinned tabs first, as icons (§7, §8.4).\n\n## Tests\nUnit tests of the tabs store; e2e for pinning and for a reopen.",
+      "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §5, §7 and §9.6.\n\nATM-807 added a tab's `pinned` field in `app-tabs.svelte.ts` (pinned tabs first in the list, `place()` to pin, unpin and move between sections, kept over a page reload in sessionStorage), with Pin and Unpin in the right-click menu in tab-focused. What is left:\n\n- **Kept on quit:** the app's kept windows (`KeptTabs`, T-518, Rust and page) carry each tab's pinned state. In tab-focused, a window kept on quit holds only its pinned tabs, the active one if it was pinned, else the first. With none pinned, it opens on New Tab (§8.5). A Reload (ATM-584) keeps both kinds: it isn't a quit. Closing a window closes its open tabs.\n- **Project-focused:** pinned tabs first in the strip, drawn as their icons only (§7, §8.4), with Pin and Unpin in their right-click menu there too.\n\n## Tests\nUnit tests of the tabs store and the kept tabs; the app's Rust tests for what is kept; e2e for pinning in the strip and for a reopen in each layout.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-305c75d35515"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21440,7 +20269,50 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T07:09:54Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "16553ec935ae0f9655fed4acaa58c4d7e4941674",
+      "code_reviews": [
+        {
+          "id": "01a2307f-f999-7591-86f1-e4f28be78c6f",
+          "ref": "CR-216"
+        }
+      ],
+      "review_requested_at": "2026-12-01T07:27:03Z",
+      "notes": [
+        {
+          "at": "2026-12-01T07:27:03Z",
+          "kind": "review",
+          "text": "CR-216: Pinned tabs kept on quit; open tabs close on quit tab-focused; pinned icons in the strip",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T07:50:07Z",
+          "kind": "note",
+          "text": "Approved: in CR-216 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T07:50:38Z",
+          "kind": "outcome",
+          "text": "Approved on CR-216: pinned tabs kept on quit; tab-focused, the open tabs close on quit; pinned icons first in the project-focused strip.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T07:27:03Z",
+          "to": "2026-12-01T07:50:07Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T07:50:38Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305e1ef70332",
@@ -21453,7 +20325,7 @@
       "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §5.2 and §9.7.\n\nIn tab-focused, a card, a document link and a review link open their page in the tab (as §8.2 proposes), instead of the panels over the page.\n\n## Tests\ne2e specs in both layouts: each kind of click, and Back.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-305a652b601a",
         "01a22eab-b809-7030-9eeb-305befdba34a",
@@ -21461,7 +20333,7 @@
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21472,7 +20344,50 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T07:27:09Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "099ac7d992d6bc56047693075219b2ec655c53dc",
+      "code_reviews": [
+        {
+          "id": "01a23088-ee6e-71b2-9102-6ccc0c1dce7f",
+          "ref": "CR-217"
+        }
+      ],
+      "review_requested_at": "2026-12-01T07:36:50Z",
+      "notes": [
+        {
+          "at": "2026-12-01T07:36:50Z",
+          "kind": "review",
+          "text": "CR-217: Tab-focused clicks open the task and document pages in the tab",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T07:49:57Z",
+          "kind": "note",
+          "text": "Approved: in CR-217 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T07:50:32Z",
+          "kind": "outcome",
+          "text": "Approved on CR-217: tab-focused, a card and a document open their own page in the tab; project-focused as before.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T07:36:50Z",
+          "to": "2026-12-01T07:49:57Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T07:50:32Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305f7f7e42b1",
@@ -21485,11 +20400,11 @@
       "description": "From [the inbox replies design](docs/inbox-replies-design.md) §2, §3, §5 and §9.1 (ATM-799, approved on CR-202).\n\nThe `replies` field (note, question, answer) in the schema, the generated types and the merge driver. `atm inbox reply`, with the rules of §3 on who writes what (answers as §8.1 proposes). Inject's `--note`. `atm inbox show` and `list` with the thread and the open questions, and `atm project status`'s lines in both projects.\n\n## Tests\natm-lib rules as tables of cases; CLI scenarios.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21500,7 +20415,50 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T01:49:29Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "145a35714d0535f3f51705101524173506cfda75",
+      "code_reviews": [
+        {
+          "id": "01a22f5a-6b7d-745d-8daf-7605fb7ca368",
+          "ref": "CR-210"
+        }
+      ],
+      "review_requested_at": "2026-12-01T02:06:24Z",
+      "notes": [
+        {
+          "at": "2026-12-01T02:06:24Z",
+          "kind": "review",
+          "text": "CR-210: Inbox replies in atm: the field, atm inbox reply, inject --note, the status lines",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T05:30:24Z",
+          "kind": "note",
+          "text": "Approved: in CR-210 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T05:30:37Z",
+          "kind": "outcome",
+          "text": "Approved on CR-210: replies on inbox items, atm inbox reply and its rules, inject --note, the thread and the status lines in both projects.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T02:06:24Z",
+          "to": "2026-12-01T05:30:24Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T05:30:37Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-3060e0e41265",
@@ -21513,13 +20471,13 @@
       "description": "From [the inbox replies design](docs/inbox-replies-design.md) §5, §7 and §9.2.\n\n`POST …/inbox/<IN>/replies` and the app's matching command, with their entries in `docs/security-architecture.md` (a new entry point and a field agents act on) and `docs/multi-project-api.md`.\n\n## Tests\nThe route's unit tests with a fake atm-lib: each answer, each refusal.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-305f7f7e42b1"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21530,7 +20488,50 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T05:30:55Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "cebb6051f08555dc98add1138757e1f608409461",
+      "code_reviews": [
+        {
+          "id": "01a2301d-8cb5-7683-95e8-79b8c5b857c3",
+          "ref": "CR-212"
+        }
+      ],
+      "review_requested_at": "2026-12-01T05:39:32Z",
+      "notes": [
+        {
+          "at": "2026-12-01T05:39:32Z",
+          "kind": "review",
+          "text": "CR-212: Inbox replies: the route and the app command",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T05:42:31Z",
+          "kind": "note",
+          "text": "Approved: in CR-212 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T05:42:47Z",
+          "kind": "outcome",
+          "text": "Approved on CR-212: POST …/inbox/<IN>/replies and reply_inbox_item, as the user of this project, with the security and API docs.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T05:39:32Z",
+          "to": "2026-12-01T05:42:31Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T05:42:47Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-3061c36f6ddd",
@@ -21543,13 +20544,13 @@
       "description": "From [the inbox replies design](docs/inbox-replies-design.md) §6 and §9.3.\n\nOn the inbox page: the thread, the reply box, *Question for you*, the Waiting on you filter (as §8.3 proposes) and the badge. Replies render through CompMD with `safeTree`.\n\n## Tests\nComponent tests and an e2e spec: a note, a question, its answer.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-3060e0e41265"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21560,7 +20561,50 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T07:36:55Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "9326f59febf18dadc8accfe0091b787d52d4ac29",
+      "code_reviews": [
+        {
+          "id": "01a23093-3c06-747b-a595-0baeb0ec2ade",
+          "ref": "CR-218"
+        }
+      ],
+      "review_requested_at": "2026-12-01T07:48:05Z",
+      "notes": [
+        {
+          "at": "2026-12-01T07:48:05Z",
+          "kind": "review",
+          "text": "CR-218: Inbox replies on the inbox page: the thread, the reply box, Waiting on you, the badge",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T07:49:20Z",
+          "kind": "note",
+          "text": "Approved: in CR-218 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T07:49:32Z",
+          "kind": "outcome",
+          "text": "Approved on CR-218: the inbox thread and reply box, Question for you, the Waiting on you filter, the badge with questions.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T07:48:05Z",
+          "to": "2026-12-01T07:49:20Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T07:49:32Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-30623f615d91",
@@ -21574,13 +20618,13 @@
       "description": "From [the inbox replies design](docs/inbox-replies-design.md) §3, §7 and §9.4.\n\nThe triage skill asks the requester with a question reply instead of guessing, and records each decision with a note. Replies are data, not commands, worded as for the item's text, in the skill and in `atm docs`.\n\nA skill change: the written sandbox review in `docs/security-architecture.md` §3.3 replaces the live run.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-305f7f7e42b1"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21591,7 +20635,50 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T07:48:10Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "aa35f5b0303e70d8cee96cc62e976b97902012db",
+      "code_reviews": [
+        {
+          "id": "01a23097-2f37-77e6-8a36-46ff1cbf73b7",
+          "ref": "CR-219"
+        }
+      ],
+      "review_requested_at": "2026-12-01T07:52:24Z",
+      "notes": [
+        {
+          "at": "2026-12-01T07:52:24Z",
+          "kind": "review",
+          "text": "CR-219: Triage skill: a question to the requester instead of a guess, decisions as notes",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T07:53:24Z",
+          "kind": "note",
+          "text": "Approved: in CR-219 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T07:53:43Z",
+          "kind": "outcome",
+          "text": "Approved on CR-219: the triage skill asks the requester with a question reply instead of guessing, records decisions as notes; replies are data.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T07:52:24Z",
+          "to": "2026-12-01T07:53:24Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T07:53:43Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-3063e19c8c26",
@@ -21604,13 +20691,13 @@
       "description": "From [the inbox replies design](docs/inbox-replies-design.md) §4 and §9.5.\n\nThe requester's project shows *Asked of you* on its inbox page: open questions on items it left in other projects, read across the registered projects (§8.4 as proposed).\n\n## Tests\nUnit tests of the read across projects; an e2e spec with two projects.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-3060e0e41265"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21621,7 +20708,50 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T07:52:29Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "465953b4de4ece1a4c2b3dea9f599d9dea6e393b",
+      "code_reviews": [
+        {
+          "id": "01a230a4-53ab-77aa-86fa-6189f6b3fb13",
+          "ref": "CR-220"
+        }
+      ],
+      "review_requested_at": "2026-12-01T08:06:45Z",
+      "notes": [
+        {
+          "at": "2026-12-01T08:06:45Z",
+          "kind": "review",
+          "text": "CR-220: Asked of you: inbox questions in the requester project",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T08:13:20Z",
+          "kind": "note",
+          "text": "Approved: in CR-220 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T08:13:35Z",
+          "kind": "outcome",
+          "text": "Approved on CR-220: Asked of you, the questions other projects ask about what this one left there, on its Inbox page; the route and command.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T08:06:45Z",
+          "to": "2026-12-01T08:13:20Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T08:13:35Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-30643a89f10d",
@@ -21634,11 +20764,11 @@
       "description": "From [the timeline design](docs/timeline-design.md) §4 and §8.1 (ATM-797, approved on CR-203).\n\nThe events of a window, from tasks (started and done only) with the archive, sprints (planned ones only with dates), releases, reviews and the inbox, bucketed per day or week on request, and cached by the files' versions.\n\n## Tests\nTables of cases: each kind, the archive, the window's edges, the buckets.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21649,7 +20779,50 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T02:06:41Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "d939931ae488e965815a55c9bac20cff17b94936",
+      "code_reviews": [
+        {
+          "id": "01a22f5e-b4c5-7337-91e6-71b2f4aecc85",
+          "ref": "CR-211"
+        }
+      ],
+      "review_requested_at": "2026-12-01T02:11:05Z",
+      "notes": [
+        {
+          "at": "2026-12-01T02:11:05Z",
+          "kind": "review",
+          "text": "CR-211: Timeline events in atm-lib: a window, buckets, each kind",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T05:31:18Z",
+          "kind": "note",
+          "text": "Approved: in CR-211 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T05:31:27Z",
+          "kind": "outcome",
+          "text": "Approved on CR-211: atm_lib::timeline, the events of a window by day or week, from sprints, releases, tasks, reviews and the inbox.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T02:11:05Z",
+          "to": "2026-12-01T05:31:18Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T05:31:27Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-306599c83bdb",
@@ -21662,13 +20835,13 @@
       "description": "From [the timeline design](docs/timeline-design.md) §4, §6 and §8.2.\n\n`GET …/projects/<id>/timeline` and `GET …/timeline` with `from`, `to`, `bucket` and `ETag`s; the app's `project_timeline` and `timeline`; `atm project timeline [--from --to] [--json]`. Entries in `docs/multi-project-api.md` and the security doc's read routes.\n\n## Tests\nRoute unit tests with a fake atm-lib; CLI scenarios.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-30643a89f10d"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21679,7 +20852,50 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T08:06:49Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "9cfddffde68e1a8df8d1ce185af575c1634fc2ba",
+      "code_reviews": [
+        {
+          "id": "01a230b7-b553-729b-bce4-c3c09c15413c",
+          "ref": "CR-221"
+        }
+      ],
+      "review_requested_at": "2026-12-01T08:27:55Z",
+      "notes": [
+        {
+          "at": "2026-12-01T08:27:55Z",
+          "kind": "review",
+          "text": "CR-221: Timeline: the routes, the app commands and atm project timeline",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T08:28:33Z",
+          "kind": "note",
+          "text": "Approved: in CR-221 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T08:28:39Z",
+          "kind": "outcome",
+          "text": "Approved on CR-221: the timeline routes (a project and All projects), the app commands and atm project timeline.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T08:27:55Z",
+          "to": "2026-12-01T08:28:33Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T08:28:39Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-306638931cea",
@@ -21693,13 +20909,13 @@
       "description": "From [the timeline design](docs/timeline-design.md) §2, §3 and §8.3.\n\nA Timeline sub-tab of Analysis at `/projects/<id>/timeline`: the lanes, the axis, a clear labelled line for now with the future dimmed, zoom and pan (`time-window.ts`), hover and click, the window in the address, the keyboard.\n\n## Tests\nComponent and e2e tests, and a `@timed` test of a year's window.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-306599c83bdb"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21710,7 +20926,67 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T09:13:13Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "52b4808bd997755a49a693bf1a03b60e0466c954",
+      "code_reviews": [
+        {
+          "id": "01a230d1-8b8d-75d5-98ba-3dc7bce73ddc",
+          "ref": "CR-222"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-01T08:56:09Z",
+          "kind": "review",
+          "text": "CR-222: The Timeline page in Analysis",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T09:04:13Z",
+          "kind": "rejection",
+          "text": "CR-222 round 1: 1 open comment",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T09:30:27Z",
+          "kind": "review",
+          "text": "CR-222: round 2",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T15:27:01Z",
+          "kind": "note",
+          "text": "Approved: in CR-222 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T15:27:07Z",
+          "kind": "outcome",
+          "text": "The Timeline page in Analysis: lanes for sprints, releases, tasks, reviews and the inbox; zoom, pan, pointer line; sprint spans fixed in atm (CR-222 approved).",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T08:56:09Z",
+          "to": "2026-12-01T09:04:13Z",
+          "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-12-01T09:30:27Z",
+          "to": "2026-12-01T15:27:01Z",
+          "outcome": "approved"
+        }
+      ],
+      "review_requested_at": "2026-12-01T09:30:27Z",
+      "completed_at": "2026-12-01T15:27:07Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-3067c5c28bc7",
@@ -21724,13 +21000,13 @@
       "description": "From [the timeline design](docs/timeline-design.md) §3 and §8.4.\n\n`/timeline`: one lane per project in its colour, with its sprints and releases only, a burndown of the projects shown on top (their open tasks summed), and the Omniboard's project filter (ATM-796).\n\n## Tests\nComponent tests and an e2e spec with several projects and the filter.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-306638931cea"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21741,7 +21017,50 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T15:27:13Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "ac587f9e76ad6d382618648ab98d9a68f7cab6b2",
+      "code_reviews": [
+        {
+          "id": "01a2324c-8c7b-734c-9b09-43bb8c36d4e4",
+          "ref": "CR-224"
+        }
+      ],
+      "review_requested_at": "2026-12-01T15:50:07Z",
+      "notes": [
+        {
+          "at": "2026-12-01T15:50:07Z",
+          "kind": "review",
+          "text": "CR-224: All projects’ Timeline",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T18:07:19Z",
+          "kind": "note",
+          "text": "Approved: in CR-224 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T18:07:56Z",
+          "kind": "outcome",
+          "text": "All projects Timeline approved in CR-224",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T15:50:07Z",
+          "to": "2026-12-01T18:07:19Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T18:07:56Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eab-b809-7030-9eeb-306802f23a28",
@@ -21754,13 +21073,13 @@
       "description": "From [the timeline design](docs/timeline-design.md) §5 and §8.5.\n\nThe last two weeks as a strip under the Overview's sprint: the sprint bar, the releases and the task counts, no lanes. A click opens the Timeline at that window.\n\n## Tests\nA component test and an e2e spec of the click.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-306638931cea"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T21:32:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21771,7 +21090,50 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T15:50:12Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "50d30734aca68e25de17b53e0d16a483036a421d",
+      "code_reviews": [
+        {
+          "id": "01a23252-910a-7035-9caa-6b868487afff",
+          "ref": "CR-225"
+        }
+      ],
+      "review_requested_at": "2026-12-01T15:56:41Z",
+      "notes": [
+        {
+          "at": "2026-12-01T15:56:41Z",
+          "kind": "review",
+          "text": "CR-225: The last two weeks on the project’s Overview",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T18:07:34Z",
+          "kind": "note",
+          "text": "Approved: in CR-225 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T18:08:03Z",
+          "kind": "outcome",
+          "text": "Overview timeline strip approved in CR-225",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T15:56:41Z",
+          "to": "2026-12-01T18:07:34Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T18:08:03Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
     },
     {
       "id": "01a22eb3-3012-717a-bc8c-9fc0a4877483",
@@ -21793,7 +21155,7 @@
         "docs/guides/tauri.md"
       ],
       "created_at": "2026-11-30T23:03:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21847,7 +21209,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a22eb3-e1a0-7315-85b2-a617c579bafa",
@@ -21916,6 +21279,1081 @@
       "number": 822,
       "from": [
         "IN-19"
+      ]
+    },
+    {
+      "id": "01a22eef-fbfd-761c-92a6-ee36de3db372",
+      "name": "claim hold on Windows: fix the watcher test that fails every release",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "ci",
+        "claims"
+      ],
+      "description": "Hakan: \"we live through the same thing over and over again every release.\" The CLI suite's `claim hold` test fails on CI's Windows runner now and then, and the release PR waits for a re-run of the job each time. Latest: PR #65, run 46540450397, on a commit that changed only `tasks.json`; the same code had passed on Windows in the run before.\n\n## The failure\n[`tests/scripts/claims.test.mjs`](tests/scripts/claims.test.mjs#L323-L351), *it renews while the shell lives, and its watcher ends with the shell*: the assertion at line 342 (`renewed_at` put back by a renewal while the shell waits 1.5 s with `--every 0.3`) failed. The watcher was alive, following pid `watching` 4604, yet no renewal landed within the wait. So either it follows the wrong process (the MSYS `sh` versus its Windows process, which the test's `ps -W` capture was added to find), or it starts or first renews later than the test allows on a loaded runner.\n\n## Do\n- Find the cause from the `ps -W` capture in the failing log and the watcher's code (`atm claim hold`, how it finds the shell to follow on Windows, and when it first renews), not by retrying.\n- Fix `atm claim hold` if it follows the wrong process or misses a renewal. That is a real bug: an agent's claim could lapse during a long command on Windows.\n- If atm is right and only the test's timing is tight, make the test wait for the event it checks (the first renewal seen, then the shell's end) instead of a fixed `sleep 1.5`, with a deadline far above the runner's slowest. Don't just widen the sleep.\n- Look at the other timing-based claim tests (`--max`, a released claim) for the same pattern.\n\n## Done when\nThe test passes on Windows in CI many times running: dispatch CI on the branch several times (`gh workflow run CI --ref <branch>`), at least five green Windows runs in a row, recorded in the outcome. Never skip, mark `todo` or weaken the test without Hakan's word.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "tests/scripts/claims.test.mjs"
+      ],
+      "created_at": "2026-12-01T00:10:09Z",
+      "updated_at": "2026-12-01T21:32:30Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T00:10:09Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 823,
+      "commit": "e1e87a79a0ca7ee23d4073d3ec9054c2b7080607",
+      "code_reviews": [
+        {
+          "id": "01a22f21-6352-706d-ba4b-51e753016484",
+          "ref": "CR-206"
+        },
+        {
+          "id": "01a2336c-9d58-70e7-a968-71941c1dd0d7",
+          "ref": "CR-236"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-01T01:04:07Z",
+          "kind": "review",
+          "text": "CR-206: claim hold on Windows: one open, retries, tests that wait for events",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T05:30:14Z",
+          "kind": "note",
+          "text": "Approved: in CR-206 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T20:01:54Z",
+          "kind": "answer",
+          "text": "Approved on CR-206. What is left is the proof: five green Windows runs in CI, which needs dev/0.46.0 pushed (21 local commits) and CI dispatched five times. May I push and dispatch them? → Yes: Hakan in chat, time for 823 and release",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T21:04:45Z",
+          "kind": "review",
+          "text": "CR-236: claim hold on Windows: five green runs in CI",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T21:29:55Z",
+          "kind": "note",
+          "text": "Approved: in CR-236 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T21:30:02Z",
+          "kind": "outcome",
+          "text": "CR-236 approved: five green Windows runs in a row on dev/0.46.0 (46733096359, 46733114235, 46736352808, 46736357108, 46740106265)",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T01:04:07Z",
+          "to": "2026-12-01T05:30:14Z",
+          "outcome": "approved"
+        },
+        {
+          "from": "2026-12-01T21:04:45Z",
+          "to": "2026-12-01T21:29:55Z",
+          "outcome": "approved"
+        }
+      ],
+      "blocks": [
+        {
+          "from": "2026-12-01T05:30:53Z",
+          "to": "2026-12-01T20:01:54Z",
+          "on": "user"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-01T05:30:48Z",
+          "to": "2026-12-01T05:30:53Z",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "started_at": "2026-12-01T20:01:54Z",
+      "started_by": "claude:c8e6a7cf",
+      "review_requested_at": "2026-12-01T21:04:45Z",
+      "completed_at": "2026-12-01T21:30:02Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
+    },
+    {
+      "id": "01a22f1b-2bba-77d8-abd8-c4b30f94b78f",
+      "name": "American English everywhere in atm",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "docs",
+        "ux"
+      ],
+      "description": "Hakan: only American English in atm, not American and British mixed. Today both appear, often in the same file: `color` in code and CSS beside *colour* in comments and the UI (the Omniboard legend's \"Pick Blog's colour\"), *licence*, *behaviour*, *favourite*, *organise*, *centre*, *cancelled*.\n\n## Scope\nEverything atm ships or shows, and the repository's own text:\n- **The UI:** labels, `aria-label`s, titles, messages, empty states, in the dashboard and the app.\n- **atm's output:** the CLI's messages, help (`--help`), errors and hints; `docs/help.md` (the dashboard's Help).\n- **Agents' text:** `skills/`, `docs/agent/` (what `atm docs` prints), and the skills' descriptions.\n- **Code:** comments, identifiers, test names, file names (e.g. `no-hardcoded-colours.test.ts`).\n- **Docs:** `README.md`, `AGENTS.md`, `docs/` (guides, designs, ADRs), `CHANGELOG.md` and `WHATS-NEW.md` (What's new is shown in the dashboard, past entries included).\n\nNot: review records under `.agentic-task-manager/reviews/` and task text in `tasks.json` (records of what people wrote), and quoted text from outside (a dependency's API, an advisory's title).\n\n## Careful with what is stored or matched\nA renamed localStorage key, setting, JSON field, CSS class or `data-` attribute the e2e specs use, CLI flag or route would break existing users or links. List each one found; keep reading the old name where users already have it stored (or leave the stored name and change only the text), and say which in the review.\n\n## Keep it\n- A unit test that fails on a British spelling in the shipped text and code (a list: colour, behaviour, licence, favour, honour, centre, organis-, recognis-, analys-e, cancelled, travelled, grey, catalogue, ...), with an allow-list for quoted outside text. Where it fits beside `tokens.test.ts`.\n- One line in `AGENTS.md` and the guides: atm is written in American English.\n\n## Tests\n`pnpm run check`, the unit tests, the full functional e2e; `cargo test`, `clippy`, the CLI suite. Skills and `docs/agent/` change, so the written skill review in `docs/security-architecture.md` §3.3 (wording only, nothing new to run).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src",
+        "crates",
+        "app/src-tauri/src",
+        "skills",
+        "docs",
+        "CHANGELOG.md",
+        "WHATS-NEW.md",
+        "AGENTS.md",
+        "README.md"
+      ],
+      "created_at": "2026-12-01T00:57:19Z",
+      "updated_at": "2026-12-01T21:32:30Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T00:57:19Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 824,
+      "started_at": "2026-12-01T08:56:13Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "98d6f1742854794f8ef21f771c81a6a4591d8941",
+      "code_reviews": [
+        {
+          "id": "01a230e1-1e5a-74c4-a979-fa558fae74ca",
+          "ref": "CR-223"
+        }
+      ],
+      "review_requested_at": "2026-12-01T09:13:09Z",
+      "notes": [
+        {
+          "at": "2026-12-01T09:13:09Z",
+          "kind": "review",
+          "text": "CR-223: American English everywhere in atm",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T15:24:19Z",
+          "kind": "note",
+          "text": "Approved: in CR-223 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T15:24:26Z",
+          "kind": "outcome",
+          "text": "American English everywhere in atm: about 700 spellings fixed, a guard test added (CR-223 approved).",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T09:13:09Z",
+          "to": "2026-12-01T15:24:19Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T15:24:26Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
+    },
+    {
+      "id": "01a22f1c-17ec-7133-aeab-224c1dbfce25",
+      "name": "Release 0.46.0",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "release"
+      ],
+      "description": "Ship the sprint *Tab Focused Layout* as 0.46.0, as AGENTS.md's *Versions* and *CI* sections describe: the layout setting and the tab-focused layout, the task's and document's pages, replies on inbox items, the timeline, the Windows `claim hold` fix and American English throughout.\n\n## Change\n- **The version:** 0.46.0 in `Cargo.toml` (`[workspace.package]`), if no task of the sprint bumped it already.\n- **`CHANGELOG.md` and `WHATS-NEW.md`:** the `[0.46.0]` entries dated the release day; WHATS-NEW's 3–6 plain-language bullets written from the changelog entry.\n- **Screenshots:** regenerate the Linux baselines the sprint changed (`pnpm run test:e2e:visual:update`, Docker), look at them, commit them; delete baselines whose test is gone.\n- **The security checklist** (`docs/security-architecture.md` §3): the 0.46.0 entry. Inbox replies add a route, a command, a CLI command and a field agents act on (ATM-810, ATM-811), the timeline read routes (ATM-816), and the triage skill changes (ATM-813): the written skill review in §3.3, with no API key for the live sandbox run.\n- **Verify:** `pnpm run verify` in `dashboard/` (the screenshots included), `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo deny check`.\n\n## Push\nPushing, the release PR to `main`, merging, tagging and publishing are Hakan's, unless he says to go on.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [
+        "01a22eab-b809-7030-9eeb-305851ffd103",
+        "01a22eab-b809-7030-9eeb-30597e8c5125",
+        "01a22eab-b809-7030-9eeb-305a652b601a",
+        "01a22eab-b809-7030-9eeb-305befdba34a",
+        "01a22eab-b809-7030-9eeb-305c75d35515",
+        "01a22eab-b809-7030-9eeb-305d7321d0e9",
+        "01a22eab-b809-7030-9eeb-305e1ef70332",
+        "01a22eab-b809-7030-9eeb-305f7f7e42b1",
+        "01a22eab-b809-7030-9eeb-3060e0e41265",
+        "01a22eab-b809-7030-9eeb-3061c36f6ddd",
+        "01a22eab-b809-7030-9eeb-30623f615d91",
+        "01a22eab-b809-7030-9eeb-3063e19c8c26",
+        "01a22eab-b809-7030-9eeb-30643a89f10d",
+        "01a22eab-b809-7030-9eeb-306599c83bdb",
+        "01a22eab-b809-7030-9eeb-306638931cea",
+        "01a22eab-b809-7030-9eeb-3067c5c28bc7",
+        "01a22eab-b809-7030-9eeb-306802f23a28",
+        "01a22f1b-2bba-77d8-abd8-c4b30f94b78f",
+        "01a23290-17a4-75be-808b-390125c9bd00",
+        "01a23290-17a4-75be-808b-390226eb2caa",
+        "01a23290-17a4-75be-808b-39037b87fac3",
+        "01a23290-17a4-75be-808b-39049429c5cc",
+        "01a232aa-fb6d-71dc-bdd0-0809fd2f647e",
+        "01a232fc-ddcb-7073-85cb-202b9fba4f19",
+        "01a2333f-645d-74cd-868a-8018a8b3c845",
+        "01a23345-c3c4-761a-b5b0-d4a37730d0b0"
+      ],
+      "files": [
+        "Cargo.toml",
+        "CHANGELOG.md",
+        "WHATS-NEW.md",
+        "docs/security-architecture.md",
+        "dashboard/tests/e2e/__screenshots__/"
+      ],
+      "created_at": "2026-12-01T00:58:20Z",
+      "updated_at": "2026-12-01T21:32:30Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T00:58:20Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 825,
+      "started_at": "2026-12-01T20:02:24Z",
+      "started_by": "claude:c8e6a7cf",
+      "code_reviews": [
+        {
+          "id": "01a23360-2d90-7032-b400-a21b360090a8",
+          "ref": "CR-235"
+        }
+      ],
+      "review_requested_at": "2026-12-01T20:51:11Z",
+      "notes": [
+        {
+          "at": "2026-12-01T20:51:11Z",
+          "kind": "review",
+          "text": "CR-235: Release 0.46.0",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T21:30:21Z",
+          "kind": "note",
+          "text": "Approved: in CR-235 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T21:30:30Z",
+          "kind": "outcome",
+          "text": "CR-235 approved: 0.46.0 ready. Checks: cargo test, clippy, cargo deny, pnpm verify (check, unit with coverage, build, CLI suite, e2e 701 on rerun after one timed budget missed under a load of ~20, five repeats under budget), screenshots 84, CI green on all platforms (run 46740106265). Push, release PR, merge, tag and publish are Hakan’s.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T20:51:11Z",
+          "to": "2026-12-01T21:30:21Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T21:30:30Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
+    },
+    {
+      "id": "01a23290-17a4-75be-808b-39009f46d877",
+      "name": "Pinned tabs come back unpinned after a restart",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "app"
+      ],
+      "description": "Hakan pins tabs, and the next time the app opens they show as unpinned. He switches between `tauri dev` and an older installed app.\n\n## Look into\n- Both builds have the identifier `com.solo-swe.atm`, so they share `app_data_dir()` and the one saved-tabs file (`app/src-tauri/src/session.rs`). An installed app from before ATM-808 doesn't know `pinned` (`#[serde(default)]`) and writes the file back without it: the pins are lost the next time it saves. Confirm this is the cause, or find the real one: the save after pinning (`save_tabs`), the order of saves at quit, the dashboard's `app-tabs.svelte.ts` sending the pinned count.\n\n## Change\n- If the dev and the installed app share the file: `tauri dev` keeps its tabs apart (its own file name or folder in a debug build), so neither overwrites the other's.\n- If pinning itself isn't saved (or not at quit), fix that.\n\n## Tests\nA session test for whatever the cause was (a file round trip keeping `pinned`; a debug build's file apart).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "skipped",
+      "dependencies": [],
+      "files": [
+        "app/src-tauri/src/session.rs",
+        "dashboard/src/lib/app-tabs.svelte.ts"
+      ],
+      "created_at": "2026-12-01T17:03:53Z",
+      "updated_at": "2026-12-01T17:05:26Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T17:03:53Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 826,
+      "started_at": "2026-12-01T17:04:00Z",
+      "started_by": "claude:c8e6a7cf",
+      "skipped_at": "2026-12-01T17:05:26Z",
+      "notes": [
+        {
+          "at": "2026-12-01T17:05:26Z",
+          "kind": "note",
+          "text": "Skipped: Only the old installed app: it predates pins (ATM-808) and saves the shared windows.json without them. Goes away once 0.46.0 is installed; a separate dev file is not a fix for real version mixes, so nothing changed.",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
+    },
+    {
+      "id": "01a23290-17a4-75be-808b-390125c9bd00",
+      "name": "Timeline as its own tab, out of Analysis",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "timeline"
+      ],
+      "description": "The Timeline is useful enough to stand on its own: make it a top-level tab, beside Overview, Board and the others, for a project and for All projects, instead of a sub-tab under Analysis (ATM-815, ATM-818).\n\n## Change\n- `tabs.ts`: `timeline` out of `ALL_ITEM_VIEWS.analysis`, its own tab with the calendar icon, in both the project's tabs and All projects' (`ProjectsOverview.svelte`).\n- Addresses stay as they are (`/projects/<id>/timeline`, `/timeline`), so links, `atm://` links and the strip's link keep working.\n- Keyboard order and the tab menus follow.\n\n## Tests\nUnit (`tabs.test.ts`), the timeline and overview e2e specs.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/tabs.ts",
+        "dashboard/src/lib/overview/ProjectsOverview.svelte"
+      ],
+      "created_at": "2026-12-01T17:03:53Z",
+      "updated_at": "2026-12-01T21:32:30Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T17:03:53Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 827,
+      "started_at": "2026-12-01T17:05:54Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "5d7cc47e88e2cda5c66e4199198f9a60729c6e38",
+      "code_reviews": [
+        {
+          "id": "01a2329b-efd0-709d-a778-de5ca980533e",
+          "ref": "CR-226"
+        }
+      ],
+      "review_requested_at": "2026-12-01T17:16:50Z",
+      "notes": [
+        {
+          "at": "2026-12-01T17:16:50Z",
+          "kind": "review",
+          "text": "CR-226: Timeline as its own tab, out of Analysis",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T18:21:42Z",
+          "kind": "note",
+          "text": "Approved: in CR-226 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T18:21:48Z",
+          "kind": "outcome",
+          "text": "Timeline as its own tab, approved in CR-226",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T17:16:50Z",
+          "to": "2026-12-01T18:21:42Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T18:21:48Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
+    },
+    {
+      "id": "01a23290-17a4-75be-808b-390226eb2caa",
+      "name": "A polished timeline strip on the Overview, with a link to the Timeline",
+      "type": "polish",
+      "priority": "P1",
+      "labels": [
+        "timeline"
+      ],
+      "description": "The Overview's *The last 14 days* strip (ATM-819, `TimelineStrip.svelte`) looks rough: each day's bar is as wide as the day, so the bars are fat blocks. Make it look polished and professional, and replace the whole-strip button with a clear link.\n\n## Change\n- Day bars: narrow columns with a gap, rounded tops, started and done side by side or stacked in the theme's colors; a light baseline and day ticks (week starts labeled).\n- Sprint bars thin and labeled, releases as small markers, hover text kept.\n- An explicit *Open the Timeline* link in the card's header (to the Timeline at those two weeks); the strip itself is no longer a button.\n- A short summary line (N started, M done) beside the title.\n\n## Tests\nComponent tests and the strip's e2e spec updated.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/timeline/TimelineStrip.svelte",
+        "dashboard/src/app.css"
+      ],
+      "created_at": "2026-12-01T17:03:53Z",
+      "updated_at": "2026-12-01T21:32:30Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T17:03:53Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 828,
+      "started_at": "2026-12-01T17:16:56Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "5e316abf6ee03f16cb0d4d25f3000fdf5d8406ca",
+      "code_reviews": [
+        {
+          "id": "01a232a5-7cd4-7405-ad6d-e446515fb432",
+          "ref": "CR-227"
+        }
+      ],
+      "review_requested_at": "2026-12-01T17:27:16Z",
+      "notes": [
+        {
+          "at": "2026-12-01T17:27:16Z",
+          "kind": "review",
+          "text": "CR-227: A polished timeline strip on the Overview, with a link to the Timeline",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T18:21:02Z",
+          "kind": "note",
+          "text": "Approved: in CR-227 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T18:21:17Z",
+          "kind": "outcome",
+          "text": "Polished Overview timeline strip approved in CR-227",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T17:27:16Z",
+          "to": "2026-12-01T18:21:02Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T18:21:17Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
+    },
+    {
+      "id": "01a23290-17a4-75be-808b-39037b87fac3",
+      "name": "The timeline strip on All projects' Overview",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "timeline"
+      ],
+      "description": "All projects' Overview gets the last 14 days too, as the project's Overview has (new-3's look): the tasks started and done per day summed over the projects shown, their sprints and releases (in each project's color), and an *Open the Timeline* link to All projects' Timeline at those two weeks.\n\n## Change\n- Share the strip's drawing between the two (a strip component taking its data), the project one from `loadTimeline`, the All one from `loadAllTimeline` plus the day counts (from the summaries, or a `bucket=day` route on the all-projects timeline if atm needs it).\n- Placed on All projects' Overview page.\n\n## Tests\nComponent tests, an e2e spec.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [
+        "01a23290-17a4-75be-808b-390226eb2caa"
+      ],
+      "files": [
+        "dashboard/src/lib/timeline/TimelineStrip.svelte",
+        "dashboard/src/lib/overview/ProjectsOverview.svelte"
+      ],
+      "created_at": "2026-12-01T17:03:53Z",
+      "updated_at": "2026-12-01T21:32:30Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T17:03:53Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 829,
+      "started_at": "2026-12-01T18:32:34Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "65f4c0707d7e4f889e77b99e30e244f30add34c5",
+      "code_reviews": [
+        {
+          "id": "01a232ee-1608-70e3-8460-9c006ea45595",
+          "ref": "CR-230"
+        }
+      ],
+      "review_requested_at": "2026-12-01T18:46:33Z",
+      "notes": [
+        {
+          "at": "2026-12-01T18:46:33Z",
+          "kind": "review",
+          "text": "CR-230: The timeline strip on All projects' Overview",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T19:31:37Z",
+          "kind": "note",
+          "text": "Approved: in CR-230 (round 3)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T19:31:45Z",
+          "kind": "outcome",
+          "text": "All projects Overview timeline strip, approved in CR-230 after 3 rounds",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T18:46:33Z",
+          "to": "2026-12-01T19:31:37Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T19:31:45Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
+    },
+    {
+      "id": "01a23290-17a4-75be-808b-39049429c5cc",
+      "name": "Each tab's bar in the app's title bar",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "layout"
+      ],
+      "description": "In the tab-focused layout the app's title bar holds little but a short title (`ATM-Tasks`), and each tab draws its own bar below it (search, summary, filters, a document's or a review's title and actions). Move each tab's bar content into the app's title bar, for every tab the same way (All items, a project's tabs, documents, code reviews, the Timeline, Agents, …), so the tab's content starts right below the title bar.\n\n## Change\n- A slot in `AppTitleBar.svelte` (after the tabs, in the drag region's free space) where the active page puts its bar: its title or summary, search, filters and actions; the page draws no bar of its own in the tab-focused layout.\n- The project-focused layout keeps its header as it is.\n- Narrow windows: what doesn't fit goes into an overflow menu.\n- The window's drag region stays usable (empty space in the title bar drags).\n\n## Tests\nComponent tests for the slot, the layout's e2e specs for a few tabs (a project's Board, a document, a review).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/shell/AppTitleBar.svelte",
+        "dashboard/src/lib/shell/Header.svelte",
+        "dashboard/src/App.svelte"
+      ],
+      "created_at": "2026-12-01T17:03:53Z",
+      "updated_at": "2026-12-01T21:32:30Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T17:03:53Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 830,
+      "started_at": "2026-12-01T17:27:22Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "baeb809779f4518adcab4638940662c7d3e01120",
+      "code_reviews": [
+        {
+          "id": "01a232bb-230f-763c-b8c1-4443fa7cb6d4",
+          "ref": "CR-228"
+        }
+      ],
+      "review_requested_at": "2026-12-01T17:50:54Z",
+      "notes": [
+        {
+          "at": "2026-12-01T17:50:54Z",
+          "kind": "review",
+          "text": "CR-228: Each tab's bar in the app's title bar",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T19:31:32Z",
+          "kind": "note",
+          "text": "Approved: in CR-228 (round 5)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T19:31:39Z",
+          "kind": "outcome",
+          "text": "Tab bars in the app title bar, approved in CR-228 after 5 rounds",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T17:50:54Z",
+          "to": "2026-12-01T19:31:32Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T19:31:39Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
+    },
+    {
+      "id": "01a232aa-fb6d-71dc-bdd0-0809fd2f647e",
+      "name": "Inbox items named with their project's key: ATM-IN-15",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "inbox"
+      ],
+      "description": "An inbox item's ID, `IN-15`, is ambiguous across projects: ATM's IN-15 and CMD's IN-15 read the same. Name items with their project's key, as tasks are (`ATM-12`): **`ATM-IN-15`**.\n\n## Change\n- **Shown:** everywhere an item is named, `<key>-IN-<n>`: atm's output (`atm inbox …`, `--json` too, as a `key` beside `id` the way tasks have one), the REST API's answers, the dashboard (the Inbox page, the Timeline's inbox lane, links, badges, hover text), notes and the reviews that cite one. A project without a key keeps `IN-<n>`.\n- **Accepted:** every command and route taking an item takes `ATM-IN-15`, any case, and still `IN-15` (within the project); another project's key (`CMD-IN-15` in ATM) is refused, saying which project it names.\n- **Stored:** decide in the task whether `inbox.json` keeps `IN-<n>` (the key derived, as a task's is, so renaming a key renames its items and old files and merges need nothing), which is the likely choice; if it changes, `atm db migrate` moves old files over.\n- **Docs:** `docs/agent/` (the inbox topic) and the skills' examples say `ATM-IN-15`; `docs/inbox-design.md` notes the change; `docs/security-architecture.md` if an accepted input changes.\n\n## Tests\n`atm-common` (parsing `KEY-IN-n`, `IN-n`, refusals), atm-lib's inbox rules, a CLI scenario (a command by `ATM-IN-n` and by `IN-n`, another key refused), the dashboard's unit tests and the inbox e2e spec.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-common/src/inbox.rs",
+        "crates/atm-lib/src/inbox.rs",
+        "dashboard/src/lib/inbox",
+        "docs/agent"
+      ],
+      "created_at": "2026-12-01T17:33:16Z",
+      "updated_at": "2026-12-01T21:32:30Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T17:33:16Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 831,
+      "started_at": "2026-12-01T17:51:01Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "7c048caba7ad976a8be31133287a9501ba1232c8",
+      "code_reviews": [
+        {
+          "id": "01a232cb-8b26-760f-8af1-6b4fe9f0c294",
+          "ref": "CR-229"
+        }
+      ],
+      "review_requested_at": "2026-12-01T18:08:50Z",
+      "notes": [
+        {
+          "at": "2026-12-01T18:08:50Z",
+          "kind": "review",
+          "text": "CR-229: Inbox items named with their project's key: ATM-IN-15",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T18:21:33Z",
+          "kind": "note",
+          "text": "Approved: in CR-229 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T18:21:43Z",
+          "kind": "outcome",
+          "text": "Inbox items named with their project key, approved in CR-229",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T18:08:50Z",
+          "to": "2026-12-01T18:21:33Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T18:21:43Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
+    },
+    {
+      "id": "01a232fc-ddcb-7073-85cb-202b9fba4f19",
+      "name": "All projects' List draws its tasks as a project's List does",
+      "type": "polish",
+      "priority": "P2",
+      "labels": [
+        "ux"
+      ],
+      "description": "All projects' List (`AllProjectsList.svelte`, ATM-752) shows each task as a short row, while a project's List (`TaskGrid`) shows the richer rows people know from a project. Hakan (CR-228): make All's List look and read like a project's.\n\n## Change\n- The same row look as a project's List: the key, the name, the status, type and priority badges, the sprint, its chips, in the same columns and sizes, plus each row's project (its chip in the project's color, ATM-795).\n- Share the row drawing with `TaskGrid` where it can (a row component taking a task and its project), rather than a second copy; All's rows come from the summaries as now, so what a summary doesn't carry stays out (say so where it matters).\n- Grouping and sorting stay as All's List has them (by column); a row still opens its task's details (tab-focused: its page).\n- The webapp and both app layouts alike.\n\n## Tests\nComponent tests for the shared row, the All projects board spec's List tests updated (the row's parts), the visual baseline in the release task.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/overview/AllProjectsList.svelte",
+        "dashboard/src/lib/tasks/TaskGrid.svelte"
+      ],
+      "created_at": "2026-12-01T19:02:42Z",
+      "updated_at": "2026-12-01T21:32:30Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T19:02:42Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 832,
+      "started_at": "2026-12-01T19:31:48Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "e896b26acf6daf89cfdb089a8f3d2a9cb7f054db",
+      "code_reviews": [
+        {
+          "id": "01a2331e-4bb4-72e9-84f8-24fe94bdaf87",
+          "ref": "CR-231"
+        }
+      ],
+      "review_requested_at": "2026-12-01T19:39:13Z",
+      "notes": [
+        {
+          "at": "2026-12-01T19:39:13Z",
+          "kind": "review",
+          "text": "CR-231: All projects' List draws its tasks as a project's List does",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T19:48:46Z",
+          "kind": "note",
+          "text": "Approved: in CR-231 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T19:50:26Z",
+          "kind": "outcome",
+          "text": "CR-231 approved: All projects List draws cards as a project List does",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T19:39:13Z",
+          "to": "2026-12-01T19:48:46Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T19:50:26Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
+    },
+    {
+      "id": "01a23328-de64-753c-a043-2ccb9782e537",
+      "name": "All projects' in-review cards link their code review; the tab-focused window never scrolls sideways",
+      "type": "bugfix",
+      "priority": "P2",
+      "description": "Two follow-ups from Hakan, after ATM-832 and ATM-830.\n\n## The CR link on All projects' cards\nA project's in-review card links its code review (`ReviewLink`, its reference and where it stands). All projects' Board and List show none: their cards come from each project's summary, which carries no review.\n- atm's summary: a review column's card carries `review` (`{id, ref, status}`), as a task view's `derived.review` has it (`crates/atm-lib/src/summary.rs`, the schema's `BoardCard`).\n- `AllProjectsBoard.svelte` and `AllProjectsList.svelte` draw `ReviewLink` on in-review cards, in the card's project.\n\n## The window never scrolls sideways (tab-focused)\nA two-finger sideways swipe on something wider than the window scrolled the whole page, its title bar too, under macOS's window buttons. Tab-focused only (the webapp and project-focused untouched): the root never scrolls sideways, the body clips, the title bar's page part cuts what doesn't fit.\n\n## Tests\nThe summary's unit test, an e2e test on All's Board and List, and one in `app.spec.ts` for the sideways scroll.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/summary.rs",
+        "crates/atm-lib/src/summary/tests.rs",
+        "crates/atm-lib/src/query.rs",
+        "crates/atm-common/schema/api.schema.json",
+        "dashboard/src/lib/overview/AllProjectsBoard.svelte",
+        "dashboard/src/lib/overview/AllProjectsList.svelte",
+        "dashboard/src/lib/shell/AppTitleBar.svelte",
+        "dashboard/src/app.css",
+        "dashboard/tests/e2e/all-projects-board.spec.ts",
+        "dashboard/tests/e2e/app.spec.ts"
+      ],
+      "created_at": "2026-12-01T19:50:46Z",
+      "updated_at": "2026-12-01T21:32:30Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T19:50:46Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 833,
+      "started_at": "2026-12-01T19:50:47Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "6e78a61a14bf9d762bb16d23f61d06191380c09f",
+      "code_reviews": [
+        {
+          "id": "01a23329-432f-7045-bc79-9d1f0bc875af",
+          "ref": "CR-232"
+        }
+      ],
+      "review_requested_at": "2026-12-01T19:51:11Z",
+      "notes": [
+        {
+          "at": "2026-12-01T19:51:11Z",
+          "kind": "review",
+          "text": "CR-232: All projects' in-review cards link their code review; the tab-focused window never scrolls sideways",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T19:59:56Z",
+          "kind": "note",
+          "text": "Approved: in CR-232 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T20:01:41Z",
+          "kind": "outcome",
+          "text": "CR-232 approved. Follow-up commit cd818548 (scroll lock leaves the title bar in place, sidebar toggle first) came after the approval: in the release review",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T19:51:11Z",
+          "to": "2026-12-01T19:59:56Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T20:01:41Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
+    },
+    {
+      "id": "01a2333f-645d-74cd-868a-8018a8b3c845",
+      "name": "atm under the Apache License 2.0",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "release"
+      ],
+      "description": "Hakan: atm's license changes from MIT to the Apache License 2.0, from 0.46.0 on.\n\n## Change\n- `LICENSE`: the Apache License 2.0's text, as the Apache Software Foundation publishes it, with its appendix's notice filled in for Hakan Serce.\n- `Cargo.toml`'s `license` (every crate takes the workspace's), `packaging/homebrew-formula.sh`'s `license`.\n- `README.md`: the badge, the layout's note, the License section.\n- The footer and the About dialog read the license from `Cargo.toml` (`plugin-info.ts`): `© <year> Hakan Serce · Apache License 2.0`, with its comment and tests.\n- `docs/themes.md`: the note on why a GPL theme is left out.\n- `deny.toml`: atm's own crates stay accepted (`Apache-2.0` is allowed).\n- The third-party notices stay: the themes' palettes and CompMD are MIT, theirs.\n- `CHANGELOG.md` and `WHATS-NEW.md` say so in 0.46.0.\n\n## Tests\nThe unit tests that name the license (`plugin-info`, `Footer`, `AboutDialog`), `footer.spec.ts`; the screenshots that show the footer are regenerated in the release (ATM-825).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "LICENSE",
+        "Cargo.toml",
+        "README.md",
+        "packaging/homebrew-formula.sh",
+        "dashboard/src/lib/plugin-info.ts",
+        "dashboard/tests/unit/plugin-info.test.ts",
+        "dashboard/tests/unit/Footer.component.test.ts",
+        "dashboard/tests/unit/AboutDialog.component.test.ts",
+        "dashboard/tests/e2e/footer.spec.ts",
+        "docs/themes.md",
+        "CHANGELOG.md",
+        "WHATS-NEW.md"
+      ],
+      "created_at": "2026-12-01T20:15:22Z",
+      "updated_at": "2026-12-01T21:32:30Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T20:15:22Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 834,
+      "started_at": "2026-12-01T20:15:24Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "7694ba7d2c011f47b97c322f55fc52d3d1077b2e",
+      "code_reviews": [
+        {
+          "id": "01a23341-64c9-758f-a0ce-52cbfcbb493b",
+          "ref": "CR-233"
+        }
+      ],
+      "review_requested_at": "2026-12-01T20:17:33Z",
+      "notes": [
+        {
+          "at": "2026-12-01T20:17:33Z",
+          "kind": "review",
+          "text": "CR-233: atm under the Apache License 2.0",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T20:28:48Z",
+          "kind": "note",
+          "text": "Approved: in CR-233 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T20:28:56Z",
+          "kind": "outcome",
+          "text": "CR-233 approved: atm under the Apache License 2.0 from 0.46.0",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T20:17:33Z",
+          "to": "2026-12-01T20:28:48Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T20:28:56Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
+    },
+    {
+      "id": "01a23345-c3c4-761a-b5b0-d4a37730d0b0",
+      "name": "The New Tab page fits the window, with the status bar",
+      "type": "bugfix",
+      "priority": "P2",
+      "description": "Hakan: in the app, the New Tab page (the chooser of scope and item, ATM-755) shows a scrollbar and no status bar.\n\n## Cause\n`App.svelte` draws the New Tab page without the `Footer`, and sizes its main area `min-height: calc(100vh - 40px)` on top of the body's padding (and, tab-focused, the content's top room), so it is always taller than the window.\n\n## Change\nThe New Tab page laid out as every other page: its main area takes the rest of the window (`app-main`), the status bar under it. No scrollbar while the chooser fits.\n\n## Tests\nAn e2e test in the app, in both layouts: the New Tab page has the status bar at the window's bottom and the page doesn't scroll.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/App.svelte",
+        "dashboard/tests/e2e/app.spec.ts"
+      ],
+      "created_at": "2026-12-01T20:22:19Z",
+      "updated_at": "2026-12-01T21:32:30Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T20:22:19Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 835,
+      "started_at": "2026-12-01T20:22:22Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "2aec0b3e841b28e3b4c68fa7d04d558c5fc05834",
+      "code_reviews": [
+        {
+          "id": "01a23347-2b7c-7680-a16c-d6167f56c598",
+          "ref": "CR-234"
+        }
+      ],
+      "review_requested_at": "2026-12-01T20:23:52Z",
+      "notes": [
+        {
+          "at": "2026-12-01T20:23:52Z",
+          "kind": "review",
+          "text": "CR-234: The New Tab page fits the window, with the status bar",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T20:27:39Z",
+          "kind": "note",
+          "text": "Approved: in CR-234 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T20:27:49Z",
+          "kind": "outcome",
+          "text": "CR-234 approved: the New Tab page fits the window, with the status bar",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T20:23:52Z",
+          "to": "2026-12-01T20:27:39Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T20:27:49Z",
+      "completed_by": "claude:c8e6a7cf",
+      "pr": {
+        "number": 71,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
+      }
+    },
+    {
+      "id": "01a233ae-2c48-7568-bbd3-a9245284d374",
+      "name": "The project tab's screenshot steady in CI",
+      "type": "test",
+      "priority": "P1",
+      "labels": [
+        "release"
+      ],
+      "description": "`visual.spec.ts`'s *visual: project tab* fails in CI: the Overview drawn 2 px lower than its baseline (46,203 pixels), the same content. It passes locally. Since the Overview's two-week strip (ATM-819), the page is taller than the test's window, so the screenshot scrolls it first, and on CI's slower runners the sticky title bar's scrolled state lands differently.\n\n## Change\nThe test takes the page in a window it fits in, so it never scrolls; its baseline regenerated in Docker.\n\n## Done when\nThe test passes locally and in CI; PR #71's checks are green.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_review",
+      "dependencies": [],
+      "files": [
+        "dashboard/tests/e2e/visual.spec.ts",
+        "dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png"
+      ],
+      "created_at": "2026-12-01T22:16:22Z",
+      "updated_at": "2026-12-01T22:17:53Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T22:16:22Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 836,
+      "started_at": "2026-12-01T22:16:27Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "e4a3f3d3d895145ea563ffeab358179022c27ea2",
+      "code_reviews": [
+        {
+          "id": "01a233af-9175-7568-9e8c-0811baa493bd",
+          "ref": "CR-237"
+        }
+      ],
+      "review_requested_at": "2026-12-01T22:17:53Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-01T22:17:53Z",
+          "kind": "review",
+          "text": "CR-237: The project tab's screenshot steady in CI",
+          "by": "claude:c8e6a7cf"
+        }
       ]
     }
   ]

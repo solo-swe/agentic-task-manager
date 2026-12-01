@@ -56,12 +56,12 @@ that wraps.
 
 ```md
 ::: card
-### The harbour at dusk
+### The harbor at dusk
 
 A walk along the old quay, an hour before the boats come in.
 
 :: #footer
-[Read the walk](docs/harbour.md)
+[Read the walk](docs/harbor.md)
 ::: /card
 ```
 

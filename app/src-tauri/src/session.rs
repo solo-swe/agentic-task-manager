@@ -30,29 +30,46 @@ const FRAME_SIZES: std::ops::RangeInclusive<u32> = 200..=20_000;
 /// How much of a window's top-left corner must be on a screen for it to come back where it was.
 const ON_SCREEN: i32 = 100;
 
-/// A window's tabs: their addresses, in order, and which is active.
+/// Where a window with no pinned tab opens after a quit, in the tab-focused layout: New Tab (docs/tab-focused-layout-
+/// design.md §5.4, §8.5)
+const NEW_TAB: &str = "/new";
+
+/// A window's tabs: their addresses, in order, and which is active; how many of the first ones are pinned, and whether
+/// the others close when the app quits (ATM-808, docs/tab-focused-layout-design.md §5.4).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Tabs {
     /// Each tab's address, one of the dashboard's pages (`/projects/abc/list`)
     pub addresses: Vec<String>,
     /// The active tab's place in `addresses`
     pub active: u32,
+    /// How many of the first tabs are pinned (the pinned tabs always come first); none in a file from before
+    #[serde(default)]
+    pub pinned: u32,
+    /// Whether the tabs that aren't pinned close when the app quits: the tab-focused layout's, as Arc's do
+    #[serde(default)]
+    pub open_close_on_quit: bool,
 }
 
 impl Tabs {
     /// These tabs, checked: only the dashboard's pages (each checked as a deep link is), at most `MAX_TABS`, the active
-    /// one still active (else the first); none when no tab is left.
+    /// one still active (else the first), the pinned ones those of the first `pinned` still there; none when no tab is
+    /// left.
     #[must_use]
     pub fn checked(self) -> Option<Self> {
         let mut addresses = Vec::new();
         let mut active = 0;
+        let mut pinned = 0;
         for (at, address) in self.addresses.iter().enumerate() {
             if addresses.len() == MAX_TABS {
                 break;
             }
             if let Some(address) = page_address(address) {
-                if u32::try_from(at).is_ok_and(|at| at == self.active) {
+                let at = u32::try_from(at).ok();
+                if at.is_some_and(|at| at == self.active) {
                     active = addresses.len();
+                }
+                if at.is_some_and(|at| at < self.pinned) {
+                    pinned += 1;
                 }
                 addresses.push(address);
             }
@@ -60,7 +77,42 @@ impl Tabs {
         (!addresses.is_empty()).then(|| Self {
             addresses,
             active: u32::try_from(active).unwrap_or(0),
+            pinned,
+            open_close_on_quit: self.open_close_on_quit,
         })
+    }
+
+    /// The tabs a window comes back with after a quit: all of them; where the open ones close on quit (tab-focused),
+    /// only the pinned ones, the active one if it was pinned, else the first; with none pinned, one tab on New Tab. A
+    /// Reload isn't a quit: it keeps them all (`Session::reloading`).
+    #[must_use]
+    pub fn after_quit(self) -> Self {
+        if !self.open_close_on_quit {
+            return self;
+        }
+        let pinned = usize::try_from(self.pinned)
+            .unwrap_or(usize::MAX)
+            .min(self.addresses.len());
+        if pinned == 0 {
+            return Self {
+                addresses: vec![NEW_TAB.to_owned()],
+                active: 0,
+                pinned: 0,
+                open_close_on_quit: true,
+            };
+        }
+        let mut addresses = self.addresses;
+        addresses.truncate(pinned);
+        Self {
+            active: if self.active < self.pinned {
+                self.active
+            } else {
+                0
+            },
+            pinned: self.pinned.min(u32::try_from(pinned).unwrap_or(u32::MAX)),
+            addresses,
+            open_close_on_quit: true,
+        }
     }
 }
 
@@ -361,9 +413,11 @@ pub fn restore<R: Runtime>(app: &AppHandle<R>) {
             continue;
         };
         let label = window.label().to_owned();
+        // Tab-focused, a quit closed the open tabs (ATM-808)
+        let tabs = kept.tabs.after_quit();
         session.opened(&label);
-        session.restore(&label, kept.tabs.clone());
-        session.show(&label, kept.tabs);
+        session.restore(&label, tabs.clone());
+        session.show(&label, tabs);
         if let Some(frame) = kept.frame.filter(|f| f.on_screen(&screens)) {
             let _ = window.set_position(PhysicalPosition::new(frame.x, frame.y));
             let _ = window.set_size(PhysicalSize::new(frame.width, frame.height));
@@ -451,7 +505,97 @@ mod tests {
         Tabs {
             addresses: addresses.iter().map(|a| (*a).to_owned()).collect(),
             active,
+            pinned: 0,
+            open_close_on_quit: false,
         }
+    }
+
+    /// `tabs`, the first `pinned` of them pinned, the open ones closing on quit (`tab-focused`) or not
+    fn pinned_tabs(addresses: &[&str], active: u32, pinned: u32, tab_focused: bool) -> Tabs {
+        Tabs {
+            pinned,
+            open_close_on_quit: tab_focused,
+            ..tabs(addresses, active)
+        }
+    }
+
+    /// ATM-808: the pinned ones are counted among the tabs that stay; a file from before has none and nothing closing
+    #[test]
+    fn pinned_tabs_are_counted_among_those_that_stay() {
+        let kept = pinned_tabs(
+            &["/board", "https://example.com", "/projects/a", "/new"],
+            3,
+            3,
+            true,
+        )
+        .checked();
+        assert_eq!(
+            kept,
+            Some(pinned_tabs(&["/board", "/projects/a", "/new"], 2, 2, true))
+        );
+        // More pinned than there are tabs: all of them
+        assert_eq!(
+            pinned_tabs(&["/board"], 0, 9, false).checked(),
+            Some(pinned_tabs(&["/board"], 0, 1, false))
+        );
+        let old = r#"{"version": 1, "windows": [{"tabs": {"addresses": ["/board"], "active": 0}, "frame": null}]}"#;
+        assert_eq!(parse(old)[0].tabs, tabs(&["/board"], 0));
+        let windows = vec![SavedWindow {
+            tabs: pinned_tabs(&["/board", "/projects/a"], 1, 1, true),
+            frame: None,
+        }];
+        assert_eq!(parse(&text_of(windows.clone())), windows);
+    }
+
+    /// ATM-808 (docs/tab-focused-layout-design.md §5.4): tab-focused, a quit closes the open tabs: the pinned ones come
+    /// back, the active one if it was pinned, else the first; with none pinned, New Tab. Project-focused, all come back
+    #[test]
+    fn after_a_quit_tab_focused_brings_back_only_the_pinned_tabs() {
+        let cases = [
+            (
+                pinned_tabs(&["/a", "/b", "/c", "/d"], 1, 2, true),
+                pinned_tabs(&["/a", "/b"], 1, 2, true),
+                "the active one pinned",
+            ),
+            (
+                pinned_tabs(&["/a", "/b", "/c"], 2, 2, true),
+                pinned_tabs(&["/a", "/b"], 0, 2, true),
+                "the active one open: the first",
+            ),
+            (
+                pinned_tabs(&["/a", "/b"], 1, 0, true),
+                pinned_tabs(&["/new"], 0, 0, true),
+                "none pinned: New Tab",
+            ),
+            (
+                pinned_tabs(&["/a", "/b"], 1, 2, true),
+                pinned_tabs(&["/a", "/b"], 1, 2, true),
+                "all pinned",
+            ),
+            (
+                pinned_tabs(&["/a", "/b", "/c"], 2, 1, false),
+                pinned_tabs(&["/a", "/b", "/c"], 2, 1, false),
+                "project-focused: all of them",
+            ),
+        ];
+        for (before, after, why) in cases {
+            assert_eq!(before.after_quit(), after, "{why}");
+        }
+        assert_eq!(
+            tabs(&["/new"], 0).checked(),
+            Some(tabs(&["/new"], 0)),
+            "New Tab is a page"
+        );
+    }
+
+    /// A Reload isn't a quit: the open tabs stay
+    #[test]
+    fn a_reload_keeps_the_open_tabs_tab_focused_too() {
+        let session = Session::default();
+        let shown = pinned_tabs(&["/a", "/b", "/c"], 2, 1, true);
+        session.show("main", shown.clone());
+        assert!(session.reloading("main"));
+        assert_eq!(session.restored("main"), Some(shown));
     }
 
     const FRAME: Frame = Frame {
@@ -477,6 +621,8 @@ mod tests {
         let many = Tabs {
             addresses: many,
             active: 70,
+            pinned: 0,
+            open_close_on_quit: false,
         }
         .checked()
         .expect("tabs");

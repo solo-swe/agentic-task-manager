@@ -327,7 +327,7 @@ fn join(value: &Value) -> String {
 }
 
 /// A task in full, as text (docs/cli-output-design.md §4): what an agent needs to work on it (`atm task state …
-/// in_progress` prints the same). Its heading, its facts in a labelled column (lists one item per line), then its
+/// in_progress` prints the same). Its heading, its facts in a labeled column (lists one item per line), then its
 /// description and notes as sections.
 #[must_use]
 pub fn render_task(view: &TaskView, palette: &crate::output::Palette) -> String {

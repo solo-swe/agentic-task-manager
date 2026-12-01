@@ -10,15 +10,15 @@ series, the dataviz palette validator (`validate_palette.js --mode <mode> --surf
 |---|---|---|
 | Text and muted text, on every surface (bg, surface, surface2) | 4.5:1 (WCAG AA) | 7:1 (AAA) |
 | Text on the filter count badges (a 15% text tint) | 4.5:1 | 7:1 |
-| Coloured labels: type/status/phase colours on their 15% tint and on the surface | 3:1 | 4.5:1 |
+| Colored labels: type/status/phase colors on their 15% tint and on the surface | 3:1 | 4.5:1 |
 | Text on accent buttons (`--on-accent` on `--accent`) | 4.5:1 | 7:1 |
 | Burndown lines against the surface (WCAG 1.4.11, graphical objects) | 3:1 | 3:1 |
 
-Coloured labels are held to 3:1 rather than 4.5:1: they are short, semi-bold labels that always come with text
+Colored labels are held to 3:1 rather than 4.5:1: they are short, semi-bold labels that always come with text
 (type and status names), and 4.5:1 would rule out GitHub's own palette, which the Default theme uses unchanged
-(its light-mode label colours measure 3.8–4.0:1 on their tints). High contrast meets 4.5:1 for them.
+(its light-mode label colors measure 3.8–4.0:1 on their tints). High contrast meets 4.5:1 for them.
 
-Where a theme's published colour missed a target, it was moved the minimum amount toward lighter (dark modes) or
+Where a theme's published color missed a target, it was moved the minimum amount toward lighter (dark modes) or
 darker (light modes) until it passed; each change is listed as a comment above the block in the theme file and
 below.
 
@@ -192,10 +192,10 @@ below.
 
 ## Burndown series (dataviz palette validator)
 
-All pairs pass the validator's checks (lightness band, chroma floor, colour-blind separation, normal-vision floor,
+All pairs pass the validator's checks (lightness band, chroma floor, color-blind separation, normal-vision floor,
 contrast) against their theme's surface, with one exception: Nord dark's blue (#5b9bd5) is slightly above the
 lightness band (0.671). On Nord's comparatively light dark surface no blue/orange pair meets both the band and
-WCAG's 3:1 for graphical objects, and the WCAG requirement wins. Its colour-blind separation still passes
+WCAG's 3:1 for graphical objects, and the WCAG requirement wins. Its color-blind separation still passes
 (ΔE 21.3 protan).
 
 ## Size

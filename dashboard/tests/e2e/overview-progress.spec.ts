@@ -18,7 +18,7 @@ test.describe('Projects Overview: the Progress tab', () => {
     await expect(rows.filter({ hasText: 'Agents Project' })).toContainText('6 / 8 · 75%');
     await expect(rows.filter({ hasText: 'Agents Project' })).toContainText('No active sprint');
     await expect(page.locator('#overview-progress .burndown-chart, #overview-progress svg').first()).toBeVisible();
-    // A week per bar by default; per day or month as chosen; a colour per project in the legend (T-329 review)
+    // A week per bar by default; per day or month as chosen; a color per project in the legend (T-329 review)
     await expect(page.locator('#overview-velocity .velocity-column')).toHaveCount(10);
     await expect(page.locator('#overview-velocity .velocity-legend > span')).toHaveText([
       'Agents Project',

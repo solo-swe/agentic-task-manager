@@ -2,14 +2,17 @@
 //! one its path names. Nothing else is served under them: a project's ID or tab is only text the page reads.
 
 /// A page's path without its leading `/` and an optional trailing `/`: the root, `board`, `list` (every project's
-/// tasks as a list, ATM-751), `progress`, `agents`, `reviews` (every project's, ATM-575), `new` (the app's new tab,
+/// tasks as a list, ATM-751), `progress`, `agents`, `timeline` (ATM-818), `reviews` (every project's, ATM-575), `new` (the app's new tab,
 /// ATM-751), `projects`, `projects/<id>`, `projects/<id>/<tab>` (a tab in lowercase letters: `inbox` and `documents`
 /// too) or a review's page, `projects/<id>/reviews/<CR>` (its reference: letters, digits, `-` and `.`, as `CR-8.2`),
-/// on its Overview, or `…/<CR>/diffs` or `…/<CR>/comments`, its other sub-tabs (ATM-697).
+/// on its Overview, or `…/<CR>/diffs` or `…/<CR>/comments`, its other sub-tabs (ATM-697), or a task's page,
+/// `projects/<id>/tasks/<key>` (its key or ID, the same characters; ATM-805), or a document's page,
+/// `projects/<id>/documents/<path>` (its path's segments, never `.` or `..`; ATM-806). The page reads the document
+/// through the documents route, which checks the path as it always does: this only says the page is served here.
 fn is_form(rest: &str) -> bool {
     if matches!(
         rest,
-        "" | "board" | "list" | "progress" | "agents" | "reviews" | "new" | "projects"
+        "" | "board" | "list" | "progress" | "agents" | "timeline" | "reviews" | "new" | "projects"
     ) {
         return true;
     }
@@ -24,12 +27,20 @@ fn is_form(rest: &str) -> bool {
             && r.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
     };
+    // A document's path in its page's (ATM-806): one or more segments, none empty, `.` or `..`
+    let document = |segments: &[&str]| {
+        !segments.is_empty()
+            && segments
+                .iter()
+                .all(|s| !s.is_empty() && *s != "." && *s != "..")
+    };
     match parts.as_slice() {
         [id] => !id.is_empty(),
         [id, t] => !id.is_empty() && tab(t),
-        [id, "reviews", r] | [id, "reviews", r, "diffs" | "comments"] => {
+        [id, "reviews" | "tasks", r] | [id, "reviews", r, "diffs" | "comments"] => {
             !id.is_empty() && reference(r)
         }
+        [id, "documents", path @ ..] => !id.is_empty() && document(path),
         _ => false,
     }
 }
@@ -87,6 +98,18 @@ mod tests {
             "/w/work/new",
             "/projects/abcd1234/inbox",
             "/projects/abcd1234/documents",
+            // A task's own page (ATM-805)
+            "/projects/abcd1234/tasks/ATM-7",
+            "/projects/abcd1234/tasks/T-001/",
+            "/w/work/projects/abcd1234/tasks/0193c0de-77aa",
+            // A document's own page (ATM-806)
+            "/projects/abcd1234/documents/README.md",
+            "/projects/abcd1234/documents/docs/guides/svelte.md",
+            "/projects/abcd1234/documents/src/app.ts:L40-L45",
+            "/w/work/projects/abcd1234/documents/docs/x.md%23routes",
+            // All projects' timeline (ATM-818)
+            "/timeline",
+            "/w/work/timeline/",
         ] {
             assert!(is_page(page), "{page}");
         }
@@ -118,6 +141,14 @@ mod tests {
             "/new/x",
             "/list/x",
             "/news",
+            "/timeline/x",
+            "/projects/abcd1234/tasks/ATM-7/notes",
+            "/projects/abcd1234/tasks/ATM 7",
+            "/projects//tasks/ATM-7",
+            "/projects/abcd1234/documents/../secret",
+            "/projects/abcd1234/documents/docs/./x.md",
+            "/projects/abcd1234/documents/docs//x.md",
+            "/projects//documents/x.md",
             "",
         ] {
             assert!(!is_page(other), "{other}");

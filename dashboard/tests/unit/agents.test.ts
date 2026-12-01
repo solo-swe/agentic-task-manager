@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentTimeline, timeTicks, UNATTRIBUTED } from '../../src/lib/agents';
+import { agentTimeline, barKey, timeTicks, UNATTRIBUTED } from '../../src/lib/agents';
 import type { Claim } from '../../src/lib/claims';
 import type { Task } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
@@ -148,6 +148,24 @@ describe('agentTimeline', () => {
       ['bob', [30], 1],
       ['alice', [20], 0],
     ]);
+  });
+
+  // Hakan, CR-228: two rounds of one task by one agent drew two bars with the same key; Svelte stopped drawing the tab
+  it('two stretches of one task in one lane have keys of their own, on a project’s tab and on the overview’s', () => {
+    const t = worked('a', 0, 90, 'alice');
+    const work = {
+      minutes: 50,
+      live: false,
+      spans: [
+        { from: iso(T0), to: iso(T0 + 20 * M), by: 'alice' },
+        { from: iso(T0 + 60 * M), to: iso(T0 + 90 * M), by: 'alice' },
+      ],
+    };
+    const [alice] = timeline([{ ...t, derived: { ...t.derived, work } as Task['derived'] }], new Map(), T0)!.lanes;
+    expect(alice.bars.map((b) => b.stretch)).toEqual([0, 1]);
+    expect(alice.bars.map(barKey)).toEqual(['a#0', 'a#1']);
+    // The overview's, by project
+    expect(alice.bars.map((b) => barKey({ ...b, key: `p1/${b.task.id}` }))).toEqual(['p1/a#0', 'p1/a#1']);
   });
 });
 

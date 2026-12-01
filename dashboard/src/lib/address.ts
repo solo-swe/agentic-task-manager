@@ -1,9 +1,10 @@
 // The dashboard's address (T-429): the page in the path, what is open over it in the query.
 //
 //   /                          the landing page (the overview with two or more projects, the project with one)
-//   /projects                  the overview's project cards; /board, /list, /progress, /agents, /reviews its other tabs
-//   /projects/<id>[/<tab>]     a project, on a tab (kanban, list, graph, progress, agents, project, reviews, inbox,
-//                              documents); without one, its Overview (the `project` tab, docs/sidebar-overhaul-design.md)
+//   /projects                  the overview's project cards; /board, /list, /progress, /agents, /timeline, /reviews its
+//                              other tabs
+//   /projects/<id>[/<tab>]     a project, on a tab (kanban, list, graph, progress, agents, timeline, project, reviews,
+//                              inbox, documents); without one, its Overview (the `project` tab, docs/sidebar-overhaul-design.md)
 //   /new                       the app's new tab: a chooser of scope and item (ATM-755)
 //   ?sprint=…&task=T-1&doc=docs/x.md:L40&about    the Sprint filter, a task's details, a document, a dialog
 //   /w/<w>/…                   any of these in workspace <w> (ADR-003 §5); without it, `default` (every link so far)
@@ -17,8 +18,9 @@
 import { isInboxFilter, type InboxFilter } from './inbox-outcome';
 
 /** The All projects page's tabs (T-259): the project cards, the board of every project's tasks and their list
- * (ATM-752), every project's progress (T-329) or agents (T-333), and all reviews (ATM-575) */
-export const OVERVIEW_TABS = ['projects', 'board', 'list', 'progress', 'agents', 'reviews'] as const;
+ * (ATM-752), every project's progress (T-329), agents (T-333) or sprints and releases over time (ATM-818), and all
+ * reviews (ATM-575) */
+export const OVERVIEW_TABS = ['projects', 'board', 'list', 'progress', 'agents', 'timeline', 'reviews'] as const;
 export type OverviewTab = (typeof OVERVIEW_TABS)[number];
 
 export function isOverviewTab(value: unknown): value is OverviewTab {
@@ -34,9 +36,13 @@ const isOverviewPath = (value: unknown): value is OverviewPath => OVERVIEW_PATHS
 const NEW_TAB = 'new';
 
 /** Parameters in the path, not the query */
-const PATH_KEYS = ['workspace', 'project', 'overview', 'view', 'review', 'section', NEW_TAB];
+const PATH_KEYS = ['workspace', 'project', 'overview', 'view', 'review', 'section', 'taskpage', 'docpage', NEW_TAB];
 /** The project tab a review's page is under: /projects/<id>/reviews/<CR> (ATM-574) */
 const REVIEWS = 'reviews';
+/** The path a task's own page is under: /projects/<id>/tasks/<key> (ATM-805, docs/tab-focused-layout-design.md §5.3) */
+const TASKS = 'tasks';
+/** The tab a document's own page is under: /projects/<id>/documents/<path> (ATM-806), its path's segments after it */
+const DOCUMENTS = 'documents';
 /** A review page's sub-tabs (ATM-697): the Overview at the review's own path, the others after it (…/<CR>/diffs) */
 export const REVIEW_SECTIONS = ['overview', 'diffs', 'comments'] as const;
 export type ReviewSection = (typeof REVIEW_SECTIONS)[number];
@@ -80,6 +86,15 @@ export function addressParams(address: string): URLSearchParams {
     } else if (first === PROJECTS && rest.length === 0) {
       params.set('project', id);
       if (tab !== undefined) params.set('view', tab);
+    } else if (first === PROJECTS && tab === TASKS && rest.length === 1) {
+      params.set('project', id);
+      params.set('view', TASKS);
+      params.set('taskpage', rest[0]);
+    } else if (first === PROJECTS && tab === DOCUMENTS && rest.length > 0) {
+      // The document's path, as `?doc=` writes it (its lines or heading at the end): its segments joined again
+      params.set('project', id);
+      params.set('view', DOCUMENTS);
+      params.set('docpage', rest.join('/'));
     } else if (
       first === PROJECTS &&
       tab === REVIEWS &&
@@ -116,12 +131,22 @@ export function formatAddress(params: URLSearchParams): string {
   let pathView = false;
   const review = view === REVIEWS ? params.get('review') : null;
   const section = review ? params.get('section') : null;
+  const taskPage = view === TASKS ? params.get('taskpage') : null;
+  const docPage = view === DOCUMENTS ? params.get('docpage') : null;
   if (project) {
     path =
       `${prefix}/${PROJECTS}/${encodeURIComponent(project)}` +
       (view ? `/${encodeURIComponent(view)}` : '') +
       (review ? `/${encodeURIComponent(review)}` : '') +
-      (isSection(section) && section !== 'overview' ? `/${section}` : '');
+      (isSection(section) && section !== 'overview' ? `/${section}` : '') +
+      (taskPage ? `/${encodeURIComponent(taskPage)}` : '') +
+      // Each segment of the document's path on its own, so its slashes stay; a line's colon stays readable
+      (docPage
+        ? docPage
+            .split('/')
+            .map((s) => `/${encodeURIComponent(s).replace(/%3A/g, ':')}`)
+            .join('')
+        : '');
     pathView = true;
   } else if (params.has('overview')) {
     path = `${prefix}/` + (view && isOverviewPath(view) ? view : PROJECTS);
@@ -138,9 +163,11 @@ export function formatAddress(params: URLSearchParams): string {
           key === 'overview' ||
           key === NEW_TAB ||
           (key === 'view' && pathView) ||
-          // A review is a path's alone, on the reviews tab, and so is its sub-tab
+          // A review is a path's alone, on the reviews tab, and so is its sub-tab; a task's page too
           key === 'review' ||
-          key === 'section'
+          key === 'section' ||
+          key === 'taskpage' ||
+          key === 'docpage'
         ),
     )
     .map(([key, value]) =>
@@ -153,16 +180,18 @@ export function formatAddress(params: URLSearchParams): string {
 
 /** The dashboard's page paths, as `src/routes/` has them and `atm serve` answers them (atm-api's pages.rs):
  * `/`, `/projects`, `/projects/<id>`, `/projects/<id>/<tab>`, `/projects/<id>/reviews/<CR>` (and its sub-tabs,
- * `…/<CR>/diffs` and `…/<CR>/comments`, ATM-697), `/board`, `/list`, `/progress`, `/agents`, `/reviews` (ATM-575),
- * `/new` (ATM-751), each also under `/w/<w>` (and `/w/<w>` itself) */
+ * `…/<CR>/diffs` and `…/<CR>/comments`, ATM-697), `/projects/<id>/tasks/<key>` (a task's page, ATM-805),
+ * `/projects/<id>/documents/<path>` (a document's page, ATM-806: its segments, never `.` or `..`), `/board`, `/list`,
+ * `/progress`, `/agents`, `/timeline` (ATM-818), `/reviews` (ATM-575), `/new` (ATM-751), each also under `/w/<w>` (and
+ * `/w/<w>` itself) */
 export const PAGE_PATH =
-  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?)?)?|board|list|progress|agents|reviews|new)?\/?)?$/;
+  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new)?\/?)?$/;
 
 /** The sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-751): each page belongs to one */
-export const ITEMS = ['overview', 'inbox', 'tasks', 'reviews', 'documents', 'analysis'] as const;
+export const ITEMS = ['overview', 'inbox', 'tasks', 'timeline', 'reviews', 'documents', 'analysis'] as const;
 export type Item = (typeof ITEMS)[number];
 /** All projects' items: no Inbox or Documents (Hakan, CR-135) */
-export const ALL_ITEMS: readonly Item[] = ['overview', 'tasks', 'reviews', 'analysis'];
+export const ALL_ITEMS: readonly Item[] = ['overview', 'tasks', 'timeline', 'reviews', 'analysis'];
 
 /** A view's item: a project's tabs and All's, which share their names but the cards (`projects`) and the board */
 const ITEM_OF: Record<string, Item> = {
@@ -170,6 +199,8 @@ const ITEM_OF: Record<string, Item> = {
   projects: 'overview',
   inbox: 'inbox',
   kanban: 'tasks',
+  // A task's own page (ATM-805)
+  tasks: 'tasks',
   board: 'tasks',
   list: 'tasks',
   graph: 'tasks',
@@ -177,6 +208,8 @@ const ITEM_OF: Record<string, Item> = {
   documents: 'documents',
   progress: 'analysis',
   agents: 'analysis',
+  // A project's Timeline (ATM-817), and All projects' (ATM-818): an item of its own (ATM-827)
+  timeline: 'timeline',
 };
 
 /** The item the page `address` shows belongs to: a project's or All's page, by its view (a project without one, or one
@@ -371,6 +404,24 @@ export function reviewPageOf(address: string, project: string, review: string): 
   params.set('project', project);
   params.set('view', REVIEWS);
   params.set('review', review);
+  return formatAddress(params);
+}
+
+/** The task whose own page `address` is (`/projects/<id>/tasks/<key>`, ATM-805): its key (or ID) as the path has it,
+ * else none */
+export function taskPageOf(address: string): string | null {
+  const params = addressParams(address);
+  return params.has('project') && params.get('view') === TASKS ? params.get('taskpage') || null : null;
+}
+
+/** The page of task `key` of `project`, in the workspace `address` is in, with nothing else open over it */
+export function taskPageAddress(address: string, project: string, key: string): string {
+  const params = new URLSearchParams();
+  const workspace = addressParams(address).get('workspace');
+  if (workspace) params.set('workspace', workspace);
+  params.set('project', project);
+  params.set('view', TASKS);
+  params.set('taskpage', key);
   return formatAddress(params);
 }
 

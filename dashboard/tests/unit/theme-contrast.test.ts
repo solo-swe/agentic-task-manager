@@ -1,10 +1,10 @@
 // @vitest-environment node
-// FR-3.4: text and chart colours are readable in every theme and mode. Reads the token values straight from the
+// FR-3.4: text and chart colors are readable in every theme and mode. Reads the token values straight from the
 // theme stylesheets and checks WCAG contrast ratios. Targets (docs/theme-validation.md):
 //   text and muted text on every surface: 4.5:1 (AA); High contrast: 7:1 (AAA)
-//   coloured labels (badges, type/status colours) on their tint and on the surface: 3:1; High contrast: 4.5:1
+//   colored labels (badges, type/status colors) on their tint and on the surface: 3:1; High contrast: 4.5:1
 //   text on accent buttons: 4.5:1; High contrast: 7:1
-//   burndown lines on the surface: 3:1 (the series colours were also run through the dataviz palette validator)
+//   burndown lines on the surface: 3:1 (the series colors were also run through the dataviz palette validator)
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -59,7 +59,7 @@ function scoped(theme: string, mode: 'light' | 'dark', element: string): Tokens 
 const rgb = (hex: string) => {
   const h = hex.replace('#', '');
   if (/^[0-9a-f]{3}$/i.test(h)) return [...h].map((c) => parseInt(c + c, 16) / 255);
-  if (!/^[0-9a-f]{6}$/i.test(h)) throw new Error(`not a #rgb or #rrggbb colour: ${hex}`);
+  if (!/^[0-9a-f]{6}$/i.test(h)) throw new Error(`not a #rgb or #rrggbb color: ${hex}`);
   return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 };
 const luminance = (hex: string) => {
@@ -85,7 +85,7 @@ const tint = (fg: string, bg: string, pct: number) => {
   );
 };
 
-const COLOURED = ['accent', 'green', 'yellow', 'red', 'purple', 'pink', 'orange', 'cyan'];
+const COLORED = ['accent', 'green', 'yellow', 'red', 'purple', 'pink', 'orange', 'cyan'];
 
 for (const { id } of THEMES) {
   for (const mode of ['dark', 'light'] as const) {
@@ -97,14 +97,14 @@ for (const { id } of THEMES) {
       // The Default theme predates these targets for labels; it is GitHub's palette and stays as it is
       const surfaces = ['bg', 'surface', 'surface2'];
 
-      it('defines every token as a colour', () => {
+      it('defines every token as a color', () => {
         for (const name of [
           ...surfaces,
           'border',
           'text',
           'text-muted',
           'on-accent',
-          ...COLOURED,
+          ...COLORED,
           'series-remaining',
           'series-scope',
         ])
@@ -118,8 +118,8 @@ for (const { id } of THEMES) {
         expect(contrast(t.text, tint(t.text, t.surface, 0.15)), 'count badge').toBeGreaterThanOrEqual(TEXT);
       });
 
-      it(`coloured labels: ${LABEL}:1 on their tint and on the surface`, () => {
-        for (const c of COLOURED) {
+      it(`colored labels: ${LABEL}:1 on their tint and on the surface`, () => {
+        for (const c of COLORED) {
           expect(contrast(t[c], tint(t[c], t.surface, 0.15)), `${c} on its badge`).toBeGreaterThanOrEqual(LABEL);
           expect(contrast(t[c], t.surface), `${c} on the surface`).toBeGreaterThanOrEqual(LABEL);
         }
@@ -138,20 +138,20 @@ for (const { id } of THEMES) {
 }
 
 // Themes that draw the board: on the board (its own --surface), the text, the headings (--board-ink) and the
-// coloured labels read like on the page
+// colored labels read like on the page
 for (const theme of ['sticky-notes', 'hand-drawn']) {
   for (const mode of ['dark', 'light'] as const) {
     it(`${theme} ${mode}: text, headings and labels on the board`, () => {
       const b = scoped(theme, mode, '.kanban-board');
       for (const name of ['text', 'text-muted', 'board-ink'])
         expect(contrast(b[name], b.surface), name).toBeGreaterThanOrEqual(4.5);
-      for (const c of COLOURED) expect(contrast(b[c], b.surface), c).toBeGreaterThanOrEqual(3);
+      for (const c of COLORED) expect(contrast(b[c], b.surface), c).toBeGreaterThanOrEqual(3);
     });
   }
 }
 
-// The sticky notes are paper in both modes: inside a card, text reads at 4.5:1 and the coloured labels at 3:1 on
-// every note colour, and on their badge's tint
+// The sticky notes are paper in both modes: inside a card, text reads at 4.5:1 and the colored labels at 3:1 on
+// every note color, and on their badge's tint
 const NOTES = ['yellow', 'pink', 'green', 'blue', 'orange', 'purple'];
 for (const mode of ['dark', 'light'] as const) {
   it(`sticky-notes ${mode}: the inks read on every note`, () => {
@@ -160,7 +160,7 @@ for (const mode of ['dark', 'light'] as const) {
       const paper = card[`note-${note}`];
       for (const name of ['text', 'text-muted'])
         expect(contrast(card[name], paper), `${name} on ${note}`).toBeGreaterThanOrEqual(4.5);
-      for (const c of COLOURED) {
+      for (const c of COLORED) {
         expect(contrast(card[c], paper), `${c} on ${note}`).toBeGreaterThanOrEqual(3);
         expect(contrast(card[c], tint(card[c], paper, 0.15)), `${c} badge on ${note}`).toBeGreaterThanOrEqual(3);
       }

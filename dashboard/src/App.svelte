@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
+  import InTitleBar from './lib/shell/InTitleBar.svelte';
   import { applyAppearance } from './lib/appearance';
   import { dashboard } from './lib/state.svelte';
   import Header from './lib/shell/Header.svelte';
@@ -19,7 +20,11 @@
   import { inApp } from './lib/api/http';
   import { projectDocuments } from './lib/project-documents';
   import { page } from '$app/state';
-  import { addressOf, reviewOf } from './lib/address';
+  import { addressOf, reviewOf, taskPageOf } from './lib/address';
+  import TaskPage from './lib/details/TaskPage.svelte';
+  import { documentPageAddress, documentPageOf, type DocumentRef } from './lib/documents';
+  import { currentAddress, goBack, navigate } from './lib/navigation';
+  import { tabActions, wantsNewTab } from './lib/tab-actions';
   import AppTitleBar from './lib/shell/AppTitleBar.svelte';
   import ReviewsTab from './lib/shell/ReviewsTab.svelte';
   import NewTabPage from './lib/shell/NewTabPage.svelte';
@@ -28,6 +33,32 @@
 
   // A project's address naming a review (/projects/<id>/reviews/CR-7) shows that review alone, over the whole window
   const reviewing = $derived(dashboard.route.page === 'project' && !!reviewOf(addressOf(page.url)).review);
+  // One naming a task's own page (/projects/<id>/tasks/ATM-7, ATM-805): the task, in the page's place
+  const taskPage = $derived(taskPageOf(addressOf(page.url)));
+  // One naming a document's own page (/projects/<id>/documents/docs/x.md, ATM-806): the document, in the page's place
+  const docPage = $derived(documentPageOf(addressOf(page.url)));
+  /** The floating viewer's link to the document's own page, for a project's document */
+  const docPageHref = $derived(
+    dashboard.route.page === 'project' && dashboard.docRef && dashboard.projectId
+      ? documentPageAddress(addressOf(page.url), dashboard.projectId, dashboard.docRef)
+      : null,
+  );
+  const tabs = tabActions();
+  /** A link to a page followed as any link: in place, or a new tab with ⌘-click, Ctrl-click or a middle click */
+  function followPage(e: MouseEvent, href: string) {
+    if (wantsNewTab(e)) {
+      if (!inApp) return;
+      e.preventDefault();
+      tabs.open(href);
+      return;
+    }
+    e.preventDefault();
+    navigate(href);
+  }
+  /** Another document from a document's page: its own page, in place */
+  function openDocumentPage(ref: DocumentRef) {
+    if (dashboard.projectId) navigate(documentPageAddress(currentAddress(), dashboard.projectId, ref));
+  }
 
   // The document viewer's files (ATM-571): the shown project's working copy; on the Omniboard, that of the project
   // whose task is open over it (T-411)
@@ -50,7 +81,9 @@
     return () => query.removeEventListener('change', onChange);
   });
 
-  $effect(() => applyAppearance(document.documentElement, dashboard.theme, dashboard.mode, dashboard.docSize));
+  $effect(() =>
+    applyAppearance(document.documentElement, dashboard.theme, dashboard.mode, dashboard.docSize, dashboard.layout),
+  );
 
   // Remember the view per project (FR-5): every change to filters, tab, panel or board options is saved
   $effect(() => dashboard.saveView());
@@ -60,29 +93,52 @@
 
 <!-- A review's tab, at the title bar's right end: the ⋯ settings, as every tab has (ATM-691) -->
 {#snippet reviewEnd()}<SettingsMenu />{/snippet}
+<!-- A page's title and actions, up in the app's title bar in the tab title's place, tab-focused (ATM-830) -->
+{#snippet inTitleBar(row: Snippet)}<InTitleBar replacesTitle>{@render row()}</InTitleBar>{/snippet}
 
 <UpdateNotice />
 {#if reviewing && inApp}
   <!-- A review's page in the app (ATM-574): a tab of its own, under the window's sidebar and title bar as every tab -->
-  <Sidebar />
+  {#if dashboard.withSidebar}<Sidebar />{/if}
   <AppTitleBar title={reviewWindow.title || dashboard.projectName} end={reviewEnd} />
   <main class="review-tab-main" id="app-main"><ReviewsTab /></main>
 {:else if dashboard.route.page === 'new'}
   <!-- The new tab (ATM-755): its chooser of scope and item, under the window's sidebar and title bar -->
-  {#if inApp}<Sidebar /><AppTitleBar title="New Tab" end={reviewEnd} />{/if}
-  <main class="new-tab-main" id="app-main"><NewTabPage /></main>
+  {#if dashboard.withSidebar}<Sidebar />{/if}
+  {#if inApp}<AppTitleBar title="New Tab" end={reviewEnd} />{/if}
+  <!-- As every page: the rest of the window, the status bar under it (Hakan, ATM-835: it scrolled, with none) -->
+  <main class="app-main" id="app-main"><NewTabPage /></main>
+  <Footer />
 {:else if reviewing}
   <!-- A review's page in the browser (ATM-574): the whole window -->
   <div class="review-window" id="review-window">
     <main class="review-window-main" id="app-main"><ReviewsTab /></main>
   </div>
 {:else}
-  <!-- The atm app's sidebar (T-515): the workspace's projects, left of the page -->
-  {#if inApp}<Sidebar />{/if}
+  <!-- The atm app's sidebar (T-515): the workspace's projects, left of the page; tab-focused only (ATM-804) -->
+  {#if dashboard.withSidebar}<Sidebar />{/if}
   <!-- One layout for every page: the title bar, a main area that takes the rest of the window, the status bar -->
-  <Header />
+  <Header ownPage={dashboard.route.page === 'project' && (!!taskPage || !!docPage)} />
   <main class="app-main" id="app-main">
-    {#if dashboard.route.page === 'project'}
+    {#if dashboard.route.page === 'project' && taskPage}
+      <!-- A task's own page (/projects/<id>/tasks/<key>, ATM-805) -->
+      <TaskPage reference={taskPage} />
+    {:else if dashboard.route.page === 'project' && docPage}
+      <!-- A document's own page (/projects/<id>/documents/<path>, ATM-806): the viewer's parts at the page's width -->
+      <div class="document-page" id="document-page">
+        <DocumentViewer
+          page
+          source={documents}
+          ref={docPage}
+          refresh={documentRefresh}
+          docStyle={dashboard.docStyle}
+          onback={goBack}
+          onclose={goBack}
+          onopen={openDocumentPage}
+          titleHost={inTitleBar}
+        />
+      </div>
+    {:else if dashboard.route.page === 'project'}
       <ViewPanel />
     {:else}
       <LandingPage />
@@ -97,9 +153,11 @@
   ref={dashboard.docRef}
   refresh={documentRefresh}
   docStyle={dashboard.docStyle}
+  pageHref={docPageHref}
   onback={() => dashboard.documentBack()}
   onclose={() => dashboard.closeDocument()}
   onopen={(ref) => dashboard.openDocument(ref)}
+  onopenpage={(e) => docPageHref && followPage(e, docPageHref)}
 />
 <WhatsNew />
 <AboutDialog />
@@ -126,8 +184,12 @@
     flex: 1;
     min-height: 0;
   }
-  /* The new tab's chooser, under the app's title bar */
-  .new-tab-main {
-    min-height: calc(100vh - 40px);
+  /* A document's own page (ATM-806): the viewer down to the status bar (basis 0, as the boards, T-265), scrolling
+     inside it, up to a reading width */
+  .document-page {
+    flex: 1 1 0;
+    display: flex;
+    justify-content: center;
+    min-height: 320px;
   }
 </style>

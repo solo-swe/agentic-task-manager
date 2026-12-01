@@ -41,14 +41,17 @@ describe('the app’s window (T-511)', () => {
       calls.push([command, args]);
       return command === 'restored_tabs' ? answer : null;
     });
-    expect(await restoredTabs()).toEqual({ addresses: ['/projects/a', '/board'], active: 1 });
+    expect(await restoredTabs()).toEqual({ addresses: ['/projects/a', '/board'], active: 1, pinned: 0 });
+    // The pinned ones (ATM-808): one dropped (not a page) is no longer counted among them
+    answer = { addresses: ['/board', '//example.com', '/projects/a', '/list'], active: 0, pinned: 3 };
+    expect(await restoredTabs()).toEqual({ addresses: ['/board', '/projects/a', '/list'], active: 0, pinned: 2 });
     answer = { addresses: ['//example.com'], active: 0 };
     expect(await restoredTabs()).toBeNull();
     answer = null;
     expect(await restoredTabs()).toBeNull();
     await saveTabs({ addresses: ['/board'], active: 0 });
     await reportNeedsYou('work', true, false);
-    expect(calls.slice(3)).toEqual([
+    expect(calls.slice(4)).toEqual([
       ['save_tabs', { tabs: { addresses: ['/board'], active: 0 } }],
       ['needs_you', { workspace: 'work', badge: true, notify: false }],
     ]);

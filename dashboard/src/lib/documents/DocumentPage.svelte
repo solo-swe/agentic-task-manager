@@ -9,7 +9,7 @@
 
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { gutterRows, type DrawnLine, type GutterRow } from '../compmd';
+  import { gutterRows, legibleRows, type DrawnLine, type GutterRow } from '../compmd';
   import type { DocumentRef } from '../documents';
   import LinePlus from '../ui/LinePlus.svelte';
   import CompMd from './CompMd.svelte';
@@ -78,6 +78,9 @@
   const within = (p: PagePart, line: number) => line >= p.from && line <= p.to;
   const drawn = $derived(shownParts.flatMap((p) => (placed[p.from]?.drawn ?? []).filter((l) => within(p, l.line))));
   const rows = $derived(shownParts.flatMap((p) => (placed[p.from]?.rows ?? []).filter((r) => within(p, r.from))));
+  /** The rows whose numbers are drawn: none over another (Hakan, CR-228); a number is a line of the gutter's text
+   * (app.css: --text-xs at 1.6), about 18px */
+  const legible = $derived(legibleRows(rows, 18));
   $effect(() => {
     onplaced?.({ drawn, rows });
   });
@@ -183,7 +186,7 @@
     <!-- A Markdown document's line numbers (T-406): each line beside its text, where CompMD drew it; lines that draw
          nothing in the gaps. In a review, each row that draws text takes a + under the pointer (ATM-650) -->
     <div class="doc-gutter doc-gutter-lines" id="doc-gutter" aria-hidden={onpress ? undefined : 'true'}>
-      {#each rows as row (row.from)}
+      {#each legible as row (row.from)}
         <!-- svelte-ignore a11y_no_static_element_interactions (pressing a number picks its lines, as its + does) -->
         <div
           class:marked={marked?.(row.from, row.to) ?? false}

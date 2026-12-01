@@ -16,9 +16,18 @@ export interface AgentBar {
   live: boolean;
   /** An earlier stretch of the task's work (an attempt taken back, a round before a review), not its last */
   earlier?: boolean;
+  /** Which stretch of the task's work it is, from 0: a task worked in several (attempts, rounds) has a bar for each,
+   * maybe in the same lane */
+  stretch: number;
   /** On the overview's Agents tab (T-333): the task's project, and a key unique across projects */
   project?: { id: string; name: string };
   key?: string;
+}
+
+/** A bar's key in a lane, unique: its task (across projects on the overview's) and its stretch. By the task alone, two
+ * rounds of one task by one agent made the same key twice, and Svelte stopped drawing the tab (Hakan, CR-228) */
+export function barKey(bar: AgentBar): string {
+  return `${bar.key ?? bar.task.id}#${bar.stretch}`;
 }
 
 export interface AgentLane {
@@ -44,7 +53,7 @@ export interface AgentTimeline {
 }
 
 /**
- * The timeline of all `tasks`. With `matching`, the tasks outside it stay on the timeline (to be greyed out) but the
+ * The timeline of all `tasks`. With `matching`, the tasks outside it stay on the timeline (to be grayed out) but the
  * lane stats count only matching tasks.
  */
 export function agentTimeline(
@@ -61,7 +70,7 @@ export function agentTimeline(
       const last = i === pieces.length - 1;
       const live = !!task.derived?.work?.live && last;
       const agent = (live ? claims.get(task.id)?.agent : undefined) ?? piece.by ?? startedBy(task) ?? UNATTRIBUTED;
-      const bar = { task, start: piece.start, end: piece.end, live, ...(last ? {} : { earlier: true }) };
+      const bar = { task, start: piece.start, end: piece.end, live, stretch: i, ...(last ? {} : { earlier: true }) };
       byAgent.set(agent, [...(byAgent.get(agent) ?? []), bar]);
     });
   }

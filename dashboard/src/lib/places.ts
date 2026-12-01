@@ -1,7 +1,7 @@
 // A place's name, from its address (ATM-686): what a back button says it goes back to ("← Board", "← ATM-12",
 // "← All reviews"). What is open over a page names it first (a task's details, a document), then a review, then the
 // page itself.
-import { addressParams, itemOf, namesNewTab, reviewOf, type Item } from './address';
+import { addressParams, itemOf, namesNewTab, reviewOf, taskPageOf, type Item } from './address';
 import { ITEM_ICONS } from './tabs';
 
 /** A project's tabs, as their buttons name them (the Kanban is the Board and the graph Dependencies, ATM-751) */
@@ -11,6 +11,7 @@ const PROJECT_TABS: Record<string, string> = {
   graph: 'Dependencies',
   progress: 'Progress',
   agents: 'Agents',
+  timeline: 'Timeline',
   project: 'Overview',
   reviews: 'Reviews',
   inbox: 'Inbox',
@@ -24,6 +25,7 @@ const OVERVIEW_TABS: Record<string, string> = {
   list: 'List',
   progress: 'Progress',
   agents: 'Agents',
+  timeline: 'Timeline',
   reviews: 'All reviews',
 };
 
@@ -32,6 +34,7 @@ export const ITEM_NAMES: Record<Item, string> = {
   overview: 'Overview',
   inbox: 'Inbox',
   tasks: 'Tasks',
+  timeline: 'Timeline',
   reviews: 'Code Reviews',
   documents: 'Documents',
   analysis: 'Analysis',
@@ -77,8 +80,15 @@ export function tabTitle(address: string, project: (id: string) => ProjectNaming
   const icon = ITEM_ICONS[item];
   const doc = params.get('doc');
 
-  // The file's name, without a link's lines or text (`docs/x.md#L4-L9`)
-  const file = doc?.split('#')[0].split('/').filter(Boolean).at(-1);
+  // A task's own page (ATM-805): its key, which names its project (Hakan, CR-228: `ATM-756`, not `ATM - Tasks`)
+  const task = taskPageOf(address);
+  if (task) return { title: task, icon };
+  // The file's name, without a link's lines or text (`docs/x.md#L4-L9`); a document's own page too (ATM-806)
+  const file = (doc ?? (params.get('view') === 'documents' ? params.get('docpage') : null))
+    ?.split('#')[0]
+    .split('/')
+    .filter(Boolean)
+    .at(-1);
   if (file) return { title: `${scope} - ${file}`, icon };
   const review = reviewOf(address).review;
   if (review) return { title: `${scope} - ${review}`, icon };

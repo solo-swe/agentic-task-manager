@@ -1,0 +1,1222 @@
+diff --git a/crates/atm-lib/src/timeline.rs b/crates/atm-lib/src/timeline.rs
+index 359f1651..ef15f09a 100644
+--- a/crates/atm-lib/src/timeline.rs
++++ b/crates/atm-lib/src/timeline.rs
+@@ -157,28 +157,57 @@ pub fn events_in(
+     })
+ }
+ 
+-/// The sprints overlapping `window`: one going runs to `now`; a planned one only with dates
++/// A day's length in seconds, less one: a due date's last second
++const DAY_END: i64 = 86_399;
++
++/// When a sprint ran, as a span: its `start` to its `end` (to `now` while it runs, to its due date's end or its start
++/// once closed without one). Without a start (a planned sprint, or one from before sprints kept theirs), from where the
++/// sprint before it ended (not before now for a planned one) to its due date's end; none without a due date either
++fn sprint_span(sprint: &Value, before: Option<i64>, now: i64) -> Option<(i64, i64)> {
++    let start = at(sprint.get("start"));
++    let end = at(sprint.get("end"));
++    let due_end = day(sprint.get("due")).map(|d| d + DAY_END);
++    let active = sprint.get("state").and_then(Value::as_str) == Some("active");
++    let planned = sprint.get("state").and_then(Value::as_str) == Some("planned");
++    if let Some(start) = start {
++        let end = if active {
++            now.max(start)
++        } else {
++            end.or(due_end).unwrap_or(start).max(start)
++        };
++        return Some((start, end));
++    }
++    let due_end = due_end.or(end)?;
++    let from = before.map_or(due_end - DAY_END, |b| if planned { b.max(now) } else { b });
++    // Past its due date already (the sprint before ran late, or a planned one is overdue): its due day alone
++    Some((
++        if from <= due_end {
++            from
++        } else {
++            due_end - DAY_END
++        },
++        due_end,
++    ))
++}
++
++/// The sprints overlapping `window`, each from its start to its end (`sprint_span`)
+ fn sprints_in(sprints: &[Value], window: Window, now: i64) -> Vec<Value> {
+-    sprints
+-        .iter()
+-        .filter_map(|s| {
+-            let started = at(s.get("started_at"));
+-            let closed = at(s.get("closed_at"));
+-            let due = day(s.get("due"));
+-            // Planned: only with dates, from its start (or its due date) to its due date
+-            let (start, end) = match (started, closed) {
+-                (Some(start), closed) => (start, closed.or(Some(now.max(start)))),
+-                (None, _) => (due?, due),
+-            };
+-            window.overlaps(start, end).then(|| {
+-                json!({
+-                    "id": text(s, "id"), "name": s.get("name").cloned().unwrap_or_else(|| text(s, "id")),
+-                    "state": text(s, "state"), "start": format_iso(start), "end": end.map(format_iso),
+-                    "due": text(s, "due"), "release": text(s, "release"),
+-                })
+-            })
+-        })
+-        .collect()
++    let mut before = None;
++    let mut shown = Vec::new();
++    for s in sprints {
++        let Some((start, end)) = sprint_span(s, before, now) else {
++            continue;
++        };
++        before = Some(end);
++        if window.overlaps(start, Some(end)) {
++            shown.push(json!({
++                "id": text(s, "id"), "name": s.get("name").cloned().unwrap_or_else(|| text(s, "id")),
++                "state": text(s, "state"), "start": format_iso(start), "end": format_iso(end),
++                "due": text(s, "due"), "release": text(s, "release"),
++            }));
++        }
++    }
++    shown
+ }
+ 
+ /// The releases made in `window`, or planned in it (their target)
+diff --git a/crates/atm-lib/src/timeline/tests.rs b/crates/atm-lib/src/timeline/tests.rs
+index c8227cac..dd90d81e 100644
+--- a/crates/atm-lib/src/timeline/tests.rs
++++ b/crates/atm-lib/src/timeline/tests.rs
+@@ -154,15 +154,28 @@ fn tasks_started_and_done_in_the_window_the_archives_too_never_the_other_changes
+     assert_eq!(daily["tasks"].as_array().unwrap().len(), 4);
+ }
+ 
++/// Each sprint shown in `timeline`: its id, start and end
++fn spans(timeline: &Value) -> Vec<(String, String, String)> {
++    timeline["sprints"]
++        .as_array()
++        .unwrap()
++        .iter()
++        .map(|s| {
++            let field = |k: &str| s[k].as_str().unwrap().to_owned();
++            (field("id"), field("start"), field("end"))
++        })
++        .collect()
++}
++
+ #[test]
+-fn sprints_overlapping_the_window_one_going_runs_to_now_a_planned_one_only_with_dates() {
++fn sprints_overlapping_the_window_by_their_start_and_end_one_going_runs_to_now() {
+     let sources = Sources {
+         sprints: vec![
+             json!({"id": "S1", "name": "Before", "state": "closed",
+-                "started_at": "2026-10-01T09:00:00Z", "closed_at": "2026-10-20T09:00:00Z"}),
++                "start": "2026-10-01T09:00:00Z", "end": "2026-10-20T09:00:00Z"}),
+             json!({"id": "S2", "name": "Across", "state": "closed",
+-                "started_at": "2026-10-25T09:00:00Z", "closed_at": "2026-11-05T09:00:00Z"}),
+-            json!({"id": "S3", "state": "active", "started_at": "2026-11-10T09:00:00Z", "due": "2026-11-24"}),
++                "start": "2026-10-25T09:00:00Z", "end": "2026-11-05T09:00:00Z"}),
++            json!({"id": "S3", "state": "active", "start": "2026-11-10T09:00:00Z", "due": "2026-11-24"}),
+             json!({"id": "S4", "name": "Planned", "state": "planned", "due": "2026-11-28", "release": "1.0"}),
+             json!({"id": "S5", "name": "Undated", "state": "planned"}),
+             json!({"id": "S6", "name": "Later", "state": "planned", "due": "2026-12-15"}),
+@@ -170,22 +183,56 @@ fn sprints_overlapping_the_window_one_going_runs_to_now_a_planned_one_only_with_
+         ..Sources::default()
+     };
+     let timeline = events(&sources, november(), None);
+-    let ids: Vec<&str> = timeline["sprints"]
+-        .as_array()
+-        .unwrap()
+-        .iter()
+-        .map(|s| s["id"].as_str().unwrap())
+-        .collect();
+-    assert_eq!(ids, ["S2", "S3", "S4"]);
++    let span = |id: &str, start: &str, end: &str| (id.to_owned(), start.to_owned(), end.to_owned());
++    assert_eq!(
++        spans(&timeline),
++        [
++            span("S2", "2026-10-25T09:00:00Z", "2026-11-05T09:00:00Z"),
++            // Still going: to now, whatever its due date
++            span("S3", "2026-11-10T09:00:00Z", NOW),
++            // Planned: from where the one before it ends (now) to its due date's end
++            span("S4", NOW, "2026-11-28T23:59:59Z"),
++            // The one after it, from S4's end (the undated S5 has no span and is left out)
++            span("S6", "2026-11-28T23:59:59Z", "2026-12-15T23:59:59Z"),
++        ]
++    );
+     assert_eq!(
+         timeline["sprints"][1]["name"], "S3",
+         "named by its id without a name"
+     );
+-    assert_eq!(timeline["sprints"][1]["end"], NOW, "still going: to now");
+-    assert_eq!(timeline["sprints"][2]["start"], "2026-11-28T00:00:00Z");
+     assert_eq!(timeline["sprints"][2]["release"], "1.0");
+ }
+ 
++#[test]
++fn a_sprint_without_a_start_runs_from_the_one_before_it_to_its_due_date() {
++    let sources = Sources {
++        sprints: vec![
++            // From before sprints kept their times: its due day alone
++            json!({"id": "Old", "state": "closed", "due": "2026-11-02"}),
++            json!({"id": "Older", "state": "closed", "due": "2026-11-06"}),
++            // Closed without an end: to its due date's end
++            json!({"id": "Kept", "state": "closed", "start": "2026-11-07T09:00:00Z", "due": "2026-11-09"}),
++            // Planned after a closed one, its due date long past now: its due day alone
++            json!({"id": "Overdue", "state": "planned", "due": "2026-11-03"}),
++            // Planned after it, from now
++            json!({"id": "Next", "state": "planned", "due": "2026-11-27"}),
++        ],
++        ..Sources::default()
++    };
++    let timeline = events(&sources, november(), None);
++    let span = |id: &str, start: &str, end: &str| (id.to_owned(), start.to_owned(), end.to_owned());
++    assert_eq!(
++        spans(&timeline),
++        [
++            span("Old", "2026-11-02T00:00:00Z", "2026-11-02T23:59:59Z"),
++            span("Older", "2026-11-02T23:59:59Z", "2026-11-06T23:59:59Z"),
++            span("Kept", "2026-11-07T09:00:00Z", "2026-11-09T23:59:59Z"),
++            span("Overdue", "2026-11-03T00:00:00Z", "2026-11-03T23:59:59Z"),
++            span("Next", NOW, "2026-11-27T23:59:59Z"),
++        ]
++    );
++}
++
+ #[test]
+ fn releases_made_or_planned_in_the_window() {
+     let sources = Sources {
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index b3f40cdc..c917ea1a 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -5216,6 +5216,7 @@ svg.graph-minimap.hidden {
+   margin: 0;
+ }
+ .tl-lanes {
++  position: relative;
+   display: grid;
+   grid-template-columns: 96px 1fr;
+   column-gap: var(--space-6);
+@@ -5257,11 +5258,30 @@ svg.graph-minimap.hidden {
+ .tl-track.tl-tasks {
+   height: 60px;
+ }
++/* A lane's events on a strip as wide as atm's answer (--cover hours), moved and sized against the window (CR-222) */
++.tl-strip {
++  --cover: 1;
++  position: absolute;
++  top: 0;
++  bottom: 0;
++  left: 0;
++  will-change: transform;
++}
++/* A moment's place, and a span's: hours from the answer's start, as a share of it */
++.tl-at {
++  left: calc(var(--t) / var(--cover) * 100%);
++}
++.tl-span {
++  left: calc(var(--t) / var(--cover) * 100%);
++  width: max(6px, calc((var(--e) - var(--t)) / var(--cover) * 100%));
++}
++/* From now on, past the strip's end too (the lane cuts it) */
+ .tl-future {
+   position: absolute;
+   top: 0;
+   bottom: 0;
+-  right: 0;
++  left: calc(var(--n) / var(--cover) * 100%);
++  right: -200vw;
+   background: color-mix(in srgb, var(--bg) 55%, transparent);
+   pointer-events: none;
+   z-index: 3;
+@@ -5270,6 +5290,7 @@ svg.graph-minimap.hidden {
+   position: absolute;
+   top: 0;
+   bottom: 0;
++  left: calc(var(--n) / var(--cover) * 100%);
+   border-left: 2px solid var(--accent);
+   pointer-events: none;
+   z-index: 4;
+@@ -5278,6 +5299,26 @@ svg.graph-minimap.hidden {
+   position: relative;
+   height: 22px;
+ }
++/* The line under the pointer, across the lanes, its time on the axis (CR-222) */
++.tl-pointer {
++  position: absolute;
++  top: 0;
++  bottom: 0;
++  border-left: 1px dashed var(--text-muted);
++  pointer-events: none;
++  z-index: 6;
++}
++.tl-pointer-time {
++  position: absolute;
++  bottom: 2px;
++  transform: translateX(-50%);
++  padding: 0 var(--space-2);
++  border-radius: var(--radius-sm);
++  background: var(--surface2);
++  color: var(--text);
++  font-size: var(--text-2xs);
++  white-space: nowrap;
++}
+ .tl-now-label {
+   position: absolute;
+   top: 2px;
+@@ -5318,12 +5359,15 @@ svg.graph-minimap.hidden {
+   outline-offset: 1px;
+   z-index: 5;
+ }
++/* Inside its bar, cut to it: a short bar shows what of its name fits, never over its neighbor */
+ .tl-bar-label {
+   display: block;
++  overflow: hidden;
+   padding: 0 var(--space-2);
+   font-size: var(--text-2xs);
+   font-weight: 600;
+   white-space: nowrap;
++  text-overflow: ellipsis;
+ }
+ .tl-sprint {
+   --row: 0;
+@@ -5432,6 +5476,9 @@ svg.graph-minimap.hidden {
+   background: none;
+   cursor: pointer;
+ }
++.tl-count.tl-span {
++  width: max(3px, calc((var(--e) - var(--t)) / var(--cover) * 100% - 1px));
++}
+ .tl-count-started,
+ .tl-count-done {
+   display: block;
+diff --git a/dashboard/src/lib/project-timeline.ts b/dashboard/src/lib/project-timeline.ts
+index 1e242515..1c06aa7c 100644
+--- a/dashboard/src/lib/project-timeline.ts
++++ b/dashboard/src/lib/project-timeline.ts
+@@ -203,6 +203,25 @@ export function packRows<T>(
+     });
+ }
+ 
++/** The room a release's name needs beside the one before it, in pixels */
++export const NAME_ROOM = 64;
++
++/** Which of the moments `times` get their name drawn, by index, so no two overlap: in time order, each name at least
++ * `NAME_ROOM` pixels after the last one drawn, at `px` pixels for a window of `span`; every one with no width known */
++export function shownNames(times: readonly number[], span: number, px: number): Set<number> {
++  const order = times.map((t, i) => [t, i] as const).sort((a, b) => a[0] - b[0]);
++  if (px <= 0 || span <= 0) return new Set(order.map(([, i]) => i));
++  const room = (NAME_ROOM / px) * span;
++  const named = new Set<number>();
++  let last = -Infinity;
++  for (const [t, i] of order) {
++    if (t - last < room) continue;
++    named.add(i);
++    last = t;
++  }
++  return named;
++}
++
+ /** The axis's ticks for a window: dates (or times) to about four months, months past that */
+ export function timelineTicks(start: number, end: number): { t: number; label: string }[] {
+   if (end - start <= 120 * DAY) {
+diff --git a/dashboard/src/lib/timeline/TimelinePage.svelte b/dashboard/src/lib/timeline/TimelinePage.svelte
+index 0ba5ffb3..b3afc258 100644
+--- a/dashboard/src/lib/timeline/TimelinePage.svelte
++++ b/dashboard/src/lib/timeline/TimelinePage.svelte
+@@ -3,12 +3,18 @@
+   // tasks started and done, reviews and inbox over one time axis, newest at the right, a labeled line for now and the
+   // future dimmed. The window is in the address (`?range=year`, or `?from=&to=` once zoomed or panned): the presets
+   // pick one, Ctrl/⌘ + the wheel (or a pinch) zooms around the pointer, a drag or a sideways scroll pans, and the keys
+-  // do both (← → pan, + − zoom, Home to now). atm answers the window (ATM-816), the tasks summed per day or week once
+-  // it is wide. Each event is a button: its hover text says what, when and which, and a click opens it.
+-  import { onDestroy, untrack } from 'svelte';
++  // do both (← → pan, + − zoom, Home to now). A line follows the pointer, with its time on the axis. atm answers three
++  // windows' worth around the one shown (ATM-816), the tasks summed per day or week once it is wide, so a pan within
++  // them asks for nothing. Each event is a button: its hover text says what, when and which, and a click opens it.
++  //
++  // Fast to move (CR-222): each event's place is worked out once per answer, as hours from the answer's start in a CSS
++  // variable (`--t`, and `--e` where it ends), on a strip per lane as wide as the answer. A pan moves the strips (a
++  // transform), a zoom widens them; nothing per event runs, nor is restyled, while the window moves.
++  import { onDestroy, untrack, type Snippet } from 'svelte';
+   import { reviewPageOf } from '../address';
+   import type { Validators } from '../api/http';
+   import { loadTimeline } from '../api/timeline';
++  import { formatWhen } from '../format';
+   import { latest } from '../latest';
+   import { currentAddress, navigate } from '../navigation';
+   import {
+@@ -21,6 +27,7 @@
+     RANGE_NAMES,
+     releaseText,
+     reviewText,
++    shownNames,
+     sprintText,
+     taskCountText,
+     taskEventText,
+@@ -30,6 +37,7 @@
+     windowText,
+     withTimelineWindow,
+     zoomTimeline,
++    type Bucket,
+     type RangeName,
+     type Timeline,
+     type TimelineTaskCount,
+@@ -43,7 +51,8 @@
+ 
+   const ZOOM_STEP = 1.5;
+   const DRAG_THRESHOLD = 4;
+-  const DAY = 86_400_000;
++  const HOUR = 3_600_000;
++  const DAY = 24 * HOUR;
+ 
+   // Now, to the minute: the line moves, and a preset's window with it
+   let clock = $state(Date.now());
+@@ -61,23 +70,24 @@
+     return Number.isFinite(first) ? first : null;
+   });
+   const addressed = $derived(timelineWindowOf(dashboard.address, now, earliest));
+-  // While a drag or the wheel moves it, the window is the page's own; written to the address once it settles
++  // While a drag or the wheel moves it, the window is the page's own; written to the address once it rests
+   let moving = $state<TimeWindow | null>(null);
+   const win = $derived<TimeWindow>(moving ?? addressed);
+   const span = $derived(win.end - win.start);
+   const pos = (t: number) => ((t - win.start) / span) * 100;
+-  const ticks = $derived(timelineTicks(win.start, win.end));
+   const nowAt = $derived(pos(now));
++  // The axis's dates; one under the now label is left out, so the two don't overlap
++  const ticks = $derived(timelineTicks(win.start, win.end).filter((t) => Math.abs(pos(t.t) - nowAt) > 4));
+ 
+   let settle: ReturnType<typeof setTimeout> | undefined;
+-  /** Show `next` now; write it to the address (in place: no entry for Back per step) once it stops moving */
++  /** Show `next` now; write it to the address (in place: no entry for Back per step) once it rests */
+   function moveTo(next: TimeWindow) {
+     moving = next;
+     clearTimeout(settle);
+     settle = setTimeout(() => {
+       navigate(withTimelineWindow(currentAddress(), next), { replace: true });
+       moving = null;
+-    }, 250);
++    }, 400);
+   }
+   onDestroy(() => clearTimeout(settle));
+   function choose(range: RangeName) {
+@@ -88,7 +98,9 @@
+   const zoomBy = (factor: number, anchor = 0.5) => moveTo(zoomTimeline(win, factor, anchor, now));
+   const panBy = (delta: number) => moveTo(panTimeline(win, delta, now));
+ 
+-  // The data: atm's answer for the window, asked again once the window rests, and every 30 s while in view
++  // The data: atm's answer for what the window covers, the window and one more on each side; asked again only when
++  // the window rests outside it, wants another bucket, or is much narrower; and every 30 s while in view (a 304 while
++  // unchanged)
+   let timeline = $state.raw<Timeline | null>(null);
+   let problem = $state<string | null>(null);
+   let validators: Validators | undefined;
+@@ -96,11 +108,23 @@
+   const loads = latest();
+   // To the minute, so a window asked again within it is the same request; whole seconds, as atm reads a time
+   const minute = (t: number) => new Date(Math.round(t / 60_000) * 60_000).toISOString().replace('.000Z', 'Z');
+-  const request = $derived({
+-    project: dashboard.projectId,
+-    from: minute(win.start),
+-    to: minute(win.end),
+-    bucket: bucketFor(span),
++  let cover: { project: string | null; from: number; to: number; bucket: Bucket | null } | null = null;
++  const request = $derived.by(() => {
++    const w = addressed;
++    const wide = w.end - w.start;
++    const bucket = bucketFor(wide);
++    const project = dashboard.projectId;
++    const c = cover;
++    if (
++      !c ||
++      c.project !== project ||
++      c.bucket !== bucket ||
++      w.start < c.from ||
++      w.end > c.to ||
++      c.to - c.from > 5 * wide
++    )
++      cover = { project, from: w.start - wide, to: w.end + wide, bucket };
++    return { project, from: minute(cover!.from), to: minute(cover!.to), bucket: cover!.bucket };
+   });
+   async function load() {
+     const { project, from, to, bucket } = request;
+@@ -120,59 +144,110 @@
+       ask.done();
+     }
+   }
+-  let wait: ReturnType<typeof setTimeout> | undefined;
+-  // A preset or a link: asked at once. While a drag or the wheel moves it: once it pauses
++  // Asked again only when the request does: a text, so the same window anew asks nothing
++  const requestKey = $derived(JSON.stringify(request));
+   $effect(() => {
+-    void request;
+-    clearTimeout(wait);
+-    if (untrack(() => moving)) wait = setTimeout(() => void load(), 150);
+-    else untrack(() => void load());
++    void requestKey;
++    untrack(() => void load());
+   });
+   const poll = setInterval(() => document.visibilityState === 'visible' && void load(), 30_000);
+-  onDestroy(() => {
+-    clearInterval(poll);
+-    clearTimeout(wait);
+-  });
++  onDestroy(() => clearInterval(poll));
+ 
+   const at = (iso: string) => Date.parse(iso);
+-  /** A span's visible part, as left and width percentages, or null outside the window */
+-  function segment(start: number, end: number) {
+-    if (end < win.start || start > win.end) return null;
+-    const left = Math.max(0, pos(start));
+-    return { left, width: Math.max(0, Math.min(100, pos(end)) - left) };
+-  }
+-  const visible = (t: number) => t >= win.start && t <= win.end;
++  // Each event's place, once per answer: hours from the answer's start, as a share of the answer (`--cover` hours).
++  // A lane's events are on a strip as wide as the answer, moved (a transform) and sized against the window shown
++  const base = $derived(timeline ? at(timeline.from) : 0);
++  const hours = (t: number) => ((t - base) / HOUR).toFixed(4);
++  /** How long the answer is */
++  const answered = $derived(timeline ? Math.max(HOUR, at(timeline.to) - base) : HOUR);
++  const coverHours = $derived((answered / HOUR).toFixed(4));
++  const nowHours = $derived(hours(now));
++  const stripWidth = $derived(`${((answered / span) * 100).toFixed(4)}%`);
++  const stripShift = $derived(`translateX(${(((base - win.start) / answered) * 100).toFixed(4)}%)`);
++  /** Whether a span (or a moment) is in the window shown once it rests: the rest is outside, so not walked by Tab */
++  const shown = (start: number, end = start) => end >= addressed.start && start <= addressed.end;
+ 
+   const sprints = $derived(
+-    packRows(timeline?.sprints ?? [], (s) => [at(s.start), s.end ? at(s.end) : now], 3).map(({ item, row }) => ({
+-      sprint: item,
+-      row,
+-      seg: segment(at(item.start), item.end ? at(item.end) : now),
+-    })),
++    packRows(timeline?.sprints ?? [], (s) => [at(s.start), s.end ? at(s.end) : now], 3).map(({ item, row }) => {
++      const [start, end] = [at(item.start), item.end ? at(item.end) : now];
++      return { sprint: item, row, start, end, t: hours(start), e: hours(end), text: sprintText(item, now) };
++    }),
+   );
+   const sprintRows = $derived(Math.max(1, ...sprints.map((s) => s.row + 1)));
+   const reviews = $derived(
+     packRows(timeline?.reviews ?? [], (r) => [at(r.opened), r.decided ? at(r.decided) : now], 4).map(
+-      ({ item, row }) => ({ review: item, row, seg: segment(at(item.opened), item.decided ? at(item.decided) : now) }),
++      ({ item, row }) => {
++        const [start, end] = [at(item.opened), item.decided ? at(item.decided) : now];
++        const length = Math.max(1, end - start);
++        return {
++          review: item,
++          row,
++          start,
++          end,
++          t: hours(start),
++          e: hours(end),
++          text: reviewText(item, now),
++          // Each round's tick, as a share of the bar
++          rounds: item.rounds.map((r) => (((at(r) - start) / length) * 100).toFixed(2)),
++        };
++      },
+     ),
+   );
+   const reviewRows = $derived(Math.max(1, ...reviews.map((r) => r.row + 1)));
+   const taskEvents = $derived(
+-    (timeline?.tasks ?? []).filter((t): t is TimelineTaskEvent => !isTaskCount(t) && visible(at(t.at))),
++    (timeline?.tasks ?? [])
++      .filter((t): t is TimelineTaskEvent => !isTaskCount(t))
++      .map((event) => ({ event, time: at(event.at), t: hours(at(event.at)), text: taskEventText(event, now) })),
+   );
+-  const taskCounts = $derived((timeline?.tasks ?? []).filter((t): t is TimelineTaskCount => isTaskCount(t)));
+   const bucketSpan = $derived(timeline?.bucket === 'week' ? 7 * DAY : DAY);
+-  const mostInBucket = $derived(Math.max(1, ...taskCounts.map((c) => c.started + c.done)));
+-  const releases = $derived((timeline?.releases ?? []).filter((r) => visible(at(r.at))));
+-  const inbox = $derived((timeline?.inbox ?? []).filter((i) => visible(at(i.at))));
++  const taskCounts = $derived.by(() => {
++    const counts = (timeline?.tasks ?? []).filter((t): t is TimelineTaskCount => isTaskCount(t));
++    const most = Math.max(1, ...counts.map((c) => c.started + c.done));
++    const bucket = timeline?.bucket ?? 'day';
++    return counts.map((count) => ({
++      count,
++      start: at(count.start),
++      t: hours(at(count.start)),
++      e: hours(at(count.start) + bucketSpan),
++      done: count.done / most,
++      started: count.started / most,
++      text: taskCountText(count, bucket),
++    }));
++  });
++  const releases = $derived(
++    (timeline?.releases ?? []).map((release) => ({
++      release,
++      time: at(release.at),
++      t: hours(at(release.at)),
++      text: releaseText(release, now),
++    })),
++  );
++  const inbox = $derived(
++    (timeline?.inbox ?? []).map((item) => ({
++      item,
++      time: at(item.at),
++      t: hours(at(item.at)),
++      text: inboxText(item, now),
++    })),
++  );
+   const empty = $derived(
+     !!timeline &&
+-      !sprints.length &&
+-      !reviews.length &&
+-      !taskEvents.length &&
+-      !taskCounts.length &&
+-      !releases.length &&
+-      !inbox.length,
++      !sprints.some((s) => shown(s.start, s.end)) &&
++      !reviews.some((r) => shown(r.start, r.end)) &&
++      !taskEvents.some((e) => shown(e.time)) &&
++      !taskCounts.some((c) => shown(c.start, c.start + bucketSpan)) &&
++      !releases.some((r) => shown(r.time)) &&
++      !inbox.some((i) => shown(i.time)),
++  );
++
++  // The lanes' width, for the release names that fit (CR-222: close ones drew their names over each other)
++  let trackPx = $state(0);
++  const named = $derived(
++    shownNames(
++      releases.map((r) => r.time),
++      span,
++      trackPx,
++    ),
+   );
+ 
+   // Clicks open what an event is, in place, as a link in the tab does
+@@ -190,7 +265,7 @@
+     dashboard.projectId && go(reviewPageOf(currentAddress(), dashboard.projectId, reference));
+   const openInbox = () => go(projectPage(currentAddress(), 'inbox'));
+   /** A bucket's bar opens its day or week */
+-  const openBucket = (c: TimelineTaskCount) => moveTo({ start: at(c.start), end: at(c.start) + bucketSpan });
++  const openBucket = (start: number) => moveTo({ start, end: start + bucketSpan });
+ 
+   // Drag the lanes to pan: only after a real drag, so a click on an event still opens it
+   let lanes = $state<HTMLElement>();
+@@ -204,11 +279,25 @@
+     return Math.min(1, Math.max(0, (clientX - r.left) / (r.width || 1)));
+   };
+ 
++  // The line under the pointer (CR-222): where it is over the lanes, and its time
++  let pointer = $state<{ x: number; time: number } | null>(null);
++  function follow(e: PointerEvent) {
++    if (!axis || !lanes) return;
++    const track = axis.getBoundingClientRect();
++    if (e.clientX < track.left || e.clientX > track.right) {
++      pointer = null;
++      return;
++    }
++    const share = (e.clientX - track.left) / (track.width || 1);
++    pointer = { x: e.clientX - lanes.getBoundingClientRect().left, time: win.start + share * span };
++  }
++
+   function onPointerDown(e: PointerEvent) {
+     if (e.button !== 0 || !(e.target as Element).closest('.tl-track, .tl-axis')) return;
+     drag = { sx: e.clientX, win, id: e.pointerId, moved: false };
+   }
+   function onPointerMove(e: PointerEvent) {
++    follow(e);
+     if (!drag || e.pointerId !== drag.id) return;
+     const dx = e.clientX - drag.sx;
+     if (!drag.moved) {
+@@ -302,6 +391,7 @@
+     aria-busy={!timeline}
+     onpointerdown={onPointerDown}
+     onpointermove={onPointerMove}
++    onpointerleave={() => (pointer = null)}
+     onpointerup={endDrag}
+     onpointercancel={endDrag}
+     onclickcapture={onClickCapture}
+@@ -309,123 +399,152 @@
+   >
+     {#snippet backdrop()}
+       {#each ticks as tick (tick.t)}<span class="agents-gridline" style:left="{pos(tick.t)}%"></span>{/each}
+-      {#if nowAt < 100}<span class="tl-future" style:left="{Math.max(0, nowAt)}%"></span>{/if}
+-      {#if nowAt >= 0 && nowAt <= 100}<span class="tl-now" style:left="{nowAt}%"></span>{/if}
++    {/snippet}
++    <!-- A lane's events, on a strip as wide as atm's answer: a pan moves the strip, a zoom widens it -->
++    {#snippet strip(events: Snippet)}
++      <div class="tl-strip" style:width={stripWidth} style:transform={stripShift} style:--cover={coverHours}>
++        {@render events()}
++        <span class="tl-future" style:--n={nowHours}></span>
++        <span class="tl-now" style:--n={nowHours}></span>
++      </div>
+     {/snippet}
+ 
+     <div class="tl-label" id="tl-label-sprints">Sprints</div>
+     <div class="tl-track" data-lane="sprints" role="group" aria-labelledby="tl-label-sprints" style:--rows={sprintRows}>
+       {@render backdrop()}
+-      {#each sprints as { sprint, row, seg } (sprint.id)}
+-        {#if seg}
+-          <button
+-            class="tl-bar tl-sprint"
+-            class:planned={sprint.state === 'planned'}
+-            class:going={sprint.state === 'active'}
+-            data-sprint={sprint.id}
+-            style:left="{seg.left}%"
+-            style:width="max(6px, {seg.width}%)"
+-            style:--row={row}
+-            title={sprintText(sprint, now)}
+-            aria-label={sprintText(sprint, now)}
+-            onclick={() => openSprint(sprint.id)}><span class="tl-bar-label">{sprint.name}</span></button
+-          >
+-        {/if}
+-      {/each}
++      {@render strip(sprintEvents)}
+     </div>
++    {#snippet sprintEvents()}
++      {#each sprints as s (s.sprint.id)}
++        <button
++          class="tl-bar tl-span tl-sprint"
++          class:planned={s.sprint.state === 'planned'}
++          class:going={s.sprint.state === 'active'}
++          data-sprint={s.sprint.id}
++          style:--t={s.t}
++          style:--e={s.e}
++          style:--row={s.row}
++          title={s.text}
++          aria-label={s.text}
++          tabindex={shown(s.start, s.end) ? 0 : -1}
++          aria-hidden={shown(s.start, s.end) ? undefined : 'true'}
++          onclick={() => openSprint(s.sprint.id)}><span class="tl-bar-label">{s.sprint.name}</span></button
++        >
++      {/each}
++    {/snippet}
+ 
+     <div class="tl-label" id="tl-label-releases">Releases</div>
+-    <div class="tl-track" data-lane="releases" role="group" aria-labelledby="tl-label-releases">
++    <div
++      class="tl-track"
++      data-lane="releases"
++      role="group"
++      aria-labelledby="tl-label-releases"
++      bind:clientWidth={trackPx}
++    >
+       {@render backdrop()}
+-      {#each releases as release (release.id + release.at)}
++      {@render strip(releaseEvents)}
++    </div>
++    {#snippet releaseEvents()}
++      {#each releases as r, i (r.release.id + r.release.at)}
+         <button
+-          class="tl-release"
+-          class:planned={release.planned}
+-          data-release={release.name}
+-          style:left="{pos(at(release.at))}%"
+-          title={releaseText(release, now)}
+-          aria-label={releaseText(release, now)}
+-          onclick={() => openRelease(release.name)}
+-          ><span class="tl-diamond"></span><span class="tl-release-name">{release.name}</span></button
++          class="tl-release tl-at"
++          class:planned={r.release.planned}
++          data-release={r.release.name}
++          style:--t={r.t}
++          title={r.text}
++          aria-label={r.text}
++          tabindex={shown(r.time) ? 0 : -1}
++          aria-hidden={shown(r.time) ? undefined : 'true'}
++          onclick={() => openRelease(r.release.name)}
++          ><span class="tl-diamond"></span>{#if named.has(i)}<span class="tl-release-name">{r.release.name}</span
++            >{/if}</button
+         >
+       {/each}
+-    </div>
++    {/snippet}
+ 
+     <div class="tl-label" id="tl-label-tasks">Tasks</div>
+     <div class="tl-track tl-tasks" data-lane="tasks" role="group" aria-labelledby="tl-label-tasks">
+       {@render backdrop()}
+-      {#each taskEvents as event, i (event.key + event.kind + i)}
++      {@render strip(taskMarks)}
++    </div>
++    {#snippet taskMarks()}
++      {#each taskEvents as e, i (e.event.key + e.event.kind + i)}
+         <button
+-          class="tl-dot tl-task"
+-          data-kind={event.kind}
+-          data-key={event.key}
+-          style:left="{pos(at(event.at))}%"
+-          title={taskEventText(event, now)}
+-          aria-label={taskEventText(event, now)}
+-          onclick={() => openTask(event.key)}
++          class="tl-dot tl-at tl-task"
++          data-kind={e.event.kind}
++          data-key={e.event.key}
++          style:--t={e.t}
++          title={e.text}
++          aria-label={e.text}
++          tabindex={shown(e.time) ? 0 : -1}
++          aria-hidden={shown(e.time) ? undefined : 'true'}
++          onclick={() => openTask(e.event.key)}
+         ></button>
+       {/each}
+-      {#each taskCounts as count (count.start)}
+-        {@const seg = segment(at(count.start), at(count.start) + bucketSpan)}
+-        {#if seg && timeline?.bucket}
+-          <button
+-            class="tl-count"
+-            data-start={count.start}
+-            style:left="{seg.left}%"
+-            style:width="max(3px, calc({seg.width}% - 1px))"
+-            style:--done={count.done / mostInBucket}
+-            style:--started={count.started / mostInBucket}
+-            title={taskCountText(count, timeline.bucket)}
+-            aria-label={taskCountText(count, timeline.bucket)}
+-            onclick={() => openBucket(count)}
+-            ><span class="tl-count-started"></span><span class="tl-count-done"></span></button
+-          >
+-        {/if}
++      {#each taskCounts as c (c.count.start)}
++        <button
++          class="tl-count tl-span"
++          data-start={c.count.start}
++          style:--t={c.t}
++          style:--e={c.e}
++          style:--done={c.done}
++          style:--started={c.started}
++          title={c.text}
++          aria-label={c.text}
++          tabindex={shown(c.start, c.start + bucketSpan) ? 0 : -1}
++          aria-hidden={shown(c.start, c.start + bucketSpan) ? undefined : 'true'}
++          onclick={() => openBucket(c.start)}
++          ><span class="tl-count-started"></span><span class="tl-count-done"></span></button
++        >
+       {/each}
+-    </div>
++    {/snippet}
+ 
+     <div class="tl-label" id="tl-label-reviews">Reviews</div>
+     <div class="tl-track" data-lane="reviews" role="group" aria-labelledby="tl-label-reviews" style:--rows={reviewRows}>
+       {@render backdrop()}
+-      {#each reviews as { review, row, seg } (review.reference)}
+-        {#if seg}
+-          <button
+-            class="tl-bar tl-review"
+-            data-review={review.reference}
+-            data-status={review.status}
+-            style:left="{seg.left}%"
+-            style:width="max(6px, {seg.width}%)"
+-            style:--row={row}
+-            title={reviewText(review, now)}
+-            aria-label={reviewText(review, now)}
+-            onclick={() => openReview(review.reference)}
+-          >
+-            {#each review.rounds as round (round)}
+-              {#if visible(at(round)) && seg.width > 0}
+-                <span class="tl-round" style:left="{((pos(at(round)) - seg.left) / seg.width) * 100}%"></span>
+-              {/if}
+-            {/each}
+-            <span class="tl-bar-label">{review.reference}</span>
+-          </button>
+-        {/if}
+-      {/each}
++      {@render strip(reviewEvents)}
+     </div>
++    {#snippet reviewEvents()}
++      {#each reviews as r (r.review.reference)}
++        <button
++          class="tl-bar tl-span tl-review"
++          data-review={r.review.reference}
++          data-status={r.review.status}
++          style:--t={r.t}
++          style:--e={r.e}
++          style:--row={r.row}
++          title={r.text}
++          aria-label={r.text}
++          tabindex={shown(r.start, r.end) ? 0 : -1}
++          aria-hidden={shown(r.start, r.end) ? undefined : 'true'}
++          onclick={() => openReview(r.review.reference)}
++        >
++          {#each r.rounds as round, i (i)}<span class="tl-round" style:left="{round}%"></span>{/each}
++          <span class="tl-bar-label">{r.review.reference}</span>
++        </button>
++      {/each}
++    {/snippet}
+ 
+     <div class="tl-label" id="tl-label-inbox">Inbox</div>
+     <div class="tl-track" data-lane="inbox" role="group" aria-labelledby="tl-label-inbox">
+       {@render backdrop()}
+-      {#each inbox as item, i (item.id + item.kind + i)}
++      {@render strip(inboxEvents)}
++    </div>
++    {#snippet inboxEvents()}
++      {#each inbox as entry, i (entry.item.id + entry.item.kind + i)}
+         <button
+-          class="tl-dot tl-inbox"
+-          data-kind={item.kind}
+-          data-item={item.id}
+-          style:left="{pos(at(item.at))}%"
+-          title={inboxText(item, now)}
+-          aria-label={inboxText(item, now)}
++          class="tl-dot tl-at tl-inbox"
++          data-kind={entry.item.kind}
++          data-item={entry.item.id}
++          style:--t={entry.t}
++          title={entry.text}
++          aria-label={entry.text}
++          tabindex={shown(entry.time) ? 0 : -1}
++          aria-hidden={shown(entry.time) ? undefined : 'true'}
+           onclick={openInbox}
+         ></button>
+       {/each}
+-    </div>
++    {/snippet}
+ 
+     <div class="tl-label"></div>
+     <div class="tl-axis" bind:this={axis}>
+@@ -439,6 +558,11 @@
+       {#if nowAt >= 0 && nowAt <= 100}<span class="tl-now-label" id="timeline-now-label" style:left="{nowAt}%">now</span
+         >{/if}
+     </div>
++    {#if pointer}
++      <div class="tl-pointer" id="timeline-pointer" style:left="{pointer.x}px" aria-hidden="true">
++        <span class="tl-pointer-time">{formatWhen(pointer.time, now)}</span>
++      </div>
++    {/if}
+   </div>
+   {#if empty}<p class="agents-empty tl-empty" id="timeline-empty">Nothing happened in this window.</p>{/if}
+   <div class="agents-hint">
+diff --git a/dashboard/tests/e2e/timeline.spec.ts b/dashboard/tests/e2e/timeline.spec.ts
+index 084d48cf..7ef0d63b 100644
+--- a/dashboard/tests/e2e/timeline.spec.ts
++++ b/dashboard/tests/e2e/timeline.spec.ts
+@@ -13,12 +13,18 @@ const DATA: TasksData = {
+         id: 'S1',
+         name: 'First',
+         state: 'closed',
+-        started_at: '2026-11-02T09:00:00Z',
+-        closed_at: '2026-11-09T09:00:00Z',
++        start: '2026-11-02T09:00:00Z',
++        end: '2026-11-09T09:00:00Z',
+       },
+-      { id: 'S2', name: 'Second', state: 'active', started_at: '2026-11-10T09:00:00Z' },
++      { id: 'S2', name: 'Second', state: 'active', start: '2026-11-10T09:00:00Z', due: '2026-11-21' },
++      // Planned: no start, a due date; drawn from now to it
++      { id: 'S3', name: 'Third', state: 'planned', due: '2026-11-24' },
++    ],
++    // Two releases an hour apart: a month wide, one name has room, not both (CR-222)
++    releases: [
++      { id: '1.0', name: '1.0', state: 'released', released_at: '2026-11-09T10:00:00Z' },
++      { id: '1.0.1', name: '1.0.1', state: 'released', released_at: '2026-11-09T11:00:00Z' },
+     ],
+-    releases: [{ id: '1.0', name: '1.0', state: 'released', released_at: '2026-11-09T10:00:00Z' }],
+   },
+   tasks: [
+     {
+@@ -73,6 +79,16 @@ test.describe('the Timeline (ATM-817)', () => {
+     await expect(timeline.locator('[data-key="T-1"][data-kind="done"]')).toHaveAttribute('title', /^T-1 Set up: done /);
+     await expect(timeline.locator('#timeline-now-label')).toHaveText('now');
+     await expect(timeline.locator('.tl-future').first()).toBeVisible();
++    // Each sprint a box from its start to its end (CR-222); the planned one from now to its due date, dashed
++    const box = async (id: string) => (await timeline.locator(`[data-sprint="${id}"]`).boundingBox())!;
++    const now = (await timeline.locator('.tl-now').first().boundingBox())!;
++    expect((await box('S1')).width).toBeGreaterThan(100);
++    expect(Math.abs((await box('S2')).x + (await box('S2')).width - now.x)).toBeLessThan(4);
++    expect(Math.abs((await box('S3')).x - now.x)).toBeLessThan(4);
++    expect((await box('S3')).width).toBeGreaterThan(40);
++    // Close releases: one name between them, not two drawn over each other
++    await expect(timeline.locator('.tl-release-name')).toHaveCount(1);
++    await expect(timeline.locator('[data-release="1.0.1"]')).toHaveAttribute('title', /^Release 1\.0\.1: made /);
+     expect(tasksServer.timelineRequests.at(-1)).not.toContain('bucket');
+   });
+ 
+@@ -137,18 +153,41 @@ test.describe('the Timeline (ATM-817)', () => {
+     await expect(page).toHaveURL(/[?&]task=T-1/);
+     await expect(page.locator('#detail-overlay.open')).toBeVisible();
+   });
++
++  test('a line follows the pointer across the lanes, with its time on the axis; gone when it leaves (CR-222)', async ({
++    page,
++    tasksServer,
++  }) => {
++    await openDashboard(page, tasksServer, DATA, { tab: 'progress' });
++    await page.goto(NOVEMBER);
++    await expect(page.locator('#timeline [data-sprint="S1"]')).toBeVisible();
++    const track = (await page.locator('#timeline .tl-track[data-lane="tasks"]').boundingBox())!;
++    const lanes = (await page.locator('#timeline .tl-lanes').boundingBox())!;
++    // November 11, noon (10.5 of its 30 days across)
++    const x = track.x + (track.width * 10.5) / 30;
++    await page.mouse.move(x, track.y + 5);
++    const line = page.locator('#timeline-pointer');
++    await expect(line).toBeVisible();
++    const box = (await line.boundingBox())!;
++    expect(Math.abs(box.x - x)).toBeLessThan(2);
++    // Across every lane, top to bottom
++    expect(box.height).toBeGreaterThan(lanes.height - 4);
++    await expect(line).toHaveText(/Nov 11/);
++    await page.mouse.move(lanes.x + lanes.width / 2, lanes.y + lanes.height + 60);
++    await expect(line).toHaveCount(0);
++  });
+ });
+ 
+-// A year's window over a project with 5,000 archived tasks (docs/timeline-design.md §4): atm sums them per week, so
+-// the page draws a few dozen bars, not thousands of dots
++// 5,000 archived tasks over a year (docs/timeline-design.md §4): a year's window, which atm sums per week, so the page
++// draws a few dozen bars, not thousands of dots; and a month's, a dot each, panned (CR-222: too slow to move)
+ test.describe('the Timeline over a year', { tag: '@timed' }, () => {
+   const BUDGET_MS = 200 * (process.env.CI ? 2 : 1);
+   const ARCHIVED = 5000;
+ 
+-  test('a year’s window is drawn within budget', async ({ page, tasksServer }) => {
++  test.beforeEach(async ({ page, tasksServer }) => {
+     const day = 86_400_000;
+     // Whole seconds, as atm writes its times
+-    const iso = (t: number) => new Date(t).toISOString().replace('.000Z', 'Z');
++    const iso = (t: number) => new Date(Math.floor(t / 1000) * 1000).toISOString().replace('.000Z', 'Z');
+     tasksServer.archive({
+       meta: { archived_at: '2026-11-01T00:00:00Z' },
+       tasks: Array.from({ length: ARCHIVED }, (_, i) => {
+@@ -170,6 +209,9 @@ test.describe('the Timeline over a year', { tag: '@timed' }, () => {
+       { ...DATA, meta: { ...DATA.meta, archived: ARCHIVED } },
+       { tab: 'progress' },
+     );
++  });
++
++  test('a year’s window is drawn within budget', async ({ page }) => {
+     // atm's answer for the year, worked out once before it is timed: the page's drawing is what is measured
+     await page.goto('/projects/fixture/timeline?range=year');
+     await expect.poll(() => page.locator('#timeline .tl-count').count()).toBeGreaterThanOrEqual(40);
+@@ -187,4 +229,40 @@ test.describe('the Timeline over a year', { tag: '@timed' }, () => {
+     console.log(`timeline, a year of ${ARCHIVED} archived tasks (ms):`, Math.round(ms));
+     expect(ms).toBeLessThan(BUDGET_MS);
+   });
++
++  test('a month of dots pans and zooms smoothly: each step drawn within a frame or two', async ({
++    page,
++    tasksServer,
++  }) => {
++    await page.goto('/projects/fixture/timeline');
++    // The month and one on each side: about 700 tasks, each started and done
++    await expect.poll(() => page.locator('#timeline .tl-task').count()).toBeGreaterThan(1200);
++    expect(tasksServer.timelineRequests).toHaveLength(1);
++    const steps = await page.evaluate(async () => {
++      const lanes = document.querySelector('#timeline .tl-lanes') as HTMLElement;
++      const frame = () => new Promise((r) => requestAnimationFrame(r));
++      const times: number[] = [];
++      for (let i = 0; i < 40; i++) {
++        const start = performance.now();
++        // A sideways scroll, then (every fourth) Ctrl + the wheel
++        lanes.dispatchEvent(
++          i % 4 === 3
++            ? new WheelEvent('wheel', { deltaY: -20, ctrlKey: true, cancelable: true, bubbles: true })
++            : new WheelEvent('wheel', { deltaX: 30, cancelable: true, bubbles: true }),
++        );
++        await frame();
++        await frame();
++        times.push(performance.now() - start);
++      }
++      return times.sort((a, b) => a - b);
++    });
++    const median = steps[Math.floor(steps.length / 2)];
++    const slowest = steps[steps.length - 1];
++    console.log('timeline pan and zoom, a month of dots (ms):', JSON.stringify({ median, slowest }));
++    // Within what atm answered: asked nothing more while it moved
++    expect(tasksServer.timelineRequests).toHaveLength(1);
++    // Two frames are ~33 ms; a step that redrew every dot took several times that
++    expect(median).toBeLessThan(BUDGET_MS / 4);
++    expect(slowest).toBeLessThan(BUDGET_MS / 2);
++  });
+ });
+diff --git a/dashboard/tests/unit/TimelinePage.component.test.ts b/dashboard/tests/unit/TimelinePage.component.test.ts
+index b988b5ba..baec6821 100644
+--- a/dashboard/tests/unit/TimelinePage.component.test.ts
++++ b/dashboard/tests/unit/TimelinePage.component.test.ts
+@@ -107,13 +107,14 @@ describe('TimelinePage', () => {
+     return { from: Date.parse(params.get('from')!), to: Date.parse(params.get('to')!), replace: options?.replace };
+   };
+ 
+-  it('asks for the window the address names, and its bucket: none for a month, weeks for a year', async () => {
++  it('asks for the window the address names and one more on each side, and its bucket: none for a month, weeks for a year', async () => {
+     const { container, unmount } = render(TimelinePage);
+     await drawn(container);
++    // November, and its 30 days before and after, to the minute
+     expect(loadTimeline).toHaveBeenCalledWith(
+       'fixture',
+-      '2026-11-01T00:00:00Z',
+-      '2026-12-01T00:00:00Z',
++      '2026-10-02T00:00:00Z',
++      '2026-12-31T00:00:00Z',
+       null,
+       undefined,
+       undefined,
+@@ -126,7 +127,44 @@ describe('TimelinePage', () => {
+     await waitFor(() => expect(loadTimeline).toHaveBeenCalled());
+     const [, from, to, bucket] = loadTimeline.mock.calls[0] as [string, string, string, string];
+     expect(bucket).toBe('week');
+-    expect(Date.parse(to) - Date.parse(from)).toBe(365 * 86_400_000);
++    expect(Date.parse(to) - Date.parse(from)).toBe(3 * 365 * 86_400_000);
++  });
++
++  it('a pan or a zoom within what it has asks for nothing; one past it, or much narrower, asks again', async () => {
++    const { container } = render(TimelinePage);
++    await drawn(container);
++    const region = container.querySelector<HTMLElement>('.tl-lanes')!;
++    expect(loadTimeline).toHaveBeenCalledTimes(1);
++    // A fifth of the window back, written once it rests: still inside October 2 to December 31
++    await fireEvent.keyDown(region, { key: 'ArrowLeft' });
++    await waitFor(() => expect(navigate).toHaveBeenCalled());
++    at(navigate.mock.lastCall![0] as string);
++    await new Promise((r) => setTimeout(r, 50));
++    expect(loadTimeline).toHaveBeenCalledTimes(1);
++    // Past it: asked again around the new window
++    at('/projects/fixture/timeline?from=2026-08-01&to=2026-08-30');
++    await waitFor(() => expect(loadTimeline).toHaveBeenCalledTimes(2));
++    expect(loadTimeline.mock.lastCall![1]).toBe('2026-07-02T00:00:00Z');
++    // Much narrower (a day of a month's answer): asked again, for that day and the ones around it
++    at('/projects/fixture/timeline?from=2026-08-10&to=2026-08-10');
++    await waitFor(() => expect(loadTimeline).toHaveBeenCalledTimes(3));
++    expect(loadTimeline.mock.lastCall![1]).toBe('2026-08-09T00:00:00Z');
++  });
++
++  it('each event placed by CSS on its lane’s strip, as wide as the answer, moved against the window', async () => {
++    const { container } = render(TimelinePage);
++    await drawn(container);
++    const strips = [...container.querySelectorAll<HTMLElement>('.tl-strip')];
++    expect(strips).toHaveLength(5);
++    // The answer (as the stub gives it): November 1 to 30, 23:59, a little less than the window's 30 days; at its
++    // start, so not moved
++    const strip = strips[0];
++    expect(Number(strip.style.getPropertyValue('--cover'))).toBeCloseTo(719.98, 2);
++    expect(parseFloat(strip.style.width)).toBeCloseTo((719.9833 / 719.9997) * 100, 2);
++    expect(strip.style.transform).toBe('translateX(0%)');
++    expect(container.querySelector<HTMLElement>('[data-sprint="S1"]')!.style.getPropertyValue('--t')).toBe('33.0000');
++    expect(container.querySelector<HTMLElement>('[data-sprint="S1"]')!.style.getPropertyValue('--e')).toBe('201.0000');
++    expect(container.querySelector<HTMLElement>('[data-key="T-001"]')!.style.getPropertyValue('--t')).toBe('58.0000');
+   });
+ 
+   it('a lane per kind, each event a button named by its hover text, in order', async () => {
+@@ -166,32 +204,58 @@ describe('TimelinePage', () => {
+     expect(container.querySelector('[data-key="T-9"]')?.getAttribute('aria-label')).toContain('<img src=x onerror=1>');
+   });
+ 
+-  it('now: a labeled line across the lanes, and the future dimmed', async () => {
++  it('now: a labeled line across every lane, and the future dimmed (placed by --n)', async () => {
+     const { container } = render(TimelinePage);
+     await drawn(container);
+-    const nowAt =
+-      ((NOW - Date.parse('2026-11-01T00:00:00Z')) /
+-        (Date.parse('2026-11-30T23:59:59Z') - Date.parse('2026-11-01T00:00:00Z'))) *
+-      100;
+     const lines = [...container.querySelectorAll<HTMLElement>('.tl-now')];
+-    expect(lines).toHaveLength(5);
+-    expect(parseFloat(lines[0].style.left)).toBeCloseTo(nowAt, 3);
++    // November 20, noon: 19.5 days into the answer
++    expect(lines.map((l) => l.style.getPropertyValue('--n'))).toEqual(Array(5).fill('468.0000'));
++    expect(container.querySelector<HTMLElement>('.tl-future')!.style.getPropertyValue('--n')).toBe('468.0000');
+     expect(container.querySelectorAll('.tl-future')).toHaveLength(5);
+     expect(container.querySelector('#timeline-now-label')).toHaveTextContent('now');
+   });
+ 
+-  it('a window all in the past: no now line, nothing dimmed', async () => {
++  it('a window all in the past: no now label (its line and the dimming are past the window’s end)', async () => {
+     at('/projects/fixture/timeline?from=2026-10-01&to=2026-10-31');
+     loadTimeline.mockResolvedValue(
+-      answer({ sprints: [{ ...TIMELINE.sprints[0], start: '2026-10-02T00:00:00Z', end: '2026-10-09T00:00:00Z' }] }),
++      answer({
++        from: '2026-10-01T00:00:00Z',
++        to: '2026-10-31T23:59:00Z',
++        sprints: [{ ...TIMELINE.sprints[0], start: '2026-10-02T00:00:00Z', end: '2026-10-09T00:00:00Z' }],
++      }),
+     );
+     const { container } = render(TimelinePage);
+     await drawn(container);
+-    expect(container.querySelector('.tl-now')).toBeNull();
+-    expect(container.querySelector('.tl-future')).toBeNull();
++    // Now is past the answer's end: its line and the dimming are past the strip's
++    const strip = container.querySelector<HTMLElement>('.tl-strip')!;
++    const now = Number(container.querySelector<HTMLElement>('.tl-now')!.style.getPropertyValue('--n'));
++    expect(now).toBeGreaterThan(Number(strip.style.getPropertyValue('--cover')));
+     expect(container.querySelector('#timeline-now-label')).toBeNull();
+   });
+ 
++  it('a line follows the pointer over the lanes, with its time; gone when it leaves', async () => {
++    const { container } = render(TimelinePage);
++    await drawn(container);
++    const region = container.querySelector<HTMLElement>('.tl-lanes')!;
++    await fireEvent.pointerMove(region, { clientX: 0 });
++    expect(container.querySelector('#timeline-pointer')).not.toBeNull();
++    expect(container.querySelector('#timeline-pointer')?.textContent).toMatch(/\d/);
++    await fireEvent.pointerLeave(region);
++    expect(container.querySelector('#timeline-pointer')).toBeNull();
++  });
++
++  it('events outside the window shown (asked for around it) are left out of Tab and screen readers', async () => {
++    loadTimeline.mockResolvedValue(
++      answer({ tasks: [{ at: '2026-12-05T10:00:00Z', kind: 'started', key: 'T-002', name: 'Later' }] }),
++    );
++    const { container } = render(TimelinePage);
++    await drawn(container);
++    const later = container.querySelector<HTMLElement>('[data-key="T-002"]')!;
++    expect(later).toHaveAttribute('tabindex', '-1');
++    expect(later).toHaveAttribute('aria-hidden', 'true');
++    expect(container.querySelector('[data-sprint="S1"]')).toHaveAttribute('tabindex', '0');
++  });
++
+   it('a click opens what it is, in place', async () => {
+     const show = vi.spyOn(dashboard, 'showDetail').mockImplementation(() => {});
+     const { container } = render(TimelinePage);
+@@ -284,7 +348,7 @@ describe('TimelinePage', () => {
+     // Another key does nothing
+     navigate.mockClear();
+     await fireEvent.keyDown(region, { key: 'x' });
+-    await new Promise((r) => setTimeout(r, 300));
++    await new Promise((r) => setTimeout(r, 500));
+     expect(navigate).not.toHaveBeenCalled();
+   });
+ 
+diff --git a/dashboard/tests/unit/project-timeline.test.ts b/dashboard/tests/unit/project-timeline.test.ts
+index f574f9d0..957bae37 100644
+--- a/dashboard/tests/unit/project-timeline.test.ts
++++ b/dashboard/tests/unit/project-timeline.test.ts
+@@ -9,6 +9,7 @@ import {
+   presetWindow,
+   RANGES,
+   releaseText,
++  shownNames,
+   reviewText,
+   sprintText,
+   taskCountText,
+@@ -204,6 +205,27 @@ describe('packRows', () => {
+   });
+ });
+ 
++describe('shownNames (CR-222: close releases drew their names over each other)', () => {
++  // A window of 100 hours over 1000 px: a name needs 64 px, 6.4 hours
++  const span = 100 * HOUR;
++
++  it('in time order, each name at least its room after the last one drawn', () => {
++    const times = [0, 3, 7, 8, 20].map((h) => h * HOUR);
++    expect([...shownNames(times, span, 1000)].sort()).toEqual([0, 2, 4]);
++  });
++
++  it('whatever their order in the list', () => {
++    expect([...shownNames([20 * HOUR, 0, 3 * HOUR], span, 1000)].sort()).toEqual([0, 1]);
++  });
++
++  it('zoomed in, all of them; every one while the width isn’t known; none of none', () => {
++    const times = [0, 3, 7].map((h) => h * HOUR);
++    expect(shownNames(times, 10 * HOUR, 1000).size).toBe(3);
++    expect(shownNames(times, span, 0).size).toBe(3);
++    expect(shownNames([], span, 1000).size).toBe(0);
++  });
++});
++
+ describe('timelineTicks', () => {
+   it('a month: dates, no more than eight', () => {
+     const ticks = timelineTicks(NOW - 30 * DAY, NOW);
+diff --git a/tests/scripts/scenarios/timeline.json b/tests/scripts/scenarios/timeline.json
+index 65177ec2..2814c9c0 100644
+--- a/tests/scripts/scenarios/timeline.json
++++ b/tests/scripts/scenarios/timeline.json
+@@ -12,8 +12,8 @@
+                 "id": "S1",
+                 "name": "First",
+                 "state": "closed",
+-                "started_at": "2026-11-02T09:00:00Z",
+-                "closed_at": "2026-11-09T09:00:00Z"
++                "start": "2026-11-02T09:00:00Z",
++                "end": "2026-11-09T09:00:00Z"
+               }
+             ],
+             "releases": [{ "id": "1.0", "name": "1.0", "state": "released", "released_at": "2026-11-09T10:00:00Z" }]

@@ -150,6 +150,25 @@ describe('the menus', () => {
     expect(await run(t1, 'close-others')).toEqual(['close t2']);
   });
 
+  it('tab-focused, a tab’s menu starts with Pin, or Unpin for a pinned one; each does that (ATM-807)', async () => {
+    const pinnedTab = { ...tab('t2', '/'), pinned: true } as AppTab;
+    const d = deps([tab('t1', '/projects/a/kanban'), pinnedTab]);
+    d.fake.pinTab = (id, pinned) => void d.done.push(`pin ${id} ${pinned}`);
+    expect(menuItems({ kind: 'tab', id: 't1' }, d.fake)[0].label).toBe('Pin');
+    expect(menuItems({ kind: 'tab', id: 't2' }, d.fake)[0].label).toBe('Unpin');
+    expect(await run({ kind: 'tab', id: 't1' }, 'pin', d)).toEqual(['pin t1 true']);
+    expect(await run({ kind: 'tab', id: 't2' }, 'unpin', d)).toEqual(['pin t1 true', 'pin t2 false']);
+    // Without a way to pin (outside the app's menu): none
+    expect(menuItems({ kind: 'tab', id: 't1' }, deps().fake).map((i) => i.id)).not.toContain('pin');
+  });
+
+  it('Close Other Tabs leaves the pinned ones, as browsers do', async () => {
+    const d = deps([tab('t1', '/a'), { ...tab('t2', '/b'), pinned: true } as AppTab, tab('t3', '/c')]);
+    expect(await run({ kind: 'tab', id: 't1' }, 'close-others', d)).toEqual(['close t3']);
+    const alone = deps([tab('t1', '/a'), { ...tab('t2', '/b'), pinned: true } as AppTab]);
+    expect(menuItems({ kind: 'tab', id: 't1' }, alone.fake).find((i) => i.id === 'close-others')?.disabled).toBe(true);
+  });
+
   it('a tab that won’t open in a window stays; the only tab has no others to close; a gone tab has no menu', async () => {
     const d = deps();
     d.fake.openWindow = async () => false;

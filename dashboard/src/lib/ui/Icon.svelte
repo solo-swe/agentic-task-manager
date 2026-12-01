@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  // Lucide's icons (https://lucide.dev, ISC licence) from its package (T-432), as data: each icon is a list of SVG
+  // Lucide's icons (https://lucide.dev, ISC license) from its package (T-432), as data: each icon is a list of SVG
   // elements with their attributes, imported by name so only these are bundled, and drawn here as elements, never as
   // markup. The dashboard makes no external requests. A new icon is one more import and entry here.
   //
@@ -35,6 +35,7 @@
     LayoutGrid,
     List,
     ListTodo,
+    Maximize2,
     MessageSquare,
     Monitor,
     Moon,
@@ -97,6 +98,7 @@
     'layout-grid': LayoutGrid,
     list: List,
     'list-todo': ListTodo,
+    'maximize-2': Maximize2,
     'message-square': MessageSquare,
     monitor: Monitor,
     moon: Moon,

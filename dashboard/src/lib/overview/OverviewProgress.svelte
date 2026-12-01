@@ -112,7 +112,7 @@
           {/each}
         </span>
       </div>
-      <!-- A colour per project, stacked in the projects' order (T-329 review) -->
+      <!-- A color per project, stacked in the projects' order (T-329 review) -->
       <div class="velocity-legend" aria-hidden="true">
         {#each sources as s, i (s.id)}
           <span><span class="legend-swatch" style:background={phaseColor(i)}></span>{s.name}</span>

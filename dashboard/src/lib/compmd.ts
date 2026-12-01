@@ -134,6 +134,25 @@ export interface GutterRow {
  * a line below its top, so the component's own lines spread over it) to the next one's top, the page's `top` before the
  * first and its `bottom` after the last. CompMD says where each line is; nothing here matches the text.
  */
+/**
+ * The rows whose numbers can be read (Hakan, CR-228): each number is centered in its row, and one that would overlap the
+ * last shown (`label` tall) isn't shown: lines crowded in a small gap (a frontmatter CompMD draws nothing of, many blank
+ * lines) show their first, then the next that has room. A line that draws text takes the place of a blank one it would
+ * overlap. The rows themselves stay as they are (a press picks among all of them); this is what the gutter draws.
+ */
+export function legibleRows(rows: readonly GutterRow[], label: number): GutterRow[] {
+  const center = (r: GutterRow) => r.top + r.height / 2;
+  const shown: GutterRow[] = [];
+  for (const row of rows) {
+    // Pop the blank ones this text line would overlap; then it is shown if it clears what is left
+    while (row.drawn && shown.length && !shown.at(-1)!.drawn && center(row) - center(shown.at(-1)!) < label)
+      shown.pop();
+    const last = shown.at(-1);
+    if (!last || center(row) - center(last) >= label) shown.push(row);
+  }
+  return shown;
+}
+
 export function gutterRows(
   drawn: readonly DrawnLine[],
   total: number,
@@ -400,7 +419,7 @@ const DATA_IMAGE = /^\s*data:image\//i;
 /** The raw HTML tags task text keeps: CompMD's own list (its README: `details`, `summary`, `sub`, `sup`, `kbd`, `br`,
  * and `a` with a safe `href`), less `img`, which shows its text as other images from elsewhere do. Any other tag, or one
  * of these with an attribute that runs code, styles or loads something, shows as text before CompMD sees it (ATM-676,
- * audit D4): defence in depth, CompMD shows other tags as text too */
+ * audit D4): defense in depth, CompMD shows other tags as text too */
 const RAW_TAGS = new Set(['details', 'summary', 'sub', 'sup', 'kbd', 'br', 'a']);
 const RAW_TAG = /<\s*\/?\s*([a-zA-Z][\w:-]*)([^>]*)/g;
 const RAW_UNSAFE_ATTRIBUTE = /(?:^|[\s"'/])(?:on\w+|style|src|srcset|formaction|action|xlink:href|xmlns(?::\w+)?)\s*=/i;

@@ -165,6 +165,55 @@ test.describe('detail panel', () => {
   });
 });
 
+// ATM-805 (docs/tab-focused-layout-design.md §5.3): a task's own page, /projects/<id>/tasks/<key>, the details at the
+// page's width
+test.describe('a task’s page', () => {
+  const taskPage = (page: Page) => page.locator('#task-page');
+
+  test('opens at its address: the task’s header, chips and sections, no ×, no panel over it', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.use('standard');
+    await page.goto(`/projects/${tasksServer.projectId}/tasks/T-004`);
+    await expect(taskPage(page).locator('h3')).toHaveText('T-004 User login');
+    await expect(taskPage(page).locator('.task-meta > *')).toHaveText(['feature', 'Done', 'Phase 1', 'P2']);
+    await expect(taskPage(page).locator('#detail-description')).toHaveText('Description of T-004: User login.');
+    await expect(taskPage(page).locator('#detail-rail .detail-rail-item').first()).toHaveAttribute(
+      'data-group',
+      'info',
+    );
+    await expect(taskPage(page).locator('.detail-close')).toHaveCount(0);
+    await expect(overlay(page)).toBeHidden();
+    // Wider than the panel: the page's width, up to a reading width
+    const width = await taskPage(page)
+      .locator('.task-page-panel')
+      .evaluate((el) => el.getBoundingClientRect().width);
+    expect(width).toBeGreaterThan(700);
+  });
+
+  test('the panel links to it; Back returns to the page it was opened from', async ({ page, tasksServer }) => {
+    await openDashboard(page, tasksServer, 'standard', { tab: 'list' });
+    await openFromCard(page, 'T-004');
+    const link = panel(page).locator('#detail-open-page');
+    await expect(link).toHaveAttribute('href', `/projects/${tasksServer.projectId}/tasks/T-004`);
+    await link.click();
+    // The path names the task; the query keeps the project's Sprint filter, as every project page does
+    await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/tasks/T-004(\\?|$)`));
+    await expect(taskPage(page).locator('h3')).toHaveText('T-004 User login');
+    await expect(overlay(page)).toBeHidden();
+    await page.goBack();
+    await expect(taskPage(page)).toHaveCount(0);
+    await expect(page.locator('#panel-list')).toBeVisible();
+  });
+
+  test('a reference that names no task says so', async ({ page, tasksServer }) => {
+    tasksServer.use('standard');
+    await page.goto(`/projects/${tasksServer.projectId}/tasks/T-999`);
+    await expect(page.locator('#task-page-missing')).toContainText('No task T-999');
+  });
+});
+
 test.describe('detail panel scroll', () => {
   const long = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1} of a long description.`).join('\n\n');
   const task = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
@@ -469,7 +518,7 @@ test.describe('Mermaid diagrams in task text', () => {
     await expect(node).toBeVisible({ timeout: 15_000 });
     const fill = () => node.evaluate((el) => getComputedStyle(el).fill);
     const before = await fill();
-    // What the mode switch sets (the dashboard's colour scheme follows <html>'s data-mode)
+    // What the mode switch sets (the dashboard's color scheme follows <html>'s data-mode)
     const mode = await page.evaluate(() => document.documentElement.dataset.mode);
     await page.evaluate((m) => (document.documentElement.dataset.mode = m === 'light' ? 'dark' : 'light'), mode);
     await expect.poll(fill, { timeout: 15_000 }).not.toBe(before);
@@ -585,7 +634,7 @@ test.describe('the wireframe, card and columns packs in task text', () => {
   const text =
     'Before.\n\n' +
     '```wireframe {alt="The settings screen, with a Save button"}\nwindow "Settings":\n  button "Save" primary\n```\n\n' +
-    '::: card\n### The harbour\n\nA walk along the quay.\n\n:: #footer\nRead the walk\n::: /card\n\n' +
+    '::: card\n### The harbor\n\nA walk along the quay.\n\n:: #footer\nRead the walk\n::: /card\n\n' +
     '::: columns\n**Ingredients**\n\n:: #end\n**Method**\n::: /columns\n\n' +
     'After.\n';
   const withText = {
@@ -610,7 +659,7 @@ test.describe('the wireframe, card and columns packs in task text', () => {
       await expect(drawn.locator('.wf-button.wf-primary')).toHaveText('Save');
 
       // The card and the columns: in the page, no frame of their own; the columns side by side at the panel's width
-      await expect(described.getByRole('heading', { name: 'The harbour' })).toBeVisible();
+      await expect(described.getByRole('heading', { name: 'The harbor' })).toBeVisible();
       await expect(described).toContainText('Read the walk');
       const ingredients = described.getByText('Ingredients', { exact: true });
       const method = described.getByText('Method', { exact: true });

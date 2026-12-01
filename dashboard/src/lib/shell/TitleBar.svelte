@@ -8,6 +8,7 @@
   import { dashboardVersion } from '../release-notes';
   import { compactAt } from '../scroll';
   import { dashboard } from '../state.svelte';
+  import Icon from '../ui/Icon.svelte';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
   import ProjectSelector from './ProjectSelector.svelte';
   import RefreshMenu from './RefreshMenu.svelte';
@@ -32,10 +33,25 @@
     /** Inside the tab, at the right end of the subtitle's line: its pills (a project's Progress and Activity, T-530;
      * All projects' activity, ATM-736) */
     trail?: Snippet;
+    /** Inside the tab, at the start of its line: the tab's scope and its chooser, the chevron (the app's
+     * project-focused layout, ATM-804, docs/tab-focused-layout-design.md §4); tab-focused, the sidebar has no such
+     * thing in the tab */
+    chooser?: boolean;
   }
-  let { title, selector = true, subtitle, charts, below, inTab = false, lead, trail }: Props = $props();
+  let {
+    title,
+    selector = true,
+    subtitle,
+    charts,
+    below,
+    inTab = false,
+    lead,
+    trail,
+    chooser = false,
+  }: Props = $props();
 
   const version = dashboardVersion();
+  const onProject = $derived(dashboard.route.page === 'project');
   // The open project, as api/projects lists it: its logo goes next to the title
   const project = $derived.by(() => {
     const route = dashboard.route;
@@ -60,6 +76,18 @@
        title, its logo and the project picker, the app's title bar the ⋯ (AppTitleBar); the pills are the tab's (trail) -->
   <header class="topbar in-tab">
     <div class="in-tab-row">
+      {#if chooser}
+        <!-- The tab's scope: another project chosen changes this tab, as the webapp's chooser does -->
+        <div class="in-tab-scope" id="in-tab-scope">
+          {#if project}<ProjectLogo {project} size={18} />{:else if !onProject}<Icon
+              name="layout-grid"
+              size={16}
+            />{/if}
+          <!-- A project's page is titled by its name -->
+          <span class="in-tab-scope-name" id="in-tab-scope-name">{onProject ? title : 'All projects'}</span>
+          <ProjectSelector badge={false} floating />
+        </div>
+      {/if}
       {@render lead?.()}
       <p class="subtitle" id="subtitle">{@render subtitle()}</p>
       {#if trail}<div class="in-tab-trail" id="in-tab-trail">{@render trail()}</div>{/if}

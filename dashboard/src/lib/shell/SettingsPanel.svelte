@@ -1,6 +1,6 @@
 <script lang="ts">
   import { inApp } from '../api/http';
-  import { DOC_SIZES, DOC_STYLES, MODE_LABELS, MODE_PREFS, THEMES, type ModePref } from '../appearance';
+  import { DOC_SIZES, DOC_STYLES, LAYOUTS, MODE_LABELS, MODE_PREFS, THEMES, type ModePref } from '../appearance';
   import type { IconName } from '../ui/Icon.svelte';
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -112,8 +112,27 @@
     {#each DOC_SIZES as size (size.id)}<option value={size.id}>{size.name}</option>{/each}
   </select>
 </div>
-<!-- What needs you, from the app: the count on its icon (T-518) and a notification when it goes up (T-520) -->
 {#if inApp}
+  <!-- The app's layout (ATM-803, docs/tab-focused-layout-design.md §3): applied at once; the web has no choice -->
+  <div class="menu-label" id="layout-label">Layout</div>
+  <div class="layout-choices" role="radiogroup" aria-labelledby="layout-label" id="layout-control">
+    {#each LAYOUTS as layout (layout.id)}
+      <label class="layout-choice" class:active={dashboard.layoutChoice === layout.id} data-layout={layout.id}>
+        <input
+          type="radio"
+          name="layout"
+          value={layout.id}
+          checked={dashboard.layoutChoice === layout.id}
+          onchange={() => dashboard.setLayout(layout.id)}
+        />
+        <span class="layout-text">
+          <span class="layout-name">{layout.name}</span>
+          <span class="layout-note">{layout.note}</span>
+        </span>
+      </label>
+    {/each}
+  </div>
+  <!-- What needs you, from the app: the count on its icon (T-518) and a notification when it goes up (T-520) -->
   <div class="menu-label">What needs you</div>
   <div class="settings-row">
     <label class="auto-refresh-toggle" title="The number of tasks that need you, on the app's icon"

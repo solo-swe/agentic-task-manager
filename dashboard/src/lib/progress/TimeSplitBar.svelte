@@ -4,7 +4,7 @@
   import InfoTip from '../ui/InfoTip.svelte';
 
   // Where the time went (docs/activity-popup-review.md §3.1): one 100% bar, agents working / waiting on you / idle,
-  // in the charts' colours (idle as their hatching), the three durations under it and the agent time. Used by the
+  // in the charts' colors (idle as their hatching), the three durations under it and the agent time. Used by the
   // Activity popup and the Progress tab.
   let { use, id }: { use: TimeUse; id?: string } = $props();
 

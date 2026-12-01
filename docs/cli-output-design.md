@@ -19,15 +19,15 @@ atm's plain output was written one fact per `println!`, and it shows:
 - `sprint list --all` and `release list` repeat their words ("released · released 2026-10-31"). The releases are in
   no useful order: 0.24.0 comes before 0.5.0.
 - `doctor` prints 32 lines that say the same thing about 32 tasks.
-- Nothing is bold or coloured. In a terminal everything has the same weight, so the one blocked task looks like
+- Nothing is bold or colored. In a terminal everything has the same weight, so the one blocked task looks like
   the 300 done ones.
 
 ## 2. Rules
 
 1. **Same words to a terminal and to a pipe.** A terminal and a pipe or file get the same lines, the same words in
-   the same order. Only two things differ: colour, and cutting long lines to the terminal's width. Agents run atm
+   the same order. Only two things differ: color, and cutting long lines to the terminal's width. Agents run atm
    with standard output piped, so they get the full text, uncut and plain, which is what the scenarios check.
-2. **Colour only on a terminal**, and never with `NO_COLOR` set, `TERM=dumb`, `--json`, or output going to a pipe or
+2. **Color only on a terminal**, and never with `NO_COLOR` set, `TERM=dumb`, `--json`, or output going to a pipe or
    file. A new global `--color auto|always|never` (default `auto`, as git and cargo have) overrides the check, and
    `--color always` is how the tests see the styled output. `CLICOLOR_FORCE` works as it does for clap.
 3. **One fact per line, findable by its words.** A list is a heading with one indented line per item. No
@@ -47,13 +47,13 @@ atm's plain output was written one fact per `println!`, and it shows:
 | What | Style |
 |---|---|
 | Section headings ("In progress", "Blocked"), a task's ID and name in `details` | bold |
-| Status, by **kind** (a project's own statuses get their kind's colour) | `todo` plain · `active` blue · `review` magenta · `blocked` yellow · `done` green · `skipped` dimmed |
+| Status, by **kind** (a project's own statuses get their kind's color) | `todo` plain · `active` blue · `review` magenta · `blocked` yellow · `done` green · `skipped` dimmed |
 | Priority, by **position** in `meta.priorities` (works for a project's own) | first red bold · second yellow · the default plain · the last dimmed |
 | Secondary text: labels, agents, timestamps, sizes, hints ("`atm … --all` shows …") | dimmed |
 | `error:` / `warning:` | red bold / yellow bold |
 | A provisional key (`~ATM-538`) | the `~` dimmed |
 
-No background colours, and nothing that only works on a dark theme: the 8 standard colours, which every terminal
+No background colors, and nothing that only works on a dark theme: the 8 standard colors, which every terminal
 theme maps to something readable.
 
 ## 4. Before and after
@@ -163,7 +163,7 @@ padded the same way.
 
 ### `atm task details`
 
-The heading is the ID and name, bold. The facts line is as today. The fields are labelled in a padded column, and
+The heading is the ID and name, bold. The facts line is as today. The fields are labeled in a padded column, and
 the long ones (description, notes) are sections. The text is unchanged: only the layout and the labels' case
 change.
 
@@ -293,7 +293,7 @@ find, and 32 lines of the same sentence help no one.
 ## 5. How it's built
 
 - **One module, `crates/atm-cli/src/output.rs`**, that every command prints through:
-  - `Out`: colour on or off, and the width (`None` in a pipe);
+  - `Out`: color on or off, and the width (`None` in a pipe);
   - `style::{heading, dim, kind(Kind), priority(position)}`;
   - `Table`, which pads its columns and cuts one chosen column to the width;
   - `Section`, a heading with indented lines, left out when empty;
@@ -301,9 +301,9 @@ find, and 32 lines of the same sentence help no one.
 
   The commands build lines from these instead of `format!`-ing their own. atm-lib's views and `--json` are not
   touched.
-- **The terminal check and the colour rules, from a crate rather than by hand.** Two crates do it, both in
+- **The terminal check and the color rules, from a crate rather than by hand.** Two crates do it, both in
   `Cargo.lock` already through clap, so nothing new is downloaded:
-  - **`anstream`** (stdout with colour on or off: it applies `NO_COLOR`, `CLICOLOR_FORCE`, `TERM=dumb` and "is a
+  - **`anstream`** (stdout with color on or off: it applies `NO_COLOR`, `CLICOLOR_FORCE`, `TERM=dumb` and "is a
     terminal", and strips styles otherwise, on Windows' console too);
   - **`anstyle`** (the styles).
 

@@ -1,10 +1,10 @@
-/* The dashboard's design tokens (T-433, docs/guides/svelte.md "Components and styling"): every colour, space, radius
-   and text size in its styles comes from these. The colours are the Default theme's dark mode, the fallback before a
+/* The dashboard's design tokens (T-433, docs/guides/svelte.md "Components and styling"): every color, space, radius
+   and text size in its styles comes from these. The colors are the Default theme's dark mode, the fallback before a
    theme or mode is set; the themes (src/themes/) set them again, and only them. The spacing, radii and type are the
-   same in every theme. Checked by tests/unit/no-hardcoded-colours.test.ts and tests/unit/tokens.test.ts: outside
-   this file and the themes, no colour literal, and no literal spacing or radius but 0 and layout sizes. */
+   same in every theme. Checked by tests/unit/no-hardcoded-colors.test.ts and tests/unit/tokens.test.ts: outside
+   this file and the themes, no color literal, and no literal spacing or radius but 0 and layout sizes. */
 
-/* Colours. Tints are color-mix() of a token with transparent, so a theme only defines the base colours. */
+/* Colors. Tints are color-mix() of a token with transparent, so a theme only defines the base colors. */
 :root {
   --bg: #0d1117;
   --surface: #161b22;
@@ -21,11 +21,11 @@
   --orange: #d18616;
   --cyan: #39d2c0;
   color-scheme: dark;
-  /* Text and marks on an accent-coloured background (active filter buttons) */
+  /* Text and marks on an accent-colored background (active filter buttons) */
   --on-accent: #000;
   /* Behind the detail and What's new panels */
   --overlay: rgba(0, 0, 0, 0.6);
-  /* Dependency graph node fills, by task type: dark versions of the type colours */
+  /* Dependency graph node fills, by task type: dark versions of the type colors */
   --node-feature: #1a3324;
   --node-bugfix: #3d1518;
   --node-test: #2d1f4e;
@@ -52,6 +52,8 @@
   --space-8: 20px;
   --space-9: 24px;
   --space-10: 32px;
+  /* Tab-focused (ATM-830): the room between the app's title bar and every tab's content, the same on each */
+  --tab-content-top: var(--space-7);
 }
 
 /* Corner radii: small parts (chips, badges), controls, cards and panels, large surfaces; a pill's ends and a circle */

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The ATM logo (src/assets/atm-logo.svg), in the colour of its surroundings (currentColor)
+  // The ATM logo (src/assets/atm-logo.svg), in the color of its surroundings (currentColor)
   import logo from '../../assets/atm-logo.svg?raw';
 
   let { size = 24, id }: { size?: number; id?: string } = $props();

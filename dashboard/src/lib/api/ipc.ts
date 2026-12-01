@@ -78,6 +78,11 @@ function roundOf(query: URLSearchParams, name: string): number | undefined {
   return given ? Number(given) : undefined;
 }
 
+/** A timeline's window, as its routes take it (ATM-816): `from` and `to`, none when not given */
+function windowOf(query: URLSearchParams): { from?: string; to?: string } {
+  return { from: query.get('from') || undefined, to: query.get('to') || undefined };
+}
+
 /** A project's route (`tasks`, `documents`, `reviews/<CR>`, …) as its command */
 function projectCall(workspace: string, project: string, route: string[], query: URLSearchParams): Call | null {
   const at = { workspace, project };
@@ -90,6 +95,8 @@ function projectCall(workspace: string, project: string, route: string[], query:
       args: { ...at, review, round: roundOf(query, 'round'), against: roundOf(query, 'against') },
     };
   }
+  // Asked of you (ATM-814): the questions other projects' inboxes ask about what this one left there
+  if (first === 'inbox' && review === 'asked' && more.length === 0) return { command: 'inbox_asked', args: at };
   if (route.length !== 1) return null;
   switch (first) {
     case 'tasks':
@@ -112,6 +119,12 @@ function projectCall(workspace: string, project: string, route: string[], query:
         command: 'file',
         args: { ...at, path: query.get('path') ?? '', at: query.get('at') || undefined },
         image: true,
+      };
+    case 'timeline':
+      // Its timeline (ATM-816): a window, and the bucket its zoom needs
+      return {
+        command: 'project_timeline',
+        args: { ...at, ...windowOf(query), bucket: query.get('bucket') || undefined },
       };
     case 'inbox': {
       // Its items (ATM-761, ATM-762): those of `state` (the open ones without), of the archive with `archived`
@@ -145,6 +158,7 @@ export function callFor(url: string): Call | null {
     if (e === 'projects' && f === undefined) return { command: 'list_projects', args: { workspace: d } };
     if (e === 'search' && f === undefined)
       return { command: 'search', args: { workspace: d, q: query.get('q') ?? '' } };
+    if (e === 'timeline' && f === undefined) return { command: 'timeline', args: { workspace: d, ...windowOf(query) } };
     if (e === 'projects' && f && g) return projectCall(d, f, all.slice(6), query);
     return null;
   }
@@ -153,6 +167,8 @@ export function callFor(url: string): Call | null {
     return { command: 'list_projects', args: { workspace: DEFAULT_WORKSPACE } };
   if (a === 'api' && b === 'search' && c === undefined)
     return { command: 'search', args: { workspace: DEFAULT_WORKSPACE, q: query.get('q') ?? '' } };
+  if (a === 'api' && b === 'timeline' && c === undefined)
+    return { command: 'timeline', args: { workspace: DEFAULT_WORKSPACE, ...windowOf(query) } };
   if (a === 'api' && b === 'v1' && c === 'projects' && d && e)
     return projectCall(DEFAULT_WORKSPACE, d, all.slice(4), query);
   // p/<p>/…: its claims, worktrees and logo, as atm serve has them there

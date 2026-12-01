@@ -82,7 +82,7 @@ describe('hostile task files', () => {
     }
   });
 
-  test('a server record that came with the repository is deleted; its port is not asked, its pid not signalled', async () => {
+  test('a server record that came with the repository is deleted; its port is not asked, its pid not signaled', async () => {
     const root = makeProject({ git: true, commit: true, files: { [TASKS]: { tasks: [] }, 'README.md': 'x\n' } });
     // A process the record names, and a listener on its port that answers as that project's old server would
     const victim = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
@@ -101,8 +101,8 @@ describe('hostile task files', () => {
       assert.equal(r.code, 0, r.stderr);
       assert.equal(fs.existsSync(record), false);
       assert.equal(asked, false, 'the port was asked');
-      assert.equal(victim.exitCode, null, 'the process was signalled');
-      assert.equal(victim.signalCode, null, 'the process was signalled');
+      assert.equal(victim.exitCode, null, 'the process was signaled');
+      assert.equal(victim.signalCode, null, 'the process was signaled');
     } finally {
       victim.kill();
       server.close();

@@ -1,0 +1,686 @@
+diff --git a/app/src-tauri/src/integration_tests.rs b/app/src-tauri/src/integration_tests.rs
+index fdcac8b2..3532104f 100644
+--- a/app/src-tauri/src/integration_tests.rs
++++ b/app/src-tauri/src/integration_tests.rs
+@@ -1042,14 +1042,17 @@ fn a_windows_page_saves_its_tabs_and_gets_back_those_it_comes_back_with() {
+     );
+     let (main, other) = (&windows[0], &windows[1]);
+     assert_eq!(call(main, "restored_tabs", &json!({})), Ok(Value::Null));
++    // The first pinned, the others closing on quit (ATM-808): a Reload brings back them all
+     let tabs = session::Tabs {
+         addresses: vec!["/board".into(), "/projects/abc".into()],
+         active: 1,
++        pinned: 1,
++        open_close_on_quit: true,
+     };
+     app.state::<AppState>()
+         .session()
+         .restore("main", tabs.clone());
+-    let back = json!({"addresses": ["/board", "/projects/abc"], "active": 1});
++    let back = json!({"addresses": ["/board", "/projects/abc"], "active": 1, "pinned": 1, "open_close_on_quit": true});
+     assert_eq!(call(other, "restored_tabs", &json!({})), Ok(Value::Null));
+     assert_eq!(call(main, "restored_tabs", &json!({})), Ok(back.clone()));
+     assert_eq!(call(main, "restored_tabs", &json!({})), Ok(Value::Null));
+diff --git a/app/src-tauri/src/session.rs b/app/src-tauri/src/session.rs
+index 81006698..e1928b76 100644
+--- a/app/src-tauri/src/session.rs
++++ b/app/src-tauri/src/session.rs
+@@ -30,38 +30,90 @@ const FRAME_SIZES: std::ops::RangeInclusive<u32> = 200..=20_000;
+ /// How much of a window's top-left corner must be on a screen for it to come back where it was.
+ const ON_SCREEN: i32 = 100;
+ 
+-/// A window's tabs: their addresses, in order, and which is active.
++/// Where a window with no pinned tab opens after a quit, in the tab-focused layout: New Tab (docs/tab-focused-layout-
++/// design.md §5.4, §8.5)
++const NEW_TAB: &str = "/new";
++
++/// A window's tabs: their addresses, in order, and which is active; how many of the first ones are pinned, and whether
++/// the others close when the app quits (ATM-808, docs/tab-focused-layout-design.md §5.4).
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+ pub struct Tabs {
+     /// Each tab's address, one of the dashboard's pages (`/projects/abc/list`)
+     pub addresses: Vec<String>,
+     /// The active tab's place in `addresses`
+     pub active: u32,
++    /// How many of the first tabs are pinned (the pinned tabs always come first); none in a file from before
++    #[serde(default)]
++    pub pinned: u32,
++    /// Whether the tabs that aren't pinned close when the app quits: the tab-focused layout's, as Arc's do
++    #[serde(default)]
++    pub open_close_on_quit: bool,
+ }
+ 
+ impl Tabs {
+     /// These tabs, checked: only the dashboard's pages (each checked as a deep link is), at most `MAX_TABS`, the active
+-    /// one still active (else the first); none when no tab is left.
++    /// one still active (else the first), the pinned ones those of the first `pinned` still there; none when no tab is
++    /// left.
+     #[must_use]
+     pub fn checked(self) -> Option<Self> {
+         let mut addresses = Vec::new();
+         let mut active = 0;
++        let mut pinned = 0;
+         for (at, address) in self.addresses.iter().enumerate() {
+             if addresses.len() == MAX_TABS {
+                 break;
+             }
+             if let Some(address) = page_address(address) {
+-                if u32::try_from(at).is_ok_and(|at| at == self.active) {
++                let at = u32::try_from(at).ok();
++                if at.is_some_and(|at| at == self.active) {
+                     active = addresses.len();
+                 }
++                if at.is_some_and(|at| at < self.pinned) {
++                    pinned += 1;
++                }
+                 addresses.push(address);
+             }
+         }
+         (!addresses.is_empty()).then(|| Self {
+             addresses,
+             active: u32::try_from(active).unwrap_or(0),
++            pinned,
++            open_close_on_quit: self.open_close_on_quit,
+         })
+     }
++
++    /// The tabs a window comes back with after a quit: all of them; where the open ones close on quit (tab-focused),
++    /// only the pinned ones, the active one if it was pinned, else the first; with none pinned, one tab on New Tab. A
++    /// Reload isn't a quit: it keeps them all (`Session::reloading`).
++    #[must_use]
++    pub fn after_quit(self) -> Self {
++        if !self.open_close_on_quit {
++            return self;
++        }
++        let pinned = usize::try_from(self.pinned)
++            .unwrap_or(usize::MAX)
++            .min(self.addresses.len());
++        if pinned == 0 {
++            return Self {
++                addresses: vec![NEW_TAB.to_owned()],
++                active: 0,
++                pinned: 0,
++                open_close_on_quit: true,
++            };
++        }
++        let mut addresses = self.addresses;
++        addresses.truncate(pinned);
++        Self {
++            active: if self.active < self.pinned {
++                self.active
++            } else {
++                0
++            },
++            pinned: self.pinned.min(u32::try_from(pinned).unwrap_or(u32::MAX)),
++            addresses,
++            open_close_on_quit: true,
++        }
++    }
+ }
+ 
+ /// A window's frame, in physical pixels: where its top-left corner is, the size of its content, and whether it is
+@@ -361,9 +413,11 @@ pub fn restore<R: Runtime>(app: &AppHandle<R>) {
+             continue;
+         };
+         let label = window.label().to_owned();
++        // Tab-focused, a quit closed the open tabs (ATM-808)
++        let tabs = kept.tabs.after_quit();
+         session.opened(&label);
+-        session.restore(&label, kept.tabs.clone());
+-        session.show(&label, kept.tabs);
++        session.restore(&label, tabs.clone());
++        session.show(&label, tabs);
+         if let Some(frame) = kept.frame.filter(|f| f.on_screen(&screens)) {
+             let _ = window.set_position(PhysicalPosition::new(frame.x, frame.y));
+             let _ = window.set_size(PhysicalSize::new(frame.width, frame.height));
+@@ -451,7 +505,97 @@ mod tests {
+         Tabs {
+             addresses: addresses.iter().map(|a| (*a).to_owned()).collect(),
+             active,
++            pinned: 0,
++            open_close_on_quit: false,
++        }
++    }
++
++    /// `tabs`, the first `pinned` of them pinned, the open ones closing on quit (`tab-focused`) or not
++    fn pinned_tabs(addresses: &[&str], active: u32, pinned: u32, tab_focused: bool) -> Tabs {
++        Tabs {
++            pinned,
++            open_close_on_quit: tab_focused,
++            ..tabs(addresses, active)
++        }
++    }
++
++    /// ATM-808: the pinned ones are counted among the tabs that stay; a file from before has none and nothing closing
++    #[test]
++    fn pinned_tabs_are_counted_among_those_that_stay() {
++        let kept = pinned_tabs(
++            &["/board", "https://example.com", "/projects/a", "/new"],
++            3,
++            3,
++            true,
++        )
++        .checked();
++        assert_eq!(
++            kept,
++            Some(pinned_tabs(&["/board", "/projects/a", "/new"], 2, 2, true))
++        );
++        // More pinned than there are tabs: all of them
++        assert_eq!(
++            pinned_tabs(&["/board"], 0, 9, false).checked(),
++            Some(pinned_tabs(&["/board"], 0, 1, false))
++        );
++        let old = r#"{"version": 1, "windows": [{"tabs": {"addresses": ["/board"], "active": 0}, "frame": null}]}"#;
++        assert_eq!(parse(old)[0].tabs, tabs(&["/board"], 0));
++        let windows = vec![SavedWindow {
++            tabs: pinned_tabs(&["/board", "/projects/a"], 1, 1, true),
++            frame: None,
++        }];
++        assert_eq!(parse(&text_of(windows.clone())), windows);
++    }
++
++    /// ATM-808 (docs/tab-focused-layout-design.md §5.4): tab-focused, a quit closes the open tabs: the pinned ones come
++    /// back, the active one if it was pinned, else the first; with none pinned, New Tab. Project-focused, all come back
++    #[test]
++    fn after_a_quit_tab_focused_brings_back_only_the_pinned_tabs() {
++        let cases = [
++            (
++                pinned_tabs(&["/a", "/b", "/c", "/d"], 1, 2, true),
++                pinned_tabs(&["/a", "/b"], 1, 2, true),
++                "the active one pinned",
++            ),
++            (
++                pinned_tabs(&["/a", "/b", "/c"], 2, 2, true),
++                pinned_tabs(&["/a", "/b"], 0, 2, true),
++                "the active one open: the first",
++            ),
++            (
++                pinned_tabs(&["/a", "/b"], 1, 0, true),
++                pinned_tabs(&["/new"], 0, 0, true),
++                "none pinned: New Tab",
++            ),
++            (
++                pinned_tabs(&["/a", "/b"], 1, 2, true),
++                pinned_tabs(&["/a", "/b"], 1, 2, true),
++                "all pinned",
++            ),
++            (
++                pinned_tabs(&["/a", "/b", "/c"], 2, 1, false),
++                pinned_tabs(&["/a", "/b", "/c"], 2, 1, false),
++                "project-focused: all of them",
++            ),
++        ];
++        for (before, after, why) in cases {
++            assert_eq!(before.after_quit(), after, "{why}");
+         }
++        assert_eq!(
++            tabs(&["/new"], 0).checked(),
++            Some(tabs(&["/new"], 0)),
++            "New Tab is a page"
++        );
++    }
++
++    /// A Reload isn't a quit: the open tabs stay
++    #[test]
++    fn a_reload_keeps_the_open_tabs_tab_focused_too() {
++        let session = Session::default();
++        let shown = pinned_tabs(&["/a", "/b", "/c"], 2, 1, true);
++        session.show("main", shown.clone());
++        assert!(session.reloading("main"));
++        assert_eq!(session.restored("main"), Some(shown));
+     }
+ 
+     const FRAME: Frame = Frame {
+@@ -477,6 +621,8 @@ mod tests {
+         let many = Tabs {
+             addresses: many,
+             active: 70,
++            pinned: 0,
++            open_close_on_quit: false,
+         }
+         .checked()
+         .expect("tabs");
+diff --git a/dashboard/src/lib/api/shell.ts b/dashboard/src/lib/api/shell.ts
+index 12d7763a..ddc0a531 100644
+--- a/dashboard/src/lib/api/shell.ts
++++ b/dashboard/src/lib/api/shell.ts
+@@ -66,10 +66,13 @@ export function onBarMouseDown(e: MouseEvent): void {
+   void (e.detail === 2 ? toggleMaximizeWindow() : startDragging());
+ }
+ 
+-/** A window's tabs as the app keeps them for the next start (T-518): their addresses, in order, and the active one */
++/** A window's tabs as the app keeps them for the next start (T-518): their addresses, in order, and the active one;
++ * how many of the first are pinned, and whether the others close when the app quits (tab-focused, ATM-808) */
+ export interface KeptTabs {
+   addresses: string[];
+   active: number;
++  pinned?: number;
++  open_close_on_quit?: boolean;
+ }
+ 
+ /** Reload the window (ATM-584): the app loads its page again from the app's own page, never the address the page is
+@@ -89,8 +92,17 @@ export async function restoredTabs(): Promise<KeptTabs | null> {
+   try {
+     const kept = await invoke<KeptTabs | null>('restored_tabs');
+     if (!kept) return null;
+-    const addresses = kept.addresses.map(linkTarget).filter((a): a is string => a !== null);
+-    return addresses.length ? { addresses, active: Math.min(kept.active, addresses.length - 1) } : null;
++    // The pinned ones are the first; one dropped here (not a page) is no longer counted among them
++    const checked = kept.addresses.map((a, at) => ({ address: linkTarget(a), pinned: at < (kept.pinned ?? 0) }));
++    const shown = checked.filter((t): t is { address: string; pinned: boolean } => t.address !== null);
++    const addresses = shown.map((t) => t.address);
++    return addresses.length
++      ? {
++          addresses,
++          active: Math.min(kept.active, addresses.length - 1),
++          pinned: shown.filter((t) => t.pinned).length,
++        }
++      : null;
+   } catch (e) {
+     console.error('Asking the app for the window’s tabs failed:', e);
+     return null;
+diff --git a/dashboard/src/lib/app-tabs.svelte.ts b/dashboard/src/lib/app-tabs.svelte.ts
+index 237faf2a..54a3c694 100644
+--- a/dashboard/src/lib/app-tabs.svelte.ts
++++ b/dashboard/src/lib/app-tabs.svelte.ts
+@@ -69,7 +69,13 @@ export class AppTabs implements TabHistory {
+    * itself, the active one following `address`; else with one tab at `address` */
+   start(address: string, restored: KeptTabs | null = null): string | null {
+     if (restored && restored.addresses.length > 0) {
+-      this.tabs = restored.addresses.map((a) => ({ id: `t${this.#next++}`, address: a, history: historyAt(a) }));
++      // The first `pinned` are pinned (ATM-808)
++      this.tabs = restored.addresses.map((a, at) => ({
++        id: `t${this.#next++}`,
++        address: a,
++        history: historyAt(a),
++        ...(at < (restored.pinned ?? 0) ? { pinned: true } : {}),
++      }));
+       this.active = (this.tabs[restored.active] ?? this.tabs[0]).id;
+       this.#save();
+       return this.current!.address;
+@@ -91,7 +97,8 @@ export class AppTabs implements TabHistory {
+     return null;
+   }
+ 
+-  /** The tabs as the app keeps them for the next start (T-518): their addresses, in order, and the active one's place */
++  /** The tabs as the app keeps them for the next start (T-518): their addresses, in order, the active one's place, and
++   * how many of the first are pinned (ATM-808) */
+   get kept(): KeptTabs {
+     return {
+       addresses: this.tabs.map((t) => t.address),
+@@ -99,6 +106,7 @@ export class AppTabs implements TabHistory {
+         0,
+         this.tabs.findIndex((t) => t.id === this.active),
+       ),
++      pinned: this.pinnedCount,
+     };
+   }
+ 
+diff --git a/dashboard/src/lib/context-menus.ts b/dashboard/src/lib/context-menus.ts
+index 6248a32f..a4436c60 100644
+--- a/dashboard/src/lib/context-menus.ts
++++ b/dashboard/src/lib/context-menus.ts
+@@ -56,7 +56,7 @@ export interface MenuDeps {
+   closeTab(id: string): void;
+   /** A new window at `address`; whether it opened */
+   openWindow(address: string): Promise<boolean>;
+-  /** Pin tab `id`, or unpin it (ATM-807): only where the window shows pinned tabs, the tab-focused sidebar */
++  /** Pin tab `id`, or unpin it (ATM-807, ATM-808): in the app, in either layout */
+   pinTab?(id: string, pinned: boolean): void;
+   copy(text: string): Promise<void>;
+   canGo(delta: -1 | 1): boolean;
+diff --git a/dashboard/src/lib/shell/AppTitleBar.svelte b/dashboard/src/lib/shell/AppTitleBar.svelte
+index a0d8ff46..819ac949 100644
+--- a/dashboard/src/lib/shell/AppTitleBar.svelte
++++ b/dashboard/src/lib/shell/AppTitleBar.svelte
+@@ -96,16 +96,21 @@
+       onnew={() => tabs.open()}
+       onmove={tabs.move}
+       name={(tab) => titleOf(tab).title}
++      compact={(tab) => !!tab.pinned}
+     >
+       {#snippet label(tab)}
+         {@const shown = titleOf(tab)}
+-        <span class="app-tab-icon" title={hoverOf(tab)}><Icon name={shown.icon} size={15} /></span>
++        <!-- A pinned tab (ATM-808, docs/tab-focused-layout-design.md §7): its icon only, its title on hover and for
++             screen readers -->
++        <span class="app-tab-icon" title={tab.pinned ? shown.title : hoverOf(tab)}
++          ><Icon name={shown.icon} size={15} /></span
++        >
+         {#if tab.id === appTabs.active}
+-          <!-- The tab shown: its title is the page's heading. No project chooser: the sidebar's scope does its job, and a
+-             tab doesn't change project in place (ATM-753, docs/sidebar-overhaul-design.md §2.3) -->
+-          <h1 id="dashboard-title" title={hoverOf(tab)}>{shown.title}</h1>
++          <!-- The tab shown: its title is the page's heading. No project chooser in the label: project-focused, it is
++             on the tab's line (ATM-804) -->
++          <h1 id="dashboard-title" class:pinned-title={tab.pinned} title={hoverOf(tab)}>{shown.title}</h1>
+         {:else}
+-          <span class="app-tab-name" title={hoverOf(tab)}>{shown.title}</span>
++          <span class="app-tab-name" class:pinned-title={tab.pinned} title={hoverOf(tab)}>{shown.title}</span>
+         {/if}
+       {/snippet}
+     </TitleBarTabs>
+@@ -189,6 +194,16 @@
+     text-overflow: ellipsis;
+     white-space: nowrap;
+   }
++  /* A pinned tab's title: for screen readers only (ATM-808) */
++  .pinned-title {
++    clip-path: inset(50%);
++    flex: 0 0 1px;
++    height: 1px;
++    overflow: hidden;
++    position: absolute;
++    white-space: nowrap;
++    width: 1px;
++  }
+   .window-buttons {
+     align-self: stretch;
+     align-items: center;
+diff --git a/dashboard/src/lib/ui/AppContextMenu.svelte b/dashboard/src/lib/ui/AppContextMenu.svelte
+index 558787c6..e8d94759 100644
+--- a/dashboard/src/lib/ui/AppContextMenu.svelte
++++ b/dashboard/src/lib/ui/AppContextMenu.svelte
+@@ -11,7 +11,6 @@
+   import { pageActions } from '../menu-actions';
+   import { currentAddress, navigate } from '../navigation';
+   import { tabActions } from '../tab-actions';
+-  import { dashboard } from '../state.svelte';
+ 
+   const tabs = tabActions();
+   const deps: MenuDeps = {
+@@ -20,10 +19,8 @@
+     openTab: (address, background) => tabs.open(address, background),
+     closeTab: (id) => tabs.close(id),
+     openWindow,
+-    // Pin and Unpin where pinned tabs show: the tab-focused sidebar (ATM-807)
+-    get pinTab() {
+-      return dashboard.withSidebar ? (id: string, pinned: boolean) => tabs.place(id, pinned) : undefined;
+-    },
++    // Pin and Unpin: the tab-focused sidebar's sections (ATM-807), the project-focused strip's icons (ATM-808)
++    pinTab: (id: string, pinned: boolean) => tabs.place(id, pinned),
+     copy: pageActions.copy,
+     canGo: (delta) => appTabs.canGo(delta),
+     back: pageActions.back,
+diff --git a/dashboard/src/lib/ui/TitleBarTabs.svelte b/dashboard/src/lib/ui/TitleBarTabs.svelte
+index a1c5bb49..8b73f965 100644
+--- a/dashboard/src/lib/ui/TitleBarTabs.svelte
++++ b/dashboard/src/lib/ui/TitleBarTabs.svelte
+@@ -34,6 +34,8 @@
+     idPrefix?: string;
+     /** A tab's name in words: with it, when the tabs don't all fit, a **More ⌄** menu lists those out of view */
+     name?: (tab: T) => string;
++    /** A tab drawn compact, as browsers draw pinned tabs: its label's own width, no × (ATM-808) */
++    compact?: (tab: T) => boolean;
+   }
+   let {
+     tabs,
+@@ -47,6 +49,7 @@
+     ariaLabel = 'Tabs',
+     idPrefix = 'title-bar-tab-',
+     name,
++    compact,
+   }: Props = $props();
+ 
+   const elements: Record<string, HTMLElement> = {};
+@@ -255,6 +258,7 @@
+       {#each tabs as tab, index (tab.id)}
+         <div
+           class="title-bar-tab"
++          class:compact={compact?.(tab)}
+           class:selected={tab.id === active}
+           class:dragging={dragging === tab.id}
+           class:sliding={dragging !== null && dragging !== tab.id}
+@@ -283,7 +287,7 @@
+             onpointercancel={onpointerup}
+           ></button>
+           <div class="title-bar-tab-label" id="{idPrefix}{tab.id}-label">{@render label(tab)}</div>
+-          {#if onclose}
++          {#if onclose && !compact?.(tab)}
+             <button
+               class="title-bar-tab-close"
+               title="Close Tab"
+@@ -468,6 +472,11 @@
+   .title-bar-tab + .title-bar-tab {
+     border-left: none;
+   }
++  /* Compact (a pinned tab, ATM-808): as wide as its icon */
++  .title-bar-tab.compact {
++    flex: 0 0 auto;
++    padding: 0 var(--space-3);
++  }
+   .title-bar-tab.selected {
+     background: var(--bg);
+   }
+diff --git a/dashboard/src/routes/+layout.svelte b/dashboard/src/routes/+layout.svelte
+index fef0587e..c1e0f9bf 100644
+--- a/dashboard/src/routes/+layout.svelte
++++ b/dashboard/src/routes/+layout.svelte
+@@ -142,9 +142,11 @@
+     if (inApp) void reportMenuState(menuStateOf(dashboard));
+   });
+ 
+-  // In the atm app, the window's tabs are kept for the next start as they change (T-518)
++  // In the atm app, the window's tabs are kept for the next start as they change (T-518); tab-focused, the open ones
++  // close when the app quits, the pinned ones come back (ATM-808)
+   $effect(() => {
+-    if (inApp && appTabs.tabs.length > 0) void saveTabs(appTabs.kept);
++    if (inApp && appTabs.tabs.length > 0)
++      void saveTabs({ ...appTabs.kept, open_close_on_quit: dashboard.layout === 'tab' });
+   });
+ 
+   // In the atm app, what needs the user: the workspace's count on the app's icon and a notification when it goes up,
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index e409fe5d..181fa8d1 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -936,9 +936,10 @@ test.describe('the dashboard in the atm app', () => {
+     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(selected);
+     await page.keyboard.press('Escape');
+ 
+-    // A tab: its six items; Close Other Tabs leaves it alone
++    // A tab: its seven items (Pin first, ATM-808); Close Other Tabs leaves it alone
+     await tabs.nth(1).click({ button: 'right' });
+     await expect(items).toHaveText([
++      'Pin',
+       'New Tab',
+       'Duplicate',
+       'Move to New Window',
+@@ -1550,11 +1551,64 @@ test.describe('the dashboard in the atm app', () => {
+     // What the window shows is kept for the next start
+     await expect
+       .poll(() => tasksServer.savedTabs)
+-      .toEqual({ addresses: [first, '/projects/second/list', '/board'], active: 2 });
++      .toEqual({
++        addresses: [first, '/projects/second/list', '/board'],
++        active: 2,
++        pinned: 0,
++        open_close_on_quit: false,
++      });
+     await page.locator('.title-bar-tab').nth(0).locator('[role="tab"]').click();
+     await expect.poll(() => tasksServer.savedTabs?.active).toBe(0);
+   });
+ 
++  // ATM-808 (docs/tab-focused-layout-design.md §7): project-focused, pinned tabs are first in the strip, as icons
++  test('project-focused, right-click ▸ Pin puts a tab first in the strip as its icon; kept pinned for the next start; Unpin', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp();
++    tasksServer.use('standard');
++    const board = `/projects/${tasksServer.projectId}/kanban`;
++    tasksServer.restoredTabs = { addresses: [board, `/projects/${tasksServer.projectId}/list`], active: 0 };
++    await page.goto('/');
++    const strip = page.locator('.title-bar-tab');
++    await expect(strip).toHaveCount(2);
++    await strip.nth(1).locator('[role="tab"]').click({ button: 'right' });
++    await page.locator('#app-context-menu [data-item="pin"]').click();
++    // First, compact: its icon, no ×; its name still its tab's
++    await expect(strip.nth(0)).toHaveClass(/compact/);
++    await expect(strip.nth(0).locator('.title-bar-tab-close')).toHaveCount(0);
++    await expect(strip.nth(0).locator('[role="tab"]')).toHaveAccessibleName('Standard Project - Tasks');
++    expect((await strip.nth(0).boundingBox())!.width).toBeLessThan((await strip.nth(1).boundingBox())!.width / 2);
++    // Kept pinned; project-focused, the open tabs don't close on quit
++    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ pinned: 1, open_close_on_quit: false });
++    await strip.nth(0).locator('[role="tab"]').click({ button: 'right' });
++    await page.locator('#app-context-menu [data-item="unpin"]').click();
++    await expect(page.locator('.title-bar-tab.compact')).toHaveCount(0);
++    await expect.poll(() => tasksServer.savedTabs?.pinned).toBe(0);
++  });
++
++  test('tabs come back pinned, in either layout; tab-focused tells the app its open tabs close on quit (ATM-808)', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'tab' });
++    tasksServer.use('standard');
++    const board = `/projects/${tasksServer.projectId}/kanban`;
++    const reviews = `/projects/${tasksServer.projectId}/reviews`;
++    tasksServer.restoredTabs = { addresses: [board, reviews], active: 1, pinned: 1 };
++    await page.goto('/');
++    await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Tasks']);
++    await expect(page.locator('#app-sidebar-open .app-sidebar-name')).toHaveText(['Standard Project - Code Reviews']);
++    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ pinned: 1, open_close_on_quit: true });
++    // Project-focused: the strip's first tab, compact; the open ones stay on quit
++    await tasksServer.chooseMenu({ kind: 'settings' });
++    await page.locator('#settings-sheet #layout-control [data-layout="project"]').click();
++    await page.keyboard.press('Escape');
++    await expect(page.locator('.title-bar-tab').nth(0)).toHaveClass(/compact/);
++    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ pinned: 1, open_close_on_quit: false });
++  });
++
+   test('the app starts on its active tab at once: nothing of the root or the hidden tabs loaded or shown first (ATM-776)', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index e3ceb590..f4d2a9a6 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -5,6 +5,7 @@ import os from 'node:os';
+ import path from 'node:path';
+ import { test as base, expect, type Page, type Route } from '@playwright/test';
+ import { compmdVersion } from '../../build/compmd';
++import type { KeptTabs } from '../../src/lib/api/shell';
+ import type { FilterGroup } from '../../src/lib/filters';
+ import { PREFS_KEY } from '../../src/lib/prefs';
+ import type { ViewId } from '../../src/lib/tabs';
+@@ -1004,9 +1005,9 @@ export class TasksServer {
+   /** How many times the page asked the app for a project's tasks (`project_tasks`) */
+   projectTaskRequests = 0;
+   /** The tabs the window comes back with as the app starts (`restored_tabs`, T-518), answered once */
+-  restoredTabs: { addresses: string[]; active: number } | null = null;
++  restoredTabs: KeptTabs | null = null;
+   /** The tabs the page last kept for the next start (`save_tabs`) */
+-  savedTabs: { addresses: string[]; active: number } | null = null;
++  savedTabs: KeptTabs | null = null;
+   /** What the page told the app about what needs you (`needs_you`, T-518, T-520), in order: the workspace it shows,
+    * and whether the badge and the notifications are on (the app reads the counts itself) */
+   needsYouCalls: { workspace: string; badge: boolean; notify: boolean }[] = [];
+@@ -1346,7 +1347,7 @@ export class TasksServer {
+         return { ok: restored };
+       }
+       case 'save_tabs':
+-        this.savedTabs = args.tabs as { addresses: string[]; active: number };
++        this.savedTabs = args.tabs as KeptTabs;
+         return { ok: null };
+       // A Reload (ATM-584): as the app, the window's tabs come back and its page loads again from the app's page (here
+       // the test server's root, which serves the same page), never from the route it was at
+diff --git a/dashboard/tests/unit/AppTitleBar.component.test.ts b/dashboard/tests/unit/AppTitleBar.component.test.ts
+index 960be876..cc87edc3 100644
+--- a/dashboard/tests/unit/AppTitleBar.component.test.ts
++++ b/dashboard/tests/unit/AppTitleBar.component.test.ts
+@@ -85,6 +85,23 @@ describe('AppTitleBar (T-513)', () => {
+     dashboard.projects = [];
+   });
+ 
++  it('project-focused, a pinned tab is first and compact: its icon, its title for screen readers and on hover, no × (ATM-808)', () => {
++    app({ system_menu_bar: true, system_window_buttons: true });
++    dashboard.layoutChoice = 'project';
++    appTabs.open('/projects/fixture/reviews');
++    appTabs.place(appTabs.tabs.find((t) => t.address === '/projects/fixture/reviews')!.id, true);
++    const { container } = render(AppTitleBar, { title: 'Standard Project' });
++    const [pinned, open] = [...container.querySelectorAll<HTMLElement>('.title-bar-tab')];
++    appTabs.place(appTabs.tabs[0].id, false);
++    expect(pinned).toHaveClass('compact');
++    expect(open).not.toHaveClass('compact');
++    expect(pinned.querySelector('.title-bar-tab-close')).toBeNull();
++    expect(open.querySelector('.title-bar-tab-close')).not.toBeNull();
++    expect(pinned.querySelector('.pinned-title')).toHaveTextContent('fixture - Code Reviews');
++    expect(pinned.querySelector('.app-tab-icon')).toHaveAttribute('title', 'fixture - Code Reviews');
++    expect(open.querySelector('.pinned-title')).toBeNull();
++  });
++
+   it('tab-focused, no strip: the bar shows the active tab’s title and icon (ATM-807)', async () => {
+     app({ system_menu_bar: true, system_window_buttons: true });
+     appTabs.open('/projects/fixture/reviews');
+diff --git a/dashboard/tests/unit/app-tabs.test.ts b/dashboard/tests/unit/app-tabs.test.ts
+index 684bc5c7..13dfb3da 100644
+--- a/dashboard/tests/unit/app-tabs.test.ts
++++ b/dashboard/tests/unit/app-tabs.test.ts
+@@ -171,7 +171,7 @@ describe('the app’s tabs (T-514): a tab is an address', () => {
+     const tabs = new AppTabs(storage);
+     expect(tabs.start('/', { addresses: ['/projects/a', '/board'], active: 1 })).toBe('/board');
+     expect(addresses(tabs)).toEqual(['/projects/a', '/board']);
+-    expect(tabs.kept).toEqual({ addresses: ['/projects/a', '/board'], active: 1 });
++    expect(tabs.kept).toEqual({ addresses: ['/projects/a', '/board'], active: 1, pinned: 0 });
+     tabs.select(tabs.tabs[0].id);
+     expect(tabs.kept.active).toBe(0);
+     // The page reloaded by itself (the app says nothing): its own tabs, the active one where the page is
+@@ -248,6 +248,20 @@ describe('pinned tabs (ATM-807)', () => {
+     expect(pins(tabs)).toEqual(['/a*', '/b*', '/e', '/c', '/d', '/f']);
+   });
+ 
++  it('the app keeps how many are pinned, and brings them back pinned (ATM-808)', () => {
++    const tabs = four();
++    tabs.place(tabs.tabs[2].id, true);
++    expect(tabs.kept).toEqual({ addresses: ['/c', '/a', '/b', '/d'], active: 3, pinned: 1 });
++    const back = new AppTabs();
++    expect(back.start('/', { addresses: ['/c', '/a', '/b'], active: 0, pinned: 2 })).toBe('/c');
++    expect(pins(back)).toEqual(['/c*', '/a*', '/b']);
++    // From an app that kept none
++    const old = new AppTabs();
++    old.start('/', { addresses: ['/c', '/a'], active: 1 });
++    expect(pins(old)).toEqual(['/c', '/a']);
++    expect(old.kept.pinned).toBe(0);
++  });
++
+   it('kept over a reload with their pins; a list mixing them comes back pinned first', () => {
+     const storage = new Map<string, string>();
+     const store = {
+diff --git a/dashboard/tests/unit/context-menus.test.ts b/dashboard/tests/unit/context-menus.test.ts
+index 28ee496f..251f3571 100644
+--- a/dashboard/tests/unit/context-menus.test.ts
++++ b/dashboard/tests/unit/context-menus.test.ts
+@@ -158,7 +158,7 @@ describe('the menus', () => {
+     expect(menuItems({ kind: 'tab', id: 't2' }, d.fake)[0].label).toBe('Unpin');
+     expect(await run({ kind: 'tab', id: 't1' }, 'pin', d)).toEqual(['pin t1 true']);
+     expect(await run({ kind: 'tab', id: 't2' }, 'unpin', d)).toEqual(['pin t1 true', 'pin t2 false']);
+-    // Project-focused: none
++    // Without a way to pin (outside the app's menu): none
+     expect(menuItems({ kind: 'tab', id: 't1' }, deps().fake).map((i) => i.id)).not.toContain('pin');
+   });
+ 
+diff --git a/dashboard/tests/unit/shell.test.ts b/dashboard/tests/unit/shell.test.ts
+index d31b817b..aa725230 100644
+--- a/dashboard/tests/unit/shell.test.ts
++++ b/dashboard/tests/unit/shell.test.ts
+@@ -41,14 +41,17 @@ describe('the app’s window (T-511)', () => {
+       calls.push([command, args]);
+       return command === 'restored_tabs' ? answer : null;
+     });
+-    expect(await restoredTabs()).toEqual({ addresses: ['/projects/a', '/board'], active: 1 });
++    expect(await restoredTabs()).toEqual({ addresses: ['/projects/a', '/board'], active: 1, pinned: 0 });
++    // The pinned ones (ATM-808): one dropped (not a page) is no longer counted among them
++    answer = { addresses: ['/board', '//example.com', '/projects/a', '/list'], active: 0, pinned: 3 };
++    expect(await restoredTabs()).toEqual({ addresses: ['/board', '/projects/a', '/list'], active: 0, pinned: 2 });
+     answer = { addresses: ['//example.com'], active: 0 };
+     expect(await restoredTabs()).toBeNull();
+     answer = null;
+     expect(await restoredTabs()).toBeNull();
+     await saveTabs({ addresses: ['/board'], active: 0 });
+     await reportNeedsYou('work', true, false);
+-    expect(calls.slice(3)).toEqual([
++    expect(calls.slice(4)).toEqual([
+       ['save_tabs', { tabs: { addresses: ['/board'], active: 0 } }],
+       ['needs_you', { workspace: 'work', badge: true, notify: false }],
+     ]);

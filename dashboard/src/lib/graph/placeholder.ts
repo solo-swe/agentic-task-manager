@@ -13,7 +13,7 @@ export function wiggle(x: number, y: number, width: number, step = 8, amplitude 
 }
 
 /** A node's two placeholder lines, from its top left corner: its key line (as wide as a key, its name's start) and
- * its name's (most of the node), where the two lines of text are when it is labelled */
+ * its name's (most of the node), where the two lines of text are when it is labeled */
 export const PLACEHOLDER = {
   title: wiggle(10, 16, NODE_W * 0.45),
   name: wiggle(10, 34, NODE_W * 0.75),

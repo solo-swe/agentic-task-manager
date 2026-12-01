@@ -1,4 +1,4 @@
-# More themes: the top 20 VS Code colour themes
+# More themes: the top 20 VS Code color themes
 
 The dashboard has six themes (Default, Nord, Solarized, Catppuccin, Tokyo Night, High contrast). This picks the top
 twenty from the VS Code Marketplace (T-147); of those, **five are added** (see [Decision](#decision)), in two batches
@@ -24,22 +24,23 @@ The dark-only themes in the tables below stay documented, in case the decision c
 
 - **Source:** the Marketplace search API (`POST https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery`),
   VS Code extensions in the Themes category, sorted by install count; checked **2026-10-24**.
-- **Left out:** icon themes, extensions that aren't colour themes, themes that come with a language pack
+- **Left out:** icon themes, extensions that aren't color themes, themes that come with a language pack
   (`ms-vscode.cpptools-themes`), and the four the dashboard already has.
-- **Licence:** each theme's repository licence, checked against the LICENSE in its package. Only themes whose licence
+- **License:** each theme's repository license, checked against the LICENSE in its package. Only themes whose license
   allows reusing the palette are used:
-  - Material Theme (Equinusocio, no licence)
+  - Material Theme (Equinusocio, no license)
   - Monokai Pro (commercial)
-  - Bearded Theme (GPL-3.0; this project is MIT, so treated as excluded)
-  - Panda (no licence)
+  - Bearded Theme (GPL-3.0; this project is under the Apache License 2.0, MIT when this was written, so treated as
+    excluded)
+  - Panda (no license)
 - **Near-duplicates:** "Theme" by tal7aouy is a clone of One Dark Pro with the same palette, so it is replaced by the
   next one, Darcula. One Dark Pro, Atom One Dark and One Monokai are close too; they stay, as different enough in use.
-- **Colours:** taken from the theme JSON in each published package (several repos generate theirs at build time).
-  The accents follow each theme's terminal colours, else its syntax colours.
+- **Colors:** taken from the theme JSON in each published package (several repos generate theirs at build time).
+  The accents follow each theme's terminal colors, else its syntax colors.
 
 ## The twenty
 
-| # | Theme | Marketplace ID | Installs | Licence | Variants | Batch |
+| # | Theme | Marketplace ID | Installs | License | Variants | Batch |
 |---|---|---|---|---|---|---|
 | 1 | GitHub | GitHub.github-vscode-theme | 20.5 M | MIT | light + dark | 1 |
 | 2 | One Dark Pro | zhuangtongfa.Material-theme | 12.9 M | MIT | dark | 1 |
@@ -63,9 +64,9 @@ The dark-only themes in the tables below stay documented, in case the decision c
 | 20 | (next by installs, chosen in batch 4) | | | | | 4 |
 
 Atom One Dark and Atom One Light are one theme here, as its dark and light variants, so the twentieth is the next
-theme by installs that passes the licence and near-duplicate checks; batch 4 picks it.
+theme by installs that passes the license and near-duplicate checks; batch 4 picks it.
 
-## Colours (main variants)
+## Colors (main variants)
 
 `bg`/`fg` are `editor.background`/`editor.foreground`; the rest are accents.
 
@@ -99,17 +100,17 @@ theme by installs that passes the licence and near-duplicate checks; batch 4 pic
 | JellyFish | dark | #00002c | #ffffff | #838383 | #ff5370 | #c3e88d | #ffcb6b | #82aaff | #c792ea | #89ddff | #ff7e34 |
 | Darcula | dark | #242424 | #cccccc | #707070 | #f44747 | #6a8759 | #ffc66d | #7a9ec2 | #9e7bb0 | — | #cc8242 |
 
-Where a theme's terminal colour is a different hue than its name (One Dark Pro's terminal yellow is orange-ish, Omni
-uses pink as red), the table uses its syntax colour of that hue. Every value is a starting point: the contrast test
+Where a theme's terminal color is a different hue than its name (One Dark Pro's terminal yellow is orange-ish, Omni
+uses pink as red), the table uses its syntax color of that hue. Every value is a starting point: the contrast test
 (`tests/unit/theme-contrast.test.ts`, targets in `docs/theme-validation.md`) moves any that miss to the nearest
 passing shade, as for the existing themes.
 
 ## Open questions before the batches (answered: see [Decision](#decision))
 
-1. **Size.** Each theme adds about 1.2 KB to the built dashboard (two token sets of about 40 colours). The build is
+1. **Size.** Each theme adds about 1.2 KB to the built dashboard (two token sets of about 40 colors). The build is
    255,184 bytes against a 256 KB budget, so about 7 KB is left: room for five or six themes, not twenty. Options:
    - raise the budget (for example to 320 KB);
-   - store the themes more compactly (a table of colours turned into CSS variables at runtime, roughly 0.4 KB each),
+   - store the themes more compactly (a table of colors turned into CSS variables at runtime, roughly 0.4 KB each),
      which still needs about 8 KB for twenty;
    - add fewer themes.
 2. **Dark-only themes.** Twelve of the twenty have no light variant, but every dashboard theme has both, and the mode

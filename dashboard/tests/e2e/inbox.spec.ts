@@ -80,6 +80,124 @@ test.describe('the Inbox page', () => {
     await expect(page).toHaveURL(/\/inbox\?(.*&)?state=all&task=T-004$/);
   });
 
+  // ATM-812 (docs/inbox-replies-design.md §4, §6): an item's thread, the reply box, Question for you, Waiting on you
+  test('an item opens on its thread: a note, a question and its answer; Question for you and Waiting on you follow', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openInbox(page, tasksServer);
+    const item = page.locator('[data-item="IN-3"]');
+    // Opened: its thread (none yet) and the reply box
+    await item.locator('.inbox-title').click();
+    const thread = page.locator('#inbox-thread-IN-3');
+    await expect(thread).toBeVisible();
+    const kind = thread.locator('.inbox-reply-kind-choice');
+    await expect(kind.locator('option')).toHaveText(['Note', 'Question']);
+    const box = thread.locator('.inbox-reply-text');
+    // A note; Enter sends
+    await box.fill('One task, **probably**.');
+    await box.press('Enter');
+    await expect(thread.locator('.inbox-reply[data-reply="r1"] .inbox-reply-kind')).toHaveText('note');
+    await expect(thread.locator('.inbox-reply[data-reply="r1"] strong')).toHaveText('probably');
+    await expect(box).toHaveValue('');
+    // A question: the item waits on you, the Waiting on you filter appears
+    await kind.selectOption('question');
+    await box.fill('Which board?');
+    await thread.locator('.inbox-reply-send').click();
+    await expect(thread.locator('.inbox-reply[data-reply="r2"]')).toHaveAttribute('data-open', 'true');
+    await expect(item.locator('.inbox-question')).toHaveText('Question for you');
+    const waiting = page.locator('.inbox-chip[data-state="waiting"]');
+    await expect(waiting).toHaveText('Waiting on you1');
+    // Its answer, picked by the question
+    await expect(kind.locator('option')).toHaveText(['Note', 'Question', 'Answer r2']);
+    await kind.selectOption('answer:r2');
+    await box.fill('All of them.');
+    await box.press('Enter');
+    await expect(thread.locator('.inbox-reply[data-reply="r3"] .inbox-reply-kind')).toHaveText('answer to r2');
+    await expect(thread.locator('.inbox-reply[data-reply="r2"]')).toHaveAttribute('data-open', 'false');
+    await expect(item.locator('.inbox-question')).toHaveCount(0);
+    await expect(waiting).toHaveCount(0);
+    // Closed, the item says how many replies it has
+    await item.locator('.inbox-title').click();
+    await expect(item.locator('.inbox-reply-count')).toHaveText('3 replies');
+    expect(tasksServer.inboxChanges.map((c) => [c.method, c.path, c.body])).toEqual([
+      ['POST', '/IN-3/replies', { kind: 'note', body: 'One task, **probably**.' }],
+      ['POST', '/IN-3/replies', { kind: 'question', body: 'Which board?' }],
+      ['POST', '/IN-3/replies', { kind: 'answer', answers: 'r2', body: 'All of them.' }],
+    ]);
+  });
+
+  test('Waiting on you lists the items with a question for you; one from another project waits on its requester', async ({
+    page,
+    tasksServer,
+  }) => {
+    const question = { id: 'r1', kind: 'question', body: 'Which one?' };
+    await openInbox(page, tasksServer, [
+      { id: 'IN-5', text: 'Ours', state: 'created', replies: [{ ...question }] },
+      { id: 'IN-4', text: 'Theirs', state: 'created', from_project: 'LFB', replies: [{ ...question }] },
+      ...ITEMS,
+    ]);
+    await expect(page.locator('[data-item="IN-5"] .inbox-question')).toHaveText('Question for you');
+    await expect(page.locator('[data-item="IN-4"] .inbox-question')).toHaveText('Waiting on the requester');
+    await page.locator('.inbox-chip[data-state="waiting"]').click();
+    await expect(page).toHaveURL(/\/inbox\?(.*&)?state=waiting$/);
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page).first()).toHaveAttribute('data-item', 'IN-5');
+  });
+
+  // ATM-814 (docs/inbox-replies-design.md §4): the requester's project shows what other projects ask of it
+  test('Asked of you: a question another project asks about an item left there, with a link to answer it there', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    tasksServer.askedOfYou = [
+      {
+        project: 'second',
+        project_name: 'SEC',
+        item: {
+          id: 'IN-7',
+          text: 'Your API drops the sprint\n\nSeen on 0.45',
+          state: 'created',
+          from_project: 'STD',
+          replies: [{ id: 'r1', kind: 'question', body: 'Which **route**?', by: 'Ana', open: true }],
+          waiting_on_requester: true,
+        },
+      },
+    ];
+    await openInbox(page, tasksServer);
+    const asked = page.locator('#inbox-asked');
+    await expect(asked).toBeVisible();
+    const entry = asked.locator('.inbox-asked-item[data-item="IN-7"]');
+    await expect(entry.locator('.inbox-asked-project')).toHaveText('SEC');
+    await expect(entry.locator('.inbox-asked-title')).toHaveText('Your API drops the sprint');
+    await expect(entry.locator('.inbox-asked-question strong')).toHaveText('route');
+    // The link opens that project's inbox, where it is answered
+    await entry.locator('.inbox-asked-open').click();
+    await expect(page).toHaveURL(/\/projects\/second\/inbox$/);
+  });
+
+  test('Asked of you: nothing asked, no section', async ({ page, tasksServer }) => {
+    await openInbox(page, tasksServer);
+    await expect(page.locator('#inbox-items')).toBeVisible();
+    await expect(page.locator('#inbox-asked')).toHaveCount(0);
+  });
+
+  test('a reply atm refuses says why, and the text stays', async ({ page, tasksServer }) => {
+    await openInbox(page, tasksServer);
+    await page.locator('.inbox-chip[data-state="discarded"]').click();
+    const item = page.locator('[data-item="IN-2"]');
+    await item.locator('.inbox-title').click();
+    // A decided item offers no question
+    await expect(page.locator('#inbox-thread-IN-2 .inbox-reply-kind-choice option')).toHaveText(['Note']);
+    tasksServer.inbox = [];
+    const box = page.locator('#inbox-thread-IN-2 .inbox-reply-text');
+    await box.fill('Too late');
+    await box.press('Enter');
+    await expect(page.locator('#inbox-problem')).toHaveText('no item IN-2');
+    await expect(box).toHaveValue('Too late');
+  });
+
   test('Edit changes an open item’s text in place', async ({ page, tasksServer }) => {
     await openInbox(page, tasksServer);
     await rows(page).first().locator('[data-action="edit"]').click();
@@ -108,7 +226,7 @@ test.describe('the Inbox page', () => {
     // Half written, another tab and back: still there
     await box.fill('Half written');
     await page.locator('#app-tab-new').click();
-    await expect(page.locator('#new-tab')).toBeVisible();
+    await expect(page.locator('#projects-overview')).toBeVisible();
     await page.locator('#app-titlebar [role="tab"]').first().click();
     await expect(page.locator('#inbox-add-text')).toHaveValue('Half written');
   });

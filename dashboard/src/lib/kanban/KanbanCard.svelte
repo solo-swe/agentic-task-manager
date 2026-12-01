@@ -19,7 +19,7 @@
   // `showSprint`: the board shows tasks of more than one sprint, so the card names its own (SR-7.3)
   let { card, showSprint = false }: { card: KanbanCard; showSprint?: boolean } = $props();
   const task = $derived(card.task);
-  // Its sprint and colour, type, kind, claim, wait and review: the same as the Task List card's (ATM-683); a link on
+  // Its sprint and color, type, kind, claim, wait and review: the same as the Task List card's (ATM-683); a link on
   // the card for its code review opens the review, not the task
   const state = $derived(taskCardState(task, dashboard));
   const { sprint, sprintColor: pc, typeStyle: ts, stranded, kind, claim, wait, codeReview } = $derived(state);

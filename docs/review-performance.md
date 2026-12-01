@@ -179,7 +179,7 @@ request; 6 and 7 above, as backlog tasks).
 CompMD 0.8.0 has both fixes the review's pages waited for:
 - in WebKit, Oniguruma's WebAssembly highlights, where Shiki's JavaScript engine compiled each regex the first time it
   ran: the 1.5 s frame above;
-- the CompMD pages of one document share one style sheet, and read the colour scheme only for a frame or a component
+- the CompMD pages of one document share one style sheet, and read the color scheme only for a frame or a component
   (ATM-646's proposal): opening or closing a page no longer restyles the whole document.
 
 Measured the same way on 0.7.1 and on 0.8.0, on this Mac, atm 0.41.0 otherwise unchanged:
@@ -310,7 +310,7 @@ over three lines, 3 runs in 5). It waits now for CompMD to say every block of th
 ## CompMD 0.12.0 (ATM-791)
 
 From 0.10.0, skipping 0.11.0. Nothing a host must change: atm builds and its checks pass with no change but the pins
-(and `deny.toml`'s licence for the registry client the crates now bring; `docs/security-architecture.md`).
+(and `deny.toml`'s license for the registry client the crates now bring; `docs/security-architecture.md`).
 
 Measured on 0.10.0 and then on 0.12.0, on this Mac, atm 0.44.0 otherwise unchanged, one after the other the same
 evening, medians of three: the timed e2e tests (`--project timed`, one worker) and the real review (`--project

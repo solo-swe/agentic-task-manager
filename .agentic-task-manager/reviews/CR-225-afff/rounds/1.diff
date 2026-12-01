@@ -1,0 +1,535 @@
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 94c8d4d2..1f71c301 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -5495,6 +5495,87 @@ svg.graph-minimap.hidden {
+ .tl-empty {
+   margin: 0;
+ }
++/* The project's last two weeks on its Overview (ATM-819): the sprints and releases over the tasks done and started per
++   day, one button that opens the Timeline there */
++.tl-recent-card {
++  margin-bottom: var(--space-6);
++}
++.tl-recent {
++  position: relative;
++  display: flex;
++  flex-direction: column;
++  width: 100%;
++  height: 84px;
++  padding: 0;
++  border: 1px solid var(--border);
++  border-radius: var(--radius-md);
++  background: var(--surface);
++  font: inherit;
++  cursor: pointer;
++  overflow: hidden;
++}
++.tl-recent:hover {
++  border-color: var(--accent);
++}
++.tl-recent:focus-visible {
++  outline: 2px solid var(--accent);
++  outline-offset: 2px;
++}
++.tl-recent-sprints,
++.tl-recent-counts {
++  position: relative;
++  display: block;
++  width: 100%;
++}
++.tl-recent-sprints {
++  height: 32px;
++}
++.tl-recent-counts {
++  flex: 1;
++}
++.tl-recent-sprint {
++  position: absolute;
++  top: 6px;
++  height: 20px;
++  overflow: hidden;
++  border: 1px solid var(--accent);
++  border-radius: var(--radius-sm);
++  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
++  color: var(--text);
++  text-align: left;
++}
++.tl-recent-sprint .tl-bar-label {
++  line-height: 18px;
++}
++.tl-recent-sprint.planned {
++  border-style: dashed;
++  background: transparent;
++}
++.tl-recent-release {
++  position: absolute;
++  top: 10px;
++  transform: translateX(-50%);
++  z-index: 1;
++}
++.tl-recent-release.planned .tl-diamond {
++  background: transparent;
++  border: 2px solid var(--purple);
++}
++.tl-recent-count {
++  position: absolute;
++  bottom: 0;
++  height: 100%;
++  display: flex;
++  flex-direction: column;
++  justify-content: flex-end;
++  padding: 0 var(--space-1);
++}
++.tl-recent-count .tl-count-started,
++.tl-recent-count .tl-count-done {
++  display: block;
++  width: 100%;
++}
++
+ /* All projects' Timeline (ATM-818): the open tasks summed on top, then a lane per project in its color (ATM-795), its
+    sprints in rows and its releases under them */
+ .tl-track[data-lane='burndown'] {
+diff --git a/dashboard/src/lib/project-timeline.ts b/dashboard/src/lib/project-timeline.ts
+index 2ce6f185..06f9ddd2 100644
+--- a/dashboard/src/lib/project-timeline.ts
++++ b/dashboard/src/lib/project-timeline.ts
+@@ -200,6 +200,15 @@ export function withTimelineWindow(address: string, next: RangeName | TimeWindow
+   return formatAddress(params);
+ }
+ 
++/** How far back the Overview's strip looks (docs/timeline-design.md §5, ATM-819) */
++export const RECENT_DAYS = 14;
++
++/** The Overview's strip's window: the last two weeks, to now (to the minute, so it is one request a minute) */
++export function recentWindow(now: number): TimeWindow {
++  const end = Math.floor(now / 60_000) * 60_000;
++  return { start: end - RECENT_DAYS * DAY, end };
++}
++
+ /** `address` showing the window `shown` shows (its preset or its times, as written): a link from one timeline to
+  * another (All's to a project's, ATM-818) keeps the window */
+ export function keepingWindow(address: string, shown: string): string {
+diff --git a/dashboard/src/lib/shell/ProjectTab.svelte b/dashboard/src/lib/shell/ProjectTab.svelte
+index 9ba3d87c..0cbd02b5 100644
+--- a/dashboard/src/lib/shell/ProjectTab.svelte
++++ b/dashboard/src/lib/shell/ProjectTab.svelte
+@@ -11,6 +11,7 @@
+   import ProjectLogo from '../ui/ProjectLogo.svelte';
+   import SprintMarker from '../progress/SprintMarker.svelte';
+   import TaskTimeHistogram from '../progress/TaskTimeHistogram.svelte';
++  import TimelineStrip from '../timeline/TimelineStrip.svelte';
+ 
+   // The project as a whole (docs/project-stats-proposal.md, T-252): who worked on it, how it pushes, and its
+   // vocabularies, Information on the left; Stats on the right (T-253). From the history, archived tasks too, and
+@@ -139,6 +140,9 @@
+     </h2>
+   </header>
+ 
++  <!-- The last two weeks (ATM-819, docs/timeline-design.md §5): a click opens the Timeline there -->
++  {#if dashboard.projectId}<TimelineStrip project={dashboard.projectId} />{/if}
++
+   <div class="project-columns">
+     <section class="project-card" id="project-info" aria-labelledby="project-info-title">
+       <h3 class="menu-label" id="project-info-title">Information</h3>
+diff --git a/dashboard/src/lib/timeline/TimelineStrip.svelte b/dashboard/src/lib/timeline/TimelineStrip.svelte
+new file mode 100644
+index 00000000..5423a8f2
+--- /dev/null
++++ b/dashboard/src/lib/timeline/TimelineStrip.svelte
+@@ -0,0 +1,156 @@
++<script lang="ts">
++  // The project's last two weeks on its Overview (docs/timeline-design.md §5, ATM-819): one strip, no lanes, with the
++  // sprint bars, the releases and the tasks started and done per day, as atm answers the Timeline's route for the
++  // window (ATM-816). The whole strip is one button: it opens the Timeline at that window.
++  import { onDestroy, untrack } from 'svelte';
++  import type { Validators } from '../api/http';
++  import { loadTimeline } from '../api/timeline';
++  import { latest } from '../latest';
++  import { currentAddress, navigate } from '../navigation';
++  import {
++    isTaskCount,
++    RECENT_DAYS,
++    recentWindow,
++    releaseText,
++    sprintText,
++    taskCountText,
++    withTimelineWindow,
++    type Timeline,
++    type TimelineTaskCount,
++  } from '../project-timeline';
++  import { projectPage } from '../tabs';
++
++  let { project }: { project: string } = $props();
++
++  const DAY = 86_400_000;
++
++  // Now, to the minute: the window moves with it
++  let clock = $state(Date.now());
++  const ticker = setInterval(() => (clock = Date.now()), 60_000);
++  onDestroy(() => clearInterval(ticker));
++  const win = $derived(recentWindow(clock));
++  const span = $derived(win.end - win.start);
++  /** A time's place across the strip, in percent, kept inside it */
++  const pos = (t: number) => Math.min(100, Math.max(0, ((t - win.start) / span) * 100));
++  const iso = (t: number) => new Date(t).toISOString().replace('.000Z', 'Z');
++
++  let timeline = $state.raw<Timeline | null>(null);
++  let problem = $state<string | null>(null);
++  let validators: Validators | undefined;
++  let asked = '';
++  const loads = latest();
++  async function load() {
++    const [from, to] = [iso(win.start), iso(win.end)];
++    const key = JSON.stringify([project, from, to]);
++    if (key !== asked) validators = undefined;
++    asked = key;
++    const ask = loads.ask();
++    try {
++      const result = await loadTimeline(project, from, to, 'day', undefined, validators);
++      if (!ask.current()) return;
++      problem = null;
++      if (!result.unchanged) [timeline, validators] = [result.timeline, result.validators];
++    } catch (e) {
++      if (ask.current()) problem = (e as Error).message;
++    } finally {
++      ask.done();
++    }
++  }
++  // Asked again when the project or the minute changes (a 304 while nothing did)
++  const requestKey = $derived(JSON.stringify([project, win.start]));
++  $effect(() => {
++    void requestKey;
++    untrack(() => void load());
++  });
++
++  const at = (iso: string) => Date.parse(iso);
++  const now = $derived(clock);
++  // What happened: a planned sprint or release, which starts at now or later, isn't in the last two weeks
++  const sprints = $derived(
++    (timeline?.sprints ?? [])
++      .filter((s) => at(s.start) < win.end)
++      .map((s) => {
++        const [start, end] = [at(s.start), s.end ? at(s.end) : now];
++        return { sprint: s, left: pos(start), width: Math.max(0.5, pos(end) - pos(start)), text: sprintText(s, now) };
++      }),
++  );
++  const releases = $derived(
++    (timeline?.releases ?? [])
++      .filter((r) => at(r.at) <= win.end && at(r.at) >= win.start)
++      .map((r) => ({ release: r, left: pos(at(r.at)), text: releaseText(r, now) })),
++  );
++  const counts = $derived.by(() => {
++    const days = (timeline?.tasks ?? []).filter((t): t is TimelineTaskCount => isTaskCount(t));
++    const most = Math.max(1, ...days.map((d) => d.started + d.done));
++    return days.map((count) => {
++      const start = at(count.start);
++      return {
++        count,
++        left: pos(start),
++        width: Math.max(0.5, pos(start + DAY) - pos(start)),
++        started: (count.started / most) * 100,
++        done: (count.done / most) * 100,
++        text: taskCountText(count, 'day'),
++      };
++    });
++  });
++  const totals = $derived(
++    counts.reduce((sum, c) => ({ started: sum.started + c.count.started, done: sum.done + c.count.done }), {
++      started: 0,
++      done: 0,
++    }),
++  );
++  const label = $derived(
++    `The last ${RECENT_DAYS} days: ${totals.started} tasks started, ${totals.done} done` +
++      `${sprints.length ? `, sprint ${sprints.at(-1)!.sprint.name}` : ''}` +
++      `${releases.length ? `, ${releases.length} release${releases.length === 1 ? '' : 's'}` : ''}. Open the Timeline`,
++  );
++
++  const open = () => navigate(withTimelineWindow(projectPage(currentAddress(), 'timeline'), win));
++</script>
++
++<section class="project-card tl-recent-card" id="project-timeline" aria-labelledby="project-timeline-title">
++  <h3 class="menu-label project-card-title" id="project-timeline-title">The last {RECENT_DAYS} days</h3>
++  {#if problem}
++    <p class="muted tl-problem">The timeline couldn’t be read: {problem}</p>
++  {:else}
++    <button class="tl-recent" id="overview-timeline" aria-label={label} aria-busy={!timeline} onclick={open}>
++      <span class="tl-recent-sprints" aria-hidden="true">
++        {#each sprints as s (s.sprint.id)}
++          <span
++            class="tl-recent-sprint"
++            class:planned={s.sprint.state === 'planned'}
++            data-sprint={s.sprint.id}
++            style:left="{s.left}%"
++            style:width="{s.width}%"
++            title={s.text}><span class="tl-bar-label">{s.sprint.name}</span></span
++          >
++        {/each}
++        {#each releases as r (r.release.id + r.release.at)}
++          <span
++            class="tl-recent-release"
++            class:planned={r.release.planned}
++            data-release={r.release.name}
++            style:left="{r.left}%"
++            title={r.text}><span class="tl-diamond"></span></span
++          >
++        {/each}
++      </span>
++      <span class="tl-recent-counts" aria-hidden="true">
++        {#each counts as c (c.count.start)}
++          <span
++            class="tl-recent-count"
++            data-start={c.count.start}
++            style:left="{c.left}%"
++            style:width="{c.width}%"
++            title={c.text}
++            ><span class="tl-count-started" style:height="{c.started}%"></span><span
++              class="tl-count-done"
++              style:height="{c.done}%"
++            ></span></span
++          >
++        {/each}
++      </span>
++    </button>
++  {/if}
++</section>
+diff --git a/dashboard/tests/e2e/timeline.spec.ts b/dashboard/tests/e2e/timeline.spec.ts
+index ee9fecd1..a89fc9e6 100644
+--- a/dashboard/tests/e2e/timeline.spec.ts
++++ b/dashboard/tests/e2e/timeline.spec.ts
+@@ -178,6 +178,32 @@ test.describe('the Timeline (ATM-817)', () => {
+   });
+ });
+ 
++// The Overview's last two weeks (ATM-819, docs/timeline-design.md §5)
++test.describe('the Overview’s timeline strip (ATM-819)', () => {
++  test('the last two weeks: the sprints, the release, the tasks per day; a click opens the Timeline there', async ({
++    page,
++    tasksServer,
++  }) => {
++    await openDashboard(page, tasksServer, DATA, { tab: 'project' });
++    const strip = page.locator('#project #overview-timeline');
++    await expect(strip).toHaveAttribute('aria-busy', 'false');
++    // S1 ended on the 9th, S2 runs to now; the release on the 9th; T-2 started on the 12th
++    await expect(strip.locator('[data-sprint]')).toHaveCount(2);
++    await expect(strip.locator('[data-release="1.0"]')).toHaveCount(1);
++    await expect(strip.locator('.tl-recent-count')).not.toHaveCount(0);
++    await expect(strip).toHaveAttribute('aria-label', /^The last 14 days: 1 tasks started, 0 done, sprint Second, /);
++    expect(tasksServer.timelineRequests.at(-1)).toContain('bucket=day');
++    await strip.click();
++    await expect(page).toHaveURL(/\/projects\/fixture\/timeline\?from=2026-11-06T12:00Z&to=2026-11-20T12:00Z$/);
++    const timeline = page.locator('#panel-timeline #timeline');
++    await expect(timeline.locator('#timeline-range')).toHaveText('Nov 6, 2026 – Nov 20, 2026');
++    await expect(timeline.locator('[data-sprint="S2"]')).toBeVisible();
++    // Back returns to the Overview
++    await page.goBack();
++    await expect(page.locator('#project #overview-timeline')).toBeVisible();
++  });
++});
++
+ // All projects' Timeline (ATM-818): a lane per project with its sprints and releases, their open tasks summed on top,
+ // the project filter (ATM-796) choosing them; atm's answer for each project, put together as atm serve does
+ const LIFEBOOK: TasksData = {
+diff --git a/dashboard/tests/unit/TimelineStrip.component.test.ts b/dashboard/tests/unit/TimelineStrip.component.test.ts
+new file mode 100644
+index 00000000..bd5ac4f3
+--- /dev/null
++++ b/dashboard/tests/unit/TimelineStrip.component.test.ts
+@@ -0,0 +1,160 @@
++import { fireEvent, render, waitFor } from '@testing-library/svelte';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import type { Timeline } from '../../src/lib/project-timeline';
++import TimelineStrip from '../../src/lib/timeline/TimelineStrip.svelte';
++
++// The Overview's last two weeks (lib/timeline/TimelineStrip.svelte, ATM-819, docs/timeline-design.md §5): the client
++// (api/timeline.ts) is a stub here, as are the address and the navigation; the clock is fixed
++
++const NOW = Date.parse('2026-11-20T12:00:30Z');
++const where = vi.hoisted(() => ({ address: '/projects/fixture/project' }));
++const navigate = vi.hoisted(() => vi.fn());
++vi.mock('../../src/lib/navigation', async (actual) => ({
++  ...(await actual()),
++  navigate,
++  currentAddress: () => where.address,
++}));
++const loadTimeline = vi.hoisted(() => vi.fn());
++vi.mock('../../src/lib/api/timeline', () => ({ loadTimeline }));
++
++const TIMELINE: Timeline = {
++  from: '2026-11-06T12:00:00Z',
++  to: '2026-11-20T12:00:00Z',
++  bucket: 'day',
++  sprints: [
++    // Started before the window: drawn from its left edge
++    {
++      id: 'S1',
++      name: 'First',
++      state: 'closed',
++      start: '2026-11-01T09:00:00Z',
++      end: '2026-11-09T09:00:00Z',
++      due: '',
++      release: '1.0',
++    },
++    { id: 'S2', name: 'Second', state: 'active', start: '2026-11-10T09:00:00Z', end: null, due: '', release: '' },
++    // Planned, from now: not in the last two weeks
++    {
++      id: 'S3',
++      name: 'Next',
++      state: 'planned',
++      start: '2026-11-20T12:00:00Z',
++      end: '2026-11-24T00:00:00Z',
++      due: '2026-11-24',
++      release: '2.0',
++    },
++  ],
++  releases: [
++    { id: '1.0', name: '1.0', state: 'released', at: '2026-11-09T10:00:00Z', planned: false },
++    { id: '2.0', name: '2.0', state: 'planned', at: '2026-11-24T00:00:00Z', planned: true },
++  ],
++  tasks: [
++    { start: '2026-11-12T00:00:00Z', started: 2, done: 1 },
++    { start: '2026-11-13T00:00:00Z', started: 0, done: 4 },
++  ],
++  reviews: [],
++  inbox: [],
++};
++const answer = (timeline: Partial<Timeline> = {}) => ({
++  unchanged: false,
++  timeline: { ...TIMELINE, ...timeline },
++  validators: { etag: '"t1"' },
++});
++
++describe('TimelineStrip', () => {
++  beforeEach(() => {
++    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
++    loadTimeline.mockReset();
++    loadTimeline.mockResolvedValue(answer());
++    navigate.mockClear();
++  });
++  afterEach(() => vi.useRealTimers());
++
++  const strip = async (container: HTMLElement) => {
++    await waitFor(() => expect(container.querySelector('#overview-timeline')?.getAttribute('aria-busy')).toBe('false'));
++    return container.querySelector<HTMLElement>('#overview-timeline')!;
++  };
++  const left = (el: Element | null) => parseFloat((el as HTMLElement).style.left);
++  const width = (el: Element | null) => parseFloat((el as HTMLElement).style.width);
++
++  it('asks atm for the last two weeks to the minute, the tasks per day', async () => {
++    const { container } = render(TimelineStrip, { project: 'fixture' });
++    await strip(container);
++    expect(loadTimeline).toHaveBeenCalledWith(
++      'fixture',
++      '2026-11-06T12:00:00Z',
++      '2026-11-20T12:00:00Z',
++      'day',
++      undefined,
++      undefined,
++    );
++  });
++
++  it('the sprint bars, kept inside the strip, the one going to now; the releases; a bar per day sized by its count', async () => {
++    const { container } = render(TimelineStrip, { project: 'fixture' });
++    await strip(container);
++    const s1 = container.querySelector('[data-sprint="S1"]');
++    expect(left(s1)).toBe(0);
++    // To the 9th, 09:00: 2 days 21 hours of 14 days
++    expect(width(s1)).toBeCloseTo(((2 * 24 + 21) / (14 * 24)) * 100, 3);
++    const s2 = container.querySelector('[data-sprint="S2"]');
++    expect(left(s2) + width(s2)).toBeCloseTo(100, 3);
++    expect(s2?.getAttribute('title')).toMatch(/^Sprint Second: .+ – now$/);
++    expect(container.querySelector('[data-release="1.0"]')?.getAttribute('title')).toMatch(/^Release 1\.0: made /);
++    // What is planned from now on isn't drawn
++    expect(container.querySelector('[data-sprint="S3"]')).toBeNull();
++    expect(container.querySelector('[data-release="2.0"]')).toBeNull();
++    const days = [...container.querySelectorAll<HTMLElement>('.tl-recent-count')];
++    expect(days.map((d) => d.dataset.start)).toEqual(['2026-11-12T00:00:00Z', '2026-11-13T00:00:00Z']);
++    // The busiest day fills it: 4 done on the 13th
++    const heights = (d: HTMLElement) =>
++      [d.querySelector<HTMLElement>('.tl-count-started')!, d.querySelector<HTMLElement>('.tl-count-done')!].map(
++        (s) => s.style.height,
++      );
++    expect(heights(days[0])).toEqual(['50%', '25%']);
++    expect(heights(days[1])).toEqual(['0%', '100%']);
++    expect(width(days[0])).toBeCloseTo(100 / 14, 3);
++  });
++
++  it('one button, read as a sum of the two weeks, that opens the Timeline at them', async () => {
++    const { container } = render(TimelineStrip, { project: 'fixture' });
++    const button = await strip(container);
++    expect(container.querySelectorAll('button')).toHaveLength(1);
++    expect(button.getAttribute('aria-label')).toBe(
++      'The last 14 days: 2 tasks started, 5 done, sprint Second, 1 release. Open the Timeline',
++    );
++    await fireEvent.click(button);
++    expect(navigate).toHaveBeenCalledWith('/projects/fixture/timeline?from=2026-11-06T12:00Z&to=2026-11-20T12:00Z');
++  });
++
++  it('a quiet two weeks: nothing drawn, and says so', async () => {
++    loadTimeline.mockResolvedValue(answer({ sprints: [], releases: [], tasks: [] }));
++    const { container } = render(TimelineStrip, { project: 'fixture' });
++    const button = await strip(container);
++    expect(button.querySelectorAll('[data-sprint], [data-release], .tl-recent-count')).toHaveLength(0);
++    expect(button.getAttribute('aria-label')).toBe('The last 14 days: 0 tasks started, 0 done. Open the Timeline');
++  });
++
++  it('asks again for another project', async () => {
++    const { container, rerender } = render(TimelineStrip, { project: 'fixture' });
++    await strip(container);
++    await rerender({ project: 'other' });
++    await waitFor(() =>
++      expect(loadTimeline).toHaveBeenLastCalledWith(
++        'other',
++        expect.any(String),
++        expect.any(String),
++        'day',
++        undefined,
++        undefined,
++      ),
++    );
++  });
++
++  it('an error says the timeline couldn’t be read, with no strip', async () => {
++    loadTimeline.mockRejectedValue(new Error('HTTP 500'));
++    const { container } = render(TimelineStrip, { project: 'fixture' });
++    await waitFor(() => expect(container.textContent).toContain('The timeline couldn’t be read: HTTP 500'));
++    expect(container.querySelector('#overview-timeline')).toBeNull();
++  });
++});
+diff --git a/dashboard/tests/unit/project-timeline.test.ts b/dashboard/tests/unit/project-timeline.test.ts
+index c8c8e43b..f2878ce3 100644
+--- a/dashboard/tests/unit/project-timeline.test.ts
++++ b/dashboard/tests/unit/project-timeline.test.ts
+@@ -10,6 +10,8 @@ import {
+   panTimeline,
+   presetWindow,
+   RANGES,
++  RECENT_DAYS,
++  recentWindow,
+   releaseText,
+   shownNames,
+   reviewText,
+@@ -131,6 +133,22 @@ describe('keepingWindow (ATM-818: All’s timeline opens a project’s at its wi
+   });
+ });
+ 
++describe('recentWindow (ATM-819: the Overview’s strip)', () => {
++  it('the last two weeks to now, to the minute', () => {
++    const now = Date.parse('2026-11-20T12:34:56.789Z');
++    expect(recentWindow(now)).toEqual({
++      start: Date.parse('2026-11-06T12:34:00Z'),
++      end: Date.parse('2026-11-20T12:34:00Z'),
++    });
++    expect(RECENT_DAYS).toBe(14);
++  });
++
++  it('the same window within a minute', () => {
++    expect(recentWindow(NOW + 59_000)).toEqual(recentWindow(NOW));
++    expect(recentWindow(NOW + 60_000).end).toBe(NOW + 60_000);
++  });
++});
++
+ describe('burndownPath (ATM-818)', () => {
+   const base = NOW - 10 * DAY;
+ 

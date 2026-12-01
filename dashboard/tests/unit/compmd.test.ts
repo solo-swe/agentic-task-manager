@@ -15,6 +15,7 @@ import {
   frontmatter,
   FRONTMATTER_LINES,
   gutterRows,
+  legibleRows,
   loadCompmd,
   resetCompmd,
   safeDecode,
@@ -112,7 +113,7 @@ describe('the pack modules', () => {
 });
 
 describe('loading CompMD', () => {
-  it('imports the served module once and initialises it, for every text', async () => {
+  it('imports the served module once and initializes it, for every text', async () => {
     const init = vi.fn(async () => undefined);
     const importer = vi.fn<(url: string) => Promise<unknown>>(async () => ({
       init,
@@ -262,6 +263,38 @@ describe('a Markdown document’s gutter: every line (T-406)', () => {
       [2, 20, 20, false],
     ]);
     expect(gutterRows([], 0, { bottom: 10 })).toEqual([]);
+  });
+});
+
+// Hakan, CR-228: lines crowded in a small gap (a frontmatter) had their numbers drawn on top of each other
+describe('legibleRows', () => {
+  const row = (from: number, top: number, height: number, drawn: boolean): GutterRow => ({
+    from,
+    to: from,
+    top,
+    height,
+    drawn,
+  });
+  const shown = (rows: GutterRow[]) => legibleRows(rows, 18).map((r) => r.from);
+
+  it('rows with room for their numbers are all shown', () => {
+    expect(shown([row(1, 0, 20, true), row(2, 20, 20, false), row(3, 40, 20, true)])).toEqual([1, 2, 3]);
+    expect(shown([])).toEqual([]);
+  });
+
+  it('crowded blank lines show their first, then the next with room', () => {
+    // Lines 1–5 in 20px (a frontmatter): 4px each
+    const crowded = [1, 2, 3, 4, 5].map((n) => row(n, (n - 1) * 4, 4, false));
+    expect(shown([...crowded, row(6, 20, 20, false), row(7, 40, 20, false)])).toEqual([1, 6, 7]);
+    // Nine of them over 36px: every fifth has room
+    expect(shown([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => row(n, (n - 1) * 4, 4, false)))).toEqual([1, 6]);
+  });
+
+  it('a line that draws text takes the place of the blank ones it would cover', () => {
+    const rows = [row(1, 0, 4, false), row(2, 4, 4, false), row(3, 8, 20, true), row(4, 28, 20, true)];
+    expect(shown(rows)).toEqual([3, 4]);
+    // A blank one with room before it stays
+    expect(shown([row(1, 0, 20, false), row(2, 20, 4, false), row(3, 24, 20, true)])).toEqual([1, 3]);
   });
 });
 

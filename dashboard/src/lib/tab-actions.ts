@@ -5,9 +5,19 @@ import { appTabs, type AppTabs } from './app-tabs.svelte';
 import { closeWindow, openWindow } from './api/shell';
 import { rememberScroll, showTab } from './navigation';
 import { forgetTab } from './tab-parked';
+import type { Layout } from './appearance';
+import { dashboard } from './state.svelte';
 
-/** Where + (and File ▸ New Tab, ⌘T) opens a tab: the chooser of scope and item (ATM-755) */
+/** Where + (and File ▸ New Tab, ⌘T) opens a tab in the tab-focused layout: the chooser of scope and item (ATM-755) */
 export const NEW_TAB_ADDRESS = '/new';
+/** Where it opens one in the project-focused layout: All projects' Overview, whose chevron picks the project (ATM-804,
+ * docs/tab-focused-layout-design.md §4) */
+export const ALL_PROJECTS_ADDRESS = '/projects';
+
+/** Where a new tab opens in `layout` */
+export function newTabAddress(layout: Layout): string {
+  return layout === 'tab' ? NEW_TAB_ADDRESS : ALL_PROJECTS_ADDRESS;
+}
 
 /** A click that asks for a new tab: ⌘-click, Ctrl-click or a middle click, as in a browser */
 export function wantsNewTab(e: MouseEvent): boolean {
@@ -22,13 +32,15 @@ export function inBackground(e: MouseEvent): boolean {
 export interface TabActions {
   /** A new tab at `address`, right of this one, shown; in the `background`, this one stays shown (ATM-698: ⌘-click and
    * a middle click; ⇧⌘-click brings it forward). Without an address, the new tab's chooser of scope and item (`/new`:
-   * ATM-755), at the end of the strip (ATM-785) */
+   * ATM-755), or project-focused All projects' Overview (ATM-804), at the end of the strip (ATM-785) */
   open(address?: string, background?: boolean): void;
   select(id: string): void;
   /** Close tab `id`, the active one by default */
   close(id?: string): void;
   step(step: 1 | -1): void;
   move(id: string, to: number): void;
+  /** Tab `id` into the sidebar's Pinned section or its Open one, at place `at` there (ATM-807) */
+  place(id: string, pinned: boolean, at?: number): void;
   /** The active tab into a window of its own */
   toWindow(): void;
 }
@@ -41,10 +53,18 @@ export interface TabWindow {
   leave?(): void;
   closeWindow(): unknown;
   openWindow(address: string): Promise<boolean>;
+  /** The layout shown, which says where a new tab opens */
+  layout?(): Layout;
 }
 
 /** A tab shown as it was left, its history as it was (ATM-694): a switch adds to no history */
-const window_: TabWindow = { go: () => showTab(), leave: rememberScroll, closeWindow, openWindow };
+const window_: TabWindow = {
+  go: () => showTab(),
+  leave: rememberScroll,
+  closeWindow,
+  openWindow,
+  layout: () => dashboard.layout,
+};
 
 /** The actions on `tabs`, in `win` */
 export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): TabActions {
@@ -59,8 +79,9 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
   };
   return {
     open: (address, background = false) => {
-      // A new tab (+, File ▸ New Tab, ⌘T): the chooser, at the end of the strip (ATM-785)
-      if (address === undefined) go(leaving(() => tabs.append(NEW_TAB_ADDRESS)));
+      // A new tab (+, File ▸ New Tab, ⌘T): the chooser, or All projects project-focused, at the end of the strip
+      // (ATM-785, ATM-804)
+      if (address === undefined) go(leaving(() => tabs.append(newTabAddress(win.layout?.() ?? 'tab'))));
       else if (background) void tabs.open(address, true);
       else go(leaving(() => tabs.open(address)));
     },
@@ -72,6 +93,7 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
     },
     step: (step) => go(leaving(() => tabs.step(step)) ?? undefined),
     move: (id, to) => tabs.move(id, to),
+    place: (id, pinned, at) => tabs.place(id, pinned, at),
     toWindow: () => {
       const tab = tabs.current;
       if (!tab) return;

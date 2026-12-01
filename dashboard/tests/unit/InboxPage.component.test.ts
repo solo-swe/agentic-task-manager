@@ -186,8 +186,11 @@ describe('InboxPage', () => {
     await fireEvent.click(title);
     expect(title).toHaveAttribute('aria-expanded', 'true');
     expect(row(container, 'IN-4').querySelector('.inbox-text')).toBeTruthy();
-    // One line: no more to show
-    expect(row(container, 'IN-3').querySelector('button.inbox-title')).toBeNull();
+    // One line: no more text to show, but the item opens on its thread (ATM-812)
+    const short = row(container, 'IN-3').querySelector<HTMLButtonElement>('button.inbox-title')!;
+    await fireEvent.click(short);
+    expect(row(container, 'IN-3').querySelector('.inbox-text')).toBeNull();
+    expect(row(container, 'IN-3').querySelector('#inbox-thread-IN-3')).toBeTruthy();
   });
 
   it('the quick-add box is focused; Enter adds and empties it, keeping the focus; ⇧Enter is a new line', async () => {

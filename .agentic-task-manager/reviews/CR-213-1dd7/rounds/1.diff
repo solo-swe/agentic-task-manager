@@ -1,0 +1,681 @@
+diff --git a/dashboard/src/App.svelte b/dashboard/src/App.svelte
+index 17bd75a0..3199a6bd 100644
+--- a/dashboard/src/App.svelte
++++ b/dashboard/src/App.svelte
+@@ -96,12 +96,13 @@
+ <UpdateNotice />
+ {#if reviewing && inApp}
+   <!-- A review's page in the app (ATM-574): a tab of its own, under the window's sidebar and title bar as every tab -->
+-  <Sidebar />
++  {#if dashboard.withSidebar}<Sidebar />{/if}
+   <AppTitleBar title={reviewWindow.title || dashboard.projectName} end={reviewEnd} />
+   <main class="review-tab-main" id="app-main"><ReviewsTab /></main>
+ {:else if dashboard.route.page === 'new'}
+   <!-- The new tab (ATM-755): its chooser of scope and item, under the window's sidebar and title bar -->
+-  {#if inApp}<Sidebar /><AppTitleBar title="New Tab" end={reviewEnd} />{/if}
++  {#if dashboard.withSidebar}<Sidebar />{/if}
++  {#if inApp}<AppTitleBar title="New Tab" end={reviewEnd} />{/if}
+   <main class="new-tab-main" id="app-main"><NewTabPage /></main>
+ {:else if reviewing}
+   <!-- A review's page in the browser (ATM-574): the whole window -->
+@@ -109,8 +110,8 @@
+     <main class="review-window-main" id="app-main"><ReviewsTab /></main>
+   </div>
+ {:else}
+-  <!-- The atm app's sidebar (T-515): the workspace's projects, left of the page -->
+-  {#if inApp}<Sidebar />{/if}
++  <!-- The atm app's sidebar (T-515): the workspace's projects, left of the page; tab-focused only (ATM-804) -->
++  {#if dashboard.withSidebar}<Sidebar />{/if}
+   <!-- One layout for every page: the title bar, a main area that takes the rest of the window, the status bar -->
+   <Header />
+   <main class="app-main" id="app-main">
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 11e85805..66090193 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -622,6 +622,21 @@ h1 {
+   gap: var(--space-6);
+   margin-left: auto;
+ }
++/* The tab's scope and its chevron, first on the line (the app's project-focused layout, ATM-804) */
++.topbar.in-tab .in-tab-scope {
++  align-items: center;
++  display: flex;
++  flex: none;
++  gap: var(--space-2);
++  font-weight: 600;
++  max-width: 40%;
++}
++.topbar.in-tab .in-tab-scope-name {
++  min-width: 0;
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
+ @container (max-width: 720px) {
+   .topbar.in-tab .in-tab-trail {
+     display: none;
+diff --git a/dashboard/src/lib/menu-actions.ts b/dashboard/src/lib/menu-actions.ts
+index 64cd5fe7..0aee092f 100644
+--- a/dashboard/src/lib/menu-actions.ts
++++ b/dashboard/src/lib/menu-actions.ts
+@@ -22,6 +22,8 @@ export interface MenuTarget {
+   settingsOpen: boolean;
+   filtersOpen: boolean;
+   readonly sidebarOpen: boolean;
++  /** Whether the window has a sidebar: the tab-focused layout only (ATM-804) */
++  readonly withSidebar: boolean;
+   toggleSidebar(): void;
+   openDialog(id: DialogId): void;
+   openWhatsNew(): void;
+@@ -104,7 +106,8 @@ export function runMenuAction(
+       target.setIncludeArchived(!target.includeArchived);
+       return;
+     case 'toggle_sidebar':
+-      target.toggleSidebar();
++      // Project-focused has no sidebar to show (ATM-804)
++      if (target.withSidebar) target.toggleSidebar();
+       return;
+     case 'find':
+       page.focusSearch();
+@@ -197,7 +200,7 @@ export function runSystemItem(item: SystemItem, window: WindowActions): void {
+ export function menuStateOf(target: MenuTarget): MenuState {
+   return {
+     view: target.onProject ? target.tab : null,
+-    sidebar: target.sidebarOpen,
++    sidebar: target.withSidebar && target.sidebarOpen,
+     filters: target.filtersOpen,
+     archived: target.includeArchived,
+     workspace: target.workspace,
+diff --git a/dashboard/src/lib/overview/ProjectsOverview.svelte b/dashboard/src/lib/overview/ProjectsOverview.svelte
+index 4067babc..db0e414c 100644
+--- a/dashboard/src/lib/overview/ProjectsOverview.svelte
++++ b/dashboard/src/lib/overview/ProjectsOverview.svelte
+@@ -10,7 +10,6 @@
+   import { addressOf, boardHiddenOf, withBoardHidden, type Item } from '../address';
+   import { currentAddress, navigate } from '../navigation';
+   import BoardProjects from './BoardProjects.svelte';
+-  import { inApp } from '../api/http';
+   import type { OverviewTab } from '../routes';
+   import { dashboard } from '../state.svelte';
+   import { ALL_ITEM_VIEWS, itemOfOverviewTab } from '../tabs';
+@@ -73,8 +72,9 @@
+ 
+ <!-- On the board, the page doesn't scroll: the board takes the window's height and its columns scroll (T-265) -->
+ <section class="projects-overview" class:on-board={tab === 'board'} id="projects-overview">
+-  {#if !inApp}
+-    <!-- The webapp's only: in the app the sidebar's items, its rail and the new tab's chooser do its job (ATM-753) -->
++  {#if !dashboard.withSidebar}
++    <!-- The webapp's and the app's project-focused layout's (ATM-804): tab-focused, the sidebar's items, its rail and
++         the new tab's chooser do its job (ATM-753) -->
+     <ItemTabs {items} current={item} onselect={selectItem} label="All projects" />
+   {/if}
+   {#if subViews.length > 1}
+diff --git a/dashboard/src/lib/shell/AppTitleBar.svelte b/dashboard/src/lib/shell/AppTitleBar.svelte
+index 561c1851..ad5a7ec3 100644
+--- a/dashboard/src/lib/shell/AppTitleBar.svelte
++++ b/dashboard/src/lib/shell/AppTitleBar.svelte
+@@ -30,6 +30,8 @@
+   let { title, end }: { title: string; end?: Snippet } = $props();
+ 
+   const tabs = tabActions();
++  // The sidebar beside the bar, open: tab-focused only (ATM-804); project-focused has none, nor its toggle
++  const sidebarOpen = $derived(dashboard.withSidebar && dashboard.sidebarOpen);
+ 
+   // Until the app says, neither the platform's buttons nor the page's: nothing drawn twice
+   let shell = $state<AppShell | null>(null);
+@@ -63,15 +65,16 @@
+ <!-- svelte-ignore a11y_no_static_element_interactions -->
+ <header
+   class="app-titlebar"
+-  class:system-buttons={shell?.system_window_buttons && !dashboard.sidebarOpen}
+-  class:flush={dashboard.sidebarOpen && shell?.system_menu_bar !== false}
++  class:system-buttons={shell?.system_window_buttons && !sidebarOpen}
++  class:flush={sidebarOpen && shell?.system_menu_bar !== false}
+   id="app-titlebar"
+   onmousedown={onBarMouseDown}
+ >
+   {#if shell && !shell.system_menu_bar}<AppMenus />{/if}
+   <!-- Show the sidebar (T-515; View ▸ Show Sidebar): here while it is closed; open, its own top strip has the button
+        (T-535); Back and Forward left of it (ATM-695), with it -->
+-  {#if !dashboard.sidebarOpen}<HistoryArrows /><SidebarToggle />{/if}
++  {#if !sidebarOpen}<HistoryArrows />{/if}
++  {#if dashboard.withSidebar && !sidebarOpen}<SidebarToggle />{/if}
+   <!-- The window's tabs (T-514), each an address (lib/app-tabs.svelte.ts), in the reusable strip (ui/TitleBarTabs) -->
+   <TitleBarTabs
+     tabs={appTabs.tabs}
+diff --git a/dashboard/src/lib/shell/Header.svelte b/dashboard/src/lib/shell/Header.svelte
+index bf4bf3c3..a7f42666 100644
+--- a/dashboard/src/lib/shell/Header.svelte
++++ b/dashboard/src/lib/shell/Header.svelte
+@@ -57,6 +57,9 @@
+   );
+   // A reviews list's search, while one is shown (a project's Code Reviews, All's): the title bar's (ATM-738)
+   const reviewSearch = $derived(offeredReviewSearch());
++  // The app's project-focused layout (ATM-804): the tab's scope and its chevron in the tab, as the webapp's title has
++  // them; tab-focused, the sidebar's scope does that job
++  const chooser = $derived(inApp && !dashboard.withSidebar);
+ </script>
+ 
+ <!-- A project's search and Filters, and its Progress and Activity pills: the browser's title bar has them together, the
+@@ -109,7 +112,14 @@
+ {/snippet}
+ {#if inApp}<AppTitleBar {title} end={appEnd} />{/if}
+ {#if onProject}
+-  <TitleBar {title} inTab={inApp} charts={projectCharts} lead={tabSearch} trail={inApp ? tabPills : undefined}>
++  <TitleBar
++    {title}
++    inTab={inApp}
++    {chooser}
++    charts={projectCharts}
++    lead={tabSearch}
++    trail={inApp ? tabPills : undefined}
++  >
+     {#snippet subtitle()}
+       {#if dashboard.loaded}
+         <!-- One text node when nothing is archived, as before the archive existed (screenshots compare glyphs exactly) -->
+@@ -147,6 +157,7 @@
+     {title}
+     selector={dashboard.projects.length > 0}
+     inTab={inApp}
++    chooser={chooser && dashboard.projects.length > 0}
+     charts={overviewCharts}
+     lead={inApp && (onAllTasks || reviewSearch) ? overviewSearch : undefined}
+     trail={inApp && route.page === 'overview' ? overviewPills : undefined}
+diff --git a/dashboard/src/lib/shell/TitleBar.svelte b/dashboard/src/lib/shell/TitleBar.svelte
+index c0b74811..f48325f3 100644
+--- a/dashboard/src/lib/shell/TitleBar.svelte
++++ b/dashboard/src/lib/shell/TitleBar.svelte
+@@ -8,6 +8,7 @@
+   import { dashboardVersion } from '../release-notes';
+   import { compactAt } from '../scroll';
+   import { dashboard } from '../state.svelte';
++  import Icon from '../ui/Icon.svelte';
+   import ProjectLogo from '../ui/ProjectLogo.svelte';
+   import ProjectSelector from './ProjectSelector.svelte';
+   import RefreshMenu from './RefreshMenu.svelte';
+@@ -32,10 +33,25 @@
+     /** Inside the tab, at the right end of the subtitle's line: its pills (a project's Progress and Activity, T-530;
+      * All projects' activity, ATM-736) */
+     trail?: Snippet;
++    /** Inside the tab, at the start of its line: the tab's scope and its chooser, the chevron (the app's
++     * project-focused layout, ATM-804, docs/tab-focused-layout-design.md §4); tab-focused, the sidebar has no such
++     * thing in the tab */
++    chooser?: boolean;
+   }
+-  let { title, selector = true, subtitle, charts, below, inTab = false, lead, trail }: Props = $props();
++  let {
++    title,
++    selector = true,
++    subtitle,
++    charts,
++    below,
++    inTab = false,
++    lead,
++    trail,
++    chooser = false,
++  }: Props = $props();
+ 
+   const version = dashboardVersion();
++  const onProject = $derived(dashboard.route.page === 'project');
+   // The open project, as api/projects lists it: its logo goes next to the title
+   const project = $derived.by(() => {
+     const route = dashboard.route;
+@@ -60,6 +76,18 @@
+        title, its logo and the project picker, the app's title bar the ⋯ (AppTitleBar); the pills are the tab's (trail) -->
+   <header class="topbar in-tab">
+     <div class="in-tab-row">
++      {#if chooser}
++        <!-- The tab's scope: another project chosen changes this tab, as the webapp's chooser does -->
++        <div class="in-tab-scope" id="in-tab-scope">
++          {#if project}<ProjectLogo {project} size={18} />{:else if !onProject}<Icon
++              name="layout-grid"
++              size={16}
++            />{/if}
++          <!-- A project's page is titled by its name -->
++          <span class="in-tab-scope-name" id="in-tab-scope-name">{onProject ? title : 'All projects'}</span>
++          <ProjectSelector badge={false} floating />
++        </div>
++      {/if}
+       {@render lead?.()}
+       <p class="subtitle" id="subtitle">{@render subtitle()}</p>
+       {#if trail}<div class="in-tab-trail" id="in-tab-trail">{@render trail()}</div>{/if}
+diff --git a/dashboard/src/lib/shell/ViewPanel.svelte b/dashboard/src/lib/shell/ViewPanel.svelte
+index 0cd34bc5..b6907ed9 100644
+--- a/dashboard/src/lib/shell/ViewPanel.svelte
++++ b/dashboard/src/lib/shell/ViewPanel.svelte
+@@ -3,7 +3,6 @@
+   // as sub-tabs under them where it has more than one (Tasks: Board · List · Dependencies; Analysis: Progress · Agents)
+   import { ITEMS, type Item } from '../address';
+   import { itemOfView, PROJECT_ITEM_VIEWS, VIEW_ICONS, VIEW_LABELS, type ViewId } from '../tabs';
+-  import { inApp } from '../api/http';
+   import { reviewsWaiting } from '../projects';
+   import { dashboard } from '../state.svelte';
+   import AgentsTab from '../agents/AgentsTab.svelte';
+@@ -38,12 +37,13 @@
+   // (state.svelte.ts onNavigate). An item opens on its first view
+   const selectItem = (next: Item) => next !== item && dashboard.selectTab(PROJECT_ITEM_VIEWS[next][0]);
+   const selectView = (next: ViewId) => dashboard.selectTab(next);
+-  // The item row is the webapp's only (docs/sidebar-overhaul-design.md §2.3, §5): in the app the sidebar's items do its
+-  // job (ATM-753), and with the sidebar hidden its rail (ATM-771) and the new tab's chooser (ATM-755) do
++  // The item row is the webapp's and the app's project-focused layout's (ATM-804, docs/tab-focused-layout-design.md §4):
++  // tab-focused, the sidebar's items do its job (ATM-753), and with the sidebar hidden its rail (ATM-771) and the new
++  // tab's chooser (ATM-755) do
+ </script>
+ 
+ <div class="graph-section" id="graph-section">
+-  {#if !inApp}
++  {#if !dashboard.withSidebar}
+     <div class="view-header">
+       <ItemTabs items={ITEMS} current={item} onselect={selectItem} {badges} label="Project" />
+     </div>
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index a96a7e25..b3ebba2b 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -420,6 +420,9 @@ export class DashboardState {
+   layoutChoice = $state<Layout>(knownLayout(getPref('layout', DEFAULT_LAYOUT)));
+   /** The layout shown: the choice in the app, project-focused on the web (docs/tab-focused-layout-design.md §1) */
+   layout = $derived<Layout>(layoutIn(this.layoutChoice, inApp));
++  /** Whether the window has the app's sidebar: tab-focused only (ATM-804); project-focused, as the webapp, has the
++   * page's item tabs and its project chooser instead (docs/tab-focused-layout-design.md §4) */
++  withSidebar = $derived(this.layout === 'tab');
+   systemPrefersLight = $state(prefersLight());
+   mode = $derived<Mode>(resolveMode(this.modePref, this.systemPrefersLight));
+ 
+diff --git a/dashboard/src/lib/tab-actions.ts b/dashboard/src/lib/tab-actions.ts
+index fe795c75..a901a192 100644
+--- a/dashboard/src/lib/tab-actions.ts
++++ b/dashboard/src/lib/tab-actions.ts
+@@ -5,9 +5,19 @@ import { appTabs, type AppTabs } from './app-tabs.svelte';
+ import { closeWindow, openWindow } from './api/shell';
+ import { rememberScroll, showTab } from './navigation';
+ import { forgetTab } from './tab-parked';
++import type { Layout } from './appearance';
++import { dashboard } from './state.svelte';
+ 
+-/** Where + (and File ▸ New Tab, ⌘T) opens a tab: the chooser of scope and item (ATM-755) */
++/** Where + (and File ▸ New Tab, ⌘T) opens a tab in the tab-focused layout: the chooser of scope and item (ATM-755) */
+ export const NEW_TAB_ADDRESS = '/new';
++/** Where it opens one in the project-focused layout: All projects' Overview, whose chevron picks the project (ATM-804,
++ * docs/tab-focused-layout-design.md §4) */
++export const ALL_PROJECTS_ADDRESS = '/projects';
++
++/** Where a new tab opens in `layout` */
++export function newTabAddress(layout: Layout): string {
++  return layout === 'tab' ? NEW_TAB_ADDRESS : ALL_PROJECTS_ADDRESS;
++}
+ 
+ /** A click that asks for a new tab: ⌘-click, Ctrl-click or a middle click, as in a browser */
+ export function wantsNewTab(e: MouseEvent): boolean {
+@@ -22,7 +32,7 @@ export function inBackground(e: MouseEvent): boolean {
+ export interface TabActions {
+   /** A new tab at `address`, right of this one, shown; in the `background`, this one stays shown (ATM-698: ⌘-click and
+    * a middle click; ⇧⌘-click brings it forward). Without an address, the new tab's chooser of scope and item (`/new`:
+-   * ATM-755), at the end of the strip (ATM-785) */
++   * ATM-755), or project-focused All projects' Overview (ATM-804), at the end of the strip (ATM-785) */
+   open(address?: string, background?: boolean): void;
+   select(id: string): void;
+   /** Close tab `id`, the active one by default */
+@@ -41,10 +51,18 @@ export interface TabWindow {
+   leave?(): void;
+   closeWindow(): unknown;
+   openWindow(address: string): Promise<boolean>;
++  /** The layout shown, which says where a new tab opens */
++  layout?(): Layout;
+ }
+ 
+ /** A tab shown as it was left, its history as it was (ATM-694): a switch adds to no history */
+-const window_: TabWindow = { go: () => showTab(), leave: rememberScroll, closeWindow, openWindow };
++const window_: TabWindow = {
++  go: () => showTab(),
++  leave: rememberScroll,
++  closeWindow,
++  openWindow,
++  layout: () => dashboard.layout,
++};
+ 
+ /** The actions on `tabs`, in `win` */
+ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): TabActions {
+@@ -59,8 +77,9 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
+   };
+   return {
+     open: (address, background = false) => {
+-      // A new tab (+, File ▸ New Tab, ⌘T): the chooser, at the end of the strip (ATM-785)
+-      if (address === undefined) go(leaving(() => tabs.append(NEW_TAB_ADDRESS)));
++      // A new tab (+, File ▸ New Tab, ⌘T): the chooser, or All projects project-focused, at the end of the strip
++      // (ATM-785, ATM-804)
++      if (address === undefined) go(leaving(() => tabs.append(newTabAddress(win.layout?.() ?? 'tab'))));
+       else if (background) void tabs.open(address, true);
+       else go(leaving(() => tabs.open(address)));
+     },
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index e12e89af..942612fe 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -138,7 +138,7 @@ test.describe('the dashboard in the atm app', () => {
+     page,
+     tasksServer,
+   }) => {
+-    await tasksServer.asApp();
++    await tasksServer.asApp({ layout: null });
+     tasksServer.use('standard');
+     await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+@@ -168,6 +168,83 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(html).toHaveAttribute('data-layout', 'project');
+   });
+ 
++  // ATM-804 (docs/tab-focused-layout-design.md §4): project-focused is the webapp's page in each tab. In WebKit too:
++  // the tab's line and the item tabs are laid out anew
++  test(
++    'project-focused: no sidebar; the item tabs, the tab’s project with its chevron; + opens All projects',
++    { tag: '@webkit' },
++    async ({ page, tasksServer }) => {
++      await tasksServer.asApp({ layout: 'project' });
++      tasksServer.use('standard');
++      await page.goto(`/projects/${tasksServer.projectId}/kanban`);
++      await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
++      // No sidebar, rail or toggle
++      for (const id of ['#app-sidebar', '#app-sidebar-rail', '#app-sidebar-toggle'])
++        await expect(page.locator(id), id).toHaveCount(0);
++      // The project's items as tabs, Tasks chosen; a click opens another, in this tab
++      await expect(page.locator('.item-tabs .item-tab')).toHaveText([
++        'Overview',
++        'Inbox',
++        'Tasks',
++        'Code Reviews',
++        'Documents',
++        'Analysis',
++      ]);
++      await expect(page.locator('#item-tasks')).toHaveAttribute('aria-selected', 'true');
++      await page.locator('#item-analysis').click();
++      await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/progress`));
++      // The tab's project, with the chevron: All projects chosen there changes this tab
++      await expect(page.locator('#in-tab-scope-name')).toHaveText('Standard Project');
++      const strip = page.locator('.title-bar-tab');
++      await expect(strip).toHaveCount(1);
++      await page.locator('#in-tab-scope #project-selector').click();
++      await page.locator('#project-option-overview').click();
++      await expect(page).toHaveURL(/\/projects$/);
++      await expect(strip).toHaveCount(1);
++      await expect(page.locator('#in-tab-scope-name')).toHaveText('All projects');
++      await expect(page.locator('.item-tabs .item-tab')).toHaveText(['Overview', 'Tasks', 'Code Reviews', 'Analysis']);
++      // + (and ⌘T, File ▸ New Tab): a tab on All projects' Overview, not the chooser, at the end of the strip
++      await page.locator('#in-tab-scope #project-selector').click();
++      await page.locator(`#project-option-${tasksServer.projectId}`).click();
++      await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}(\\?|$)`));
++      await page.locator('#app-tab-new').click();
++      await expect(strip).toHaveCount(2);
++      await expect(page).toHaveURL(/\/projects$/);
++      await expect(page.locator('#dashboard-title')).toHaveText('All - Overview');
++      await tasksServer.chooseMenu({ kind: 'new_tab' });
++      await expect(strip).toHaveCount(3);
++      await expect(page).toHaveURL(/\/projects$/);
++      // View ▸ Show Sidebar does nothing: there is none
++      await tasksServer.chooseMenu({ kind: 'toggle_sidebar' });
++      await expect(page.locator('#app-sidebar')).toHaveCount(0);
++    },
++  );
++
++  test('switching layouts redraws the window: the sidebar and its items, or the tab’s chevron and item tabs', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'project' });
++    tasksServer.use('standard');
++    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
++    await expect(page.locator('.item-tabs')).toBeVisible();
++    await tasksServer.chooseMenu({ kind: 'settings' });
++    await page.locator('#settings-sheet #layout-control [data-layout="tab"]').click();
++    await page.keyboard.press('Escape');
++    await expect(page.locator('#app-sidebar')).toBeVisible();
++    await expect(page.locator('.item-tabs')).toHaveCount(0);
++    await expect(page.locator('#in-tab-scope')).toHaveCount(0);
++    // The same page, in the same tab
++    await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/kanban`));
++    await expect(page.locator('.title-bar-tab')).toHaveCount(1);
++    await tasksServer.chooseMenu({ kind: 'settings' });
++    await page.locator('#settings-sheet #layout-control [data-layout="project"]').click();
++    await page.keyboard.press('Escape');
++    await expect(page.locator('#app-sidebar')).toHaveCount(0);
++    await expect(page.locator('.item-tabs')).toBeVisible();
++    await expect(page.locator('#in-tab-scope-name')).toHaveText('Standard Project');
++  });
++
+   test('the web has no layout setting, and is project-focused whatever the app chose', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index cb5ef6dd..9a963aea 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1049,8 +1049,22 @@ export class TasksServer {
+    * internals mocked, as `@tauri-apps/api/mocks` does), and the app's commands answer from the same data as the routes
+    * (the default workspace's projects, their tasks as atm's views, claims, worktrees, search, logos). Requests the page
+    * still makes to the server's routes are recorded in `httpRequests`: the app has none to answer them.
++   *
++   * `layout` (ATM-804): the layout chosen in Settings unless the page has one kept already. Tab-focused by default, the
++   * layout with the sidebar most of the app's specs are about; `project` for the default layout's own; `null` for none
++   * chosen (the default's: project-focused).
+    */
+-  async asApp() {
++  async asApp({ layout = 'tab' }: { layout?: 'project' | 'tab' | null } = {}) {
++    if (layout) {
++      await this.page.addInitScript((chosen) => {
++        try {
++          const kept = JSON.parse(localStorage.getItem('atm-dashboard') ?? '{}') as Record<string, unknown>;
++          if (!('layout' in kept)) localStorage.setItem('atm-dashboard', JSON.stringify({ ...kept, layout: chosen }));
++        } catch {
++          // No storage: the default layout
++        }
++      }, layout);
++    }
+     this.page.on('request', (r) => {
+       const { pathname } = new URL(r.url());
+       if (/^\/(api|p)\//.test(pathname)) this.httpRequests.push(pathname);
+diff --git a/dashboard/tests/unit/AppLayouts.component.test.ts b/dashboard/tests/unit/AppLayouts.component.test.ts
+new file mode 100644
+index 00000000..75183764
+--- /dev/null
++++ b/dashboard/tests/unit/AppLayouts.component.test.ts
+@@ -0,0 +1,53 @@
++import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
++import { render } from '@testing-library/svelte';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import type { Layout } from '../../src/lib/appearance';
++import Header from '../../src/lib/shell/Header.svelte';
++import { dashboard } from '../../src/lib/state.svelte';
++import standard from '../fixtures/standard.json';
++import { loadIntoDashboard } from './components.helpers';
++
++// The layouts are the app's (ATM-803): in the browser it is always project-focused
++vi.mock('../../src/lib/api/http', async (original) => ({
++  ...(await original<typeof import('../../src/lib/api/http')>()),
++  inApp: true,
++}));
++
++/** What the tab's header shows of the layout: the tab's scope with its chevron (the item tabs are the e2e specs':
++ * the project's page reads the router) */
++function shown() {
++  const header = render(Header).container;
++  return {
++    scope: header.querySelector('#in-tab-scope-name')?.textContent ?? null,
++    chevron: header.querySelector('#in-tab-scope #project-selector') !== null,
++  };
++}
++
++describe('the app’s layouts (ATM-804, docs/tab-focused-layout-design.md §4)', () => {
++  beforeEach(() => {
++    mockIPC(() => null);
++    loadIntoDashboard(standard);
++  });
++  afterEach(() => {
++    clearMocks();
++    dashboard.layoutChoice = 'project';
++  });
++
++  it.each<[Layout, boolean]>([
++    ['project', false],
++    ['tab', true],
++  ])('%s-focused: a sidebar is %s', (layout, sidebar) => {
++    dashboard.layoutChoice = layout;
++    expect(dashboard.withSidebar).toBe(sidebar);
++  });
++
++  it('project-focused, each tab has its project with the chevron that changes it', () => {
++    dashboard.layoutChoice = 'project';
++    expect(shown()).toEqual({ scope: 'Standard Project', chevron: true });
++  });
++
++  it('tab-focused, the sidebar has the scope: the tab has none', () => {
++    dashboard.layoutChoice = 'tab';
++    expect(shown()).toEqual({ scope: null, chevron: false });
++  });
++});
+diff --git a/dashboard/tests/unit/AppTitleBar.component.test.ts b/dashboard/tests/unit/AppTitleBar.component.test.ts
+index b1912172..643b2aa8 100644
+--- a/dashboard/tests/unit/AppTitleBar.component.test.ts
++++ b/dashboard/tests/unit/AppTitleBar.component.test.ts
+@@ -1,6 +1,6 @@
+ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+ import { render, waitFor } from '@testing-library/svelte';
+-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import { resetAppShell } from '../../src/lib/api/shell';
+ import { appTabs } from '../../src/lib/app-tabs.svelte';
+ import AppTitleBar from '../../src/lib/shell/AppTitleBar.svelte';
+@@ -8,6 +8,12 @@ import { dashboard } from '../../src/lib/state.svelte';
+ import standard from '../fixtures/standard.json';
+ import { loadIntoDashboard } from './components.helpers';
+ 
++// The bar is the app's: its layouts are the app's (ATM-803, ATM-804)
++vi.mock('../../src/lib/api/http', async (original) => ({
++  ...(await original<typeof import('../../src/lib/api/http')>()),
++  inApp: true,
++}));
++
+ /** The app answers `shell` with `shell`, a short menu for `menu`, and nothing else */
+ function app(shell: { system_menu_bar: boolean; system_window_buttons: boolean }) {
+   mockIPC((command) => {
+@@ -22,8 +28,12 @@ describe('AppTitleBar (T-513)', () => {
+     resetAppShell();
+     loadIntoDashboard(standard);
+     appTabs.start('/projects/fixture/kanban');
++    dashboard.layoutChoice = 'tab';
++  });
++  afterEach(() => {
++    clearMocks();
++    dashboard.layoutChoice = 'project';
+   });
+-  afterEach(() => clearMocks());
+ 
+   it('on macOS leaves room for the system’s buttons while the sidebar is closed, and draws no menus (T-535)', async () => {
+     app({ system_menu_bar: true, system_window_buttons: true });
+@@ -42,6 +52,21 @@ describe('AppTitleBar (T-513)', () => {
+     expect(container.querySelector('#app-sidebar-toggle')).toBeNull();
+   });
+ 
++  it('project-focused, has no sidebar button, open or closed, keeps Back and Forward and the system’s room (ATM-804)', async () => {
++    app({ system_menu_bar: true, system_window_buttons: true });
++    dashboard.layoutChoice = 'project';
++    for (const open of [true, false]) {
++      dashboard.sidebarOpen = open;
++      const { container, unmount } = render(AppTitleBar, { title: 'Standard Project' });
++      await waitFor(() => expect(container.querySelector('.app-titlebar.system-buttons')).not.toBeNull());
++      expect(container.querySelector('#app-sidebar-toggle'), `open ${open}`).toBeNull();
++      expect(container.querySelector('.app-titlebar.flush'), `open ${open}`).toBeNull();
++      expect(container.querySelector('#app-back'), `open ${open}`).not.toBeNull();
++      unmount();
++    }
++    dashboard.sidebarOpen = true;
++  });
++
+   it('names each tab by the page in its own address, chosen or not (T-525, ATM-754): its scope, its item and its icon', async () => {
+     app({ system_menu_bar: true, system_window_buttons: true });
+     dashboard.projects = [
+diff --git a/dashboard/tests/unit/app-tabs.test.ts b/dashboard/tests/unit/app-tabs.test.ts
+index 75a74d2f..a7d81c0b 100644
+--- a/dashboard/tests/unit/app-tabs.test.ts
++++ b/dashboard/tests/unit/app-tabs.test.ts
+@@ -1,6 +1,13 @@
+ import { describe, expect, it, vi } from 'vitest';
+ import { AppTabs, tabProject } from '../../src/lib/app-tabs.svelte';
+-import { tabActions, type TabWindow } from '../../src/lib/tab-actions';
++import type { Layout } from '../../src/lib/appearance';
++import {
++  ALL_PROJECTS_ADDRESS,
++  NEW_TAB_ADDRESS,
++  newTabAddress,
++  tabActions,
++  type TabWindow,
++} from '../../src/lib/tab-actions';
+ 
+ /** A storage in memory, as sessionStorage is the window's */
+ function memory(): Storage {
+@@ -232,6 +239,30 @@ describe('what the tabs do (T-514)', () => {
+     ]);
+   });
+ 
++  it('project-focused, a new tab opens on All projects’ Overview, at the end of the strip (ATM-804)', () => {
++    const went: string[] = [];
++    const layouts: Layout[] = ['project', 'tab'];
++    const tabs = new AppTabs();
++    tabs.start('/projects/a');
++    let layout: Layout = 'project';
++    const actions = tabActions(tabs, {
++      go: (address) => went.push(address),
++      closeWindow: vi.fn(),
++      openWindow: vi.fn(async () => true),
++      layout: () => layout,
++    });
++    actions.open('/projects/b');
++    actions.select(tabs.tabs[0].id);
++    went.length = 0;
++    for (const shown of layouts) {
++      layout = shown;
++      actions.open();
++    }
++    expect(went).toEqual([ALL_PROJECTS_ADDRESS, NEW_TAB_ADDRESS]);
++    expect(addresses(tabs)).toEqual(['/projects/a', '/projects/b', '/projects', '/new']);
++    expect([newTabAddress('project'), newTabAddress('tab')]).toEqual(['/projects', '/new']);
++  });
++
+   it('closing the last tab closes the window', () => {
+     const { actions, win } = setup();
+     actions.close();
+diff --git a/dashboard/tests/unit/menu-actions.test.ts b/dashboard/tests/unit/menu-actions.test.ts
+index 62874a0a..acfca57d 100644
+--- a/dashboard/tests/unit/menu-actions.test.ts
++++ b/dashboard/tests/unit/menu-actions.test.ts
+@@ -16,7 +16,7 @@ import { pluginInfo } from '../../src/lib/plugin-info';
+ import type { ViewId } from '../../src/lib/tabs';
+ 
+ /** A stand-in for the dashboard, recording what each action did */
+-function target(onProject = true): MenuTarget & { did: string[] } {
++function target(onProject = true, withSidebar = true): MenuTarget & { did: string[] } {
+   const did: string[] = [];
+   return {
+     did,
+@@ -27,6 +27,7 @@ function target(onProject = true): MenuTarget & { did: string[] } {
+     settingsOpen: false,
+     filtersOpen: false,
+     sidebarOpen: true,
++    withSidebar,
+     toggleSidebar: () => did.push('sidebar'),
+     openDialog: (id) => did.push(`dialog ${id}`),
+     openWhatsNew: () => did.push('whats new'),
+@@ -122,6 +123,13 @@ describe('the app’s menu on the page (T-512)', () => {
+     expect(t.did).toEqual(['sidebar']);
+   });
+ 
++  it('project-focused, Show Sidebar does nothing and shows unchecked: there is no sidebar (ATM-804)', () => {
++    const t = target(true, false);
++    runMenuAction({ kind: 'toggle_sidebar' }, t, page());
++    expect(t.did).toEqual([]);
++    expect(menuStateOf(t).sidebar).toBe(false);
++  });
++
+   it('in the menus the page draws, Quit and New Window are the window’s, the system’s items the webview’s', () => {
+     const did: string[] = [];
+     const window: WindowActions = {

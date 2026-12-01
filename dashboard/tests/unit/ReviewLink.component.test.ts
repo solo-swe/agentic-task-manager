@@ -4,13 +4,13 @@ import ReviewLink from '../../src/lib/details/ReviewLink.svelte';
 import { learnReviews } from '../../src/lib/reviews/known.svelte';
 
 // ATM-621: a task's link to its code review says where the review stands, from the task's own view (atm serves each
-// review's status with the task), coloured as the Reviews list colours it; what the page learned since comes first
+// review's status with the task), colored as the Reviews list colors it; what the page learned since comes first
 describe('ReviewLink', () => {
   const link = (props: Record<string, unknown>) =>
     render(ReviewLink, { props: { project: 'p', reference: 'CR-7', ...props } }).container;
   const status = (c: HTMLElement) => c.querySelector('.review-link-status');
 
-  it('shows each status with its label, prominent or not, its colour by data-status', () => {
+  it('shows each status with its label, prominent or not, its color by data-status', () => {
     for (const [given, label] of [
       ['draft', 'Draft'],
       ['waiting', 'Waiting for review'],

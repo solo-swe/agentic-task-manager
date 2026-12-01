@@ -6,7 +6,7 @@ import { FAVICON_COLOR, faviconHref, setFavicon } from '../../build/favicon';
 const logo = readFileSync(path.resolve(import.meta.dirname, '../../src/assets/atm-logo.svg'), 'utf8');
 
 describe('favicon', () => {
-  it('is the logo as a data: URL, in a fixed colour and without comments', () => {
+  it('is the logo as a data: URL, in a fixed color and without comments', () => {
     const href = faviconHref(logo);
     expect(href.startsWith('data:image/svg+xml,')).toBe(true);
     const svg = decodeURIComponent(href.slice('data:image/svg+xml,'.length));

@@ -19,6 +19,121 @@ pub const MAX_TEXT: usize = 20_000;
 pub const MAX_REASON: usize = 500;
 /// An item's ID prefix: `IN-12`.
 const PREFIX: &str = "IN-";
+/// An item's replies, at most (docs/inbox-replies-design.md §2, ATM-810).
+pub const MAX_REPLIES: usize = 200;
+/// A reply's ID prefix, per item: `r3`.
+const REPLY_PREFIX: &str = "r";
+
+/// What a reply on an item is (docs/inbox-replies-design.md §1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplyKind {
+    /// What the one triaging decided, or has in mind.
+    Note,
+    /// A question to the requester: open until an answer names it.
+    Question,
+    /// An answer to a question (its `answers`).
+    Answer,
+}
+
+impl ReplyKind {
+    /// Its name in the file and the commands.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Note => "note",
+            Self::Question => "question",
+            Self::Answer => "answer",
+        }
+    }
+
+    /// The kind named `name`, or none.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "note" => Some(Self::Note),
+            "question" => Some(Self::Question),
+            "answer" => Some(Self::Answer),
+            _ => None,
+        }
+    }
+}
+
+/// The ID of an item's reply number `n`: `r3`.
+#[must_use]
+pub fn reply_id(n: u64) -> String {
+    format!("{REPLY_PREFIX}{n}")
+}
+
+/// The number a reply ID names (`r3`), or none for anything else (`r0`, `R3`, `r`, `3`).
+#[must_use]
+pub fn reply_number(id: &str) -> Option<u64> {
+    let rest = id.strip_prefix(REPLY_PREFIX)?;
+    if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) || rest.starts_with('0') {
+        return None;
+    }
+    rest.parse().ok()
+}
+
+/// An item's replies, oldest first; none when it has none (or they aren't a list).
+#[must_use]
+pub fn replies_of(item: &Value) -> &[Value] {
+    item.get("replies")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// The next reply number of an item: one past its highest.
+#[must_use]
+pub fn next_reply_number(item: &Value) -> u64 {
+    replies_of(item)
+        .iter()
+        .filter_map(|r| r.get("id").and_then(Value::as_str).and_then(reply_number))
+        .max()
+        .map_or(1, |n| n + 1)
+}
+
+/// The IDs of an item's questions no answer names yet, oldest first (derived: nothing is stored for it).
+#[must_use]
+pub fn open_questions(item: &Value) -> Vec<String> {
+    let replies = replies_of(item);
+    let answered = |id: &str| {
+        replies.iter().any(|r| {
+            r.get("kind").and_then(Value::as_str) == Some(ReplyKind::Answer.as_str())
+                && r.get("answers").and_then(Value::as_str) == Some(id)
+        })
+    };
+    replies
+        .iter()
+        .filter(|r| r.get("kind").and_then(Value::as_str) == Some(ReplyKind::Question.as_str()))
+        .filter_map(|r| r.get("id").and_then(Value::as_str))
+        .filter(|id| !answered(id))
+        .map(String::from)
+        .collect()
+}
+
+/// Whether an item waits on its requester: open (created), with a question no answer names yet.
+#[must_use]
+pub fn waits_on_requester(item: &Value) -> bool {
+    state_of(item) == Some(InboxState::Created) && !open_questions(item).is_empty()
+}
+
+/// A reply's body, trimmed, or why it can't be one: empty, or longer than [`MAX_TEXT`] characters.
+///
+/// # Errors
+/// `Invalid`.
+pub fn checked_body(body: &str) -> Result<String> {
+    let body = body.trim();
+    if body.is_empty() {
+        return Err(Error::Invalid("a reply needs some text".into()));
+    }
+    let length = body.chars().count();
+    if length > MAX_TEXT {
+        return Err(Error::Invalid(format!(
+            "a reply is at most {MAX_TEXT} characters ({length} given)"
+        )));
+    }
+    Ok(body.to_string())
+}
 
 /// Where an item is (docs/inbox-design.md §3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +200,35 @@ pub fn item_number(id: &str) -> Option<u64> {
         return None;
     }
     rest.parse().ok()
+}
+
+/// How item number `n` is named (ATM-831): with its project's key, `ATM-IN-12`, so it names one item across projects;
+/// `IN-12` in a project without a key. The file keeps `IN-12` (`id`): the key is derived, as a task's is.
+#[must_use]
+pub fn item_key(project_key: Option<&str>, n: u64) -> String {
+    match project_key.map(str::trim).filter(|k| !k.is_empty()) {
+        Some(key) => format!("{key}-{PREFIX}{n}"),
+        None => item_id(n),
+    }
+}
+
+/// What a reference to an item names (ATM-831): `IN-12` (any case) its number in the project it is given in;
+/// `ATM-IN-12` the project's key too (as written, letters and digits). None for anything else.
+#[must_use]
+pub fn item_reference(reference: &str) -> Option<(Option<&str>, u64)> {
+    let reference = reference.trim();
+    if let Some(n) = item_number(reference) {
+        return Some((None, n));
+    }
+    // The key is before the last `-IN-` (a key has no `-`: letters and digits). Only ASCII changes case, so the index
+    // is at the same `-` in both
+    let upper = reference.to_ascii_uppercase();
+    let split = upper.rfind("-IN-")?;
+    let key = &reference[..split];
+    if key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    item_number(&reference[split + 1..]).map(|n| (Some(key), n))
 }
 
 /// An inbox with nothing in it, as a file that isn't there reads.
@@ -199,6 +343,37 @@ mod tests {
         }
     }
 
+    /// ATM-831: an item named with its project's key, which makes it one item across projects
+    #[test]
+    fn an_item_is_named_with_its_projects_key() {
+        assert_eq!(item_key(Some("ATM"), 15), "ATM-IN-15");
+        for no_key in [None, Some(""), Some("  ")] {
+            assert_eq!(item_key(no_key, 15), "IN-15");
+        }
+        for (reference, named) in [
+            ("IN-15", Some((None, 15))),
+            ("in-3", Some((None, 3))),
+            ("ATM-IN-15", Some((Some("ATM"), 15))),
+            ("atm-in-15", Some((Some("atm"), 15))),
+            (" CMD2-IN-7 ", Some((Some("CMD2"), 7))),
+        ] {
+            assert_eq!(item_reference(reference), named, "{reference}");
+        }
+        for reference in [
+            "-IN-15",
+            "ATM-IN-0",
+            "ATM-IN-x",
+            "A-B-IN-1",
+            "ATM:IN-1",
+            "ATM-15",
+            "ÁTM-IN-1",
+            "ATM-IN-",
+            "",
+        ] {
+            assert_eq!(item_reference(reference), None, "{reference}");
+        }
+    }
+
     #[test]
     fn states_by_name_and_which_are_decided() {
         for state in [
@@ -256,6 +431,56 @@ mod tests {
         );
         assert_eq!(next_number(&json!({"items": []})), 1);
         assert_eq!(next_number(&json!({"next": 0})), 1);
+    }
+
+    #[test]
+    fn reply_ids_kinds_and_bodies() {
+        assert_eq!(reply_id(3), "r3");
+        for (id, n) in [("r1", Some(1)), ("r12", Some(12))] {
+            assert_eq!(reply_number(id), n, "{id}");
+        }
+        for id in ["r0", "r01", "r", "R3", "3", "rx", "r-1", ""] {
+            assert_eq!(reply_number(id), None, "{id}");
+        }
+        for kind in [ReplyKind::Note, ReplyKind::Question, ReplyKind::Answer] {
+            assert_eq!(ReplyKind::parse(kind.as_str()), Some(kind));
+        }
+        assert_eq!(ReplyKind::parse("comment"), None);
+        assert_eq!(checked_body("  yes \n").unwrap(), "yes");
+        assert!(checked_body(" ").is_err());
+        assert!(checked_body(&"x".repeat(MAX_TEXT)).is_ok());
+        assert!(checked_body(&"x".repeat(MAX_TEXT + 1)).is_err());
+    }
+
+    #[test]
+    fn open_questions_are_those_no_answer_names_and_an_open_item_with_one_waits() {
+        let item =
+            |state: &str, replies: Value| json!({"id": "IN-1", "state": state, "replies": replies});
+        let thread = json!([
+            {"id": "r1", "kind": "question", "body": "a?"},
+            {"id": "r2", "kind": "note", "body": "n"},
+            {"id": "r3", "kind": "question", "body": "b?"},
+            {"id": "r4", "kind": "answer", "answers": "r1", "body": "a"},
+        ]);
+        let open = item("created", thread.clone());
+        assert_eq!(open_questions(&open), ["r3"]);
+        assert!(waits_on_requester(&open));
+        assert_eq!(next_reply_number(&open), 5);
+        // Decided, the question stays open but nothing waits; none asked, nothing waits
+        assert!(!waits_on_requester(&item("injected", thread)));
+        let quiet = json!({"id": "IN-2", "state": "created"});
+        assert!(open_questions(&quiet).is_empty() && !waits_on_requester(&quiet));
+        assert_eq!(next_reply_number(&quiet), 1);
+        // Two answers to one question: answered once is enough
+        let twice = item(
+            "created",
+            json!([
+                {"id": "r1", "kind": "question"},
+                {"id": "r2", "kind": "answer", "answers": "r1"},
+                {"id": "r3", "kind": "answer", "answers": "r1"},
+            ]),
+        );
+        assert_eq!(open_questions(&twice), Vec::<String>::new());
     }
 
     #[test]

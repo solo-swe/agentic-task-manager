@@ -329,7 +329,7 @@
 </div>
 
 <style>
-  /* Without a document style: a white page (the theme's background) on a grey desk */
+  /* Without a document style: a white page (the theme's background) on a gray desk */
   .doc-sheet:not([data-doc-style]) {
     --doc-desk: var(--surface2);
     --doc-page: var(--bg);

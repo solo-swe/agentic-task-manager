@@ -67,7 +67,7 @@ pub fn shell_pid() -> u32 {
     }
 }
 
-/// A process as it was found: its pid and when it started (ATM-673, audit C14). Only that process is ever signalled:
+/// A process as it was found: its pid and when it started (ATM-673, audit C14). Only that process is ever signaled:
 /// once it ended, a later one given the same pid has another start time, and is left alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Running {
@@ -165,7 +165,7 @@ mod tests {
     }
 
     /// ATM-673, audit C14: a process is known by its start time too; another start time is another process, never
-    /// signalled
+    /// signaled
     #[test]
     fn a_process_is_its_pid_and_its_start_time() {
         let me = Running::find(std::process::id()).unwrap();
@@ -177,7 +177,7 @@ mod tests {
         assert!(!later.alive());
         assert!(
             !later.signal(false),
-            "a process with another start time is never signalled"
+            "a process with another start time is never signaled"
         );
     }
 

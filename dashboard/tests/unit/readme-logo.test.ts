@@ -84,7 +84,7 @@ describe('the app icon and the avatar (T-504)', () => {
     expect(layer).toContain(
       '<path d="M8.750 10.000L8.750 22.000A1.25 1.25 0 0 0 11.250 22.000L11.250 10.000A1.25 1.25 0 0 0 8.750 10.000Z" />',
     );
-    // The frame spans 84% of the shape across (28.5 of the logo's units in a 33.929-unit box), centred
+    // The frame spans 84% of the shape across (28.5 of the logo's units in a 33.929-unit box), centered
     expect(layer).toContain('width="1024" height="1024" viewBox="-0.964 -0.964 33.929 33.929"');
   });
 

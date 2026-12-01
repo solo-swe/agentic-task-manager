@@ -1,7 +1,7 @@
 <script lang="ts">
   // The + beside a line that starts a comment on it (ATM-650): the source view's (`DiffCode`) and the rendered page's
   // (`DocumentPage`), one button. Pressing it picks the line (Shift extends the pick); held while its comment is
-  // written. Where it sits is its host's: `left` and `top` in the host's row, centred on `top`.
+  // written. Where it sits is its host's: `left` and `top` in the host's row, centered on `top`.
   let {
     line,
     held = false,

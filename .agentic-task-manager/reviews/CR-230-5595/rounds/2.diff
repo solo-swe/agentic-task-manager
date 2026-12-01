@@ -1,0 +1,328 @@
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 0e4fd903..fbc8bf3a 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -2535,9 +2535,20 @@ button.repo-ref {
+    column centered; its title row is up in the app's title bar. The webapp's and the project-focused layout's are as
+    above */
+ html[data-layout='tab'] .doc-viewer.doc-page-view {
++  max-width: none;
+   border: none;
+   border-radius: 0;
+-  background: transparent;
++  /* No desk: the tab's content is the page, its text column centered, the line numbers in a gutter at its left
++     (Hakan, CR-228: the gray around the page, the numbers inside it) */
++  --doc-desk: var(--doc-page);
++  --doc-page-border: none;
++  --doc-page-shadow: none;
++  --doc-page-radius: 0;
++  background: var(--doc-page);
++}
++/* Edge to edge under the title bar: out of the tab's top room and the window's side padding */
++html[data-layout='tab'] .document-page {
++  margin: calc(-1 * var(--tab-content-top)) calc(-1 * var(--space-9)) 0;
+ }
+ /* "Doc:" before its title, in the app's title bar only */
+ #app-titlebar-page .doc-title::before {
+@@ -5752,6 +5763,38 @@ svg.graph-minimap.hidden {
+   right: 0;
+   padding-left: 0;
+ }
++/* All's rows labeled (ATM-829): each project's key in a column at the left, the strip's lines all after it, so the
++   days line up under the sprints */
++.tl-recent.labeled {
++  --tl-label-width: 48px;
++}
++.tl-recent.labeled > * {
++  margin-left: var(--tl-label-width);
++}
++.tl-recent-row-label {
++  position: absolute;
++  left: calc(-1 * var(--tl-label-width));
++  width: calc(var(--tl-label-width) - var(--space-3));
++  overflow: hidden;
++  color: var(--project-color, var(--text-muted));
++  font-size: var(--text-2xs);
++  font-weight: 700;
++  line-height: 18px;
++  white-space: nowrap;
++  text-overflow: ellipsis;
++}
++/* What the columns are: under the axis */
++.tl-recent-legend {
++  display: flex;
++  gap: var(--space-6);
++  color: var(--text-muted);
++  font-size: var(--text-2xs);
++}
++.tl-recent-legend > span {
++  display: inline-flex;
++  align-items: center;
++  gap: var(--space-2);
++}
+ 
+ /* All projects' Timeline (ATM-818): the open tasks summed on top, then a lane per project in its color (ATM-795), its
+    sprints in rows and its releases under them */
+diff --git a/dashboard/src/lib/places.ts b/dashboard/src/lib/places.ts
+index 1efd4ec1..d00f086c 100644
+--- a/dashboard/src/lib/places.ts
++++ b/dashboard/src/lib/places.ts
+@@ -1,7 +1,7 @@
+ // A place's name, from its address (ATM-686): what a back button says it goes back to ("← Board", "← ATM-12",
+ // "← All reviews"). What is open over a page names it first (a task's details, a document), then a review, then the
+ // page itself.
+-import { addressParams, itemOf, namesNewTab, reviewOf, type Item } from './address';
++import { addressParams, itemOf, namesNewTab, reviewOf, taskPageOf, type Item } from './address';
+ import { ITEM_ICONS } from './tabs';
+ 
+ /** A project's tabs, as their buttons name them (the Kanban is the Board and the graph Dependencies, ATM-751) */
+@@ -80,8 +80,15 @@ export function tabTitle(address: string, project: (id: string) => ProjectNaming
+   const icon = ITEM_ICONS[item];
+   const doc = params.get('doc');
+ 
+-  // The file's name, without a link's lines or text (`docs/x.md#L4-L9`)
+-  const file = doc?.split('#')[0].split('/').filter(Boolean).at(-1);
++  // A task's own page (ATM-805): its key, which names its project (Hakan, CR-228: `ATM-756`, not `ATM - Tasks`)
++  const task = taskPageOf(address);
++  if (task) return { title: task, icon };
++  // The file's name, without a link's lines or text (`docs/x.md#L4-L9`); a document's own page too (ATM-806)
++  const file = (doc ?? (params.get('view') === 'documents' ? params.get('docpage') : null))
++    ?.split('#')[0]
++    .split('/')
++    .filter(Boolean)
++    .at(-1);
+   if (file) return { title: `${scope} - ${file}`, icon };
+   const review = reviewOf(address).review;
+   if (review) return { title: `${scope} - ${review}`, icon };
+diff --git a/dashboard/src/lib/timeline/AllTimelineStrip.svelte b/dashboard/src/lib/timeline/AllTimelineStrip.svelte
+index 2737017c..eeeba1e9 100644
+--- a/dashboard/src/lib/timeline/AllTimelineStrip.svelte
++++ b/dashboard/src/lib/timeline/AllTimelineStrip.svelte
+@@ -87,6 +87,7 @@
+   const placed = $derived.by(() => {
+     const sprints: StripSprint[] = [];
+     const releases: StripRelease[] = [];
++    const labels: { row: number; label: string; color: string }[] = [];
+     let row = 0;
+     for (const project of projects) {
+       const timeline = timelines[project.id];
+@@ -107,9 +108,10 @@
+           color,
+           text: `${name} · ${releaseText(r, now)}`,
+         });
++      labels.push({ row, label: name, color });
+       row += 1;
+     }
+-    return { sprints, releases };
++    return { sprints, releases, labels };
+   });
+   /** The tasks started and done each day, summed over the projects shown */
+   const days = $derived.by(() => {
+@@ -141,6 +143,7 @@
+   {problem}
+   sprints={placed.sprints}
+   releases={placed.releases}
++  rowLabels={placed.labels}
+   {days}
+   {href}
+   onopen={() => navigate(href)}
+diff --git a/dashboard/src/lib/timeline/RecentStrip.svelte b/dashboard/src/lib/timeline/RecentStrip.svelte
+index 3c4cef8d..62dd51d3 100644
+--- a/dashboard/src/lib/timeline/RecentStrip.svelte
++++ b/dashboard/src/lib/timeline/RecentStrip.svelte
+@@ -53,6 +53,8 @@
+     countSprints?: boolean;
+     /** The card's look: a project's Overview card, or All's own (there `project-card` is a project's card) */
+     cardClass?: string;
++    /** A label at the left of each row (All's: its project's key, in its color) */
++    rowLabels?: { row: number; label: string; color?: string }[];
+   }
+   let {
+     win,
+@@ -67,6 +69,7 @@
+     ids,
+     countSprints = false,
+     cardClass = 'project-card',
++    rowLabels = [],
+   }: Props = $props();
+ 
+   const DAY = 86_400_000;
+@@ -83,7 +86,9 @@
+     }),
+   );
+   const marks = $derived(releases.map((r) => ({ ...r, left: pos(at(r.release.at)) })));
+-  const rows = $derived(Math.max(1, ...bars.map((b) => b.row + 1), ...marks.map((m) => m.row + 1)));
++  const rows = $derived(
++    Math.max(1, ...bars.map((b) => b.row + 1), ...marks.map((m) => m.row + 1), ...rowLabels.map((l) => l.row + 1)),
++  );
+   const counts = $derived.by(() => {
+     // The columns are sized by the busiest day's larger count
+     const most = Math.max(1, ...days.map((d) => Math.max(d.started, d.done)));
+@@ -152,8 +157,24 @@
+   {#if problem}
+     <p class="muted tl-problem">The timeline couldn’t be read: {problem}</p>
+   {:else}
+-    <div class="tl-recent" id={ids.chart} role="img" aria-label={label} aria-busy={!loaded}>
++    <div
++      class="tl-recent"
++      class:labeled={rowLabels.length > 0}
++      id={ids.chart}
++      role="img"
++      aria-label={label}
++      aria-busy={!loaded}
++    >
+       <div class="tl-recent-sprints" style:height="{rows * ROW - 2}px">
++        <!-- Each row's project, at its left (All's, Hakan in CR-230) -->
++        {#each rowLabels as l (l.row)}
++          <span
++            class="tl-recent-row-label"
++            data-row-label={l.label}
++            style:top="{l.row * ROW}px"
++            style:--project-color={l.color}>{l.label}</span
++          >
++        {/each}
+         {#each bars as s (s.key)}
+           <span
+             class="tl-recent-sprint"
+@@ -201,6 +222,11 @@
+         {/each}
+         <span class="tl-recent-date tl-recent-now">Now</span>
+       </div>
++      <!-- What the columns are -->
++      <div class="tl-recent-legend" aria-hidden="true">
++        <span><span class="tl-key tl-key-started"></span>Tasks started</span>
++        <span><span class="tl-key tl-key-done"></span>Tasks done</span>
++      </div>
+     </div>
+   {/if}
+ </section>
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 60b9da86..b3c60910 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -1438,7 +1438,7 @@ test.describe('the dashboard in the atm app', () => {
+       `/projects/${id}/documents`,
+       `/projects/${id}/inbox`,
+       `/projects/${id}/progress`,
+-      `/projects/${id}/documents/docs/design.md`,
++      // (A document's page is the content edge to edge: documents.spec.ts)
+       '/projects',
+       '/board',
+       '/timeline',
+@@ -1468,6 +1468,31 @@ test.describe('the dashboard in the atm app', () => {
+   });
+ 
+   // ATM-830 (Hakan, CR-228): what each tab puts in the title bar, tab-focused
++  // Hakan: Analysis showed Progress whatever sub-tab was clicked, a project's and All's
++  test(
++    'tab-focused: Analysis’ sub-tabs switch its views, a project’s and All projects’',
++    { tag: '@webkit' },
++    async ({ page, tasksServer }) => {
++      await tasksServer.asApp({ layout: 'tab' });
++      tasksServer.use('standard');
++      await page.goto(`/projects/${tasksServer.projectId}/progress`);
++      await expect(page.locator('#panel-progress')).toBeVisible();
++      await page.locator('#tab-agents').click();
++      await expect.poll(() => addressOf(page)).toMatch(/\/agents(\?|$)/);
++      await expect(page.locator('#tab-agents')).toHaveAttribute('aria-selected', 'true');
++      await expect(page.locator('#panel-agents')).toBeVisible();
++      await expect(page.locator('#panel-progress')).toBeHidden();
++      await page.locator('#tab-progress').click();
++      await expect(page.locator('#panel-progress')).toBeVisible();
++      // All projects'
++      await page.goto('/progress');
++      await page.locator('#overview-tab-agents').click();
++      await expect.poll(() => addressOf(page)).toMatch(/\/agents(\?|$)/);
++      await expect(page.locator('#overview-tab-agents')).toHaveAttribute('aria-selected', 'true');
++      await expect(page.locator('#overview-agents')).toBeVisible();
++    },
++  );
++
+   test('tab-focused: the title bar has the tasks’ search and counts on the task views only; a task’s or a document’s page its own title', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/e2e/documents.spec.ts b/dashboard/tests/e2e/documents.spec.ts
+index c298e1b7..ac616499 100644
+--- a/dashboard/tests/e2e/documents.spec.ts
++++ b/dashboard/tests/e2e/documents.spec.ts
+@@ -1021,4 +1021,42 @@ test.describe('a document’s page', () => {
+     await expect(docPage(page).locator('#doc-gutter .marked')).toHaveText(['40', '41', '42']);
+     await expect(docPage(page).locator('#doc-line-mark')).toBeInViewport();
+   });
++
++  // Hakan, CR-228: tab-focused, a gray desk showed around the page, the line numbers inside it
++  test('tab-focused: the document is the tab’s content, edge to edge under the title bar, on no desk', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'tab' });
++    tasksServer.setDocument(projectDocument('docs/design.md', DESIGN));
++    tasksServer.use(PROJECT);
++    await page.goto('/projects/fixture/documents/docs/design.md');
++    await expect(docPage(page).locator('.doc-body')).toBeVisible();
++    const look = await page.evaluate(() => {
++      const viewer = document.querySelector<HTMLElement>('#doc-page')!;
++      const box = viewer.getBoundingClientRect();
++      const bar = document.querySelector('#app-titlebar')!.getBoundingClientRect();
++      const main = document.querySelector('#app-main')!.getBoundingClientRect();
++      const page = getComputedStyle(viewer).getPropertyValue('--doc-page').trim();
++      const probe = document.createElement('span');
++      probe.style.color = page;
++      document.body.append(probe);
++      const pageColor = getComputedStyle(probe).color;
++      probe.remove();
++      return {
++        top: Math.round(box.top - bar.bottom),
++        left: Math.round(box.left - main.left),
++        right: Math.round(main.right - box.right),
++        border: getComputedStyle(viewer).borderTopWidth,
++        desk: getComputedStyle(viewer.querySelector('.doc-body')!).backgroundColor,
++        pageColor,
++      };
++    });
++    expect(look.top).toBe(0);
++    // Out of the window's side padding, to the content area's edges (the padding is the main area's own)
++    expect(look.left).toBeLessThanOrEqual(-20);
++    expect(look.right).toBeLessThanOrEqual(-20);
++    expect(look.border).toBe('0px');
++    expect(look.desk).toBe(look.pageColor);
++  });
+ });
+diff --git a/dashboard/tests/unit/AllTimelineStrip.component.test.ts b/dashboard/tests/unit/AllTimelineStrip.component.test.ts
+index 580319ea..4bfcf731 100644
+--- a/dashboard/tests/unit/AllTimelineStrip.component.test.ts
++++ b/dashboard/tests/unit/AllTimelineStrip.component.test.ts
+@@ -118,6 +118,14 @@ describe('AllTimelineStrip', () => {
+     ]);
+     expect(sprints[0].title).toMatch(/^ATM · Sprint Tabs: /);
+     expect(sprints[1].title).toMatch(/^LFB · Sprint Pages: /);
++    // Each row says whose it is (Hakan, CR-230); the columns have a legend
++    expect(
++      [...strip.querySelectorAll<HTMLElement>('[data-row-label]')].map((l) => [l.textContent, l.style.top]),
++    ).toEqual([
++      ['ATM', '0px'],
++      ['LFB', '20px'],
++    ]);
++    expect(strip.querySelector('.tl-recent-legend')?.textContent).toBe('Tasks started Tasks done');
+     expect(strip.querySelector('[data-release="1.0"]')?.getAttribute('title')).toMatch(/^ATM · Release 1\.0: made /);
+     expect(strip.getAttribute('aria-label')).toBe('The last 14 days: 3 tasks started, 5 done, 2 sprints, 1 release');
+     expect(container.querySelector('#all-recent-summary')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+diff --git a/dashboard/tests/unit/places.test.ts b/dashboard/tests/unit/places.test.ts
+index 87363ea1..d2905274 100644
+--- a/dashboard/tests/unit/places.test.ts
++++ b/dashboard/tests/unit/places.test.ts
+@@ -45,6 +45,14 @@ describe('tabTitle', () => {
+     expect(title(`/projects/atm/kanban?doc=${encodeURIComponent('docs/x.md#L4-L9')}`).title).toBe('ATM - x.md');
+     // A document over All's page
+     expect(title('/board?doc=docs/a.md').title).toBe('All - a.md');
++    // A document's own page (ATM-806)
++    expect(title('/projects/atm/documents/docs/sidebar-overhaul-design.md').title).toBe(
++      'ATM - sidebar-overhaul-design.md',
++    );
++  });
++
++  it('a task’s own page is named by its key, which names its project (CR-228)', () => {
++    expect(title('/projects/atm/tasks/ATM-756')).toEqual({ title: 'ATM-756', icon: 'square-kanban' });
+   });
+ 
+   it('a project without a key by its name, cut to 16 characters; one not listed by its ID', () => {

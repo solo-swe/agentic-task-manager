@@ -70,7 +70,7 @@ describe('repoLinks', () => {
     expect(repoLinks('https://forgejo.acme.dev/acme/demo')!.pull(1)).toBe('https://forgejo.acme.dev/acme/demo/pulls/1');
   });
 
-  it('self-hosted servers named after the software are recognised', () => {
+  it('self-hosted servers named after the software are recognized', () => {
     expect(repoLinks('https://gitlab.acme.com/acme/demo')!.pull(4)).toBe(
       'https://gitlab.acme.com/acme/demo/-/merge_requests/4',
     );

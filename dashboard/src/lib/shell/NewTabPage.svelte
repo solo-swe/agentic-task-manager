@@ -10,7 +10,7 @@
   import { navigate } from '../navigation';
   import { ITEM_NAMES } from '../places';
   import { getPref } from '../prefs';
-  import { inboxOpen, needsYou, reviewsWaiting } from '../projects';
+  import { inboxBadge, needsYou, reviewsWaiting } from '../projects';
   import { itemAddress, itemsOf, scopeFromPref, type Scope } from '../sidebar';
   import { dashboard } from '../state.svelte';
   import { ITEM_ICONS } from '../tabs';
@@ -31,7 +31,7 @@
 
   /** An item's badge: Code Reviews, the reviews waiting on you (All's sums its projects'); Inbox, the items in it */
   function badgeOf(item: Item): number {
-    if (item === 'inbox') return chooser.scope === null ? 0 : inboxOpen(projectOf(chooser.scope));
+    if (item === 'inbox') return chooser.scope === null ? 0 : inboxBadge(projectOf(chooser.scope));
     if (item !== 'reviews') return 0;
     return chooser.scope === null
       ? present.reduce((n, p) => n + reviewsWaiting(p), 0)

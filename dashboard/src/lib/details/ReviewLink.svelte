@@ -1,6 +1,6 @@
 <script lang="ts">
   // A task's link to one of its code reviews (ATM-585; the cards and the list share it, ATM-575): its reference and
-  // where it stands (ATM-621), coloured as the Reviews list colours it: from the task's own view, which atm serves
+  // where it stands (ATM-621), colored as the Reviews list colors it: from the task's own view, which atm serves
   // with each review's status (never a request per task), or what the page has learned since (the Reviews tab
   // listed it); *needs you* when the project's summary says so. A click opens the review's page: in the app in a tab
   // of its own, as the Reviews list opens one; in the browser in this tab, or another for ⌘-click, Ctrl-click or a
@@ -99,7 +99,7 @@
   .review-link-ref {
     font-family: 'SF Mono', Menlo, Consolas, monospace;
   }
-  /* Coloured as the Reviews list colours a status (ATM-621): approved green, sent back red, waiting and live the
+  /* Colored as the Reviews list colors a status (ATM-621): approved green, sent back red, waiting and live the
      accent, closed and draft muted */
   .review-link-status {
     color: var(--text-muted);

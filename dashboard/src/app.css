@@ -1,5 +1,5 @@
 /* Lifted verbatim from the legacy dashboard (v0.4.0). Global on purpose: the e2e suite and screenshots rely on these class names. */
-/* The tokens (colours, spacing, radii, type) are in tokens.css, loaded before this (T-433). */
+/* The tokens (colors, spacing, radii, type) are in tokens.css, loaded before this (T-433). */
 
 * {
   margin: 0;
@@ -31,6 +31,41 @@ body {
   min-width: 0;
 }
 
+/* Tab-focused (ATM-830, Hakan in CR-228): the title bar carries the tab's bar, and every tab's content starts the same
+   room under it (--tab-content-top); the pages' own room at their top gives way to it. Tested by app.spec.ts's "every
+   tab's content starts the same room under the title bar". The webapp and the project-focused layout are untouched */
+html[data-layout='tab'] #app-main {
+  padding-top: var(--tab-content-top);
+}
+/* The window never scrolls sideways (Hakan, ATM-833): a two-finger swipe on something wider than it slid the whole
+   page, its title bar too, left under macOS's window buttons. A wide view scrolls itself (a board, a table). The body's
+   overflow, not the root's: the body's goes to the window, as a menu's scroll lock (Bits UI: the body's overflow
+   hidden) expects; set on the root, it made the body a scroll box of its own, and the title bar, sticky in it, moved
+   down by the body's padding. The page's content clips itself, so the window has nothing wider to scroll to */
+html[data-layout='tab'] {
+  overscroll-behavior-x: none;
+}
+html[data-layout='tab'] body {
+  overflow-x: clip;
+}
+html[data-layout='tab'] #app-main {
+  overflow-x: clip;
+}
+html[data-layout='tab'] .graph-section > .sub-tabs,
+html[data-layout='tab'] .projects-overview > .sub-tabs {
+  padding-top: 0;
+}
+html[data-layout='tab'] .graph-section > .view-panels:first-child > .view-panel {
+  padding-top: 0;
+}
+html[data-layout='tab'] :is(.review-list, .inbox-page, .documents-page, .project-view) {
+  padding-top: 0;
+}
+/* All projects' toolbar with nothing in it takes no room (its margin would push the page down) */
+html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
+  display: none;
+}
+
 /* Title and version chip share a row; the row carries the title's bottom margin */
 .title-row {
   display: flex;
@@ -44,7 +79,7 @@ body {
   /* Whole pixels: the title block alone sets the title bar's height (T-323), so a fraction would offset the page */
   line-height: 36px;
 }
-/* The ATM logo (Logo.svelte): in the accent colour, next to the title and in About */
+/* The ATM logo (Logo.svelte): in the accent color, next to the title and in About */
 .atm-logo {
   display: inline-flex;
   flex-shrink: 0;
@@ -85,7 +120,7 @@ body {
 }
 
 /* Footer: copyright on the left, links on the right; wraps onto two lines when narrow. Pinned at the bottom of the
-   window like the top bar at the top: edge to edge (cancelling the body padding), over the page background. */
+   window like the top bar at the top: edge to edge (canceling the body padding), over the page background. */
 .site-footer {
   display: flex;
   flex-wrap: wrap;
@@ -174,7 +209,7 @@ body {
 }
 /* Markdown rendered with CompMD (CompMd.svelte, docs/compmd-rendering-design.md): task text, Help and What's new.
    CompMD's h1–h6 at the dashboard's sizes, h3 and below muted; tables, task lists and alerts. CompMD's own theme
-   tokens take the dashboard's colours */
+   tokens take the dashboard's colors */
 .compmd {
   --compmd-accent: var(--accent);
   --compmd-border-subtle-color: var(--border);
@@ -544,7 +579,7 @@ h1 {
   font-weight: 600;
 }
 
-/* Tints of the text colour rather than --border: high-contrast themes use a near-black border in light mode */
+/* Tints of the text color rather than --border: high-contrast themes use a near-black border in light mode */
 .filter-count {
   display: inline-block;
   min-width: 18px;
@@ -574,7 +609,7 @@ h1 {
   /* Top-aligned: the pills on the right line up with the title row, not with the title and subtitle together */
   align-items: flex-start;
   gap: var(--space-6) var(--space-8);
-  /* Pinned at the top, edge to edge (cancelling the body padding), over the page background */
+  /* Pinned at the top, edge to edge (canceling the body padding), over the page background */
   position: sticky;
   top: 0;
   z-index: 40;
@@ -621,6 +656,21 @@ h1 {
   flex: none;
   gap: var(--space-6);
   margin-left: auto;
+}
+/* The tab's scope and its chevron, first on the line (the app's project-focused layout, ATM-804) */
+.topbar.in-tab .in-tab-scope {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  font-weight: 600;
+  max-width: 40%;
+}
+.topbar.in-tab .in-tab-scope-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 @container (max-width: 720px) {
   .topbar.in-tab .in-tab-trail {
@@ -681,7 +731,7 @@ h1 {
 .topbar-charts {
   display: flex;
   align-items: center;
-  /* The title row's height (.title-row h1), so the pills centre on the title */
+  /* The title row's height (.title-row h1), so the pills center on the title */
   height: 36px;
   gap: var(--space-6);
   flex: 1;
@@ -928,7 +978,7 @@ h1 {
   font-size: 0.85em;
   white-space: nowrap;
 }
-/* The skipped share, outside the ring: the skipped status colour, at full strength for 3:1 against the surface */
+/* The skipped share, outside the ring: the skipped status color, at full strength for 3:1 against the surface */
 .ring-skip-arc {
   stroke: var(--text-muted);
 }
@@ -1401,6 +1451,48 @@ button.menu-trigger:hover,
   background: var(--surface2);
   color: var(--text);
   font-weight: 600;
+}
+/* The app's layout (ATM-803): two choices, each with a line saying what it is */
+.layout-choices {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.layout-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  cursor: pointer;
+}
+.layout-choice + .layout-choice {
+  border-top: 1px solid var(--border);
+}
+.layout-choice.active {
+  background: var(--surface2);
+}
+.layout-choice input {
+  margin: var(--space-1) 0 0;
+  accent-color: var(--accent);
+}
+.layout-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.layout-name {
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+.layout-choice.active .layout-name {
+  font-weight: 600;
+}
+.layout-note {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
 }
 .theme-picker {
   position: relative;
@@ -1891,7 +1983,7 @@ button.menu-trigger:hover,
 .velocity-column:hover .velocity-bar {
   filter: brightness(1.15);
 }
-/* The overview's velocity (T-329): a column stacked by project, oldest project at the bottom, a colour each */
+/* The overview's velocity (T-329): a column stacked by project, oldest project at the bottom, a color each */
 .velocity-stack {
   position: absolute;
   bottom: 0;
@@ -2341,7 +2433,7 @@ button.repo-ref {
   color: inherit;
 }
 
-/* Labels (D-2.4): neutral, outlined, so they don't compete with the coloured type, status and priority badges */
+/* Labels (D-2.4): neutral, outlined, so they don't compete with the colored type, status and priority badges */
 .label-chips {
   display: inline-flex;
   flex-wrap: wrap;
@@ -2443,6 +2535,53 @@ button.repo-ref {
   inset: 0;
   border-radius: 0;
 }
+/* A document's own page (ATM-806): in the page's place, at its width up to a reading one, not over it */
+.doc-viewer.doc-page-view {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  width: 100%;
+  max-width: 1100px;
+  border-radius: var(--radius-xl);
+  box-shadow: none;
+}
+/* Tab-focused (ATM-830, Hakan in CR-228): a document's page is the tab's content, not a window: no frame, its reading
+   column centered; its title row is up in the app's title bar. The webapp's and the project-focused layout's are as
+   above */
+html[data-layout='tab'] .doc-viewer.doc-page-view {
+  max-width: none;
+  border: none;
+  border-radius: 0;
+  /* No desk: the tab's content is the page, its text column centered, the line numbers in a gutter at its left
+     (Hakan, CR-228: the gray around the page, the numbers inside it) */
+  --doc-desk: var(--doc-page);
+  --doc-page-border: none;
+  --doc-page-shadow: none;
+  --doc-page-radius: 0;
+  background: var(--doc-page);
+}
+/* Its line numbers left of the page, outside it, as an editor's gutter (Hakan, CR-228): the body keeps room for them
+   at its left, and a code file's page no longer leaves its own margin for them */
+html[data-layout='tab'] .doc-page-view .doc-body {
+  padding-left: calc(var(--doc-body-pad) + 56px);
+}
+html[data-layout='tab'] .doc-page-view .doc-gutter {
+  left: auto;
+  right: calc(100% + var(--space-4));
+}
+html[data-layout='tab'] .doc-page-view .doc-page:is([data-kind='code'], [data-kind='text']) {
+  padding-left: var(--space-9);
+}
+/* Edge to edge under the title bar: out of the tab's top room and the window's side padding */
+html[data-layout='tab'] .document-page {
+  margin: calc(-1 * var(--tab-content-top)) calc(-1 * var(--space-9)) 0;
+}
+/* "Doc:" before its title, in the app's title bar only */
+#app-titlebar-page .doc-title::before {
+  content: 'Doc: ';
+  color: var(--text-muted);
+  font-weight: 500;
+}
 .doc-titlebar {
   display: flex;
   align-items: center;
@@ -2455,6 +2594,29 @@ button.repo-ref {
 }
 .doc-viewer.narrow .doc-titlebar {
   cursor: default;
+}
+/* A document's own page, tab-focused (ATM-830): its title and actions on the app's title bar's line, the path beside
+   the title */
+#app-titlebar-page .doc-titlebar {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 0 0 var(--space-3);
+  border-bottom: none;
+  cursor: default;
+}
+#app-titlebar-page .doc-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+}
+#app-titlebar-page .doc-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--text-md);
+}
+#app-titlebar-page .doc-path {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 /* Once the document scrolls, the title bar compacts, as the dashboard's and the dialogs' do: a smaller title, the
    path folded away */
@@ -2553,7 +2715,7 @@ button.repo-ref {
   color: var(--text);
   background: var(--surface2);
 }
-/* The document is a page on a desk, scrolling with a thin scrollbar in the theme's colours. A theme gives the desk
+/* The document is a page on a desk, scrolling with a thin scrollbar in the theme's colors. A theme gives the desk
    and the page its own look through these variables (themes/hand-drawn.css: a ruled notebook page). A `.doc-sheet`
    is the same desk and page elsewhere: the diff viewer's rendered side (ATM-574) */
 :is(.doc-viewer, .doc-sheet) {
@@ -2622,7 +2784,7 @@ button.repo-ref {
   opacity: 1;
   font-weight: 600;
 }
-/* A Markdown document's line numbers (T-406): one per source line, in the page's left margin, each centred on the
+/* A Markdown document's line numbers (T-406): one per source line, in the page's left margin, each centered on the
    text CompMD drew from it (a heading's on the heading); a line that draws nothing (blank, frontmatter, a fence) on
    its place in the gap, fainter */
 .doc-gutter-lines {
@@ -2983,7 +3145,7 @@ button.repo-ref {
   display: none;
 }
 /* "▲ N more" / "▼ N more", the Kanban columns' hints; the panel's bottom corners aren't the hint's. The top one is
-   28px tall: a rail click puts its group just below it (HINT_HEIGHT in DetailPanel.svelte) */
+   28px tall: a rail click puts its group just below it (HINT_HEIGHT in TaskDetails.svelte) */
 .detail-scroll .kanban-more {
   box-sizing: border-box;
   height: 28px;
@@ -3009,6 +3171,68 @@ button.repo-ref {
   margin-bottom: 0;
   padding-right: 0;
   line-height: 1.3;
+}
+/* The header's buttons: the task's page (ATM-805), then the × */
+.detail-head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.detail-open-page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+}
+.detail-open-page:hover {
+  color: var(--text);
+  background: var(--surface2);
+}
+/* A task's own page (ATM-805): the details at the page's width, up to a reading width, scrolling inside as the
+   panel does */
+.task-page {
+  /* Down to the status bar (basis 0, as the boards, T-265), its sections scrolling inside */
+  flex: 1 1 0;
+  display: flex;
+  justify-content: center;
+  min-height: 320px;
+}
+.task-page-panel.detail-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 960px;
+  max-height: none;
+  overflow: hidden;
+  padding: var(--space-7) var(--space-8);
+}
+.task-page-missing {
+  color: var(--text-muted);
+}
+/* Tab-focused (ATM-830, Hakan in CR-228): a task's page is the tab's content, not a panel: the whole width, no frame;
+   its header is up in the app's title bar. The webapp's and the project-focused layout's are as above */
+html[data-layout='tab'] .task-page-panel.detail-panel {
+  max-width: none;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+#app-titlebar-page .detail-head {
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding-left: var(--space-3);
+}
+#app-titlebar-page .detail-head h3 {
+  overflow: hidden;
+  font-size: var(--text-md);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 /* The keys a task had before its number moved at a merge (ATM-637, ADR-009) */
 .detail-moved {
@@ -3190,6 +3414,20 @@ a.detail-dep-item {
 .sub-tab:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+/* In the app's title bar, tab-focused (ATM-830): the Filters button its icon (its label for screen readers), its popup
+   opening under it to the right */
+#app-titlebar-page .filters-label {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+#app-titlebar-page .filter-panel {
+  left: 0;
+  right: auto;
 }
 .view-tab {
   display: inline-flex;
@@ -3612,7 +3850,7 @@ svg.dep-graph text {
   font-size: var(--text-lg);
   cursor: pointer;
 }
-/* Graph: tasks outside the search and filters, when shown greyed out */
+/* Graph: tasks outside the search and filters, when shown grayed out */
 .graph-dimmed {
   opacity: 0.2;
   transition: opacity 0.2s ease;
@@ -3643,7 +3881,7 @@ svg.dep-graph text {
   filter: drop-shadow(0 0 9px var(--node-color));
 }
 /* Zoomed out too far for its text, a node shows two wiggly lines in its place (ATM-735): its key's line in its type's
-   colour, its name's muted; thick enough to see at the zoom the text gives way at (under 50%) */
+   color, its name's muted; thick enough to see at the zoom the text gives way at (under 50%) */
 .graph-placeholder path {
   fill: none;
   stroke-linecap: round;
@@ -3867,7 +4105,7 @@ svg.graph-minimap.hidden {
    texture included), --board-frame (a border), --board-radius, --board-shadow, --board-padding; and for the columns
    --column-bg, --column-border, --column-radius, --column-divider (the line between two columns), --column-header-line
    (the line under a heading), their drawn versions --column-divider-image and --column-header-image (below), and
-   --board-ink (the headings' colour, instead of their status colour) */
+   --board-ink (the headings' color, instead of their status color) */
 .kanban-board {
   display: flex;
   gap: var(--board-gap, var(--space-6));
@@ -4025,7 +4263,7 @@ svg.graph-minimap.hidden {
   display: none;
 }
 /* Card hooks a theme can set (the sticky-notes theme does): --card-bg, --card-border, --card-radius, --card-shadow,
-   --card-tilt, --card-font, and the colour tokens inside the card (the card takes its text colour from --text) */
+   --card-tilt, --card-font, and the color tokens inside the card (the card takes its text color from --text) */
 .kanban-card {
   background: var(--card-bg, var(--surface2));
   border: 1px solid var(--card-border, var(--border));
@@ -4459,7 +4697,7 @@ svg.graph-minimap.hidden {
   color: var(--text-muted);
 }
 
-/* Burndown chart. Its series colours are tokens (tokens.css), which the themes set per mode (src/themes/). */
+/* Burndown chart. Its series colors are tokens (tokens.css), which the themes set per mode (src/themes/). */
 .burndown {
   position: relative;
   margin-bottom: var(--space-7);
@@ -5096,6 +5334,570 @@ svg.graph-minimap.hidden {
   opacity: 0.2;
 }
 
+/* A project's Timeline (ATM-817, docs/timeline-design.md §3): a lane per kind under one axis, the now line across
+   them and the future dimmed */
+.tl-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+.tl-problem {
+  color: var(--red);
+  margin: 0;
+}
+.tl-lanes {
+  position: relative;
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  column-gap: var(--space-6);
+  cursor: grab;
+  border-radius: var(--radius-md);
+  touch-action: pan-y;
+}
+.tl-lanes:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.tl-lanes.panning {
+  cursor: grabbing;
+  user-select: none;
+}
+.tl-label {
+  align-self: center;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: default;
+}
+.tl-track {
+  --rows: 1;
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  min-height: 36px;
+}
+.tl-track[data-lane='sprints'] {
+  height: calc(var(--rows) * 26px + 12px);
+}
+.tl-track[data-lane='reviews'] {
+  height: calc(var(--rows) * 16px + 14px);
+}
+.tl-track[data-lane='releases'] {
+  height: 44px;
+}
+.tl-track.tl-tasks {
+  height: 60px;
+}
+/* A lane's events on a strip as wide as atm's answer (--cover hours), moved and sized against the window (CR-222) */
+.tl-strip {
+  --cover: 1;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  will-change: transform;
+}
+/* A moment's place, and a span's: hours from the answer's start, as a share of it */
+.tl-at {
+  left: calc(var(--t) / var(--cover) * 100%);
+}
+.tl-span {
+  left: calc(var(--t) / var(--cover) * 100%);
+  width: max(6px, calc((var(--e) - var(--t)) / var(--cover) * 100%));
+}
+/* From now on, past the strip's end too (the lane cuts it) */
+.tl-future {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--n) / var(--cover) * 100%);
+  right: -200vw;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  pointer-events: none;
+  z-index: 3;
+}
+.tl-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--n) / var(--cover) * 100%);
+  border-left: 2px solid var(--accent);
+  pointer-events: none;
+  z-index: 4;
+}
+.tl-axis {
+  position: relative;
+  height: 22px;
+}
+/* The line under the pointer, across the lanes, its time on the axis (CR-222) */
+.tl-pointer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--text-muted);
+  pointer-events: none;
+  z-index: 6;
+}
+.tl-pointer-time {
+  position: absolute;
+  bottom: 2px;
+  transform: translateX(-50%);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface2);
+  color: var(--text);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+.tl-now-label {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--bg);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+}
+.tl-axis .agents-tick {
+  bottom: auto;
+  top: 4px;
+}
+.tl-bar {
+  position: absolute;
+  overflow: hidden;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: filter 0.15s;
+}
+.tl-bar:hover,
+.tl-dot:hover,
+.tl-count:hover,
+.tl-release:hover {
+  filter: brightness(1.2);
+  z-index: 5;
+}
+.tl-bar:focus-visible,
+.tl-dot:focus-visible,
+.tl-count:focus-visible,
+.tl-release:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  z-index: 5;
+}
+/* Inside its bar, cut to it: a short bar shows what of its name fits, never over its neighbor */
+.tl-bar-label {
+  display: block;
+  overflow: hidden;
+  padding: 0 var(--space-2);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tl-sprint {
+  --row: 0;
+  top: calc(6px + var(--row) * 26px);
+  height: 22px;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+}
+.tl-sprint .tl-bar-label {
+  line-height: 20px;
+}
+.tl-sprint.planned {
+  border-style: dashed;
+  background: transparent;
+}
+.tl-review {
+  --row: 0;
+  top: calc(7px + var(--row) * 16px);
+  height: 12px;
+  border: 1px solid var(--purple);
+  background: color-mix(in srgb, var(--purple) 22%, var(--surface));
+}
+.tl-review[data-status='approved'] {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 22%, var(--surface));
+}
+.tl-review[data-status='closed'] {
+  border-color: var(--border);
+  background: var(--surface2);
+}
+.tl-review .tl-bar-label {
+  line-height: 10px;
+}
+.tl-round {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid var(--purple);
+}
+.tl-release {
+  position: absolute;
+  top: 4px;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: var(--space-1);
+  transform: translateX(-50%);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--purple);
+  font: inherit;
+  cursor: pointer;
+}
+.tl-diamond {
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  background: var(--purple);
+}
+.tl-release.planned .tl-diamond {
+  background: transparent;
+  border: 2px solid var(--purple);
+}
+.tl-release-name {
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tl-dot {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius-round);
+  cursor: pointer;
+}
+.tl-task[data-kind='started'] {
+  top: 35%;
+  border: 2px solid var(--accent);
+  background: var(--surface);
+}
+.tl-task[data-kind='done'] {
+  top: 68%;
+  border: 1px solid var(--green);
+  background: var(--green);
+}
+.tl-inbox {
+  border: 1px solid var(--orange);
+  background: var(--orange);
+}
+.tl-inbox[data-kind='discarded'] {
+  background: var(--surface);
+}
+.tl-count {
+  position: absolute;
+  bottom: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.tl-count.tl-span {
+  width: max(3px, calc((var(--e) - var(--t)) / var(--cover) * 100% - 1px));
+}
+.tl-count-started,
+.tl-count-done {
+  display: block;
+  width: 100%;
+}
+.tl-count-started {
+  height: calc(var(--started) * 90%);
+  background: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.tl-count-done {
+  height: calc(var(--done) * 90%);
+  background: var(--green);
+}
+.tl-empty {
+  margin: 0;
+}
+/* The project's last two weeks on its Overview (ATM-819, ATM-828): a header with the sums and a link to the Timeline,
+   the sprints as thin bars and the releases as markers, then the tasks started and done per day as paired columns on
+   a baseline, with a tick a day and the Mondays dated */
+.tl-recent-card {
+  min-height: 0;
+  margin-bottom: var(--space-6);
+  gap: var(--space-4);
+}
+/* All projects' (ATM-829): a card of its own above the projects' cards, as a project's Overview draws its */
+.tl-all-recent-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-7) var(--space-8);
+  background: var(--surface);
+}
+.tl-recent-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+}
+.tl-recent-head .project-card-title {
+  margin: 0;
+}
+.tl-recent-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.tl-key {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-sm);
+}
+.tl-key-done {
+  margin-left: var(--space-3);
+}
+.tl-key-started,
+.tl-recent .tl-count-started {
+  background: color-mix(in srgb, var(--accent) 70%, var(--surface));
+}
+.tl-key-done,
+.tl-recent .tl-count-done {
+  background: var(--green);
+}
+.tl-recent-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+}
+.tl-recent-open:hover {
+  text-decoration: underline;
+}
+.tl-recent-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.tl-recent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.tl-recent-sprints,
+.tl-recent-chart,
+.tl-recent-axis {
+  position: relative;
+  width: 100%;
+}
+.tl-recent-sprints {
+  height: 18px;
+}
+.tl-recent-sprint {
+  position: absolute;
+  top: 0;
+  height: 18px;
+  overflow: hidden;
+  /* All projects' in their project's color (ATM-829); a project's own in the accent */
+  border-left: 3px solid var(--project-color, var(--accent));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--project-color, var(--accent)) 14%, transparent);
+  color: var(--text);
+}
+.tl-recent-sprint .tl-bar-label {
+  line-height: 18px;
+  font-weight: 500;
+}
+.tl-recent-release {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  z-index: 1;
+}
+.tl-recent-release .tl-diamond {
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--surface);
+  background: var(--project-color, var(--purple));
+}
+.tl-recent-chart {
+  height: 56px;
+  border-bottom: 1px solid var(--border);
+}
+.tl-recent-tick {
+  position: absolute;
+  bottom: -4px;
+  height: 3px;
+  border-left: 1px solid var(--border);
+}
+.tl-recent-tick.week {
+  top: 0;
+  bottom: -5px;
+  height: auto;
+  border-left: 1px dashed color-mix(in srgb, var(--border) 70%, transparent);
+}
+.tl-recent-count {
+  position: absolute;
+  bottom: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: var(--space-1);
+}
+.tl-recent-count .tl-count-started,
+.tl-recent-count .tl-count-done {
+  display: block;
+  width: 30%;
+  max-width: 7px;
+  min-height: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+.tl-recent-count:hover .tl-count-started,
+.tl-recent-count:hover .tl-count-done {
+  filter: brightness(1.15);
+}
+.tl-recent-axis {
+  height: 14px;
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+}
+.tl-recent-date {
+  position: absolute;
+  top: 0;
+  padding-left: var(--space-1);
+  white-space: nowrap;
+}
+.tl-recent-now {
+  right: 0;
+  padding-left: 0;
+}
+/* All's rows labeled (ATM-829): each project's key in a column at the left, the strip's lines all after it, so the
+   days line up under the sprints */
+.tl-recent.labeled {
+  --tl-label-width: 48px;
+}
+.tl-recent.labeled > * {
+  width: auto;
+  margin-left: var(--tl-label-width);
+}
+.tl-recent-row-label {
+  position: absolute;
+  left: calc(-1 * var(--tl-label-width));
+  width: calc(var(--tl-label-width) - var(--space-3));
+  overflow: hidden;
+  color: var(--project-color, var(--text-muted));
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* What the columns are: under the axis */
+.tl-recent-legend {
+  display: flex;
+  gap: var(--space-6);
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+}
+.tl-recent-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* All projects' Timeline (ATM-818): the open tasks summed on top, then a lane per project in its color (ATM-795), its
+   sprints in rows and its releases under them */
+.tl-track[data-lane='burndown'] {
+  height: 72px;
+}
+.tl-burndown {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  width: 100%;
+  height: calc(100% - 8px);
+  overflow: visible;
+  pointer-events: none;
+}
+.tl-burndown path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.tl-burndown-top {
+  position: absolute;
+  top: 0;
+  left: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+  pointer-events: none;
+  z-index: 4;
+}
+.tl-track.tl-project {
+  height: calc(var(--rows) * 26px + 42px);
+}
+.tl-project .tl-sprint {
+  border-color: var(--project-color);
+  background: color-mix(in srgb, var(--project-color) 22%, var(--surface));
+}
+.tl-project .tl-sprint.planned {
+  background: transparent;
+}
+.tl-project .tl-release {
+  top: auto;
+  bottom: 2px;
+  color: var(--project-color);
+}
+.tl-project .tl-diamond {
+  background: var(--project-color);
+}
+.tl-project .tl-release.planned .tl-diamond {
+  background: transparent;
+  border-color: var(--project-color);
+}
+.tl-project-label {
+  display: flex;
+  min-width: 0;
+  border-left: 3px solid var(--project-color);
+  padding-left: var(--space-3);
+}
+.tl-project-name {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tl-project-name:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
 /* Progress tab: where the time went, for the burndown's range (T-242) */
 .progress-time-use {
   margin-top: var(--space-9);
@@ -5231,7 +6033,7 @@ svg.graph-minimap.hidden {
 .vocab-item strong {
   font-variant-numeric: tabular-nums;
 }
-/* A sprint or a status that opens the Board or the List (ATM-756): the text's own colour, a link on hover */
+/* A sprint or a status that opens the Board or the List (ATM-756): the text's own color, a link on hover */
 .vocab-link {
   color: inherit;
   text-decoration: none;
@@ -5405,7 +6207,7 @@ svg.graph-minimap.hidden {
   stroke: color-mix(in srgb, var(--yellow) 45%, transparent);
   stroke-dasharray: 3 3;
 }
-/* Activity: nobody working while a task waited on you (T-247), the bar's waiting colour */
+/* Activity: nobody working while a task waited on you (T-247), the bar's waiting color */
 .waiting-band {
   fill: color-mix(in srgb, var(--yellow) 30%, transparent);
 }
@@ -5425,7 +6227,7 @@ svg.graph-minimap.hidden {
   border: 1px dashed color-mix(in srgb, var(--yellow) 45%, transparent);
 }
 
-/* Where the time went (TimeSplitBar): agents working in the accent, waiting on you in the review colour, idle as the
+/* Where the time went (TimeSplitBar): agents working in the accent, waiting on you in the review color, idle as the
    charts' idle hatching (.idle-band) */
 .time-split {
   display: flex;
@@ -5647,7 +6449,7 @@ svg.graph-minimap.hidden {
 .all-board-lanes .kanban-column {
   max-height: none;
 }
-/* Each card marked with its project's colour (ATM-795): a stripe down its left edge, inside it, so nothing moves; a
+/* Each card marked with its project's color (ATM-795): a stripe down its left edge, inside it, so nothing moves; a
    layer of its own (`::after`: the hand-drawn theme draws a card's sketch with its `::before`), so the themes' card
    shadows and sketches stay theirs */
 .board-card::after {
@@ -5814,7 +6616,7 @@ svg.graph-minimap.hidden {
   z-index: 5;
   transform: translate(6px, -50%);
 }
-/* Solid, so the card's edge and its neighbours don't show through it */
+/* Solid, so the card's edge and its neighbors don't show through it */
 .project-card-badge .project-card-need {
   margin-left: 0;
   border-color: color-mix(in srgb, var(--yellow) 60%, var(--surface));

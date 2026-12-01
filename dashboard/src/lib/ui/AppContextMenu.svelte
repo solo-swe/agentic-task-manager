@@ -19,6 +19,8 @@
     openTab: (address, background) => tabs.open(address, background),
     closeTab: (id) => tabs.close(id),
     openWindow,
+    // Pin and Unpin: the tab-focused sidebar's sections (ATM-807), the project-focused strip's icons (ATM-808)
+    pinTab: (id: string, pinned: boolean) => tabs.place(id, pinned),
     copy: pageActions.copy,
     canGo: (delta) => appTabs.canGo(delta),
     back: pageActions.back,

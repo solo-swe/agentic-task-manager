@@ -12,6 +12,7 @@ export const VIEWS = [
   'kanban',
   'list',
   'graph',
+  'timeline',
   'reviews',
   'documents',
   'progress',
@@ -40,6 +41,7 @@ export const VIEW_LABELS: Record<ViewId, string> = {
   documents: 'Documents',
   progress: 'Progress',
   agents: 'Agents',
+  timeline: 'Timeline',
 };
 
 export const VIEW_ICONS = {
@@ -52,6 +54,7 @@ export const VIEW_ICONS = {
   documents: 'file-text',
   progress: 'trending-up',
   agents: 'bot',
+  timeline: 'calendar',
 } as const satisfies Record<ViewId, string>;
 
 /** The items' icons (docs/sidebar-overhaul-design.md §1) */
@@ -59,6 +62,7 @@ export const ITEM_ICONS = {
   overview: 'layout-dashboard',
   inbox: 'inbox',
   tasks: 'square-kanban',
+  timeline: 'calendar',
   reviews: 'file-diff',
   documents: 'file-text',
   analysis: 'trending-up',
@@ -69,6 +73,8 @@ export const PROJECT_ITEM_VIEWS: Record<Item, readonly ViewId[]> = {
   overview: ['project'],
   inbox: ['inbox'],
   tasks: ['kanban', 'list', 'graph'],
+  // Its Timeline (ATM-817): the project's history and what's planned, on one time axis; a tab of its own (ATM-827)
+  timeline: ['timeline'],
   reviews: ['reviews'],
   documents: ['documents'],
   analysis: ['progress', 'agents'],
@@ -78,6 +84,8 @@ export const PROJECT_ITEM_VIEWS: Record<Item, readonly ViewId[]> = {
 export const ALL_ITEM_VIEWS: Partial<Record<Item, readonly OverviewTab[]>> = {
   overview: ['projects'],
   tasks: ['board', 'list'],
+  // Its Timeline (ATM-818): each project's sprints and releases, under their open tasks summed; its own tab (ATM-827)
+  timeline: ['timeline'],
   reviews: ['reviews'],
   analysis: ['progress', 'agents'],
 };
@@ -127,7 +135,7 @@ export function projectPage(address: string, view: ViewId): string {
   return formatAddress(params);
 }
 
-/** The neighbour of `value` in `values` for arrow-key navigation, wrapping around at the ends */
+/** The neighbor of `value` in `values` for arrow-key navigation, wrapping around at the ends */
 export function adjacent<T>(values: readonly T[], value: T, step: 1 | -1): T {
   const i = Math.max(0, values.indexOf(value));
   return values[(i + step + values.length) % values.length];

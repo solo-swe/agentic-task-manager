@@ -71,7 +71,7 @@ test.describe('dependency graph', () => {
     await expect(page.locator('#dep-graph .graph-chain, #dep-graph .graph-faded')).toHaveCount(0);
   });
 
-  test('tasks outside the filters can be hidden (the default) or greyed out', async ({ page, tasksServer }) => {
+  test('tasks outside the filters can be hidden (the default) or grayed out', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard', { tab: 'graph' });
     const choice = page.locator('#graph-filtered');
     await expect(choice).toHaveCount(0); // nothing is filtered out yet
@@ -89,7 +89,7 @@ test.describe('dependency graph', () => {
     await expect(nodes(page)).toHaveCount(3);
   });
 
-  test('"Dim done" greys out the done tasks, whatever the filters', async ({ page, tasksServer }) => {
+  test('"Dim done" grays out the done tasks, whatever the filters', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard', { tab: 'graph' });
     const dimDone = page.locator('#graph-dim-done');
     await expect(dimDone).toHaveAttribute('aria-pressed', 'false');

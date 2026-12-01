@@ -63,6 +63,19 @@ pub enum ProjectCommand {
         #[arg(long)]
         to: Option<i64>,
     },
+    /// What happened in a window of time, and what is planned in it: sprints, releases, tasks started and done,
+    /// reviews, inbox items; oldest first, newest last (the last 30 days by default).
+    Timeline {
+        /// The window's start: a date (2026-11-01) or a time (ISO 8601); 30 days before its end by default
+        #[arg(long)]
+        from: Option<String>,
+        /// The window's end: a date (its whole day) or a time; now by default
+        #[arg(long)]
+        to: Option<String>,
+        /// Sum the tasks started and done per day or week
+        #[arg(long)]
+        bucket: Option<String>,
+    },
     /// The project's vocabularies: its statuses, types and priorities.
     #[command(subcommand)]
     Vocab(VocabCommand),
@@ -81,6 +94,55 @@ pub enum KeyCommand {
         /// The new key
         key: String,
     },
+}
+
+/// `atm project stats`: the project's stats, progress and forecast, as the dashboard gets them (ATM-722)
+fn stats(tasks: Vec<String>, from: Option<i64>, to: Option<i64>, cwd: &Path) -> Result<()> {
+    let query = StatsQuery {
+        tasks: (!tasks.is_empty()).then(|| tasks.into_iter().collect()),
+        from,
+        to,
+    };
+    let now = atm_common::time::now() * 1000;
+    print_json(&project_stats(&Project::open_tolerant(cwd)?, &query, now)?);
+    Ok(())
+}
+
+/// `atm project timeline` (docs/timeline-design.md §4, ATM-816): the project's timeline in a window, as the routes give
+/// it with `--json`, else a plain list, oldest first, for an agent's or a person's look back.
+fn timeline(
+    from: Option<&str>,
+    to: Option<&str>,
+    bucket: Option<&str>,
+    ctx: Context,
+    cwd: &Path,
+) -> Result<()> {
+    use atm_lib::timeline::{Bucket, lines, timeline, window_of};
+    let now = atm_common::time::now();
+    let window = window_of(from, to, now)?;
+    let bucket = bucket
+        .filter(|b| !b.trim().is_empty())
+        .map(Bucket::parse)
+        .transpose()?;
+    let shown = timeline(&Project::open(cwd)?, window, bucket, now)?;
+    if ctx.json {
+        print_json(&shown);
+        return Ok(());
+    }
+    let (start, end) = (
+        shown["from"].as_str().unwrap_or(""),
+        shown["to"].as_str().unwrap_or(""),
+    );
+    let listed = lines(&shown);
+    if listed.is_empty() {
+        println!("Nothing happened from {start} to {end}, and nothing is planned then.");
+        return Ok(());
+    }
+    println!("From {start} to {end}:");
+    for (at, what) in listed {
+        println!("  {at}  {what}");
+    }
+    Ok(())
 }
 
 fn key(command: KeyCommand, ctx: Context, cwd: &Path) -> Result<()> {
@@ -272,6 +334,27 @@ fn vocab(command: VocabCommand, ctx: Context, cwd: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The status's inbox lines, for the person (ATM-760, ATM-810): the open items and the questions waiting on you here,
+/// then each other project whose inbox asks about what this one left there; none when there is nothing
+fn inbox_lines(open: usize, questions: usize, asked_elsewhere: &[(String, usize)]) -> Vec<String> {
+    let mut lines = Vec::new();
+    if open > 0 || questions > 0 {
+        let waiting = match questions {
+            0 => String::new(),
+            1 => ", 1 question waiting on you".into(),
+            n => format!(", {n} questions waiting on you"),
+        };
+        lines.push(format!("Inbox: {open} open{waiting} (/atm-triage-inbox)"));
+    }
+    for (other, count) in asked_elsewhere {
+        lines.push(format!(
+            "{other}'s inbox has {count} question{} about what you left there (atm inbox list --project {other} --mine)",
+            if *count == 1 { "" } else { "s" }
+        ));
+    }
+    lines
+}
+
 /// Run a project command in `cwd`.
 ///
 /// # Errors
@@ -305,14 +388,28 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 project_stats(&project, &StatsQuery::default(), now)?["forecast"].clone();
             // The inbox's open items (ATM-760, docs/inbox-design.md §5): a line for the person; never the loop's
             let inbox_open = atm_lib::inbox::open_count(&project)?;
+            // Questions waiting on the requester (ATM-810, docs/inbox-replies-design.md §4): this project's own, and
+            // other registered projects' about what this one left there
+            let questions = atm_lib::inbox::questions_waiting(&project)?;
+            let asked_elsewhere = atm_lib::inbox::asked_elsewhere(&project).unwrap_or_default();
             if let Some(report) = status.report.as_object_mut() {
                 report.insert("forecast".into(), forecast.clone());
                 report.insert("inbox_open".into(), serde_json::json!(inbox_open));
+                report.insert("inbox_questions".into(), serde_json::json!(questions));
+                report.insert(
+                    "inbox_asked_elsewhere".into(),
+                    serde_json::json!(
+                        asked_elsewhere
+                            .iter()
+                            .map(|(project, questions)| serde_json::json!({"project": project, "questions": questions}))
+                            .collect::<Vec<_>>()
+                    ),
+                );
             }
             if ctx.json {
                 print_json(&status.report);
             } else {
-                let labels = super::Labeller::open(cwd);
+                let labels = super::Labeler::open(cwd);
                 let sprints =
                     atm_common::vocabulary::Vocabulary::of_document(project.store().document()?)
                         .map(|v| {
@@ -333,8 +430,8 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 if let Some(line) = forecast_line(&forecast) {
                     crate::output::emit(&labels.text(&line));
                 }
-                if inbox_open > 0 {
-                    crate::output::emit(&format!("Inbox: {inbox_open} open (/atm-triage-inbox)"));
+                for line in inbox_lines(inbox_open, questions, &asked_elsewhere) {
+                    crate::output::emit(&line);
                 }
                 if let Some(warning) = shared {
                     crate::output::emit(&format!(
@@ -355,15 +452,9 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
             print_json(&atm_lib::summary::project_summary(&Project::open(cwd)?)?);
             Ok(())
         }
-        ProjectCommand::Stats { tasks, from, to } => {
-            let query = StatsQuery {
-                tasks: (!tasks.is_empty()).then(|| tasks.into_iter().collect()),
-                from,
-                to,
-            };
-            let now = atm_common::time::now() * 1000;
-            print_json(&project_stats(&Project::open_tolerant(cwd)?, &query, now)?);
-            Ok(())
+        ProjectCommand::Stats { tasks, from, to } => stats(tasks, from, to, cwd),
+        ProjectCommand::Timeline { from, to, bucket } => {
+            timeline(from.as_deref(), to.as_deref(), bucket.as_deref(), ctx, cwd)
         }
         ProjectCommand::Vocab(command) => vocab(command, ctx, cwd),
         ProjectCommand::Key(command) => key(command, ctx, cwd),
@@ -451,7 +542,7 @@ type Section = (&'static str, &'static str, fn(&Value) -> String);
 /// states (for `--all`'s breakdown by sprint).
 pub struct StatusText<'a> {
     /// Task UUIDs as labels.
-    pub labels: &'a super::Labeller,
+    pub labels: &'a super::Labeler,
     /// The project's sprints, in order: their names and states.
     pub sprints: Vec<(String, String)>,
     /// `--all`: the counts by sprint, type and label too.

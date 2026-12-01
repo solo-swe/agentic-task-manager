@@ -1,33 +1,22 @@
 <script lang="ts">
-  // The atm app's sidebar (ATM-753, docs/sidebar-overhaul-design.md §2; T-515 before it), the app only: a scope
-  // selector, All projects or one of the workspace's projects, and that scope's items under it. An item always opens a
-  // new tab, right of the active one, and goes to it (⌘-click, Ctrl-click or a middle click: in the background); each is
-  // a real link, so the right-click link menu (ATM-699) and Copy Link work. The scope follows the active tab's page; a
-  // choice by hand holds until the active tab or its page's scope changes, and is kept in the preferences. The title
-  // bar's sidebar button and View ▸ Show Sidebar show and hide it; its edge resizes it; both are kept in the preferences.
-  import { DropdownMenu } from 'bits-ui';
-  import { onMount, untrack } from 'svelte';
-  import type { Item } from '../address';
+  // The atm app's sidebar in the tab-focused layout (ATM-807, docs/tab-focused-layout-design.md §5.1): the window's
+  // tabs, after Arc's. From the top: the window's controls (Back and Forward, the sidebar button), New Tab, the Pinned
+  // tabs, a line, the Open ones. A row is a tab: its page's icon and title, its project's color at its left edge, the
+  // page's badge, × on hover; a click shows it, a drag moves it within its section or into the other, a right-click has
+  // its menu (Pin or Unpin among it; ui/AppContextMenu). Pinned takes at most half the height, then scrolls itself; Open
+  // scrolls in the rest. Hidden, it leaves a rail of the tabs' icons (ATM-771): pointing at it shows the sidebar over the
+  // page. Its edge resizes it, kept in the preferences, as is whether it is shown.
+  import { onMount } from 'svelte';
   import { appShell, onBarMouseDown, type AppShell } from '../api/shell';
-  import { appTabs } from '../app-tabs.svelte';
-  import type { ProjectEntry } from '../load';
-  import { ITEM_NAMES } from '../places';
+  import { appTabs, tabProject, type AppTab } from '../app-tabs.svelte';
+  import { tabTitle, type ProjectNaming } from '../places';
   import { getPref, setPref } from '../prefs';
-  import { inboxOpen, needsYou, reviewsWaiting } from '../projects';
-  import {
-    itemAddress,
-    itemsOf,
-    scopeFromPref,
-    scopePref,
-    sidebarScope,
-    type Scope,
-    type ScopeChoice,
-  } from '../sidebar';
+  import { projectColor, projectColors } from '../project-colors';
   import { dashboard } from '../state.svelte';
-  import { inBackground, tabActions, wantsNewTab } from '../tab-actions';
-  import { ITEM_ICONS, itemOfOverviewTab, itemOfView } from '../tabs';
+  import { tabActions } from '../tab-actions';
+  import { tabBadge, tabSections } from '../tab-rows';
+  import { TAB_ID_PREFIX } from '../context-menus';
   import Icon from '../ui/Icon.svelte';
-  import ProjectLogo from '../ui/ProjectLogo.svelte';
   import HistoryArrows from './HistoryArrows.svelte';
   import SidebarToggle from './SidebarToggle.svelte';
 
@@ -38,14 +27,13 @@
   const tabs = tabActions();
 
   let width = $state(Math.min(MAX, Math.max(MIN, getPref('sidebarWidth', 240))));
-  let menuOpen = $state(false);
 
   // Hidden, the sidebar is a rail of icons (ATM-771): the pointer over it, or the keyboard's focus in it, shows the
-  // whole sidebar over the page until both have left it (and the scope's menu is closed); nothing is kept
+  // whole sidebar over the page until both have left it; nothing is kept
   let hovering = $state(false);
   let focused = $state(false);
-  // The pointer shows it once it rests on the rail a moment, so a quick click on a rail icon opens that icon's item
-  // rather than landing on the sidebar shown over it
+  // The pointer shows it once it rests on the rail a moment, so a quick click on a rail icon shows that tab rather than
+  // landing on the sidebar shown over it
   const HOVER_DELAY = 250;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   function onzoneenter() {
@@ -60,10 +48,9 @@
   onMount(() => () => clearTimeout(hoverTimer));
   function onzonepointerdown() {
     byPointer = true;
-    // A click on the rail itself: its item, not the sidebar
     if (!hovering) clearTimeout(hoverTimer);
   }
-  const peeking = $derived(!dashboard.sidebarOpen && (hovering || focused || menuOpen));
+  const peeking = $derived(!dashboard.sidebarOpen && (hovering || focused));
   // A focus a click gives isn't the keyboard's: it would hold the sidebar shown after the pointer left
   let byPointer = false;
   function onfocusin() {
@@ -72,64 +59,35 @@
   }
   function onfocusout(e: FocusEvent) {
     const to = e.relatedTarget as Node | null;
-    const zone = e.currentTarget as HTMLElement;
-    if (!to || (!zone.contains(to) && !document.getElementById('app-sidebar-scopes')?.contains(to))) focused = false;
+    if (!to || !(e.currentTarget as HTMLElement).contains(to)) focused = false;
   }
   function onzonekeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && peeking && !menuOpen) {
+    if (e.key === 'Escape' && peeking) {
       focused = false;
       hovering = false;
       (document.activeElement as HTMLElement | null)?.blur();
     }
   }
 
-  // The active tab's page's scope: a project's, All's, or none (the landing page's choice, the new tab)
-  const pageScope = $derived<Scope | undefined>(
-    dashboard.route.page === 'project' ? dashboard.route.id : dashboard.route.page === 'overview' ? null : undefined,
-  );
-  // The scope chosen by hand, and on what (the preferences' at the start: it holds on the first tab until it changes)
-  let choice = $state<ScopeChoice | null>(null);
-  // The scope shown last: a page of no scope keeps it (a plain variable: only the scope's own derivation writes it)
-  let last: Scope = null;
-  let started = false;
-  $effect(() => {
-    if (started || !dashboard.projectsLoaded) return;
-    started = true;
-    const saved = getPref('sidebarScope', '');
-    if (saved !== '' || pageScope === undefined)
-      choice = { scope: scopeFromPref(saved, dashboard.projects), tab: appTabs.active, pageScope };
-  });
-  const scope = $derived.by(() => (last = sidebarScope(pageScope, appTabs.active, choice, last)));
-  // A switch of tab ends a choice by hand (§2.1): back on its tab, the scope follows the page again
-  $effect(() => {
-    const active = appTabs.active;
-    untrack(() => {
-      if (choice && choice.tab !== active) choice = null;
-    });
-  });
-  const scoped = $derived(scope === null ? null : dashboard.projects.find((p) => p.id === scope));
-  // The item the active tab shows, when its page is the sidebar's scope's
-  const currentItem = $derived(
-    pageScope !== scope || pageScope === undefined
-      ? null
-      : pageScope === null
-        ? itemOfOverviewTab(dashboard.overviewTab)
-        : itemOfView(dashboard.tab),
+  const sections = $derived(tabSections(appTabs.tabs));
+  // Each project's color, as All projects' board gives it (ATM-795): the mark at a row's left edge
+  const colors = $derived(
+    projectColors(
+      dashboard.projects.map((p) => p.id),
+      dashboard.projectColorPicks,
+    ),
   );
 
-  function choose(next: Scope) {
-    choice = { scope: next, tab: appTabs.active, pageScope };
-    setPref('sidebarScope', scopePref(next));
+  /** How a row names a project: its key, else its name as its page titles it (as the strip's tabs, T-525) */
+  function naming(id: string): ProjectNaming | undefined {
+    const listed = dashboard.projects.find((p) => p.id === id);
+    return listed ? { key: listed.summary?.key, name: dashboard.nameOf(id) ?? listed.name } : undefined;
   }
-
-  /** The item's badge: Code Reviews, the reviews waiting on you (the scope's: All's sums its projects'); Inbox, the
-   * items waiting in it (a project's, ATM-762) */
-  function badgeOf(item: Item): number {
-    if (item === 'inbox') return scope === null ? 0 : inboxOpen(scoped ?? undefined);
-    if (item !== 'reviews') return 0;
-    return scope === null
-      ? dashboard.projects.reduce((n, p) => n + reviewsWaiting(p), 0)
-      : reviewsWaiting(scoped ?? undefined);
+  const shownOf = (tab: AppTab) => tabTitle(tab.address, naming);
+  function colorOf(tab: AppTab): string | undefined {
+    const id = tabProject(tab.address);
+    const index = id === null ? undefined : colors.get(id);
+    return index === undefined ? undefined : projectColor(index);
   }
 
   // Whether macOS's traffic lights sit over its top strip (they are at the window's left end)
@@ -151,32 +109,82 @@
     };
   });
 
-  /** A project's progress as its overview card counts it (T-533): the active sprint's, else the whole project's (the
-   * skipped tasks counted as neither), with what it counts in words */
-  function progressOf(project: ProjectEntry): { percent: number; text: string } {
-    const s = project.summary;
-    if (!s) return { percent: 0, text: 'Progress not known yet' };
-    const sprint = s.active_sprint;
-    if (sprint) {
-      return {
-        percent: sprint.percent,
-        text: sprint.total
-          ? `${sprint.id}: ${sprint.done} of ${sprint.total} done (${sprint.percent}%)`
-          : `${sprint.id}: no tasks yet`,
-      };
-    }
-    const counted = s.total - s.skipped;
-    return {
-      percent: s.percent,
-      text: counted ? `${s.done} of ${counted} done (${s.percent}%)` : 'No tasks yet',
-    };
+  /** A middle click closes the tab, as in a browser's strip */
+  function onrowauxclick(e: MouseEvent, tab: AppTab) {
+    if (e.button !== 1) return;
+    e.preventDefault();
+    tabs.close(tab.id);
   }
 
-  /** An item: always a new tab, shown; ⌘-click, Ctrl-click or a middle click, in the background (⇧ brings it forward) */
-  function open(e: MouseEvent, address: string) {
-    if (e.button !== 0 && e.button !== 1) return;
-    e.preventDefault();
-    tabs.open(address, wantsNewTab(e) && inBackground(e));
+  // Dragging a row (CR-214): within its section, or into the other (pinning or unpinning it), with the pointer, as the
+  // strip's tabs are (T-532): WebKit, the app's webview, never starts HTML5 drag and drop from a button, and the
+  // window's own drop handling shows a copy cursor over it. Over a row's upper half, it lands before that row; over its
+  // lower half, after it; over a section's free space, at its end
+  const THRESHOLD = 5;
+  let press: { id: string; y: number; pointer: number } | null = null;
+  let dragged = $state<string | null>(null);
+  let over = $state<{ pinned: boolean; at: number } | null>(null);
+  /** A drag just ended: the click the browser may send after it isn't a select */
+  let justDragged = false;
+
+  /** Where a row dropped at the point (`x`, `y`) would go, or none outside the sections */
+  function targetAt(x: number, y: number): { pinned: boolean; at: number } | null {
+    const hit = document.elementFromPoint(x, y);
+    const sectionEl = hit?.closest<HTMLElement>('.app-sidebar-section');
+    if (!sectionEl) return null;
+    const pinned = sectionEl.id === 'app-sidebar-pinned';
+    const list = pinned ? sections.pinned : sections.open;
+    const rowEl = hit?.closest<HTMLElement>('.app-sidebar-tab');
+    if (!rowEl) return { pinned, at: list.length };
+    const index = list.findIndex((t) => t.id === rowEl.dataset.tab);
+    const box = rowEl.getBoundingClientRect();
+    return { pinned, at: index + (y > box.top + box.height / 2 ? 1 : 0) };
+  }
+
+  // A press follows the pointer on the window until it is let go: wherever the pointer goes, over a row, a section's
+  // free space or out of the sidebar
+  function onrowpointerdown(e: PointerEvent, tab: AppTab) {
+    if (e.button !== 0) return;
+    justDragged = false;
+    press = { id: tab.id, y: e.clientY, pointer: e.pointerId };
+    window.addEventListener('pointermove', onrowpointermove);
+    window.addEventListener('pointerup', onrowpointerup);
+    window.addEventListener('pointercancel', onrowpointerup);
+  }
+  onMount(() => () => stopFollowing());
+  function stopFollowing() {
+    window.removeEventListener('pointermove', onrowpointermove);
+    window.removeEventListener('pointerup', onrowpointerup);
+    window.removeEventListener('pointercancel', onrowpointerup);
+  }
+  function onrowpointermove(e: PointerEvent) {
+    if (!press || e.pointerId !== press.pointer) return;
+    if (dragged === null && Math.abs(e.clientY - press.y) < THRESHOLD) return;
+    dragged = press.id;
+    over = targetAt(e.clientX, e.clientY);
+  }
+  function onrowpointerup(e: PointerEvent) {
+    if (!press || e.pointerId !== press.pointer) return;
+    stopFollowing();
+    const id = dragged;
+    const target = over;
+    press = null;
+    dragged = null;
+    over = null;
+    if (id === null) return;
+    justDragged = true;
+    if (!target) return;
+    const list = target.pinned ? sections.pinned : sections.open;
+    const from = list.findIndex((t) => t.id === id);
+    // Within its own section, a row moved down leaves a gap above where it lands
+    tabs.place(id, target.pinned, from >= 0 && from < target.at ? target.at - 1 : target.at);
+  }
+  function onrowclick(tab: AppTab) {
+    if (justDragged) {
+      justDragged = false;
+      return;
+    }
+    tabs.select(tab.id);
   }
 
   // The edge: dragged, or the arrows with it focused, resizes the sidebar
@@ -204,31 +212,67 @@
   }
 </script>
 
-<!-- A scope's logo, name and what needs you, in the selector's button and in its menu -->
-{#snippet scopeLabel(project: ProjectEntry | null | undefined, inMenu: boolean)}
-  {#if project}
-    {@const waiting = needsYou(project)}
-    <ProjectLogo {project} size={18} />
-    <span class="app-sidebar-name">{project.name}</span>
-    {#if waiting}<span class="app-sidebar-badge" title="{waiting} need you">{waiting}</span>{/if}
-    {#if !project.missing}
-      {@const progress = progressOf(project)}
-      <span
-        class="project-option-bar app-sidebar-bar"
-        class:in-menu={inMenu}
-        role="img"
-        aria-label={progress.text}
-        title={progress.text}
-        data-percent={progress.percent}
-        ><span class="project-option-fill" style:width="{progress.percent}%"></span></span
+<!-- A section of rows: Pinned or Open, a tab list each -->
+{#snippet section(list: AppTab[], pinned: boolean, label: string, id: string)}
+  <div
+    class="app-sidebar-section"
+    class:pinned
+    class:drop-end={over?.pinned === pinned && over.at === list.length}
+    {id}
+    role="tablist"
+    aria-label={label}
+    aria-orientation="vertical"
+    tabindex="-1"
+  >
+    {#each list as tab, index (tab.id)}
+      {@const shown = shownOf(tab)}
+      {@const badge = tabBadge(tab.address, dashboard.projects)}
+      {@const color = colorOf(tab)}
+      {@const active = tab.id === appTabs.active}
+      <div
+        class="app-sidebar-tab"
+        class:current={active}
+        class:dragging={dragged === tab.id}
+        class:drop-before={over?.pinned === pinned && over.at === index}
+        data-tab={tab.id}
+        data-address={tab.address}
+        title={shown.title}
+        role="presentation"
+        style:--project-color={color}
       >
+        <!-- The tab itself, over the whole row (Enter and Space show it, as a button's click), named by its title; the
+             right-click menu finds it by its ID, as the strip's -->
+        <button
+          class="app-sidebar-tab-select"
+          id="{TAB_ID_PREFIX}{tab.id}"
+          role="tab"
+          aria-selected={active}
+          aria-labelledby="{TAB_ID_PREFIX}{tab.id}-label"
+          tabindex={active ? 0 : -1}
+          onclick={() => onrowclick(tab)}
+          onauxclick={(e) => onrowauxclick(e, tab)}
+          onpointerdown={(e) => onrowpointerdown(e, tab)}
+        ></button>
+        {#if color}<span class="app-sidebar-tab-mark" aria-hidden="true"></span>{/if}
+        <span class="app-sidebar-icon"><Icon name={shown.icon} size={16} /></span>
+        <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label">{shown.title}</span>
+        {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
+        <button
+          class="app-sidebar-tab-close"
+          aria-label="Close {shown.title}"
+          title="Close"
+          tabindex="-1"
+          onclick={(e) => {
+            e.stopPropagation();
+            tabs.close(tab.id);
+          }}><Icon name="x" size={14} /></button
+        >
+      </div>
+    {/each}
+    {#if pinned && list.length === 0}
+      <p class="app-sidebar-empty" id="app-sidebar-pinned-empty">Drag a tab here, or right-click it ▸ Pin</p>
     {/if}
-  {:else}
-    {@const waiting = dashboard.projects.reduce((n, p) => n + needsYou(p), 0)}
-    <span class="app-sidebar-icon"><Icon name="layout-grid" size={18} /></span>
-    <span class="app-sidebar-name">All projects</span>
-    {#if waiting}<span class="app-sidebar-badge" title="{waiting} need you">{waiting}</span>{/if}
-  {/if}
+  </div>
 {/snippet}
 
 <!-- The rail and the sidebar it shows: the pointer leaving both, or the focus, hides it again (ATM-771) -->
@@ -243,48 +287,38 @@
   onkeydown={onzonekeydown}
 >
   {#if !dashboard.sidebarOpen}
-    <!-- Hidden: a rail at the window's left edge, under the title bar, with the scope's icon and its items' icons -->
+    <!-- Hidden: a rail at the window's left edge, under the title bar, the tabs' icons in a column, pinned first -->
     <nav class="app-sidebar-rail" id="app-sidebar-rail" aria-label="Sidebar, hidden: point at it to show it">
-      <span
-        class="app-sidebar-rail-scope"
-        id="app-sidebar-rail-scope"
-        data-scope={scope ?? ''}
-        title={scope === null ? 'All projects' : (scoped?.name ?? scope)}
-      >
-        {#if scope !== null && scoped}<ProjectLogo project={scoped} size={20} />{:else}<Icon
-            name="layout-grid"
-            size={18}
-          />{/if}
-      </span>
-      <ul class="app-sidebar-rail-list">
-        {#each itemsOf(scope) as item (item)}
-          {@const address = itemAddress(dashboard.workspace, scope, item)}
-          {@const badge = badgeOf(item)}
-          {#if address}
-            <li>
-              <a
-                class="app-sidebar-rail-item"
-                class:current={currentItem === item}
-                aria-current={currentItem === item ? 'page' : undefined}
-                aria-label={badge ? `${ITEM_NAMES[item]} (${badge} waiting for you)` : ITEM_NAMES[item]}
-                title={ITEM_NAMES[item]}
-                href={address}
-                data-item={item}
-                onclick={(e) => open(e, address)}
-                onauxclick={(e) => open(e, address)}
-                ><Icon name={ITEM_ICONS[item]} size={18} />{#if badge}<span class="app-sidebar-rail-badge">{badge}</span
-                  >{/if}</a
-              >
-            </li>
-          {/if}
-        {/each}
-      </ul>
+      {#each [sections.pinned, sections.open] as list, at (at)}
+        {#if list.length}
+          <ul class="app-sidebar-rail-list" class:pinned={at === 0}>
+            {#each list as tab (tab.id)}
+              {@const shown = shownOf(tab)}
+              {@const badge = tabBadge(tab.address, dashboard.projects)}
+              <li>
+                <button
+                  class="app-sidebar-rail-item"
+                  class:current={tab.id === appTabs.active}
+                  aria-current={tab.id === appTabs.active ? 'page' : undefined}
+                  aria-label={badge ? `${shown.title} (${badge} waiting for you)` : shown.title}
+                  title={shown.title}
+                  data-tab={tab.id}
+                  style:--project-color={colorOf(tab)}
+                  onclick={() => tabs.select(tab.id)}
+                  ><Icon name={shown.icon} size={18} />{#if badge}<span class="app-sidebar-rail-badge">{badge}</span
+                    >{/if}</button
+                >
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      {/each}
     </nav>
   {/if}
   {#if dashboard.sidebarOpen || peeking}
-    <nav class="app-sidebar" class:peeking id="app-sidebar" aria-label="Sidebar" style:width="{width}px">
-      <!-- Its top strip, the title bar's height (T-535): room for macOS's traffic lights, then the sidebar button; its
-         free space drags the window, as the title bar's does -->
+    <nav class="app-sidebar" class:peeking id="app-sidebar" aria-label="Tabs" style:width="{width}px">
+      <!-- Its top strip, the title bar's height (T-535): room for macOS's traffic lights, then the sidebar button,
+           Back and Forward (Hakan, ATM-833); its free space drags the window, as the title bar's does -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="app-sidebar-top"
@@ -292,97 +326,19 @@
         id="app-sidebar-top"
         onmousedown={onBarMouseDown}
       >
-        <!-- Back and Forward left of the toggle (ATM-695), as in the title bar while the sidebar is closed -->
-        <HistoryArrows />
         <SidebarToggle />
+        <HistoryArrows />
       </div>
-      <!-- The scope (§2.1): All projects, then the workspace's projects; missing ones dimmed and not chosen. Its list
-         floats over the window under the button (Bits UI's portal, ATM-774): never clipped by the sidebar or its
-         width, over its edge when the sidebar is narrow -->
-      <DropdownMenu.Root bind:open={menuOpen}>
-        <DropdownMenu.Trigger>
-          {#snippet child({ props })}
-            <button
-              {...props}
-              class="app-sidebar-item app-sidebar-scope"
-              id="app-sidebar-scope"
-              data-scope={scope ?? ''}
-              aria-label="Scope: {scope === null ? 'All projects' : (scoped?.name ?? scope)}; choose another"
-              >{@render scopeLabel(scope === null ? null : scoped, false)}<span class="app-sidebar-chevron"
-                ><Icon name="chevron-down" size={14} /></span
-              ></button
-            >
-          {/snippet}
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content
-            side="bottom"
-            align="start"
-            sideOffset={4}
-            collisionPadding={8}
-            preventScroll={false}
-            aria-label="Scopes"
-          >
-            {#snippet child({ props, wrapperProps })}
-              <!-- Its wrapper is what is placed over the window: over the sidebar, the page's header and the sidebar
-                   shown from the rail (60), whatever z-index Bits UI read for it -->
-              <div {...wrapperProps} style:z-index="70">
-                <div {...props} class="app-sidebar-scopes" id="app-sidebar-scopes">
-                  <DropdownMenu.Item onSelect={() => choose(null)}>
-                    {#snippet child({ props })}
-                      <button
-                        {...props}
-                        class="app-sidebar-item"
-                        class:current={scope === null}
-                        aria-current={scope === null ? 'true' : undefined}
-                        data-scope="">{@render scopeLabel(null, true)}</button
-                      >
-                    {/snippet}
-                  </DropdownMenu.Item>
-                  {#each dashboard.projects as project (project.id)}
-                    <DropdownMenu.Item disabled={project.missing} onSelect={() => choose(project.id)}>
-                      {#snippet child({ props })}
-                        <button
-                          {...props}
-                          class="app-sidebar-item"
-                          class:current={scope === project.id}
-                          class:missing={project.missing}
-                          aria-current={scope === project.id ? 'true' : undefined}
-                          title={project.missing ? `${project.path}: not found` : project.path}
-                          data-scope={project.id}>{@render scopeLabel(project, true)}</button
-                        >
-                      {/snippet}
-                    </DropdownMenu.Item>
-                  {/each}
-                </div>
-              </div>
-            {/snippet}
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>
-      <!-- The scope's items (§2.2): each a link to its page, opened in a new tab -->
-      <ul class="app-sidebar-list" aria-label="{scope === null ? 'All projects' : (scoped?.name ?? scope)}: pages">
-        {#each itemsOf(scope) as item (item)}
-          {@const address = itemAddress(dashboard.workspace, scope, item)}
-          {@const badge = badgeOf(item)}
-          {#if address}
-            <li>
-              <a
-                class="app-sidebar-item app-sidebar-link"
-                class:current={currentItem === item}
-                aria-current={currentItem === item ? 'page' : undefined}
-                href={address}
-                data-item={item}
-                onclick={(e) => open(e, address)}
-                onauxclick={(e) => open(e, address)}
-                ><span class="app-sidebar-icon"><Icon name={ITEM_ICONS[item]} size={16} /></span>
-                <span class="app-sidebar-name">{ITEM_NAMES[item]}</span>
-                {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}</a
-              >
-            </li>
-          {/if}
-        {/each}
-      </ul>
+      <!-- New Tab (and ⌘T, File ▸ New Tab): the chooser of scope and item, a new open tab at the bottom of Open -->
+      <button class="app-sidebar-item app-sidebar-new" id="app-sidebar-new" onclick={() => tabs.open()}
+        ><span class="app-sidebar-icon"><Icon name="plus" size={16} /></span><span class="app-sidebar-name"
+          >New Tab</span
+        ></button
+      >
+      <h2 class="app-sidebar-heading" id="app-sidebar-pinned-heading">Pinned</h2>
+      {@render section(sections.pinned, true, 'Pinned tabs', 'app-sidebar-pinned')}
+      <h2 class="app-sidebar-heading open" id="app-sidebar-open-heading">Open</h2>
+      {@render section(sections.open, false, 'Open tabs', 'app-sidebar-open')}
       <!-- The edge: drag it, or focus it and use the arrows, to resize -->
       <button
         class="app-sidebar-edge"
@@ -397,13 +353,15 @@
 </div>
 
 <style>
-  /* A column of the window's full height, as Notion's (T-535): the title bar is only over the area right of it */
+  /* A column of the window's full height, as Notion's (T-535): the title bar is only over the area right of it. Its
+     sections share the height: Pinned up to half of it, Open the rest, each scrolling itself */
   .app-sidebar {
     background: var(--surface2);
     border-right: 1px solid var(--border);
     bottom: 0;
+    display: flex;
+    flex-direction: column;
     left: 0;
-    overflow-y: auto;
     padding: 0 var(--space-2) var(--space-3);
     position: fixed;
     top: 0;
@@ -437,22 +395,24 @@
     width: 44px;
     z-index: 30;
   }
-  .app-sidebar-rail-scope {
-    align-items: center;
-    color: var(--text-muted);
-    display: inline-flex;
-  }
   .app-sidebar-rail-list {
-    border-top: 1px solid var(--border);
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
     list-style: none;
     margin: 0;
-    padding: var(--space-3) 0 0;
+    padding: 0;
+  }
+  /* The line between the pinned tabs' icons and the open ones' */
+  .app-sidebar-rail-list.pinned {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: var(--space-3);
   }
   .app-sidebar-rail-item {
     align-items: center;
+    background: none;
+    border: none;
+    border-left: 2px solid var(--project-color, transparent);
     border-radius: var(--radius-md);
     color: var(--text-muted);
     display: inline-flex;
@@ -480,33 +440,63 @@
     right: calc(-1 * var(--space-1));
     top: calc(-1 * var(--space-1));
   }
-  /* Its top strip: the title bar's height and colour, the button on its middle line, pinned while the list scrolls */
+  /* Its top strip: the title bar's height and color, the buttons on its middle line */
   .app-sidebar-top {
     align-items: center;
     background: var(--surface2);
     display: flex;
+    flex: none;
     height: 40px;
     margin: 0 calc(-1 * var(--space-2)) var(--space-3);
     padding: 0 var(--space-3);
-    position: sticky;
-    top: 0;
     user-select: none;
-    z-index: 1;
   }
   /* macOS's traffic lights sit over the strip's left end (trafficLightPosition in tauri.conf.json) */
   .app-sidebar-top.system-buttons {
     padding-left: 88px;
   }
-  .app-sidebar-list {
+  .app-sidebar-heading {
+    color: var(--text-muted);
+    flex: none;
+    font-size: var(--text-2xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    margin: var(--space-4) var(--space-3) var(--space-1);
+    text-transform: uppercase;
+  }
+  /* The line between Pinned and Open */
+  .app-sidebar-heading.open {
     border-top: 1px solid var(--border);
+    margin-top: var(--space-3);
+    padding-top: var(--space-4);
+  }
+  .app-sidebar-section {
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
-    list-style: none;
-    margin: var(--space-3) 0 0;
-    padding: var(--space-3) 0 0;
+    min-height: 0;
+    outline: none;
+    overflow-y: auto;
   }
-  .app-sidebar-item {
+  /* Pinned never pushes Open out of reach: half the height at most, then it scrolls */
+  .app-sidebar-section.pinned {
+    flex: 0 1 auto;
+    max-height: 50%;
+  }
+  .app-sidebar-section:not(.pinned) {
+    flex: 1 1 0;
+  }
+  .app-sidebar-section.drop-end {
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .app-sidebar-empty {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+  }
+  .app-sidebar-item,
+  .app-sidebar-tab {
     align-items: center;
     background: none;
     border: none;
@@ -514,58 +504,72 @@
     color: var(--text);
     display: grid;
     font-size: var(--text-sm);
-    gap: var(--space-1) var(--space-2);
-    grid-template-columns: auto 1fr auto;
+    gap: var(--space-2);
+    grid-template-columns: auto 1fr auto auto;
     padding: var(--space-2) var(--space-3);
+    position: relative;
     text-align: left;
-    text-decoration: none;
     width: 100%;
   }
-  .app-sidebar-item:hover:not(:disabled),
-  .app-sidebar-item[data-highlighted] {
+  .app-sidebar-new {
+    flex: none;
+  }
+  .app-sidebar-tab {
+    cursor: default;
+    user-select: none;
+  }
+  /* The tab's button covers the row; what is drawn over it lets clicks through to it, but ×, which is its own */
+  .app-sidebar-tab-select {
+    background: none;
+    border: none;
+    border-radius: inherit;
+    inset: 0;
+    padding: 0;
+    position: absolute;
+  }
+  .app-sidebar-tab-select:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .app-sidebar-tab > :not(.app-sidebar-tab-select, .app-sidebar-tab-close) {
+    pointer-events: none;
+  }
+  .app-sidebar-tab-close {
+    position: relative;
+  }
+  .app-sidebar-item:hover,
+  .app-sidebar-tab:hover {
     background: var(--surface);
   }
-  .app-sidebar-item.current {
+  .app-sidebar-tab.current {
     background: var(--surface);
     font-weight: 600;
   }
-  .app-sidebar-item.missing {
+  .app-sidebar-tab.dragging {
     opacity: 0.5;
   }
-  /* The scope: a little larger, the chevron at its right end */
-  .app-sidebar-scope {
-    font-size: var(--text-md);
-    font-weight: 600;
-    grid-template-columns: auto 1fr auto auto;
+  .app-sidebar-tab.dragging .app-sidebar-tab-select {
+    cursor: grabbing;
   }
-  .app-sidebar-chevron {
-    color: var(--text-muted);
-    display: inline-flex;
-    grid-column: -2;
-    grid-row: 1;
+  /* Where a dragged row would land: a line above the row it goes before */
+  .app-sidebar-tab.drop-before {
+    box-shadow: inset 0 2px 0 var(--accent);
   }
-  /* The scope's list, floating over the window as the other menus do (app.css .menu's look): its own width whatever
-     the sidebar's, at least the button's; Bits UI's wrapper places it */
-  .app-sidebar-scopes {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    box-shadow: 0 8px 24px color-mix(in srgb, var(--overlay) 60%, transparent);
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    max-height: 70vh;
-    max-width: 360px;
-    min-width: max(240px, var(--bits-dropdown-menu-anchor-width, 0px));
-    overflow-y: auto;
-    padding: var(--space-2);
-    z-index: 50;
+  /* The project's color, a mark at the row's left edge (ATM-795) */
+  .app-sidebar-tab-mark {
+    background: var(--project-color);
+    border-radius: var(--radius-pill);
+    bottom: var(--space-2);
+    left: 0;
+    position: absolute;
+    top: var(--space-2);
+    width: 3px;
   }
   .app-sidebar-icon {
     color: var(--text-muted);
     display: inline-flex;
   }
-  .app-sidebar-link.current .app-sidebar-icon {
+  .app-sidebar-tab.current .app-sidebar-icon {
     color: var(--accent);
   }
   .app-sidebar-name {
@@ -582,13 +586,25 @@
     font-weight: 600;
     padding: 0 var(--space-2);
   }
-  /* The progress bar, the project chooser's, on its own line under the name. Its track is drawn in the border's colour:
-     the chooser's (--surface2) is the sidebar's own background, so a project at 0% (a sprint just started) showed no
-     bar at all (T-533) */
-  .app-sidebar-bar {
-    background: var(--border);
-    grid-column: 2 / -1;
-    width: 100%;
+  /* × on hover (and on the row shown, which is where the keyboard is) */
+  .app-sidebar-tab-close {
+    align-items: center;
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    display: inline-flex;
+    grid-column: 4;
+    padding: var(--space-1);
+    visibility: hidden;
+  }
+  .app-sidebar-tab:hover .app-sidebar-tab-close,
+  .app-sidebar-tab:focus-within .app-sidebar-tab-close {
+    visibility: visible;
+  }
+  .app-sidebar-tab-close:hover {
+    background: var(--surface2);
+    color: var(--text);
   }
   .app-sidebar-edge {
     background: none;

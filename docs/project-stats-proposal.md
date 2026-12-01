@@ -86,7 +86,7 @@ The vocabulary is what the About dialog shows today; it moves here in full and t
 | **Duration** | earliest task start to the latest completion; *ongoing* (to now) while tasks are open | `started_at`, `completed_at` | tasks without `started_at` are left out of the start |
 | **Tasks** | total, with done / open / skipped in the tooltip | tasks + `meta.archived` | — |
 | **Phases** | count, with *N finished* | tasks | — |
-| **Task commits** | tasks with a recorded commit, labelled *task commits* | `commit` | each task records only its **last** atm commit, so fix-up and chore commits aren't counted; the label and its tooltip say so (*one per task: the commit atm made when finishing it*). No git calls |
+| **Task commits** | tasks with a recorded commit, labeled *task commits* | `commit` | each task records only its **last** atm commit, so fix-up and chore commits aren't counted; the label and its tooltip say so (*one per task: the commit atm made when finishing it*). No git calls |
 | **Pull requests** | distinct PR numbers on tasks | `pr.number` | only PRs recorded with `atm pr`; direct-workflow projects show *–* |
 | **Agent time** | the sum of work spans, parallel agents adding up | `timeuse.ts` (T-245) | interactive tasks include working with you; the tooltip splits *alone* / *with you* |
 | **Most at once** | the most agents working at the same moment | work spans | from `started_by`; parallel sessions of one person count apart |
@@ -120,7 +120,7 @@ reopened tasks (the latest attempt).
 ## 6. Decisions
 
 1. **Where:** a *Project* tab, with the About link and a line on the All projects cards. *(agreed)*
-2. **Commits:** task commits only, labelled and explained as such. *(agreed)*
+2. **Commits:** task commits only, labeled and explained as such. *(agreed)*
 3. **Agents:** no grouping by kind; one line with the number of sessions. *(agreed)*
 4. **Time per task:** a histogram of all tasks, alone and with you stacked, with the 5 slowest listed. *(agreed)*
 5. **About dialog:** keeps a short vocabulary, with a *Project details* link to the tab. *(agreed)*

@@ -55,9 +55,9 @@ describe('groupList (T-323)', () => {
   });
 
   it("by label: meta.labels' text and order; a task with several is in each; those with none last", () => {
-    const labelled = [{ ...tasks[0], labels: ['ux', 'api'] }, { ...tasks[1], labels: ['api'] }, tasks[2]];
+    const labeled = [{ ...tasks[0], labels: ['ux', 'api'] }, { ...tasks[1], labels: ['api'] }, tasks[2]];
     const v = vocabulary({ labels: [{ id: 'ux', label: 'UX' }] });
-    const groups = groupList(labelled, 'label', model, v);
+    const groups = groupList(labeled, 'label', model, v);
     expect(shape(groups)).toEqual([
       ['ux', ['T-001']],
       ['api', ['T-001', 'T-002']],

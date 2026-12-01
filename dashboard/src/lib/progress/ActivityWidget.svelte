@@ -23,7 +23,7 @@
   import InfoTip from '../ui/InfoTip.svelte';
 
   // A project's Activity by default. The overview's (T-328) gives every project's tasks and claims (`source`, with
-  // the default vocabulary's statuses, and the same tasks by project with the projects' colours), its own period
+  // the default vocabulary's statuses, and the same tasks by project with the projects' colors), its own period
   // (`view`) and how to open a task (`onopen`)
   let {
     source = undefined,
@@ -46,7 +46,7 @@
   } = $props();
   const tasks = $derived(source ? source.tasks : dashboard.history);
   const claims = $derived(source ? source.claims : dashboard.claims);
-  // The overview's charts are by project, in the projects' colours (T-328 review)
+  // The overview's charts are by project, in the projects' colors (T-328 review)
   const charted = $derived(source ? source.byProject : tasks);
   const colors = $derived(new Map(source?.projects.map((p) => [p.name, p.color]) ?? []));
   const group = $derived(
@@ -157,7 +157,7 @@
         <svg class="sparkline" width={W} height={H} viewBox="0 0 {W} {H}" aria-hidden="true">
           {#each series.buckets as b, i (b.start)}
             {#if b.completed.length && group}
-              <!-- On the overview, stacked by project in their colours (T-328 review) -->
+              <!-- On the overview, stacked by project in their colors (T-328 review) -->
               {#each group.order.filter((p) => b.byType[p]) as p, j (p)}
                 {@const below = group.order
                   .filter((q) => b.byType[q])
@@ -200,7 +200,7 @@
             <InfoTip label="activity">
               <p>
                 {#if source}
-                  Every project shown, together, archived tasks included, in a colour each. All times are for the chosen
+                  Every project shown, together, archived tasks included, in a color each. All times are for the chosen
                   period.
                 {:else}
                   The whole project, archived tasks included: the search and filters don't apply here. All times are for

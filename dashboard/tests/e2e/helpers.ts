@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test as base, expect, type Page, type Route } from '@playwright/test';
 import { compmdVersion } from '../../build/compmd';
+import type { KeptTabs } from '../../src/lib/api/shell';
 import type { FilterGroup } from '../../src/lib/filters';
 import { PREFS_KEY } from '../../src/lib/prefs';
 import type { ViewId } from '../../src/lib/tabs';
@@ -27,6 +28,10 @@ const AGENT_SKILLS = ['atm-do-task', 'atm-serve'];
 const WORKSPACE_PROJECTS = /\/api\/v2\/workspaces\/[^/]+\/projects(\?.*)?$/;
 const V1_TASKS = /\/api\/v1\/projects\/([^/]+)\/tasks(\?.*)?$/;
 const V1_STATS = /\/api\/v1\/projects\/([^/]+)\/stats(\?.*)?$/;
+/** A project's timeline (ATM-816) */
+const V1_TIMELINE = /\/api\/v1\/projects\/([^/]+)\/timeline(\?.*)?$/;
+/** All projects' timeline (ATM-816, the default workspace's) */
+const ALL_TIMELINE = /\/api\/timeline(\?.*)?$/;
 /** A project's documents route: a file (`?path=`), or without a path its documents' listing (ATM-766) */
 const V1_DOCUMENTS = /\/api\/v1\/projects\/([^/]+)\/documents(\?|$)/;
 const V1_FILES = /\/api\/v1\/projects\/([^/]+)\/files\?/;
@@ -46,6 +51,22 @@ export interface FixtureInboxItem {
   tasks?: string[];
   created_at?: string;
   created_by?: string;
+  from_project?: string;
+  /** Its thread (ATM-812), and what atm works out of it on each answer */
+  replies?: { id: string; kind: string; body: string; by?: string; answers?: string; open?: boolean }[];
+  open_questions?: string[];
+  waiting_on_requester?: boolean;
+}
+
+/** An item's thread as atm answers it: each question open until an answer names it, the open ones, and whether one
+ * waits on the requester (the item still open) */
+function withThread(item: FixtureInboxItem): FixtureInboxItem {
+  const replies = item.replies ?? [];
+  const answered = new Set(replies.filter((r) => r.kind === 'answer').map((r) => r.answers));
+  for (const r of replies) if (r.kind === 'question') r.open = !answered.has(r.id);
+  item.open_questions = replies.filter((r) => r.kind === 'question' && r.open).map((r) => r.id);
+  item.waiting_on_requester = item.state === 'created' && item.open_questions.length > 0;
+  return item;
 }
 
 /** A file as the documents route answers it (docs/multi-project-api.md §2.6): Markdown by default, as it is */
@@ -195,6 +216,34 @@ export function asStats(body: string, archive: string | null, query: URLSearchPa
     const answer = JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', ...JSON.parse(r.stdout) });
     statsCache.set(key, answer);
     return answer;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Timelines already worked out, by the files and the window they are of */
+const timelineCache = new Map<string, string>();
+
+/**
+ * GET …/projects/<id>/timeline for a project holding `body` (and `archive`), for the window and bucket `query` asks
+ * (ATM-816): atm-cli's own (`atm project timeline --json`), so the page is tested against atm's answer.
+ */
+export function asTimeline(body: string, archive: string | null, query: URLSearchParams): string {
+  const key = JSON.stringify([body, archive, query.toString(), atmNow]);
+  const cached = timelineCache.get(key);
+  if (cached !== undefined) return cached;
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-timeline-'));
+  try {
+    mkdirSync(path.join(dir, '.agentic-task-manager'));
+    writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
+    if (archive !== null) writeFileSync(path.join(dir, '.agentic-task-manager/tasks-archive.json'), archive);
+    const args = ['project', 'timeline', '--json'];
+    for (const name of ['from', 'to', 'bucket']) if (query.get(name)) args.push(`--${name}`, query.get(name)!);
+    const [program, ...rest] = atm(args);
+    const r = spawnSync(program, rest, { cwd: dir, encoding: 'utf8', maxBuffer: 64 << 20, env: atmEnv(dir) });
+    if (r.status !== 0) throw new Error(`atm project timeline failed: ${r.error?.message ?? r.stderr}`);
+    timelineCache.set(key, r.stdout);
+    return r.stdout;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -429,6 +478,8 @@ export class TasksServer {
    * asked for, in order ('' for every document) */
   private documentList: { documents: unknown[]; submodules: unknown[]; more: number; git?: boolean } | null = null;
   documentListRequests: string[] = [];
+  /** The timelines asked for (ATM-817): each request's window and bucket, as its query */
+  timelineRequests: string[] = [];
   setDocumentList(listing: { documents: unknown[]; submodules?: unknown[]; more?: number; git?: boolean }) {
     this.documentList = { submodules: [], more: 0, ...listing };
   }
@@ -481,6 +532,8 @@ export class TasksServer {
   /** The default project's inbox (ATM-762), and its archive, newest first; atm's rules for its changes, played */
   inbox: FixtureInboxItem[] = [];
   inboxArchive: FixtureInboxItem[] = [];
+  /** What the default project's *Asked of you* answers (ATM-814): items it left in other projects, waiting on it */
+  askedOfYou: { project: string; project_name: string; item: FixtureInboxItem }[] = [];
   /** The inbox listings asked for (their query), and the changes the page sent with their session token */
   inboxRequests: string[] = [];
   inboxChanges: { method: string; path: string; body: unknown; session: string | undefined }[] = [];
@@ -493,10 +546,32 @@ export class TasksServer {
       | { edit: [string, string] }
       | {
           decide: [string, { decision?: string; reason?: string }];
-        },
+        }
+      | { reply: [string, { kind?: string; body?: string; answers?: string }] },
   ): [number, unknown] {
+    if ('reply' in op) {
+      const [id, reply] = op.reply;
+      const item = this.inbox.find((i) => i.id === id);
+      if (!item) return [404, { error: `no item ${id}` }];
+      if (!reply.body?.trim()) return [400, { error: 'a reply needs some text' }];
+      if (reply.kind === 'question' && item.state !== 'created')
+        return [403, { error: `${id} isn't open: no more questions` }];
+      if (reply.kind === 'answer' && !item.replies?.some((r) => r.id === reply.answers && r.kind === 'question'))
+        return [404, { error: `no question ${reply.answers ?? ''}` }];
+      const replies = (item.replies ??= []);
+      const made = {
+        id: `r${replies.length + 1}`,
+        kind: reply.kind ?? 'note',
+        body: reply.body.trim(),
+        by: 'Ana',
+        ...(reply.answers ? { answers: reply.answers } : {}),
+      };
+      replies.push(made);
+      withThread(item);
+      return [201, { reply: made }];
+    }
     if ('list' in op) {
-      const all = op.list.archived ? this.inboxArchive : this.inbox;
+      const all = (op.list.archived ? this.inboxArchive : this.inbox).map(withThread);
       const state = op.list.state || 'created';
       const count = (s: string) => all.filter((i) => i.state === s).length;
       const items = state === 'all' ? all : all.filter((i) => i.state === state);
@@ -612,6 +687,26 @@ export class TasksServer {
     ];
   }
 
+  /**
+   * All projects' timeline for the window `query` asks (GET api/timeline, ATM-816): each listed project's sprints and
+   * releases from atm's own answer for it, named by its key (else its name), as atm serve puts them together; one that
+   * isn't a task file left out
+   */
+  allTimeline(query: URLSearchParams): string {
+    let window = { from: query.get('from') ?? '', to: query.get('to') ?? '' };
+    const projects = this.projectList()
+      .filter((p) => !p.missing)
+      .flatMap((p) => {
+        const body = p.id === this.projectId ? this.body : (this.others.get(p.id)?.body ?? null);
+        if (body === null || !isTaskFile(body)) return [];
+        const own = JSON.parse(asTimeline(body, p.id === this.projectId ? this.archiveBody : null, query));
+        window = { from: own.from, to: own.to };
+        const key = (p.summary as { key?: string } | null)?.key;
+        return [{ id: p.id, name: key || p.name, sprints: own.sprints, releases: own.releases }];
+      });
+    return JSON.stringify({ ...window, projects });
+  }
+
   /** Workspaces besides `default` (api/v2/workspaces), and the one opened last; their projects aren't served */
   private workspaceList: string[] = [];
   private recentWorkspace = 'default';
@@ -708,6 +803,24 @@ export class TasksServer {
         body: asStats(body, archive, url.searchParams),
       });
     });
+    await this.page.route(V1_TIMELINE, (route) => {
+      const url = new URL(route.request().url());
+      const id = decodeURIComponent(V1_TIMELINE.exec(url.href)![1]);
+      const body = id === this.projectId ? this.body : (this.others.get(id)?.body ?? null);
+      if (body === null || !isTaskFile(body))
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' });
+      this.timelineRequests.push(url.searchParams.toString());
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: asTimeline(body, id === this.projectId ? this.archiveBody : null, url.searchParams),
+      });
+    });
+    await this.page.route(ALL_TIMELINE, (route) => {
+      const url = new URL(route.request().url());
+      this.timelineRequests.push(url.searchParams.toString());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: this.allTimeline(url.searchParams) });
+    });
     const isDefault = (url: string, pattern: RegExp) => decodeURIComponent(pattern.exec(url)![1]) === this.projectId;
     await this.page.route(ARCHIVE_JSON, (route) => {
       const mine = isDefault(route.request().url(), ARCHIVE_JSON);
@@ -786,6 +899,8 @@ export class TasksServer {
       const url = new URL(request.url());
       const answer = ([status, body]: [number, unknown]) =>
         route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      // Asked of you (ATM-814): what other projects' inboxes ask about what this one left there
+      if (request.method() === 'GET' && rest === '/asked') return answer([200, { asked: this.askedOfYou }]);
       if (request.method() === 'GET') {
         this.inboxRequests.push(url.search);
         return answer(
@@ -797,6 +912,9 @@ export class TasksServer {
       const path = rest ?? '';
       const body = request.postDataJSON() as { text?: string; decision?: string; reason?: string };
       this.inboxChanges.push({ method: request.method(), path, body, session: request.headers()['x-atm-session'] });
+      const replied = /^\/?([^/]+)\/replies$/.exec(path);
+      if (request.method() === 'POST' && replied)
+        return answer(this.answerInbox({ reply: [decodeURIComponent(replied[1]), body as never] }));
       const [, item, decisions] = /^\/?([^/]*)(\/decisions)?$/.exec(path) ?? [];
       if (request.method() === 'POST' && !item) return answer(this.answerInbox({ add: body.text ?? '' }));
       if (request.method() === 'PATCH' && item && !decisions)
@@ -1004,9 +1122,9 @@ export class TasksServer {
   /** How many times the page asked the app for a project's tasks (`project_tasks`) */
   projectTaskRequests = 0;
   /** The tabs the window comes back with as the app starts (`restored_tabs`, T-518), answered once */
-  restoredTabs: { addresses: string[]; active: number } | null = null;
+  restoredTabs: KeptTabs | null = null;
   /** The tabs the page last kept for the next start (`save_tabs`) */
-  savedTabs: { addresses: string[]; active: number } | null = null;
+  savedTabs: KeptTabs | null = null;
   /** What the page told the app about what needs you (`needs_you`, T-518, T-520), in order: the workspace it shows,
    * and whether the badge and the notifications are on (the app reads the counts itself) */
   needsYouCalls: { workspace: string; badge: boolean; notify: boolean }[] = [];
@@ -1049,8 +1167,22 @@ export class TasksServer {
    * internals mocked, as `@tauri-apps/api/mocks` does), and the app's commands answer from the same data as the routes
    * (the default workspace's projects, their tasks as atm's views, claims, worktrees, search, logos). Requests the page
    * still makes to the server's routes are recorded in `httpRequests`: the app has none to answer them.
+   *
+   * `layout` (ATM-804): the layout chosen in Settings unless the page has one kept already. Project-focused by
+   * default, the layout with the tab strip most of the app's specs are about; `tab` for the tab-focused sidebar's
+   * (ATM-807); `null` for none chosen (the default's: project-focused).
    */
-  async asApp() {
+  async asApp({ layout = 'project' }: { layout?: 'project' | 'tab' | null } = {}) {
+    if (layout) {
+      await this.page.addInitScript((chosen) => {
+        try {
+          const kept = JSON.parse(localStorage.getItem('atm-dashboard') ?? '{}') as Record<string, unknown>;
+          if (!('layout' in kept)) localStorage.setItem('atm-dashboard', JSON.stringify({ ...kept, layout: chosen }));
+        } catch {
+          // No storage: the default layout
+        }
+      }, layout);
+    }
     this.page.on('request', (r) => {
       const { pathname } = new URL(r.url());
       if (/^\/(api|p)\//.test(pathname)) this.httpRequests.push(pathname);
@@ -1206,12 +1338,37 @@ export class TasksServer {
         if (typeof args.to === 'number') query.set('to', String(args.to));
         return { ok: views(asStats(body, project === this.projectId ? this.archiveBody : null, query)) };
       }
+      case 'project_timeline': {
+        if (!body || !isTaskFile(body)) return unknown;
+        const query = new URLSearchParams();
+        for (const name of ['from', 'to', 'bucket']) if (typeof args[name] === 'string') query.set(name, args[name]);
+        this.timelineRequests.push(query.toString());
+        return { ok: views(asTimeline(body, project === this.projectId ? this.archiveBody : null, query)) };
+      }
+      case 'timeline': {
+        const query = new URLSearchParams();
+        for (const name of ['from', 'to']) if (typeof args[name] === 'string') query.set(name, args[name]);
+        this.timelineRequests.push(query.toString());
+        return { ok: views(this.allTimeline(query)) };
+      }
       case 'project_reviews':
         return body ? { ok: this.reviewList ?? { reviews: [], you: 'Ana' } } : unknown;
+      // The documents, as their routes answer them (ATM-809's specs open them in the app)
+      case 'project_documents':
+        if (project !== this.projectId) return unknown;
+        this.documentListRequests.push(String(args.q ?? ''));
+        return { ok: this.listedDocuments(String(args.q ?? '')) };
+      case 'document': {
+        const found = project === this.projectId ? this.documents.get(String(args.path ?? '')) : undefined;
+        return found ? { ok: found } : { error: { kind: 'not_found', message: 'not in the project' } };
+      }
+      case 'inbox_asked':
+        return project === this.projectId ? { ok: { asked: this.askedOfYou } } : unknown;
       case 'project_inbox':
       case 'add_inbox_item':
       case 'edit_inbox_item':
-      case 'decide_inbox_item': {
+      case 'decide_inbox_item':
+      case 'reply_inbox_item': {
         if (project !== this.projectId) return unknown;
         const [status, answered] = this.answerInbox(
           command === 'project_inbox'
@@ -1220,7 +1377,9 @@ export class TasksServer {
               ? { add: String((args.item as { text?: string }).text ?? '') }
               : command === 'edit_inbox_item'
                 ? { edit: [String(args.id), String((args.edit as { text?: string }).text ?? '')] }
-                : { decide: [String(args.id), args.decision as { decision?: string; reason?: string }] },
+                : command === 'reply_inbox_item'
+                  ? { reply: [String(args.id), args.reply as { kind?: string; body?: string; answers?: string }] }
+                  : { decide: [String(args.id), args.decision as { decision?: string; reason?: string }] },
         );
         if (command !== 'project_inbox')
           this.inboxChanges.push({ method: command, path: String(args.id ?? ''), body: args, session: undefined });
@@ -1332,7 +1491,7 @@ export class TasksServer {
         return { ok: restored };
       }
       case 'save_tabs':
-        this.savedTabs = args.tabs as { addresses: string[]; active: number };
+        this.savedTabs = args.tabs as KeptTabs;
         return { ok: null };
       // A Reload (ATM-584): as the app, the window's tabs come back and its page loads again from the app's page (here
       // the test server's root, which serves the same page), never from the route it was at
@@ -1565,7 +1724,7 @@ export async function focusGraph(page: Page) {
   await page.locator('#graph-container').focus();
 }
 
-/** The Activity pill's bars and line as drawn (ATM-739): each bar's place, size and colour, and the line's path */
+/** The Activity pill's bars and line as drawn (ATM-739): each bar's place, size and color, and the line's path */
 export async function sparkline(page: Page): Promise<string[]> {
   const svg = page.locator('#activity-card svg.sparkline');
   await expect(svg).toBeVisible();

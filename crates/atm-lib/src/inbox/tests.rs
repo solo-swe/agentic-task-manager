@@ -85,6 +85,73 @@ fn a_person_adds_an_item_numbered_after_the_last_open_with_who_and_when() {
     assert_eq!(stored["version"], 1);
 }
 
+/// ATM-831: in a project with a key, its items are named with it (`ATM-IN-1`), and found by that name or `IN-1`;
+/// another project's key names no item here. The file keeps `IN-1`
+#[test]
+fn items_are_named_with_the_projects_key_and_found_by_either_name() {
+    let mut meta = serde_json::Map::new();
+    meta.insert("key".into(), json!("ATM"));
+    let store = MemoryStore::new(
+        vec![task(json!({"id": "T-1", "name": "One"}))],
+        vec![],
+        &meta,
+    )
+    .unwrap()
+    .with_inbox(
+        atm_common::inbox::empty_inbox(),
+        atm_common::inbox::empty_inbox(),
+    );
+    let mut p = Project::new(Box::new(store)).with_actor(Some(PERSON.to_string()));
+    let added = add(&mut p, "An idea", None).unwrap();
+    assert_eq!(
+        (&added["id"], &added["key"]),
+        (&json!("IN-1"), &json!("ATM-IN-1"))
+    );
+    assert!(
+        p.store().inbox(false).unwrap()["items"][0]
+            .get("key")
+            .is_none()
+    );
+    for name in ["ATM-IN-1", "atm-in-1", "IN-1"] {
+        assert_eq!(show(&p, name).unwrap()["key"], "ATM-IN-1", "{name}");
+    }
+    assert_eq!(
+        list(&p, Listing::Open, false).unwrap().items[0]["key"],
+        "ATM-IN-1"
+    );
+    assert_eq!(
+        edit(&mut p, "ATM-IN-1", "Edited").unwrap()["key"],
+        "ATM-IN-1"
+    );
+    // Another project's item: refused, naming whose it is; nothing changed
+    let error = discard(&mut p, "CMD-IN-1", "no").unwrap_err();
+    assert!(matches!(error, Error::Invalid(_)), "{error}");
+    assert_eq!(
+        error.to_string(),
+        "CMD-IN-1 is an item of CMD's inbox, not ATM's"
+    );
+    assert_eq!(show(&p, "IN-1").unwrap()["state"], "created");
+    // An unknown one is named with the key
+    assert_eq!(
+        show(&p, "IN-9").unwrap_err().to_string(),
+        "no inbox item ATM-IN-9"
+    );
+    let discarded = discard(&mut p, "atm-in-1", "Not now").unwrap();
+    assert_eq!(discarded["key"], "ATM-IN-1");
+    assert_eq!(
+        edit(&mut p, "IN-1", "Again").unwrap_err().to_string(),
+        "ATM-IN-1 is discarded: only a created item can be edited"
+    );
+    // In a project without a key, a key names another project's item
+    let mut plain = empty(PERSON);
+    add(&mut plain, "x", None).unwrap();
+    assert_eq!(show(&plain, "IN-1").unwrap()["key"], "IN-1");
+    assert_eq!(
+        show(&plain, "ATM-IN-1").unwrap_err().to_string(),
+        "ATM-IN-1 is an item of ATM's inbox, not this project's"
+    );
+}
+
 #[test]
 fn an_agent_can_t_add_to_the_inbox() {
     let mut p = empty(AGENT);
@@ -109,7 +176,10 @@ fn an_agent_of_another_project_adds_an_item_with_its_origin() {
     assert_eq!(item["created_by"], AGENT);
     assert_eq!(item["from_project"], "LFB");
     assert_eq!(item["text"], "A finding in your API\nDetails.");
-    assert_eq!(p.store().inbox(false).unwrap()["items"][0], item);
+    // Kept as given out, but for its name, which is derived (ATM-831)
+    let stored = p.store().inbox(false).unwrap()["items"][0].clone();
+    assert!(stored.get("key").is_none());
+    assert_eq!(keyed(None, stored), item);
     // A person of another project too, recorded the same way
     let mut q = empty(PERSON);
     let by_person = add(&mut q, "Seen from elsewhere", Some("LFB")).unwrap();
@@ -334,7 +404,13 @@ fn an_injection_links_the_item_and_its_tasks_both_ways_and_is_final() {
         atm_common::inbox::empty_inbox(),
         AGENT,
     );
-    let injected = inject(&mut p, "IN-1", &["T-2".into(), "T-1".into(), "T-2".into()]).unwrap();
+    let injected = inject(
+        &mut p,
+        "IN-1",
+        &["T-2".into(), "T-1".into(), "T-2".into()],
+        None,
+    )
+    .unwrap();
     assert_eq!(injected["state"], "injected");
     assert_eq!(
         injected["tasks"],
@@ -352,7 +428,7 @@ fn an_injection_links_the_item_and_its_tasks_both_ways_and_is_final() {
     // Final: no other move
     for refused in [
         discard(&mut p, "IN-1", "x").unwrap_err(),
-        inject(&mut p, "IN-1", &["T-1".into()]).unwrap_err(),
+        inject(&mut p, "IN-1", &["T-1".into()], None).unwrap_err(),
     ] {
         assert!(matches!(refused, Error::Refused(_)));
     }
@@ -374,8 +450,8 @@ fn a_task_made_from_two_items_names_both() {
         atm_common::inbox::empty_inbox(),
         PERSON,
     );
-    inject(&mut p, "IN-1", &["T-1".into()]).unwrap();
-    inject(&mut p, "IN-2", &["T-1".into()]).unwrap();
+    inject(&mut p, "IN-1", &["T-1".into()], None).unwrap();
+    inject(&mut p, "IN-2", &["T-1".into()], None).unwrap();
     assert_eq!(
         p.store().get_task("T-1").unwrap().unwrap()["from"],
         json!(["IN-1", "IN-2"])
@@ -390,14 +466,14 @@ fn an_injection_names_working_tasks_that_exist_and_at_least_one() {
         PERSON,
     );
     assert!(matches!(
-        inject(&mut p, "IN-1", &[]),
+        inject(&mut p, "IN-1", &[], None),
         Err(Error::Invalid(_))
     ));
     assert!(
-        inject(&mut p, "IN-1", &["T-9".into()]).is_err(),
+        inject(&mut p, "IN-1", &["T-9".into()], None).is_err(),
         "no such task"
     );
-    let archived = inject(&mut p, "IN-1", &["T-0".into()]).unwrap_err();
+    let archived = inject(&mut p, "IN-1", &["T-0".into()], None).unwrap_err();
     assert!(archived.to_string().contains("archive"), "{archived}");
     // Nothing changed by the refusals
     assert_eq!(show(&p, "IN-1").unwrap()["state"], "created");
@@ -622,11 +698,526 @@ fn an_unknown_item_is_named_whatever_the_move() {
         edit(&mut p, "IN-4", "x").unwrap_err(),
         discard(&mut p, "IN-4", "x").unwrap_err(),
         restore(&mut p, "IN-4").unwrap_err(),
-        inject(&mut p, "IN-4", &["T-1".into()]).unwrap_err(),
+        inject(&mut p, "IN-4", &["T-1".into()], None).unwrap_err(),
+        reply(&mut p, "IN-4", ReplyKind::Note, None, "x", None).unwrap_err(),
     ] {
         assert!(
             matches!(&error, Error::NotFound(m) if m == "no inbox item IN-4"),
             "{error}"
         );
     }
+}
+
+// Replies (ATM-810, docs/inbox-replies-design.md §2–§3)
+
+/// An inbox of one item in `state`, added by `by` (from `from`, another project, when given)
+fn one_item(state: &str, by: &str, from: Option<&str>, actor: &str) -> Project {
+    let mut it = item(
+        "IN-1",
+        state,
+        (state != "created").then_some("2026-11-24T10:00:00Z"),
+    );
+    it["created_by"] = json!(by);
+    if let Some(from) = from {
+        it["from_project"] = json!(from);
+    }
+    project_with(inbox(&[it]), atm_common::inbox::empty_inbox(), actor)
+}
+
+#[test]
+fn a_thread_note_question_answer_numbered_and_its_open_questions_derived() {
+    let mut p = one_item("created", PERSON, None, AGENT);
+    let note = reply(&mut p, "in-1", ReplyKind::Note, None, " One task. ", None).unwrap();
+    assert_eq!(note["id"], "r1");
+    assert_eq!(note["kind"], "note");
+    assert_eq!(note["body"], "One task.");
+    assert_eq!(note["by"], AGENT);
+    assert!(note.get("answers").is_none() && note.get("from_project").is_none());
+    let question = reply(
+        &mut p,
+        "IN-1",
+        ReplyKind::Question,
+        None,
+        "Which board?",
+        None,
+    )
+    .unwrap();
+    assert_eq!(question["id"], "r2");
+    let shown = show(&p, "IN-1").unwrap();
+    assert_eq!(shown["open_questions"], json!(["r2"]));
+    assert_eq!(shown["waiting_on_requester"], true);
+    assert_eq!(shown["replies"][1]["open"], true);
+    assert!(
+        shown["replies"][0].get("open").is_none(),
+        "only a question is open or not"
+    );
+    // The requester answers
+    let mut requester = as_actor(p, PERSON);
+    let answer = reply(
+        &mut requester,
+        "IN-1",
+        ReplyKind::Answer,
+        Some("r2"),
+        "All's.",
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        (answer["id"].as_str(), answer["answers"].as_str()),
+        (Some("r3"), Some("r2"))
+    );
+    let shown = show(&requester, "IN-1").unwrap();
+    assert_eq!(shown["open_questions"], json!([]));
+    assert_eq!(shown["waiting_on_requester"], false);
+    assert_eq!(shown["replies"][1]["open"], false);
+    // Stored without what is derived
+    let stored = items(&requester.store().inbox(false).unwrap())[0].clone();
+    assert!(stored.get("open_questions").is_none() && stored["replies"][1].get("open").is_none());
+    assert_eq!(listed_open(&requester), ["IN-1"]);
+}
+
+fn listed_open(p: &Project) -> Vec<String> {
+    ids(&list(p, Listing::Open, false).unwrap())
+}
+
+/// A case of who may reply: (state, requester, `from_project`, actor, kind, answers, from) → allowed
+type ReplyCase<'a> = (
+    &'a str,
+    &'a str,
+    Option<&'a str>,
+    &'a str,
+    ReplyKind,
+    Option<&'a str>,
+    Option<&'a str>,
+    bool,
+);
+
+#[allow(clippy::too_many_lines)] // reason: one table, a row per case
+#[test]
+fn who_may_reply_and_when_as_the_design_says() {
+    // Asked by a person of the project, as each case's project is opened
+    let question_first = |p: &mut Project| {
+        reply(p, "IN-1", ReplyKind::Question, None, "?", None).unwrap();
+    };
+    let cases: [ReplyCase; 13] = [
+        // Notes: anyone of the project, any state
+        (
+            "created",
+            PERSON,
+            None,
+            AGENT,
+            ReplyKind::Note,
+            None,
+            None,
+            true,
+        ),
+        (
+            "injected",
+            PERSON,
+            None,
+            PERSON,
+            ReplyKind::Note,
+            None,
+            None,
+            true,
+        ),
+        (
+            "discarded",
+            PERSON,
+            None,
+            AGENT,
+            ReplyKind::Note,
+            None,
+            None,
+            true,
+        ),
+        // Questions: anyone of the project, while open only
+        (
+            "created",
+            PERSON,
+            None,
+            AGENT,
+            ReplyKind::Question,
+            None,
+            None,
+            true,
+        ),
+        (
+            "injected",
+            PERSON,
+            None,
+            PERSON,
+            ReplyKind::Question,
+            None,
+            None,
+            false,
+        ),
+        // Answers here: the requester or a person; not another agent
+        (
+            "created",
+            PERSON,
+            None,
+            PERSON,
+            ReplyKind::Answer,
+            Some("r1"),
+            None,
+            true,
+        ),
+        (
+            "created",
+            PERSON,
+            None,
+            "Ana",
+            ReplyKind::Answer,
+            Some("r1"),
+            None,
+            true,
+        ),
+        (
+            "created",
+            PERSON,
+            None,
+            AGENT,
+            ReplyKind::Answer,
+            Some("r1"),
+            None,
+            false,
+        ),
+        (
+            "injected",
+            PERSON,
+            None,
+            PERSON,
+            ReplyKind::Answer,
+            Some("r1"),
+            None,
+            true,
+        ),
+        // From the project the item came from: anyone there answers; from another, no one; there, nothing but answers
+        (
+            "created",
+            "claude:lfb1",
+            Some("LFB"),
+            "claude:lfb2",
+            ReplyKind::Answer,
+            Some("r1"),
+            Some("lfb"),
+            true,
+        ),
+        (
+            "created",
+            "claude:lfb1",
+            Some("LFB"),
+            "claude:cmd1",
+            ReplyKind::Answer,
+            Some("r1"),
+            Some("CMD"),
+            false,
+        ),
+        (
+            "created",
+            "claude:lfb1",
+            Some("LFB"),
+            "claude:lfb1",
+            ReplyKind::Note,
+            None,
+            Some("LFB"),
+            false,
+        ),
+        (
+            "created",
+            PERSON,
+            None,
+            "claude:lfb1",
+            ReplyKind::Answer,
+            Some("r1"),
+            Some("LFB"),
+            false,
+        ),
+    ];
+    for (state, requester, came_from, actor, kind, answers, from, allowed) in cases {
+        let mut p = one_item("created", requester, came_from, PERSON);
+        if answers.is_some() {
+            question_first(&mut p);
+        }
+        if state != "created" {
+            set_state(&mut p, state);
+        }
+        let mut p = as_actor(p, actor);
+        let result = reply(&mut p, "IN-1", kind, answers, "text", from);
+        assert_eq!(
+            result.is_ok(),
+            allowed,
+            "{state} by {requester} from {came_from:?}: {actor} {kind:?} from {from:?}: {result:?}"
+        );
+        if let Err(error) = result {
+            assert!(matches!(error, Error::Refused(_)), "{error}");
+        }
+    }
+}
+
+/// The project's one item moved to `state`, as a decision would leave it
+fn set_state(p: &mut Project, state: &str) {
+    p.change(|work| {
+        let inbox = work.inbox()?;
+        inbox["items"][0]["state"] = json!(state);
+        inbox["items"][0]["decided_at"] = json!("2026-11-24T10:00:00Z");
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_reply_is_checked_its_question_must_exist_and_a_thread_has_a_limit() {
+    let mut p = one_item("created", PERSON, None, PERSON);
+    for (kind, answers, body) in [
+        (ReplyKind::Note, None, "  "),
+        (ReplyKind::Answer, None, "x"),
+        (ReplyKind::Answer, Some(" "), "x"),
+        (ReplyKind::Note, Some("r1"), "x"),
+        (ReplyKind::Question, Some("r1"), "x"),
+    ] {
+        assert!(
+            matches!(
+                reply(&mut p, "IN-1", kind, answers, body, None),
+                Err(Error::Invalid(_))
+            ),
+            "{kind:?} {answers:?} {body:?}"
+        );
+    }
+    assert!(matches!(
+        reply(
+            &mut p,
+            "IN-1",
+            ReplyKind::Note,
+            None,
+            &"x".repeat(20_001),
+            None
+        ),
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        reply(&mut p, "IN-1", ReplyKind::Note, None, "x", Some(" ")),
+        Err(Error::Invalid(_))
+    ));
+    // An answer to a question the item hasn't, or to a note
+    reply(&mut p, "IN-1", ReplyKind::Note, None, "a note", None).unwrap();
+    for question in ["r9", "r1"] {
+        assert!(
+            matches!(
+                reply(&mut p, "IN-1", ReplyKind::Answer, Some(question), "x", None),
+                Err(Error::NotFound(_))
+            ),
+            "{question}"
+        );
+    }
+    // Full: 200 replies, then no more (a note on inject neither)
+    for _ in 1..MAX_REPLIES {
+        reply(&mut p, "IN-1", ReplyKind::Note, None, "n", None).unwrap();
+    }
+    assert!(matches!(
+        reply(&mut p, "IN-1", ReplyKind::Note, None, "one too many", None),
+        Err(Error::Refused(_))
+    ));
+    assert!(matches!(
+        inject(&mut p, "IN-1", &["T-1".into()], Some("why")),
+        Err(Error::Refused(_))
+    ));
+    assert_eq!(
+        show(&p, "IN-1").unwrap()["state"],
+        "created",
+        "nothing changed by the refusal"
+    );
+}
+
+#[test]
+fn inject_with_a_note_writes_the_decision_in_the_thread_in_the_same_change() {
+    let mut p = one_item("created", PERSON, None, AGENT);
+    reply(
+        &mut p,
+        "IN-1",
+        ReplyKind::Question,
+        None,
+        "One task or two?",
+        None,
+    )
+    .unwrap();
+    let injected = inject(&mut p, "IN-1", &["T-1".into()], Some(" One task: T-1. ")).unwrap();
+    assert_eq!(injected["state"], "injected");
+    let note = &injected["replies"][1];
+    assert_eq!(
+        (note["id"].as_str(), note["kind"].as_str()),
+        (Some("r2"), Some("note"))
+    );
+    assert_eq!(note["body"], "One task: T-1.");
+    assert_eq!(note["by"], AGENT);
+    // An empty note is refused before anything changes
+    let mut other = one_item("created", PERSON, None, AGENT);
+    assert!(matches!(
+        inject(&mut other, "IN-1", &["T-1".into()], Some(" ")),
+        Err(Error::Invalid(_))
+    ));
+    assert_eq!(show(&other, "IN-1").unwrap()["state"], "created");
+}
+
+#[test]
+fn questions_waiting_counts_this_projects_own_open_items_with_an_open_question() {
+    let with_question = |id: &str, state: &str, from: Option<&str>, answered: bool| {
+        let mut it = item(
+            id,
+            state,
+            (state != "created").then_some("2026-11-24T10:00:00Z"),
+        );
+        let mut replies = vec![json!({"id": "r1", "kind": "question", "body": "?"})];
+        if answered {
+            replies.push(json!({"id": "r2", "kind": "answer", "answers": "r1", "body": "!"}));
+        }
+        it["replies"] = json!(replies);
+        if let Some(from) = from {
+            it["from_project"] = json!(from);
+        }
+        it
+    };
+    let p = project_with(
+        inbox(&[
+            with_question("IN-1", "created", None, false),
+            with_question("IN-2", "created", None, true),
+            with_question("IN-3", "injected", None, false),
+            with_question("IN-4", "created", Some("LFB"), false),
+            item("IN-5", "created", None),
+        ]),
+        atm_common::inbox::empty_inbox(),
+        PERSON,
+    );
+    assert_eq!(questions_waiting(&p).unwrap(), 1, "IN-1 only");
+}
+
+// Asked of you (ATM-814, docs/inbox-replies-design.md §4)
+
+#[test]
+fn asked_in_lists_the_items_this_project_left_there_with_a_question_waiting_on_it() {
+    let asking = |id: &str, from: Option<&str>, state: &str, answered: bool| {
+        let mut it = item(
+            id,
+            state,
+            (state != "created").then_some("2026-11-24T10:00:00Z"),
+        );
+        let mut replies = vec![json!({"id": "r1", "kind": "question", "body": "?"})];
+        if answered {
+            replies.push(json!({"id": "r2", "kind": "answer", "answers": "r1", "body": "!"}));
+        }
+        it["replies"] = json!(replies);
+        if let Some(from) = from {
+            it["from_project"] = json!(from);
+        }
+        it
+    };
+    let there = inbox(&[
+        asking("IN-1", Some("LFB"), "created", false),
+        asking("IN-2", Some("lfb"), "created", false),
+        asking("IN-3", Some("LFB"), "created", true),
+        asking("IN-4", Some("LFB"), "injected", false),
+        asking("IN-5", Some("OTHER"), "created", false),
+        asking("IN-6", None, "created", false),
+        item("IN-7", "created", None),
+    ]);
+    let asked = asked_in("LFB", ("abcd1234", "ATM"), Some("ATM"), &there);
+    // Waiting on LFB: open, from LFB (any case), its question unanswered
+    assert_eq!(
+        asked
+            .iter()
+            .map(|a| a["item"]["id"].as_str().unwrap_or_default())
+            .collect::<Vec<_>>(),
+        ["IN-1", "IN-2"]
+    );
+    assert_eq!(asked[0]["project"], "abcd1234");
+    assert_eq!(asked[0]["project_name"], "ATM");
+    // Named with the key of the project it is in (ATM-831)
+    assert_eq!(asked[0]["item"]["key"], "ATM-IN-1");
+    // With the thread as atm reads it
+    assert_eq!(asked[0]["item"]["open_questions"], json!(["r1"]));
+    assert_eq!(asked[0]["item"]["waiting_on_requester"], true);
+    assert_eq!(
+        asked_in("NONE", ("x", "X"), None, &there),
+        Vec::<Value>::new()
+    );
+    assert_eq!(
+        asked_in("LFB", ("x", "X"), None, &atm_common::inbox::empty_inbox()),
+        Vec::<Value>::new()
+    );
+}
+
+// The page's reply (ATM-811, docs/inbox-replies-design.md §5)
+
+#[test]
+fn the_page_s_reply_takes_its_fields_and_no_other() {
+    let parsed = |v: Value| serde_json::from_value::<ItemReply>(v);
+    assert_eq!(
+        parsed(json!({"kind": "answer", "body": "Yes.", "answers": "r1"})).unwrap(),
+        ItemReply {
+            kind: "answer".into(),
+            body: "Yes.".into(),
+            answers: Some("r1".into()),
+        }
+    );
+    assert_eq!(
+        parsed(json!({"kind": "note", "body": "x"}))
+            .unwrap()
+            .answers,
+        None
+    );
+    for refused in [
+        json!({"kind": "note"}),
+        json!({"body": "x"}),
+        json!({"kind": "note", "body": "x", "from_project": "LFB"}),
+        json!({"kind": "note", "body": "x", "by": "claude:a"}),
+        json!({"kind": 1, "body": "x"}),
+    ] {
+        assert!(parsed(refused.clone()).is_err(), "{refused}");
+    }
+}
+
+#[test]
+fn the_page_s_reply_is_a_reply_of_the_kind_named_as_the_one_acting_here() {
+    let new = |kind: &str, answers: Option<&str>| ItemReply {
+        kind: kind.into(),
+        body: "Text".into(),
+        answers: answers.map(Into::into),
+    };
+    let mut p = one_item("created", PERSON, Some("LFB"), PERSON);
+    let question = reply_to(&mut p, "IN-1", &new("question", None)).unwrap();
+    assert_eq!(
+        (question["id"].as_str(), question["kind"].as_str()),
+        (Some("r1"), Some("question"))
+    );
+    let answer = reply_to(&mut p, "IN-1", &new("answer", Some("r1"))).unwrap();
+    assert_eq!(answer["answers"], "r1");
+    assert!(
+        answer.get("from_project").is_none(),
+        "the page answers from this project, never as the item's origin"
+    );
+    for (wrong, why) in [
+        (new("comment", None), "no such kind"),
+        (new("Note", None), "kinds are lowercase"),
+        (new("answer", None), "an answer names its question"),
+        (new("note", Some("r1")), "a note answers nothing"),
+    ] {
+        assert!(
+            matches!(reply_to(&mut p, "IN-1", &wrong), Err(Error::Invalid(_))),
+            "{why}"
+        );
+    }
+    assert!(matches!(
+        reply_to(&mut p, "IN-1", &new("answer", Some("r9"))),
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(
+        reply_to(&mut p, "IN-7", &new("note", None)),
+        Err(Error::NotFound(_))
+    ));
+    set_state(&mut p, "discarded");
+    assert!(matches!(
+        reply_to(&mut p, "IN-1", &new("question", None)),
+        Err(Error::Refused(_))
+    ));
 }

@@ -339,4 +339,25 @@ describe('the IPC transport (T-457)', () => {
     await ipcFetch(new Request('http://localhost/api/v2/workspaces'));
     expect(asked).toEqual(['list_projects', 'search', 'list_workspaces']);
   });
+
+  // ATM-816: the timeline's routes, a project's and All projects'
+  it('maps the timelines to their commands, with their window and a project’s bucket', () => {
+    expect(callFor('/api/v2/workspaces/w/projects/p1/timeline?from=2026-11-01&to=2026-11-30&bucket=week')).toEqual({
+      command: 'project_timeline',
+      args: { workspace: 'w', project: 'p1', from: '2026-11-01', to: '2026-11-30', bucket: 'week' },
+    });
+    expect(callFor('/api/v1/projects/p1/timeline')).toEqual({
+      command: 'project_timeline',
+      args: { workspace: 'default', project: 'p1', from: undefined, to: undefined, bucket: undefined },
+    });
+    expect(callFor('/api/v2/workspaces/w/timeline?from=2026-11-01')).toEqual({
+      command: 'timeline',
+      args: { workspace: 'w', from: '2026-11-01', to: undefined },
+    });
+    expect(callFor('/api/timeline?to=2026-11-30')).toEqual({
+      command: 'timeline',
+      args: { workspace: 'default', from: undefined, to: '2026-11-30' },
+    });
+    expect(callFor('/api/v2/workspaces/w/timeline/x')).toBeNull();
+  });
 });

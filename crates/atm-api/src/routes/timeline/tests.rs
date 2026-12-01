@@ -1,0 +1,191 @@
+//! The timeline's rules (what each kind of event is, the window's edges, the buckets) are atm-lib's and its tests'.
+//! Here: the window and bucket each query becomes, the status each answer becomes, the `ETag`, and All projects' read
+//! over the workspace's projects.
+
+use atm_common::Error;
+use serde_json::json;
+
+use super::super::test_support::{Call, Fake, FakeProject, answer, bound, having, plain, refusals};
+use super::*;
+
+/// Now: 2026-11-20T12:00:00Z, a minute's start
+const NOW: i64 = NOVEMBER + 19 * DAY + 12 * 3_600;
+const DAY: i64 = 86_400;
+/// 2026-11-01T00:00:00Z
+const NOVEMBER: i64 = 1_793_491_200;
+
+#[test]
+fn the_query_names_the_window_and_the_bucket_the_last_30_days_by_default() {
+    for (query, from, to, bucket) in [
+        ("", NOW - 30 * DAY, NOW, None),
+        ("bucket=week", NOW - 30 * DAY, NOW, Some(Bucket::Week)),
+        (
+            "from=2026-11-01&to=2026-11-02&bucket=day",
+            NOVEMBER,
+            NOVEMBER + 2 * DAY - 1,
+            Some(Bucket::Day),
+        ),
+        ("from=&to=&bucket=", NOW - 30 * DAY, NOW, None),
+    ] {
+        let (project, calls) = bound(FakeProject::default());
+        let got = answer(get_timeline_at(project.as_ref(), query, &plain(), NOW));
+        assert_eq!(got.status, StatusCode::OK, "{query}");
+        assert_eq!(
+            calls.taken(),
+            [Call::Timeline(
+                "p1".into(),
+                Window { from, to },
+                bucket,
+                NOW
+            )],
+            "{query}"
+        );
+    }
+}
+
+#[test]
+fn a_window_or_bucket_that_isnt_one_is_a_bad_request_before_atm_lib_is_asked() {
+    for query in [
+        "from=yesterday",
+        "to=2026-13-01",
+        "from=2026-11-30&to=2026-11-01",
+        "bucket=month",
+    ] {
+        let (project, calls) = bound(FakeProject::default());
+        let got = answer(get_timeline_at(project.as_ref(), query, &plain(), NOW));
+        assert_eq!(got.status, StatusCode::BAD_REQUEST, "{query}");
+        assert_eq!(calls.taken(), Vec::<Call>::new(), "{query}");
+    }
+}
+
+#[test]
+fn the_timeline_is_atm_libs_answer_with_an_etag_a_poll_of_it_unchanged_is_a_304() {
+    let timeline = json!({"sprints": [{"id": "S1"}], "tasks": [{"key": "A-1"}]});
+    let (project, _) = bound(FakeProject {
+        timeline: Ok(timeline.clone()),
+        ..FakeProject::default()
+    });
+    let got = answer(get_timeline_at(project.as_ref(), "", &plain(), NOW));
+    assert_eq!(got.unstamped(), timeline);
+    let tag = got.tag();
+    assert_eq!(
+        answer(get_timeline_at(project.as_ref(), "", &having(&tag), NOW)).status,
+        StatusCode::NOT_MODIFIED
+    );
+    // Another answer, another tag
+    let (changed, _) = bound(FakeProject::default());
+    assert_eq!(
+        answer(get_timeline_at(changed.as_ref(), "", &having(&tag), NOW)).status,
+        StatusCode::OK
+    );
+}
+
+#[test]
+fn each_refusal_of_the_timeline_is_its_status() {
+    for (error, status) in refusals() {
+        let (project, _) = bound(FakeProject {
+            timeline: Err(error.clone()),
+            ..FakeProject::default()
+        });
+        let got = answer(get_timeline_at(project.as_ref(), "", &plain(), NOW));
+        assert_eq!(got.status, status, "{error}");
+        assert_eq!(got.json(), json!({"error": error.to_string()}));
+    }
+}
+
+/// A workspace listing `p1` (its key ATM), `p2` (no key: its name), `gone` (missing) and `broken` (refused to open)
+fn workspace() -> Fake {
+    let one = FakeProject {
+        timeline: Ok(json!({"sprints": [{"id": "S1"}], "releases": [], "tasks": [{"key": "A-1"}]})),
+        ..FakeProject::default()
+    };
+    let mut fake = Fake::with(one.clone());
+    let listed = &mut fake.workspaces[0].1;
+    listed.projects = vec![
+        json!({"id": "p1", "name": "Agentic", "summary": {"key": "ATM"}}),
+        json!({"id": "p2", "name": "Second", "summary": {"key": ""}}),
+        json!({"id": "gone", "name": "Gone", "missing": true}),
+        json!({"id": "broken", "name": "Broken"}),
+    ];
+    listed.members = vec![
+        ("p1".into(), Ok(one.clone())),
+        (
+            "p2".into(),
+            Ok(FakeProject {
+                timeline: Ok(json!({"sprints": [], "releases": [{"id": "1.0"}]})),
+                ..FakeProject::default()
+            }),
+        ),
+        ("broken".into(), Err(Error::Refused("unreadable".into()))),
+    ];
+    fake
+}
+
+#[test]
+fn all_projects_have_each_listed_project_s_sprints_and_releases_the_missing_and_unreadable_left_out()
+ {
+    let (projects, calls) = workspace().projects();
+    let default = projects.source.default_workspace();
+    let got = answer(get_all_timeline_at(
+        default.as_ref(),
+        "from=2026-11-01&to=2026-11-30",
+        &plain(),
+        NOW,
+    ));
+    assert_eq!(got.status, StatusCode::OK);
+    let body = got.unstamped();
+    assert_eq!(body["from"], "2026-11-01T00:00:00Z");
+    assert_eq!(
+        body["projects"],
+        json!([
+            {"id": "p1", "name": "ATM", "sprints": [{"id": "S1"}], "releases": []},
+            {"id": "p2", "name": "Second", "sprints": [], "releases": [{"id": "1.0"}]},
+        ])
+    );
+    // Each project asked for the window, without a bucket
+    let window = Window {
+        from: NOVEMBER,
+        to: NOVEMBER + 30 * DAY - 1,
+    };
+    let asked: Vec<Call> = calls
+        .taken()
+        .into_iter()
+        .filter(|c| matches!(c, Call::Timeline(..)))
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            Call::Timeline("p1".into(), window, None, NOW),
+            Call::Timeline("p2".into(), window, None, NOW)
+        ]
+    );
+    // Tagged: a poll of it unchanged is a 304
+    let tag = got.tag();
+    assert_eq!(
+        answer(get_all_timeline_at(
+            default.as_ref(),
+            "from=2026-11-01&to=2026-11-30",
+            &having(&tag),
+            NOW
+        ))
+        .status,
+        StatusCode::NOT_MODIFIED
+    );
+}
+
+#[test]
+fn all_projects_take_no_bucket_and_a_bad_window_is_a_bad_request() {
+    let (projects, _) = workspace().projects();
+    let default = projects.source.default_workspace();
+    for query in ["bucket=day", "from=nope"] {
+        let got = answer(get_all_timeline_at(default.as_ref(), query, &plain(), NOW));
+        assert_eq!(got.status, StatusCode::BAD_REQUEST, "{query}");
+    }
+}
+
+#[test]
+fn now_is_to_the_minute() {
+    let at = this_minute();
+    assert_eq!(at % 60, 0);
+    assert!(now() - at < 60);
+}

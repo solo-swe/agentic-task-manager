@@ -125,6 +125,9 @@ test('visual: agents tab, zoomed in', async ({ page, tasksServer }) => {
 });
 
 test('visual: project tab', async ({ page, tasksServer }) => {
+  // A window the Overview fits in (ATM-836): since its two-week strip (ATM-819) it is taller than the default, and
+  // scrolled first, CI's slower runners caught the sticky title bar's scrolled state 2 px off
+  await page.setViewportSize({ width: 1280, height: 1100 });
   await page.clock.setFixedTime(AGENTS_NOW);
   await openDashboard(page, tasksServer, 'agents', { tab: 'project' });
   await expect(page.locator('#project-info')).toBeVisible();
@@ -306,6 +309,8 @@ for (const mode of ['dark', 'light'] as const) {
 for (const mode of ['dark', 'light'] as const) {
   test(`visual: update notice (${mode})`, async ({ page, tasksServer }) => {
     await page.emulateMedia({ colorScheme: mode });
+    // The Overview's last two weeks (ATM-819) are drawn from now: a fixed clock, so the strip doesn't move with time
+    await page.clock.setFixedTime(new Date('2026-04-06T12:00:00Z'));
     await tasksServer.serverBuild('newer-build');
     await openDashboard(page, tasksServer.withAtmSummary(), 'standard');
     await expect(page.locator('#subtitle')).toContainText('loaded from tasks.json');

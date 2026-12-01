@@ -37,7 +37,7 @@ const context = (tasks: Task[]): CardContext => ({
 describe('taskCardState', () => {
   const all = [inS2, inBacklog, active, inReview, leftover];
 
-  it('a sprint keeps its colour by its place; the backlog is muted', () => {
+  it('a sprint keeps its color by its place; the backlog is muted', () => {
     expect(taskCardState(inS2, context(all))).toMatchObject({ sprint: 'S2', sprintColor: phaseColor(1) });
     expect(taskCardState(inBacklog, context(all))).toMatchObject({
       sprint: undefined,

@@ -10,12 +10,13 @@ const names = (container: HTMLElement, selector: string) =>
   [...container.querySelectorAll(selector)].map((b) => b.textContent?.trim());
 
 describe('ItemTabs', () => {
-  it('a project’s six items in the sidebar’s order, the current one selected and the only one in the tab order', () => {
+  it('a project’s seven items in the sidebar’s order, the current one selected and the only one in the tab order', () => {
     const { container } = render(ItemTabs, { items: ITEMS, current: 'tasks', onselect: () => {}, label: 'Project' });
     expect(names(container, '[role=tab]')).toEqual([
       'Overview',
       'Inbox',
       'Tasks',
+      'Timeline',
       'Code Reviews',
       'Documents',
       'Analysis',
@@ -27,9 +28,9 @@ describe('ItemTabs', () => {
     expect(container.querySelector('[role=tablist]')).toHaveAttribute('aria-label', 'Project');
   });
 
-  it('All projects’ four: no Inbox or Documents', () => {
+  it('All projects’ five: no Inbox or Documents', () => {
     const { container } = render(ItemTabs, { items: ALL_ITEMS, current: 'overview', onselect: () => {}, label: 'All' });
-    expect(names(container, '[role=tab]')).toEqual(['Overview', 'Tasks', 'Code Reviews', 'Analysis']);
+    expect(names(container, '[role=tab]')).toEqual(['Overview', 'Tasks', 'Timeline', 'Code Reviews', 'Analysis']);
   });
 
   it('a click selects the item; the arrow keys the next or previous one, wrapping, and move the focus', async () => {

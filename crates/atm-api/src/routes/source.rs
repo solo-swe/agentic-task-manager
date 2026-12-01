@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use atm_common::{Error, Result};
 use atm_lib::Project;
-use atm_lib::inbox::{self, ItemDecision, ItemEdit, Listing, NewItem};
+use atm_lib::inbox::{self, ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
 use atm_lib::query::Filters;
 use atm_lib::review_drafts::{self, Draft, DraftUpdate, NewDraft};
 use atm_lib::review_pages::ReviewQuery;
@@ -16,6 +16,7 @@ use atm_lib::review_requests::{
 };
 use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
 use atm_lib::stats::StatsQuery;
+use atm_lib::timeline::{Bucket, Window};
 use atm_lib::workspaces::{Member, Workspace, Workspaces, file_stamp};
 use serde_json::{Map, Value};
 
@@ -150,6 +151,16 @@ pub trait ProjectSource {
     /// # Errors
     /// The project or its inbox can't be read.
     fn inbox(&self, which: Listing, archived: bool) -> Result<Value>;
+    /// *Asked of you* (ATM-814): the open items it left in the user's other projects with a question waiting on it.
+    ///
+    /// # Errors
+    /// The project can't be read, or has no name to be known by elsewhere.
+    fn asked_of(&self) -> Result<Vec<Value>>;
+    /// Its timeline in `window` (ATM-816), task events per `bucket` when given, as of `now`.
+    ///
+    /// # Errors
+    /// The project or its data can't be read.
+    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Value>;
     /// Its inbox, to change as the user at the machine (never an agent's identity).
     ///
     /// # Errors
@@ -174,6 +185,11 @@ pub trait InboxChanges {
     /// # Errors
     /// What atm-lib refuses.
     fn decide_item(&mut self, id: &str, decision: &ItemDecision) -> Result<Value>;
+    /// A reply on an item (ATM-811): a note, a question, or an answer; the reply, as stored.
+    ///
+    /// # Errors
+    /// What atm-lib refuses.
+    fn reply_to_item(&mut self, id: &str, reply: &ItemReply) -> Result<Value>;
 }
 
 /// A project's reviews, changed (atm-lib's `review_requests`).
@@ -422,6 +438,14 @@ impl ProjectSource for Member {
     fn inbox_as_user(&self) -> Result<Box<dyn InboxChanges>> {
         Ok(Box::new(self.project_as_user()?))
     }
+
+    fn asked_of(&self) -> Result<Vec<Value>> {
+        inbox::asked_of(&self.project()?)
+    }
+
+    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Value> {
+        atm_lib::timeline::timeline(&self.project()?, window, bucket, now)
+    }
 }
 
 impl InboxChanges for Project {
@@ -436,6 +460,10 @@ impl InboxChanges for Project {
 
     fn decide_item(&mut self, id: &str, decision: &ItemDecision) -> Result<Value> {
         inbox::decide(self, id, decision)
+    }
+
+    fn reply_to_item(&mut self, id: &str, reply: &ItemReply) -> Result<Value> {
+        inbox::reply_to(self, id, reply)
     }
 }
 

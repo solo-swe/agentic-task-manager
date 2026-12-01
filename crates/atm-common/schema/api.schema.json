@@ -647,6 +647,10 @@
         "since": { "type": ["string", "null"], "description": "In progress, review, blocked: since when" },
         "waiting_on": { "type": ["string", "null"], "description": "Blocked: who decides" },
         "questions": { "type": "integer", "description": "Blocked: how many questions" },
+        "review": {
+          "$ref": "#/$defs/TaskReview",
+          "description": "In review: its code review, as its view's derived.review (ATM-832: All projects' board and List link it); absent without one"
+        },
         "completed_at": { "type": ["string", "null"], "description": "Done: when" },
         "with_user": { "type": "boolean", "description": "To do (T-349): done with the user" },
         "waiting_for": {
@@ -775,7 +779,13 @@
       "description": "The project's inbox (ATM-761): how many items wait to be triaged, the Inbox item's badge; absent from an older server",
       "additionalProperties": false,
       "required": ["open"],
-      "properties": { "open": { "type": "integer" } }
+      "properties": {
+        "open": { "type": "integer" },
+        "questions": {
+          "type": "integer",
+          "description": "Open items of this project's own (no from_project) with a question waiting on their requester (ATM-810); absent from an older server"
+        }
+      }
     },
     "OverviewProgress": {
       "type": "object",

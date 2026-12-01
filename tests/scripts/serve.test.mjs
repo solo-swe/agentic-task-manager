@@ -332,7 +332,7 @@ describe('serve', () => {
       // The card's line (T-255): no creation times, no work recorded
       stats: { started: null, tasks: 8, agent_minutes: 0 },
       // No inbox yet (ATM-761)
-      inbox: { open: 0 },
+      inbox: { open: 0, questions: 0 },
     });
     assert.deepEqual(
       [byId.eeee5555.summary.percent, byId.eeee5555.summary.recent_sprints, byId.eeee5555.summary.last_activity],
@@ -357,7 +357,10 @@ describe('serve', () => {
     assert.equal(runAtm(['inbox', 'add', 'Later'], root, { ...env, ATM_AGENT: 'Ana' }).code, 0);
     const noted = await fetch(url, { headers: { 'If-None-Match': before } });
     assert.equal(noted.status, 200);
-    assert.deepEqual((await noted.json()).projects.find((p) => p.id === 'abcd1234').summary.inbox, { open: 1 });
+    assert.deepEqual((await noted.json()).projects.find((p) => p.id === 'abcd1234').summary.inbox, {
+      open: 1,
+      questions: 0,
+    });
     atm(['service', 'stop'], root);
   });
 
@@ -1418,7 +1421,7 @@ describe('serve', () => {
     atm(['service', 'stop'], root);
   });
 
-  test('inbox (ATM-761): read with an ETag; changed only from atm’s own page with its session token, as JSON; as the user', async () => {
+  test('inbox (ATM-761): read with an ETag; changed only from atm’s own page with its session token, as JSON; as the user; replies (ATM-811)', async () => {
     const atmHome = home();
     const atm = atmIn(atmHome);
     const root = project({ meta: { id: 'abcd1234', project: 'Serve' }, tasks: [] });
@@ -1464,6 +1467,38 @@ describe('serve', () => {
       items().map((i) => [i.id, i.text, i.state]),
       [['IN-1', 'Remember the sidebar', 'created']],
     );
+    // A question and its answer (ATM-811), as the user; the listing's ETag moves with a reply
+    const before = (await fetch(inbox)).headers.get('etag');
+    r = await send('POST', `${inbox}/IN-1/replies`, { kind: 'question', body: 'Which sidebar?' });
+    assert.equal(r.status, 201, await r.clone().text());
+    assert.equal((await r.json()).reply.id, 'r1');
+    assert.equal((await fetch(inbox, { headers: { 'If-None-Match': before } })).status, 200);
+    r = await send('POST', `${inbox}/IN-1/replies`, { kind: 'answer', body: 'The left one.', answers: 'r1' });
+    assert.equal(r.status, 201, await r.clone().text());
+    const thread = items()[0].replies;
+    assert.deepEqual(
+      thread.map((x) => [x.id, x.kind, x.by]),
+      [
+        ['r1', 'question', git(['config', 'user.name'], root).trim()],
+        ['r2', 'answer', git(['config', 'user.name'], root).trim()],
+      ],
+    );
+    assert.equal(thread[0].open, false);
+    // An answer to no such question, a reply as another project, without the token: refused
+    assert.equal(
+      (await send('POST', `${inbox}/IN-1/replies`, { kind: 'answer', body: 'x', answers: 'r9' })).status,
+      404,
+    );
+    assert.equal(
+      (await send('POST', `${inbox}/IN-1/replies`, { kind: 'answer', body: 'x', answers: 'r1', from_project: 'LFB' }))
+        .status,
+      400,
+    );
+    assert.equal(
+      (await send('POST', `${inbox}/IN-1/replies`, { kind: 'note', body: 'x' }, { 'X-Atm-Session': '' })).status,
+      403,
+    );
+    assert.equal(items()[0].replies.length, 2, 'no refused reply was written');
 
     // Without the token, with another, from another site, or as a form: refused, nothing written
     const note = { text: 'Not this one' };
@@ -1500,6 +1535,57 @@ describe('serve', () => {
     // Too large a body
     assert.equal((await send('POST', inbox, { text: 'x'.repeat(1_100_000) })).status, 413);
     assert.equal(items().length, 1, 'nothing refused was written');
+    atm(['service', 'stop'], root);
+  });
+
+  test('asked of you (ATM-814): another registered project’s question on what this one left there; read only, with an ETag', async () => {
+    const atmHome = home();
+    const atm = atmIn(atmHome);
+    const root = project({ meta: { id: 'lfb00001', key: 'LFB', project: 'Requester' }, tasks: [] });
+    const other = project({ meta: { id: 'atm00001', key: 'ATM', project: 'Other' }, tasks: [] });
+    const question = { id: 'r1', kind: 'question', by: 'Hakan', at: '2026-11-24T10:00:00Z', body: 'Which route?' };
+    const item = (id, from, replies) => ({
+      id,
+      text: `${id} text`,
+      state: 'created',
+      created_at: '2026-11-24T09:00:00Z',
+      created_by: 'claude:abc',
+      ...(from ? { from_project: from } : {}),
+      replies,
+    });
+    fs.writeFileSync(
+      path.join(other, '.agentic-task-manager', 'inbox.json'),
+      JSON.stringify({
+        version: 1,
+        next: 4,
+        items: [
+          item('IN-1', 'LFB', [question]),
+          item('IN-2', 'LFB', [question, { ...question, id: 'r2', kind: 'answer', answers: 'r1', body: 'This one' }]),
+          item('IN-3', null, [question]),
+        ],
+      }),
+    );
+    const port = ports();
+    assert.equal(atm(['service', '--port', String(port)], root).code, 0);
+    assert.equal(atm(['workspace', 'add-project', 'default', other], root).code, 0);
+    const origin = `http://localhost:${port}`;
+    const asked = `${origin}/api/v2/workspaces/default/projects/lfb00001/inbox/asked`;
+    let r = await fetch(asked);
+    assert.equal(r.status, 200, await r.clone().text());
+    const body = await r.json();
+    // Only the open item LFB left there whose question is unanswered
+    assert.deepEqual(
+      body.asked.map((a) => [a.project, a.project_name, a.item.id, a.item.open_questions]),
+      [['atm00001', 'ATM', 'IN-1', ['r1']]],
+    );
+    const tag = r.headers.get('etag');
+    assert.ok(tag);
+    assert.equal((await fetch(asked, { headers: { 'If-None-Match': tag } })).status, 304);
+    // v1's path too; the other project asks nothing of itself; a change is no route here
+    assert.equal((await fetch(`${origin}/api/v1/projects/lfb00001/inbox/asked`)).status, 200);
+    r = await fetch(`${origin}/api/v2/workspaces/default/projects/atm00001/inbox/asked`);
+    assert.deepEqual((await r.json()).asked, []);
+    assert.equal((await fetch(asked, { method: 'POST', headers: { Origin: origin } })).status, 403);
     atm(['service', 'stop'], root);
   });
 
@@ -1960,7 +2046,7 @@ describe('serve', () => {
     const root = project();
     const stopped = await atmAsync(['service', 'stop', '--port', String(port)], root, atmHome);
     assert.notEqual(stopped.code, 0);
-    // Neither process was signalled, and the record of the one still running is kept
+    // Neither process was signaled, and the record of the one still running is kept
     assert.equal(alive(itself.pid), true);
     assert.equal(alive(victim.pid), true);
     assert.equal(alive(other.pid), true);

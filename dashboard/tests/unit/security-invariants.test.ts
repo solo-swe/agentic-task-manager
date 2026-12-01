@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Static checks for invariants of docs/security-architecture.md that no behaviour test can show (T-234), and a check
+// Static checks for invariants of docs/security-architecture.md that no behavior test can show (T-234), and a check
 // that every test the document names exists, so the table can't drift from the suites.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

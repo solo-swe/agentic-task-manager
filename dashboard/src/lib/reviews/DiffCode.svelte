@@ -138,7 +138,7 @@
     const shift = from.getBoundingClientRect().top - el.getBoundingClientRect().top;
     const boxes = new Map(drawn.map((d) => [d.line, d.rects.filter((r) => r.height > 0)]));
     // A line's visual lines: its boxes grouped by their middle (a line of tokens has a box per token). A box is its
-    // glyphs' (the font's height), centred in its visual line: that starts half a line height above the middle
+    // glyphs' (the font's height), centered in its visual line: that starts half a line height above the middle
     // (ATM-652: taking the box's top put every row half the leading low)
     const measured = lines.map((_, i) => {
       const rects = boxes.get(i + FIRST_LINE) ?? [];
@@ -409,7 +409,7 @@
     font-family: 'SF Mono', Menlo, Consolas, monospace;
     font-size: var(--text-xs);
     user-select: none;
-    /* Its text centred in one line of the code, as the code's text is in its line (ATM-652): level with it, and on a
+    /* Its text centered in one line of the code, as the code's text is in its line (ATM-652): level with it, and on a
        wrapped line's first visual line, so Wrap moves no number */
     align-items: flex-start;
     line-height: var(--line-height);

@@ -1,0 +1,658 @@
+<script lang="ts">
+  // A task's details (ATM-805): its header, its chips, the sections and their rail. Shown over the page by the details
+  // panel (`DetailPanel`, `?task=`) and at the page's width by the task's own page (`TaskPage`,
+  // `/projects/<id>/tasks/<key>`, docs/tab-focused-layout-design.md §5.3); the ids are the same in both, and only one
+  // shows at a time
+  import { tick } from 'svelte';
+  import { dashboard } from '../state.svelte';
+  import { kindStyle, phaseColor, typeStyle } from '../theme';
+  import { effectiveReview, REVIEW_STATE_LABELS } from '../review';
+  import { effectiveRelease } from '../sprints';
+  import { RESOLUTION_LABELS, relationsOf, resolutionOf } from '../relations';
+  import { kindOf, statusLabel, taskKind } from '../vocab';
+  import { actorsLine, earlierAttempts } from '../actors';
+  import { noteKindLabel, shortSha, taskNotes } from '../notes';
+  import { waitLine } from '../waiting';
+  import { formatDateTime } from '../format';
+  import { taskTimes } from '../work';
+  import { commitRef } from '../repo';
+  import { referenceTo, type DocumentRef } from '../documents';
+  import { cutOff, scrollBehavior } from '../scroll';
+  import RepoRef from '../ui/RepoRef.svelte';
+  import ReviewLink from './ReviewLink.svelte';
+  import BranchChip from '../ui/BranchChip.svelte';
+  import ComponentChips from '../ui/ComponentChips.svelte';
+  import LabelChips from '../ui/LabelChips.svelte';
+  import CompMd from '../documents/CompMd.svelte';
+  import PriorityBadge from '../ui/PriorityBadge.svelte';
+  import StageChip from '../ui/StageChip.svelte';
+  import Icon from '../ui/Icon.svelte';
+  import TaskKey from '../ui/TaskKey.svelte';
+  import { movedFrom, parseRef, taskLabel, type RefView } from '../keys';
+  import { inApp } from '../api/http';
+  import { navigate } from '../navigation';
+  import { tabActions, wantsNewTab } from '../tab-actions';
+  import type { IconName } from '../ui/Icon.svelte';
+  import type { Snippet } from 'svelte';
+  import type { Task } from '../types';
+
+  let {
+    task,
+    archived,
+    onclose,
+    actions,
+    titleHost,
+  }: {
+    task: Task;
+    /** Whether it is the archive's (listed with "Include archived") */
+    archived: boolean;
+    /** The panel's ×: none on the task's page, which Back leaves */
+    onclose?: () => void;
+    /** More in the header, before the × (the panel's link to the task's page) */
+    actions?: Snippet;
+    /** Draws the header (given) where the host wants it: the app's title bar, tab-focused (ATM-830) */
+    titleHost?: Snippet<[Snippet]>;
+  } = $props();
+
+  /** A link in a task's text to a document of the project opens the document viewer */
+  const openDocument = (ref: DocumentRef) => dashboard.openDocument(ref);
+
+  // Another project's task opens in its project (T-549): in the app in a new tab, as the details stay here; in the
+  // browser in this tab, or another for ⌘-click, Ctrl-click or a middle click, as any link
+  const tabs = tabActions();
+  function openForeign(e: MouseEvent, address: string) {
+    if (!inApp && wantsNewTab(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (inApp) tabs.open(address);
+    else navigate(address);
+  }
+
+  // A dependency missing from tasks.json may be archived: load the archive to show it as a stub (D-5.3)
+  $effect(() => {
+    if (
+      dashboard.archivedCount > 0 &&
+      (task.dependencies ?? []).some((d) => parseRef(d).project === null && !dashboard.taskMap.has(d))
+    )
+      dashboard.wantArchive();
+  });
+  const claim = $derived(taskKind(task) === 'active' ? dashboard.claims.get(task.id) : undefined);
+  const statusStyle = (status: string) => kindStyle(kindOf(dashboard.vocab, status));
+  // Who it waits on, as atm says it (ATM-717)
+  const wait = $derived(waitLine(task, dashboard.loadedAt));
+  const notes = $derived(taskNotes(task));
+  // Its sprint (or the backlog), its release (its own, else its sprint's), and the sprints it was carried through
+  // (SR-7.6, SR-4.5): shown when it was in more than one; flagged once carried twice or more
+  const sprint = $derived(dashboard.sprints.sprintOf(task));
+  const release = $derived(effectiveRelease(task));
+  const history = $derived(Array.isArray(task.sprint_history) ? task.sprint_history : []);
+  // How many sprints it was carried through, as atm counts it (ATM-720)
+  const carried = $derived(task.derived?.carried ?? 0);
+  const reviewMode = $derived(effectiveReview(task));
+  // Its code reviews (ATM-585: `code_reviews`, oldest first): the one it waits on to open, as atm says it (ATM-717),
+  // the others after it, latest first, in the project shown
+  const codeReviews = $derived(task.code_reviews ?? []);
+  const latestReview = $derived(task.derived?.review ?? codeReviews.at(-1) ?? null);
+  const earlierReviews = $derived(codeReviews.filter((r) => r.id !== latestReview?.id).reverse());
+  /** Where a review of the task stands, as its view from atm says (ATM-621) */
+  const reviewStatusOf = (id: string) => task.derived?.review_statuses?.[id];
+  const reviewProject = $derived(dashboard.projectId);
+  const actors = $derived(actorsLine(task));
+  const attempts = $derived(earlierAttempts(task));
+  // The tasks that depend on it, as atm finds them (ATM-719: `derived.required_by`), those the page has
+  const requiredBy = $derived(
+    (task.derived?.required_by ?? []).flatMap((id) => dashboard.tasks.find((t) => t.id === id) ?? []),
+  );
+  // How it ended, when not done, and its links that don't block, both ways (SR-2.8, SR-7.6), as atm says them
+  const resolution = $derived(resolutionOf(task));
+  const relations = $derived(relationsOf(task));
+  const linked = $derived(
+    (task.dependencies ?? []).length ||
+      requiredBy.length ||
+      relations.related.length ||
+      relations.duplicateOf ||
+      relations.duplicatedBy.length,
+  );
+  // Created, started, sent for review, finished, how long the work took, last updated
+  const times = $derived(taskTimes(task, dashboard.loadedAt));
+
+  // The sections in groups, one rail entry each (T-280); only the groups the task has
+  const groups = $derived.by(() => {
+    const list: { id: string; label: string; icon: IconName }[] = [{ id: 'info', label: 'Info', icon: 'file-text' }];
+    if (linked) list.push({ id: 'dependencies', label: 'Dependencies', icon: 'network' });
+    if (notes.length) list.push({ id: 'notes', label: 'Notes', icon: 'message-square' });
+    if (claim || actors || attempts.length || task.commit || times.length)
+      list.push({ id: 'activity', label: 'Activity', icon: 'history' });
+    list.push({ id: 'ref', label: 'Ref', icon: 'paperclip' });
+    return list;
+  });
+
+  // The sections scroll without a scrollbar, like the Kanban columns: a fade at a cut-off edge, and the rail
+  // highlights the group in view
+  let body = $state<HTMLElement>();
+  let active = $state('info');
+  // Sections at least partly cut off above and below, for "▲ N more" / "▼ N more" (as in the Kanban columns)
+  let above = $state(0);
+  let below = $state(0);
+  // A rail click puts its group at the top, with empty space below the last section when the content is too short
+  // for that. The space only shrinks: scrolling back up takes away what is no longer needed, and the wheel or a hint
+  // never adds any.
+  let spacer = $state(0);
+  let jumpTo: number | null = null;
+  function update() {
+    if (!body) return;
+    const top = body.scrollTop;
+    const bottom = top + body.clientHeight;
+    const content = body.scrollHeight - spacer;
+    // Arrived (scrollend does it too, where the browser has it); not before, or the space would shrink under it
+    if (jumpTo !== null && Math.abs(top - jumpTo) < 0.5) jumpTo = null;
+    if (jumpTo === null && spacer > 0) spacer = Math.min(spacer, Math.max(0, Math.ceil(bottom - content)));
+    const cutBottom = bottom < content - 1;
+    ({ above, below } = cutOff(top, body.clientHeight, body.querySelectorAll<HTMLElement>('.detail-section')));
+    const sections = [...body.querySelectorAll<HTMLElement>('[data-group]')];
+    // At the bottom, the last group is the one in view even when it's too short to reach the top (unless a rail click
+    // made room to bring its group up)
+    if (jumpTo !== null) return;
+    let current = sections[0]?.dataset.group ?? 'info';
+    if (top > 0 && !cutBottom && !spacer && sections.length) current = sections[sections.length - 1].dataset.group!;
+    else for (const s of sections) if (s.offsetTop <= top + HINT_HEIGHT + 4) current = s.dataset.group!;
+    active = current;
+  }
+  // The wheel, a touch or a hint takes over from a rail click still under way
+  const manual = () => (jumpTo = null);
+  $effect(() => {
+    if (!body) return;
+    update();
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    resize?.observe(body);
+    const mutation = new MutationObserver(update);
+    mutation.observe(body, { childList: true, subtree: true });
+    return () => {
+      resize?.disconnect();
+      mutation.disconnect();
+    };
+  });
+  function page(direction: 1 | -1) {
+    manual();
+    body?.scrollBy({ top: direction * body.clientHeight * 0.85, behavior: scrollBehavior() });
+  }
+  // A group scrolled to sits just below the "▲ N more" hint, which covers the top of the sections (.kanban-more.top)
+  const HINT_HEIGHT = 28;
+  async function jump(id: string) {
+    const target = body?.querySelector<HTMLElement>(`[data-group="${id}"]`);
+    if (!body || !target) return;
+    // Measured, not offsetTop, which is rounded to whole pixels
+    const at = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+    const top = at > 1 ? Math.round(at - HINT_HEIGHT) : 0;
+    const content = body.scrollHeight - spacer;
+    spacer = Math.max(spacer, Math.ceil(top + body.clientHeight - content));
+    jumpTo = top;
+    active = id;
+    await tick();
+    body.scrollTo({ top, behavior: scrollBehavior() });
+  }
+
+  // Another task opens at its top; the same task re-rendered (auto-refresh, a reload) keeps its scroll position
+  let shownId: string | undefined;
+  $effect(() => {
+    const id = task.id;
+    if (id !== shownId) {
+      shownId = id;
+      spacer = 0;
+      jumpTo = null;
+      if (body) body.scrollTop = 0;
+    }
+  });
+
+  const ts = $derived(typeStyle(task.type));
+  const ss = $derived(statusStyle(task.status));
+  const sprintIndex = $derived(dashboard.sprints.sprints.findIndex((s) => s.id === sprint));
+  const pc = $derived(sprintIndex < 0 ? 'var(--text-muted)' : phaseColor(sprintIndex));
+  const was = $derived(movedFrom(task, typeof dashboard.meta?.key === 'string' ? dashboard.meta.key : undefined));
+</script>
+
+<!-- Its header, where the host wants it: a task's own page, tab-focused, has it up in the app's title bar (ATM-830) -->
+{#snippet head()}
+  <div class="detail-head">
+    <h3>
+      <span style="color:var(--text-muted)" id="detail-key"><TaskKey {task} /></span>
+      {task.name}{#if archived}<span class="archived-tag" id="detail-archived"> · archived</span>{/if}
+    </h3>
+    {#if actions || onclose}
+      <div class="detail-head-actions">
+        {@render actions?.()}
+        {#if onclose}<button class="detail-close" aria-label="Close" onclick={onclose}>&times;</button>{/if}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+{#if titleHost}{@render titleHost(head)}{:else}{@render head()}{/if}
+{#if was.length}
+  <!-- Its number moved when two branches gave the same one (ADR-009): its old key still finds it -->
+  <p class="detail-moved" id="detail-moved" title="Two branches gave this number; the merge moved this task">
+    was {was.join(', ')}
+  </p>
+{/if}
+{#if task.derived?.problems?.length}
+  <!-- A malformed task, shown as far as atm could read it (T-377) -->
+  <ul class="archive-notice" id="detail-problems" aria-label="What atm check finds wrong with this task">
+    {#each task.derived.problems as problem (problem)}<li>{problem}</li>{/each}
+  </ul>
+{/if}
+<div class="task-meta" style="margin-bottom:var(--space-6)">
+  <span class="badge" style="background:{ts.bg};color:{ts.color}">{task.type}</span>
+  <span class="badge" style="background:{ss.bg};color:{ss.color}">{statusLabel(dashboard.vocab, task.status)}</span>
+  <span
+    class="phase-badge"
+    id="detail-sprint"
+    title={sprint ? `Sprint ${sprint}` : 'In no sprint: the backlog'}
+    style="background:color-mix(in srgb, {pc} 12.5%, transparent);color:{pc}">{sprint ?? 'Backlog'}</span
+  >
+  {#if release}<span class="badge detail-release" id="detail-release" title="Release {release}">release {release}</span
+    >{/if}
+  {#if reviewMode !== 'none'}<span class="badge component-chip" id="detail-review-mode" title="How it is reviewed"
+      >review: {reviewMode}</span
+    >{/if}
+  {#if task.review_state}<span class="badge review-state-chip" data-review-state={task.review_state}
+      >{REVIEW_STATE_LABELS[task.review_state] ?? task.review_state}</span
+    >{/if}
+  {#if task.sprint_review === 'pending'}<span class="badge review-state-chip" id="detail-sprint-review"
+      >waits for the sprint review</span
+    >{/if}
+  {#if task.with === 'user'}<span class="badge with-user-chip" id="detail-with-user">with you</span>{/if}
+  {#if resolution && resolution !== 'done'}<span
+      class="badge resolution-chip"
+      id="detail-resolution"
+      data-resolution={resolution}
+      title="How it ended">{RESOLUTION_LABELS[resolution] ?? resolution}</span
+    >{/if}
+  <ComponentChips {task} />
+  <PriorityBadge {task} />
+  <StageChip {task} />
+  <BranchChip {task} />
+  <LabelChips {task} />
+</div>
+<div class="detail-main">
+  <nav class="detail-rail" id="detail-rail" aria-label="Sections">
+    {#each groups as g (g.id)}
+      <button
+        class="detail-rail-item"
+        class:active={active === g.id}
+        data-group={g.id}
+        aria-label={g.label}
+        aria-current={active === g.id ? 'true' : undefined}
+        title={g.label}
+        onclick={() => jump(g.id)}
+      >
+        <span class="detail-rail-label">{g.label}</span>
+        <Icon name={g.icon} size={14} />
+      </button>
+    {/each}
+  </nav>
+  <div class="detail-scroll">
+    {#if above}
+      <button class="kanban-more top" aria-label="Scroll up: {above} more" onclick={() => page(-1)}
+        >▲ {above} more</button
+      >
+    {/if}
+    <!-- svelte-ignore a11y_no_static_element_interactions (a touch only takes over from a rail click's scroll) -->
+    <div
+      class="detail-body"
+      id="detail-body"
+      bind:this={body}
+      onscroll={update}
+      onscrollend={() => {
+        manual();
+        update();
+      }}
+      onwheel={manual}
+      ontouchstart={manual}
+    >
+      {@render sections(task)}
+      {#if spacer}<div class="detail-spacer" style="height:{spacer}px"></div>{/if}
+    </div>
+    {#if below}
+      <button class="kanban-more bottom" aria-label="Scroll down: {below} more" onclick={() => page(1)}
+        >▼ {below} more</button
+      >
+    {/if}
+  </div>
+</div>
+
+{#snippet sections(task: Task)}
+  <div class="detail-group" data-group="info">
+    {@render waiting(task)}
+    <div class="detail-section">
+      <div class="label">Description</div>
+      <!-- CompMD (docs/compmd-rendering-design.md), with the task's own data as md.data.task -->
+      <div class="value detail-description" id="detail-description">
+        <CompMd text={task.description ?? ''} {task} onopen={openDocument} />
+      </div>
+    </div>
+    {#if history.length > 1}
+      <div class="detail-section" id="detail-sprint-history">
+        <div class="label">
+          Sprint history{#if carried >= 2}<span class="detail-carried" title="Carried over {carried} times"
+              >&nbsp;· carried {carried} times</span
+            >{/if}
+        </div>
+        <ol class="detail-sprint-history">
+          {#each history as entry, i (i)}
+            <li>
+              <strong>{entry.sprint}</strong>
+              <span class="muted"
+                >{new Date(entry.from).toLocaleDateString()}{entry.to
+                  ? ` – ${new Date(entry.to).toLocaleDateString()}`
+                  : ' – now'}</span
+              >
+            </li>
+          {/each}
+        </ol>
+      </div>
+    {/if}
+  </div>
+  {#if linked}
+    <div class="detail-group" data-group="dependencies">
+      {#if (task.dependencies ?? []).length}
+        <div class="detail-section">
+          <div class="label">Depends On</div>
+          <div class="detail-deps">
+            {#each task.dependencies ?? [] as depId (depId)}
+              {@const ref = dashboard.refOf(depId)}
+              {@const dep = dashboard.taskMap.get(depId)}
+              {@const old = dep ? undefined : dashboard.archiveMap.get(depId)}
+              {#if ref.project}
+                {@render foreignItem('←', depId)}
+              {:else if old}
+                <div class="detail-dep-item archived" data-archived={depId} title={old.name}>
+                  <span class="detail-dep-arrow">←</span>
+                  <strong><TaskKey task={old} /></strong>
+                  <span style="color:var(--text-muted)"
+                    >· archived, {statusLabel(dashboard.vocab, old.status).toLowerCase()}</span
+                  >
+                </div>
+              {:else}
+                {@render depItem('←', depId, dep?.name ?? '', dep?.status)}
+              {/if}
+            {/each}
+          </div>
+        </div>
+      {/if}
+      {#if requiredBy.length}
+        <div class="detail-section">
+          <div class="label">Required By</div>
+          <div class="detail-deps">
+            {#each requiredBy as dep (dep.id)}
+              {@render depItem('→', dep.id, dep.name, dep.status)}
+            {/each}
+          </div>
+        </div>
+      {/if}
+      {#if relations.duplicateOf}
+        <div class="detail-section" id="detail-duplicate-of">
+          <div class="label">Duplicate Of</div>
+          <div class="detail-deps">{@render linkItem('=', relations.duplicateOf)}</div>
+        </div>
+      {/if}
+      {#if relations.duplicatedBy.length}
+        <div class="detail-section" id="detail-duplicated-by">
+          <div class="label">Duplicated By</div>
+          <div class="detail-deps">
+            {#each relations.duplicatedBy as id (id)}{@render linkItem('=', id)}{/each}
+          </div>
+        </div>
+      {/if}
+      {#if relations.related.length}
+        <div class="detail-section" id="detail-related">
+          <div class="label">Related</div>
+          <div class="detail-deps">
+            {#each relations.related as id (id)}{@render linkItem('~', id)}{/each}
+          </div>
+        </div>
+      {/if}
+    </div>
+  {/if}
+  {#if notes.length}
+    <div class="detail-group" data-group="notes">
+      <div class="detail-section" id="detail-notes">
+        <div class="label">Notes</div>
+        <ul class="detail-notes">
+          {#each notes as note, i (i)}
+            <li class="detail-note note-{note.kind}" data-kind={note.kind}>
+              <div class="note-head">
+                <span class="note-kind">{noteKindLabel(note.kind)}</span>
+                <span class="note-meta">{note.by ? `${note.by} · ` : ''}{formatDateTime(note.at)}</span>
+              </div>
+              <div class="note-text">
+                <CompMd text={note.text} {task} onopen={openDocument} />
+              </div>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    </div>
+  {/if}
+  {#if claim || actors || attempts.length || task.commit || times.length}
+    <div class="detail-group" data-group="activity">
+      {#if claim}
+        {@const since = formatDateTime(claim.claimed_at)}
+        {@const until = new Date(claim.lease_expires_at).toLocaleTimeString()}
+        <div class="detail-section" id="detail-claim">
+          <div class="label">Claimed by</div>
+          <div class="value" style="font-size:13px">
+            <div><strong>{claim.agent}</strong>{claim.branch ? ` on ${claim.branch}` : ''}</div>
+            <div style="color:var(--text-muted)">Since {since} · lease until {until}</div>
+            {#if claim.worktree}<div style="color:var(--text-muted)">{claim.worktree}</div>{/if}
+          </div>
+        </div>
+      {/if}
+      {#if actors || attempts.length}
+        <div class="detail-section" id="detail-actors">
+          <div class="label">Who</div>
+          <div class="value" style="font-size:13px">
+            {#if actors}<div>{actors}</div>{/if}
+            {#if attempts.length}
+              <div style="color:var(--text-muted)">Earlier attempts: {attempts.join(', ')}</div>
+            {/if}
+          </div>
+        </div>
+      {/if}
+      {#if times.length}
+        <div class="detail-section" id="detail-times">
+          <div class="label">Timestamps</div>
+          <div class="value" style="font-size:13px;color:var(--text-muted)">
+            {#each times as row, i (row.label)}{#if i}<br />{/if}{row.label}:
+              {row.at ? formatDateTime(row.at) : row.text}{/each}
+          </div>
+        </div>
+      {/if}
+      {#if task.commit}
+        {@const ref = commitRef(dashboard.meta, task.commit)}
+        <div class="detail-section" id="detail-commit">
+          <div class="label">Commit</div>
+          <div class="value">
+            <RepoRef {ref} title={task.commit}><code>{shortSha(task.commit)}</code></RepoRef>
+            <!-- The dashboard doesn't know whether the commit was pushed: a task in a PR or merged was -->
+            {#if ref.kind === 'link' && !task.pr && !task.merged_at}
+              <span class="commit-unpushed" id="detail-commit-note">The link works once the commit is pushed</span>
+            {/if}
+          </div>
+        </div>
+      {/if}
+    </div>
+  {/if}
+  <div class="detail-group" data-group="ref">
+    {@render references('Use Cases', task.use_cases ?? [])}
+    {@render references('Requirements', task.requirements ?? [])}
+    <div class="detail-section">
+      <div class="label">Files</div>
+      <div class="detail-files">
+        <!-- Each file opens in the document viewer (V1b); a folder (a trailing /) or a path leaving the project is text -->
+        {#each task.files ?? [] as file (file)}{@const ref = file.endsWith('/') ? null : referenceTo(file)}
+          <div>
+            {#if ref}<button class="link-button file-link" onclick={() => dashboard.openDocument(ref)}>{file}</button
+              >{:else}{file}{/if}
+          </div>{:else}<span style="color:var(--text-muted)">None specified</span>{/each}
+      </div>
+    </div>
+  </div>
+{/snippet}
+
+<!-- Why the task waits, if it does: above the description, the first thing to read -->
+{#snippet waiting(task: Task)}
+  {#if wait?.kind === 'review'}
+    <div class="detail-section" id="detail-review">
+      <div class="label">In review</div>
+      <div class="value" style="font-size:13px">
+        <div><strong>{wait.text}</strong></div>
+        {#if latestReview && reviewProject}
+          <!-- Its code review, the latest it names, to open (ATM-585); the earlier ones after it -->
+          <div class="detail-review-links">
+            <ReviewLink
+              project={reviewProject}
+              reference={latestReview.ref}
+              status={reviewStatusOf(latestReview.id)}
+              prominent
+            />
+            {#each earlierReviews as r (r.id)}<ReviewLink
+                project={reviewProject}
+                reference={r.ref}
+                status={reviewStatusOf(r.id)}
+              />{/each}
+          </div>
+        {/if}
+        {#if task.derived?.waiting?.since}
+          <div style="color:var(--text-muted)">Since {formatDateTime(task.derived.waiting.since)}</div>
+        {/if}
+        {#if wait.note}<div class="review-note">
+            <CompMd text={wait.note.text} {task} onopen={openDocument} />
+          </div>{/if}
+      </div>
+    </div>
+  {:else if latestReview && reviewProject}
+    <!-- Not in review (done, sent back, …): its code reviews still, less prominently (ATM-585) -->
+    <div class="detail-section" id="detail-code-reviews">
+      <div class="label">Code reviews</div>
+      <div class="value detail-review-links">
+        {#each [...earlierReviews, latestReview] as r (r.id)}<ReviewLink
+            project={reviewProject}
+            reference={r.ref}
+            status={reviewStatusOf(r.id)}
+          />{/each}
+      </div>
+    </div>
+  {/if}
+  {#if wait?.kind === 'block'}
+    <div class="detail-section" id="detail-blocked">
+      <div class="label">Blocked</div>
+      <div class="value" style="font-size:13px">
+        <div><strong>{wait.text}</strong></div>
+        {#if task.derived?.waiting?.since}
+          <div style="color:var(--text-muted)">Since {formatDateTime(task.derived.waiting.since)}</div>
+        {/if}
+        {#if wait.questions.length}
+          <ol class="block-questions">
+            {#each wait.questions as question, i (i)}<li>
+                <CompMd text={question} {task} inline onopen={openDocument} />
+              </li>{/each}
+          </ol>
+          <div style="color:var(--text-muted)">
+            Answer with <code>atm task state {taskLabel(task)} todo --answer '…'</code>, one per question.
+          </div>
+        {/if}
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet references(label: string, items: string[])}
+  <div class="detail-section">
+    <div class="label">{label}</div>
+    <!-- One entry a line, as Files (T-403). An entry written as a link (`[SR-2.1](docs/x.md#:~:text=SR%2D2.1)`,
+         T-391) renders with CompMD, so it opens the document at the text; a bare ID stays text -->
+    <div class="detail-refs">
+      {#each items as item (item)}
+        <div class="detail-ref">
+          {#if /\]\(/.test(item)}<CompMd text={item} {task} inline onopen={openDocument} />{:else}{item}{/if}
+        </div>{:else}<span style="color:var(--text-muted)">None</span>{/each}
+    </div>
+  </div>
+{/snippet}
+
+<!-- A linked task by ID: in tasks.json (a link that opens it), archived (shown, not linked) or gone -->
+{#snippet linkItem(arrow: string, id: string)}
+  {@const other = dashboard.taskMap.get(id)}
+  {@const old = other ? undefined : dashboard.archiveMap.get(id)}
+  {#if parseRef(id).project}
+    {@render foreignItem(arrow, id)}
+  {:else if other}
+    {@render depItem(arrow, id, other.name, other.status)}
+  {:else}
+    {@const ref = dashboard.refOf(id)}
+    <div class="detail-dep-item archived" data-archived={id} title={old?.name ?? ''}>
+      <span class="detail-dep-arrow">{arrow}</span>
+      <strong><TaskKey label={ref.label} /></strong>
+      <span style="color:var(--text-muted)">· {old ? 'archived' : 'not found'}</span>
+    </div>
+  {/if}
+{/snippet}
+
+<!-- Another project's task (ADR-007 §7): as the server found it there (T-549), by its key, with its status and a link
+     that opens it in its own project (in the app, in a new tab); one it can't find says why, without a link. From a
+     server without that, by its key when its project's tasks are loaded (the overview's), else in short, saying so -->
+{#snippet foreignItem(arrow: string, id: string)}
+  {@const ref = dashboard.refOf(id)}
+  {#if ref.found && ref.address}
+    <a
+      class="detail-dep-item foreign"
+      data-foreign={id}
+      href={ref.address}
+      title="{ref.tip} — opens in its project"
+      onclick={(e) => openForeign(e, ref.address!)}
+    >
+      <span class="detail-dep-arrow">{arrow}</span>
+      <strong><TaskKey label={ref.label} /></strong>
+      <span class="detail-dep-name">{ref.found.name}</span>
+      {@render foreignStatus(ref.found)}
+    </a>
+  {:else}
+    <div class="detail-dep-item foreign" data-foreign={id} title={ref.tip}>
+      <span class="detail-dep-arrow">{arrow}</span>
+      <strong><TaskKey label={ref.label} /></strong>
+      {#if ref.found}
+        <span class="detail-dep-name">{ref.found.name}</span>
+        {@render foreignStatus(ref.found)}
+      {:else if ref.missing}
+        <span class="detail-foreign-missing" style="color:var(--text-muted)">· {ref.missing}</span>
+      {:else if ref.task}
+        <span class="detail-dep-name">{ref.task.name}</span>
+      {:else}
+        <span style="color:var(--text-muted)">· another project's, not loaded here</span>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet foreignStatus(found: NonNullable<RefView['found']>)}
+  {#if found.status}
+    {@const ds = kindStyle(found.kind)}
+    <span class="badge" style="background:{ds.bg};color:{ds.color};margin-left:auto"
+      >{found.status.replace(/_/g, ' ')}</span
+    >
+  {/if}
+{/snippet}
+
+{#snippet depItem(arrow: string, id: string, name: string, status: string | undefined)}
+  {@const ref = dashboard.refOf(id)}
+  <button type="button" class="detail-dep-item" onclick={() => dashboard.showDetail(id)} title={name}>
+    <span class="detail-dep-arrow">{arrow}</span>
+    <strong><TaskKey label={ref.label} /></strong>
+    <span class="detail-dep-name">{name}</span>
+    {#if status !== undefined}
+      {@const ds = statusStyle(status)}
+      <span class="badge" style="background:{ds.bg};color:{ds.color};margin-left:auto"
+        >{statusLabel(dashboard.vocab, status)}</span
+      >
+    {/if}
+  </button>
+{/snippet}

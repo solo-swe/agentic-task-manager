@@ -302,7 +302,7 @@ sprint names.
 ### C4. Medium, security: `ATM_NOW` replaces the clock in release builds (checked)
 
 `time.rs:8-13`. Claim liveness reads `now()`, so `ATM_NOW=2099-01-01T00:00:00Z atm loop next --claim` makes every
-other agent's lease look expired and takes their task. Fix: honour it only in debug builds or with a test-only
+other agent's lease look expired and takes their task. Fix: honor it only in debug builds or with a test-only
 variable set.
 
 ### C5. Low, bug: `--timeout 1e20` panics (checked)
@@ -575,7 +575,7 @@ Gitea. Fix: `repoLinks(safeUrl(moved?.repository) ?? '')?.commit(sha)`.
 `compmd.ts:446-448` turns only raw images into text; `secureLinks` and `follow` look only at `a[href]`. The task docs
 say CompMD shows raw HTML other than `details`, `summary`, `kbd`, `sub`, `sup` and `br` as text, which would block
 `<area href>` or a fixed overlay. Not verified against CompMD 0.8.0. Fix: drop every `html` node in `safeTree`
-regardless, as defence in depth, and treat `area[href]` like `a[href]`.
+regardless, as defense in depth, and treat `area[href]` like `a[href]`.
 
 ### Reported, not yet checked by me
 
@@ -603,7 +603,7 @@ regardless, as defence in depth, and treat `area[href]` like `a[href]`.
 - **Too big:** `app.css` (5,979 lines of global component CSS), `ReviewPage.svelte` (1,855: split out the file tree,
   submit, overview, comments, keys), `state.svelte.ts` (1,146: the saved view, the app update, the project cache, the
   loader).
-- **Hand-made popovers, listbox and dialog** where the guide asks for Bits UI; inline `font-size:13px` and colours
+- **Hand-made popovers, listbox and dialog** where the guide asks for Bits UI; inline `font-size:13px` and colors
   in `DetailPanel`.
 
 ## 8. Cross-cutting themes

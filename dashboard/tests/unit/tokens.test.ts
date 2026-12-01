@@ -2,7 +2,7 @@
 // T-433: spacing and radii come from the scales in src/tokens.css. Outside it and the themes (token data), a padding,
 // margin, gap or border radius has no px literal but 0 and a layout size (over 36px: a component's own distance,
 // not spacing); a value relative to the text (`em`) is fine. A custom property's definition (`--x: 4px`) is token
-// data too. The colours are no-hardcoded-colours.test.ts's.
+// data too. The colors are no-hardcoded-colors.test.ts's.
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
