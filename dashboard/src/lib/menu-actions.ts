@@ -22,6 +22,8 @@ export interface MenuTarget {
   settingsOpen: boolean;
   filtersOpen: boolean;
   readonly sidebarOpen: boolean;
+  /** Whether the window has a sidebar: the tab-focused layout only (ATM-804) */
+  readonly withSidebar: boolean;
   toggleSidebar(): void;
   openDialog(id: DialogId): void;
   openWhatsNew(): void;
@@ -104,7 +106,8 @@ export function runMenuAction(
       target.setIncludeArchived(!target.includeArchived);
       return;
     case 'toggle_sidebar':
-      target.toggleSidebar();
+      // Project-focused has no sidebar to show (ATM-804)
+      if (target.withSidebar) target.toggleSidebar();
       return;
     case 'find':
       page.focusSearch();
@@ -197,7 +200,7 @@ export function runSystemItem(item: SystemItem, window: WindowActions): void {
 export function menuStateOf(target: MenuTarget): MenuState {
   return {
     view: target.onProject ? target.tab : null,
-    sidebar: target.sidebarOpen,
+    sidebar: target.withSidebar && target.sidebarOpen,
     filters: target.filtersOpen,
     archived: target.includeArchived,
     workspace: target.workspace,

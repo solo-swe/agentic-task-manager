@@ -96,12 +96,13 @@
 <UpdateNotice />
 {#if reviewing && inApp}
   <!-- A review's page in the app (ATM-574): a tab of its own, under the window's sidebar and title bar as every tab -->
-  <Sidebar />
+  {#if dashboard.withSidebar}<Sidebar />{/if}
   <AppTitleBar title={reviewWindow.title || dashboard.projectName} end={reviewEnd} />
   <main class="review-tab-main" id="app-main"><ReviewsTab /></main>
 {:else if dashboard.route.page === 'new'}
   <!-- The new tab (ATM-755): its chooser of scope and item, under the window's sidebar and title bar -->
-  {#if inApp}<Sidebar /><AppTitleBar title="New Tab" end={reviewEnd} />{/if}
+  {#if dashboard.withSidebar}<Sidebar />{/if}
+  {#if inApp}<AppTitleBar title="New Tab" end={reviewEnd} />{/if}
   <main class="new-tab-main" id="app-main"><NewTabPage /></main>
 {:else if reviewing}
   <!-- A review's page in the browser (ATM-574): the whole window -->
@@ -109,8 +110,8 @@
     <main class="review-window-main" id="app-main"><ReviewsTab /></main>
   </div>
 {:else}
-  <!-- The atm app's sidebar (T-515): the workspace's projects, left of the page -->
-  {#if inApp}<Sidebar />{/if}
+  <!-- The atm app's sidebar (T-515): the workspace's projects, left of the page; tab-focused only (ATM-804) -->
+  {#if dashboard.withSidebar}<Sidebar />{/if}
   <!-- One layout for every page: the title bar, a main area that takes the rest of the window, the status bar -->
   <Header />
   <main class="app-main" id="app-main">

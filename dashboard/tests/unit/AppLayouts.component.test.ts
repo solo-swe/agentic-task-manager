@@ -1,0 +1,53 @@
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { render } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Layout } from '../../src/lib/appearance';
+import Header from '../../src/lib/shell/Header.svelte';
+import { dashboard } from '../../src/lib/state.svelte';
+import standard from '../fixtures/standard.json';
+import { loadIntoDashboard } from './components.helpers';
+
+// The layouts are the app's (ATM-803): in the browser it is always project-focused
+vi.mock('../../src/lib/api/http', async (original) => ({
+  ...(await original<typeof import('../../src/lib/api/http')>()),
+  inApp: true,
+}));
+
+/** What the tab's header shows of the layout: the tab's scope with its chevron (the item tabs are the e2e specs':
+ * the project's page reads the router) */
+function shown() {
+  const header = render(Header).container;
+  return {
+    scope: header.querySelector('#in-tab-scope-name')?.textContent ?? null,
+    chevron: header.querySelector('#in-tab-scope #project-selector') !== null,
+  };
+}
+
+describe('the app’s layouts (ATM-804, docs/tab-focused-layout-design.md §4)', () => {
+  beforeEach(() => {
+    mockIPC(() => null);
+    loadIntoDashboard(standard);
+  });
+  afterEach(() => {
+    clearMocks();
+    dashboard.layoutChoice = 'project';
+  });
+
+  it.each<[Layout, boolean]>([
+    ['project', false],
+    ['tab', true],
+  ])('%s-focused: a sidebar is %s', (layout, sidebar) => {
+    dashboard.layoutChoice = layout;
+    expect(dashboard.withSidebar).toBe(sidebar);
+  });
+
+  it('project-focused, each tab has its project with the chevron that changes it', () => {
+    dashboard.layoutChoice = 'project';
+    expect(shown()).toEqual({ scope: 'Standard Project', chevron: true });
+  });
+
+  it('tab-focused, the sidebar has the scope: the tab has none', () => {
+    dashboard.layoutChoice = 'tab';
+    expect(shown()).toEqual({ scope: null, chevron: false });
+  });
+});

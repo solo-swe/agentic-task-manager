@@ -21403,13 +21403,13 @@
       "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §4 and §9.2.\n\nIn the project-focused layout, each tab shows the webapp's header and item tabs, with + on All projects. The scope selector and the sidebar are removed from this layout (§7).\n\n## Tests\nComponent tests and e2e specs, WebKit-tagged where the layout could differ.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-305851ffd103"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T05:39:43Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21420,7 +21420,9 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T05:39:43Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305a652b601a",
@@ -21728,13 +21730,13 @@
       "description": "From [the inbox replies design](docs/inbox-replies-design.md) §5, §7 and §9.2.\n\n`POST …/inbox/<IN>/replies` and the app's matching command, with their entries in `docs/security-architecture.md` (a new entry point and a field agents act on) and `docs/multi-project-api.md`.\n\n## Tests\nThe route's unit tests with a fake atm-lib: each answer, each refusal.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-305f7f7e42b1"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T05:39:32Z",
+      "updated_at": "2026-12-01T05:42:47Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21756,15 +21758,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T05:39:32Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T05:39:32Z",
           "kind": "review",
           "text": "CR-212: Inbox replies: the route and the app command",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T05:42:31Z",
+          "kind": "note",
+          "text": "Approved: in CR-212 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T05:42:47Z",
+          "kind": "outcome",
+          "text": "Approved on CR-212: POST …/inbox/<IN>/replies and reply_inbox_item, as the user of this project, with the security and API docs.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T05:39:32Z",
+          "to": "2026-12-01T05:42:31Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T05:42:47Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-3061c36f6ddd",

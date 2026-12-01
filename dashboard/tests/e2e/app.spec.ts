@@ -138,7 +138,7 @@ test.describe('the dashboard in the atm app', () => {
     page,
     tasksServer,
   }) => {
-    await tasksServer.asApp();
+    await tasksServer.asApp({ layout: null });
     tasksServer.use('standard');
     await page.goto(`/projects/${tasksServer.projectId}/kanban`);
     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
@@ -166,6 +166,83 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#settings-sheet #layout-control input[value="tab"]')).toBeChecked();
     await page.locator('#settings-sheet #layout-control [data-layout="project"]').click();
     await expect(html).toHaveAttribute('data-layout', 'project');
+  });
+
+  // ATM-804 (docs/tab-focused-layout-design.md §4): project-focused is the webapp's page in each tab. In WebKit too:
+  // the tab's line and the item tabs are laid out anew
+  test(
+    'project-focused: no sidebar; the item tabs, the tab’s project with its chevron; + opens All projects',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await tasksServer.asApp({ layout: 'project' });
+      tasksServer.use('standard');
+      await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+      await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+      // No sidebar, rail or toggle
+      for (const id of ['#app-sidebar', '#app-sidebar-rail', '#app-sidebar-toggle'])
+        await expect(page.locator(id), id).toHaveCount(0);
+      // The project's items as tabs, Tasks chosen; a click opens another, in this tab
+      await expect(page.locator('.item-tabs .item-tab')).toHaveText([
+        'Overview',
+        'Inbox',
+        'Tasks',
+        'Code Reviews',
+        'Documents',
+        'Analysis',
+      ]);
+      await expect(page.locator('#item-tasks')).toHaveAttribute('aria-selected', 'true');
+      await page.locator('#item-analysis').click();
+      await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/progress`));
+      // The tab's project, with the chevron: All projects chosen there changes this tab
+      await expect(page.locator('#in-tab-scope-name')).toHaveText('Standard Project');
+      const strip = page.locator('.title-bar-tab');
+      await expect(strip).toHaveCount(1);
+      await page.locator('#in-tab-scope #project-selector').click();
+      await page.locator('#project-option-overview').click();
+      await expect(page).toHaveURL(/\/projects$/);
+      await expect(strip).toHaveCount(1);
+      await expect(page.locator('#in-tab-scope-name')).toHaveText('All projects');
+      await expect(page.locator('.item-tabs .item-tab')).toHaveText(['Overview', 'Tasks', 'Code Reviews', 'Analysis']);
+      // + (and ⌘T, File ▸ New Tab): a tab on All projects' Overview, not the chooser, at the end of the strip
+      await page.locator('#in-tab-scope #project-selector').click();
+      await page.locator(`#project-option-${tasksServer.projectId}`).click();
+      await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}(\\?|$)`));
+      await page.locator('#app-tab-new').click();
+      await expect(strip).toHaveCount(2);
+      await expect(page).toHaveURL(/\/projects$/);
+      await expect(page.locator('#dashboard-title')).toHaveText('All - Overview');
+      await tasksServer.chooseMenu({ kind: 'new_tab' });
+      await expect(strip).toHaveCount(3);
+      await expect(page).toHaveURL(/\/projects$/);
+      // View ▸ Show Sidebar does nothing: there is none
+      await tasksServer.chooseMenu({ kind: 'toggle_sidebar' });
+      await expect(page.locator('#app-sidebar')).toHaveCount(0);
+    },
+  );
+
+  test('switching layouts redraws the window: the sidebar and its items, or the tab’s chevron and item tabs', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'project' });
+    tasksServer.use('standard');
+    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+    await expect(page.locator('.item-tabs')).toBeVisible();
+    await tasksServer.chooseMenu({ kind: 'settings' });
+    await page.locator('#settings-sheet #layout-control [data-layout="tab"]').click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#app-sidebar')).toBeVisible();
+    await expect(page.locator('.item-tabs')).toHaveCount(0);
+    await expect(page.locator('#in-tab-scope')).toHaveCount(0);
+    // The same page, in the same tab
+    await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/kanban`));
+    await expect(page.locator('.title-bar-tab')).toHaveCount(1);
+    await tasksServer.chooseMenu({ kind: 'settings' });
+    await page.locator('#settings-sheet #layout-control [data-layout="project"]').click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#app-sidebar')).toHaveCount(0);
+    await expect(page.locator('.item-tabs')).toBeVisible();
+    await expect(page.locator('#in-tab-scope-name')).toHaveText('Standard Project');
   });
 
   test('the web has no layout setting, and is project-focused whatever the app chose', async ({

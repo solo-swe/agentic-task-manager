@@ -10,7 +10,6 @@
   import { addressOf, boardHiddenOf, withBoardHidden, type Item } from '../address';
   import { currentAddress, navigate } from '../navigation';
   import BoardProjects from './BoardProjects.svelte';
-  import { inApp } from '../api/http';
   import type { OverviewTab } from '../routes';
   import { dashboard } from '../state.svelte';
   import { ALL_ITEM_VIEWS, itemOfOverviewTab } from '../tabs';
@@ -73,8 +72,9 @@
 
 <!-- On the board, the page doesn't scroll: the board takes the window's height and its columns scroll (T-265) -->
 <section class="projects-overview" class:on-board={tab === 'board'} id="projects-overview">
-  {#if !inApp}
-    <!-- The webapp's only: in the app the sidebar's items, its rail and the new tab's chooser do its job (ATM-753) -->
+  {#if !dashboard.withSidebar}
+    <!-- The webapp's and the app's project-focused layout's (ATM-804): tab-focused, the sidebar's items, its rail and
+         the new tab's chooser do its job (ATM-753) -->
     <ItemTabs {items} current={item} onselect={selectItem} label="All projects" />
   {/if}
   {#if subViews.length > 1}

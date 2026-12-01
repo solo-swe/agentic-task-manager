@@ -622,6 +622,21 @@ h1 {
   gap: var(--space-6);
   margin-left: auto;
 }
+/* The tab's scope and its chevron, first on the line (the app's project-focused layout, ATM-804) */
+.topbar.in-tab .in-tab-scope {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  font-weight: 600;
+  max-width: 40%;
+}
+.topbar.in-tab .in-tab-scope-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @container (max-width: 720px) {
   .topbar.in-tab .in-tab-trail {
     display: none;

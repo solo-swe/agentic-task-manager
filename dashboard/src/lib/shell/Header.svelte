@@ -57,6 +57,9 @@
   );
   // A reviews list's search, while one is shown (a project's Code Reviews, All's): the title bar's (ATM-738)
   const reviewSearch = $derived(offeredReviewSearch());
+  // The app's project-focused layout (ATM-804): the tab's scope and its chevron in the tab, as the webapp's title has
+  // them; tab-focused, the sidebar's scope does that job
+  const chooser = $derived(inApp && !dashboard.withSidebar);
 </script>
 
 <!-- A project's search and Filters, and its Progress and Activity pills: the browser's title bar has them together, the
@@ -109,7 +112,14 @@
 {/snippet}
 {#if inApp}<AppTitleBar {title} end={appEnd} />{/if}
 {#if onProject}
-  <TitleBar {title} inTab={inApp} charts={projectCharts} lead={tabSearch} trail={inApp ? tabPills : undefined}>
+  <TitleBar
+    {title}
+    inTab={inApp}
+    {chooser}
+    charts={projectCharts}
+    lead={tabSearch}
+    trail={inApp ? tabPills : undefined}
+  >
     {#snippet subtitle()}
       {#if dashboard.loaded}
         <!-- One text node when nothing is archived, as before the archive existed (screenshots compare glyphs exactly) -->
@@ -147,6 +157,7 @@
     {title}
     selector={dashboard.projects.length > 0}
     inTab={inApp}
+    chooser={chooser && dashboard.projects.length > 0}
     charts={overviewCharts}
     lead={inApp && (onAllTasks || reviewSearch) ? overviewSearch : undefined}
     trail={inApp && route.page === 'overview' ? overviewPills : undefined}

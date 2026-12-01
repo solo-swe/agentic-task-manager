@@ -1049,8 +1049,22 @@ export class TasksServer {
    * internals mocked, as `@tauri-apps/api/mocks` does), and the app's commands answer from the same data as the routes
    * (the default workspace's projects, their tasks as atm's views, claims, worktrees, search, logos). Requests the page
    * still makes to the server's routes are recorded in `httpRequests`: the app has none to answer them.
+   *
+   * `layout` (ATM-804): the layout chosen in Settings unless the page has one kept already. Tab-focused by default, the
+   * layout with the sidebar most of the app's specs are about; `project` for the default layout's own; `null` for none
+   * chosen (the default's: project-focused).
    */
-  async asApp() {
+  async asApp({ layout = 'tab' }: { layout?: 'project' | 'tab' | null } = {}) {
+    if (layout) {
+      await this.page.addInitScript((chosen) => {
+        try {
+          const kept = JSON.parse(localStorage.getItem('atm-dashboard') ?? '{}') as Record<string, unknown>;
+          if (!('layout' in kept)) localStorage.setItem('atm-dashboard', JSON.stringify({ ...kept, layout: chosen }));
+        } catch {
+          // No storage: the default layout
+        }
+      }, layout);
+    }
     this.page.on('request', (r) => {
       const { pathname } = new URL(r.url());
       if (/^\/(api|p)\//.test(pathname)) this.httpRequests.push(pathname);

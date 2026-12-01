@@ -3,7 +3,6 @@
   // as sub-tabs under them where it has more than one (Tasks: Board · List · Dependencies; Analysis: Progress · Agents)
   import { ITEMS, type Item } from '../address';
   import { itemOfView, PROJECT_ITEM_VIEWS, VIEW_ICONS, VIEW_LABELS, type ViewId } from '../tabs';
-  import { inApp } from '../api/http';
   import { reviewsWaiting } from '../projects';
   import { dashboard } from '../state.svelte';
   import AgentsTab from '../agents/AgentsTab.svelte';
@@ -38,12 +37,13 @@
   // (state.svelte.ts onNavigate). An item opens on its first view
   const selectItem = (next: Item) => next !== item && dashboard.selectTab(PROJECT_ITEM_VIEWS[next][0]);
   const selectView = (next: ViewId) => dashboard.selectTab(next);
-  // The item row is the webapp's only (docs/sidebar-overhaul-design.md §2.3, §5): in the app the sidebar's items do its
-  // job (ATM-753), and with the sidebar hidden its rail (ATM-771) and the new tab's chooser (ATM-755) do
+  // The item row is the webapp's and the app's project-focused layout's (ATM-804, docs/tab-focused-layout-design.md §4):
+  // tab-focused, the sidebar's items do its job (ATM-753), and with the sidebar hidden its rail (ATM-771) and the new
+  // tab's chooser (ATM-755) do
 </script>
 
 <div class="graph-section" id="graph-section">
-  {#if !inApp}
+  {#if !dashboard.withSidebar}
     <div class="view-header">
       <ItemTabs items={ITEMS} current={item} onselect={selectItem} {badges} label="Project" />
     </div>

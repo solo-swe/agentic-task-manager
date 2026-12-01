@@ -30,6 +30,8 @@
   let { title, end }: { title: string; end?: Snippet } = $props();
 
   const tabs = tabActions();
+  // The sidebar beside the bar, open: tab-focused only (ATM-804); project-focused has none, nor its toggle
+  const sidebarOpen = $derived(dashboard.withSidebar && dashboard.sidebarOpen);
 
   // Until the app says, neither the platform's buttons nor the page's: nothing drawn twice
   let shell = $state<AppShell | null>(null);
@@ -63,15 +65,16 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <header
   class="app-titlebar"
-  class:system-buttons={shell?.system_window_buttons && !dashboard.sidebarOpen}
-  class:flush={dashboard.sidebarOpen && shell?.system_menu_bar !== false}
+  class:system-buttons={shell?.system_window_buttons && !sidebarOpen}
+  class:flush={sidebarOpen && shell?.system_menu_bar !== false}
   id="app-titlebar"
   onmousedown={onBarMouseDown}
 >
   {#if shell && !shell.system_menu_bar}<AppMenus />{/if}
   <!-- Show the sidebar (T-515; View ▸ Show Sidebar): here while it is closed; open, its own top strip has the button
        (T-535); Back and Forward left of it (ATM-695), with it -->
-  {#if !dashboard.sidebarOpen}<HistoryArrows /><SidebarToggle />{/if}
+  {#if !sidebarOpen}<HistoryArrows />{/if}
+  {#if dashboard.withSidebar && !sidebarOpen}<SidebarToggle />{/if}
   <!-- The window's tabs (T-514), each an address (lib/app-tabs.svelte.ts), in the reusable strip (ui/TitleBarTabs) -->
   <TitleBarTabs
     tabs={appTabs.tabs}

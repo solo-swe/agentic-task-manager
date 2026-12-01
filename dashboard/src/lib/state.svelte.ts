@@ -420,6 +420,9 @@ export class DashboardState {
   layoutChoice = $state<Layout>(knownLayout(getPref('layout', DEFAULT_LAYOUT)));
   /** The layout shown: the choice in the app, project-focused on the web (docs/tab-focused-layout-design.md §1) */
   layout = $derived<Layout>(layoutIn(this.layoutChoice, inApp));
+  /** Whether the window has the app's sidebar: tab-focused only (ATM-804); project-focused, as the webapp, has the
+   * page's item tabs and its project chooser instead (docs/tab-focused-layout-design.md §4) */
+  withSidebar = $derived(this.layout === 'tab');
   systemPrefersLight = $state(prefersLight());
   mode = $derived<Mode>(resolveMode(this.modePref, this.systemPrefersLight));
 

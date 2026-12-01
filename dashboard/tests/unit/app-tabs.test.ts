@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AppTabs, tabProject } from '../../src/lib/app-tabs.svelte';
-import { tabActions, type TabWindow } from '../../src/lib/tab-actions';
+import type { Layout } from '../../src/lib/appearance';
+import {
+  ALL_PROJECTS_ADDRESS,
+  NEW_TAB_ADDRESS,
+  newTabAddress,
+  tabActions,
+  type TabWindow,
+} from '../../src/lib/tab-actions';
 
 /** A storage in memory, as sessionStorage is the window's */
 function memory(): Storage {
@@ -230,6 +237,30 @@ describe('what the tabs do (T-514)', () => {
       '/projects/c',
       '/new',
     ]);
+  });
+
+  it('project-focused, a new tab opens on All projects’ Overview, at the end of the strip (ATM-804)', () => {
+    const went: string[] = [];
+    const layouts: Layout[] = ['project', 'tab'];
+    const tabs = new AppTabs();
+    tabs.start('/projects/a');
+    let layout: Layout = 'project';
+    const actions = tabActions(tabs, {
+      go: (address) => went.push(address),
+      closeWindow: vi.fn(),
+      openWindow: vi.fn(async () => true),
+      layout: () => layout,
+    });
+    actions.open('/projects/b');
+    actions.select(tabs.tabs[0].id);
+    went.length = 0;
+    for (const shown of layouts) {
+      layout = shown;
+      actions.open();
+    }
+    expect(went).toEqual([ALL_PROJECTS_ADDRESS, NEW_TAB_ADDRESS]);
+    expect(addresses(tabs)).toEqual(['/projects/a', '/projects/b', '/projects', '/new']);
+    expect([newTabAddress('project'), newTabAddress('tab')]).toEqual(['/projects', '/new']);
   });
 
   it('closing the last tab closes the window', () => {
