@@ -2,12 +2,12 @@
 id = "01a23347-2b7c-7680-a16c-d6167f56c598"
 number = 234
 title = "The New Tab page fits the window, with the status bar"
-status = "open"
+status = "approved"
 tasks = ["ATM-835"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T20:23:51Z
-updated = 2026-12-01T20:23:57Z
+updated = 2026-12-01T20:27:39Z
 +++
 
 The New Tab page fits the window, with the status bar under it, as every other page.

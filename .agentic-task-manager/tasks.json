@@ -22045,14 +22045,14 @@
       "description": "Hakan: in the app, the New Tab page (the chooser of scope and item, ATM-755) shows a scrollbar and no status bar.\n\n## Cause\n`App.svelte` draws the New Tab page without the `Footer`, and sizes its main area `min-height: calc(100vh - 40px)` on top of the body's padding (and, tab-focused, the content's top room), so it is always taller than the window.\n\n## Change\nThe New Tab page laid out as every other page: its main area takes the rest of the window (`app-main`), the status bar under it. No scrollbar while the chooser fits.\n\n## Tests\nAn e2e test in the app, in both layouts: the New Tab page has the status bar at the window's bottom and the page doesn't scroll.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/App.svelte",
         "dashboard/tests/e2e/app.spec.ts"
       ],
       "created_at": "2026-12-01T20:22:19Z",
-      "updated_at": "2026-12-01T20:23:52Z",
+      "updated_at": "2026-12-01T20:27:49Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22074,15 +22074,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T20:23:52Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T20:23:52Z",
           "kind": "review",
           "text": "CR-234: The New Tab page fits the window, with the status bar",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T20:27:39Z",
+          "kind": "note",
+          "text": "Approved: in CR-234 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T20:27:49Z",
+          "kind": "outcome",
+          "text": "CR-234 approved: the New Tab page fits the window, with the status bar",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T20:23:52Z",
+          "to": "2026-12-01T20:27:39Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T20:27:49Z",
+      "completed_by": "claude:c8e6a7cf"
     }
   ]
 }
