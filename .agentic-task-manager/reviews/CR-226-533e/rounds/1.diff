@@ -1,0 +1,507 @@
+diff --git a/dashboard/src/lib/address.ts b/dashboard/src/lib/address.ts
+index bb3f44a3..3e217a29 100644
+--- a/dashboard/src/lib/address.ts
++++ b/dashboard/src/lib/address.ts
+@@ -188,10 +188,10 @@ export const PAGE_PATH =
+   /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new)?\/?)?$/;
+ 
+ /** The sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-751): each page belongs to one */
+-export const ITEMS = ['overview', 'inbox', 'tasks', 'reviews', 'documents', 'analysis'] as const;
++export const ITEMS = ['overview', 'inbox', 'tasks', 'timeline', 'reviews', 'documents', 'analysis'] as const;
+ export type Item = (typeof ITEMS)[number];
+ /** All projects' items: no Inbox or Documents (Hakan, CR-135) */
+-export const ALL_ITEMS: readonly Item[] = ['overview', 'tasks', 'reviews', 'analysis'];
++export const ALL_ITEMS: readonly Item[] = ['overview', 'tasks', 'timeline', 'reviews', 'analysis'];
+ 
+ /** A view's item: a project's tabs and All's, which share their names but the cards (`projects`) and the board */
+ const ITEM_OF: Record<string, Item> = {
+@@ -208,8 +208,8 @@ const ITEM_OF: Record<string, Item> = {
+   documents: 'documents',
+   progress: 'analysis',
+   agents: 'analysis',
+-  // A project's Timeline (ATM-817), and All projects' (ATM-818)
+-  timeline: 'analysis',
++  // A project's Timeline (ATM-817), and All projects' (ATM-818): an item of its own (ATM-827)
++  timeline: 'timeline',
+ };
+ 
+ /** The item the page `address` shows belongs to: a project's or All's page, by its view (a project without one, or one
+diff --git a/dashboard/src/lib/overview/ProjectsOverview.svelte b/dashboard/src/lib/overview/ProjectsOverview.svelte
+index 92e8521f..e2aec1b1 100644
+--- a/dashboard/src/lib/overview/ProjectsOverview.svelte
++++ b/dashboard/src/lib/overview/ProjectsOverview.svelte
+@@ -31,7 +31,7 @@
+   // How many projects the option hides (or would): it shows only when there is one
+   const inactive = $derived(ordered.length - active.length);
+   const tab = $derived(dashboard.overviewTab);
+-  // The page's items (ATM-752): Overview, Tasks, Code Reviews, Analysis; Tasks' and Analysis' views as sub-tabs
++  // The page's items (ATM-752): Overview, Tasks, Timeline (ATM-827), Code Reviews, Analysis; Tasks' and Analysis' views as sub-tabs
+   const item = $derived(itemOfOverviewTab(tab));
+   const items = Object.keys(ALL_ITEM_VIEWS) as Item[];
+ 
+diff --git a/dashboard/src/lib/places.ts b/dashboard/src/lib/places.ts
+index bdc47ea7..1efd4ec1 100644
+--- a/dashboard/src/lib/places.ts
++++ b/dashboard/src/lib/places.ts
+@@ -34,6 +34,7 @@ export const ITEM_NAMES: Record<Item, string> = {
+   overview: 'Overview',
+   inbox: 'Inbox',
+   tasks: 'Tasks',
++  timeline: 'Timeline',
+   reviews: 'Code Reviews',
+   documents: 'Documents',
+   analysis: 'Analysis',
+diff --git a/dashboard/src/lib/shell/ItemTabs.svelte b/dashboard/src/lib/shell/ItemTabs.svelte
+index 169eae21..a303893d 100644
+--- a/dashboard/src/lib/shell/ItemTabs.svelte
++++ b/dashboard/src/lib/shell/ItemTabs.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+-  // The page's items as its tabs (ATM-752, docs/sidebar-overhaul-design.md §5): Overview, Inbox, Tasks, Code Reviews,
+-  // Documents, Analysis for a project, four for All projects. A click opens the item in place, on its first view; the
++  // The page's items as its tabs (ATM-752, docs/sidebar-overhaul-design.md §5): Overview, Inbox, Tasks, Timeline (ATM-827),
++  // Code Reviews, Documents, Analysis for a project, five for All projects. A click opens the item in place, on its first view; the
+   // arrow keys move between them. In the app the sidebar takes their place (ATM-753).
+   import type { Item } from '../address';
+   import { ITEM_NAMES } from '../places';
+diff --git a/dashboard/src/lib/shell/ViewPanel.svelte b/dashboard/src/lib/shell/ViewPanel.svelte
+index 96e0501e..84c22b6a 100644
+--- a/dashboard/src/lib/shell/ViewPanel.svelte
++++ b/dashboard/src/lib/shell/ViewPanel.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   // A project's page (ATM-752, docs/sidebar-overhaul-design.md §5): its items as tabs, and the views of the item shown
+-  // as sub-tabs under them where it has more than one (Tasks: Board · List · Dependencies; Analysis: Progress · Agents · Timeline)
++  // as sub-tabs under them where it has more than one (Tasks: Board · List · Dependencies; Analysis: Progress · Agents)
+   import { ITEMS, type Item } from '../address';
+   import { itemOfView, PROJECT_ITEM_VIEWS, VIEW_ICONS, VIEW_LABELS, type ViewId } from '../tabs';
+   import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
+diff --git a/dashboard/src/lib/tabs.ts b/dashboard/src/lib/tabs.ts
+index 8e51c058..5d017660 100644
+--- a/dashboard/src/lib/tabs.ts
++++ b/dashboard/src/lib/tabs.ts
+@@ -12,11 +12,11 @@ export const VIEWS = [
+   'kanban',
+   'list',
+   'graph',
++  'timeline',
+   'reviews',
+   'documents',
+   'progress',
+   'agents',
+-  'timeline',
+ ] as const;
+ export type ViewId = (typeof VIEWS)[number];
+ /** The views the Sprint filter applies to, the ones whose address names it (?sprint=, T-323): the Overview and the
+@@ -62,6 +62,7 @@ export const ITEM_ICONS = {
+   overview: 'layout-dashboard',
+   inbox: 'inbox',
+   tasks: 'square-kanban',
++  timeline: 'calendar',
+   reviews: 'file-diff',
+   documents: 'file-text',
+   analysis: 'trending-up',
+@@ -72,19 +73,21 @@ export const PROJECT_ITEM_VIEWS: Record<Item, readonly ViewId[]> = {
+   overview: ['project'],
+   inbox: ['inbox'],
+   tasks: ['kanban', 'list', 'graph'],
++  // Its Timeline (ATM-817): the project's history and what's planned, on one time axis; a tab of its own (ATM-827)
++  timeline: ['timeline'],
+   reviews: ['reviews'],
+   documents: ['documents'],
+-  // Its Timeline (ATM-817): the project's history and what's planned, on one time axis
+-  analysis: ['progress', 'agents', 'timeline'],
++  analysis: ['progress', 'agents'],
+ };
+ 
+ /** Each of All projects' items' views (no Inbox or Documents, Hakan CR-135): the first is where the item opens */
+ export const ALL_ITEM_VIEWS: Partial<Record<Item, readonly OverviewTab[]>> = {
+   overview: ['projects'],
+   tasks: ['board', 'list'],
++  // Its Timeline (ATM-818): each project's sprints and releases, under their open tasks summed; its own tab (ATM-827)
++  timeline: ['timeline'],
+   reviews: ['reviews'],
+-  // Its Timeline (ATM-818): each project's sprints and releases, under their open tasks summed
+-  analysis: ['progress', 'agents', 'timeline'],
++  analysis: ['progress', 'agents'],
+ };
+ 
+ /** The item a project's view belongs to */
+diff --git a/dashboard/src/lib/timeline/AllTimelinePage.svelte b/dashboard/src/lib/timeline/AllTimelinePage.svelte
+index 02ef8690..5b2436fc 100644
+--- a/dashboard/src/lib/timeline/AllTimelinePage.svelte
++++ b/dashboard/src/lib/timeline/AllTimelinePage.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  // All projects' Timeline, Analysis's third sub-tab there (docs/timeline-design.md §3, ATM-818): a lane per project in
++  // All projects' Timeline, a tab of its own (docs/timeline-design.md §3, ATM-818, ATM-827): a lane per project in
+   // its color (ATM-795) with its sprints and releases only, under a burndown of the projects shown (their open tasks
+   // summed, from their summaries, as the Progress tab draws it). The project filter (ATM-796) chooses the projects; a
+   // project's name opens its own Timeline at the same window. The frame (TimelineFrame) has the window and moving in
+diff --git a/dashboard/src/lib/timeline/TimelinePage.svelte b/dashboard/src/lib/timeline/TimelinePage.svelte
+index 3aa1e901..f221b339 100644
+--- a/dashboard/src/lib/timeline/TimelinePage.svelte
++++ b/dashboard/src/lib/timeline/TimelinePage.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  // A project's Timeline, Analysis's third sub-tab (docs/timeline-design.md §2–§3, ATM-817): its sprints, releases,
++  // A project's Timeline, a tab of its own (docs/timeline-design.md §2–§3, ATM-817, ATM-827): its sprints, releases,
+   // tasks started and done, reviews and inbox over one time axis, newest at the right, a labeled line for now and the
+   // future dimmed. The frame (TimelineFrame) has the window, moving in time and atm's answer; these are the lanes.
+   // Each event is a button: its hover text says what, when and which, and a click opens it.
+diff --git a/dashboard/src/params.ts b/dashboard/src/params.ts
+index cee3fe76..43fe5bbc 100644
+--- a/dashboard/src/params.ts
++++ b/dashboard/src/params.ts
+@@ -12,11 +12,11 @@ export const PROJECT_TABS = [
+   'kanban',
+   'list',
+   'graph',
++  'timeline',
+   'reviews',
+   'documents',
+   'progress',
+   'agents',
+-  'timeline',
+ ];
+ export const OVERVIEW_PATHS = ['board', 'list', 'progress', 'agents', 'timeline', 'reviews'];
+ /** A review page's sub-tabs after its path (ATM-697: /projects/<id>/reviews/<CR>/[section=section]); the Overview is
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 46c44bf4..7d3f93b7 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -150,6 +150,7 @@ test.describe('the dashboard in the atm app', () => {
+         'Overview',
+         'Inbox',
+         'Tasks',
++        'Timeline',
+         'Code Reviews',
+         'Documents',
+         'Analysis',
+@@ -166,7 +167,13 @@ test.describe('the dashboard in the atm app', () => {
+       await expect(page).toHaveURL(/\/projects$/);
+       await expect(strip).toHaveCount(1);
+       await expect(page.locator('#in-tab-scope-name')).toHaveText('All projects');
+-      await expect(page.locator('.item-tabs .item-tab')).toHaveText(['Overview', 'Tasks', 'Code Reviews', 'Analysis']);
++      await expect(page.locator('.item-tabs .item-tab')).toHaveText([
++        'Overview',
++        'Tasks',
++        'Timeline',
++        'Code Reviews',
++        'Analysis',
++      ]);
+       // + (and ⌘T, File ▸ New Tab): a tab on All projects' Overview, not the chooser, at the end of the strip
+       await page.locator('#in-tab-scope #project-selector').click();
+       await page.locator(`#project-option-${tasksServer.projectId}`).click();
+diff --git a/dashboard/tests/e2e/overview-agents.spec.ts b/dashboard/tests/e2e/overview-agents.spec.ts
+index 995cd580..b9215513 100644
+--- a/dashboard/tests/e2e/overview-agents.spec.ts
++++ b/dashboard/tests/e2e/overview-agents.spec.ts
+@@ -32,10 +32,8 @@ test.describe('Projects Overview: the Agents tab', () => {
+     await page.reload();
+     await expect(page.locator('#item-analysis')).toHaveAttribute('aria-selected', 'true');
+     await expect(page.locator('#overview-tab-agents')).toHaveAttribute('aria-selected', 'true');
+-    // Analysis' sub-tabs: Progress, Agents and the Timeline (ATM-818), round
++    // Analysis' sub-tabs: Progress and Agents, round (the Timeline is an item of its own, ATM-827)
+     await page.locator('#overview-tab-agents').press('ArrowRight');
+-    await expect(page.locator('#overview-tab-timeline')).toHaveAttribute('aria-selected', 'true');
+-    await page.locator('#overview-tab-timeline').press('ArrowRight');
+     await expect(page.locator('#overview-tab-progress')).toHaveAttribute('aria-selected', 'true');
+     // The items: Analysis is the last, then round to Overview, and back; an item opens on its first view
+     await page.locator('#item-analysis').press('ArrowRight');
+diff --git a/dashboard/tests/e2e/tabs.spec.ts b/dashboard/tests/e2e/tabs.spec.ts
+index 2c5c42d7..e0689c1a 100644
+--- a/dashboard/tests/e2e/tabs.spec.ts
++++ b/dashboard/tests/e2e/tabs.spec.ts
+@@ -4,22 +4,23 @@ import { expect, filterButton, focusGraph, matchCount, openDashboard, openFilter
+ // A project's page by item (ATM-752, docs/sidebar-overhaul-design.md §5): its items as tabs, Tasks' and Analysis' views
+ // as sub-tabs under them
+ 
+-const ITEMS = ['overview', 'inbox', 'tasks', 'reviews', 'documents', 'analysis'];
++const ITEMS = ['overview', 'inbox', 'tasks', 'timeline', 'reviews', 'documents', 'analysis'];
+ const VIEWS: Record<string, string> = {
+   project: 'overview',
+   inbox: 'inbox',
+   kanban: 'tasks',
+   list: 'tasks',
+   graph: 'tasks',
++  // An item of its own (ATM-827)
++  timeline: 'timeline',
+   reviews: 'reviews',
+   documents: 'documents',
+   progress: 'analysis',
+   agents: 'analysis',
+-  timeline: 'analysis',
+ };
+ const SUB_TABS: Record<string, string[]> = {
+   tasks: ['kanban', 'list', 'graph'],
+-  analysis: ['progress', 'agents', 'timeline'],
++  analysis: ['progress', 'agents'],
+ };
+ 
+ const item = (page: Page, id: string) => page.locator(`#item-${id}`);
+@@ -51,6 +52,7 @@ test.describe('the page by item', () => {
+       'Overview',
+       'Inbox',
+       'Tasks',
++      'Timeline',
+       'Code Reviews',
+       'Documents',
+       'Analysis',
+@@ -68,12 +70,12 @@ test.describe('the page by item', () => {
+     await expect(panel(page, 'kanban')).toHaveAttribute('aria-labelledby', 'tab-kanban');
+     await expect(subTab(page, 'kanban')).toHaveAttribute('aria-controls', 'panel-kanban');
+     await item(page, 'analysis').click();
+-    await expect(page.getByRole('tablist', { name: 'Analysis' }).getByRole('tab')).toHaveText([
+-      'Progress',
+-      'Agents',
+-      'Timeline',
+-    ]);
++    await expect(page.getByRole('tablist', { name: 'Analysis' }).getByRole('tab')).toHaveText(['Progress', 'Agents']);
+     await expectSelected(page, 'progress');
++    // The Timeline, an item of its own, with no sub-tabs (ATM-827)
++    await item(page, 'timeline').click();
++    await expectSelected(page, 'timeline');
++    await expect(page).toHaveURL(/\/projects\/[^/]+\/timeline(\?|$)/);
+     await expect(panel(page, 'project')).toHaveAttribute('aria-labelledby', 'item-overview');
+   });
+ 
+@@ -135,8 +137,8 @@ test.describe('the page by item', () => {
+     await expect(subTab(page, 'graph')).toBeFocused();
+     await item(page, 'tasks').focus();
+     await page.keyboard.press('ArrowRight');
+-    await expectSelected(page, 'reviews');
+-    await expect(item(page, 'reviews')).toBeFocused();
++    await expectSelected(page, 'timeline');
++    await expect(item(page, 'timeline')).toBeFocused();
+     await page.keyboard.press('ArrowLeft');
+     await page.keyboard.press('ArrowLeft');
+     await page.keyboard.press('ArrowLeft');
+diff --git a/dashboard/tests/e2e/timeline.spec.ts b/dashboard/tests/e2e/timeline.spec.ts
+index a89fc9e6..c80173cf 100644
+--- a/dashboard/tests/e2e/timeline.spec.ts
++++ b/dashboard/tests/e2e/timeline.spec.ts
+@@ -62,12 +62,12 @@ const windowOf = (page: Page) => {
+ };
+ 
+ test.describe('the Timeline (ATM-817)', () => {
+-  test('Analysis’s third sub-tab: the lanes, each event named on hover, now a labeled line', async ({
++  test('a tab of its own (ATM-827): the lanes, each event named on hover, now a labeled line', async ({
+     page,
+     tasksServer,
+   }) => {
+     await openDashboard(page, tasksServer, DATA, { tab: 'progress' });
+-    await page.locator('#tab-timeline').click();
++    await page.locator('#item-timeline').click();
+     await expect(page).toHaveURL(/\/projects\/fixture\/timeline(\?|$)/);
+     const timeline = page.locator('#panel-timeline #timeline');
+     await expect(timeline.locator('[data-sprint="S1"]')).toHaveText('First');
+@@ -223,13 +223,13 @@ test.describe('All projects’ Timeline (ATM-818)', () => {
+     tasksServer.withAtmSummary().addProject('lfb', LIFEBOOK, 'Lifebook', atmSummaryOf(LIFEBOOK));
+   });
+ 
+-  test('Analysis’s third sub-tab: a lane per project, its sprints and releases only, the open tasks on top', async ({
++  test('a tab of its own (ATM-827): a lane per project, its sprints and releases only, the open tasks on top', async ({
+     page,
+     tasksServer,
+   }) => {
+     await openDashboard(page, tasksServer, DATA);
+     await page.goto('/progress');
+-    await page.locator('#overview-tab-timeline').click();
++    await page.locator('#item-timeline').click();
+     await expect(page).toHaveURL(/\/timeline(\?|$)/);
+     const timeline = page.locator('#overview-panel #timeline');
+     const lanes = timeline.locator('.tl-track[data-lane="project"]');
+diff --git a/dashboard/tests/unit/ItemTabs.component.test.ts b/dashboard/tests/unit/ItemTabs.component.test.ts
+index f23b62be..ff6033cd 100644
+--- a/dashboard/tests/unit/ItemTabs.component.test.ts
++++ b/dashboard/tests/unit/ItemTabs.component.test.ts
+@@ -10,12 +10,13 @@ const names = (container: HTMLElement, selector: string) =>
+   [...container.querySelectorAll(selector)].map((b) => b.textContent?.trim());
+ 
+ describe('ItemTabs', () => {
+-  it('a project’s six items in the sidebar’s order, the current one selected and the only one in the tab order', () => {
++  it('a project’s seven items in the sidebar’s order, the current one selected and the only one in the tab order', () => {
+     const { container } = render(ItemTabs, { items: ITEMS, current: 'tasks', onselect: () => {}, label: 'Project' });
+     expect(names(container, '[role=tab]')).toEqual([
+       'Overview',
+       'Inbox',
+       'Tasks',
++      'Timeline',
+       'Code Reviews',
+       'Documents',
+       'Analysis',
+@@ -27,9 +28,9 @@ describe('ItemTabs', () => {
+     expect(container.querySelector('[role=tablist]')).toHaveAttribute('aria-label', 'Project');
+   });
+ 
+-  it('All projects’ four: no Inbox or Documents', () => {
++  it('All projects’ five: no Inbox or Documents', () => {
+     const { container } = render(ItemTabs, { items: ALL_ITEMS, current: 'overview', onselect: () => {}, label: 'All' });
+-    expect(names(container, '[role=tab]')).toEqual(['Overview', 'Tasks', 'Code Reviews', 'Analysis']);
++    expect(names(container, '[role=tab]')).toEqual(['Overview', 'Tasks', 'Timeline', 'Code Reviews', 'Analysis']);
+   });
+ 
+   it('a click selects the item; the arrow keys the next or previous one, wrapping, and move the focus', async () => {
+diff --git a/dashboard/tests/unit/NewTabPage.component.test.ts b/dashboard/tests/unit/NewTabPage.component.test.ts
+index d557d9af..b8482971 100644
+--- a/dashboard/tests/unit/NewTabPage.component.test.ts
++++ b/dashboard/tests/unit/NewTabPage.component.test.ts
+@@ -40,7 +40,7 @@ describe('NewTabPage', () => {
+   const scopes = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('#new-tab-scopes [data-scope]')];
+   const items = (c: HTMLElement) => [...c.querySelectorAll<HTMLAnchorElement>('#new-tab-items [data-item]')];
+ 
+-  it('lists All, then the projects there, with what needs you; All’s four items, each a link to its page', () => {
++  it('lists All, then the projects there, with what needs you; All’s five items, each a link to its page', () => {
+     const { container } = render(NewTabPage);
+     expect(scopes(container).map((s) => s.dataset.scope)).toEqual(['', 'atm', 'compmd']);
+     expect(scopes(container)[0]).toHaveAttribute('aria-pressed', 'true');
+@@ -51,14 +51,15 @@ describe('NewTabPage', () => {
+     expect(items(container).map((a) => [a.dataset.item, a.getAttribute('href')])).toEqual([
+       ['overview', '/projects'],
+       ['tasks', '/board'],
++      ['timeline', '/timeline'],
+       ['reviews', '/reviews'],
+       ['analysis', '/progress'],
+     ]);
+     // Code Reviews: the reviews waiting on you
+-    expect(items(container)[2].querySelector('.new-tab-badge')).toHaveTextContent('2');
++    expect(items(container)[3].querySelector('.new-tab-badge')).toHaveTextContent('2');
+   });
+ 
+-  it('opens on the sidebar’s scope; a scope clicked shows its six items', async () => {
++  it('opens on the sidebar’s scope; a scope clicked shows its seven items', async () => {
+     setPref('sidebarScope', 'compmd');
+     const { container } = render(NewTabPage);
+     expect(container.querySelector('[data-scope="compmd"]')).toHaveAttribute('aria-pressed', 'true');
+@@ -67,6 +68,7 @@ describe('NewTabPage', () => {
+       '/projects/atm/project',
+       '/projects/atm/inbox',
+       '/projects/atm/kanban',
++      '/projects/atm/timeline',
+       '/projects/atm/reviews',
+       '/projects/atm/documents',
+       '/projects/atm/progress',
+diff --git a/dashboard/tests/unit/address.test.ts b/dashboard/tests/unit/address.test.ts
+index a1ef1098..4cfa9af3 100644
+--- a/dashboard/tests/unit/address.test.ts
++++ b/dashboard/tests/unit/address.test.ts
+@@ -257,6 +257,9 @@ describe('the sidebar’s items in the address', () => {
+     ['/projects/abc/documents?doc=docs/x.md', 'documents'],
+     ['/projects/abc/progress', 'analysis'],
+     ['/projects/abc/agents', 'analysis'],
++    // The Timeline, an item of its own (ATM-827)
++    ['/projects/abc/timeline', 'timeline'],
++    ['/timeline', 'timeline'],
+     // All projects': the cards, the board and its List, every review, progress and agents
+     ['/projects', 'overview'],
+     ['/board', 'tasks'],
+@@ -276,9 +279,9 @@ describe('the sidebar’s items in the address', () => {
+     expect(itemOf('/projects/abc/kanban?task=ATM-1&doc=docs/x.md')).toBe('tasks');
+   });
+ 
+-  it('six items for a project, four for All projects (no Inbox or Documents, CR-135)', () => {
+-    expect(ITEMS).toEqual(['overview', 'inbox', 'tasks', 'reviews', 'documents', 'analysis']);
+-    expect(ALL_ITEMS).toEqual(['overview', 'tasks', 'reviews', 'analysis']);
++  it('seven items for a project, five for All projects (no Inbox or Documents, CR-135)', () => {
++    expect(ITEMS).toEqual(['overview', 'inbox', 'tasks', 'timeline', 'reviews', 'documents', 'analysis']);
++    expect(ALL_ITEMS).toEqual(['overview', 'tasks', 'timeline', 'reviews', 'analysis']);
+   });
+ 
+   it('reads and writes All’s List, a project’s Inbox and Documents, and the new tab', () => {
+diff --git a/dashboard/tests/unit/new-tab.test.ts b/dashboard/tests/unit/new-tab.test.ts
+index d164b1be..8e21b1af 100644
+--- a/dashboard/tests/unit/new-tab.test.ts
++++ b/dashboard/tests/unit/new-tab.test.ts
+@@ -32,8 +32,8 @@ describe('the keys', () => {
+     expect(after(start, 'ArrowDown').scope).toBe('atm');
+     expect(after(start, 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown').scope).toBe('lfb');
+     expect(after(start, 'ArrowUp').scope).toBe(null);
+-    // On a project's sixth item, back to All (four): its last
+-    expect(after({ ...start, scope: 'atm', item: 5 }, 'ArrowUp')).toMatchObject({ scope: null, item: 3 });
++    // On a project's seventh item, back to All (five): its last
++    expect(after({ ...start, scope: 'atm', item: 6 }, 'ArrowUp')).toMatchObject({ scope: null, item: 4 });
+   });
+ 
+   it('→ goes to the items, where ↑↓ move within them; ← back to the scopes', () => {
+@@ -41,13 +41,13 @@ describe('the keys', () => {
+     expect(items.column).toBe(1);
+     expect(after(items, 'ArrowDown', 'ArrowDown').item).toBe(2);
+     expect(after(items, 'ArrowUp').item).toBe(0);
+-    expect(after(items, ...Array(9).fill('ArrowDown')).item).toBe(5);
++    expect(after(items, ...Array(9).fill('ArrowDown')).item).toBe(6);
+     expect(after(items, 'ArrowLeft').column).toBe(0);
+   });
+ 
+   it('Enter opens the chosen item of the chosen scope', () => {
+     expect(keyed({ ...start, scope: 'atm', item: 2 }, projects, 'Enter')).toEqual({ open: 'tasks' });
+-    expect(keyed({ ...start, item: 2 }, projects, 'Enter')).toEqual({ open: 'reviews' });
++    expect(keyed({ ...start, item: 2 }, projects, 'Enter')).toEqual({ open: 'timeline' });
+     // Nothing to open while the filter lists nothing
+     expect(keyed({ ...start, scope: 'atm', filter: 'zzz' }, projects, 'Enter')).toBeNull();
+   });
+diff --git a/dashboard/tests/unit/sidebar.test.ts b/dashboard/tests/unit/sidebar.test.ts
+index 4aca8fe5..d15e7e0d 100644
+--- a/dashboard/tests/unit/sidebar.test.ts
++++ b/dashboard/tests/unit/sidebar.test.ts
+@@ -5,9 +5,9 @@ import { itemAddress, itemsOf, scopeFromPref } from '../../src/lib/sidebar';
+ // The app's sidebar: its scope and items (lib/sidebar.ts, ATM-753, docs/sidebar-overhaul-design.md §2)
+ 
+ describe('itemsOf', () => {
+-  it('a project has six items, All projects four (no Inbox or Documents)', () => {
++  it('a project has seven items, All projects five (no Inbox or Documents)', () => {
+     expect(itemsOf('atm')).toEqual(ITEMS);
+-    expect(itemsOf(null)).toEqual(['overview', 'tasks', 'reviews', 'analysis']);
++    expect(itemsOf(null)).toEqual(['overview', 'tasks', 'timeline', 'reviews', 'analysis']);
+   });
+ });
+ 
+@@ -16,11 +16,13 @@ describe('itemAddress', () => {
+     ['atm', 'overview', '/projects/atm/project'],
+     ['atm', 'inbox', '/projects/atm/inbox'],
+     ['atm', 'tasks', '/projects/atm/kanban'],
++    ['atm', 'timeline', '/projects/atm/timeline'],
+     ['atm', 'reviews', '/projects/atm/reviews'],
+     ['atm', 'documents', '/projects/atm/documents'],
+     ['atm', 'analysis', '/projects/atm/progress'],
+     [null, 'overview', '/projects'],
+     [null, 'tasks', '/board'],
++    [null, 'timeline', '/timeline'],
+     [null, 'reviews', '/reviews'],
+     [null, 'analysis', '/progress'],
+   ] as const)('%s’s %s opens on its first view: %s', (scope, item, address) => {
+diff --git a/dashboard/tests/unit/tabs.test.ts b/dashboard/tests/unit/tabs.test.ts
+index da582bca..097a3c23 100644
+--- a/dashboard/tests/unit/tabs.test.ts
++++ b/dashboard/tests/unit/tabs.test.ts
+@@ -60,22 +60,25 @@ describe('the items’ views', () => {
+   it('a project’s views are its items’ in order; each view is in exactly one item', () => {
+     expect(ITEMS.flatMap((item) => PROJECT_ITEM_VIEWS[item])).toEqual([...VIEWS]);
+     expect(PROJECT_ITEM_VIEWS.tasks).toEqual(['kanban', 'list', 'graph']);
+-    expect(PROJECT_ITEM_VIEWS.analysis).toEqual(['progress', 'agents', 'timeline']);
++    // The Timeline, an item of its own (ATM-827)
++    expect(PROJECT_ITEM_VIEWS.timeline).toEqual(['timeline']);
++    expect(PROJECT_ITEM_VIEWS.analysis).toEqual(['progress', 'agents']);
+     for (const view of VIEWS) expect(PROJECT_ITEM_VIEWS[itemOfView(view)]).toContain(view);
+   });
+ 
+-  it('All projects has four items, Tasks with the Board and the List; every overview tab is in one', () => {
++  it('All projects has five items, Tasks with the Board and the List; every overview tab is in one', () => {
+     expect(Object.keys(ALL_ITEM_VIEWS)).toEqual(ALL_ITEMS);
+     expect(ALL_ITEM_VIEWS.tasks).toEqual(['board', 'list']);
+-    // The Timeline (ATM-818) beside Progress and Agents
+-    expect(ALL_ITEM_VIEWS.analysis).toEqual(['progress', 'agents', 'timeline']);
++    // The Timeline (ATM-818), an item of its own (ATM-827)
++    expect(ALL_ITEM_VIEWS.timeline).toEqual(['timeline']);
++    expect(ALL_ITEM_VIEWS.analysis).toEqual(['progress', 'agents']);
+     expect(OVERVIEW_TABS.map(itemOfOverviewTab)).toEqual([
+       'overview',
+       'tasks',
+       'tasks',
+       'analysis',
+       'analysis',
+-      'analysis',
++      'timeline',
+       'reviews',
+     ]);
+   });
