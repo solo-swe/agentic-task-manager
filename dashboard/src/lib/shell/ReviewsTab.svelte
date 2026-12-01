@@ -1,6 +1,7 @@
 <script lang="ts">
   import { page as router } from '$app/state';
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, untrack, type Snippet } from 'svelte';
+  import InTitleBar from './InTitleBar.svelte';
   import { addressOf, reviewListOf, reviewOf, taskPageAddress, withReview, withReviewList } from '../address';
   import { watchWorkingCopy } from '../api/changes';
   import { inApp, v1FileUrl } from '../api/http';
@@ -297,6 +298,9 @@
 
 <svelte:window onfocus={() => void load()} />
 
+<!-- A review's title row up in the app's title bar, in the tab title's place, tab-focused (ATM-830) -->
+{#snippet inTitleBar(row: Snippet)}<InTitleBar replacesTitle>{@render row()}</InTitleBar>{/snippet}
+
 <div class="reviews-tab" class:reviewing={!!at.review} id="reviews-tab">
   {#if at.review}
     {#if shown && project}
@@ -307,6 +311,7 @@
         <ReviewPage
           {page}
           appTab={tab}
+          titleHost={inTitleBar}
           project={shortName}
           file={at.file}
           section={shownSection}

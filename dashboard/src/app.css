@@ -2523,6 +2523,29 @@ button.repo-ref {
 .doc-viewer.narrow .doc-titlebar {
   cursor: default;
 }
+/* A document's own page, tab-focused (ATM-830): its title and actions on the app's title bar's line, the path beside
+   the title */
+#app-titlebar-page .doc-titlebar {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 0 0 var(--space-3);
+  border-bottom: none;
+  cursor: default;
+}
+#app-titlebar-page .doc-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+}
+#app-titlebar-page .doc-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--text-md);
+}
+#app-titlebar-page .doc-path {
+  flex: 0 1 auto;
+  min-width: 0;
+}
 /* Once the document scrolls, the title bar compacts, as the dashboard's and the dialogs' do: a smaller title, the
    path folded away */
 .doc-titlebar,
@@ -3297,6 +3320,28 @@ a.detail-dep-item {
 .sub-tab:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+/* In the app's title bar, tab-focused (ATM-830): the sub-tabs on its line, a little smaller; the Filters button its
+   icon (its label for screen readers), its popup opening under it to the right */
+#app-titlebar-page .sub-tabs {
+  flex: none;
+  padding: 0;
+}
+#app-titlebar-page .sub-tab {
+  padding: var(--space-1) var(--space-4);
+  font-size: var(--text-sm);
+}
+#app-titlebar-page .filters-label {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+#app-titlebar-page .filter-panel {
+  left: 0;
+  right: auto;
 }
 .view-tab {
   display: inline-flex;

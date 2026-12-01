@@ -26,8 +26,19 @@
   import AppMenus from './AppMenus.svelte';
   import HistoryArrows from './HistoryArrows.svelte';
   import SidebarToggle from './SidebarToggle.svelte';
+  import { titleBar } from './title-bar.svelte';
 
-  let { title, end }: { title: string; end?: Snippet } = $props();
+  interface Props {
+    title: string;
+    end?: Snippet;
+    /** Tab-focused (ATM-830): the tab's bar, here rather than a row of its own under the bar: its search and Filters… */
+    lead?: Snippet;
+    /** …its summary (a project's counts and what needs you)… */
+    summary?: Snippet;
+    /** …and its pills (Progress and Activity) */
+    trail?: Snippet;
+  }
+  let { title, end, lead, summary, trail }: Props = $props();
 
   const tabs = tabActions();
   // The sidebar beside the bar, open: tab-focused only (ATM-804); project-focused has none, nor its toggle
@@ -79,11 +90,22 @@
     <!-- Tab-focused (ATM-807, docs/tab-focused-layout-design.md §5.2): the tabs are the sidebar's; the bar over the
          page shows the tab's title, and drags the window -->
     {@const shown = appTabs.current ? titleOf(appTabs.current) : null}
-    <div class="app-titlebar-title" id="app-titlebar-title">
-      {#if shown}
-        <span class="app-tab-icon"><Icon name={shown.icon} size={15} /></span>
-        <h1 id="dashboard-title" title={appTabs.current ? hoverOf(appTabs.current) : undefined}>{shown.title}</h1>
-      {/if}
+    {#if !titleBar.titleReplaced}
+      <div class="app-titlebar-title" id="app-titlebar-title">
+        {#if shown}
+          <span class="app-tab-icon"><Icon name={shown.icon} size={15} /></span>
+          <h1 id="dashboard-title" title={appTabs.current ? hoverOf(appTabs.current) : undefined}>{shown.title}</h1>
+        {/if}
+      </div>
+    {/if}
+    <!-- The tab's own bar (ATM-830): what its page hands over (its sub-tabs, a review's or a document's title and
+         actions), then its search, summary and pills; the free space between them still drags the window -->
+    <div class="app-titlebar-page" id="app-titlebar-page">
+      <!-- The page's parts, moved here, still its own (title-bar.svelte.ts) -->
+      <div class="app-titlebar-parts" {@attach titleBar.host}></div>
+      {#if lead}<div class="app-titlebar-lead">{@render lead()}</div>{/if}
+      {#if summary}<p class="subtitle app-titlebar-summary" id="subtitle">{@render summary()}</p>{/if}
+      {#if trail}<div class="app-titlebar-trail" id="in-tab-trail">{@render trail()}</div>{/if}
     </div>
   {:else}
     <!-- The window's tabs (T-514), each an address (lib/app-tabs.svelte.ts), in the reusable strip (ui/TitleBarTabs) -->
@@ -155,10 +177,56 @@
   .app-titlebar-title {
     align-items: center;
     display: flex;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     gap: var(--space-2);
+    max-width: 30%;
     min-width: 0;
     padding-left: var(--space-3);
+  }
+  /* The tab's own bar (ATM-830): on the bar's line, taking the room left; the summary gives way first (cut short with
+     …), then the pills go on a narrow window */
+  .app-titlebar-page {
+    align-items: center;
+    align-self: stretch;
+    container-type: inline-size;
+    display: flex;
+    flex: 1 1 auto;
+    gap: var(--space-5);
+    min-width: 0;
+  }
+  /* The parts and their elements lay out as the bar's own items */
+  .app-titlebar-parts,
+  .app-titlebar-parts :global(.title-bar-part) {
+    display: contents;
+  }
+  .app-titlebar-lead,
+  .app-titlebar-trail {
+    align-items: center;
+    display: flex;
+    flex: none;
+    gap: var(--space-4);
+  }
+  .app-titlebar-summary {
+    flex: 0 1 auto;
+    font-size: var(--text-sm);
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .app-titlebar-trail {
+    margin-left: auto;
+  }
+  @container (max-width: 760px) {
+    .app-titlebar-trail {
+      display: none;
+    }
+  }
+  @container (max-width: 520px) {
+    .app-titlebar-summary {
+      display: none;
+    }
   }
   .app-titlebar-end {
     align-items: center;

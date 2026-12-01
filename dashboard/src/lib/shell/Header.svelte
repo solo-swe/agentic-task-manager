@@ -17,6 +17,7 @@
   import WorkspaceSelector from './WorkspaceSelector.svelte';
   import { inApp } from '../api/http';
   import { openReviewPage } from '../reviews/open';
+  import { hostsPageBars } from './title-bar.svelte';
 
   const onProject = $derived(dashboard.route.page === 'project');
   // A project's page is titled by its name alone (T-271); while loading, the name it had (kept, or as the workspace
@@ -60,7 +61,51 @@
   // The app's project-focused layout (ATM-804): the tab's scope and its chevron in the tab, as the webapp's title has
   // them; tab-focused, the sidebar's scope does that job
   const chooser = $derived(inApp && !dashboard.withSidebar);
+  // Tab-focused, the app's title bar carries the tab's bar (ATM-830): no row of its own under it
+  const hosted = $derived(hostsPageBars());
 </script>
+
+<!-- What a project's page says of itself: its counts, the archive's toggle, what needs you -->
+{#snippet projectSubtitle()}
+  {#if dashboard.loaded}
+    <!-- One text node when nothing is archived, as before the archive existed (screenshots compare glyphs exactly) -->
+    {#if dashboard.archivedCount}
+      <!-- The archive one click away (T-354, found in T-277): it toggles Include archived -->
+      {counts} ·
+      <button
+        class="archived-toggle"
+        id="archived-count"
+        aria-pressed={dashboard.includeArchived}
+        title={dashboard.includeArchived
+          ? 'Hide the archived tasks again'
+          : 'Show the archived tasks too (search, List, Graph, Agents)'}
+        onclick={() => dashboard.setIncludeArchived(!dashboard.includeArchived)}
+        >{dashboard.includeArchived ? 'showing ' : ''}{dashboard.archivedCount} archived</button
+      >{hosted ? '' : ' — loaded from tasks.json'}
+    {:else}
+      <!-- In the title bar, the counts alone: where they're loaded from is the webapp's word -->
+      {hosted ? counts : `${counts} — loaded from tasks.json`}
+    {/if}
+    <NeedsYouMenu
+      items={needYou}
+      onopen={(id) => dashboard.showDetail(id)}
+      reviews={reviewsNeedingYou}
+      onreview={(reference) => dashboard.projectId && openReviewPage(dashboard.projectId, reference)}
+      chipId="attention-count"
+      menuId="needs-you-menu"
+    />
+  {:else}
+    Loading tasks.json…
+  {/if}
+{/snippet}
+<!-- And All projects' page: how many projects -->
+{#snippet overviewSubtitle()}
+  {#if !dashboard.projectsLoaded}
+    Loading projects…
+  {:else}
+    {present.length} project{present.length === 1 ? '' : 's'}
+  {/if}
+{/snippet}
 
 <!-- A project's search and Filters, and its Progress and Activity pills: the browser's title bar has them together, the
      app's in two places (search and Filters before the tabs) -->
@@ -110,64 +155,41 @@
   <WorkspaceSelector />
   <SettingsMenu />
 {/snippet}
-{#if inApp}<AppTitleBar {title} end={appEnd} />{/if}
-{#if onProject}
-  <TitleBar
-    {title}
-    inTab={inApp}
-    {chooser}
-    charts={projectCharts}
-    lead={tabSearch}
-    trail={inApp ? tabPills : undefined}
-  >
-    {#snippet subtitle()}
-      {#if dashboard.loaded}
-        <!-- One text node when nothing is archived, as before the archive existed (screenshots compare glyphs exactly) -->
-        {#if dashboard.archivedCount}
-          <!-- The archive one click away (T-354, found in T-277): it toggles Include archived -->
-          {counts} ·
-          <button
-            class="archived-toggle"
-            id="archived-count"
-            aria-pressed={dashboard.includeArchived}
-            title={dashboard.includeArchived
-              ? 'Hide the archived tasks again'
-              : 'Show the archived tasks too (search, List, Graph, Agents)'}
-            onclick={() => dashboard.setIncludeArchived(!dashboard.includeArchived)}
-            >{dashboard.includeArchived ? 'showing ' : ''}{dashboard.archivedCount} archived</button
-          > — loaded from tasks.json
-        {:else}
-          {counts} — loaded from tasks.json
-        {/if}
-        <NeedsYouMenu
-          items={needYou}
-          onopen={(id) => dashboard.showDetail(id)}
-          reviews={reviewsNeedingYou}
-          onreview={(reference) => dashboard.projectId && openReviewPage(dashboard.projectId, reference)}
-          chipId="attention-count"
-          menuId="needs-you-menu"
-        />
-      {:else}
-        Loading tasks.json…
-      {/if}
-    {/snippet}
-  </TitleBar>
+{#if hosted}
+  <!-- Tab-focused (ATM-830): the tab's search, summary and pills in the window's title bar, the page right under it -->
+  {#if onProject}
+    <AppTitleBar {title} end={appEnd} lead={tabSearch} summary={projectSubtitle} trail={tabPills} />
+  {:else}
+    <AppTitleBar
+      {title}
+      end={appEnd}
+      lead={onAllTasks || reviewSearch ? overviewSearch : undefined}
+      summary={overviewSubtitle}
+      trail={route.page === 'overview' ? overviewPills : undefined}
+    />
+  {/if}
 {:else}
-  <TitleBar
-    {title}
-    selector={dashboard.projects.length > 0}
-    inTab={inApp}
-    chooser={chooser && dashboard.projects.length > 0}
-    charts={overviewCharts}
-    lead={inApp && (onAllTasks || reviewSearch) ? overviewSearch : undefined}
-    trail={inApp && route.page === 'overview' ? overviewPills : undefined}
-  >
-    {#snippet subtitle()}
-      {#if !dashboard.projectsLoaded}
-        Loading projects…
-      {:else}
-        {present.length} project{present.length === 1 ? '' : 's'}
-      {/if}
-    {/snippet}
-  </TitleBar>
+  {#if inApp}<AppTitleBar {title} end={appEnd} />{/if}
+  {#if onProject}
+    <TitleBar
+      {title}
+      inTab={inApp}
+      {chooser}
+      charts={projectCharts}
+      lead={tabSearch}
+      trail={inApp ? tabPills : undefined}
+      subtitle={projectSubtitle}
+    />
+  {:else}
+    <TitleBar
+      {title}
+      selector={dashboard.projects.length > 0}
+      inTab={inApp}
+      chooser={chooser && dashboard.projects.length > 0}
+      charts={overviewCharts}
+      lead={inApp && (onAllTasks || reviewSearch) ? overviewSearch : undefined}
+      trail={inApp && route.page === 'overview' ? overviewPills : undefined}
+      subtitle={overviewSubtitle}
+    />
+  {/if}
 {/if}

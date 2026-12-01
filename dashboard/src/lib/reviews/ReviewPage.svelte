@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { onDestroy, tick, untrack, type Snippet } from 'svelte';
   import type { ReviewSection } from '../address';
   import CompMd from '../documents/CompMd.svelte';
   import type { DocumentRef } from '../documents';
@@ -81,6 +81,7 @@
     onedit,
     ondocument,
     appTab,
+    titleHost,
   }: {
     page: ReviewPageData;
     /** The project's short name (its key), before the reference */
@@ -137,6 +138,9 @@
     /** The app's tab it is shown on (ATM-700): its Submit review and Poke forms, left open, are kept for that tab
      * across a switch and there again on return; none in the browser */
     appTab?: string;
+    /** Draws the title row (given: the title, the status and the decisions) where the host wants it: the app's title
+     * bar, tab-focused (ATM-830) */
+    titleHost?: Snippet<[Snippet]>;
   } = $props();
 
   const review = $derived(page.review);
@@ -859,181 +863,185 @@
 
 <article class="review-page" id="review-page" data-review={review.reference} data-tab={tab} aria-busy={busy}>
   <header class="review-top">
-    <div class="review-top-row">
-      {#if backHref || onback}
-        <a
-          class="review-back"
-          href={backHref ?? '#'}
-          title={backLabel === 'Reviews' ? 'All reviews' : `Back to ${backLabel}`}
-          onclick={(e) => {
-            if (!onback) return;
-            e.preventDefault();
-            onback();
-          }}><Icon name="arrow-left" size={15} /><span>{backLabel}</span></a
-        >
-        <span class="review-divider" aria-hidden="true"></span>
-      {/if}
-      <h1 class="review-title">
-        <!-- Its tasks first, each a link, as `[ATM-1] CR-15 Title`: a task's key names the project, so the project's
-             isn't said again; a review of no task names its project -->
-        {#if review.tasks.length}<span class="review-title-tasks"
-            >[{#each review.tasks as task, i (task)}{#if i > 0},&nbsp;{/if}{#if taskHref}<a
-                  class="review-title-task"
-                  href={taskHref(task)}
-                  data-task={task}
-                  onclick={(e) => openTask(e, task)}
-                  onauxclick={(e) => e.button === 1 && openTask(e, task)}>{task}</a
-                >{:else}{task}{/if}{/each}]</span
-          >{:else if project}<span class="review-project">{project}</span>{/if}
-        <span class="review-ref">{review.reference}</span>
-        <span class="review-name">{review.title}</span>
-      </h1>
-      <span class="review-status status-{review.status}" data-status={review.status}
-        >{STATUS_LABELS[review.status]}</span
-      >
-      {#if page.needs_you}<span class="review-needs">Needs you</span>{/if}
-      {#if live && view.now}<span
-          class="review-following"
-          id="review-following"
-          title="The change as it is being made; a comment keeps what you saw as a checkpoint"
-          >Following the working copy</span
-        >{/if}
-      {#if actionable && onpoke}
-        <!-- A poke (ATM-611): a nudge its agent hears and answers, saying where the review stands -->
-        <div class="review-submit-anchor">
-          <button
-            class="review-button"
-            id="review-poke"
-            aria-expanded={poking}
-            title="Nudge its agent: it answers, saying where the review stands"
-            onclick={() => (poking = !poking)}><Icon name="bell" size={15} /> Poke</button
+    <!-- Its title and actions, where the host wants them: up in the app's title bar, tab-focused (ATM-830) -->
+    {#if titleHost}{@render titleHost(titleRow)}{:else}{@render titleRow()}{/if}
+    {#snippet titleRow()}
+      <div class="review-top-row review-title-row">
+        {#if backHref || onback}
+          <a
+            class="review-back"
+            href={backHref ?? '#'}
+            title={backLabel === 'Reviews' ? 'All reviews' : `Back to ${backLabel}`}
+            onclick={(e) => {
+              if (!onback) return;
+              e.preventDefault();
+              onback();
+            }}><Icon name="arrow-left" size={15} /><span>{backLabel}</span></a
           >
-          {#if poking}
-            <form
-              class="review-submit review-poke"
-              aria-label="Poke"
-              onsubmit={(e) => {
-                e.preventDefault();
-                void poke();
-              }}
-            >
-              <textarea
-                id="review-poke-body"
-                bind:value={pokeText}
-                rows="2"
-                placeholder="A message (optional)"
-                aria-label="Poke message"
-                {@attach focusOnShow}></textarea>
-              {#if pokeRefused}<p class="review-poke-problem" role="alert">{pokeRefused}</p>{/if}
-              <div class="review-actions">
-                <button type="button" class="review-button" onclick={() => (poking = false)}>Cancel</button>
-                <button type="submit" class="review-button primary" disabled={busy}>Poke</button>
-              </div>
-            </form>
-          {/if}
-        </div>
-      {/if}
-      {#if actionable}
-        <div class="review-submit-anchor">
-          {#if !approveBlocked}
-            <div class="review-split-button">
-              <button
-                class="review-button primary approve"
-                id="review-approve"
-                disabled={busy}
-                title="Every comment is resolved"
-                onclick={() => submit('approve')}><Icon name="check" size={15} /> Approve</button
-              >
-              <button
-                class="review-button primary approve more"
-                aria-label="Other decisions"
-                aria-expanded={submitting}
-                onclick={() => (submitting = !submitting)}><Icon name="chevron-down" size={15} /></button
-              >
-            </div>
-          {:else}
+          <span class="review-divider" aria-hidden="true"></span>
+        {/if}
+        <h1 class="review-title">
+          <!-- Its tasks first, each a link, as `[ATM-1] CR-15 Title`: a task's key names the project, so the project's
+             isn't said again; a review of no task names its project -->
+          {#if review.tasks.length}<span class="review-title-tasks"
+              >[{#each review.tasks as task, i (task)}{#if i > 0},&nbsp;{/if}{#if taskHref}<a
+                    class="review-title-task"
+                    href={taskHref(task)}
+                    data-task={task}
+                    onclick={(e) => openTask(e, task)}
+                    onauxclick={(e) => e.button === 1 && openTask(e, task)}>{task}</a
+                  >{:else}{task}{/if}{/each}]</span
+            >{:else if project}<span class="review-project">{project}</span>{/if}
+          <span class="review-ref">{review.reference}</span>
+          <span class="review-name">{review.title}</span>
+        </h1>
+        <span class="review-status status-{review.status}" data-status={review.status}
+          >{STATUS_LABELS[review.status]}</span
+        >
+        {#if page.needs_you}<span class="review-needs">Needs you</span>{/if}
+        {#if live && view.now}<span
+            class="review-following"
+            id="review-following"
+            title="The change as it is being made; a comment keeps what you saw as a checkpoint"
+            >Following the working copy</span
+          >{/if}
+        {#if actionable && onpoke}
+          <!-- A poke (ATM-611): a nudge its agent hears and answers, saying where the review stands -->
+          <div class="review-submit-anchor">
             <button
-              class="review-button primary review-submit-toggle"
-              aria-expanded={submitting}
-              onclick={() => (submitting = !submitting)}
-              >{sentBack && pendingDrafts ? 'Publish comments' : 'Submit review'}{#if pendingDrafts}<span
-                  class="review-pending"
-                  id="review-pending"
-                  title="Your drafts, sent with your review">{pendingDrafts}</span
-                >{/if}
-              <Icon name="chevron-down" size={15} /></button
+              class="review-button"
+              id="review-poke"
+              aria-expanded={poking}
+              title="Nudge its agent: it answers, saying where the review stands"
+              onclick={() => (poking = !poking)}><Icon name="bell" size={15} /> Poke</button
             >
-          {/if}
-          {#if submitting}
-            <section class="review-submit" aria-label="Submit">
-              <h2 class="review-submit-title">Finish your review</h2>
-              {#if pendingLabel}<p class="review-pending-note" id="review-pending-note">
-                  <Icon name="pencil" size={13} />
-                  {pendingLabel}
-                </p>{/if}
-              <textarea
-                id="review-summary-body"
-                bind:value={summary}
-                rows="4"
-                placeholder={pendingDrafts
-                  ? 'A summary of your review (optional)'
-                  : 'A summary of your review (needed to comment)'}
-                aria-label="Summary"
-                {@attach focusOnShow}></textarea>
-              <div class="review-actions">
-                <!-- Each decision as atm's rules allow it (ATM-723): a live review isn't sent back, nor one sent back
-                     already (CR-2: more words are published as comments) -->
-                {#if page.can.comment.ok}
-                  <button
-                    class="review-button"
-                    data-decision="comment"
-                    disabled={busy || (!summary.trim() && !pendingDrafts)}
-                    onclick={() => submit('comment')}>{sentBack ? 'Publish comments' : 'Comment'}</button
-                  >
-                {/if}
-                {#if page.can.request_changes.ok}
-                  <button
-                    class="review-button danger"
-                    data-decision="request_changes"
-                    disabled={busy}
-                    onclick={() => submit('request_changes')}>Request changes</button
-                  >
-                {:else if live && page.can.close.ok && onclose}
-                  <!-- A live review's reviewer ends it unapproved by closing it; its author ends it with a round -->
-                  <button
-                    class="review-button danger"
-                    data-decision="close"
-                    disabled={busy || !summary.trim()}
-                    title="End it without approval; the summary says why"
-                    onclick={() => {
-                      onclose(summary.trim());
-                      submitting = false;
-                    }}>Close review</button
-                  >
-                {/if}
-                <!-- Disabled, saying why, while the rules would refuse it (ATM-601): the reason on the wrapper, as a
-                     disabled button shows no tooltip in every engine, and as its description for screen readers -->
-                <span class="review-approve-wrap" title={approveBlocked ?? undefined}>
-                  <button
-                    class="review-button primary"
-                    data-decision="approve"
-                    disabled={busy || !!approveBlocked}
-                    aria-describedby={approveBlocked ? 'review-approve-why' : undefined}
-                    onclick={() => submit('approve')}><Icon name="check" size={14} /> Approve</button
-                  >
-                </span>
+            {#if poking}
+              <form
+                class="review-submit review-poke"
+                aria-label="Poke"
+                onsubmit={(e) => {
+                  e.preventDefault();
+                  void poke();
+                }}
+              >
+                <textarea
+                  id="review-poke-body"
+                  bind:value={pokeText}
+                  rows="2"
+                  placeholder="A message (optional)"
+                  aria-label="Poke message"
+                  {@attach focusOnShow}></textarea>
+                {#if pokeRefused}<p class="review-poke-problem" role="alert">{pokeRefused}</p>{/if}
+                <div class="review-actions">
+                  <button type="button" class="review-button" onclick={() => (poking = false)}>Cancel</button>
+                  <button type="submit" class="review-button primary" disabled={busy}>Poke</button>
+                </div>
+              </form>
+            {/if}
+          </div>
+        {/if}
+        {#if actionable}
+          <div class="review-submit-anchor">
+            {#if !approveBlocked}
+              <div class="review-split-button">
+                <button
+                  class="review-button primary approve"
+                  id="review-approve"
+                  disabled={busy}
+                  title="Every comment is resolved"
+                  onclick={() => submit('approve')}><Icon name="check" size={15} /> Approve</button
+                >
+                <button
+                  class="review-button primary approve more"
+                  aria-label="Other decisions"
+                  aria-expanded={submitting}
+                  onclick={() => (submitting = !submitting)}><Icon name="chevron-down" size={15} /></button
+                >
               </div>
-              {#if approveBlocked}
-                <p class="review-approve-why" id="review-approve-why">
-                  <Icon name="info" size={13} />
-                  {approveBlocked}
-                </p>
-              {/if}
-            </section>
-          {/if}
-        </div>
-      {/if}
-    </div>
+            {:else}
+              <button
+                class="review-button primary review-submit-toggle"
+                aria-expanded={submitting}
+                onclick={() => (submitting = !submitting)}
+                >{sentBack && pendingDrafts ? 'Publish comments' : 'Submit review'}{#if pendingDrafts}<span
+                    class="review-pending"
+                    id="review-pending"
+                    title="Your drafts, sent with your review">{pendingDrafts}</span
+                  >{/if}
+                <Icon name="chevron-down" size={15} /></button
+              >
+            {/if}
+            {#if submitting}
+              <section class="review-submit" aria-label="Submit">
+                <h2 class="review-submit-title">Finish your review</h2>
+                {#if pendingLabel}<p class="review-pending-note" id="review-pending-note">
+                    <Icon name="pencil" size={13} />
+                    {pendingLabel}
+                  </p>{/if}
+                <textarea
+                  id="review-summary-body"
+                  bind:value={summary}
+                  rows="4"
+                  placeholder={pendingDrafts
+                    ? 'A summary of your review (optional)'
+                    : 'A summary of your review (needed to comment)'}
+                  aria-label="Summary"
+                  {@attach focusOnShow}></textarea>
+                <div class="review-actions">
+                  <!-- Each decision as atm's rules allow it (ATM-723): a live review isn't sent back, nor one sent back
+                     already (CR-2: more words are published as comments) -->
+                  {#if page.can.comment.ok}
+                    <button
+                      class="review-button"
+                      data-decision="comment"
+                      disabled={busy || (!summary.trim() && !pendingDrafts)}
+                      onclick={() => submit('comment')}>{sentBack ? 'Publish comments' : 'Comment'}</button
+                    >
+                  {/if}
+                  {#if page.can.request_changes.ok}
+                    <button
+                      class="review-button danger"
+                      data-decision="request_changes"
+                      disabled={busy}
+                      onclick={() => submit('request_changes')}>Request changes</button
+                    >
+                  {:else if live && page.can.close.ok && onclose}
+                    <!-- A live review's reviewer ends it unapproved by closing it; its author ends it with a round -->
+                    <button
+                      class="review-button danger"
+                      data-decision="close"
+                      disabled={busy || !summary.trim()}
+                      title="End it without approval; the summary says why"
+                      onclick={() => {
+                        onclose(summary.trim());
+                        submitting = false;
+                      }}>Close review</button
+                    >
+                  {/if}
+                  <!-- Disabled, saying why, while the rules would refuse it (ATM-601): the reason on the wrapper, as a
+                     disabled button shows no tooltip in every engine, and as its description for screen readers -->
+                  <span class="review-approve-wrap" title={approveBlocked ?? undefined}>
+                    <button
+                      class="review-button primary"
+                      data-decision="approve"
+                      disabled={busy || !!approveBlocked}
+                      aria-describedby={approveBlocked ? 'review-approve-why' : undefined}
+                      onclick={() => submit('approve')}><Icon name="check" size={14} /> Approve</button
+                    >
+                  </span>
+                </div>
+                {#if approveBlocked}
+                  <p class="review-approve-why" id="review-approve-why">
+                    <Icon name="info" size={13} />
+                    {approveBlocked}
+                  </p>
+                {/if}
+              </section>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {/snippet}
     <div class="review-top-row review-bar">
       <div class="review-tabs" role="tablist" aria-label="Review">
         {#each tabs as t (t.id)}
@@ -1505,6 +1513,29 @@
     align-items: center;
     gap: var(--space-5);
     padding: var(--space-6) var(--space-8) 0;
+  }
+  /* In the app's title bar (ATM-830): on its 40px line, the title cut short with … before the actions give way */
+  :global(#app-titlebar-page) .review-title-row {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0 0 0 var(--space-3);
+    gap: var(--space-4);
+  }
+  :global(#app-titlebar-page) .review-title {
+    font-size: var(--text-md);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  :global(#app-titlebar-page) .review-title :global(.review-title-tasks),
+  :global(#app-titlebar-page) .review-title :global(.review-ref) {
+    font-size: var(--text-sm);
+  }
+  :global(#app-titlebar-page) .review-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :global(#app-titlebar-page) .review-divider {
+    height: var(--space-6);
   }
   .review-bar {
     flex-wrap: wrap;

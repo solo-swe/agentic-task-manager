@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
+  import InTitleBar from './lib/shell/InTitleBar.svelte';
   import { applyAppearance } from './lib/appearance';
   import { dashboard } from './lib/state.svelte';
   import Header from './lib/shell/Header.svelte';
@@ -92,6 +93,8 @@
 
 <!-- A review's tab, at the title bar's right end: the ⋯ settings, as every tab has (ATM-691) -->
 {#snippet reviewEnd()}<SettingsMenu />{/snippet}
+<!-- A page's title and actions, up in the app's title bar in the tab title's place, tab-focused (ATM-830) -->
+{#snippet inTitleBar(row: Snippet)}<InTitleBar replacesTitle>{@render row()}</InTitleBar>{/snippet}
 
 <UpdateNotice />
 {#if reviewing && inApp}
@@ -130,6 +133,7 @@
           onback={goBack}
           onclose={goBack}
           onopen={openDocumentPage}
+          titleHost={inTitleBar}
         />
       </div>
     {:else if dashboard.route.page === 'project'}

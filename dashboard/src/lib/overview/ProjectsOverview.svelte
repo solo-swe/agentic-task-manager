@@ -18,6 +18,7 @@
   import AllTimelinePage from '../timeline/AllTimelinePage.svelte';
   import type { IconName } from '../ui/Icon.svelte';
   import ItemTabs from '../shell/ItemTabs.svelte';
+  import InTitleBar from '../shell/InTitleBar.svelte';
   import SubTabs from '../shell/SubTabs.svelte';
   import InfoTip from '../ui/InfoTip.svelte';
   import OverviewAgents from './OverviewAgents.svelte';
@@ -83,14 +84,17 @@
     <ItemTabs {items} current={item} onselect={selectItem} label="All projects" />
   {/if}
   {#if subViews.length > 1}
-    <SubTabs
-      views={subViews}
-      current={tab}
-      onselect={(next) => dashboard.selectOverviewTab(next)}
-      idPrefix="overview-tab-"
-      panel={() => 'overview-panel'}
-      label={item === 'tasks' ? 'Tasks' : 'Analysis'}
-    />
+    <!-- Up in the app's title bar, tab-focused (ATM-830) -->
+    <InTitleBar>
+      <SubTabs
+        views={subViews}
+        current={tab}
+        onselect={(next) => dashboard.selectOverviewTab(next)}
+        idPrefix="overview-tab-"
+        panel={() => 'overview-panel'}
+        label={item === 'tasks' ? 'Tasks' : 'Analysis'}
+      />
+    </InTitleBar>
   {/if}
   <div class="projects-toolbar">
     {#if onTasks}

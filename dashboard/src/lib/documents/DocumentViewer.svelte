@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import type { Validators } from '../api/http';
   import {
     clampGeometry,
@@ -49,6 +49,7 @@
     onclose,
     onopen,
     onopenpage,
+    titleHost,
   }: {
     source: DocumentSource | null;
     ref: DocumentRef | null;
@@ -63,6 +64,8 @@
     onopen: (ref: DocumentRef) => void;
     /** The link to the document's page was followed (in place; a click with ⌘ or Ctrl is the link's own) */
     onopenpage?: (e: MouseEvent) => void;
+    /** Draws the title bar (given) where the host wants it: the app's title bar, tab-focused (ATM-830) */
+    titleHost?: Snippet<[Snippet]>;
   } = $props();
 
   const open = $derived(ref !== null && source !== null);
@@ -530,54 +533,62 @@
     style:width={narrow ? null : `${placed.w}px`}
     style:height={narrow ? null : `${placed.h}px`}
   >
-    <!-- The title bar: drag or arrow keys to move it (Shift: resize) -->
-    <div
-      class="doc-titlebar"
-      role="toolbar"
-      tabindex={page ? undefined : 0}
-      aria-label={page ? 'Document' : 'Move the document window with the arrow keys; Shift and the arrows resize it'}
-      onpointerdown={(e) => startDrag(e, 'move')}
-      onpointermove={onDrag}
-      onpointerup={endDrag}
-      onpointercancel={endDrag}
-      onkeydown={(e) => onKeys(e, false)}
-    >
-      {#if !page}
-        <button class="doc-back" id="doc-back" aria-label="Back" title="Back" onclick={() => onback()}
-          ><Icon name="chevron-left" /></button
-        >
-      {/if}
-      <div class="doc-heading">
-        <h3 class="doc-title" id="doc-title">{title}</h3>
-        <div class="doc-path" id="doc-path">
-          {ref.path}{ref.lines ? ` · lines ${ref.lines[0]}–${ref.lines[1]}` : ''}
-        </div>
-      </div>
-      <button class="doc-action" id="doc-copy" title="Copy the path" onclick={copyPath}
-        ><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy path'}</button
+    <!-- The title bar: drag or arrow keys to move it (Shift: resize). A host may put it elsewhere: a document's own page,
+         tab-focused, has it up in the app's title bar (ATM-830) -->
+    {#if titleHost}
+      {@render titleHost(titlebar)}
+    {:else}
+      {@render titlebar()}
+    {/if}
+    {#snippet titlebar()}
+      <div
+        class="doc-titlebar"
+        role="toolbar"
+        tabindex={page ? undefined : 0}
+        aria-label={page ? 'Document' : 'Move the document window with the arrow keys; Shift and the arrows resize it'}
+        onpointerdown={(e) => startDrag(e, 'move')}
+        onpointermove={onDrag}
+        onpointerup={endDrag}
+        onpointercancel={endDrag}
+        onkeydown={(e) => onKeys(e, false)}
       >
-      {#if repoFile}
-        <a class="doc-action" id="doc-repo" href={repoFile.href} target="_blank" rel="noopener noreferrer"
-          ><Icon name="external-link" size={14} />Open on {repoFile.host}</a
+        {#if !page}
+          <button class="doc-back" id="doc-back" aria-label="Back" title="Back" onclick={() => onback()}
+            ><Icon name="chevron-left" /></button
+          >
+        {/if}
+        <div class="doc-heading">
+          <h3 class="doc-title" id="doc-title">{title}</h3>
+          <div class="doc-path" id="doc-path">
+            {ref.path}{ref.lines ? ` · lines ${ref.lines[0]}–${ref.lines[1]}` : ''}
+          </div>
+        </div>
+        <button class="doc-action" id="doc-copy" title="Copy the path" onclick={copyPath}
+          ><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy path'}</button
         >
-      {/if}
-      {#if pageHref && !page}
-        <!-- The document's own page (ATM-806): in place, or a new tab with ⌘-click -->
-        <a
-          class="doc-action doc-open-page"
-          id="doc-open-page"
-          href={pageHref}
-          title="Open as a page"
-          aria-label="Open as a page"
-          onclick={(e) => onopenpage?.(e)}><Icon name="maximize-2" size={14} /></a
-        >
-      {/if}
-      {#if !page}
-        <button class="doc-close" id="doc-close" aria-label="Close" title="Close" onclick={() => onclose()}
-          ><Icon name="x" size={13} /></button
-        >
-      {/if}
-    </div>
+        {#if repoFile}
+          <a class="doc-action" id="doc-repo" href={repoFile.href} target="_blank" rel="noopener noreferrer"
+            ><Icon name="external-link" size={14} />Open on {repoFile.host}</a
+          >
+        {/if}
+        {#if pageHref && !page}
+          <!-- The document's own page (ATM-806): in place, or a new tab with ⌘-click -->
+          <a
+            class="doc-action doc-open-page"
+            id="doc-open-page"
+            href={pageHref}
+            title="Open as a page"
+            aria-label="Open as a page"
+            onclick={(e) => onopenpage?.(e)}><Icon name="maximize-2" size={14} /></a
+          >
+        {/if}
+        {#if !page}
+          <button class="doc-close" id="doc-close" aria-label="Close" title="Close" onclick={() => onclose()}
+            ><Icon name="x" size={13} /></button
+          >
+        {/if}
+      </div>
+    {/snippet}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (a click only clears the
          text fragment's mark) -->
     <div
