@@ -16,6 +16,7 @@ export const PROJECT_TABS = [
   'documents',
   'progress',
   'agents',
+  'timeline',
 ];
 export const OVERVIEW_PATHS = ['board', 'list', 'progress', 'agents', 'reviews'];
 /** A review page's sub-tabs after its path (ATM-697: /projects/<id>/reviews/<CR>/[section=section]); the Overview is

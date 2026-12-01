@@ -1,6 +1,6 @@
 <script lang="ts">
   // A project's page (ATM-752, docs/sidebar-overhaul-design.md §5): its items as tabs, and the views of the item shown
-  // as sub-tabs under them where it has more than one (Tasks: Board · List · Dependencies; Analysis: Progress · Agents)
+  // as sub-tabs under them where it has more than one (Tasks: Board · List · Dependencies; Analysis: Progress · Agents · Timeline)
   import { ITEMS, type Item } from '../address';
   import { itemOfView, PROJECT_ITEM_VIEWS, VIEW_ICONS, VIEW_LABELS, type ViewId } from '../tabs';
   import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
@@ -17,6 +17,7 @@
   import ScopeBar from './ScopeBar.svelte';
   import SubTabs from './SubTabs.svelte';
   import TaskGrid from '../tasks/TaskGrid.svelte';
+  import TimelinePage from '../timeline/TimelinePage.svelte';
 
   const view = $derived(dashboard.tab);
   const item = $derived(itemOfView(view));
@@ -85,6 +86,16 @@
       <!-- Mounted only while selected: its ~2 elements per task would otherwise re-render on every reload, and its
            state (zoom, Live) lives in the dashboard state anyway -->
       {#if view === 'agents'}<AgentsTab />{/if}
+    </div>
+    <div
+      class="view-panel"
+      id="panel-timeline"
+      role="tabpanel"
+      aria-labelledby="tab-timeline"
+      hidden={view !== 'timeline'}
+    >
+      <!-- Mounted only while selected: it asks the server for its window, and again now and then (ATM-817) -->
+      {#if view === 'timeline'}<TimelinePage />{/if}
     </div>
     <div
       class="view-panel"

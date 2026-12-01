@@ -1,0 +1,320 @@
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Timeline } from '../../src/lib/project-timeline';
+import { dashboard } from '../../src/lib/state.svelte';
+import TimelinePage from '../../src/lib/timeline/TimelinePage.svelte';
+import standard from '../fixtures/standard.json';
+import { loadIntoDashboard } from './components.helpers';
+
+// A project's Timeline (lib/timeline/TimelinePage.svelte, ATM-817, docs/timeline-design.md §3): the client
+// (api/timeline.ts) is a stub here, as are the address and the navigation; the clock is fixed
+
+const NOW = Date.parse('2026-11-20T12:00:00Z');
+const where = vi.hoisted(() => ({ address: '/projects/fixture/timeline' }));
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock('../../src/lib/navigation', async (actual) => ({
+  ...(await actual()),
+  navigate,
+  currentAddress: () => where.address,
+}));
+const loadTimeline = vi.hoisted(() => vi.fn());
+vi.mock('../../src/lib/api/timeline', () => ({ loadTimeline }));
+
+const NOVEMBER = '/projects/fixture/timeline?from=2026-11-01&to=2026-11-30';
+const TIMELINE: Timeline = {
+  from: '2026-11-01T00:00:00Z',
+  to: '2026-11-30T23:59:00Z',
+  bucket: null,
+  sprints: [
+    {
+      id: 'S1',
+      name: 'First',
+      state: 'closed',
+      start: '2026-11-02T09:00:00Z',
+      end: '2026-11-09T09:00:00Z',
+      due: '',
+      release: '1.0',
+    },
+    { id: 'S2', name: 'Second', state: 'active', start: '2026-11-10T09:00:00Z', end: null, due: '', release: '' },
+    {
+      id: 'S3',
+      name: 'Next',
+      state: 'planned',
+      start: '2026-11-25T00:00:00Z',
+      end: '2026-11-28T00:00:00Z',
+      due: '2026-11-28',
+      release: '',
+    },
+  ],
+  releases: [{ id: '1.0', name: '1.0', state: 'released', at: '2026-11-09T10:00:00Z', planned: false }],
+  tasks: [
+    { at: '2026-11-03T10:00:00Z', kind: 'started', key: 'T-001', name: 'Setup' },
+    { at: '2026-11-04T10:00:00Z', kind: 'done', key: 'T-001', name: 'Setup' },
+    { at: '2026-11-05T10:00:00Z', kind: 'done', key: 'ATM-9', name: 'Archived long ago' },
+  ],
+  reviews: [
+    {
+      reference: 'CR-1',
+      title: 'Setup',
+      status: 'approved',
+      opened: '2026-11-04T10:00:00Z',
+      decided: '2026-11-05T10:00:00Z',
+      rounds: ['2026-11-04T10:00:00Z', '2026-11-05T09:00:00Z'],
+    },
+    {
+      reference: 'CR-2',
+      title: 'More',
+      status: 'waiting',
+      opened: '2026-11-04T12:00:00Z',
+      decided: null,
+      rounds: ['2026-11-04T12:00:00Z'],
+    },
+  ],
+  inbox: [{ at: '2026-11-06T08:00:00Z', kind: 'added', id: 'IN-1' }],
+};
+const answer = (timeline: Partial<Timeline>) => ({
+  unchanged: false,
+  timeline: { ...TIMELINE, ...timeline },
+  validators: { etag: '"t1"' },
+});
+
+function at(address: string) {
+  where.address = address;
+  dashboard.address = address;
+}
+
+describe('TimelinePage', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+    loadIntoDashboard(standard);
+    dashboard.projectId = 'fixture';
+    at(NOVEMBER);
+    loadTimeline.mockReset();
+    loadTimeline.mockResolvedValue(answer({}));
+    navigate.mockClear();
+  });
+  afterEach(() => {
+    dashboard.projectId = null;
+    vi.useRealTimers();
+  });
+
+  const drawn = async (container: HTMLElement) =>
+    waitFor(() => expect(container.querySelectorAll('[data-sprint]').length).toBeGreaterThan(0));
+  /** The window last written to the address, once it settled */
+  const written = () => {
+    const [address, options] = navigate.mock.lastCall as [string, { replace?: boolean } | undefined];
+    const params = new URL(address, 'http://x').searchParams;
+    return { from: Date.parse(params.get('from')!), to: Date.parse(params.get('to')!), replace: options?.replace };
+  };
+
+  it('asks for the window the address names, and its bucket: none for a month, weeks for a year', async () => {
+    const { container, unmount } = render(TimelinePage);
+    await drawn(container);
+    expect(loadTimeline).toHaveBeenCalledWith(
+      'fixture',
+      '2026-11-01T00:00:00Z',
+      '2026-12-01T00:00:00Z',
+      null,
+      undefined,
+      undefined,
+    );
+    expect(container.querySelector('#timeline-range')).toHaveTextContent(/Nov 1, 2026 – Nov 30, 2026/);
+    unmount();
+    at('/projects/fixture/timeline?range=year');
+    loadTimeline.mockClear();
+    render(TimelinePage);
+    await waitFor(() => expect(loadTimeline).toHaveBeenCalled());
+    const [, from, to, bucket] = loadTimeline.mock.calls[0] as [string, string, string, string];
+    expect(bucket).toBe('week');
+    expect(Date.parse(to) - Date.parse(from)).toBe(365 * 86_400_000);
+  });
+
+  it('a lane per kind, each event a button named by its hover text, in order', async () => {
+    const { container } = render(TimelinePage);
+    await drawn(container);
+    const lanes = [...container.querySelectorAll<HTMLElement>('.tl-track')].map((l) => l.dataset.lane);
+    expect(lanes).toEqual(['sprints', 'releases', 'tasks', 'reviews', 'inbox']);
+    const sprint = (id: string) => container.querySelector<HTMLElement>(`[data-sprint="${id}"]`)!;
+    expect(sprint('S1')).toHaveTextContent('First');
+    expect(sprint('S1').getAttribute('aria-label')).toMatch(/^Sprint First: .+, release 1\.0$/);
+    expect(sprint('S1').title).toBe(sprint('S1').getAttribute('aria-label'));
+    expect(sprint('S2').getAttribute('aria-label')).toMatch(/ – now$/);
+    expect(sprint('S3')).toHaveClass('planned');
+    expect(container.querySelector('[data-release="1.0"]')?.getAttribute('aria-label')).toMatch(/^Release 1\.0: made/);
+    expect(
+      [...container.querySelectorAll<HTMLElement>('.tl-task')].map((t) => [t.dataset.key, t.dataset.kind]),
+    ).toEqual([
+      ['T-001', 'started'],
+      ['T-001', 'done'],
+      ['ATM-9', 'done'],
+    ]);
+    // Two reviews open at once: a row each; a tick per round
+    const review = (ref: string) => container.querySelector<HTMLElement>(`[data-review="${ref}"]`)!;
+    expect(review('CR-1').style.getPropertyValue('--row')).toBe('0');
+    expect(review('CR-2').style.getPropertyValue('--row')).toBe('1');
+    expect(review('CR-1').querySelectorAll('.tl-round')).toHaveLength(2);
+    expect(container.querySelector('[data-item="IN-1"]')?.getAttribute('aria-label')).toMatch(/^IN-1 added /);
+  });
+
+  it('a name renders as text, never as markup', async () => {
+    loadTimeline.mockResolvedValue(
+      answer({ tasks: [{ at: '2026-11-03T10:00:00Z', kind: 'started', key: 'T-9', name: '<img src=x onerror=1>' }] }),
+    );
+    const { container } = render(TimelinePage);
+    await drawn(container);
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('[data-key="T-9"]')?.getAttribute('aria-label')).toContain('<img src=x onerror=1>');
+  });
+
+  it('now: a labeled line across the lanes, and the future dimmed', async () => {
+    const { container } = render(TimelinePage);
+    await drawn(container);
+    const nowAt =
+      ((NOW - Date.parse('2026-11-01T00:00:00Z')) /
+        (Date.parse('2026-11-30T23:59:59Z') - Date.parse('2026-11-01T00:00:00Z'))) *
+      100;
+    const lines = [...container.querySelectorAll<HTMLElement>('.tl-now')];
+    expect(lines).toHaveLength(5);
+    expect(parseFloat(lines[0].style.left)).toBeCloseTo(nowAt, 3);
+    expect(container.querySelectorAll('.tl-future')).toHaveLength(5);
+    expect(container.querySelector('#timeline-now-label')).toHaveTextContent('now');
+  });
+
+  it('a window all in the past: no now line, nothing dimmed', async () => {
+    at('/projects/fixture/timeline?from=2026-10-01&to=2026-10-31');
+    loadTimeline.mockResolvedValue(
+      answer({ sprints: [{ ...TIMELINE.sprints[0], start: '2026-10-02T00:00:00Z', end: '2026-10-09T00:00:00Z' }] }),
+    );
+    const { container } = render(TimelinePage);
+    await drawn(container);
+    expect(container.querySelector('.tl-now')).toBeNull();
+    expect(container.querySelector('.tl-future')).toBeNull();
+    expect(container.querySelector('#timeline-now-label')).toBeNull();
+  });
+
+  it('a click opens what it is, in place', async () => {
+    const show = vi.spyOn(dashboard, 'showDetail').mockImplementation(() => {});
+    const { container } = render(TimelinePage);
+    await drawn(container);
+    await fireEvent.click(container.querySelector('[data-sprint="S1"]')!);
+    expect(navigate).toHaveBeenLastCalledWith('/projects/fixture/kanban?sprint=S1');
+    await fireEvent.click(container.querySelector('[data-release="1.0"]')!);
+    expect(navigate).toHaveBeenLastCalledWith('/projects/fixture/kanban?sprint=S1');
+    await fireEvent.click(container.querySelector('[data-review="CR-2"]')!);
+    expect(navigate).toHaveBeenLastCalledWith('/projects/fixture/reviews/CR-2');
+    await fireEvent.click(container.querySelector('[data-item="IN-1"]')!);
+    expect(navigate).toHaveBeenLastCalledWith('/projects/fixture/inbox');
+    // A task the page has: its details; one it doesn't (archived): the address names it, for the page to find
+    await fireEvent.click(container.querySelector('[data-key="T-001"]')!);
+    expect(show).toHaveBeenCalledWith('T-001');
+    await fireEvent.click(container.querySelector('[data-key="ATM-9"]')!);
+    expect(navigate.mock.lastCall?.[0]).toMatch(/[?&]task=ATM-9/);
+    show.mockRestore();
+  });
+
+  it('a release without a sprint of its own opens Progress', async () => {
+    loadTimeline.mockResolvedValue(answer({ sprints: [], releases: [{ ...TIMELINE.releases[0], name: '0.9' }] }));
+    const { container } = render(TimelinePage);
+    await waitFor(() => expect(container.querySelector('[data-release="0.9"]')).not.toBeNull());
+    await fireEvent.click(container.querySelector('[data-release="0.9"]')!);
+    expect(navigate).toHaveBeenLastCalledWith('/projects/fixture/progress');
+  });
+
+  it('a wide window: the tasks a bar per bucket, sized by their counts; a click opens the bucket', async () => {
+    at('/projects/fixture/timeline?range=year');
+    loadTimeline.mockResolvedValue(
+      answer({
+        bucket: 'week',
+        tasks: [
+          { start: '2026-11-02T00:00:00Z', started: 2, done: 2 },
+          { start: '2026-11-09T00:00:00Z', started: 0, done: 1 },
+        ],
+      }),
+    );
+    const { container } = render(TimelinePage);
+    await drawn(container);
+    const bars = [...container.querySelectorAll<HTMLElement>('.tl-count')];
+    expect(bars.map((b) => b.dataset.start)).toEqual(['2026-11-02T00:00:00Z', '2026-11-09T00:00:00Z']);
+    expect(bars[0].style.getPropertyValue('--done')).toBe('0.5');
+    expect(bars[1].style.getPropertyValue('--done')).toBe('0.25');
+    expect(bars[0].getAttribute('aria-label')).toMatch(/^Week of Nov 2: 2 started, 2 done$/);
+    expect(container.querySelector('.tl-task')).toBeNull();
+    await fireEvent.click(bars[0]);
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(written()).toEqual({
+      from: Date.parse('2026-11-02T00:00:00Z'),
+      to: Date.parse('2026-11-09T00:00:00Z'),
+      replace: true,
+    });
+  });
+
+  it('the presets: each its range in the address, a new entry for Back; the shown one pressed', async () => {
+    at('/projects/fixture/timeline?range=quarter');
+    const { container } = render(TimelinePage);
+    await drawn(container);
+    const preset = (name: string) => container.querySelector<HTMLElement>(`[data-range="${name}"]`)!;
+    expect(preset('quarter')).toHaveAttribute('aria-pressed', 'true');
+    expect(preset('month')).toHaveAttribute('aria-pressed', 'false');
+    await fireEvent.click(preset('year'));
+    expect(navigate).toHaveBeenLastCalledWith('/projects/fixture/timeline?range=year');
+    await fireEvent.click(preset('month'));
+    expect(navigate).toHaveBeenLastCalledWith('/projects/fixture/timeline');
+  });
+
+  it('the keys: ← → move a fifth of the window, + − zoom around its middle, Home back to now; written once settled', async () => {
+    const { container } = render(TimelinePage);
+    await drawn(container);
+    const region = container.querySelector<HTMLElement>('.tl-lanes')!;
+    const start = Date.parse('2026-11-01T00:00:00Z');
+    const end = Date.parse('2026-11-30T23:59:59Z');
+    const span = end - start;
+    await fireEvent.keyDown(region, { key: 'ArrowRight' });
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(written().replace).toBe(true);
+    expect(written().from).toBeCloseTo(start + span / 5, -5);
+    navigate.mockClear();
+    await fireEvent.keyDown(region, { key: '+' });
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(written().to - written().from).toBeCloseTo(span / 1.5, -5);
+    navigate.mockClear();
+    await fireEvent.keyDown(region, { key: 'Home' });
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    const home = written();
+    expect((NOW - home.from) / (home.to - home.from)).toBeCloseTo(0.85, 2);
+    // Another key does nothing
+    navigate.mockClear();
+    await fireEvent.keyDown(region, { key: 'x' });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('Ctrl + the wheel zooms; a sideways scroll pans', async () => {
+    const { container } = render(TimelinePage);
+    await drawn(container);
+    const region = container.querySelector<HTMLElement>('.tl-lanes')!;
+    const span = Date.parse('2026-11-30T23:59:59Z') - Date.parse('2026-11-01T00:00:00Z');
+    region.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, cancelable: true }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(written().to - written().from).toBeLessThan(span);
+    navigate.mockClear();
+    const plain = new WheelEvent('wheel', { deltaY: 100, cancelable: true });
+    region.dispatchEvent(plain);
+    expect(plain.defaultPrevented).toBe(false);
+  });
+
+  it('nothing in the window says so; a read that fails says why', async () => {
+    loadTimeline.mockResolvedValue(answer({ sprints: [], releases: [], tasks: [], reviews: [], inbox: [] }));
+    const { container, unmount } = render(TimelinePage);
+    await waitFor(() =>
+      expect(container.querySelector('#timeline-empty')).toHaveTextContent('Nothing happened in this window.'),
+    );
+    unmount();
+    loadTimeline.mockRejectedValue(new Error('HTTP 500'));
+    const failed = render(TimelinePage);
+    await waitFor(() =>
+      expect(failed.container.querySelector('[role="alert"]')).toHaveTextContent(
+        'The timeline couldn’t be read: HTTP 500',
+      ),
+    );
+  });
+});

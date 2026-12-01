@@ -15,8 +15,12 @@ const VIEWS: Record<string, string> = {
   documents: 'documents',
   progress: 'analysis',
   agents: 'analysis',
+  timeline: 'analysis',
 };
-const SUB_TABS: Record<string, string[]> = { tasks: ['kanban', 'list', 'graph'], analysis: ['progress', 'agents'] };
+const SUB_TABS: Record<string, string[]> = {
+  tasks: ['kanban', 'list', 'graph'],
+  analysis: ['progress', 'agents', 'timeline'],
+};
 
 const item = (page: Page, id: string) => page.locator(`#item-${id}`);
 const subTab = (page: Page, id: string) => page.locator(`#tab-${id}`);
@@ -64,7 +68,11 @@ test.describe('the page by item', () => {
     await expect(panel(page, 'kanban')).toHaveAttribute('aria-labelledby', 'tab-kanban');
     await expect(subTab(page, 'kanban')).toHaveAttribute('aria-controls', 'panel-kanban');
     await item(page, 'analysis').click();
-    await expect(page.getByRole('tablist', { name: 'Analysis' }).getByRole('tab')).toHaveText(['Progress', 'Agents']);
+    await expect(page.getByRole('tablist', { name: 'Analysis' }).getByRole('tab')).toHaveText([
+      'Progress',
+      'Agents',
+      'Timeline',
+    ]);
     await expectSelected(page, 'progress');
     await expect(panel(page, 'project')).toHaveAttribute('aria-labelledby', 'item-overview');
   });

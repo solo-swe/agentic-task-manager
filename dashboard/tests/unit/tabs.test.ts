@@ -60,7 +60,7 @@ describe('the items’ views', () => {
   it('a project’s views are its items’ in order; each view is in exactly one item', () => {
     expect(ITEMS.flatMap((item) => PROJECT_ITEM_VIEWS[item])).toEqual([...VIEWS]);
     expect(PROJECT_ITEM_VIEWS.tasks).toEqual(['kanban', 'list', 'graph']);
-    expect(PROJECT_ITEM_VIEWS.analysis).toEqual(['progress', 'agents']);
+    expect(PROJECT_ITEM_VIEWS.analysis).toEqual(['progress', 'agents', 'timeline']);
     for (const view of VIEWS) expect(PROJECT_ITEM_VIEWS[itemOfView(view)]).toContain(view);
   });
 

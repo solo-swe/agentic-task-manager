@@ -16,6 +16,7 @@ export const VIEWS = [
   'documents',
   'progress',
   'agents',
+  'timeline',
 ] as const;
 export type ViewId = (typeof VIEWS)[number];
 /** The views the Sprint filter applies to, the ones whose address names it (?sprint=, T-323): the Overview and the
@@ -40,6 +41,7 @@ export const VIEW_LABELS: Record<ViewId, string> = {
   documents: 'Documents',
   progress: 'Progress',
   agents: 'Agents',
+  timeline: 'Timeline',
 };
 
 export const VIEW_ICONS = {
@@ -52,6 +54,7 @@ export const VIEW_ICONS = {
   documents: 'file-text',
   progress: 'trending-up',
   agents: 'bot',
+  timeline: 'calendar',
 } as const satisfies Record<ViewId, string>;
 
 /** The items' icons (docs/sidebar-overhaul-design.md §1) */
@@ -71,7 +74,8 @@ export const PROJECT_ITEM_VIEWS: Record<Item, readonly ViewId[]> = {
   tasks: ['kanban', 'list', 'graph'],
   reviews: ['reviews'],
   documents: ['documents'],
-  analysis: ['progress', 'agents'],
+  // Its Timeline (ATM-817): the project's history and what's planned, on one time axis
+  analysis: ['progress', 'agents', 'timeline'],
 };
 
 /** Each of All projects' items' views (no Inbox or Documents, Hakan CR-135): the first is where the item opens */

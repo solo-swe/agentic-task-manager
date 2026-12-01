@@ -2,8 +2,8 @@
 //
 //   /                          the landing page (the overview with two or more projects, the project with one)
 //   /projects                  the overview's project cards; /board, /list, /progress, /agents, /reviews its other tabs
-//   /projects/<id>[/<tab>]     a project, on a tab (kanban, list, graph, progress, agents, project, reviews, inbox,
-//                              documents); without one, its Overview (the `project` tab, docs/sidebar-overhaul-design.md)
+//   /projects/<id>[/<tab>]     a project, on a tab (kanban, list, graph, progress, agents, timeline, project, reviews,
+//                              inbox, documents); without one, its Overview (the `project` tab, docs/sidebar-overhaul-design.md)
 //   /new                       the app's new tab: a chooser of scope and item (ATM-755)
 //   ?sprint=…&task=T-1&doc=docs/x.md:L40&about    the Sprint filter, a task's details, a document, a dialog
 //   /w/<w>/…                   any of these in workspace <w> (ADR-003 §5); without it, `default` (every link so far)
@@ -205,6 +205,8 @@ const ITEM_OF: Record<string, Item> = {
   documents: 'documents',
   progress: 'analysis',
   agents: 'analysis',
+  // A project's Timeline (ATM-817)
+  timeline: 'analysis',
 };
 
 /** The item the page `address` shows belongs to: a project's or All's page, by its view (a project without one, or one

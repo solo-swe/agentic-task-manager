@@ -22249,13 +22249,13 @@
       "description": "From [the timeline design](docs/timeline-design.md) §4, §6 and §8.2.\n\n`GET …/projects/<id>/timeline` and `GET …/timeline` with `from`, `to`, `bucket` and `ETag`s; the app's `project_timeline` and `timeline`; `atm project timeline [--from --to] [--json]`. Entries in `docs/multi-project-api.md` and the security doc's read routes.\n\n## Tests\nRoute unit tests with a fake atm-lib; CLI scenarios.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-30643a89f10d"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T08:27:55Z",
+      "updated_at": "2026-12-01T08:28:39Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -22277,15 +22277,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T08:27:55Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T08:27:55Z",
           "kind": "review",
           "text": "CR-221: Timeline: the routes, the app commands and atm project timeline",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T08:28:33Z",
+          "kind": "note",
+          "text": "Approved: in CR-221 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T08:28:39Z",
+          "kind": "outcome",
+          "text": "Approved on CR-221: the timeline routes (a project and All projects), the app commands and atm project timeline.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T08:27:55Z",
+          "to": "2026-12-01T08:28:33Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T08:28:39Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-306638931cea",
@@ -22299,13 +22319,13 @@
       "description": "From [the timeline design](docs/timeline-design.md) §2, §3 and §8.3.\n\nA Timeline sub-tab of Analysis at `/projects/<id>/timeline`: the lanes, the axis, a clear labelled line for now with the future dimmed, zoom and pan (`time-window.ts`), hover and click, the window in the address, the keyboard.\n\n## Tests\nComponent and e2e tests, and a `@timed` test of a year's window.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-306599c83bdb"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T08:30:02Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -22316,7 +22336,9 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T08:30:02Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-3067c5c28bc7",

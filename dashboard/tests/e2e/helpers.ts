@@ -28,6 +28,8 @@ const AGENT_SKILLS = ['atm-do-task', 'atm-serve'];
 const WORKSPACE_PROJECTS = /\/api\/v2\/workspaces\/[^/]+\/projects(\?.*)?$/;
 const V1_TASKS = /\/api\/v1\/projects\/([^/]+)\/tasks(\?.*)?$/;
 const V1_STATS = /\/api\/v1\/projects\/([^/]+)\/stats(\?.*)?$/;
+/** A project's timeline (ATM-816) */
+const V1_TIMELINE = /\/api\/v1\/projects\/([^/]+)\/timeline(\?.*)?$/;
 /** A project's documents route: a file (`?path=`), or without a path its documents' listing (ATM-766) */
 const V1_DOCUMENTS = /\/api\/v1\/projects\/([^/]+)\/documents(\?|$)/;
 const V1_FILES = /\/api\/v1\/projects\/([^/]+)\/files\?/;
@@ -212,6 +214,34 @@ export function asStats(body: string, archive: string | null, query: URLSearchPa
     const answer = JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', ...JSON.parse(r.stdout) });
     statsCache.set(key, answer);
     return answer;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Timelines already worked out, by the files and the window they are of */
+const timelineCache = new Map<string, string>();
+
+/**
+ * GET …/projects/<id>/timeline for a project holding `body` (and `archive`), for the window and bucket `query` asks
+ * (ATM-816): atm-cli's own (`atm project timeline --json`), so the page is tested against atm's answer.
+ */
+export function asTimeline(body: string, archive: string | null, query: URLSearchParams): string {
+  const key = JSON.stringify([body, archive, query.toString(), atmNow]);
+  const cached = timelineCache.get(key);
+  if (cached !== undefined) return cached;
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-timeline-'));
+  try {
+    mkdirSync(path.join(dir, '.agentic-task-manager'));
+    writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
+    if (archive !== null) writeFileSync(path.join(dir, '.agentic-task-manager/tasks-archive.json'), archive);
+    const args = ['project', 'timeline', '--json'];
+    for (const name of ['from', 'to', 'bucket']) if (query.get(name)) args.push(`--${name}`, query.get(name)!);
+    const [program, ...rest] = atm(args);
+    const r = spawnSync(program, rest, { cwd: dir, encoding: 'utf8', maxBuffer: 64 << 20, env: atmEnv(dir) });
+    if (r.status !== 0) throw new Error(`atm project timeline failed: ${r.error?.message ?? r.stderr}`);
+    timelineCache.set(key, r.stdout);
+    return r.stdout;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -446,6 +476,8 @@ export class TasksServer {
    * asked for, in order ('' for every document) */
   private documentList: { documents: unknown[]; submodules: unknown[]; more: number; git?: boolean } | null = null;
   documentListRequests: string[] = [];
+  /** The timelines asked for (ATM-817): each request's window and bucket, as its query */
+  timelineRequests: string[] = [];
   setDocumentList(listing: { documents: unknown[]; submodules?: unknown[]; more?: number; git?: boolean }) {
     this.documentList = { submodules: [], more: 0, ...listing };
   }
@@ -747,6 +779,19 @@ export class TasksServer {
         status: 200,
         contentType: 'application/json',
         body: asStats(body, archive, url.searchParams),
+      });
+    });
+    await this.page.route(V1_TIMELINE, (route) => {
+      const url = new URL(route.request().url());
+      const id = decodeURIComponent(V1_TIMELINE.exec(url.href)![1]);
+      const body = id === this.projectId ? this.body : (this.others.get(id)?.body ?? null);
+      if (body === null || !isTaskFile(body))
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' });
+      this.timelineRequests.push(url.searchParams.toString());
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: asTimeline(body, id === this.projectId ? this.archiveBody : null, url.searchParams),
       });
     });
     const isDefault = (url: string, pattern: RegExp) => decodeURIComponent(pattern.exec(url)![1]) === this.projectId;
@@ -1265,6 +1310,13 @@ export class TasksServer {
         if (typeof args.from === 'number') query.set('from', String(args.from));
         if (typeof args.to === 'number') query.set('to', String(args.to));
         return { ok: views(asStats(body, project === this.projectId ? this.archiveBody : null, query)) };
+      }
+      case 'project_timeline': {
+        if (!body || !isTaskFile(body)) return unknown;
+        const query = new URLSearchParams();
+        for (const name of ['from', 'to', 'bucket']) if (typeof args[name] === 'string') query.set(name, args[name]);
+        this.timelineRequests.push(query.toString());
+        return { ok: views(asTimeline(body, project === this.projectId ? this.archiveBody : null, query)) };
       }
       case 'project_reviews':
         return body ? { ok: this.reviewList ?? { reviews: [], you: 'Ana' } } : unknown;

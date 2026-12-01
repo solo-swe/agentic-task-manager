@@ -5203,6 +5203,252 @@ svg.graph-minimap.hidden {
   opacity: 0.2;
 }
 
+/* A project's Timeline (ATM-817, docs/timeline-design.md §3): a lane per kind under one axis, the now line across
+   them and the future dimmed */
+.tl-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+.tl-problem {
+  color: var(--red);
+  margin: 0;
+}
+.tl-lanes {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  column-gap: var(--space-6);
+  cursor: grab;
+  border-radius: var(--radius-md);
+  touch-action: pan-y;
+}
+.tl-lanes:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.tl-lanes.panning {
+  cursor: grabbing;
+  user-select: none;
+}
+.tl-label {
+  align-self: center;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: default;
+}
+.tl-track {
+  --rows: 1;
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  min-height: 36px;
+}
+.tl-track[data-lane='sprints'] {
+  height: calc(var(--rows) * 26px + 12px);
+}
+.tl-track[data-lane='reviews'] {
+  height: calc(var(--rows) * 16px + 14px);
+}
+.tl-track[data-lane='releases'] {
+  height: 44px;
+}
+.tl-track.tl-tasks {
+  height: 60px;
+}
+.tl-future {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  pointer-events: none;
+  z-index: 3;
+}
+.tl-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid var(--accent);
+  pointer-events: none;
+  z-index: 4;
+}
+.tl-axis {
+  position: relative;
+  height: 22px;
+}
+.tl-now-label {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--bg);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+}
+.tl-axis .agents-tick {
+  bottom: auto;
+  top: 4px;
+}
+.tl-bar {
+  position: absolute;
+  overflow: hidden;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: filter 0.15s;
+}
+.tl-bar:hover,
+.tl-dot:hover,
+.tl-count:hover,
+.tl-release:hover {
+  filter: brightness(1.2);
+  z-index: 5;
+}
+.tl-bar:focus-visible,
+.tl-dot:focus-visible,
+.tl-count:focus-visible,
+.tl-release:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  z-index: 5;
+}
+.tl-bar-label {
+  display: block;
+  padding: 0 var(--space-2);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tl-sprint {
+  --row: 0;
+  top: calc(6px + var(--row) * 26px);
+  height: 22px;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+}
+.tl-sprint .tl-bar-label {
+  line-height: 20px;
+}
+.tl-sprint.planned {
+  border-style: dashed;
+  background: transparent;
+}
+.tl-review {
+  --row: 0;
+  top: calc(7px + var(--row) * 16px);
+  height: 12px;
+  border: 1px solid var(--purple);
+  background: color-mix(in srgb, var(--purple) 22%, var(--surface));
+}
+.tl-review[data-status='approved'] {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 22%, var(--surface));
+}
+.tl-review[data-status='closed'] {
+  border-color: var(--border);
+  background: var(--surface2);
+}
+.tl-review .tl-bar-label {
+  line-height: 10px;
+}
+.tl-round {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid var(--purple);
+}
+.tl-release {
+  position: absolute;
+  top: 4px;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: var(--space-1);
+  transform: translateX(-50%);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--purple);
+  font: inherit;
+  cursor: pointer;
+}
+.tl-diamond {
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  background: var(--purple);
+}
+.tl-release.planned .tl-diamond {
+  background: transparent;
+  border: 2px solid var(--purple);
+}
+.tl-release-name {
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tl-dot {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius-round);
+  cursor: pointer;
+}
+.tl-task[data-kind='started'] {
+  top: 35%;
+  border: 2px solid var(--accent);
+  background: var(--surface);
+}
+.tl-task[data-kind='done'] {
+  top: 68%;
+  border: 1px solid var(--green);
+  background: var(--green);
+}
+.tl-inbox {
+  border: 1px solid var(--orange);
+  background: var(--orange);
+}
+.tl-inbox[data-kind='discarded'] {
+  background: var(--surface);
+}
+.tl-count {
+  position: absolute;
+  bottom: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.tl-count-started,
+.tl-count-done {
+  display: block;
+  width: 100%;
+}
+.tl-count-started {
+  height: calc(var(--started) * 90%);
+  background: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.tl-count-done {
+  height: calc(var(--done) * 90%);
+  background: var(--green);
+}
+.tl-empty {
+  margin: 0;
+}
+
 /* Progress tab: where the time went, for the burndown's range (T-242) */
 .progress-time-use {
   margin-top: var(--space-9);

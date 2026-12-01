@@ -87,6 +87,14 @@ export function askedUrl(project: string): string {
   return projectRoute(project, 'inbox/asked');
 }
 
+/** A project's timeline (GET …/projects/<id>/timeline, ATM-816) for a window (ISO times), task events summed per
+ * `bucket` when given */
+export function timelineUrl(project: string, from: string, to: string, bucket: string | null = null): string {
+  const query = new URLSearchParams({ from, to });
+  if (bucket) query.set('bucket', bucket);
+  return `${projectRoute(project, 'timeline')}?${query}`;
+}
+
 /** A project's documents (GET …/projects/<id>/documents without a path, ATM-765): those `q` names, every one without */
 export function documentsUrl(project: string, q = ''): string {
   const query = q.trim();
