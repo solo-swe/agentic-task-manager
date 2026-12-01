@@ -2,12 +2,12 @@
 id = "01a2301d-8cb5-7683-95e8-79b8c5b857c3"
 number = 212
 title = "Inbox replies: the route and the app command"
-status = "open"
+status = "approved"
 tasks = ["ATM-811"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T05:39:32Z
-updated = 2026-12-01T05:39:32Z
+updated = 2026-12-01T05:42:31Z
 +++
 
 The route and the app's command for replies on inbox items (docs/inbox-replies-design.md §5, §7).
