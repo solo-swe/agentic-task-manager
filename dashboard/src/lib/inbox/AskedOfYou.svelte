@@ -5,6 +5,7 @@
   // person there, ATM-810's rule). Shown only when there is one; asked again with the page's inbox.
   import { untrack } from 'svelte';
   import { loadAsked, type AskedItem } from '../api/inbox';
+  import { itemName } from '../inbox-name';
   import type { Validators } from '../api/http';
   import CompMd from '../documents/CompMd.svelte';
   import { latest } from '../latest';
@@ -59,7 +60,7 @@
         <li class="inbox-asked-item" data-project={entry.project} data-item={entry.item.id}>
           <div class="inbox-asked-head">
             <span class="inbox-asked-project">{entry.project_name}</span>
-            <span class="inbox-id">{entry.item.id}</span>
+            <span class="inbox-id">{itemName(entry.item)}</span>
             <span class="inbox-asked-title">{firstLine(entry.item.text)}</span>
             {#if itemAddress(dashboard.workspace, entry.project, 'inbox')}
               <a class="inbox-asked-open" href={itemAddress(dashboard.workspace, entry.project, 'inbox')}

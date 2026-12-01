@@ -26,8 +26,8 @@ use atm_common::archive::recent_since;
 use atm_common::edits::is_agent;
 use atm_common::inbox::{
     InboxState, MAX_REPLIES, ReplyKind, checked_body, checked_reason, checked_text, item_id,
-    item_number, next_number, next_reply_number, open_questions, replies_of, reply_id, state_of,
-    waits_on_requester,
+    item_key, item_number, item_reference, next_number, next_reply_number, open_questions,
+    replies_of, reply_id, state_of, waits_on_requester,
 };
 use atm_common::time::{now_iso, parse_iso};
 use atm_common::vocabulary::Kind;
@@ -179,6 +179,7 @@ pub fn list(project: &Project, which: Listing, archived: bool) -> Result<Listed>
         count(InboxState::Discarded),
         count(InboxState::Injected),
     );
+    let key = key_of(project)?;
     let items = all
         .into_iter()
         .filter(|i| match which {
@@ -186,7 +187,7 @@ pub fn list(project: &Project, which: Listing, archived: bool) -> Result<Listed>
             Listing::Open => state_of(i) == Some(InboxState::Created),
             Listing::In(state) => state_of(i) == Some(state),
         })
-        .map(|i| with_task_states(project, i).map(with_thread))
+        .map(|i| with_task_states(project, keyed(key.as_deref(), i)).map(with_thread))
         .collect::<Result<_>>()?;
     Ok(Listed {
         items,
@@ -208,22 +209,23 @@ pub fn added_by(mut listed: Listed, who: &str, from: Option<&str>) -> Listed {
     listed
 }
 
-/// The item `id` names (`IN-3`, any case), in the inbox or else its archive; injected, with what its tasks are now
-/// (`task_states`, ATM-773).
+/// The item `id` names (`ATM-IN-3` or `IN-3`, any case), in the inbox or else its archive; injected, with what its
+/// tasks are now (`task_states`, ATM-773).
 ///
 /// # Errors
-/// `Invalid` for no item ID, `NotFound` for no such item; an inbox or task data that can't be read.
+/// `Invalid` for no item ID or another project's; `NotFound` for no such item; an inbox or task data that can't be
+/// read.
 pub fn show(project: &Project, id: &str) -> Result<Value> {
-    let number = parsed(id)?;
+    let (number, name) = parsed(project, id)?;
     for archived in [false, true] {
         if let Some(item) = items(&project.store().inbox(archived)?)
             .into_iter()
             .find(|i| number_of(i) == number)
         {
-            return with_task_states(project, item).map(with_thread);
+            return with_task_states(project, named(project, item)?).map(with_thread);
         }
     }
-    Err(no_item(number))
+    Err(no_item(&name))
 }
 
 /// An item as read, with where its thread stands (ATM-810), derived, never stored: each question's `open` (no answer
@@ -244,13 +246,53 @@ pub fn with_thread(mut item: Value) -> Value {
     item
 }
 
-fn parsed(id: &str) -> Result<u64> {
-    item_number(id.trim())
-        .ok_or_else(|| Error::Invalid(format!("{id:?} is no inbox item (IN-<n>)")))
+/// The project's key, when it has one: its items are named with it (ATM-831)
+///
+/// # Errors
+/// Task data that can't be read.
+pub fn key_of(project: &Project) -> Result<Option<String>> {
+    Ok(atm_common::keys::project_key(project.store().document()?)
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(String::from))
 }
 
-fn no_item(number: u64) -> Error {
-    Error::NotFound(format!("no inbox item {}", item_id(number)))
+/// An item as given out, with its name (`key`, ATM-831): `ATM-IN-15`, derived from the project's key and its `id`
+#[must_use]
+pub fn keyed(project_key: Option<&str>, mut item: Value) -> Value {
+    let number = number_of(&item);
+    if number > 0 {
+        item["key"] = json!(item_key(project_key, number));
+    }
+    item
+}
+
+/// An item given out by `project`, with its name
+fn named(project: &Project, item: Value) -> Result<Value> {
+    Ok(keyed(key_of(project)?.as_deref(), item))
+}
+
+/// The item `id` names in `project` (`ATM-IN-3` or `IN-3`, any case) and its name; another project's key is refused,
+/// naming that project
+fn parsed(project: &Project, id: &str) -> Result<(u64, String)> {
+    let (key, number) = item_reference(id).ok_or_else(|| {
+        Error::Invalid(format!("{id:?} is no inbox item (KEY-IN-<n>, or IN-<n>)"))
+    })?;
+    let own = key_of(project)?;
+    if let Some(key) = key
+        && !own.as_deref().is_some_and(|o| o.eq_ignore_ascii_case(key))
+    {
+        return Err(Error::Invalid(format!(
+            "{} is an item of {key}'s inbox, not {}'s",
+            id.trim(),
+            own.as_deref().unwrap_or("this project")
+        )));
+    }
+    Ok((number, item_key(own.as_deref(), number)))
+}
+
+fn no_item(name: &str) -> Error {
+    Error::NotFound(format!("no inbox item {name}"))
 }
 
 /// Who is acting, refused if it is an agent, for the moves that are a person's
@@ -269,10 +311,10 @@ fn actor(project: &Project) -> String {
     project.actor().unwrap_or("someone").to_string()
 }
 
-/// The item numbered `number` in the change's inbox, in state `from` (one of them), to change in place
+/// The item numbered `number` (named `name`) in the change's inbox, in state `from` (one of them), to change in place
 fn item_in<'w>(
     work: &'w mut Working,
-    number: u64,
+    (number, name): (u64, &str),
     from: &[InboxState],
     doing: &str,
 ) -> Result<&'w mut Value> {
@@ -283,18 +325,12 @@ fn item_in<'w>(
         .into_iter()
         .flatten()
         .find(|i| number_of(i) == number)
-        .ok_or_else(|| no_item(number))?;
+        .ok_or_else(|| no_item(name))?;
     let state = state_of(item);
     if !state.is_some_and(|s| from.contains(&s)) {
         let is = state.map_or("of no known state", InboxState::as_str);
         return Err(Error::Refused(format!(
-            "{} is {is}: only a{} {} item can be {doing}",
-            item_id(number),
-            if from[0] == InboxState::Created {
-                "n"
-            } else {
-                ""
-            },
+            "{name} is {is}: only a {} item can be {doing}",
             from.iter()
                 .map(|s| s.as_str())
                 .collect::<Vec<_>>()
@@ -342,7 +378,8 @@ pub fn add(project: &mut Project, text: &str, from: Option<&str>) -> Result<Valu
         Some(_) => actor(project),
     };
     let text = checked_text(text)?;
-    project.change(|work| {
+    let key = key_of(project)?;
+    let item = project.change(|work| {
         // Past every item ever numbered, the archived ones too: a number is never given twice
         let past_archive = next_number(work.inbox_archive()?);
         let inbox = work.inbox()?;
@@ -359,7 +396,8 @@ pub fn add(project: &mut Project, text: &str, from: Option<&str>) -> Result<Valu
         inbox["next"] = json!(number + 1);
         items_mut(inbox).push(item.clone());
         Ok(item)
-    })
+    })?;
+    Ok(keyed(key.as_deref(), item))
 }
 
 /// Change an open item's text, as the person acting.
@@ -367,16 +405,17 @@ pub fn add(project: &mut Project, text: &str, from: Option<&str>) -> Result<Valu
 /// # Errors
 /// `Refused` for an agent or an item no longer open; `Invalid` text or ID; `NotFound`; the store's.
 pub fn edit(project: &mut Project, id: &str, text: &str) -> Result<Value> {
-    let number = parsed(id)?;
+    let (number, name) = parsed(project, id)?;
     let by = person(project, "edits an inbox item")?;
     let text = checked_text(text)?;
-    project.change(|work| {
-        let item = item_in(work, number, &[InboxState::Created], "edited")?;
+    let item = project.change(|work| {
+        let item = item_in(work, (number, &name), &[InboxState::Created], "edited")?;
         item["text"] = json!(text);
         item["updated_at"] = json!(now_iso());
         item["updated_by"] = json!(by);
         Ok(item.clone())
-    })
+    })?;
+    named(project, item)
 }
 
 /// Discard an open item, saying why.
@@ -384,11 +423,11 @@ pub fn edit(project: &mut Project, id: &str, text: &str) -> Result<Value> {
 /// # Errors
 /// `Refused` for an item no longer open; `Invalid` reason or ID; `NotFound`; the store's.
 pub fn discard(project: &mut Project, id: &str, reason: &str) -> Result<Value> {
-    let number = parsed(id)?;
+    let (number, name) = parsed(project, id)?;
     let reason = checked_reason(reason)?;
     let by = actor(project);
-    project.change(|work| {
-        let item = item_in(work, number, &[InboxState::Created], "discarded")?;
+    let item = project.change(|work| {
+        let item = item_in(work, (number, &name), &[InboxState::Created], "discarded")?;
         let now = now_iso();
         item["state"] = json!(InboxState::Discarded.as_str());
         item["reason"] = json!(reason);
@@ -396,7 +435,8 @@ pub fn discard(project: &mut Project, id: &str, reason: &str) -> Result<Value> {
         item["decided_by"] = json!(by);
         item["updated_at"] = json!(now);
         Ok(item.clone())
-    })
+    })?;
+    named(project, item)
 }
 
 /// Bring a discarded item back to open, as the person acting: its reason and decision go.
@@ -404,10 +444,10 @@ pub fn discard(project: &mut Project, id: &str, reason: &str) -> Result<Value> {
 /// # Errors
 /// `Refused` for an agent or an item that isn't discarded; `Invalid` ID; `NotFound`; the store's.
 pub fn restore(project: &mut Project, id: &str) -> Result<Value> {
-    let number = parsed(id)?;
+    let (number, name) = parsed(project, id)?;
     let by = person(project, "restores an inbox item")?;
-    project.change(|work| {
-        let item = item_in(work, number, &[InboxState::Discarded], "restored")?;
+    let item = project.change(|work| {
+        let item = item_in(work, (number, &name), &[InboxState::Discarded], "restored")?;
         if let Some(fields) = item.as_object_mut() {
             for key in ["reason", "decided_at", "decided_by"] {
                 fields.shift_remove(key);
@@ -417,7 +457,8 @@ pub fn restore(project: &mut Project, id: &str) -> Result<Value> {
         item["updated_at"] = json!(now_iso());
         item["updated_by"] = json!(by);
         Ok(item.clone())
-    })
+    })?;
+    named(project, item)
 }
 
 /// A reply on item `id` (docs/inbox-replies-design.md §2–§3, ATM-810): a note, a question, or an answer to question
@@ -440,7 +481,7 @@ pub fn reply(
     body: &str,
     from: Option<&str>,
 ) -> Result<Value> {
-    let number = parsed(id)?;
+    let (number, name) = parsed(project, id)?;
     let body = checked_body(body)?;
     let answers = answers.map(str::trim);
     match (kind, answers) {
@@ -486,7 +527,7 @@ pub fn reply(
         } else {
             "replied to"
         };
-        let item = item_in(work, number, states, doing)?;
+        let item = item_in(work, (number, &name), states, doing)?;
         if let Some(question) = answers {
             may_answer(
                 item,
@@ -495,13 +536,13 @@ pub fn reply(
                     by: &by,
                     agent,
                     from,
+                    name: &name,
                 },
             )?;
         }
         if replies_of(item).len() >= MAX_REPLIES {
             return Err(Error::Refused(format!(
-                "{} has {MAX_REPLIES} replies, as many as an item takes",
-                item_id(number)
+                "{name} has {MAX_REPLIES} replies, as many as an item takes"
             )));
         }
         let now = now_iso();
@@ -521,17 +562,18 @@ pub fn reply(
     })
 }
 
-/// Who answers a question: who, whether an agent, and from which project (none: this one)
+/// Who answers a question: who, whether an agent, and from which project (none: this one); and the item's name
 struct Answerer<'a> {
     by: &'a str,
     agent: bool,
     from: Option<&'a str>,
+    name: &'a str,
 }
 
 /// Whether `who` may answer question `question` of `item` (docs/inbox-replies-design.md §3): the question exists;
 /// here, the requester or a person answers; from the project the item came from, anyone there.
 fn may_answer(item: &Value, question: &str, who: &Answerer) -> Result<()> {
-    let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
+    let id = who.name;
     let asked = replies_of(item).iter().any(|r| {
         r.get("id").and_then(Value::as_str) == Some(question)
             && r.get("kind").and_then(Value::as_str) == Some(ReplyKind::Question.as_str())
@@ -578,11 +620,10 @@ pub fn inject(
     note: Option<&str>,
 ) -> Result<Value> {
     let note = note.map(checked_body).transpose()?;
-    let number = parsed(id)?;
+    let (number, name) = parsed(project, id)?;
     if tasks.is_empty() {
         return Err(Error::Invalid(format!(
-            "an injection names the tasks {} became (--task, at least one)",
-            item_id(number)
+            "an injection names the tasks {name} became (--task, at least one)"
         )));
     }
     let mut ids: Vec<String> = Vec::new();
@@ -604,16 +645,16 @@ pub fn inject(
         })
         .collect();
     let by = actor(project);
+    // A task's `from` keeps the item's ID in its project (`IN-3`), as the file does
     let item_name = item_id(number);
-    project.change(|work| {
+    let item = project.change(|work| {
         // The item first: a refusal (not open) changes no task
-        let item = item_in(work, number, &[InboxState::Created], "injected")?;
+        let item = item_in(work, (number, &name), &[InboxState::Created], "injected")?;
         let now = now_iso();
         if let Some(note) = &note {
             if replies_of(item).len() >= MAX_REPLIES {
                 return Err(Error::Refused(format!(
-                    "{} has {MAX_REPLIES} replies, as many as an item takes: inject it without --note",
-                    item_id(number)
+                    "{name} has {MAX_REPLIES} replies, as many as an item takes: inject it without --note"
                 )));
             }
             let reply = json!({
@@ -638,7 +679,8 @@ pub fn inject(
             }
         }
         Ok(item)
-    })
+    })?;
+    named(project, item)
 }
 
 fn add_from(task: &mut Map<String, Value>, item: &str) {
@@ -689,20 +731,21 @@ pub fn archive(project: &mut Project, keep_days: Option<f64>) -> Result<Vec<Stri
 /// # Errors
 /// `Invalid` for no item ID; `NotFound` for one the archive doesn't hold; the store's.
 pub fn unarchive(project: &mut Project, ids: &[String]) -> Result<Vec<String>> {
-    let numbers: Vec<u64> = ids.iter().map(|id| parsed(id)).collect::<Result<_>>()?;
+    let asked: Vec<(u64, String)> = ids
+        .iter()
+        .map(|id| parsed(project, id))
+        .collect::<Result<_>>()?;
+    let numbers: Vec<u64> = asked.iter().map(|(n, _)| *n).collect();
     project.change(|work| {
         let archive = work.inbox_archive()?;
         let (back, staying): (Vec<Value>, Vec<Value>) = items(archive)
             .into_iter()
             .partition(|i| numbers.contains(&number_of(i)));
-        if let Some(missing) = numbers
+        if let Some((_, missing)) = asked
             .iter()
-            .find(|n| !back.iter().any(|i| number_of(i) == **n))
+            .find(|(n, _)| !back.iter().any(|i| number_of(i) == *n))
         {
-            return Err(Error::NotFound(format!(
-                "no archived inbox item {}",
-                item_id(*missing)
-            )));
+            return Err(Error::NotFound(format!("no archived inbox item {missing}")));
         }
         // The numbers given so far, the archive's included, before the items move
         let past_archive = next_number(archive);
@@ -844,11 +887,16 @@ fn asked_of_requester(item: &Value, name: &str) -> bool {
         && waits_on_requester(item)
 }
 
-/// The items `inbox` (another project's, `there`: `{id, name}`) holds that the project named `name` left, with a
-/// question waiting on it: each `{project, project_name, item}`, the item with its thread (ATM-814, the requester's
-/// *Asked of you*), oldest question first as the inbox lists them.
+/// The items `inbox` (another project's, `there`: `{id, name}`, and its key) holds that the project named `name` left,
+/// with a question waiting on it: each `{project, project_name, item}`, the item with its thread (ATM-814, the
+/// requester's *Asked of you*) and its name there (`key`, ATM-831), oldest question first as the inbox lists them.
 #[must_use]
-pub fn asked_in(name: &str, there: (&str, &str), inbox: &Value) -> Vec<Value> {
+pub fn asked_in(
+    name: &str,
+    there: (&str, &str),
+    there_key: Option<&str>,
+    inbox: &Value,
+) -> Vec<Value> {
     items(inbox)
         .iter()
         .filter(|i| asked_of_requester(i, name))
@@ -856,7 +904,7 @@ pub fn asked_in(name: &str, there: (&str, &str), inbox: &Value) -> Vec<Value> {
             json!({
                 "project": there.0,
                 "project_name": there.1,
-                "item": with_thread(i.clone()),
+                "item": with_thread(keyed(there_key, i.clone())),
             })
         })
         .collect()
@@ -883,8 +931,9 @@ pub fn asked_of(project: &Project) -> Result<Vec<Value>> {
                 .unwrap_or_default()
                 .to_owned();
             let shown = project_name(other).unwrap_or_else(|_| id.clone());
+            let key = key_of(other).ok().flatten();
             match other.store().inbox(false) {
-                Ok(inbox) => asked_in(&name, (&id, &shown), &inbox),
+                Ok(inbox) => asked_in(&name, (&id, &shown), key.as_deref(), &inbox),
                 Err(_) => Vec::new(),
             }
         })

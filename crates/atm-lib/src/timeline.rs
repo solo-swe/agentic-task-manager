@@ -314,20 +314,22 @@ fn reviews_in(reviews: &[ReviewDates], window: Window, now: i64) -> Vec<Value> {
 /// The inbox's items added, injected and discarded in `window`, oldest first
 fn inbox_in(items: &[Value], window: Window) -> Vec<Value> {
     let mut inbox: Vec<(i64, Value)> = Vec::new();
+    // Each event with the item's ID and, given out with one, its name (`ATM-IN-3`, ATM-831)
+    let event = |when: i64, kind: &str, item: &Value| {
+        let mut event = json!({"at": format_iso(when), "kind": kind, "id": text(item, "id")});
+        if let Some(key) = item.get("key").filter(|k| k.is_string()) {
+            event["key"] = key.clone();
+        }
+        (when, event)
+    };
     for item in items {
         if let Some(added) = at(item.get("created_at")).filter(|t| window.holds(*t)) {
-            inbox.push((
-                added,
-                json!({"at": format_iso(added), "kind": "added", "id": text(item, "id")}),
-            ));
+            inbox.push(event(added, "added", item));
         }
         if let Some(decided) = at(item.get("decided_at")).filter(|t| window.holds(*t))
             && let Some(state) = state_of(item).filter(|s| s.decided())
         {
-            inbox.push((
-                decided,
-                json!({"at": format_iso(decided), "kind": state.as_str(), "id": text(item, "id")}),
-            ));
+            inbox.push(event(decided, state.as_str(), item));
         }
     }
     inbox.sort_by_key(|(when, _)| *when);
@@ -349,6 +351,7 @@ pub fn timeline(
     let working = store.list_tasks()?;
     let archive = store.list_archived()?;
     let mut inbox: Vec<Value> = Vec::new();
+    let key = crate::inbox::key_of(project)?;
     for archived in [false, true] {
         inbox.extend(
             store
@@ -356,7 +359,9 @@ pub fn timeline(
                 .get("items")
                 .and_then(Value::as_array)
                 .cloned()
-                .unwrap_or_default(),
+                .unwrap_or_default()
+                .into_iter()
+                .map(|i| crate::inbox::keyed(key.as_deref(), i)),
         );
     }
     let reviews = crate::reviews::store(project)
@@ -560,9 +565,13 @@ pub fn lines(timeline: &Value) -> Vec<(String, String)> {
         lines.extend(review_lines(&review));
     }
     for item in list("inbox") {
+        // By its name (ATM-831), else its ID
+        let name = Some(word(&item, "key"))
+            .filter(|k| !k.is_empty())
+            .unwrap_or_else(|| word(&item, "id"));
         lines.push((
             word(&item, "at"),
-            format!("inbox {}: {}", word(&item, "kind"), word(&item, "id")),
+            format!("inbox {}: {name}", word(&item, "kind")),
         ));
     }
     // The window's own events only: a sprint or a review that began before it is drawn across it, but its start isn't

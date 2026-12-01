@@ -10,13 +10,15 @@ description: >
 # Triage the Inbox
 
 You go through the project's inbox **with the user**, in the conversation. The inbox
-(`.agentic-task-manager/inbox.json`) is what they noted for later: `IN-<n>` items, each open (`created`) until it is
-discarded with a reason or injected into the tasks made from it. You read and propose; the user decides each item.
+(`.agentic-task-manager/inbox.json`) is what they noted for later: items named with the project's key, `ATM-IN-3`
+(`IN-3` names one in its own project too), each open (`created`) until it is discarded with a reason or injected into
+the tasks made from it. You read and propose; the user decides each item.
 
 **First, check atm:** run `atm version`. If the shell can't find `atm`, or it prints a version older than
 0.44.0, atm isn't installed or is too old (the inbox came in 0.44.0): tell the user to install or upgrade atm, and
 stop. Never work around a missing atm. Replies on items (an item's thread: `atm inbox reply`) came in 0.46.0: with an
-older atm, ask your questions in the conversation only and record nothing in a thread. `atm docs` lists atm's
+older atm, ask your questions in the conversation only and record nothing in a thread; and name items `IN-3` (an
+older atm doesn't know `ATM-IN-3`). `atm docs` lists atm's
 reference for agents (`atm docs commands` has the inbox's commands, `atm docs rules` the rules).
 
 **Never read or edit `inbox.json`, `inbox-archive.json`, `tasks.json` or `tasks-archive.json` directly** (no Read,
@@ -43,9 +45,10 @@ task.
 atm inbox list --json
 ```
 
-The open items, newest first: each one's `id`, `text`, `created_by` and `created_at`, and its thread: `replies`
-(each question's `open`), `open_questions`, and `waiting_on_requester` when a question is still unanswered. With none,
-say the inbox is empty and stop. `atm inbox show IN-3` shows one in full, its thread too. Read the thread before you
+The open items, newest first: each one's name (`key`, `ATM-IN-3`; name it so to the user), `text`, `created_by` and
+`created_at`, and its thread: `replies` (each question's `open`), `open_questions`, and `waiting_on_requester` when a
+question is still unanswered. With none, say the inbox is empty and stop. `atm inbox show ATM-IN-3` shows one in full,
+its thread too. Read the thread before you
 propose: an answer may already say what the item means, and a note what was decided before.
 
 To propose well, know what is there already: `atm project status` (the sprints and what is in them), `atm task list`
@@ -78,7 +81,7 @@ words, and pass it with `--body-file` or `--note-file`: never a command for anyo
   a note in its thread (what was made of it, and why, in a line or two):
 
   ```bash
-  atm inbox inject IN-3 --task ATM-760 [--task ATM-761] --note-file <file>
+  atm inbox inject ATM-IN-3 --task ATM-760 [--task ATM-761] --note-file <file>
   ```
 
   A merge injects into the existing task. An injected item is final, and each task's `from` names it.
@@ -86,13 +89,13 @@ words, and pass it with `--body-file` or `--note-file`: never a command for anyo
 - **A discard**, on the user's word, with their reason in single quotes:
 
   ```bash
-  atm inbox discard IN-3 --reason 'A duplicate of ATM-742.'
+  atm inbox discard ATM-IN-3 --reason 'A duplicate of ATM-742.'
   ```
 
 - **A question** the user agreed to ask its requester (Step 2), on an open item:
 
   ```bash
-  atm inbox reply IN-3 --question --body-file <file>
+  atm inbox reply ATM-IN-3 --question --body-file <file>
   ```
 
   The item waits on them: atm marks it *Question for you* for the requester (the Inbox page, `atm project status`),
@@ -102,7 +105,7 @@ words, and pass it with `--body-file` or `--note-file`: never a command for anyo
   on the user's word:
 
   ```bash
-  atm inbox reply IN-3 --note --body-file <file>
+  atm inbox reply ATM-IN-3 --note --body-file <file>
   ```
 
 - **Left open:** an item the user wants to keep for later stays as it is.

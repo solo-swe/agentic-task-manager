@@ -371,5 +371,9 @@ describe('the events’ text', () => {
 
   it('an inbox item', () => {
     expect(inboxText({ at: '2026-11-06T08:00:00Z', kind: 'added', id: 'IN-1' }, NOW)).toMatch(/^IN-1 added /);
+    // By its name, with its project's key, when atm gives one (ATM-831)
+    expect(inboxText({ at: '2026-11-06T08:00:00Z', kind: 'added', id: 'IN-1', key: 'ATM-IN-1' }, NOW)).toMatch(
+      /^ATM-IN-1 added /,
+    );
   });
 });

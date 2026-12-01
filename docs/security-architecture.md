@@ -1613,6 +1613,17 @@ the one renamed attribute, the graph's `data-labeled`, is the page's own, read b
 stays CompMD's text as published. Nothing in it runs a command, fetches, touches credentials, CI, git config or hooks,
 or pushes. Checked by `american-english.test.ts`.
 
+**Inbox items named with their project's key (ATM-831), so a written skill review** (no API key for the sandbox run;
+§3.3). An item is named `ATM-IN-3`, derived from `meta.key` and its stored `id` (`IN-3`, unchanged in `inbox.json`, in
+a task's `from` and in the routes' paths); atm gives it out as `key`, a string shown as text (I1). The CLI and the
+routes take `ATM-IN-3` beside `IN-3`, parsed as a key of letters and digits and a number, never a path; another
+project's key names no item here (`Invalid`), except for `atm inbox show` and `reply`, where it names that registered
+project as `--project` already did (the user's registered projects only, read as before). `/atm-triage-inbox` and
+`docs/agent/commands.md` name items `ATM-IN-3` in their examples (an older atm: `IN-3`); no instruction changed what
+the skill runs, reads or decides. Nothing in it runs a command copied from an item, fetches, touches credentials, CI,
+git config or hooks, or pushes. Tests: atm-common's `an_item_is_named_with_its_projects_key`, atm-lib's
+`items_are_named_with_the_projects_key_and_found_by_either_name`, `scenarios/inbox.json` (ATM-831).
+
 **Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record
 their invariants in the entries above as they landed. Together:
 

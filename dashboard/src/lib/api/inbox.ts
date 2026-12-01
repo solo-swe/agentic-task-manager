@@ -36,7 +36,10 @@ export interface InboxReply {
 
 /** An item, as atm keeps it (`inbox.json`), with what atm adds to its answer (`task_states`) */
 export interface InboxItem {
+  /** Its ID in its project's inbox (`IN-3`): what the routes take */
   id: string;
+  /** Its name, with its project's key (`ATM-IN-3`, ATM-831): one item across projects; none from an older atm */
+  key?: string;
   text: string;
   state: 'created' | 'discarded' | 'injected';
   reason?: string;

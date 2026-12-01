@@ -8,6 +8,7 @@
   import { onDestroy, onMount, untrack } from 'svelte';
   import { inboxListOf, withInboxList, type InboxListAddress } from '../address';
   import { filterCounts, INBOX_FILTERS, itemsUnder } from '../inbox-outcome';
+  import { itemName } from '../inbox-name';
   import { inApp } from '../api/http';
   import {
     addItem,
@@ -226,7 +227,7 @@
       {#each shownItems as item (item.id)}
         <li class="inbox-item" data-item={item.id} data-state={item.state}>
           <div class="inbox-item-head">
-            <span class="inbox-id">{item.id}</span>
+            <span class="inbox-id">{itemName(item)}</span>
             <!-- A click opens the item: its text in full, its thread and the reply box (ATM-812) -->
             <button
               class="inbox-title link"

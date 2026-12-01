@@ -85,6 +85,73 @@ fn a_person_adds_an_item_numbered_after_the_last_open_with_who_and_when() {
     assert_eq!(stored["version"], 1);
 }
 
+/// ATM-831: in a project with a key, its items are named with it (`ATM-IN-1`), and found by that name or `IN-1`;
+/// another project's key names no item here. The file keeps `IN-1`
+#[test]
+fn items_are_named_with_the_projects_key_and_found_by_either_name() {
+    let mut meta = serde_json::Map::new();
+    meta.insert("key".into(), json!("ATM"));
+    let store = MemoryStore::new(
+        vec![task(json!({"id": "T-1", "name": "One"}))],
+        vec![],
+        &meta,
+    )
+    .unwrap()
+    .with_inbox(
+        atm_common::inbox::empty_inbox(),
+        atm_common::inbox::empty_inbox(),
+    );
+    let mut p = Project::new(Box::new(store)).with_actor(Some(PERSON.to_string()));
+    let added = add(&mut p, "An idea", None).unwrap();
+    assert_eq!(
+        (&added["id"], &added["key"]),
+        (&json!("IN-1"), &json!("ATM-IN-1"))
+    );
+    assert!(
+        p.store().inbox(false).unwrap()["items"][0]
+            .get("key")
+            .is_none()
+    );
+    for name in ["ATM-IN-1", "atm-in-1", "IN-1"] {
+        assert_eq!(show(&p, name).unwrap()["key"], "ATM-IN-1", "{name}");
+    }
+    assert_eq!(
+        list(&p, Listing::Open, false).unwrap().items[0]["key"],
+        "ATM-IN-1"
+    );
+    assert_eq!(
+        edit(&mut p, "ATM-IN-1", "Edited").unwrap()["key"],
+        "ATM-IN-1"
+    );
+    // Another project's item: refused, naming whose it is; nothing changed
+    let error = discard(&mut p, "CMD-IN-1", "no").unwrap_err();
+    assert!(matches!(error, Error::Invalid(_)), "{error}");
+    assert_eq!(
+        error.to_string(),
+        "CMD-IN-1 is an item of CMD's inbox, not ATM's"
+    );
+    assert_eq!(show(&p, "IN-1").unwrap()["state"], "created");
+    // An unknown one is named with the key
+    assert_eq!(
+        show(&p, "IN-9").unwrap_err().to_string(),
+        "no inbox item ATM-IN-9"
+    );
+    let discarded = discard(&mut p, "atm-in-1", "Not now").unwrap();
+    assert_eq!(discarded["key"], "ATM-IN-1");
+    assert_eq!(
+        edit(&mut p, "IN-1", "Again").unwrap_err().to_string(),
+        "ATM-IN-1 is discarded: only a created item can be edited"
+    );
+    // In a project without a key, a key names another project's item
+    let mut plain = empty(PERSON);
+    add(&mut plain, "x", None).unwrap();
+    assert_eq!(show(&plain, "IN-1").unwrap()["key"], "IN-1");
+    assert_eq!(
+        show(&plain, "ATM-IN-1").unwrap_err().to_string(),
+        "ATM-IN-1 is an item of ATM's inbox, not this project's"
+    );
+}
+
 #[test]
 fn an_agent_can_t_add_to_the_inbox() {
     let mut p = empty(AGENT);
@@ -109,7 +176,10 @@ fn an_agent_of_another_project_adds_an_item_with_its_origin() {
     assert_eq!(item["created_by"], AGENT);
     assert_eq!(item["from_project"], "LFB");
     assert_eq!(item["text"], "A finding in your API\nDetails.");
-    assert_eq!(p.store().inbox(false).unwrap()["items"][0], item);
+    // Kept as given out, but for its name, which is derived (ATM-831)
+    let stored = p.store().inbox(false).unwrap()["items"][0].clone();
+    assert!(stored.get("key").is_none());
+    assert_eq!(keyed(None, stored), item);
     // A person of another project too, recorded the same way
     let mut q = empty(PERSON);
     let by_person = add(&mut q, "Seen from elsewhere", Some("LFB")).unwrap();
@@ -1051,7 +1121,7 @@ fn asked_in_lists_the_items_this_project_left_there_with_a_question_waiting_on_i
         asking("IN-6", None, "created", false),
         item("IN-7", "created", None),
     ]);
-    let asked = asked_in("LFB", ("abcd1234", "ATM"), &there);
+    let asked = asked_in("LFB", ("abcd1234", "ATM"), Some("ATM"), &there);
     // Waiting on LFB: open, from LFB (any case), its question unanswered
     assert_eq!(
         asked
@@ -1062,12 +1132,17 @@ fn asked_in_lists_the_items_this_project_left_there_with_a_question_waiting_on_i
     );
     assert_eq!(asked[0]["project"], "abcd1234");
     assert_eq!(asked[0]["project_name"], "ATM");
+    // Named with the key of the project it is in (ATM-831)
+    assert_eq!(asked[0]["item"]["key"], "ATM-IN-1");
     // With the thread as atm reads it
     assert_eq!(asked[0]["item"]["open_questions"], json!(["r1"]));
     assert_eq!(asked[0]["item"]["waiting_on_requester"], true);
-    assert_eq!(asked_in("NONE", ("x", "X"), &there), Vec::<Value>::new());
     assert_eq!(
-        asked_in("LFB", ("x", "X"), &atm_common::inbox::empty_inbox()),
+        asked_in("NONE", ("x", "X"), None, &there),
+        Vec::<Value>::new()
+    );
+    assert_eq!(
+        asked_in("LFB", ("x", "X"), None, &atm_common::inbox::empty_inbox()),
         Vec::<Value>::new()
     );
 }

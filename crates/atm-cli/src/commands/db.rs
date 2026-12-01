@@ -181,11 +181,11 @@ fn unarchive(ctx: Context, cwd: &Path, ids: &[String]) -> Result<()> {
         return Ok(());
     }
     let mut project = Project::open(cwd)?;
-    // Inbox items (IN-3) come back into the inbox (ATM-760); the rest are tasks
+    // Inbox items (ATM-IN-3 or IN-3, ATM-831) come back into the inbox (ATM-760); the rest are tasks
     let (items, tasks): (Vec<String>, Vec<String>) = ids
         .iter()
         .cloned()
-        .partition(|id| atm_common::inbox::item_number(id).is_some());
+        .partition(|id| atm_common::inbox::item_reference(id).is_some());
     let back = if items.is_empty() {
         Vec::new()
     } else {

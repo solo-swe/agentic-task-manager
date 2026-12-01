@@ -59,6 +59,8 @@ export interface TimelineInboxEvent {
   at: string;
   kind: string;
   id: string;
+  /** Its name, with its project's key (`ATM-IN-3`, ATM-831) */
+  key?: string;
 }
 
 export type Bucket = 'day' | 'week';
@@ -349,7 +351,7 @@ export function reviewText(r: TimelineReview, now: number): string {
 }
 
 export function inboxText(i: TimelineInboxEvent, now: number): string {
-  return `${i.id} ${i.kind} ${when(i.at, now)}`;
+  return `${i.key ?? i.id} ${i.kind} ${when(i.at, now)}`;
 }
 
 /** The window's dates, as its header names them: in UTC, as the address and atm count days */

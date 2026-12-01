@@ -7,6 +7,7 @@
   import { onDestroy, untrack } from 'svelte';
   import { inApp } from '../api/http';
   import { replyToItem, type InboxItem, type InboxReply } from '../api/inbox';
+  import { itemName } from '../inbox-name';
   import type { ChangeResult } from '../api/review-changes';
   import { appTabs } from '../app-tabs.svelte';
   import CompMd from '../documents/CompMd.svelte';
@@ -70,7 +71,7 @@
   }
 </script>
 
-<section class="inbox-thread" id="inbox-thread-{item.id}" aria-label="{item.id}: thread">
+<section class="inbox-thread" id="inbox-thread-{item.id}" aria-label="{itemName(item)}: thread">
   {#if replies.length}
     <ol class="inbox-replies">
       {#each replies as reply (reply.id)}
@@ -105,7 +106,7 @@
       class="inbox-reply-text"
       rows="2"
       placeholder="Reply… (Enter sends, ⇧Enter a new line)"
-      aria-label="Reply to {item.id}"
+      aria-label="Reply to {itemName(item)}"
       bind:value={body}
       onkeydown={onkey}></textarea>
     <button type="submit" class="inbox-reply-send" disabled={sending || !body.trim()}>Reply</button>

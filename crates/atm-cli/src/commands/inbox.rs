@@ -1,5 +1,6 @@
-//! `atm inbox`: the project's inbox (docs/inbox-design.md §3, ATM-760), raw input a person notes for later: `IN-<n>`
-//! items, each discarded with a reason or injected into the tasks made from it. atm-lib's `inbox` holds the rules (who
+//! `atm inbox`: the project's inbox (docs/inbox-design.md §3, ATM-760), raw input a person notes for later: items
+//! named with the project's key (`ATM-IN-3`, ATM-831; `IN-3` also names one here), each discarded with a reason or
+//! injected into the tasks made from it. atm-lib's `inbox` holds the rules (who
 //! may move an item, from which state); these commands only ask, and print.
 
 use std::path::Path;
@@ -56,7 +57,7 @@ pub enum InboxCommand {
     },
     /// Change an open item's text (a person only)
     Edit {
-        /// The item (IN-3)
+        /// The item (ATM-IN-3, or IN-3)
         item: String,
         #[command(flatten)]
         text: Text,
@@ -82,7 +83,7 @@ pub enum InboxCommand {
     },
     /// An item in full: its text, state, and what became of it (its tasks' statuses once injected)
     Show {
-        /// The item (IN-3; KEY:IN-3 for another registered project's)
+        /// The item (ATM-IN-3, or IN-3; another registered project's by its key, LFB-IN-3)
         item: String,
         /// Another registered project's inbox (its key or ID): read only
         #[arg(long, value_name = "KEY")]
@@ -90,7 +91,7 @@ pub enum InboxCommand {
     },
     /// Discard an open item, saying why (on the user's word, for an agent)
     Discard {
-        /// The item (IN-3)
+        /// The item (ATM-IN-3, or IN-3)
         item: String,
         /// Why (at most 500 characters)
         #[arg(long)]
@@ -100,7 +101,7 @@ pub enum InboxCommand {
     },
     /// Record the tasks an open item became: the item injected, each task's `from` naming it. Final
     Inject {
-        /// The item (IN-3)
+        /// The item (ATM-IN-3, or IN-3)
         item: String,
         /// A task made from it (its key); repeat for each
         #[arg(long = "task", value_name = "KEY", required = true)]
@@ -116,7 +117,8 @@ pub enum InboxCommand {
     },
     /// Reply on an item (docs/inbox-replies-design.md): a note, a question to its requester, or an answer to one
     Reply {
-        /// The item (IN-3; KEY:IN-3 for another registered project's, to answer what you left there)
+        /// The item (ATM-IN-3, or IN-3; another registered project's by its key, LFB-IN-3, to answer what you left
+        /// there)
         item: String,
         #[command(flatten)]
         kind: ReplyKindArg,
@@ -135,7 +137,7 @@ pub enum InboxCommand {
     },
     /// Bring a discarded item back to open (a person only)
     Restore {
-        /// The item (IN-3)
+        /// The item (ATM-IN-3, or IN-3)
         item: String,
         #[arg(long)]
         agent: Option<String>,
@@ -231,7 +233,7 @@ fn line(item: &Value) -> String {
     };
     format!(
         "{}  {state}  {}{outcome}{thread}",
-        field(item, "id"),
+        name_of(item),
         title(item)
     )
 }
@@ -270,21 +272,42 @@ fn inbox_project(cwd: &Path, project: Option<&str>) -> Result<Project> {
     }
 }
 
-/// An item as `atm inbox show` takes it: `IN-3`, or `KEY:IN-3` for another registered project's (as `--project KEY`)
+/// An item as `atm inbox show` and `reply` take it: `ATM-IN-3` or `IN-3`; another registered project's by its key
+/// (`LFB-IN-3`, ATM-831), or `KEY:IN-3`, as `--project KEY` does. `here`: this project's key
 fn item_and_project<'a>(
     item: &'a str,
     project: Option<&'a str>,
+    here: Option<&str>,
 ) -> Result<(&'a str, Option<&'a str>)> {
-    match item.split_once(':') {
-        Some((key, id)) if !key.trim().is_empty() => {
-            if project.is_some_and(|p| !p.eq_ignore_ascii_case(key.trim())) {
+    let elsewhere = match item.split_once(':') {
+        Some((key, id)) if !key.trim().is_empty() => Some((key.trim(), id)),
+        _ => match atm_common::inbox::item_reference(item) {
+            Some((Some(key), _))
+                if project.is_some() || !here.is_some_and(|h| h.eq_ignore_ascii_case(key)) =>
+            {
+                Some((key, item))
+            }
+            _ => None,
+        },
+    };
+    match elsewhere {
+        Some((key, id)) => {
+            if project.is_some_and(|p| !p.eq_ignore_ascii_case(key)) {
                 return Err(Error::Invalid(format!(
                     "{item} names the project {key}, and --project another: give one"
                 )));
             }
-            Ok((id, Some(key.trim())))
+            Ok((id, Some(key)))
         }
-        _ => Ok((item, project)),
+        None => Ok((item, project)),
+    }
+}
+
+/// How an item is named: its key (`ATM-IN-3`, ATM-831), else its ID
+fn name_of(item: &Value) -> &str {
+    match field(item, "key") {
+        "" => field(item, "id"),
+        key => key,
     }
 }
 
@@ -293,7 +316,7 @@ fn report(ctx: Context, item: &Value, did: &str) {
     if ctx.json {
         print_json(item);
     } else {
-        println!("{}: {did}", field(item, "id"));
+        println!("{}: {did}", name_of(item));
     }
 }
 
@@ -347,7 +370,8 @@ fn list(ctx: Context, cwd: &Path, of: &ListOf) -> Result<()> {
 
 /// `atm inbox show`: an item in full, of this project or another registered one (`--project`, `KEY:IN-3`)
 fn show(ctx: Context, cwd: &Path, item: &str, project: Option<&str>) -> Result<()> {
-    let (id, project) = item_and_project(item, project)?;
+    let here = inbox::key_of(&Project::open(cwd)?)?;
+    let (id, project) = item_and_project(item, project, here.as_deref())?;
     let item = inbox::show(&inbox_project(cwd, project)?, id)?;
     if ctx.json {
         print_json(&item);
@@ -425,7 +449,8 @@ struct ReplyTo {
 }
 
 fn reply(ctx: Context, cwd: &Path, to: &ReplyTo) -> Result<()> {
-    let (id, project) = item_and_project(&to.item, to.project.as_deref())?;
+    let here_key = inbox::key_of(&Project::open(cwd)?)?;
+    let (id, project) = item_and_project(&to.item, to.project.as_deref(), here_key.as_deref())?;
     let (kind, answers) = match (&to.kind.answer, to.kind.question) {
         (Some(question), _) => (
             atm_common::inbox::ReplyKind::Answer,
@@ -492,7 +517,7 @@ fn add_elsewhere(
     } else {
         println!(
             "{}: added to {to}'s inbox · {}",
-            field(&item, "id"),
+            name_of(&item),
             title(&item)
         );
     }

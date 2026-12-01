@@ -202,6 +202,35 @@ pub fn item_number(id: &str) -> Option<u64> {
     rest.parse().ok()
 }
 
+/// How item number `n` is named (ATM-831): with its project's key, `ATM-IN-12`, so it names one item across projects;
+/// `IN-12` in a project without a key. The file keeps `IN-12` (`id`): the key is derived, as a task's is.
+#[must_use]
+pub fn item_key(project_key: Option<&str>, n: u64) -> String {
+    match project_key.map(str::trim).filter(|k| !k.is_empty()) {
+        Some(key) => format!("{key}-{PREFIX}{n}"),
+        None => item_id(n),
+    }
+}
+
+/// What a reference to an item names (ATM-831): `IN-12` (any case) its number in the project it is given in;
+/// `ATM-IN-12` the project's key too (as written, letters and digits). None for anything else.
+#[must_use]
+pub fn item_reference(reference: &str) -> Option<(Option<&str>, u64)> {
+    let reference = reference.trim();
+    if let Some(n) = item_number(reference) {
+        return Some((None, n));
+    }
+    // The key is before the last `-IN-` (a key has no `-`: letters and digits). Only ASCII changes case, so the index
+    // is at the same `-` in both
+    let upper = reference.to_ascii_uppercase();
+    let split = upper.rfind("-IN-")?;
+    let key = &reference[..split];
+    if key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    item_number(&reference[split + 1..]).map(|n| (Some(key), n))
+}
+
 /// An inbox with nothing in it, as a file that isn't there reads.
 #[must_use]
 pub fn empty_inbox() -> Value {
@@ -311,6 +340,37 @@ mod tests {
             "IN-0", "IN-012", "IN-", "IN-x", "IN-1a", "T-12", "IN12", "", "I", "IN--1", "ÍN-1",
         ] {
             assert_eq!(item_number(id), None, "{id}");
+        }
+    }
+
+    /// ATM-831: an item named with its project's key, which makes it one item across projects
+    #[test]
+    fn an_item_is_named_with_its_projects_key() {
+        assert_eq!(item_key(Some("ATM"), 15), "ATM-IN-15");
+        for no_key in [None, Some(""), Some("  ")] {
+            assert_eq!(item_key(no_key, 15), "IN-15");
+        }
+        for (reference, named) in [
+            ("IN-15", Some((None, 15))),
+            ("in-3", Some((None, 3))),
+            ("ATM-IN-15", Some((Some("ATM"), 15))),
+            ("atm-in-15", Some((Some("atm"), 15))),
+            (" CMD2-IN-7 ", Some((Some("CMD2"), 7))),
+        ] {
+            assert_eq!(item_reference(reference), named, "{reference}");
+        }
+        for reference in [
+            "-IN-15",
+            "ATM-IN-0",
+            "ATM-IN-x",
+            "A-B-IN-1",
+            "ATM:IN-1",
+            "ATM-15",
+            "ÁTM-IN-1",
+            "ATM-IN-",
+            "",
+        ] {
+            assert_eq!(item_reference(reference), None, "{reference}");
         }
     }
 

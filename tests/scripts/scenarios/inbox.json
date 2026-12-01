@@ -27,6 +27,73 @@
     }
   },
   {
+    "name": "inbox items are named with the project's key, and found by it or by IN-n; the file keeps IN-n (ATM-831)",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": { "meta": { "key": "ATM" }, "tasks": [] },
+        ".agentic-task-manager/inbox.json": {
+          "version": 1,
+          "next": 2,
+          "items": [
+            {
+              "id": "IN-1",
+              "text": "An idea",
+              "state": "created",
+              "created_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_at": "2026-11-24T09:00:00Z"
+            }
+          ]
+        }
+      }
+    },
+    "env": { "ATM_AGENT": "Ana" },
+    "args": ["inbox", "show", "atm-in-1", "--json"],
+    "expect": {
+      "stdoutIncludes": ["\"key\": \"ATM-IN-1\"", "\"id\": \"IN-1\""]
+    }
+  },
+  {
+    "name": "inbox: a move by the item's name, which it reports (ATM-831)",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": { "meta": { "key": "ATM" }, "tasks": [] },
+        ".agentic-task-manager/inbox.json": {
+          "version": 1,
+          "next": 2,
+          "items": [
+            {
+              "id": "IN-1",
+              "text": "An idea",
+              "state": "created",
+              "created_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_at": "2026-11-24T09:00:00Z"
+            }
+          ]
+        }
+      }
+    },
+    "env": { "ATM_AGENT": "Ana" },
+    "args": ["inbox", "discard", "ATM-IN-1", "--reason", "Not now"],
+    "expect": {
+      "stdoutIncludes": ["ATM-IN-1: "],
+      "stderrIncludes": []
+    }
+  },
+  {
+    "name": "inbox: another project's key names no item of this one's (ATM-831)",
+    "setup": {
+      "files": { ".agentic-task-manager/tasks.json": { "meta": { "key": "ATM" }, "tasks": [] } }
+    },
+    "env": { "ATM_AGENT": "Ana" },
+    "args": ["inbox", "discard", "CMD-IN-1", "--reason", "x"],
+    "expect": {
+      "exit": 2,
+      "stderrIncludes": ["CMD-IN-1 is an item of CMD's inbox, not ATM's"]
+    }
+  },
+  {
     "name": "inbox add from a file, as JSON",
     "setup": {
       "files": {
@@ -71,7 +138,7 @@
     "env": { "ATM_AGENT": "claude:abc", "ATM_NOW": "2026-11-24T09:00:00Z" },
     "args": ["inbox", "add", "--project", "atm", "Your API answers 500 on an empty body\n\nSeen from LFB's client."],
     "expect": {
-      "stdout": "IN-1: added to ATM's inbox · Your API answers 500 on an empty body\n",
+      "stdout": "ATM-IN-1: added to ATM's inbox · Your API answers 500 on an empty body\n",
       "files": {
         "atm/.agentic-task-manager/inbox.json": {
           "version": 1,
@@ -355,7 +422,7 @@
     "env": { "ATM_AGENT": "claude:abc" },
     "args": ["inbox", "list", "--project", "ATM", "--mine"],
     "expect": {
-      "stdout": "IN-1  created  Mine\n3 items in the inbox: 3 open, 0 discarded, 0 injected\n"
+      "stdout": "ATM-IN-1  created  Mine\n3 items in the inbox: 3 open, 0 discarded, 0 injected\n"
     }
   },
   {
