@@ -226,6 +226,26 @@ test.describe('All projects’ Timeline (ATM-818)', () => {
     tasksServer.withAtmSummary().addProject('lfb', LIFEBOOK, 'Lifebook', atmSummaryOf(LIFEBOOK));
   });
 
+  test('All projects’ Overview has their last two weeks (ATM-829): a row per project, its link to the Timeline there', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDashboard(page, tasksServer, DATA);
+    await page.goto('/projects');
+    const strip = page.locator('#all-recent-chart');
+    await expect(strip).toHaveAttribute('aria-busy', 'false');
+    // Each project's sprint on its own row: the fixture's S2 runs to now, Lifebook's L1 too
+    const sprints = strip.locator('[data-sprint]');
+    await expect(sprints).not.toHaveCount(0);
+    await expect(strip.locator('[data-sprint="L1"]')).toHaveAttribute('title', /^LFB · Sprint Pages: /);
+    expect(tasksServer.timelineRequests.filter((r) => r.includes('bucket=day')).length).toBeGreaterThanOrEqual(2);
+    await page.locator('#all-overview-timeline').click();
+    await expect(page).toHaveURL(/\/timeline\?.*from=2026-11-06T12:00Z&to=2026-11-20T12:00Z/);
+    await expect(page.locator('#overview-panel #timeline')).toBeVisible();
+    await page.goBack();
+    await expect(page.locator('#all-recent')).toBeVisible();
+  });
+
   test('a tab of its own (ATM-827): a lane per project, its sprints and releases only, the open tasks on top', async ({
     page,
     tasksServer,

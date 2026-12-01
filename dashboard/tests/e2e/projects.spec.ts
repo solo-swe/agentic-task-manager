@@ -501,7 +501,10 @@ test.describe('projects', () => {
             return box.x >= 0 && box.x + box.width <= width;
           })
           .toBe(true);
-        // On top of the cards around it, the next card's too (Hakan: the first card's list showed under the second's)
+        // On top of the cards around it, the next card's too (Hakan: the first card's list showed under the second's);
+        // in view first, as the page above the cards (All's last two weeks, ATM-829) can put it below the window
+        // (centered: at the top it would be under the pinned title bar)
+        await menu.evaluate((list) => list.scrollIntoView({ block: 'center' }));
         expect(
           await menu.evaluate((list) => {
             const box = list.getBoundingClientRect();

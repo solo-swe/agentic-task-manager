@@ -5597,6 +5597,15 @@ svg.graph-minimap.hidden {
   margin-bottom: var(--space-6);
   gap: var(--space-4);
 }
+/* All projects' (ATM-829): a card of its own above the projects' cards, as a project's Overview draws its */
+.tl-all-recent-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-7) var(--space-8);
+  background: var(--surface);
+}
 .tl-recent-head {
   display: flex;
   align-items: baseline;
@@ -5668,9 +5677,10 @@ svg.graph-minimap.hidden {
   top: 0;
   height: 18px;
   overflow: hidden;
-  border-left: 3px solid var(--accent);
+  /* All projects' in their project's color (ATM-829); a project's own in the accent */
+  border-left: 3px solid var(--project-color, var(--accent));
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: color-mix(in srgb, var(--project-color, var(--accent)) 14%, transparent);
   color: var(--text);
 }
 .tl-recent-sprint .tl-bar-label {
@@ -5687,6 +5697,7 @@ svg.graph-minimap.hidden {
   width: 9px;
   height: 9px;
   border: 1px solid var(--surface);
+  background: var(--project-color, var(--purple));
 }
 .tl-recent-chart {
   height: 56px;

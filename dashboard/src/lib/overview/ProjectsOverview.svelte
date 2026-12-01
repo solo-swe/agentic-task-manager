@@ -16,6 +16,7 @@
   import AllProjectsBoard from './AllProjectsBoard.svelte';
   import AllProjectsList from './AllProjectsList.svelte';
   import AllTimelinePage from '../timeline/AllTimelinePage.svelte';
+  import AllTimelineStrip from '../timeline/AllTimelineStrip.svelte';
   import type { IconName } from '../ui/Icon.svelte';
   import ItemTabs from '../shell/ItemTabs.svelte';
   import SubTabs from '../shell/SubTabs.svelte';
@@ -184,6 +185,8 @@
     {:else if tab === 'reviews'}
       <OverviewReviews projects={shown} />
     {:else}
+      <!-- The last two weeks of the projects shown, above their cards (ATM-829) -->
+      {#if shown.length}<AllTimelineStrip projects={shown} />{/if}
       <div class="projects-grid" id="projects-grid">
         {#each shown as project (project.id)}
           <ProjectCard {project} />
