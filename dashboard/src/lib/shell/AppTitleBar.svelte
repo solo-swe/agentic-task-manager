@@ -96,16 +96,21 @@
       onnew={() => tabs.open()}
       onmove={tabs.move}
       name={(tab) => titleOf(tab).title}
+      compact={(tab) => !!tab.pinned}
     >
       {#snippet label(tab)}
         {@const shown = titleOf(tab)}
-        <span class="app-tab-icon" title={hoverOf(tab)}><Icon name={shown.icon} size={15} /></span>
+        <!-- A pinned tab (ATM-808, docs/tab-focused-layout-design.md §7): its icon only, its title on hover and for
+             screen readers -->
+        <span class="app-tab-icon" title={tab.pinned ? shown.title : hoverOf(tab)}
+          ><Icon name={shown.icon} size={15} /></span
+        >
         {#if tab.id === appTabs.active}
-          <!-- The tab shown: its title is the page's heading. No project chooser: the sidebar's scope does its job, and a
-             tab doesn't change project in place (ATM-753, docs/sidebar-overhaul-design.md §2.3) -->
-          <h1 id="dashboard-title" title={hoverOf(tab)}>{shown.title}</h1>
+          <!-- The tab shown: its title is the page's heading. No project chooser in the label: project-focused, it is
+             on the tab's line (ATM-804) -->
+          <h1 id="dashboard-title" class:pinned-title={tab.pinned} title={hoverOf(tab)}>{shown.title}</h1>
         {:else}
-          <span class="app-tab-name" title={hoverOf(tab)}>{shown.title}</span>
+          <span class="app-tab-name" class:pinned-title={tab.pinned} title={hoverOf(tab)}>{shown.title}</span>
         {/if}
       {/snippet}
     </TitleBarTabs>
@@ -188,6 +193,16 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* A pinned tab's title: for screen readers only (ATM-808) */
+  .pinned-title {
+    clip-path: inset(50%);
+    flex: 0 0 1px;
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
   }
   .window-buttons {
     align-self: stretch;

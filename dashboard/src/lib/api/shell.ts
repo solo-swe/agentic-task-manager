@@ -66,10 +66,13 @@ export function onBarMouseDown(e: MouseEvent): void {
   void (e.detail === 2 ? toggleMaximizeWindow() : startDragging());
 }
 
-/** A window's tabs as the app keeps them for the next start (T-518): their addresses, in order, and the active one */
+/** A window's tabs as the app keeps them for the next start (T-518): their addresses, in order, and the active one;
+ * how many of the first are pinned, and whether the others close when the app quits (tab-focused, ATM-808) */
 export interface KeptTabs {
   addresses: string[];
   active: number;
+  pinned?: number;
+  open_close_on_quit?: boolean;
 }
 
 /** Reload the window (ATM-584): the app loads its page again from the app's own page, never the address the page is
@@ -89,8 +92,17 @@ export async function restoredTabs(): Promise<KeptTabs | null> {
   try {
     const kept = await invoke<KeptTabs | null>('restored_tabs');
     if (!kept) return null;
-    const addresses = kept.addresses.map(linkTarget).filter((a): a is string => a !== null);
-    return addresses.length ? { addresses, active: Math.min(kept.active, addresses.length - 1) } : null;
+    // The pinned ones are the first; one dropped here (not a page) is no longer counted among them
+    const checked = kept.addresses.map((a, at) => ({ address: linkTarget(a), pinned: at < (kept.pinned ?? 0) }));
+    const shown = checked.filter((t): t is { address: string; pinned: boolean } => t.address !== null);
+    const addresses = shown.map((t) => t.address);
+    return addresses.length
+      ? {
+          addresses,
+          active: Math.min(kept.active, addresses.length - 1),
+          pinned: shown.filter((t) => t.pinned).length,
+        }
+      : null;
   } catch (e) {
     console.error('Asking the app for the window’s tabs failed:', e);
     return null;

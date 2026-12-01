@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test as base, expect, type Page, type Route } from '@playwright/test';
 import { compmdVersion } from '../../build/compmd';
+import type { KeptTabs } from '../../src/lib/api/shell';
 import type { FilterGroup } from '../../src/lib/filters';
 import { PREFS_KEY } from '../../src/lib/prefs';
 import type { ViewId } from '../../src/lib/tabs';
@@ -1004,9 +1005,9 @@ export class TasksServer {
   /** How many times the page asked the app for a project's tasks (`project_tasks`) */
   projectTaskRequests = 0;
   /** The tabs the window comes back with as the app starts (`restored_tabs`, T-518), answered once */
-  restoredTabs: { addresses: string[]; active: number } | null = null;
+  restoredTabs: KeptTabs | null = null;
   /** The tabs the page last kept for the next start (`save_tabs`) */
-  savedTabs: { addresses: string[]; active: number } | null = null;
+  savedTabs: KeptTabs | null = null;
   /** What the page told the app about what needs you (`needs_you`, T-518, T-520), in order: the workspace it shows,
    * and whether the badge and the notifications are on (the app reads the counts itself) */
   needsYouCalls: { workspace: string; badge: boolean; notify: boolean }[] = [];
@@ -1346,7 +1347,7 @@ export class TasksServer {
         return { ok: restored };
       }
       case 'save_tabs':
-        this.savedTabs = args.tabs as { addresses: string[]; active: number };
+        this.savedTabs = args.tabs as KeptTabs;
         return { ok: null };
       // A Reload (ATM-584): as the app, the window's tabs come back and its page loads again from the app's page (here
       // the test server's root, which serves the same page), never from the route it was at

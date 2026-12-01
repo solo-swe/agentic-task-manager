@@ -158,7 +158,7 @@ describe('the menus', () => {
     expect(menuItems({ kind: 'tab', id: 't2' }, d.fake)[0].label).toBe('Unpin');
     expect(await run({ kind: 'tab', id: 't1' }, 'pin', d)).toEqual(['pin t1 true']);
     expect(await run({ kind: 'tab', id: 't2' }, 'unpin', d)).toEqual(['pin t1 true', 'pin t2 false']);
-    // Project-focused: none
+    // Without a way to pin (outside the app's menu): none
     expect(menuItems({ kind: 'tab', id: 't1' }, deps().fake).map((i) => i.id)).not.toContain('pin');
   });
 

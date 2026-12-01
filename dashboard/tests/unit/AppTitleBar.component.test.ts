@@ -85,6 +85,23 @@ describe('AppTitleBar (T-513)', () => {
     dashboard.projects = [];
   });
 
+  it('project-focused, a pinned tab is first and compact: its icon, its title for screen readers and on hover, no × (ATM-808)', () => {
+    app({ system_menu_bar: true, system_window_buttons: true });
+    dashboard.layoutChoice = 'project';
+    appTabs.open('/projects/fixture/reviews');
+    appTabs.place(appTabs.tabs.find((t) => t.address === '/projects/fixture/reviews')!.id, true);
+    const { container } = render(AppTitleBar, { title: 'Standard Project' });
+    const [pinned, open] = [...container.querySelectorAll<HTMLElement>('.title-bar-tab')];
+    appTabs.place(appTabs.tabs[0].id, false);
+    expect(pinned).toHaveClass('compact');
+    expect(open).not.toHaveClass('compact');
+    expect(pinned.querySelector('.title-bar-tab-close')).toBeNull();
+    expect(open.querySelector('.title-bar-tab-close')).not.toBeNull();
+    expect(pinned.querySelector('.pinned-title')).toHaveTextContent('fixture - Code Reviews');
+    expect(pinned.querySelector('.app-tab-icon')).toHaveAttribute('title', 'fixture - Code Reviews');
+    expect(open.querySelector('.pinned-title')).toBeNull();
+  });
+
   it('tab-focused, no strip: the bar shows the active tab’s title and icon (ATM-807)', async () => {
     app({ system_menu_bar: true, system_window_buttons: true });
     appTabs.open('/projects/fixture/reviews');

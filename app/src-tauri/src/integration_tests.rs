@@ -1042,14 +1042,17 @@ fn a_windows_page_saves_its_tabs_and_gets_back_those_it_comes_back_with() {
     );
     let (main, other) = (&windows[0], &windows[1]);
     assert_eq!(call(main, "restored_tabs", &json!({})), Ok(Value::Null));
+    // The first pinned, the others closing on quit (ATM-808): a Reload brings back them all
     let tabs = session::Tabs {
         addresses: vec!["/board".into(), "/projects/abc".into()],
         active: 1,
+        pinned: 1,
+        open_close_on_quit: true,
     };
     app.state::<AppState>()
         .session()
         .restore("main", tabs.clone());
-    let back = json!({"addresses": ["/board", "/projects/abc"], "active": 1});
+    let back = json!({"addresses": ["/board", "/projects/abc"], "active": 1, "pinned": 1, "open_close_on_quit": true});
     assert_eq!(call(other, "restored_tabs", &json!({})), Ok(Value::Null));
     assert_eq!(call(main, "restored_tabs", &json!({})), Ok(back.clone()));
     assert_eq!(call(main, "restored_tabs", &json!({})), Ok(Value::Null));

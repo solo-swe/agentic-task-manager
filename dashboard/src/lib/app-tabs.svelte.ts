@@ -69,7 +69,13 @@ export class AppTabs implements TabHistory {
    * itself, the active one following `address`; else with one tab at `address` */
   start(address: string, restored: KeptTabs | null = null): string | null {
     if (restored && restored.addresses.length > 0) {
-      this.tabs = restored.addresses.map((a) => ({ id: `t${this.#next++}`, address: a, history: historyAt(a) }));
+      // The first `pinned` are pinned (ATM-808)
+      this.tabs = restored.addresses.map((a, at) => ({
+        id: `t${this.#next++}`,
+        address: a,
+        history: historyAt(a),
+        ...(at < (restored.pinned ?? 0) ? { pinned: true } : {}),
+      }));
       this.active = (this.tabs[restored.active] ?? this.tabs[0]).id;
       this.#save();
       return this.current!.address;
@@ -91,7 +97,8 @@ export class AppTabs implements TabHistory {
     return null;
   }
 
-  /** The tabs as the app keeps them for the next start (T-518): their addresses, in order, and the active one's place */
+  /** The tabs as the app keeps them for the next start (T-518): their addresses, in order, the active one's place, and
+   * how many of the first are pinned (ATM-808) */
   get kept(): KeptTabs {
     return {
       addresses: this.tabs.map((t) => t.address),
@@ -99,6 +106,7 @@ export class AppTabs implements TabHistory {
         0,
         this.tabs.findIndex((t) => t.id === this.active),
       ),
+      pinned: this.pinnedCount,
     };
   }
 

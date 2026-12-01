@@ -171,7 +171,7 @@ describe('the app’s tabs (T-514): a tab is an address', () => {
     const tabs = new AppTabs(storage);
     expect(tabs.start('/', { addresses: ['/projects/a', '/board'], active: 1 })).toBe('/board');
     expect(addresses(tabs)).toEqual(['/projects/a', '/board']);
-    expect(tabs.kept).toEqual({ addresses: ['/projects/a', '/board'], active: 1 });
+    expect(tabs.kept).toEqual({ addresses: ['/projects/a', '/board'], active: 1, pinned: 0 });
     tabs.select(tabs.tabs[0].id);
     expect(tabs.kept.active).toBe(0);
     // The page reloaded by itself (the app says nothing): its own tabs, the active one where the page is
@@ -246,6 +246,20 @@ describe('pinned tabs (ATM-807)', () => {
     tabs.select(tabs.tabs[0].id);
     tabs.append('/f');
     expect(pins(tabs)).toEqual(['/a*', '/b*', '/e', '/c', '/d', '/f']);
+  });
+
+  it('the app keeps how many are pinned, and brings them back pinned (ATM-808)', () => {
+    const tabs = four();
+    tabs.place(tabs.tabs[2].id, true);
+    expect(tabs.kept).toEqual({ addresses: ['/c', '/a', '/b', '/d'], active: 3, pinned: 1 });
+    const back = new AppTabs();
+    expect(back.start('/', { addresses: ['/c', '/a', '/b'], active: 0, pinned: 2 })).toBe('/c');
+    expect(pins(back)).toEqual(['/c*', '/a*', '/b']);
+    // From an app that kept none
+    const old = new AppTabs();
+    old.start('/', { addresses: ['/c', '/a'], active: 1 });
+    expect(pins(old)).toEqual(['/c', '/a']);
+    expect(old.kept.pinned).toBe(0);
   });
 
   it('kept over a reload with their pins; a list mixing them comes back pinned first', () => {

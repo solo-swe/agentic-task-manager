@@ -56,7 +56,7 @@ export interface MenuDeps {
   closeTab(id: string): void;
   /** A new window at `address`; whether it opened */
   openWindow(address: string): Promise<boolean>;
-  /** Pin tab `id`, or unpin it (ATM-807): only where the window shows pinned tabs, the tab-focused sidebar */
+  /** Pin tab `id`, or unpin it (ATM-807, ATM-808): in the app, in either layout */
   pinTab?(id: string, pinned: boolean): void;
   copy(text: string): Promise<void>;
   canGo(delta: -1 | 1): boolean;
