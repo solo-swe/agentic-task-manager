@@ -21470,14 +21470,14 @@
       "description": "The Timeline is useful enough to stand on its own: make it a top-level tab, beside Overview, Board and the others, for a project and for All projects, instead of a sub-tab under Analysis (ATM-815, ATM-818).\n\n## Change\n- `tabs.ts`: `timeline` out of `ALL_ITEM_VIEWS.analysis`, its own tab with the calendar icon, in both the project's tabs and All projects' (`ProjectsOverview.svelte`).\n- Addresses stay as they are (`/projects/<id>/timeline`, `/timeline`), so links, `atm://` links and the strip's link keep working.\n- Keyboard order and the tab menus follow.\n\n## Tests\nUnit (`tabs.test.ts`), the timeline and overview e2e specs.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/tabs.ts",
         "dashboard/src/lib/overview/ProjectsOverview.svelte"
       ],
       "created_at": "2026-12-01T17:03:53Z",
-      "updated_at": "2026-12-01T17:16:50Z",
+      "updated_at": "2026-12-01T18:21:48Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21499,15 +21499,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T17:16:50Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T17:16:50Z",
           "kind": "review",
           "text": "CR-226: Timeline as its own tab, out of Analysis",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T18:21:42Z",
+          "kind": "note",
+          "text": "Approved: in CR-226 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T18:21:48Z",
+          "kind": "outcome",
+          "text": "Timeline as its own tab, approved in CR-226",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T17:16:50Z",
+          "to": "2026-12-01T18:21:42Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T18:21:48Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23290-17a4-75be-808b-390226eb2caa",
@@ -21674,7 +21694,7 @@
       "description": "An inbox item's ID, `IN-15`, is ambiguous across projects: ATM's IN-15 and CMD's IN-15 read the same. Name items with their project's key, as tasks are (`ATM-12`): **`ATM-IN-15`**.\n\n## Change\n- **Shown:** everywhere an item is named, `<key>-IN-<n>`: atm's output (`atm inbox …`, `--json` too, as a `key` beside `id` the way tasks have one), the REST API's answers, the dashboard (the Inbox page, the Timeline's inbox lane, links, badges, hover text), notes and the reviews that cite one. A project without a key keeps `IN-<n>`.\n- **Accepted:** every command and route taking an item takes `ATM-IN-15`, any case, and still `IN-15` (within the project); another project's key (`CMD-IN-15` in ATM) is refused, saying which project it names.\n- **Stored:** decide in the task whether `inbox.json` keeps `IN-<n>` (the key derived, as a task's is, so renaming a key renames its items and old files and merges need nothing), which is the likely choice; if it changes, `atm db migrate` moves old files over.\n- **Docs:** `docs/agent/` (the inbox topic) and the skills' examples say `ATM-IN-15`; `docs/inbox-design.md` notes the change; `docs/security-architecture.md` if an accepted input changes.\n\n## Tests\n`atm-common` (parsing `KEY-IN-n`, `IN-n`, refusals), atm-lib's inbox rules, a CLI scenario (a command by `ATM-IN-n` and by `IN-n`, another key refused), the dashboard's unit tests and the inbox e2e spec.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-common/src/inbox.rs",
@@ -21683,7 +21703,7 @@
         "docs/agent"
       ],
       "created_at": "2026-12-01T17:33:16Z",
-      "updated_at": "2026-12-01T18:08:50Z",
+      "updated_at": "2026-12-01T18:21:43Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21705,15 +21725,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T18:08:50Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T18:08:50Z",
           "kind": "review",
           "text": "CR-229: Inbox items named with their project's key: ATM-IN-15",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T18:21:33Z",
+          "kind": "note",
+          "text": "Approved: in CR-229 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T18:21:43Z",
+          "kind": "outcome",
+          "text": "Inbox items named with their project key, approved in CR-229",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T18:08:50Z",
+          "to": "2026-12-01T18:21:33Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T18:21:43Z",
+      "completed_by": "claude:c8e6a7cf"
     }
   ]
 }

@@ -2,12 +2,12 @@
 id = "01a232cb-8b26-760f-8af1-6b4fe9f0c294"
 number = 229
 title = "Inbox items named with their project's key: ATM-IN-15"
-status = "open"
+status = "approved"
 tasks = ["ATM-831"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T18:08:49Z
-updated = 2026-12-01T18:08:49Z
+updated = 2026-12-01T18:21:33Z
 +++
 
 Inbox items are named with their project's key: **ATM-IN-15**, so a name says which project's item it is (CMD-IN-15 is another).
