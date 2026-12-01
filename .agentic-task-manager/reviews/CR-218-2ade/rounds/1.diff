@@ -1,0 +1,1022 @@
+diff --git a/dashboard/src/lib/api/inbox.ts b/dashboard/src/lib/api/inbox.ts
+index 77f2ef8b..c72ab6d0 100644
+--- a/dashboard/src/lib/api/inbox.ts
++++ b/dashboard/src/lib/api/inbox.ts
+@@ -17,6 +17,23 @@ export interface TaskState {
+   sprint?: string;
+ }
+ 
++/** What a reply on an item is (docs/inbox-replies-design.md §1) */
++export type ReplyKind = 'note' | 'question' | 'answer';
++
++/** A reply on an item (ATM-810): its `r<n>` ID, kind, text, who and when; an answer names its question; a question
++ * says whether it is still open (atm works that out) */
++export interface InboxReply {
++  id: string;
++  kind: ReplyKind;
++  body: string;
++  by?: string;
++  at?: string;
++  answers?: string;
++  open?: boolean;
++  /** From the project the item came from (an answer only) */
++  from_project?: string;
++}
++
+ /** An item, as atm keeps it (`inbox.json`), with what atm adds to its answer (`task_states`) */
+ export interface InboxItem {
+   id: string;
+@@ -33,6 +50,12 @@ export interface InboxItem {
+   updated_at?: string;
+   decided_at?: string;
+   decided_by?: string;
++  /** Its thread, oldest first (ATM-810) */
++  replies?: InboxReply[];
++  /** Its questions no answer names yet */
++  open_questions?: string[];
++  /** Open, with a question waiting on its requester */
++  waiting_on_requester?: boolean;
+ }
+ 
+ /** A listing: its items, newest first, and how many there are in each state */
+@@ -112,6 +135,22 @@ export function discardItem(project: string, id: string, reason: string): Promis
+   });
+ }
+ 
++/** A reply on an item, as the user (ATM-812): a note, a question while it is open, or an answer naming its question */
++export function replyToItem(
++  project: string,
++  id: string,
++  reply: { kind: ReplyKind; body: string; answers?: string },
++): Promise<ChangeResult> {
++  return send(project, {
++    method: 'POST',
++    area: 'inbox',
++    resource: `${item(id)}/replies`,
++    body: reply,
++    command: 'reply_inbox_item',
++    args: { id, reply },
++  });
++}
++
+ /** A discarded item brought back */
+ export function restoreItem(project: string, id: string): Promise<ChangeResult> {
+   const decision = { decision: 'restored' };
+diff --git a/dashboard/src/lib/inbox-outcome.ts b/dashboard/src/lib/inbox-outcome.ts
+index 41da0cf0..b163ba19 100644
+--- a/dashboard/src/lib/inbox-outcome.ts
++++ b/dashboard/src/lib/inbox-outcome.ts
+@@ -9,12 +9,16 @@
+ // A task atm can't find says nothing of the work, so it is left out; an item none of whose tasks are found is where
+ // it was when injected, tasks created. A task of another project has no sprint (atm reads none from there), so it is
+ // planned only by being started.
++// - `waiting` (ATM-812, docs/inbox-replies-design.md §4, §8.3): first, beside the others rather than one of them, the
++//   items with a question waiting on you.
+ import type { InboxItem, TaskState } from './api/inbox';
++import { questionMark } from './inbox-replies';
+ 
+-export type InboxFilter = 'created' | 'tasks' | 'planned' | 'progress' | 'closed' | 'discarded' | 'all';
++export type InboxFilter = 'waiting' | 'created' | 'tasks' | 'planned' | 'progress' | 'closed' | 'discarded' | 'all';
+ 
+ /** The filters in the page's order, with their labels */
+ export const INBOX_FILTERS: readonly { filter: InboxFilter; label: string }[] = [
++  { filter: 'waiting', label: 'Waiting on you' },
+   { filter: 'created', label: 'Not processed' },
+   { filter: 'tasks', label: 'Tasks created' },
+   { filter: 'planned', label: 'Planned' },
+@@ -40,21 +44,29 @@ export function outcomeOf(states: readonly TaskState[]): 'tasks' | 'planned' | '
+   return found.some((s) => !!s.sprint) ? 'planned' : 'tasks';
+ }
+ 
+-/** The filter an item is under (never `all`) */
+-export function filterOf(item: InboxItem): Exclude<InboxFilter, 'all'> {
++/** The filter an item is under by what became of it (never `all`, nor `waiting`, which is beside the others) */
++export function filterOf(item: InboxItem): Exclude<InboxFilter, 'all' | 'waiting'> {
+   if (item.state === 'injected') return outcomeOf(item.task_states ?? []);
+   return item.state === 'discarded' ? 'discarded' : 'created';
+ }
+ 
++/** Whether a question on `item` waits on you */
++const waitsOnYou = (item: InboxItem) => questionMark(item) === 'for-you';
++
+ /** The items under `filter`, in their order */
+ export function itemsUnder(items: readonly InboxItem[], filter: InboxFilter): InboxItem[] {
+-  return filter === 'all' ? [...items] : items.filter((i) => filterOf(i) === filter);
++  if (filter === 'all') return [...items];
++  if (filter === 'waiting') return items.filter(waitsOnYou);
++  return items.filter((i) => filterOf(i) === filter);
+ }
+ 
+ /** How many items each filter has */
+ export function filterCounts(items: readonly InboxItem[]): Record<InboxFilter, number> {
+   const counts = Object.fromEntries(INBOX_FILTERS.map((f) => [f.filter, 0])) as Record<InboxFilter, number>;
+-  for (const item of items) counts[filterOf(item)] += 1;
++  for (const item of items) {
++    counts[filterOf(item)] += 1;
++    if (waitsOnYou(item)) counts.waiting += 1;
++  }
+   counts.all = items.length;
+   return counts;
+ }
+diff --git a/dashboard/src/lib/inbox-replies.ts b/dashboard/src/lib/inbox-replies.ts
+new file mode 100644
+index 00000000..557771c7
+--- /dev/null
++++ b/dashboard/src/lib/inbox-replies.ts
+@@ -0,0 +1,38 @@
++// Replies on an inbox item on the Inbox page (ATM-812, docs/inbox-replies-design.md §4, §6): what a reply can be, and
++// what an item says of its open questions. atm decides who may write what (ATM-810); the page offers only what the
++// item's state allows, and shows what atm refuses.
++import type { InboxItem, ReplyKind } from './api/inbox';
++
++/** One choice of the reply box's kind: a note, a question, or an answer to one of the item's open questions */
++export interface ReplyChoice {
++  /** `note`, `question`, or `answer:r3` */
++  value: string;
++  label: string;
++}
++
++/** The kinds a reply on `item` can be: a note always; a question while the item is open; an answer to each open
++ * question */
++export function replyChoices(item: InboxItem): ReplyChoice[] {
++  const choices: ReplyChoice[] = [{ value: 'note', label: 'Note' }];
++  if (item.state === 'created') choices.push({ value: 'question', label: 'Question' });
++  for (const question of item.open_questions ?? []) {
++    choices.push({ value: `answer:${question}`, label: `Answer ${question}` });
++  }
++  return choices;
++}
++
++/** The reply a choice makes: its kind, and for an answer the question it answers */
++export function replyOf(value: string): { kind: ReplyKind; answers?: string } {
++  if (value.startsWith('answer:')) return { kind: 'answer', answers: value.slice('answer:'.length) };
++  return { kind: value === 'question' ? 'question' : 'note' };
++}
++
++/** What an item says of its open questions (§4): *Question for you* when one waits on its requester, the user here;
++ * *Waiting on the requester* when its requester is another project's (it answers there); none otherwise */
++export function questionMark(item: InboxItem): 'for-you' | 'requester' | null {
++  if (!item.waiting_on_requester) return null;
++  return item.from_project ? 'requester' : 'for-you';
++}
++
++/** The words for each mark */
++export const QUESTION_MARKS = { 'for-you': 'Question for you', requester: 'Waiting on the requester' } as const;
+diff --git a/dashboard/src/lib/inbox/InboxPage.svelte b/dashboard/src/lib/inbox/InboxPage.svelte
+index 6173e102..c9c9aecc 100644
+--- a/dashboard/src/lib/inbox/InboxPage.svelte
++++ b/dashboard/src/lib/inbox/InboxPage.svelte
+@@ -31,6 +31,8 @@
+   import { park, unpark } from '../tab-parked';
+   import type { Validators } from '../api/http';
+   import Dialog from '../ui/Dialog.svelte';
++  import { QUESTION_MARKS, questionMark } from '../inbox-replies';
++  import InboxThread from './InboxThread.svelte';
+ 
+   const project = $derived(dashboard.projectId);
+   const list = $derived(inboxListOf(dashboard.address));
+@@ -185,7 +187,7 @@
+   </form>
+ 
+   <div class="inbox-filters" role="group" aria-label="Which items">
+-    {#each INBOX_FILTERS as f (f.filter)}
++    {#each INBOX_FILTERS.filter((f) => f.filter !== 'waiting' || counts?.waiting || list.state === 'waiting') as f (f.filter)}
+       <button
+         class="inbox-chip"
+         data-state={f.filter}
+@@ -218,14 +220,21 @@
+         <li class="inbox-item" data-item={item.id} data-state={item.state}>
+           <div class="inbox-item-head">
+             <span class="inbox-id">{item.id}</span>
+-            {#if more(item.text)}
+-              <button
+-                class="inbox-title link"
+-                aria-expanded={expanded === item.id}
+-                onclick={() => (expanded = expanded === item.id ? null : item.id)}>{firstLine(item.text)}</button
++            <!-- A click opens the item: its text in full, its thread and the reply box (ATM-812) -->
++            <button
++              class="inbox-title link"
++              aria-expanded={expanded === item.id}
++              onclick={() => (expanded = expanded === item.id ? null : item.id)}>{firstLine(item.text)}</button
++            >
++            {#if questionMark(item)}
++              {@const mark = questionMark(item)!}
++              <span class="inbox-question" data-mark={mark}>{QUESTION_MARKS[mark]}</span>
++            {/if}
++            {#if item.replies?.length && expanded !== item.id}
++              <span class="inbox-reply-count" title="Its thread">
++                {item.replies.length}
++                {item.replies.length === 1 ? 'reply' : 'replies'}</span
+               >
+-            {:else}
+-              <span class="inbox-title">{firstLine(item.text)}</span>
+             {/if}
+             {#if item.state === 'injected' && item.tasks?.length}
+               <span class="inbox-tasks"
+@@ -241,7 +250,10 @@
+               >
+             {/if}
+           </div>
+-          {#if expanded === item.id}<div class="inbox-text"><CompMd text={item.text} /></div>{/if}
++          {#if expanded === item.id}
++            {#if more(item.text)}<div class="inbox-text"><CompMd text={item.text} /></div>{/if}
++            {#if project}<InboxThread {item} {project} onchanged={changed} />{/if}
++          {/if}
+           {#if editing?.id === item.id}
+             <div class="inbox-edit">
+               <textarea class="inbox-add-text" aria-label="The item's text" bind:value={editing.text} rows="3"
+@@ -426,6 +438,22 @@
+     text-align: left;
+     cursor: pointer;
+   }
++  /* A question waiting (ATM-812): on you, in the accent; on another project's requester, muted */
++  .inbox-question {
++    border: 1px solid var(--accent);
++    border-radius: var(--radius-pill);
++    color: var(--accent);
++    font-size: var(--text-xs);
++    padding: 0 var(--space-3);
++  }
++  .inbox-question[data-mark='requester'] {
++    border-color: var(--border);
++    color: var(--text-muted);
++  }
++  .inbox-reply-count {
++    color: var(--text-muted);
++    font-size: var(--text-xs);
++  }
+   .inbox-tasks a {
+     color: var(--accent);
+   }
+diff --git a/dashboard/src/lib/inbox/InboxThread.svelte b/dashboard/src/lib/inbox/InboxThread.svelte
+new file mode 100644
+index 00000000..c4ac9d14
+--- /dev/null
++++ b/dashboard/src/lib/inbox/InboxThread.svelte
+@@ -0,0 +1,188 @@
++<script lang="ts">
++  // An inbox item's thread and its reply box (ATM-812, docs/inbox-replies-design.md §6): each reply with its kind, who
++  // and when, its text rendered as task text is (CompMD, untrusted); a question says whether it is answered, an answer
++  // which question it answers. The box under it: the kind (a note; a question while the item is open; an answer,
++  // picking the question), the text, Enter sends, ⇧Enter a new line. Its draft is kept on its tab, as the quick-add
++  // box's is. Who may write what is atm's rule (ATM-810): what it refuses shows here.
++  import { onDestroy, untrack } from 'svelte';
++  import { inApp } from '../api/http';
++  import { replyToItem, type InboxItem, type InboxReply } from '../api/inbox';
++  import type { ChangeResult } from '../api/review-changes';
++  import { appTabs } from '../app-tabs.svelte';
++  import CompMd from '../documents/CompMd.svelte';
++  import { formatAgoOrDate } from '../format';
++  import { replyChoices, replyOf } from '../inbox-replies';
++  import { park, unpark } from '../tab-parked';
++
++  let {
++    item,
++    project,
++    onchanged,
++  }: {
++    item: InboxItem;
++    project: string;
++    /** A reply sent, or refused: the page shows what atm said, and asks for the inbox again; whether it was made */
++    onchanged: (result: ChangeResult) => Promise<boolean>;
++  } = $props();
++
++  const replies = $derived(item.replies ?? []);
++  const choices = $derived(replyChoices(item));
++
++  // The draft, kept on the tab it was written on (docs/tabs-and-navigation-design.md §4.2), by item
++  const shownOn = untrack(() => (inApp ? appTabs.active || undefined : undefined));
++  const draftKey = untrack(() => `inbox-reply-${item.id}`);
++  const kept = unpark<{ kind: string; body: string }>(shownOn, draftKey);
++  let body = $state(kept?.body ?? '');
++  let kind = $state(kept?.kind ?? 'note');
++  onDestroy(() => {
++    if (body) park(shownOn, draftKey, { kind, body });
++  });
++  // A kind the item no longer offers (its question answered, the item decided): a note
++  $effect(() => {
++    if (!choices.some((c) => c.value === kind)) kind = 'note';
++  });
++
++  let sending = $state(false);
++  async function send() {
++    const text = body.trim();
++    if (!text || sending) return;
++    sending = true;
++    if (await onchanged(await replyToItem(project, item.id, { ...replyOf(kind), body: text }))) {
++      body = '';
++      kind = 'note';
++    }
++    sending = false;
++  }
++
++  function onkey(e: KeyboardEvent) {
++    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
++      e.preventDefault();
++      void send();
++    }
++  }
++
++  const ago = (at: string | undefined) => (at ? formatAgoOrDate(at, Date.now()) : '');
++  /** What a reply is, in words: a question answered or not, the question an answer answers */
++  function replyLabel(reply: InboxReply): string {
++    if (reply.kind === 'question') return reply.open ? 'question, open' : 'question, answered';
++    if (reply.kind === 'answer') return reply.answers ? `answer to ${reply.answers}` : 'answer';
++    return 'note';
++  }
++</script>
++
++<section class="inbox-thread" id="inbox-thread-{item.id}" aria-label="{item.id}: thread">
++  {#if replies.length}
++    <ol class="inbox-replies">
++      {#each replies as reply (reply.id)}
++        <li
++          class="inbox-reply"
++          data-reply={reply.id}
++          data-kind={reply.kind}
++          data-open={reply.kind === 'question' ? String(!!reply.open) : undefined}
++        >
++          <div class="inbox-reply-head">
++            <span class="inbox-reply-id">{reply.id}</span>
++            <span class="inbox-reply-kind">{replyLabel(reply)}</span>
++            <span>{reply.by ?? ''}{reply.from_project ? ` (${reply.from_project})` : ''}</span>
++            <span title={reply.at}>{ago(reply.at)}</span>
++          </div>
++          <div class="inbox-reply-body"><CompMd text={reply.body} /></div>
++        </li>
++      {/each}
++    </ol>
++  {/if}
++  <form
++    class="inbox-reply-box"
++    onsubmit={(e) => {
++      e.preventDefault();
++      void send();
++    }}
++  >
++    <select class="inbox-reply-kind-choice" aria-label="What the reply is" bind:value={kind}>
++      {#each choices as choice (choice.value)}<option value={choice.value}>{choice.label}</option>{/each}
++    </select>
++    <textarea
++      class="inbox-reply-text"
++      rows="2"
++      placeholder="Reply… (Enter sends, ⇧Enter a new line)"
++      aria-label="Reply to {item.id}"
++      bind:value={body}
++      onkeydown={onkey}></textarea>
++    <button type="submit" class="inbox-reply-send" disabled={sending || !body.trim()}>Reply</button>
++  </form>
++</section>
++
++<style>
++  .inbox-thread {
++    border-left: 2px solid var(--border);
++    display: flex;
++    flex-direction: column;
++    gap: var(--space-4);
++    padding-left: var(--space-5);
++  }
++  .inbox-replies {
++    display: flex;
++    flex-direction: column;
++    gap: var(--space-4);
++    list-style: none;
++    margin: 0;
++    padding: 0;
++  }
++  .inbox-reply-head {
++    color: var(--text-muted);
++    display: flex;
++    flex-wrap: wrap;
++    font-size: var(--text-xs);
++    gap: var(--space-3);
++  }
++  .inbox-reply-id {
++    font-family: 'SF Mono', Menlo, Consolas, monospace;
++  }
++  .inbox-reply-kind {
++    font-weight: 600;
++  }
++  .inbox-reply[data-open='true'] .inbox-reply-kind {
++    color: var(--accent);
++  }
++  .inbox-reply-box {
++    align-items: flex-start;
++    display: flex;
++    gap: var(--space-3);
++  }
++  .inbox-reply-kind-choice,
++  .inbox-reply-send {
++    background: var(--surface);
++    border: 1px solid var(--border);
++    border-radius: var(--radius-md);
++    color: var(--text);
++    font: inherit;
++    font-size: var(--text-sm);
++    height: 28px;
++    padding: 0 var(--space-3);
++  }
++  .inbox-reply-send {
++    background: var(--accent);
++    border-color: var(--accent);
++    color: var(--on-accent);
++    cursor: pointer;
++  }
++  .inbox-reply-send:disabled {
++    cursor: default;
++    opacity: 0.5;
++  }
++  .inbox-reply-text {
++    background: var(--bg);
++    border: 1px solid var(--border);
++    border-radius: var(--radius-md);
++    color: var(--text);
++    flex: 1;
++    font: inherit;
++    min-width: 0;
++    padding: var(--space-3) var(--space-4);
++    resize: vertical;
++  }
++  .inbox-reply-text:focus {
++    border-color: var(--accent);
++    outline: none;
++  }
++</style>
+diff --git a/dashboard/src/lib/projects.ts b/dashboard/src/lib/projects.ts
+index 9e5cc97a..87631a1f 100644
+--- a/dashboard/src/lib/projects.ts
++++ b/dashboard/src/lib/projects.ts
+@@ -24,6 +24,17 @@ export function inboxOpen(p: ProjectEntry | undefined): number {
+   return p?.summary?.inbox?.open ?? 0;
+ }
+ 
++/** The questions on a project's open inbox items waiting on their requester here (ATM-810, ATM-812) */
++export function inboxQuestions(p: ProjectEntry | undefined): number {
++  return p?.summary?.inbox?.questions ?? 0;
++}
++
++/** The Inbox item's badge (docs/inbox-replies-design.md §4): the items waiting to be triaged, plus the questions
++ * waiting on you */
++export function inboxBadge(p: ProjectEntry | undefined): number {
++  return inboxOpen(p) + inboxQuestions(p);
++}
++
+ /** Tasks still to do: neither done nor skipped */
+ export function openTasks(p: ProjectEntry): number {
+   return p.summary ? p.summary.total - p.summary.done - p.summary.skipped : 0;
+diff --git a/dashboard/src/lib/shell/NewTabPage.svelte b/dashboard/src/lib/shell/NewTabPage.svelte
+index f55d388a..7c272668 100644
+--- a/dashboard/src/lib/shell/NewTabPage.svelte
++++ b/dashboard/src/lib/shell/NewTabPage.svelte
+@@ -10,7 +10,7 @@
+   import { navigate } from '../navigation';
+   import { ITEM_NAMES } from '../places';
+   import { getPref } from '../prefs';
+-  import { inboxOpen, needsYou, reviewsWaiting } from '../projects';
++  import { inboxBadge, needsYou, reviewsWaiting } from '../projects';
+   import { itemAddress, itemsOf, scopeFromPref, type Scope } from '../sidebar';
+   import { dashboard } from '../state.svelte';
+   import { ITEM_ICONS } from '../tabs';
+@@ -31,7 +31,7 @@
+ 
+   /** An item's badge: Code Reviews, the reviews waiting on you (All's sums its projects'); Inbox, the items in it */
+   function badgeOf(item: Item): number {
+-    if (item === 'inbox') return chooser.scope === null ? 0 : inboxOpen(projectOf(chooser.scope));
++    if (item === 'inbox') return chooser.scope === null ? 0 : inboxBadge(projectOf(chooser.scope));
+     if (item !== 'reviews') return 0;
+     return chooser.scope === null
+       ? present.reduce((n, p) => n + reviewsWaiting(p), 0)
+diff --git a/dashboard/src/lib/shell/ViewPanel.svelte b/dashboard/src/lib/shell/ViewPanel.svelte
+index b6907ed9..a02e6b25 100644
+--- a/dashboard/src/lib/shell/ViewPanel.svelte
++++ b/dashboard/src/lib/shell/ViewPanel.svelte
+@@ -3,7 +3,7 @@
+   // as sub-tabs under them where it has more than one (Tasks: Board · List · Dependencies; Analysis: Progress · Agents)
+   import { ITEMS, type Item } from '../address';
+   import { itemOfView, PROJECT_ITEM_VIEWS, VIEW_ICONS, VIEW_LABELS, type ViewId } from '../tabs';
+-  import { reviewsWaiting } from '../projects';
++  import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
+   import { dashboard } from '../state.svelte';
+   import AgentsTab from '../agents/AgentsTab.svelte';
+   import DepGraph from '../graph/DepGraph.svelte';
+@@ -25,7 +25,16 @@
+   );
+   /** The project's code reviews waiting on the user (ATM-606), from its summary: the Code Reviews item's badge */
+   const reviewsForYou = $derived(reviewsWaiting(dashboard.projects.find((p) => p.id === dashboard.projectId)));
++  const shownProject = $derived(dashboard.projects.find((p) => p.id === dashboard.projectId));
+   const badges = $derived({
++    // The Inbox: its items waiting, and the questions waiting on you (ATM-812, docs/inbox-replies-design.md §4)
++    inbox: {
++      count: inboxBadge(shownProject),
++      says: inboxQuestions(shownProject)
++        ? `waiting in the inbox, ${inboxQuestions(shownProject)} a question for you`
++        : 'waiting in the inbox',
++      id: 'inbox-waiting',
++    },
+     reviews: {
+       count: reviewsForYou,
+       says: 'waiting for you: a decision, a round, or an answer to read',
+diff --git a/dashboard/src/lib/tab-rows.ts b/dashboard/src/lib/tab-rows.ts
+index 23f98263..9264d050 100644
+--- a/dashboard/src/lib/tab-rows.ts
++++ b/dashboard/src/lib/tab-rows.ts
+@@ -3,9 +3,9 @@
+ import { addressParams, itemOf, reviewOf } from './address';
+ import type { AppTab } from './app-tabs.svelte';
+ import type { ProjectEntry } from './load';
+-import { inboxOpen, reviewsWaiting } from './projects';
++import { inboxBadge, reviewsWaiting } from './projects';
+ 
+-/** The badge on a tab's row, by its page: Inbox, the items waiting there; Code Reviews, the reviews waiting on you (All
++/** The badge on a tab's row, by its page: Inbox, the items waiting there and the questions waiting on you; Code Reviews, the reviews waiting on you (All
+  * projects' sums its projects'); a review, 1 while it waits on you; none for any other page */
+ export function tabBadge(address: string, projects: readonly ProjectEntry[]): number {
+   const id = addressParams(address).get('project');
+@@ -15,7 +15,7 @@ export function tabBadge(address: string, projects: readonly ProjectEntry[]): nu
+     return project?.summary?.needs_you_reviews?.some((r) => r.reference === review) ? 1 : 0;
+   }
+   const item = itemOf(address);
+-  if (item === 'inbox') return inboxOpen(project);
++  if (item === 'inbox') return inboxBadge(project);
+   if (item !== 'reviews') return 0;
+   return id === null ? projects.reduce((n, p) => n + reviewsWaiting(p), 0) : reviewsWaiting(project);
+ }
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index b8fea6d7..9d67b300 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -47,6 +47,22 @@ export interface FixtureInboxItem {
+   tasks?: string[];
+   created_at?: string;
+   created_by?: string;
++  from_project?: string;
++  /** Its thread (ATM-812), and what atm works out of it on each answer */
++  replies?: { id: string; kind: string; body: string; by?: string; answers?: string; open?: boolean }[];
++  open_questions?: string[];
++  waiting_on_requester?: boolean;
++}
++
++/** An item's thread as atm answers it: each question open until an answer names it, the open ones, and whether one
++ * waits on the requester (the item still open) */
++function withThread(item: FixtureInboxItem): FixtureInboxItem {
++  const replies = item.replies ?? [];
++  const answered = new Set(replies.filter((r) => r.kind === 'answer').map((r) => r.answers));
++  for (const r of replies) if (r.kind === 'question') r.open = !answered.has(r.id);
++  item.open_questions = replies.filter((r) => r.kind === 'question' && r.open).map((r) => r.id);
++  item.waiting_on_requester = item.state === 'created' && item.open_questions.length > 0;
++  return item;
+ }
+ 
+ /** A file as the documents route answers it (docs/multi-project-api.md §2.6): Markdown by default, as it is */
+@@ -494,10 +510,32 @@ export class TasksServer {
+       | { edit: [string, string] }
+       | {
+           decide: [string, { decision?: string; reason?: string }];
+-        },
++        }
++      | { reply: [string, { kind?: string; body?: string; answers?: string }] },
+   ): [number, unknown] {
++    if ('reply' in op) {
++      const [id, reply] = op.reply;
++      const item = this.inbox.find((i) => i.id === id);
++      if (!item) return [404, { error: `no item ${id}` }];
++      if (!reply.body?.trim()) return [400, { error: 'a reply needs some text' }];
++      if (reply.kind === 'question' && item.state !== 'created')
++        return [403, { error: `${id} isn't open: no more questions` }];
++      if (reply.kind === 'answer' && !item.replies?.some((r) => r.id === reply.answers && r.kind === 'question'))
++        return [404, { error: `no question ${reply.answers ?? ''}` }];
++      const replies = (item.replies ??= []);
++      const made = {
++        id: `r${replies.length + 1}`,
++        kind: reply.kind ?? 'note',
++        body: reply.body.trim(),
++        by: 'Ana',
++        ...(reply.answers ? { answers: reply.answers } : {}),
++      };
++      replies.push(made);
++      withThread(item);
++      return [201, { reply: made }];
++    }
+     if ('list' in op) {
+-      const all = op.list.archived ? this.inboxArchive : this.inbox;
++      const all = (op.list.archived ? this.inboxArchive : this.inbox).map(withThread);
+       const state = op.list.state || 'created';
+       const count = (s: string) => all.filter((i) => i.state === s).length;
+       const items = state === 'all' ? all : all.filter((i) => i.state === state);
+@@ -798,6 +836,9 @@ export class TasksServer {
+       const path = rest ?? '';
+       const body = request.postDataJSON() as { text?: string; decision?: string; reason?: string };
+       this.inboxChanges.push({ method: request.method(), path, body, session: request.headers()['x-atm-session'] });
++      const replied = /^\/?([^/]+)\/replies$/.exec(path);
++      if (request.method() === 'POST' && replied)
++        return answer(this.answerInbox({ reply: [decodeURIComponent(replied[1]), body as never] }));
+       const [, item, decisions] = /^\/?([^/]*)(\/decisions)?$/.exec(path) ?? [];
+       if (request.method() === 'POST' && !item) return answer(this.answerInbox({ add: body.text ?? '' }));
+       if (request.method() === 'PATCH' && item && !decisions)
+@@ -1235,7 +1276,8 @@ export class TasksServer {
+       case 'project_inbox':
+       case 'add_inbox_item':
+       case 'edit_inbox_item':
+-      case 'decide_inbox_item': {
++      case 'decide_inbox_item':
++      case 'reply_inbox_item': {
+         if (project !== this.projectId) return unknown;
+         const [status, answered] = this.answerInbox(
+           command === 'project_inbox'
+@@ -1244,7 +1286,9 @@ export class TasksServer {
+               ? { add: String((args.item as { text?: string }).text ?? '') }
+               : command === 'edit_inbox_item'
+                 ? { edit: [String(args.id), String((args.edit as { text?: string }).text ?? '')] }
+-                : { decide: [String(args.id), args.decision as { decision?: string; reason?: string }] },
++                : command === 'reply_inbox_item'
++                  ? { reply: [String(args.id), args.reply as { kind?: string; body?: string; answers?: string }] }
++                  : { decide: [String(args.id), args.decision as { decision?: string; reason?: string }] },
+         );
+         if (command !== 'project_inbox')
+           this.inboxChanges.push({ method: command, path: String(args.id ?? ''), body: args, session: undefined });
+diff --git a/dashboard/tests/e2e/inbox.spec.ts b/dashboard/tests/e2e/inbox.spec.ts
+index 187324be..14afb487 100644
+--- a/dashboard/tests/e2e/inbox.spec.ts
++++ b/dashboard/tests/e2e/inbox.spec.ts
+@@ -80,6 +80,86 @@ test.describe('the Inbox page', () => {
+     await expect(page).toHaveURL(/\/inbox\?(.*&)?state=all&task=T-004$/);
+   });
+ 
++  // ATM-812 (docs/inbox-replies-design.md §4, §6): an item's thread, the reply box, Question for you, Waiting on you
++  test('an item opens on its thread: a note, a question and its answer; Question for you and Waiting on you follow', async ({
++    page,
++    tasksServer,
++  }) => {
++    await openInbox(page, tasksServer);
++    const item = page.locator('[data-item="IN-3"]');
++    // Opened: its thread (none yet) and the reply box
++    await item.locator('.inbox-title').click();
++    const thread = page.locator('#inbox-thread-IN-3');
++    await expect(thread).toBeVisible();
++    const kind = thread.locator('.inbox-reply-kind-choice');
++    await expect(kind.locator('option')).toHaveText(['Note', 'Question']);
++    const box = thread.locator('.inbox-reply-text');
++    // A note; Enter sends
++    await box.fill('One task, **probably**.');
++    await box.press('Enter');
++    await expect(thread.locator('.inbox-reply[data-reply="r1"] .inbox-reply-kind')).toHaveText('note');
++    await expect(thread.locator('.inbox-reply[data-reply="r1"] strong')).toHaveText('probably');
++    await expect(box).toHaveValue('');
++    // A question: the item waits on you, the Waiting on you filter appears
++    await kind.selectOption('question');
++    await box.fill('Which board?');
++    await thread.locator('.inbox-reply-send').click();
++    await expect(thread.locator('.inbox-reply[data-reply="r2"]')).toHaveAttribute('data-open', 'true');
++    await expect(item.locator('.inbox-question')).toHaveText('Question for you');
++    const waiting = page.locator('.inbox-chip[data-state="waiting"]');
++    await expect(waiting).toHaveText('Waiting on you1');
++    // Its answer, picked by the question
++    await expect(kind.locator('option')).toHaveText(['Note', 'Question', 'Answer r2']);
++    await kind.selectOption('answer:r2');
++    await box.fill('All of them.');
++    await box.press('Enter');
++    await expect(thread.locator('.inbox-reply[data-reply="r3"] .inbox-reply-kind')).toHaveText('answer to r2');
++    await expect(thread.locator('.inbox-reply[data-reply="r2"]')).toHaveAttribute('data-open', 'false');
++    await expect(item.locator('.inbox-question')).toHaveCount(0);
++    await expect(waiting).toHaveCount(0);
++    // Closed, the item says how many replies it has
++    await item.locator('.inbox-title').click();
++    await expect(item.locator('.inbox-reply-count')).toHaveText('3 replies');
++    expect(tasksServer.inboxChanges.map((c) => [c.method, c.path, c.body])).toEqual([
++      ['POST', '/IN-3/replies', { kind: 'note', body: 'One task, **probably**.' }],
++      ['POST', '/IN-3/replies', { kind: 'question', body: 'Which board?' }],
++      ['POST', '/IN-3/replies', { kind: 'answer', answers: 'r2', body: 'All of them.' }],
++    ]);
++  });
++
++  test('Waiting on you lists the items with a question for you; one from another project waits on its requester', async ({
++    page,
++    tasksServer,
++  }) => {
++    const question = { id: 'r1', kind: 'question', body: 'Which one?' };
++    await openInbox(page, tasksServer, [
++      { id: 'IN-5', text: 'Ours', state: 'created', replies: [{ ...question }] },
++      { id: 'IN-4', text: 'Theirs', state: 'created', from_project: 'LFB', replies: [{ ...question }] },
++      ...ITEMS,
++    ]);
++    await expect(page.locator('[data-item="IN-5"] .inbox-question')).toHaveText('Question for you');
++    await expect(page.locator('[data-item="IN-4"] .inbox-question')).toHaveText('Waiting on the requester');
++    await page.locator('.inbox-chip[data-state="waiting"]').click();
++    await expect(page).toHaveURL(/\/inbox\?(.*&)?state=waiting$/);
++    await expect(rows(page)).toHaveCount(1);
++    await expect(rows(page).first()).toHaveAttribute('data-item', 'IN-5');
++  });
++
++  test('a reply atm refuses says why, and the text stays', async ({ page, tasksServer }) => {
++    await openInbox(page, tasksServer);
++    await page.locator('.inbox-chip[data-state="discarded"]').click();
++    const item = page.locator('[data-item="IN-2"]');
++    await item.locator('.inbox-title').click();
++    // A decided item offers no question
++    await expect(page.locator('#inbox-thread-IN-2 .inbox-reply-kind-choice option')).toHaveText(['Note']);
++    tasksServer.inbox = [];
++    const box = page.locator('#inbox-thread-IN-2 .inbox-reply-text');
++    await box.fill('Too late');
++    await box.press('Enter');
++    await expect(page.locator('#inbox-problem')).toHaveText('no item IN-2');
++    await expect(box).toHaveValue('Too late');
++  });
++
+   test('Edit changes an open item’s text in place', async ({ page, tasksServer }) => {
+     await openInbox(page, tasksServer);
+     await rows(page).first().locator('[data-action="edit"]').click();
+diff --git a/dashboard/tests/unit/InboxPage.component.test.ts b/dashboard/tests/unit/InboxPage.component.test.ts
+index 8ca629ef..18d8b22e 100644
+--- a/dashboard/tests/unit/InboxPage.component.test.ts
++++ b/dashboard/tests/unit/InboxPage.component.test.ts
+@@ -186,8 +186,11 @@ describe('InboxPage', () => {
+     await fireEvent.click(title);
+     expect(title).toHaveAttribute('aria-expanded', 'true');
+     expect(row(container, 'IN-4').querySelector('.inbox-text')).toBeTruthy();
+-    // One line: no more to show
+-    expect(row(container, 'IN-3').querySelector('button.inbox-title')).toBeNull();
++    // One line: no more text to show, but the item opens on its thread (ATM-812)
++    const short = row(container, 'IN-3').querySelector<HTMLButtonElement>('button.inbox-title')!;
++    await fireEvent.click(short);
++    expect(row(container, 'IN-3').querySelector('.inbox-text')).toBeNull();
++    expect(row(container, 'IN-3').querySelector('#inbox-thread-IN-3')).toBeTruthy();
+   });
+ 
+   it('the quick-add box is focused; Enter adds and empties it, keeping the focus; ⇧Enter is a new line', async () => {
+diff --git a/dashboard/tests/unit/InboxThread.component.test.ts b/dashboard/tests/unit/InboxThread.component.test.ts
+new file mode 100644
+index 00000000..b17d1817
+--- /dev/null
++++ b/dashboard/tests/unit/InboxThread.component.test.ts
+@@ -0,0 +1,108 @@
++import { clearMocks, mockConvertFileSrc, mockIPC } from '@tauri-apps/api/mocks';
++import { fireEvent, render } from '@testing-library/svelte';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import type { InboxItem } from '../../src/lib/api/inbox';
++import { appTabs } from '../../src/lib/app-tabs.svelte';
++import InboxThread from '../../src/lib/inbox/InboxThread.svelte';
++
++// An inbox item's thread and reply box (ATM-812, docs/inbox-replies-design.md §6)
++
++const replyToItem = vi.fn();
++vi.mock('../../src/lib/api/inbox', async (original) => ({
++  ...(await original<typeof import('../../src/lib/api/inbox')>()),
++  replyToItem: (...args: unknown[]) => replyToItem(...args),
++}));
++// In the app, where a draft is kept on its tab
++vi.mock('../../src/lib/api/http', async (original) => ({
++  ...(await original<typeof import('../../src/lib/api/http')>()),
++  inApp: true,
++}));
++
++const item: InboxItem = {
++  id: 'IN-14',
++  text: 'Omniboard: filter by projects',
++  state: 'created',
++  open_questions: ['r1'],
++  waiting_on_requester: true,
++  replies: [
++    { id: 'r1', kind: 'question', body: 'Remembered per browser, or per project?', by: 'claude:a', open: true },
++    { id: 'r2', kind: 'note', body: 'One task, **ATM-796**.', by: 'claude:a' },
++  ],
++};
++
++describe('InboxThread', () => {
++  beforeEach(() => {
++    // The app's IPC and its asset scheme (CompMD loads its runtime from there)
++    mockIPC(() => null);
++    mockConvertFileSrc('macos');
++    sessionStorage.clear();
++    appTabs.start('/projects/p1/inbox');
++    replyToItem.mockReset();
++    replyToItem.mockResolvedValue({ ok: true, body: {} });
++  });
++  afterEach(() => {
++    vi.clearAllMocks();
++    clearMocks();
++  });
++
++  it('each reply with its kind, who, and whether a question is answered; the text as Markdown', () => {
++    const { container } = render(InboxThread, { item, project: 'p1', onchanged: async () => true });
++    const replies = [...container.querySelectorAll<HTMLElement>('.inbox-reply')];
++    expect(replies.map((r) => r.dataset.reply)).toEqual(['r1', 'r2']);
++    expect(replies[0].querySelector('.inbox-reply-kind')).toHaveTextContent('question, open');
++    expect(replies[0]).toHaveAttribute('data-open', 'true');
++    expect(replies[1].querySelector('.inbox-reply-kind')).toHaveTextContent('note');
++    expect(replies[1]).toHaveTextContent('claude:a');
++  });
++
++  it('the box offers a note, a question and an answer to the open question; an answer names it', async () => {
++    const onchanged = vi.fn(async () => true);
++    const { container } = render(InboxThread, { item, project: 'p1', onchanged });
++    const select = container.querySelector<HTMLSelectElement>('.inbox-reply-kind-choice')!;
++    expect([...select.options].map((o) => o.textContent)).toEqual(['Note', 'Question', 'Answer r1']);
++    await fireEvent.change(select, { target: { value: 'answer:r1' } });
++    const text = container.querySelector<HTMLTextAreaElement>('.inbox-reply-text')!;
++    await fireEvent.input(text, { target: { value: ' Per browser. ' } });
++    // Enter sends; the box empties once it is made
++    await fireEvent.keyDown(text, { key: 'Enter' });
++    await vi.waitFor(() => expect(onchanged).toHaveBeenCalled());
++    expect(replyToItem).toHaveBeenCalledWith('p1', 'IN-14', { kind: 'answer', answers: 'r1', body: 'Per browser.' });
++    await vi.waitFor(() => expect(text.value).toBe(''));
++    expect(select.value).toBe('note');
++  });
++
++  it('⇧Enter is a new line, not a send; an empty reply sends nothing; a refused one keeps the text', async () => {
++    const { container } = render(InboxThread, { item, project: 'p1', onchanged: async () => false });
++    const text = container.querySelector<HTMLTextAreaElement>('.inbox-reply-text')!;
++    await fireEvent.keyDown(text, { key: 'Enter' });
++    expect(replyToItem).not.toHaveBeenCalled();
++    expect(container.querySelector('.inbox-reply-send')).toBeDisabled();
++    await fireEvent.input(text, { target: { value: 'A note' } });
++    await fireEvent.keyDown(text, { key: 'Enter', shiftKey: true });
++    expect(replyToItem).not.toHaveBeenCalled();
++    await fireEvent.click(container.querySelector('.inbox-reply-send')!);
++    await vi.waitFor(() => expect(replyToItem).toHaveBeenCalledWith('p1', 'IN-14', { kind: 'note', body: 'A note' }));
++    expect(text.value).toBe('A note');
++  });
++
++  it('a decided item offers no question; with no replies, only the box', () => {
++    const decided = { ...item, state: 'discarded' as const, open_questions: [], replies: [] };
++    const { container } = render(InboxThread, { item: decided, project: 'p1', onchanged: async () => true });
++    expect(container.querySelectorAll('.inbox-reply')).toHaveLength(0);
++    const select = container.querySelector<HTMLSelectElement>('.inbox-reply-kind-choice')!;
++    expect([...select.options].map((o) => o.value)).toEqual(['note']);
++  });
++
++  it('a draft left on its tab comes back with its kind', async () => {
++    const first = render(InboxThread, { item, project: 'p1', onchanged: async () => true });
++    const text = first.container.querySelector<HTMLTextAreaElement>('.inbox-reply-text')!;
++    await fireEvent.change(first.container.querySelector('.inbox-reply-kind-choice')!, {
++      target: { value: 'question' },
++    });
++    await fireEvent.input(text, { target: { value: 'Half asked' } });
++    first.unmount();
++    const again = render(InboxThread, { item, project: 'p1', onchanged: async () => true });
++    expect(again.container.querySelector<HTMLTextAreaElement>('.inbox-reply-text')!.value).toBe('Half asked');
++    expect(again.container.querySelector<HTMLSelectElement>('.inbox-reply-kind-choice')!.value).toBe('question');
++  });
++});
+diff --git a/dashboard/tests/unit/inbox-outcome.test.ts b/dashboard/tests/unit/inbox-outcome.test.ts
+index df3d9a94..5dab711a 100644
+--- a/dashboard/tests/unit/inbox-outcome.test.ts
++++ b/dashboard/tests/unit/inbox-outcome.test.ts
+@@ -87,6 +87,7 @@ describe('the filters', () => {
+ 
+   it('counts each filter, All every item; none, each nought', () => {
+     expect(filterCounts(items)).toEqual({
++      waiting: 0,
+       created: 1,
+       tasks: 2,
+       planned: 1,
+diff --git a/dashboard/tests/unit/inbox-replies.test.ts b/dashboard/tests/unit/inbox-replies.test.ts
+new file mode 100644
+index 00000000..c4a8d9e5
+--- /dev/null
++++ b/dashboard/tests/unit/inbox-replies.test.ts
+@@ -0,0 +1,85 @@
++import { describe, expect, it } from 'vitest';
++import type { InboxItem } from '../../src/lib/api/inbox';
++import { filterCounts, isInboxFilter, itemsUnder } from '../../src/lib/inbox-outcome';
++import { questionMark, replyChoices, replyOf } from '../../src/lib/inbox-replies';
++import { inboxBadge, inboxQuestions } from '../../src/lib/projects';
++import type { ProjectEntry } from '../../src/lib/load';
++
++// Replies on the Inbox page (ATM-812, docs/inbox-replies-design.md §4, §6)
++
++const item = (id: string, over: Partial<InboxItem> = {}): InboxItem => ({ id, text: id, state: 'created', ...over });
++
++describe('the reply box’s kinds', () => {
++  it('a note always; a question while open; an answer to each open question', () => {
++    expect(replyChoices(item('IN-1')).map((c) => c.value)).toEqual(['note', 'question']);
++    expect(replyChoices(item('IN-1', { open_questions: ['r1', 'r3'] })).map((c) => c.label)).toEqual([
++      'Note',
++      'Question',
++      'Answer r1',
++      'Answer r3',
++    ]);
++    // Decided: no more questions, but notes, and answers to one still open
++    expect(replyChoices(item('IN-1', { state: 'injected', open_questions: ['r2'] })).map((c) => c.value)).toEqual([
++      'note',
++      'answer:r2',
++    ]);
++    expect(replyChoices(item('IN-1', { state: 'discarded' })).map((c) => c.value)).toEqual(['note']);
++  });
++
++  it.each([
++    ['note', { kind: 'note' }],
++    ['question', { kind: 'question' }],
++    ['answer:r3', { kind: 'answer', answers: 'r3' }],
++    ['anything else', { kind: 'note' }],
++  ])('%s is %o', (value, reply) => {
++    expect(replyOf(value)).toEqual(reply);
++  });
++});
++
++describe('an item’s question mark and the Waiting on you filter', () => {
++  const items = [
++    item('IN-1', { waiting_on_requester: true }),
++    item('IN-2', { waiting_on_requester: true, from_project: 'LFB' }),
++    item('IN-3'),
++    item('IN-4', { state: 'discarded' }),
++  ];
++
++  it('a question waiting on you, or on another project’s requester; none without one', () => {
++    expect(items.map(questionMark)).toEqual(['for-you', 'requester', null, null]);
++  });
++
++  it('Waiting on you lists the items waiting on you, beside their own filter; counted apart', () => {
++    expect(isInboxFilter('waiting')).toBe(true);
++    expect(itemsUnder(items, 'waiting').map((i) => i.id)).toEqual(['IN-1']);
++    expect(itemsUnder(items, 'created').map((i) => i.id)).toEqual(['IN-1', 'IN-2', 'IN-3']);
++    const counts = filterCounts(items);
++    expect([counts.waiting, counts.created, counts.discarded, counts.all]).toEqual([1, 3, 1, 4]);
++  });
++});
++
++describe('the Inbox item’s badge', () => {
++  const project = (open: number | undefined, questions: number | undefined): ProjectEntry =>
++    ({
++      id: 'p',
++      name: 'p',
++      path: '',
++      missing: false,
++      summary: open === undefined ? null : { inbox: { open, questions } },
++    }) as unknown as ProjectEntry;
++
++  it.each<[number | undefined, number | undefined, number, string]>([
++    [3, 1, 4, 'the open items and the questions waiting on you'],
++    [2, 0, 2, 'no question'],
++    [0, 0, 0, 'nothing'],
++    [undefined, undefined, 0, 'no summary yet'],
++  ])('%s open, %s questions: %i (%s)', (open, questions, badge) => {
++    const p = project(open, questions);
++    expect(inboxBadge(p)).toBe(badge);
++    expect(inboxQuestions(p)).toBe(questions ?? 0);
++  });
++
++  it('a summary from before replies: the open items only', () => {
++    const p = { id: 'p', name: 'p', path: '', missing: false, summary: { inbox: { open: 2 } } };
++    expect(inboxBadge(p as unknown as ProjectEntry)).toBe(2);
++  });
++});
+diff --git a/dashboard/tests/unit/inbox.test.ts b/dashboard/tests/unit/inbox.test.ts
+index afd00407..544a58ba 100644
+--- a/dashboard/tests/unit/inbox.test.ts
++++ b/dashboard/tests/unit/inbox.test.ts
+@@ -2,7 +2,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import { inboxListOf, withInboxList } from '../../src/lib/address';
+ import { inboxUrl, type Fetch } from '../../src/lib/api/http';
+-import { addItem, discardItem, editItem, loadInbox, restoreItem } from '../../src/lib/api/inbox';
++import { addItem, discardItem, editItem, loadInbox, replyToItem, restoreItem } from '../../src/lib/api/inbox';
+ import { callFor } from '../../src/lib/api/ipc';
+ import { setApiWorkspace } from '../../src/lib/api/workspace';
+ 
+@@ -124,12 +124,14 @@ describe('the inbox’s changes', () => {
+     await editItem('p1', 'IN-1', 'Better');
+     await discardItem('p1', 'IN-1', 'Not now.');
+     await restoreItem('p1', 'IN-1');
++    await replyToItem('p1', 'IN-1', { kind: 'answer', body: 'Yes.', answers: 'r1' });
+     const inbox = '/api/v2/workspaces/default/projects/p1/inbox';
+     expect(fetch.mock.calls.map(([url, init]) => [url, init!.method, JSON.parse(String(init!.body))])).toEqual([
+       [inbox, 'POST', { text: 'A note' }],
+       [`${inbox}/IN-1`, 'PATCH', { text: 'Better' }],
+       [`${inbox}/IN-1/decisions`, 'POST', { decision: 'discarded', reason: 'Not now.' }],
+       [`${inbox}/IN-1/decisions`, 'POST', { decision: 'restored' }],
++      [`${inbox}/IN-1/replies`, 'POST', { kind: 'answer', body: 'Yes.', answers: 'r1' }],
+     ]);
+     expect((fetch.mock.calls[0][1]!.headers as Record<string, string>)['X-Atm-Session']).toBe(TOKEN);
+   });
+@@ -163,12 +165,14 @@ describe('the inbox’s changes', () => {
+     await editItem('p1', 'IN-1', 'Better');
+     await discardItem('p1', 'IN-1', 'Not now.');
+     await restoreItem('p1', 'IN-1');
++    await replyToItem('p1', 'IN-1', { kind: 'note', body: 'One task.' });
+     const at = { workspace: 'w', project: 'p1' };
+     expect(calls).toEqual([
+       ['add_inbox_item', { ...at, item: { text: 'A note' } }],
+       ['edit_inbox_item', { ...at, id: 'IN-1', edit: { text: 'Better' } }],
+       ['decide_inbox_item', { ...at, id: 'IN-1', decision: { decision: 'discarded', reason: 'Not now.' } }],
+       ['decide_inbox_item', { ...at, id: 'IN-1', decision: { decision: 'restored' } }],
++      ['reply_inbox_item', { ...at, id: 'IN-1', reply: { kind: 'note', body: 'One task.' } }],
+     ]);
+   });
+ });
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 8a6a32cc..3fe75d78 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1567,7 +1567,11 @@ files, never ignored ones, never outside the project). No new route, command or
+   `--project`. The command is in the main window's capability only, refused from any other page (I27).
+   Tests: atm-api's `routes::inbox` tests (the call, each refusal, a body with an author or an origin), atm-lib's
+   `the_page_s_reply_*`, the app's `the_reply_command_writes_the_thread_as_the_user_and_only_from_the_apps_page`,
+-  `serve.test.mjs` "inbox (ATM-761)… replies (ATM-811)". The
++  `serve.test.mjs` "inbox (ATM-761)… replies (ATM-811)".
++- **The page (ATM-812):** a reply's text renders as task text does, through CompMD in host mode (untrusted: its
++  `safeTree`, no raw HTML, I14); the page offers only what the item's state allows and sends through the route or the
++  command above, so atm's rules decide (a refusal shows as atm says it). Tests: `InboxThread.component.test.ts`,
++  `inbox.spec.ts` "an item opens on its thread…". The
+   summary's `inbox.questions` is a count.
+ 
+ **Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record

@@ -21934,13 +21934,13 @@
       "description": "From [the inbox replies design](docs/inbox-replies-design.md) §6 and §9.3.\n\nOn the inbox page: the thread, the reply box, *Question for you*, the Waiting on you filter (as §8.3 proposes) and the badge. Replies render through CompMD with `safeTree`.\n\n## Tests\nComponent tests and an e2e spec: a note, a question, its answer.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-3060e0e41265"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T07:36:55Z",
+      "updated_at": "2026-12-01T07:48:05Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21953,7 +21953,24 @@
       ],
       "sprint": "Tab Focused Layout",
       "started_at": "2026-12-01T07:36:55Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "9326f59febf18dadc8accfe0091b787d52d4ac29",
+      "code_reviews": [
+        {
+          "id": "01a23093-3c06-747b-a595-0baeb0ec2ade",
+          "ref": "CR-218"
+        }
+      ],
+      "review_requested_at": "2026-12-01T07:48:05Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-01T07:48:05Z",
+          "kind": "review",
+          "text": "CR-218: Inbox replies on the inbox page: the thread, the reply box, Waiting on you, the badge",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a22eab-b809-7030-9eeb-30623f615d91",
