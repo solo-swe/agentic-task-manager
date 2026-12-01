@@ -2,12 +2,12 @@
 id = "01a230e1-1e5a-74c4-a979-fa558fae74ca"
 number = 223
 title = "American English everywhere in atm"
-status = "open"
+status = "approved"
 tasks = ["ATM-824"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T09:13:09Z
-updated = 2026-12-01T09:13:09Z
+updated = 2026-12-01T15:24:18Z
 +++
 
 American English across atm: about 700 British spellings in 175 files became American ones (color, behavior, license, center, gray, canceled, labeled, utilization, harbor, judgment, recognized, …). It covers the UI, atm's output, `docs/agent/`, the docs (release notes and ADRs included), code, identifiers and tests.
