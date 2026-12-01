@@ -21826,14 +21826,14 @@
       "description": "All projects' List (`AllProjectsList.svelte`, ATM-752) shows each task as a short row, while a project's List (`TaskGrid`) shows the richer rows people know from a project. Hakan (CR-228): make All's List look and read like a project's.\n\n## Change\n- The same row look as a project's List: the key, the name, the status, type and priority badges, the sprint, its chips, in the same columns and sizes, plus each row's project (its chip in the project's color, ATM-795).\n- Share the row drawing with `TaskGrid` where it can (a row component taking a task and its project), rather than a second copy; All's rows come from the summaries as now, so what a summary doesn't carry stays out (say so where it matters).\n- Grouping and sorting stay as All's List has them (by column); a row still opens its task's details (tab-focused: its page).\n- The webapp and both app layouts alike.\n\n## Tests\nComponent tests for the shared row, the All projects board spec's List tests updated (the row's parts), the visual baseline in the release task.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/overview/AllProjectsList.svelte",
         "dashboard/src/lib/tasks/TaskGrid.svelte"
       ],
       "created_at": "2026-12-01T19:02:42Z",
-      "updated_at": "2026-12-01T19:39:13Z",
+      "updated_at": "2026-12-01T19:50:26Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21855,15 +21855,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T19:39:13Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T19:39:13Z",
           "kind": "review",
           "text": "CR-231: All projects' List draws its tasks as a project's List does",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T19:48:46Z",
+          "kind": "note",
+          "text": "Approved: in CR-231 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T19:50:26Z",
+          "kind": "outcome",
+          "text": "CR-231 approved: All projects List draws cards as a project List does",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T19:39:13Z",
+          "to": "2026-12-01T19:48:46Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T19:50:26Z",
+      "completed_by": "claude:c8e6a7cf"
     }
   ]
 }
