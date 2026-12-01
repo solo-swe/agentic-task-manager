@@ -21769,11 +21769,11 @@
       "description": "From [the timeline design](docs/timeline-design.md) §4 and §8.1 (ATM-797, approved on CR-203).\n\nThe events of a window, from tasks (started and done only) with the archive, sprints (planned ones only with dates), releases, reviews and the inbox, bucketed per day or week on request, and cached by the files' versions.\n\n## Tests\nTables of cases: each kind, the archive, the window's edges, the buckets.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T02:06:41Z",
+      "updated_at": "2026-12-01T02:11:05Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21786,7 +21786,24 @@
       ],
       "sprint": "Tab Focused Layout",
       "started_at": "2026-12-01T02:06:41Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "d939931ae488e965815a55c9bac20cff17b94936",
+      "code_reviews": [
+        {
+          "id": "01a22f5e-b4c5-7337-91e6-71b2f4aecc85",
+          "ref": "CR-211"
+        }
+      ],
+      "review_requested_at": "2026-12-01T02:11:05Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-01T02:11:05Z",
+          "kind": "review",
+          "text": "CR-211: Timeline events in atm-lib: a window, buckets, each kind",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a22eab-b809-7030-9eeb-306599c83bdb",
