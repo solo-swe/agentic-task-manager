@@ -334,7 +334,12 @@ fn hold(args: &HoldArgs, ctx: Context, cwd: &Path) -> Result<()> {
 }
 
 /// `atm _claim-watch`: renew the claim every `--every` seconds while the shell lives (the same pid, started at the same
-/// time), until `--until`; stop at the first renewal that fails (the claim was released, finished or taken over).
+/// time), until `--until`; stop when a renewal is refused (the claim was released, finished or taken over).
+///
+/// The project is opened once (ATM-823): opening it runs git, several processes a renewal on Windows, where a loaded
+/// machine took longer than an interval for them. A renewal that fails for another reason (the store locked or being
+/// written by someone else, git slow to answer) is tried again at the next interval rather than ending the watch: the
+/// shell's end and `--until` still end it.
 pub fn watch(args: &WatchArgs, cwd: &Path) {
     #[allow(clippy::cast_precision_loss)] // reason: seconds since 1970 fit an f64 exactly
     let clock = || {
@@ -342,6 +347,7 @@ pub fn watch(args: &WatchArgs, cwd: &Path) {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(real_now() as f64, |d| d.as_secs_f64())
     };
+    let mut project: Option<Project> = None;
     loop {
         let left = args.until - clock();
         if left <= 0.0 {
@@ -351,22 +357,30 @@ pub fn watch(args: &WatchArgs, cwd: &Path) {
         if clock() >= args.until || process_started(args.shell) != Some(args.started) {
             return;
         }
-        let renewed = Project::open(cwd).and_then(|project| {
-            renew_lease(
-                &mut project.with_actor(Some(args.agent.clone())),
-                &args.task_id,
-                false,
-            )
-        });
-        if renewed.is_err() {
-            return; // released, finished, taken over, or the project is gone: the claim lapses as usual
+        if project.is_none() {
+            project = Project::open(cwd)
+                .ok()
+                .map(|p| p.with_actor(Some(args.agent.clone())));
+        }
+        let Some(open) = project.as_mut() else {
+            continue; // not opened this time: tried again at the next interval
+        };
+        if !watch_goes_on(&renew_lease(open, &args.task_id, false)) {
+            return; // released, finished or taken over: the claim lapses as usual
         }
     }
 }
 
+/// Whether a renewal's outcome lets the watch go on: renewed, or failed for a reason that may pass (the store, git);
+/// not when it was refused (`Conflict`: no live claim, or another agent holds it).
+fn watch_goes_on<T>(renewed: &Result<T>) -> bool {
+    !matches!(renewed, Err(Error::Conflict(_)))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::format_duration;
+    use super::{format_duration, watch_goes_on};
+    use atm_common::{Error, Result};
 
     #[test]
     fn durations_read_as_the_python_atm_writes_them() {
@@ -374,5 +388,22 @@ mod tests {
         assert_eq!(format_duration(59), "59s");
         assert_eq!(format_duration(600), "10m");
         assert_eq!(format_duration(7800), "2h 10m");
+    }
+
+    /// ATM-823: a refused renewal ends the watch; one that failed for another reason (the store busy, git slow) is
+    /// tried again, so a claim doesn't lapse during a long command over a moment's trouble
+    #[test]
+    fn the_watch_ends_on_a_refusal_only() {
+        let cases: [(Result<()>, bool); 6] = [
+            (Ok(()), true),
+            (Err(Error::Conflict("T-1 has no live claim".into())), false),
+            (Err(Error::Conflict("claimed by bob".into())), false),
+            (Err(Error::failed("the task folder is locked")), true),
+            (Err(Error::Invalid("claims.json isn't JSON".into())), true),
+            (Err(Error::NotFound("no tasks.json".into())), true),
+        ];
+        for (renewed, goes_on) in cases {
+            assert_eq!(watch_goes_on(&renewed), goes_on, "{renewed:?}");
+        }
     }
 }

@@ -324,13 +324,45 @@ describe('claims', () => {
       const root = repo();
       try {
         runAtm(['task', 'state', 'T-001', 'in_progress'], root, as('alice'));
-        // The shell forgets the renewal hold made, then waits: a renewal while it waits puts renewed_at back
+        // The shell forgets the renewal hold made, then waits for the event this test checks, a renewal putting
+        // renewed_at back, rather than a fixed time (ATM-823: on a loaded Windows runner a renewal took longer than the
+        // 1.5 s the shell used to sleep). The deadline is far above the slowest runner's; past it the shell ends and the
+        // assertion below says no renewal came. Each read and write is tried again while the watcher replaces the file.
         // The store's path from the environment: in the shell's line, a Windows path's backslashes would be eaten
-        const forgetIt = `node -e "const fs=require('fs');const f=process.env.CLAIMS_STORE;const s=JSON.parse(fs.readFileSync(f,'utf8'));delete s.claims['T-001'].renewed_at;fs.writeFileSync(f,JSON.stringify(s))"`;
+        fs.writeFileSync(
+          path.join(root, 'forget-then-wait.cjs'),
+          [
+            "const fs = require('fs');",
+            'const f = process.env.CLAIMS_STORE;',
+            'const end = Date.now() + 30000;',
+            'const sleep = (ms) => new Promise((done) => setTimeout(done, ms));',
+            "const store = () => JSON.parse(fs.readFileSync(f, 'utf8'));",
+            '(async () => {',
+            '  for (;;) {',
+            '    try {',
+            '      const s = store();',
+            "      delete s.claims['T-001'].renewed_at;",
+            '      fs.writeFileSync(f, JSON.stringify(s));',
+            '      break;',
+            '    } catch {',
+            '      if (Date.now() > end) return;',
+            '      await sleep(50);',
+            '    }',
+            '  }',
+            '  while (Date.now() < end) {',
+            '    try {',
+            "      if ('renewed_at' in store().claims['T-001']) return;",
+            '    } catch {}',
+            '    await sleep(100);',
+            '  }',
+            '})();',
+            '',
+          ].join('\n'),
+        );
         // On Windows the shell's processes too (MSYS `ps -W`: Windows pids and their parents), taken while it runs, for
         // the message should the watcher follow the wrong one
         const processes = process.platform === 'win32' ? 'ps -W > ps.txt 2>&1; ' : '';
-        const r = shell(root, '--every 0.3', `${processes}${forgetIt} && sleep 1.5`, 20);
+        const r = shell(root, '--every 0.3', `${processes}node forget-then-wait.cjs`, 20);
         assert.equal(r.code, 0, r.stderr);
         assert.equal(r.held.task, 'T-001');
         assert.equal(r.held.claim.lease_expires_at, at(50));
@@ -340,9 +372,9 @@ describe('claims', () => {
           return `held ${JSON.stringify(r.held)}; watcher alive ${alive(r.held.watcher)}\n${list}`;
         };
         assert.equal(claimOf(root, 'T-001').renewed_at, at(20), seen());
-        // The shell is gone: so is the watcher, within one interval
+        // The shell is gone: so is the watcher, at its next interval (a deadline, not a wait)
         assert.ok(
-          until(() => !alive(r.held.watcher)),
+          until(() => !alive(r.held.watcher), 30000),
           'the watcher should end with its shell',
         );
       } finally {
@@ -354,15 +386,41 @@ describe('claims', () => {
       const root = repo();
       try {
         runAtm(['task', 'state', 'T-001', 'in_progress'], root, as('alice'));
-        // --max 0.01 (0.6 s) while the shell waits 2 s: the watcher stops first
-        const capped = shell(root, '--every 0.2 --max 0.01', 'sleep 2', 1);
+        // --max 0.01 (0.6 s): the shell waits until the watcher has stopped (ATM-823: an event, not a fixed 2 s), so it
+        // stopped at --max while its shell still ran. Past the 30 s deadline the shell gives up and says so
+        fs.writeFileSync(
+          path.join(root, 'wait-for-watcher.cjs'),
+          [
+            "const fs = require('fs');",
+            "const { watcher } = JSON.parse(fs.readFileSync('held.json', 'utf8'));",
+            'const end = Date.now() + 30000;',
+            '// As the test file`s alive: a zombie nobody reaps (CI`s container) has ended',
+            'const alive = () => {',
+            '  try {',
+            '    process.kill(watcher, 0);',
+            '  } catch {',
+            '    return false;',
+            '  }',
+            '  try {',
+            "    const stat = fs.readFileSync('/proc/' + watcher + '/stat', 'utf8');",
+            "    return stat.slice(stat.lastIndexOf(')') + 2)[0] !== 'Z';",
+            '  } catch {',
+            '    return true;',
+            '  }',
+            '};',
+            "const wait = () => (!alive() ? fs.writeFileSync('stopped', 'yes') : Date.now() > end ? null : setTimeout(wait, 100));",
+            'wait();',
+            '',
+          ].join('\n'),
+        );
+        const capped = shell(root, '--every 0.2 --max 0.01', 'node wait-for-watcher.cjs', 1);
         assert.equal(capped.code, 0, capped.stderr);
-        assert.ok(!alive(capped.held.watcher), 'the watcher should stop at --max');
+        assert.ok(fs.existsSync(path.join(root, 'stopped')), 'the watcher should stop at --max, while its shell runs');
         // Released while the shell still waits: the next renewal fails, and the watcher ends
         const released = shell(root, '--every 0.2', `"$ATM" task state T-001 todo && sleep 1.5`, 2);
         assert.equal(released.code, 0, released.stderr);
         assert.equal(claimOf(root, 'T-001'), undefined);
-        assert.ok(until(() => !alive(released.held.watcher)));
+        assert.ok(until(() => !alive(released.held.watcher), 30000));
       } finally {
         removeDir(root);
       }
