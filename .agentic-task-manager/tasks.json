@@ -23029,7 +23029,7 @@
       "description": "In the tab-focused layout the app's title bar holds little but a short title (`ATM-Tasks`), and each tab draws its own bar below it (search, summary, filters, a document's or a review's title and actions). Move each tab's bar content into the app's title bar, for every tab the same way (All items, a project's tabs, documents, code reviews, the Timeline, Agents, …), so the tab's content starts right below the title bar.\n\n## Change\n- A slot in `AppTitleBar.svelte` (after the tabs, in the drag region's free space) where the active page puts its bar: its title or summary, search, filters and actions; the page draws no bar of its own in the tab-focused layout.\n- The project-focused layout keeps its header as it is.\n- Narrow windows: what doesn't fit goes into an overflow menu.\n- The window's drag region stays usable (empty space in the title bar drags).\n\n## Tests\nComponent tests for the slot, the layout's e2e specs for a few tabs (a project's Board, a document, a review).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/shell/AppTitleBar.svelte",
@@ -23037,7 +23037,7 @@
         "dashboard/src/App.svelte"
       ],
       "created_at": "2026-12-01T17:03:53Z",
-      "updated_at": "2026-12-01T17:27:22Z",
+      "updated_at": "2026-12-01T17:50:54Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23050,7 +23050,24 @@
       "review": "async",
       "number": 830,
       "started_at": "2026-12-01T17:27:22Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "baeb809779f4518adcab4638940662c7d3e01120",
+      "code_reviews": [
+        {
+          "id": "01a232bb-230f-763c-b8c1-4443fa7cb6d4",
+          "ref": "CR-228"
+        }
+      ],
+      "review_requested_at": "2026-12-01T17:50:54Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-01T17:50:54Z",
+          "kind": "review",
+          "text": "CR-228: Each tab's bar in the app's title bar",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a232aa-fb6d-71dc-bdd0-0809fd2f647e",
