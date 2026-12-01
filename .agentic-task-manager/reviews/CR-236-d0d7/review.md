@@ -2,12 +2,12 @@
 id = "01a2336c-9d58-70e7-a968-71941c1dd0d7"
 number = 236
 title = "claim hold on Windows: five green runs in CI"
-status = "open"
+status = "approved"
 tasks = ["ATM-823"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T21:04:45Z
-updated = 2026-12-01T21:04:45Z
+updated = 2026-12-01T21:29:55Z
 +++
 
 The proof ATM-823 asked for: the `claim hold` test green on Windows in CI, five runs in a row.
