@@ -1,0 +1,17 @@
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png
+index 13fead7a..7c1b0c7e 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png differ
+diff --git a/dashboard/tests/e2e/visual.spec.ts b/dashboard/tests/e2e/visual.spec.ts
+index 7b26f6c1..0c781d31 100644
+--- a/dashboard/tests/e2e/visual.spec.ts
++++ b/dashboard/tests/e2e/visual.spec.ts
+@@ -125,6 +125,9 @@ test('visual: agents tab, zoomed in', async ({ page, tasksServer }) => {
+ });
+ 
+ test('visual: project tab', async ({ page, tasksServer }) => {
++  // A window the Overview fits in (ATM-836): since its two-week strip (ATM-819) it is taller than the default, and
++  // scrolled first, CI's slower runners caught the sticky title bar's scrolled state 2 px off
++  await page.setViewportSize({ width: 1280, height: 1100 });
+   await page.clock.setFixedTime(AGENTS_NOW);
+   await openDashboard(page, tasksServer, 'agents', { tab: 'project' });
+   await expect(page.locator('#project-info')).toBeVisible();
