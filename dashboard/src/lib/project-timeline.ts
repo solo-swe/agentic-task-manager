@@ -200,6 +200,15 @@ export function withTimelineWindow(address: string, next: RangeName | TimeWindow
   return formatAddress(params);
 }
 
+/** How far back the Overview's strip looks (docs/timeline-design.md §5, ATM-819) */
+export const RECENT_DAYS = 14;
+
+/** The Overview's strip's window: the last two weeks, to now (to the minute, so it is one request a minute) */
+export function recentWindow(now: number): TimeWindow {
+  const end = Math.floor(now / 60_000) * 60_000;
+  return { start: end - RECENT_DAYS * DAY, end };
+}
+
 /** `address` showing the window `shown` shows (its preset or its times, as written): a link from one timeline to
  * another (All's to a project's, ATM-818) keeps the window */
 export function keepingWindow(address: string, shown: string): string {

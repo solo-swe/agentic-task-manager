@@ -178,6 +178,32 @@ test.describe('the Timeline (ATM-817)', () => {
   });
 });
 
+// The Overview's last two weeks (ATM-819, docs/timeline-design.md §5)
+test.describe('the Overview’s timeline strip (ATM-819)', () => {
+  test('the last two weeks: the sprints, the release, the tasks per day; a click opens the Timeline there', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDashboard(page, tasksServer, DATA, { tab: 'project' });
+    const strip = page.locator('#project #overview-timeline');
+    await expect(strip).toHaveAttribute('aria-busy', 'false');
+    // S1 ended on the 9th, S2 runs to now; the release on the 9th; T-2 started on the 12th
+    await expect(strip.locator('[data-sprint]')).toHaveCount(2);
+    await expect(strip.locator('[data-release="1.0"]')).toHaveCount(1);
+    await expect(strip.locator('.tl-recent-count')).not.toHaveCount(0);
+    await expect(strip).toHaveAttribute('aria-label', /^The last 14 days: 1 tasks started, 0 done, sprint Second, /);
+    expect(tasksServer.timelineRequests.at(-1)).toContain('bucket=day');
+    await strip.click();
+    await expect(page).toHaveURL(/\/projects\/fixture\/timeline\?from=2026-11-06T12:00Z&to=2026-11-20T12:00Z$/);
+    const timeline = page.locator('#panel-timeline #timeline');
+    await expect(timeline.locator('#timeline-range')).toHaveText('Nov 6, 2026 – Nov 20, 2026');
+    await expect(timeline.locator('[data-sprint="S2"]')).toBeVisible();
+    // Back returns to the Overview
+    await page.goBack();
+    await expect(page.locator('#project #overview-timeline')).toBeVisible();
+  });
+});
+
 // All projects' Timeline (ATM-818): a lane per project with its sprints and releases, their open tasks summed on top,
 // the project filter (ATM-796) choosing them; atm's answer for each project, put together as atm serve does
 const LIFEBOOK: TasksData = {

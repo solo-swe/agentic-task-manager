@@ -10,6 +10,8 @@ import {
   panTimeline,
   presetWindow,
   RANGES,
+  RECENT_DAYS,
+  recentWindow,
   releaseText,
   shownNames,
   reviewText,
@@ -128,6 +130,22 @@ describe('keepingWindow (ATM-818: All’s timeline opens a project’s at its wi
   it('replaces the window the address had, and keeps the rest of it', () => {
     expect(keepingWindow(`${PAGE}?range=week&task=ATM-1`, '/timeline?hide=p2')).toBe(`${PAGE}?task=ATM-1`);
     expect(keepingWindow(`${PAGE}?range=week`, '/timeline?range=all&hide=p2')).toBe(`${PAGE}?range=all`);
+  });
+});
+
+describe('recentWindow (ATM-819: the Overview’s strip)', () => {
+  it('the last two weeks to now, to the minute', () => {
+    const now = Date.parse('2026-11-20T12:34:56.789Z');
+    expect(recentWindow(now)).toEqual({
+      start: Date.parse('2026-11-06T12:34:00Z'),
+      end: Date.parse('2026-11-20T12:34:00Z'),
+    });
+    expect(RECENT_DAYS).toBe(14);
+  });
+
+  it('the same window within a minute', () => {
+    expect(recentWindow(NOW + 59_000)).toEqual(recentWindow(NOW));
+    expect(recentWindow(NOW + 60_000).end).toBe(NOW + 60_000);
   });
 });
 

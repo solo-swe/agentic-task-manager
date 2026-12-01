@@ -5495,6 +5495,87 @@ svg.graph-minimap.hidden {
 .tl-empty {
   margin: 0;
 }
+/* The project's last two weeks on its Overview (ATM-819): the sprints and releases over the tasks done and started per
+   day, one button that opens the Timeline there */
+.tl-recent-card {
+  margin-bottom: var(--space-6);
+}
+.tl-recent {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 84px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+}
+.tl-recent:hover {
+  border-color: var(--accent);
+}
+.tl-recent:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.tl-recent-sprints,
+.tl-recent-counts {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+.tl-recent-sprints {
+  height: 32px;
+}
+.tl-recent-counts {
+  flex: 1;
+}
+.tl-recent-sprint {
+  position: absolute;
+  top: 6px;
+  height: 20px;
+  overflow: hidden;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  color: var(--text);
+  text-align: left;
+}
+.tl-recent-sprint .tl-bar-label {
+  line-height: 18px;
+}
+.tl-recent-sprint.planned {
+  border-style: dashed;
+  background: transparent;
+}
+.tl-recent-release {
+  position: absolute;
+  top: 10px;
+  transform: translateX(-50%);
+  z-index: 1;
+}
+.tl-recent-release.planned .tl-diamond {
+  background: transparent;
+  border: 2px solid var(--purple);
+}
+.tl-recent-count {
+  position: absolute;
+  bottom: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 0 var(--space-1);
+}
+.tl-recent-count .tl-count-started,
+.tl-recent-count .tl-count-done {
+  display: block;
+  width: 100%;
+}
+
 /* All projects' Timeline (ATM-818): the open tasks summed on top, then a lane per project in its color (ATM-795), its
    sprints in rows and its releases under them */
 .tl-track[data-lane='burndown'] {
