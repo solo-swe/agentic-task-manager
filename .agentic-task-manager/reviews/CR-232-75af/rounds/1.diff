@@ -1,0 +1,331 @@
+diff --git a/crates/atm-common/schema/api.schema.json b/crates/atm-common/schema/api.schema.json
+index 5d5eb0d6..4bf32b7e 100644
+--- a/crates/atm-common/schema/api.schema.json
++++ b/crates/atm-common/schema/api.schema.json
+@@ -647,6 +647,10 @@
+         "since": { "type": ["string", "null"], "description": "In progress, review, blocked: since when" },
+         "waiting_on": { "type": ["string", "null"], "description": "Blocked: who decides" },
+         "questions": { "type": "integer", "description": "Blocked: how many questions" },
++        "review": {
++          "$ref": "#/$defs/TaskReview",
++          "description": "In review: its code review, as its view's derived.review (ATM-832: All projects' board and List link it); absent without one"
++        },
+         "completed_at": { "type": ["string", "null"], "description": "Done: when" },
+         "with_user": { "type": "boolean", "description": "To do (T-349): done with the user" },
+         "waiting_for": {
+diff --git a/crates/atm-lib/src/query.rs b/crates/atm-lib/src/query.rs
+index b8c7bfd5..374c3f42 100644
+--- a/crates/atm-lib/src/query.rs
++++ b/crates/atm-lib/src/query.rs
+@@ -286,13 +286,13 @@ fn foreign_views(task: &Task, lookup: &mut crate::foreign::Lookup) -> Map<String
+ /// Where the project's code reviews stand (ATM-621), read once for all the task views: each review's status by its
+ /// ID, and the references of those atm can't read (ATM-617). None in a project without reviews.
+ #[derive(Default)]
+-struct ReviewStatuses {
++pub(crate) struct ReviewStatuses {
+     by_id: std::collections::HashMap<String, &'static str>,
+     unreadable: HashSet<String>,
+ }
+ 
+ impl ReviewStatuses {
+-    fn of(project: &Project) -> Self {
++    pub(crate) fn of(project: &Project) -> Self {
+         use crate::reviews::ReviewStore as _;
+         let Ok(store) = crate::reviews::store(project) else {
+             return Self::default();
+@@ -314,7 +314,7 @@ impl ReviewStatuses {
+ 
+     /// The statuses of task `t`'s code reviews (`code_reviews`: their IDs and references), by review ID: its status,
+     /// or `unreadable`; one this working copy doesn't have (another branch's) is left out
+-    fn of_task(&self, t: &Task) -> Map<String, Value> {
++    pub(crate) fn of_task(&self, t: &Task) -> Map<String, Value> {
+         let mut out = Map::new();
+         for link in t
+             .get("code_reviews")
+diff --git a/crates/atm-lib/src/summary.rs b/crates/atm-lib/src/summary.rs
+index ddab1990..4614940e 100644
+--- a/crates/atm-lib/src/summary.rs
++++ b/crates/atm-lib/src/summary.rs
+@@ -258,6 +258,9 @@ struct Shown<'a> {
+     /// A task (a dependency) by its label: its key, another project's by its key there, else
+     /// its ID.
+     label: &'a dyn Fn(&str) -> String,
++    /// A task's code review, as its view's `derived.review` has it (`{id, ref, status}`), for the review column's
++    /// cards (ATM-832: All projects' board and List link it, as a project's cards do)
++    review: &'a dyn Fn(&Task) -> Option<Value>,
+ }
+ 
+ /// What a project's Kanban card shows, nothing more, and `extra`.
+@@ -443,11 +446,11 @@ fn board(
+     let review_cards = review
+         .iter()
+         .map(|t| {
+-            board_card(
+-                shown,
+-                t,
+-                &[("since", or_null(since(t, "review_requested_at")))],
+-            )
++            let mut extra = vec![("since", or_null(since(t, "review_requested_at")))];
++            if let Some(review) = (shown.review)(t) {
++                extra.push(("review", review));
++            }
++            board_card(shown, t, &extra)
+         })
+         .collect();
+     let blocked_cards = blocked
+@@ -641,10 +644,13 @@ pub fn project_summary(project: &Project) -> Result<Value> {
+             None => id.to_string(),
+         }
+     };
++    let review_statuses = crate::query::ReviewStatuses::of(project);
++    let review = |t: &Task| crate::waiting::review_of(t, &review_statuses.of_task(t));
+     let shown = Shown {
+         vocab,
+         document,
+         label: &label,
++        review: &review,
+     };
+     // What the loop takes next with its default selection, by the very rule `atm loop next` follows
+     let here = store.working_copy().map(atm_common::Shown::shown);
+diff --git a/crates/atm-lib/src/summary/tests.rs b/crates/atm-lib/src/summary/tests.rs
+index 0f5bee23..2017f4bc 100644
+--- a/crates/atm-lib/src/summary/tests.rs
++++ b/crates/atm-lib/src/summary/tests.rs
+@@ -39,6 +39,29 @@ fn counts_are_by_kind_and_skipped_tasks_count_as_neither() {
+     assert_eq!(s["stats"]["tasks"], json!(4));
+ }
+ 
++// ATM-832: All projects' board and List link a card's code review, as a project's cards do
++#[test]
++fn a_review_card_carries_its_code_review_and_no_other_card_does() {
++    let p = project(
++        &json!([
++            {"id": "T-1", "status": "in_review", "code_reviews": [
++                {"id": "r-1", "ref": "CR-1"}, {"id": "r-2", "ref": "CR-2"}
++            ]},
++            {"id": "T-2", "status": "in_review"},
++            {"id": "T-3", "status": "done", "completed_at": "2026-01-01T00:00:00Z",
++             "code_reviews": [{"id": "r-3", "ref": "CR-3"}]}
++        ]),
++        &json!({}),
++    );
++    let s = project_summary(&p).unwrap();
++    let cards = s["board"]["review"]["cards"].as_array().unwrap();
++    let of = |id: &str| cards.iter().find(|c| c["id"] == id).unwrap();
++    // The latest link, without a status here: this store has no reviews (another branch's, as a view says it)
++    assert_eq!(of("T-1")["review"], json!({"id": "r-2", "ref": "CR-2"}));
++    assert_eq!(of("T-2").get("review"), None);
++    assert_eq!(s["board"]["done"]["cards"][0].get("review"), None);
++}
++
+ #[test]
+ fn a_keys_format_project_gives_its_tasks_keys_and_a_legacy_one_does_not() {
+     const SETUP: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8001";
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 20bf3e00..54f2116a 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -37,6 +37,15 @@ body {
+ html[data-layout='tab'] #app-main {
+   padding-top: var(--tab-content-top);
+ }
++/* The window never scrolls sideways (Hakan, ATM-830): a two-finger swipe on something wider than it slid the whole
++   page, its title bar too, left under macOS's window buttons. A wide view scrolls itself (a board, a table) */
++html[data-layout='tab'] {
++  overflow-x: hidden;
++  overscroll-behavior-x: none;
++}
++html[data-layout='tab'] body {
++  overflow-x: clip;
++}
+ html[data-layout='tab'] .graph-section > .sub-tabs,
+ html[data-layout='tab'] .projects-overview > .sub-tabs {
+   padding-top: 0;
+diff --git a/dashboard/src/lib/overview/AllProjectsBoard.svelte b/dashboard/src/lib/overview/AllProjectsBoard.svelte
+index 3b33b2f5..8a5232bf 100644
+--- a/dashboard/src/lib/overview/AllProjectsBoard.svelte
++++ b/dashboard/src/lib/overview/AllProjectsBoard.svelte
+@@ -13,6 +13,7 @@
+   import ProjectColorLegend from './ProjectColorLegend.svelte';
+   import { projectColor, projectColors } from '../project-colors';
+   import TaskKey from '../ui/TaskKey.svelte';
++  import ReviewLink from '../details/ReviewLink.svelte';
+   import { followInPlace } from '../new-tab-clicks';
+   import { withTask } from '../routes';
+ 
+@@ -130,6 +131,17 @@
+                 {line}
+               </div>
+             {/if}
++            <!-- Its code review, as a project's card links it (ATM-832, from the summary) -->
++            {#if column.id === 'review' && card.review}
++              <div class="card-review">
++                <ReviewLink
++                  project={item.project.id}
++                  reference={card.review.ref}
++                  status={card.review.status}
++                  prominent
++                />
++              </div>
++            {/if}
+           </div>
+         {:else}
+           <div class="kanban-empty">{column.empty}</div>
+diff --git a/dashboard/src/lib/overview/AllProjectsList.svelte b/dashboard/src/lib/overview/AllProjectsList.svelte
+index 2898519c..ba7d1c3f 100644
+--- a/dashboard/src/lib/overview/AllProjectsList.svelte
++++ b/dashboard/src/lib/overview/AllProjectsList.svelte
+@@ -15,6 +15,7 @@
+   import { DEFAULT_VOCABULARY, priorityRank } from '../vocab';
+   import ProjectLogo from '../ui/ProjectLogo.svelte';
+   import TaskKey from '../ui/TaskKey.svelte';
++  import ReviewLink from '../details/ReviewLink.svelte';
+ 
+   let { projects }: { projects: ProjectEntry[] } = $props();
+ 
+@@ -96,6 +97,17 @@
+                   >
+                 {/if}
+               </div>
++              <!-- Its code review, as a project's card links it (ATM-832, from the summary) -->
++              {#if group.id === 'review' && card.review}
++                <div class="card-review">
++                  <ReviewLink
++                    project={row.project.id}
++                    reference={card.review.ref}
++                    status={card.review.status}
++                    prominent
++                  />
++                </div>
++              {/if}
+             </div>
+             <div class="task-facts" class:empty={!line}>
+               {#if line}<div class="task-fact task-fact-time all-list-status">{line}</div>{/if}
+diff --git a/dashboard/src/lib/shell/AppTitleBar.svelte b/dashboard/src/lib/shell/AppTitleBar.svelte
+index aef93df0..0e39c6c2 100644
+--- a/dashboard/src/lib/shell/AppTitleBar.svelte
++++ b/dashboard/src/lib/shell/AppTitleBar.svelte
+@@ -193,6 +193,9 @@
+     flex: 1 1 auto;
+     gap: var(--space-5);
+     min-width: 0;
++    /* What doesn't fit is cut at its end, never pushes the bar wider than the window (which a sideways swipe would
++       then scroll, the bar's start under macOS's window buttons) */
++    overflow-x: clip;
+   }
+   /* The parts and their elements lay out as the bar's own items */
+   .app-titlebar-parts,
+diff --git a/dashboard/tests/e2e/all-projects-board.spec.ts b/dashboard/tests/e2e/all-projects-board.spec.ts
+index 651fc2c9..4a6e77a3 100644
+--- a/dashboard/tests/e2e/all-projects-board.spec.ts
++++ b/dashboard/tests/e2e/all-projects-board.spec.ts
+@@ -465,6 +465,47 @@ test.describe('All projects board', () => {
+     await expect(page.locator('#overview-tab-board')).toHaveAttribute('aria-selected', 'true');
+   });
+ 
++  // Hakan (ATM-832): an in-review card links its code review, on the board and the List, as a project's cards do
++  test('an in-review card links its code review on the Board and the List; a click opens the review’s page', async ({
++    page,
++    tasksServer,
++  }) => {
++    await page.clock.setFixedTime(NOW);
++    tasksServer.addProject(
++      'docs',
++      'minimal',
++      'Docs',
++      summary({
++        last_activity: '2026-03-01T11:00:00Z',
++        board: board({
++          review: [
++            boardCard('D-1', 'Style guide', {
++              since: '2026-03-01T10:00:00Z',
++              review: { id: 'r-7', ref: 'CR-7', status: 'waiting' },
++            }),
++            boardCard('D-2', 'No review yet', { since: '2026-03-01T10:30:00Z' }),
++          ],
++        }),
++      }),
++    );
++    await openDashboard(page, tasksServer, 'standard');
++    await openView(page, 'board', { overview: true });
++    const card = (id: string) => page.locator(`#all-board .board-card[data-project="docs"][data-id="${id}"]`);
++    const link = card('D-1').locator('.card-review .review-link.prominent');
++    await expect(link).toHaveAttribute('data-review', 'CR-7');
++    await expect(link.locator('.review-link-status')).toHaveText('Waiting for review');
++    await expect(card('D-2').locator('.review-link')).toHaveCount(0);
++
++    await page.locator('#overview-tab-list').click();
++    const row = page.locator('#all-list .all-list-row[data-project="docs"][data-id="D-1"]');
++    await expect(row.locator('.card-review .review-link')).toHaveAttribute('data-review', 'CR-7');
++    await expect(page.locator('#all-list .all-list-row[data-id="D-2"] .review-link')).toHaveCount(0);
++    // It opens the review's page in the card's project, not the task's details
++    await row.locator('.review-link').click();
++    await expect(page).toHaveURL(/\/projects\/docs\/reviews\/CR-7/);
++    await expect(page.locator('#detail-overlay.open')).toHaveCount(0);
++  });
++
+   test('Active only applies to the board too', async ({ page, tasksServer }) => {
+     await page.clock.setFixedTime(NOW);
+     const idle = summary({
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index b3c60910..00a393ab 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -1404,6 +1404,38 @@ test.describe('the dashboard in the atm app', () => {
+     await expect.poll(async () => Math.round((await box(bar)).x)).toBe(edge);
+   });
+ 
++  // Hakan (ATM-830): a sideways swipe slid the page, its title bar too, left under macOS's window buttons
++  test('tab-focused, the window never scrolls sideways: the title bar stays at its place, whatever is wider', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'tab' });
++    tasksServer.use('standard');
++    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
++    const bar = page.locator('#app-titlebar');
++    await expect(bar).toBeVisible();
++    const at = (await bar.boundingBox())!.x;
++    // Something wider than the window, in the page and in the title bar's page part; then a swipe to the right
++    await page.evaluate(() => {
++      const wide = (into: Element) => {
++        const el = document.createElement('div');
++        el.style.cssText = 'width: 4000px; height: 10px; flex: none';
++        into.append(el);
++      };
++      wide(document.querySelector('#app-main')!);
++      wide(document.querySelector('#app-titlebar-page')!);
++    });
++    const middle = page.viewportSize()!;
++    await page.mouse.move(middle.width / 2, middle.height / 2);
++    await page.mouse.wheel(600, 0);
++    await page.evaluate(() => window.scrollBy(600, 0));
++    expect(await page.evaluate(() => document.scrollingElement!.scrollLeft)).toBe(0);
++    expect((await bar.boundingBox())!.x).toBe(at);
++    // The bar is never wider than the window
++    const width = await page.evaluate(() => document.querySelector('#app-titlebar')!.scrollWidth);
++    expect(width).toBeLessThanOrEqual(middle.width);
++  });
++
+   // ATM-830 (Hakan, CR-228): tab-focused, the title bar carries the tab's bar and the content starts under it, the same
+   // room on every tab: one constant (--tab-content-top)
+   test('tab-focused: every tab’s content starts the same room under the title bar', async ({ page, tasksServer }) => {
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 19428e12..a675d9e6 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1624,6 +1624,14 @@ the skill runs, reads or decides. Nothing in it runs a command copied from an it
+ git config or hooks, or pushes. Tests: atm-common's `an_item_is_named_with_its_projects_key`, atm-lib's
+ `items_are_named_with_the_projects_key_and_found_by_either_name`, `scenarios/inbox.json` (ATM-831).
+ 
++**A field the dashboard acts on: the summary's in-review cards carry their code review (ATM-833).** A `board` card in
++the review column gains `review` (`{id, ref, status}`), the same value as the task view's `derived.review` (ATM-717),
++from the same reads: the task's `code_reviews` links and the project's review store (`ReviewStatuses`). The dashboard
++shows it as All projects' cards' review link (`ReviewLink`, I1: text), whose address is built by `reviewPageOf` from
++the card's listed project ID and the reference, as a project's cards already do; the review page's route checks the
++reference as before (I11). No route, command or path is added; no agent reads it. Tests: atm-lib's
++`a_review_card_carries_its_code_review_and_no_other_card_does`, `all-projects-board.spec.ts`.
++
+ **Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record
+ their invariants in the entries above as they landed. Together:
+ 

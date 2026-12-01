@@ -21893,7 +21893,7 @@
       "description": "Two follow-ups from Hakan, after ATM-832 and ATM-830.\n\n## The CR link on All projects' cards\nA project's in-review card links its code review (`ReviewLink`, its reference and where it stands). All projects' Board and List show none: their cards come from each project's summary, which carries no review.\n- atm's summary: a review column's card carries `review` (`{id, ref, status}`), as a task view's `derived.review` has it (`crates/atm-lib/src/summary.rs`, the schema's `BoardCard`).\n- `AllProjectsBoard.svelte` and `AllProjectsList.svelte` draw `ReviewLink` on in-review cards, in the card's project.\n\n## The window never scrolls sideways (tab-focused)\nA two-finger sideways swipe on something wider than the window scrolled the whole page, its title bar too, under macOS's window buttons. Tab-focused only (the webapp and project-focused untouched): the root never scrolls sideways, the body clips, the title bar's page part cuts what doesn't fit.\n\n## Tests\nThe summary's unit test, an e2e test on All's Board and List, and one in `app.spec.ts` for the sideways scroll.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/summary.rs",
@@ -21908,7 +21908,7 @@
         "dashboard/tests/e2e/app.spec.ts"
       ],
       "created_at": "2026-12-01T19:50:46Z",
-      "updated_at": "2026-12-01T19:50:47Z",
+      "updated_at": "2026-12-01T19:51:11Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21921,7 +21921,24 @@
       "review": "async",
       "number": 833,
       "started_at": "2026-12-01T19:50:47Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "6e78a61a14bf9d762bb16d23f61d06191380c09f",
+      "code_reviews": [
+        {
+          "id": "01a23329-432f-7045-bc79-9d1f0bc875af",
+          "ref": "CR-232"
+        }
+      ],
+      "review_requested_at": "2026-12-01T19:51:11Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-01T19:51:11Z",
+          "kind": "review",
+          "text": "CR-232: All projects' in-review cards link their code review; the tab-focused window never scrolls sideways",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     }
   ]
 }

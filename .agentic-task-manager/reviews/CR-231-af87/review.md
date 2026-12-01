@@ -2,12 +2,12 @@
 id = "01a2331e-4bb4-72e9-84f8-24fe94bdaf87"
 number = 231
 title = "All projects' List draws its tasks as a project's List does"
-status = "open"
+status = "approved"
 tasks = ["ATM-832"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T19:39:13Z
-updated = 2026-12-01T19:39:13Z
+updated = 2026-12-01T19:48:46Z
 +++
 
 All projects' List draws its tasks as a project's List does: cards, not short rows.
