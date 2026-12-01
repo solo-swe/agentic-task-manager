@@ -32,10 +32,8 @@ test.describe('Projects Overview: the Agents tab', () => {
     await page.reload();
     await expect(page.locator('#item-analysis')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#overview-tab-agents')).toHaveAttribute('aria-selected', 'true');
-    // Analysis' sub-tabs: Progress, Agents and the Timeline (ATM-818), round
+    // Analysis' sub-tabs: Progress and Agents, round (the Timeline is an item of its own, ATM-827)
     await page.locator('#overview-tab-agents').press('ArrowRight');
-    await expect(page.locator('#overview-tab-timeline')).toHaveAttribute('aria-selected', 'true');
-    await page.locator('#overview-tab-timeline').press('ArrowRight');
     await expect(page.locator('#overview-tab-progress')).toHaveAttribute('aria-selected', 'true');
     // The items: Analysis is the last, then round to Overview, and back; an item opens on its first view
     await page.locator('#item-analysis').press('ArrowRight');

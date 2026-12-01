@@ -22895,14 +22895,14 @@
       "description": "The Timeline is useful enough to stand on its own: make it a top-level tab, beside Overview, Board and the others, for a project and for All projects, instead of a sub-tab under Analysis (ATM-815, ATM-818).\n\n## Change\n- `tabs.ts`: `timeline` out of `ALL_ITEM_VIEWS.analysis`, its own tab with the calendar icon, in both the project's tabs and All projects' (`ProjectsOverview.svelte`).\n- Addresses stay as they are (`/projects/<id>/timeline`, `/timeline`), so links, `atm://` links and the strip's link keep working.\n- Keyboard order and the tab menus follow.\n\n## Tests\nUnit (`tabs.test.ts`), the timeline and overview e2e specs.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/tabs.ts",
         "dashboard/src/lib/overview/ProjectsOverview.svelte"
       ],
       "created_at": "2026-12-01T17:03:53Z",
-      "updated_at": "2026-12-01T17:03:53Z",
+      "updated_at": "2026-12-01T17:05:54Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22913,7 +22913,9 @@
       ],
       "sprint": "Tab Focused Layout",
       "review": "async",
-      "number": 827
+      "number": 827,
+      "started_at": "2026-12-01T17:05:54Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23290-17a4-75be-808b-390226eb2caa",

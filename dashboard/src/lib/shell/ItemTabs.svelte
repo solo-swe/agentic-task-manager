@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The page's items as its tabs (ATM-752, docs/sidebar-overhaul-design.md §5): Overview, Inbox, Tasks, Code Reviews,
-  // Documents, Analysis for a project, four for All projects. A click opens the item in place, on its first view; the
+  // The page's items as its tabs (ATM-752, docs/sidebar-overhaul-design.md §5): Overview, Inbox, Tasks, Timeline (ATM-827),
+  // Code Reviews, Documents, Analysis for a project, five for All projects. A click opens the item in place, on its first view; the
   // arrow keys move between them. In the app the sidebar takes their place (ATM-753).
   import type { Item } from '../address';
   import { ITEM_NAMES } from '../places';

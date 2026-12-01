@@ -5,9 +5,9 @@ import { itemAddress, itemsOf, scopeFromPref } from '../../src/lib/sidebar';
 // The app's sidebar: its scope and items (lib/sidebar.ts, ATM-753, docs/sidebar-overhaul-design.md §2)
 
 describe('itemsOf', () => {
-  it('a project has six items, All projects four (no Inbox or Documents)', () => {
+  it('a project has seven items, All projects five (no Inbox or Documents)', () => {
     expect(itemsOf('atm')).toEqual(ITEMS);
-    expect(itemsOf(null)).toEqual(['overview', 'tasks', 'reviews', 'analysis']);
+    expect(itemsOf(null)).toEqual(['overview', 'tasks', 'timeline', 'reviews', 'analysis']);
   });
 });
 
@@ -16,11 +16,13 @@ describe('itemAddress', () => {
     ['atm', 'overview', '/projects/atm/project'],
     ['atm', 'inbox', '/projects/atm/inbox'],
     ['atm', 'tasks', '/projects/atm/kanban'],
+    ['atm', 'timeline', '/projects/atm/timeline'],
     ['atm', 'reviews', '/projects/atm/reviews'],
     ['atm', 'documents', '/projects/atm/documents'],
     ['atm', 'analysis', '/projects/atm/progress'],
     [null, 'overview', '/projects'],
     [null, 'tasks', '/board'],
+    [null, 'timeline', '/timeline'],
     [null, 'reviews', '/reviews'],
     [null, 'analysis', '/progress'],
   ] as const)('%s’s %s opens on its first view: %s', (scope, item, address) => {

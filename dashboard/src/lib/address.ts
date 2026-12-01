@@ -188,10 +188,10 @@ export const PAGE_PATH =
   /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new)?\/?)?$/;
 
 /** The sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-751): each page belongs to one */
-export const ITEMS = ['overview', 'inbox', 'tasks', 'reviews', 'documents', 'analysis'] as const;
+export const ITEMS = ['overview', 'inbox', 'tasks', 'timeline', 'reviews', 'documents', 'analysis'] as const;
 export type Item = (typeof ITEMS)[number];
 /** All projects' items: no Inbox or Documents (Hakan, CR-135) */
-export const ALL_ITEMS: readonly Item[] = ['overview', 'tasks', 'reviews', 'analysis'];
+export const ALL_ITEMS: readonly Item[] = ['overview', 'tasks', 'timeline', 'reviews', 'analysis'];
 
 /** A view's item: a project's tabs and All's, which share their names but the cards (`projects`) and the board */
 const ITEM_OF: Record<string, Item> = {
@@ -208,8 +208,8 @@ const ITEM_OF: Record<string, Item> = {
   documents: 'documents',
   progress: 'analysis',
   agents: 'analysis',
-  // A project's Timeline (ATM-817), and All projects' (ATM-818)
-  timeline: 'analysis',
+  // A project's Timeline (ATM-817), and All projects' (ATM-818): an item of its own (ATM-827)
+  timeline: 'timeline',
 };
 
 /** The item the page `address` shows belongs to: a project's or All's page, by its view (a project without one, or one

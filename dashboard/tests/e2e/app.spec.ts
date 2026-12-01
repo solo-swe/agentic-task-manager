@@ -150,6 +150,7 @@ test.describe('the dashboard in the atm app', () => {
         'Overview',
         'Inbox',
         'Tasks',
+        'Timeline',
         'Code Reviews',
         'Documents',
         'Analysis',
@@ -166,7 +167,13 @@ test.describe('the dashboard in the atm app', () => {
       await expect(page).toHaveURL(/\/projects$/);
       await expect(strip).toHaveCount(1);
       await expect(page.locator('#in-tab-scope-name')).toHaveText('All projects');
-      await expect(page.locator('.item-tabs .item-tab')).toHaveText(['Overview', 'Tasks', 'Code Reviews', 'Analysis']);
+      await expect(page.locator('.item-tabs .item-tab')).toHaveText([
+        'Overview',
+        'Tasks',
+        'Timeline',
+        'Code Reviews',
+        'Analysis',
+      ]);
       // + (and ⌘T, File ▸ New Tab): a tab on All projects' Overview, not the chooser, at the end of the strip
       await page.locator('#in-tab-scope #project-selector').click();
       await page.locator(`#project-option-${tasksServer.projectId}`).click();

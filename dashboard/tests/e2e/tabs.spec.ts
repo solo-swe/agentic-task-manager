@@ -4,22 +4,23 @@ import { expect, filterButton, focusGraph, matchCount, openDashboard, openFilter
 // A project's page by item (ATM-752, docs/sidebar-overhaul-design.md §5): its items as tabs, Tasks' and Analysis' views
 // as sub-tabs under them
 
-const ITEMS = ['overview', 'inbox', 'tasks', 'reviews', 'documents', 'analysis'];
+const ITEMS = ['overview', 'inbox', 'tasks', 'timeline', 'reviews', 'documents', 'analysis'];
 const VIEWS: Record<string, string> = {
   project: 'overview',
   inbox: 'inbox',
   kanban: 'tasks',
   list: 'tasks',
   graph: 'tasks',
+  // An item of its own (ATM-827)
+  timeline: 'timeline',
   reviews: 'reviews',
   documents: 'documents',
   progress: 'analysis',
   agents: 'analysis',
-  timeline: 'analysis',
 };
 const SUB_TABS: Record<string, string[]> = {
   tasks: ['kanban', 'list', 'graph'],
-  analysis: ['progress', 'agents', 'timeline'],
+  analysis: ['progress', 'agents'],
 };
 
 const item = (page: Page, id: string) => page.locator(`#item-${id}`);
@@ -51,6 +52,7 @@ test.describe('the page by item', () => {
       'Overview',
       'Inbox',
       'Tasks',
+      'Timeline',
       'Code Reviews',
       'Documents',
       'Analysis',
@@ -68,12 +70,12 @@ test.describe('the page by item', () => {
     await expect(panel(page, 'kanban')).toHaveAttribute('aria-labelledby', 'tab-kanban');
     await expect(subTab(page, 'kanban')).toHaveAttribute('aria-controls', 'panel-kanban');
     await item(page, 'analysis').click();
-    await expect(page.getByRole('tablist', { name: 'Analysis' }).getByRole('tab')).toHaveText([
-      'Progress',
-      'Agents',
-      'Timeline',
-    ]);
+    await expect(page.getByRole('tablist', { name: 'Analysis' }).getByRole('tab')).toHaveText(['Progress', 'Agents']);
     await expectSelected(page, 'progress');
+    // The Timeline, an item of its own, with no sub-tabs (ATM-827)
+    await item(page, 'timeline').click();
+    await expectSelected(page, 'timeline');
+    await expect(page).toHaveURL(/\/projects\/[^/]+\/timeline(\?|$)/);
     await expect(panel(page, 'project')).toHaveAttribute('aria-labelledby', 'item-overview');
   });
 
@@ -135,8 +137,8 @@ test.describe('the page by item', () => {
     await expect(subTab(page, 'graph')).toBeFocused();
     await item(page, 'tasks').focus();
     await page.keyboard.press('ArrowRight');
-    await expectSelected(page, 'reviews');
-    await expect(item(page, 'reviews')).toBeFocused();
+    await expectSelected(page, 'timeline');
+    await expect(item(page, 'timeline')).toBeFocused();
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowLeft');

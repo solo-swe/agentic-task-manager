@@ -31,7 +31,7 @@
   // How many projects the option hides (or would): it shows only when there is one
   const inactive = $derived(ordered.length - active.length);
   const tab = $derived(dashboard.overviewTab);
-  // The page's items (ATM-752): Overview, Tasks, Code Reviews, Analysis; Tasks' and Analysis' views as sub-tabs
+  // The page's items (ATM-752): Overview, Tasks, Timeline (ATM-827), Code Reviews, Analysis; Tasks' and Analysis' views as sub-tabs
   const item = $derived(itemOfOverviewTab(tab));
   const items = Object.keys(ALL_ITEM_VIEWS) as Item[];
 

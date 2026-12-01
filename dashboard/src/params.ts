@@ -12,11 +12,11 @@ export const PROJECT_TABS = [
   'kanban',
   'list',
   'graph',
+  'timeline',
   'reviews',
   'documents',
   'progress',
   'agents',
-  'timeline',
 ];
 export const OVERVIEW_PATHS = ['board', 'list', 'progress', 'agents', 'timeline', 'reviews'];
 /** A review page's sub-tabs after its path (ATM-697: /projects/<id>/reviews/<CR>/[section=section]); the Overview is

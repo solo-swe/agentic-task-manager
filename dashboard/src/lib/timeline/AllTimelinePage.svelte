@@ -1,5 +1,5 @@
 <script lang="ts">
-  // All projects' Timeline, Analysis's third sub-tab there (docs/timeline-design.md §3, ATM-818): a lane per project in
+  // All projects' Timeline, a tab of its own (docs/timeline-design.md §3, ATM-818, ATM-827): a lane per project in
   // its color (ATM-795) with its sprints and releases only, under a burndown of the projects shown (their open tasks
   // summed, from their summaries, as the Progress tab draws it). The project filter (ATM-796) chooses the projects; a
   // project's name opens its own Timeline at the same window. The frame (TimelineFrame) has the window and moving in

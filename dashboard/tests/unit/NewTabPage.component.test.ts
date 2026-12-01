@@ -40,7 +40,7 @@ describe('NewTabPage', () => {
   const scopes = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('#new-tab-scopes [data-scope]')];
   const items = (c: HTMLElement) => [...c.querySelectorAll<HTMLAnchorElement>('#new-tab-items [data-item]')];
 
-  it('lists All, then the projects there, with what needs you; All’s four items, each a link to its page', () => {
+  it('lists All, then the projects there, with what needs you; All’s five items, each a link to its page', () => {
     const { container } = render(NewTabPage);
     expect(scopes(container).map((s) => s.dataset.scope)).toEqual(['', 'atm', 'compmd']);
     expect(scopes(container)[0]).toHaveAttribute('aria-pressed', 'true');
@@ -51,14 +51,15 @@ describe('NewTabPage', () => {
     expect(items(container).map((a) => [a.dataset.item, a.getAttribute('href')])).toEqual([
       ['overview', '/projects'],
       ['tasks', '/board'],
+      ['timeline', '/timeline'],
       ['reviews', '/reviews'],
       ['analysis', '/progress'],
     ]);
     // Code Reviews: the reviews waiting on you
-    expect(items(container)[2].querySelector('.new-tab-badge')).toHaveTextContent('2');
+    expect(items(container)[3].querySelector('.new-tab-badge')).toHaveTextContent('2');
   });
 
-  it('opens on the sidebar’s scope; a scope clicked shows its six items', async () => {
+  it('opens on the sidebar’s scope; a scope clicked shows its seven items', async () => {
     setPref('sidebarScope', 'compmd');
     const { container } = render(NewTabPage);
     expect(container.querySelector('[data-scope="compmd"]')).toHaveAttribute('aria-pressed', 'true');
@@ -67,6 +68,7 @@ describe('NewTabPage', () => {
       '/projects/atm/project',
       '/projects/atm/inbox',
       '/projects/atm/kanban',
+      '/projects/atm/timeline',
       '/projects/atm/reviews',
       '/projects/atm/documents',
       '/projects/atm/progress',

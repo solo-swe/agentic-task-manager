@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A project's Timeline, Analysis's third sub-tab (docs/timeline-design.md §2–§3, ATM-817): its sprints, releases,
+  // A project's Timeline, a tab of its own (docs/timeline-design.md §2–§3, ATM-817, ATM-827): its sprints, releases,
   // tasks started and done, reviews and inbox over one time axis, newest at the right, a labeled line for now and the
   // future dimmed. The frame (TimelineFrame) has the window, moving in time and atm's answer; these are the lanes.
   // Each event is a button: its hover text says what, when and which, and a click opens it.

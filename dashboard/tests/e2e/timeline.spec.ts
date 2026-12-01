@@ -62,12 +62,12 @@ const windowOf = (page: Page) => {
 };
 
 test.describe('the Timeline (ATM-817)', () => {
-  test('Analysis’s third sub-tab: the lanes, each event named on hover, now a labeled line', async ({
+  test('a tab of its own (ATM-827): the lanes, each event named on hover, now a labeled line', async ({
     page,
     tasksServer,
   }) => {
     await openDashboard(page, tasksServer, DATA, { tab: 'progress' });
-    await page.locator('#tab-timeline').click();
+    await page.locator('#item-timeline').click();
     await expect(page).toHaveURL(/\/projects\/fixture\/timeline(\?|$)/);
     const timeline = page.locator('#panel-timeline #timeline');
     await expect(timeline.locator('[data-sprint="S1"]')).toHaveText('First');
@@ -223,13 +223,13 @@ test.describe('All projects’ Timeline (ATM-818)', () => {
     tasksServer.withAtmSummary().addProject('lfb', LIFEBOOK, 'Lifebook', atmSummaryOf(LIFEBOOK));
   });
 
-  test('Analysis’s third sub-tab: a lane per project, its sprints and releases only, the open tasks on top', async ({
+  test('a tab of its own (ATM-827): a lane per project, its sprints and releases only, the open tasks on top', async ({
     page,
     tasksServer,
   }) => {
     await openDashboard(page, tasksServer, DATA);
     await page.goto('/progress');
-    await page.locator('#overview-tab-timeline').click();
+    await page.locator('#item-timeline').click();
     await expect(page).toHaveURL(/\/timeline(\?|$)/);
     const timeline = page.locator('#overview-panel #timeline');
     const lanes = timeline.locator('.tl-track[data-lane="project"]');

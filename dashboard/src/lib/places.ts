@@ -34,6 +34,7 @@ export const ITEM_NAMES: Record<Item, string> = {
   overview: 'Overview',
   inbox: 'Inbox',
   tasks: 'Tasks',
+  timeline: 'Timeline',
   reviews: 'Code Reviews',
   documents: 'Documents',
   analysis: 'Analysis',

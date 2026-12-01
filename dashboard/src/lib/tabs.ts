@@ -12,11 +12,11 @@ export const VIEWS = [
   'kanban',
   'list',
   'graph',
+  'timeline',
   'reviews',
   'documents',
   'progress',
   'agents',
-  'timeline',
 ] as const;
 export type ViewId = (typeof VIEWS)[number];
 /** The views the Sprint filter applies to, the ones whose address names it (?sprint=, T-323): the Overview and the
@@ -62,6 +62,7 @@ export const ITEM_ICONS = {
   overview: 'layout-dashboard',
   inbox: 'inbox',
   tasks: 'square-kanban',
+  timeline: 'calendar',
   reviews: 'file-diff',
   documents: 'file-text',
   analysis: 'trending-up',
@@ -72,19 +73,21 @@ export const PROJECT_ITEM_VIEWS: Record<Item, readonly ViewId[]> = {
   overview: ['project'],
   inbox: ['inbox'],
   tasks: ['kanban', 'list', 'graph'],
+  // Its Timeline (ATM-817): the project's history and what's planned, on one time axis; a tab of its own (ATM-827)
+  timeline: ['timeline'],
   reviews: ['reviews'],
   documents: ['documents'],
-  // Its Timeline (ATM-817): the project's history and what's planned, on one time axis
-  analysis: ['progress', 'agents', 'timeline'],
+  analysis: ['progress', 'agents'],
 };
 
 /** Each of All projects' items' views (no Inbox or Documents, Hakan CR-135): the first is where the item opens */
 export const ALL_ITEM_VIEWS: Partial<Record<Item, readonly OverviewTab[]>> = {
   overview: ['projects'],
   tasks: ['board', 'list'],
+  // Its Timeline (ATM-818): each project's sprints and releases, under their open tasks summed; its own tab (ATM-827)
+  timeline: ['timeline'],
   reviews: ['reviews'],
-  // Its Timeline (ATM-818): each project's sprints and releases, under their open tasks summed
-  analysis: ['progress', 'agents', 'timeline'],
+  analysis: ['progress', 'agents'],
 };
 
 /** The item a project's view belongs to */

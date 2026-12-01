@@ -257,6 +257,9 @@ describe('the sidebar’s items in the address', () => {
     ['/projects/abc/documents?doc=docs/x.md', 'documents'],
     ['/projects/abc/progress', 'analysis'],
     ['/projects/abc/agents', 'analysis'],
+    // The Timeline, an item of its own (ATM-827)
+    ['/projects/abc/timeline', 'timeline'],
+    ['/timeline', 'timeline'],
     // All projects': the cards, the board and its List, every review, progress and agents
     ['/projects', 'overview'],
     ['/board', 'tasks'],
@@ -276,9 +279,9 @@ describe('the sidebar’s items in the address', () => {
     expect(itemOf('/projects/abc/kanban?task=ATM-1&doc=docs/x.md')).toBe('tasks');
   });
 
-  it('six items for a project, four for All projects (no Inbox or Documents, CR-135)', () => {
-    expect(ITEMS).toEqual(['overview', 'inbox', 'tasks', 'reviews', 'documents', 'analysis']);
-    expect(ALL_ITEMS).toEqual(['overview', 'tasks', 'reviews', 'analysis']);
+  it('seven items for a project, five for All projects (no Inbox or Documents, CR-135)', () => {
+    expect(ITEMS).toEqual(['overview', 'inbox', 'tasks', 'timeline', 'reviews', 'documents', 'analysis']);
+    expect(ALL_ITEMS).toEqual(['overview', 'tasks', 'timeline', 'reviews', 'analysis']);
   });
 
   it('reads and writes All’s List, a project’s Inbox and Documents, and the new tab', () => {

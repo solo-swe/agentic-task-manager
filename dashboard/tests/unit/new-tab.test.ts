@@ -32,8 +32,8 @@ describe('the keys', () => {
     expect(after(start, 'ArrowDown').scope).toBe('atm');
     expect(after(start, 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown').scope).toBe('lfb');
     expect(after(start, 'ArrowUp').scope).toBe(null);
-    // On a project's sixth item, back to All (four): its last
-    expect(after({ ...start, scope: 'atm', item: 5 }, 'ArrowUp')).toMatchObject({ scope: null, item: 3 });
+    // On a project's seventh item, back to All (five): its last
+    expect(after({ ...start, scope: 'atm', item: 6 }, 'ArrowUp')).toMatchObject({ scope: null, item: 4 });
   });
 
   it('→ goes to the items, where ↑↓ move within them; ← back to the scopes', () => {
@@ -41,13 +41,13 @@ describe('the keys', () => {
     expect(items.column).toBe(1);
     expect(after(items, 'ArrowDown', 'ArrowDown').item).toBe(2);
     expect(after(items, 'ArrowUp').item).toBe(0);
-    expect(after(items, ...Array(9).fill('ArrowDown')).item).toBe(5);
+    expect(after(items, ...Array(9).fill('ArrowDown')).item).toBe(6);
     expect(after(items, 'ArrowLeft').column).toBe(0);
   });
 
   it('Enter opens the chosen item of the chosen scope', () => {
     expect(keyed({ ...start, scope: 'atm', item: 2 }, projects, 'Enter')).toEqual({ open: 'tasks' });
-    expect(keyed({ ...start, item: 2 }, projects, 'Enter')).toEqual({ open: 'reviews' });
+    expect(keyed({ ...start, item: 2 }, projects, 'Enter')).toEqual({ open: 'timeline' });
     // Nothing to open while the filter lists nothing
     expect(keyed({ ...start, scope: 'atm', filter: 'zzz' }, projects, 'Enter')).toBeNull();
   });
