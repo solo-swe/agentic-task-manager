@@ -21413,7 +21413,7 @@
       "description": "Ship the sprint *Tab Focused Layout* as 0.46.0, as AGENTS.md's *Versions* and *CI* sections describe: the layout setting and the tab-focused layout, the task's and document's pages, replies on inbox items, the timeline, the Windows `claim hold` fix and American English throughout.\n\n## Change\n- **The version:** 0.46.0 in `Cargo.toml` (`[workspace.package]`), if no task of the sprint bumped it already.\n- **`CHANGELOG.md` and `WHATS-NEW.md`:** the `[0.46.0]` entries dated the release day; WHATS-NEW's 3–6 plain-language bullets written from the changelog entry.\n- **Screenshots:** regenerate the Linux baselines the sprint changed (`pnpm run test:e2e:visual:update`, Docker), look at them, commit them; delete baselines whose test is gone.\n- **The security checklist** (`docs/security-architecture.md` §3): the 0.46.0 entry. Inbox replies add a route, a command, a CLI command and a field agents act on (ATM-810, ATM-811), the timeline read routes (ATM-816), and the triage skill changes (ATM-813): the written skill review in §3.3, with no API key for the live sandbox run.\n- **Verify:** `pnpm run verify` in `dashboard/` (the screenshots included), `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo deny check`.\n\n## Push\nPushing, the release PR to `main`, merging, tagging and publishing are Hakan's, unless he says to go on.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-305851ffd103",
         "01a22eab-b809-7030-9eeb-30597e8c5125",
@@ -21450,7 +21450,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-01T00:58:20Z",
-      "updated_at": "2026-12-01T20:51:11Z",
+      "updated_at": "2026-12-01T21:30:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21471,15 +21471,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T20:51:11Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T20:51:11Z",
           "kind": "review",
           "text": "CR-235: Release 0.46.0",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T21:30:21Z",
+          "kind": "note",
+          "text": "Approved: in CR-235 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T21:30:30Z",
+          "kind": "outcome",
+          "text": "CR-235 approved: 0.46.0 ready. Checks: cargo test, clippy, cargo deny, pnpm verify (check, unit with coverage, build, CLI suite, e2e 701 on rerun after one timed budget missed under a load of ~20, five repeats under budget), screenshots 84, CI green on all platforms (run 46740106265). Push, release PR, merge, tag and publish are Hakan’s.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T20:51:11Z",
+          "to": "2026-12-01T21:30:21Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T21:30:30Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23290-17a4-75be-808b-39009f46d877",

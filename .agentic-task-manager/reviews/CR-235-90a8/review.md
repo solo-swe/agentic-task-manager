@@ -2,12 +2,12 @@
 id = "01a23360-2d90-7032-b400-a21b360090a8"
 number = 235
 title = "Release 0.46.0"
-status = "open"
+status = "approved"
 tasks = ["ATM-825"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T20:51:10Z
-updated = 2026-12-01T20:51:10Z
+updated = 2026-12-01T21:30:21Z
 +++
 
 Release 0.46.0, the sprint *Tab Focused Layout*, ready to ship.
