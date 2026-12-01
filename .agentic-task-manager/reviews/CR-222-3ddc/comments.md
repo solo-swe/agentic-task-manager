@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-01T09:04:08Z · c1
+- [x] **Hakan Serce** · 2026-12-01T09:04:08Z · c1
   A few issues:
     1- too slow, especially when scrolling 
     2- didn't see sprints rendered (was expecting a box from start to end.
