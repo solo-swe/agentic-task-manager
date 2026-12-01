@@ -1,6 +1,30 @@
 // The All projects board (docs/all-projects-kanban-proposal.md §3, §4): every project's board summary (api/projects)
 // merged into five columns, each sorted by its own rule and cut at one cap, with "+ N more" per project for the rest.
+import { shortAgent } from './claims';
+import { formatAgo } from './format';
+import { shortId } from './keys';
 import type { BoardCard, BoardColumnId, ProjectBoard, ProjectEntry } from './load';
+import { waitText } from './waiting';
+
+/** A card's state in words, by its column (All's board and List): who works on it, how long it waits, when it was
+ * finished, or, to do, what it waits for or that it is done with you */
+export function cardStatus(card: BoardCard, column: string, now: number): string | null {
+  if (column === 'active' && card.by)
+    return [shortAgent(card.by), card.since && formatAgo(card.since, now)].filter(Boolean).join(' · ');
+  if (column === 'review') return waitText({ on: 'reviewer', since: card.since ?? undefined }, 'review', now);
+  if (column === 'blocked') {
+    const on = card.waiting_on === 'user' || card.waiting_on === 'agent' ? card.waiting_on : 'unknown';
+    const questions = Array.from({ length: card.questions ?? 0 }, () => '');
+    return waitText({ on, since: card.since ?? undefined, questions }, 'blocked', now);
+  }
+  if (column === 'done' && card.completed_at) return `Done ${formatAgo(card.completed_at, now)}`;
+  // To do, but not for the loop now (T-349): waiting on dependencies, or done with you
+  // With task keys, by the keys the summary gives (T-549)
+  if (column === 'todo' && card.waiting_for?.length)
+    return `Waits on ${(card.waiting_for_labels ?? card.waiting_for.map(shortId)).join(', ')}`;
+  if (column === 'todo' && card.with_user) return 'With you';
+  return null;
+}
 
 /** Which board (T-340): the active sprints' tasks (the default) or every task, as before */
 export type BoardScope = 'active' | 'all';

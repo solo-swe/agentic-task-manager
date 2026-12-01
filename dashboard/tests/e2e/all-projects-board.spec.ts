@@ -439,8 +439,14 @@ test.describe('All projects board', () => {
     await expect(list.locator('.list-group-name')).toHaveText(['To Do', 'In progress', 'Blocked', 'Done']);
     // Every card the summaries carry, in the board's order: To Do's 3 of its 13, and the 10 Shop's summary leaves out
     const todo = list.locator('.list-group[data-group="todo"]');
-    await expect(todo.locator('.all-list-row .kanban-card-id')).toHaveText(['B-1', 'T-008', 'T-009']);
+    await expect(todo.locator('.all-list-row .task-id')).toHaveText(['B-1', 'T-008', 'T-009']);
     await expect(todo.locator('.all-list-row').first().locator('.board-project-name')).toHaveText('Blog');
+    // Each a card as a project's List draws it (ATM-832): its key, its name, its chips, its column's state
+    const first = todo.locator('.all-list-row').first();
+    await expect(first).toHaveClass(/task-card/);
+    await expect(first).toHaveClass(/kind-todo/);
+    await expect(first.locator('.task-name')).not.toBeEmpty();
+    await expect(first.locator('.task-meta .badge').filter({ hasText: 'To Do' })).toHaveCount(1);
     await expect(todo.locator('.list-group-count')).toHaveText('13 tasks');
     await expect(todo.locator('.board-more')).toHaveText(['+ 10 more in Shop']);
     // The options are the board's: the search narrows it

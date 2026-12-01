@@ -2,21 +2,17 @@
   // The All projects board (T-259, docs/all-projects-kanban-proposal.md §3): what's happening now, everywhere. Cards
   // like a project's Kanban cards, each with its project's chip; a card opens the task's details over the board
   // (T-411), the chip the project, "+ N more" the project's Kanban. Grouped by project, a lane per project instead of the chips.
-  import { allBoard, allBoardLanes, type AllBoardCard, type AllBoardColumn } from '../allboard';
+  import { allBoard, allBoardLanes, cardStatus, type AllBoardCard, type AllBoardColumn } from '../allboard';
   import { boardSearch } from './board-search.svelte';
-  import { shortAgent } from '../claims';
-  import { formatAgo } from '../format';
   import type { ProjectEntry } from '../load';
   import { dashboard } from '../state.svelte';
   import { kindStyle, priorityStyle, typeStyle } from '../theme';
   import { DEFAULT_VOCABULARY, priorityRank } from '../vocab';
-  import { waitText } from '../waiting';
   import KanbanScroll from '../kanban/KanbanScroll.svelte';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
   import ProjectColorLegend from './ProjectColorLegend.svelte';
   import { projectColor, projectColors } from '../project-colors';
   import TaskKey from '../ui/TaskKey.svelte';
-  import { shortId } from '../keys';
   import { followInPlace } from '../new-tab-clicks';
   import { withTask } from '../routes';
 
@@ -51,25 +47,8 @@
   const KINDS = { todo: 'todo', active: 'active', review: 'review', blocked: 'blocked', done: 'done' } as const;
   const LABELS_SHOWN = 2;
 
-  /** The card's last line, by column: who works on it, how long it waits, or when it was finished */
-  function status({ card }: AllBoardCard, column: string): string | null {
-    if (column === 'active' && card.by)
-      return [shortAgent(card.by), card.since && formatAgo(card.since, dashboard.loadedAt)].filter(Boolean).join(' · ');
-    if (column === 'review')
-      return waitText({ on: 'reviewer', since: card.since ?? undefined }, 'review', dashboard.loadedAt);
-    if (column === 'blocked') {
-      const on = card.waiting_on === 'user' || card.waiting_on === 'agent' ? card.waiting_on : 'unknown';
-      const questions = Array.from({ length: card.questions ?? 0 }, () => '');
-      return waitText({ on, since: card.since ?? undefined, questions }, 'blocked', dashboard.loadedAt);
-    }
-    if (column === 'done' && card.completed_at) return `Done ${formatAgo(card.completed_at, dashboard.loadedAt)}`;
-    // To do, but not for the loop now (T-349): waiting on dependencies, or done with you
-    // With task keys, by the keys the summary gives (T-549)
-    if (column === 'todo' && card.waiting_for?.length)
-      return `Waits on ${(card.waiting_for_labels ?? card.waiting_for.map(shortId)).join(', ')}`;
-    if (column === 'todo' && card.with_user) return 'With you';
-    return null;
-  }
+  /** The card's last line, by column (allboard.ts, shared with All's List) */
+  const status = ({ card }: AllBoardCard, column: string) => cardStatus(card, column, dashboard.loadedAt);
 
   /** The task's details over the board, which stays (T-411); the chip opens the project */
   function open(item: AllBoardCard) {
