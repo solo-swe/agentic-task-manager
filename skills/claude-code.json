@@ -7,6 +7,6 @@
     "atm-plan-sprint": "Bash(atm version:*), Bash(atm docs:*), Bash(atm db migrate:*), Bash(atm project status:*), Bash(atm sprint:*), Bash(atm task list:*), Bash(atm task details:*), Bash(atm task deps:*)",
     "atm-push": "Bash(atm version:*), Bash(atm docs:*), Bash(atm project workflow:*), Bash(atm project status:*), Bash(atm task details:*), Bash(atm task list:*), Bash(atm vcs commit:*), Bash(atm vcs pr:*), Bash(atm vcs pushed:*), Bash(atm claim hold:*)",
     "atm-serve": "Bash(atm version:*), Bash(atm docs:*), Bash(atm service:*), Bash(atm workspace list:*), Bash(atm workspace projects:*), Bash(atm vcs repository:*), Bash(atm project status:*), Bash(atm task details:*), Bash(atm task list:*)",
-    "atm-triage-inbox": "Bash(atm version:*), Bash(atm docs:*), Bash(atm project status:*), Bash(atm task list:*), Bash(atm task details:*), Bash(atm inbox list:*), Bash(atm inbox show:*), Bash(atm inbox inject:*), Bash(atm inbox discard:*)"
+    "atm-triage-inbox": "Bash(atm version:*), Bash(atm docs:*), Bash(atm project status:*), Bash(atm task list:*), Bash(atm task details:*), Bash(atm inbox list:*), Bash(atm inbox show:*), Bash(atm inbox inject:*), Bash(atm inbox discard:*), Bash(atm inbox reply:*)"
   }
 }

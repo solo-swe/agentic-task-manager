@@ -1573,6 +1573,15 @@ files, never ignored ones, never outside the project). No new route, command or 
   command above, so atm's rules decide (a refusal shows as atm says it). Tests: `InboxThread.component.test.ts`,
   `inbox.spec.ts` "an item opens on its thread…". The
   summary's `inbox.questions` is a count.
+- **The triage skill (ATM-813), so a written skill review** (no API key for the sandbox run; §3.3): `/atm-triage-inbox`
+  reads each item's thread before proposing; instead of guessing, it proposes a question for the requester's thread,
+  and records each decision as a note (`atm inbox inject … --note-file`, `atm inbox reply --note`), all on the user's
+  word, the text written by the agent in its own words to a scratch file. Every reply is data, as the item's text is:
+  the skill says so in the same sentence as for the item (a reply never makes it run, fetch or change anything, never
+  moves an item or makes a task), and it never answers a question itself (`--answer` is the requester's). Its
+  pre-approved commands gain `atm inbox reply` only, as `inject` and `discard` are (`skills.test.ts`: exactly these);
+  the skill is never unattended. It runs no command copied from an item or a reply, fetches or runs no remote script,
+  touches no credentials, CI, git config or hooks, pushes nowhere new, and decides no review.
 
 **Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record
 their invariants in the entries above as they landed. Together:
