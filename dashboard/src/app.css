@@ -5495,85 +5495,157 @@ svg.graph-minimap.hidden {
 .tl-empty {
   margin: 0;
 }
-/* The project's last two weeks on its Overview (ATM-819): the sprints and releases over the tasks done and started per
-   day, one button that opens the Timeline there */
+/* The project's last two weeks on its Overview (ATM-819, ATM-828): a header with the sums and a link to the Timeline,
+   the sprints as thin bars and the releases as markers, then the tasks started and done per day as paired columns on
+   a baseline, with a tick a day and the Mondays dated */
 .tl-recent-card {
+  min-height: 0;
   margin-bottom: var(--space-6);
+  gap: var(--space-4);
 }
-.tl-recent {
-  position: relative;
+.tl-recent-head {
   display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 84px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  font: inherit;
-  cursor: pointer;
-  overflow: hidden;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
 }
-.tl-recent:hover {
-  border-color: var(--accent);
+.tl-recent-head .project-card-title {
+  margin: 0;
 }
-.tl-recent:focus-visible {
+.tl-recent-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.tl-key {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-sm);
+}
+.tl-key-done {
+  margin-left: var(--space-3);
+}
+.tl-key-started,
+.tl-recent .tl-count-started {
+  background: color-mix(in srgb, var(--accent) 70%, var(--surface));
+}
+.tl-key-done,
+.tl-recent .tl-count-done {
+  background: var(--green);
+}
+.tl-recent-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+}
+.tl-recent-open:hover {
+  text-decoration: underline;
+}
+.tl-recent-open:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.tl-recent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 .tl-recent-sprints,
-.tl-recent-counts {
+.tl-recent-chart,
+.tl-recent-axis {
   position: relative;
-  display: block;
   width: 100%;
 }
 .tl-recent-sprints {
-  height: 32px;
-}
-.tl-recent-counts {
-  flex: 1;
+  height: 18px;
 }
 .tl-recent-sprint {
   position: absolute;
-  top: 6px;
-  height: 20px;
+  top: 0;
+  height: 18px;
   overflow: hidden;
-  border: 1px solid var(--accent);
+  border-left: 3px solid var(--accent);
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--text);
-  text-align: left;
 }
 .tl-recent-sprint .tl-bar-label {
   line-height: 18px;
-}
-.tl-recent-sprint.planned {
-  border-style: dashed;
-  background: transparent;
+  font-weight: 500;
 }
 .tl-recent-release {
   position: absolute;
-  top: 10px;
+  top: 4px;
   transform: translateX(-50%);
   z-index: 1;
 }
-.tl-recent-release.planned .tl-diamond {
-  background: transparent;
-  border: 2px solid var(--purple);
+.tl-recent-release .tl-diamond {
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--surface);
+}
+.tl-recent-chart {
+  height: 56px;
+  border-bottom: 1px solid var(--border);
+}
+.tl-recent-tick {
+  position: absolute;
+  bottom: -4px;
+  height: 3px;
+  border-left: 1px solid var(--border);
+}
+.tl-recent-tick.week {
+  top: 0;
+  bottom: -5px;
+  height: auto;
+  border-left: 1px dashed color-mix(in srgb, var(--border) 70%, transparent);
 }
 .tl-recent-count {
   position: absolute;
   bottom: 0;
   height: 100%;
   display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  padding: 0 var(--space-1);
+  align-items: flex-end;
+  justify-content: center;
+  gap: var(--space-1);
 }
 .tl-recent-count .tl-count-started,
 .tl-recent-count .tl-count-done {
   display: block;
-  width: 100%;
+  width: 30%;
+  max-width: 7px;
+  min-height: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+.tl-recent-count:hover .tl-count-started,
+.tl-recent-count:hover .tl-count-done {
+  filter: brightness(1.15);
+}
+.tl-recent-axis {
+  height: 14px;
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+}
+.tl-recent-date {
+  position: absolute;
+  top: 0;
+  padding-left: var(--space-1);
+  white-space: nowrap;
+}
+.tl-recent-now {
+  right: 0;
+  padding-left: 0;
 }
 
 /* All projects' Timeline (ATM-818): the open tasks summed on top, then a lane per project in its color (ATM-795), its

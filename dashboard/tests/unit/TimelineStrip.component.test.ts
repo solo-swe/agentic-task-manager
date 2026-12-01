@@ -71,8 +71,8 @@ describe('TimelineStrip', () => {
   afterEach(() => vi.useRealTimers());
 
   const strip = async (container: HTMLElement) => {
-    await waitFor(() => expect(container.querySelector('#overview-timeline')?.getAttribute('aria-busy')).toBe('false'));
-    return container.querySelector<HTMLElement>('#overview-timeline')!;
+    await waitFor(() => expect(container.querySelector('#tl-recent')?.getAttribute('aria-busy')).toBe('false'));
+    return container.querySelector<HTMLElement>('#tl-recent')!;
   };
   const left = (el: Element | null) => parseFloat((el as HTMLElement).style.left);
   const width = (el: Element | null) => parseFloat((el as HTMLElement).style.width);
@@ -90,7 +90,7 @@ describe('TimelineStrip', () => {
     );
   });
 
-  it('the sprint bars, kept inside the strip, the one going to now; the releases; a bar per day sized by its count', async () => {
+  it('the sprint bars, kept inside the strip, the one going to now; the releases; a column pair per day sized by its count', async () => {
     const { container } = render(TimelineStrip, { project: 'fixture' });
     await strip(container);
     const s1 = container.querySelector('[data-sprint="S1"]');
@@ -106,7 +106,7 @@ describe('TimelineStrip', () => {
     expect(container.querySelector('[data-release="2.0"]')).toBeNull();
     const days = [...container.querySelectorAll<HTMLElement>('.tl-recent-count')];
     expect(days.map((d) => d.dataset.start)).toEqual(['2026-11-12T00:00:00Z', '2026-11-13T00:00:00Z']);
-    // The busiest day fills it: 4 done on the 13th
+    // The busiest day's larger count fills it: 4 done on the 13th
     const heights = (d: HTMLElement) =>
       [d.querySelector<HTMLElement>('.tl-count-started')!, d.querySelector<HTMLElement>('.tl-count-done')!].map(
         (s) => s.style.height,
@@ -116,23 +116,45 @@ describe('TimelineStrip', () => {
     expect(width(days[0])).toBeCloseTo(100 / 14, 3);
   });
 
-  it('one button, read as a sum of the two weeks, that opens the Timeline at them', async () => {
+  it('a picture read as a sum of the two weeks, the sums in the header, and a link that opens the Timeline at them', async () => {
     const { container } = render(TimelineStrip, { project: 'fixture' });
-    const button = await strip(container);
-    expect(container.querySelectorAll('button')).toHaveLength(1);
-    expect(button.getAttribute('aria-label')).toBe(
-      'The last 14 days: 2 tasks started, 5 done, sprint Second, 1 release. Open the Timeline',
+    const chart = await strip(container);
+    expect(container.querySelectorAll('button')).toHaveLength(0);
+    expect(chart.getAttribute('role')).toBe('img');
+    expect(chart.getAttribute('aria-label')).toBe('The last 14 days: 2 tasks started, 5 done, sprint Second, 1 release');
+    expect(container.querySelector('#tl-recent-summary')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      '2 started 5 done',
     );
-    await fireEvent.click(button);
-    expect(navigate).toHaveBeenCalledWith('/projects/fixture/timeline?from=2026-11-06T12:00Z&to=2026-11-20T12:00Z');
+    const link = container.querySelector<HTMLAnchorElement>('#overview-timeline')!;
+    expect(link.textContent).toBe('Open the Timeline');
+    const address = '/projects/fixture/timeline?from=2026-11-06T12:00Z&to=2026-11-20T12:00Z';
+    expect(link.getAttribute('href')).toBe(address);
+    // ⌘-click: the link's own way
+    await fireEvent.click(link, { metaKey: true });
+    expect(navigate).not.toHaveBeenCalled();
+    await fireEvent.click(link);
+    expect(navigate).toHaveBeenCalledWith(address);
+  });
+
+  it('a tick at each local midnight of the two weeks, the Mondays dated, Now at the end', async () => {
+    const { container } = render(TimelineStrip, { project: 'fixture' });
+    await strip(container);
+    const ticks = [...container.querySelectorAll<HTMLElement>('.tl-recent-tick')];
+    // 14 days to the minute: 14 midnights (13 when the window starts at one)
+    expect(ticks.length).toBeGreaterThanOrEqual(13);
+    expect(ticks.length).toBeLessThanOrEqual(14);
+    expect(ticks.filter((t) => t.classList.contains('week'))).toHaveLength(2);
+    const lefts = ticks.map(left);
+    expect(lefts).toEqual([...lefts].sort((a, b) => a - b));
+    expect(container.querySelector('.tl-recent-now')).toHaveTextContent('Now');
   });
 
   it('a quiet two weeks: nothing drawn, and says so', async () => {
     loadTimeline.mockResolvedValue(answer({ sprints: [], releases: [], tasks: [] }));
     const { container } = render(TimelineStrip, { project: 'fixture' });
-    const button = await strip(container);
-    expect(button.querySelectorAll('[data-sprint], [data-release], .tl-recent-count')).toHaveLength(0);
-    expect(button.getAttribute('aria-label')).toBe('The last 14 days: 0 tasks started, 0 done. Open the Timeline');
+    const chart = await strip(container);
+    expect(chart.querySelectorAll('[data-sprint], [data-release], .tl-recent-count')).toHaveLength(0);
+    expect(chart.getAttribute('aria-label')).toBe('The last 14 days: 0 tasks started, 0 done');
   });
 
   it('asks again for another project', async () => {
@@ -155,6 +177,8 @@ describe('TimelineStrip', () => {
     loadTimeline.mockRejectedValue(new Error('HTTP 500'));
     const { container } = render(TimelineStrip, { project: 'fixture' });
     await waitFor(() => expect(container.textContent).toContain('The timeline couldn’t be read: HTTP 500'));
-    expect(container.querySelector('#overview-timeline')).toBeNull();
+    expect(container.querySelector('#tl-recent')).toBeNull();
+    // The link stays: the Timeline itself may read
+    expect(container.querySelector('#overview-timeline')).not.toBeNull();
   });
 });

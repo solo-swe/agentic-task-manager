@@ -178,22 +178,25 @@ test.describe('the Timeline (ATM-817)', () => {
   });
 });
 
-// The Overview's last two weeks (ATM-819, docs/timeline-design.md §5)
+// The Overview's last two weeks (ATM-819, ATM-828, docs/timeline-design.md §5)
 test.describe('the Overview’s timeline strip (ATM-819)', () => {
-  test('the last two weeks: the sprints, the release, the tasks per day; a click opens the Timeline there', async ({
+  test('the last two weeks: the sprints, the release, the tasks per day; its link opens the Timeline there', async ({
     page,
     tasksServer,
   }) => {
     await openDashboard(page, tasksServer, DATA, { tab: 'project' });
-    const strip = page.locator('#project #overview-timeline');
+    const strip = page.locator('#project #tl-recent');
     await expect(strip).toHaveAttribute('aria-busy', 'false');
     // S1 ended on the 9th, S2 runs to now; the release on the 9th; T-2 started on the 12th
     await expect(strip.locator('[data-sprint]')).toHaveCount(2);
     await expect(strip.locator('[data-release="1.0"]')).toHaveCount(1);
     await expect(strip.locator('.tl-recent-count')).not.toHaveCount(0);
     await expect(strip).toHaveAttribute('aria-label', /^The last 14 days: 1 tasks started, 0 done, sprint Second, /);
+    await expect(page.locator('#project #tl-recent-summary')).toHaveText(/1 started\s+0 done/);
     expect(tasksServer.timelineRequests.at(-1)).toContain('bucket=day');
-    await strip.click();
+    // The picture isn't a button: the link is what opens the Timeline
+    await expect(page.locator('#project-timeline button')).toHaveCount(0);
+    await page.locator('#project #overview-timeline').click();
     await expect(page).toHaveURL(/\/projects\/fixture\/timeline\?from=2026-11-06T12:00Z&to=2026-11-20T12:00Z$/);
     const timeline = page.locator('#panel-timeline #timeline');
     await expect(timeline.locator('#timeline-range')).toHaveText('Nov 6, 2026 – Nov 20, 2026');
