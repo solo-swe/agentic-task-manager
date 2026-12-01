@@ -2087,7 +2087,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 836,
+    "next_number": 837,
     "review": "async"
   },
   "tasks": [
@@ -22305,6 +22305,39 @@
         "number": 71,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
       }
+    },
+    {
+      "id": "01a233ae-2c48-7568-bbd3-a9245284d374",
+      "name": "The project tab's screenshot steady in CI",
+      "type": "test",
+      "priority": "P1",
+      "labels": [
+        "release"
+      ],
+      "description": "`visual.spec.ts`'s *visual: project tab* fails in CI: the Overview drawn 2 px lower than its baseline (46,203 pixels), the same content. It passes locally. Since the Overview's two-week strip (ATM-819), the page is taller than the test's window, so the screenshot scrolls it first, and on CI's slower runners the sticky title bar's scrolled state lands differently.\n\n## Change\nThe test takes the page in a window it fits in, so it never scrolls; its baseline regenerated in Docker.\n\n## Done when\nThe test passes locally and in CI; PR #71's checks are green.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "dashboard/tests/e2e/visual.spec.ts",
+        "dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png"
+      ],
+      "created_at": "2026-12-01T22:16:22Z",
+      "updated_at": "2026-12-01T22:16:27Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T22:16:22Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 836,
+      "started_at": "2026-12-01T22:16:27Z",
+      "started_by": "claude:c8e6a7cf"
     }
   ]
 }

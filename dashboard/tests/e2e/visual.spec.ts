@@ -125,6 +125,9 @@ test('visual: agents tab, zoomed in', async ({ page, tasksServer }) => {
 });
 
 test('visual: project tab', async ({ page, tasksServer }) => {
+  // A window the Overview fits in (ATM-836): since its two-week strip (ATM-819) it is taller than the default, and
+  // scrolled first, CI's slower runners caught the sticky title bar's scrolled state 2 px off
+  await page.setViewportSize({ width: 1280, height: 1100 });
   await page.clock.setFixedTime(AGENTS_NOW);
   await openDashboard(page, tasksServer, 'agents', { tab: 'project' });
   await expect(page.locator('#project-info')).toBeVisible();
