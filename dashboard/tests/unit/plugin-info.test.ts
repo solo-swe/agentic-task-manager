@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readPluginInfo } from '../../build/plugin-info.ts';
 import { CARGO_TOML, CHANGELOG, readVersion } from '../../build/workspace.ts';
-import { copyright } from '../../src/lib/plugin-info.ts';
+import { copyright, licenseName } from '../../src/lib/plugin-info.ts';
 
 const cargoToml = `[workspace]
 members = ["crates/*"]
@@ -61,7 +61,25 @@ describe('readPluginInfo', () => {
 });
 
 describe('copyright', () => {
-  it('reads "© year author · license License"', () => {
+  it('reads "© year author · the license\'s name"', () => {
     expect(copyright(readPluginInfo(cargoToml, changelog))).toBe('© 2027 Ada Lovelace · MIT License');
+    const apache = readPluginInfo(cargoToml.replace('license = "MIT"', 'license = "Apache-2.0"'), changelog);
+    expect(copyright(apache)).toBe('© 2027 Ada Lovelace · Apache License 2.0');
+  });
+
+  it('atm is under the Apache License 2.0 (ATM-834)', () => {
+    expect(readPluginInfo(readFileSync(CARGO_TOML, 'utf8'), readFileSync(CHANGELOG, 'utf8')).license).toBe(
+      'Apache-2.0',
+    );
+  });
+});
+
+describe('licenseName', () => {
+  it.each([
+    ['Apache-2.0', 'Apache License 2.0'],
+    ['MIT', 'MIT License'],
+    ['BSD-3-Clause', 'BSD-3-Clause License'],
+  ])('%s reads %s', (id, name) => {
+    expect(licenseName(id)).toBe(name);
   });
 });

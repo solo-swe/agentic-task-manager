@@ -27,7 +27,7 @@ describe('Footer', () => {
 
   it('shows the copyright from Cargo.toml', () => {
     render(Footer);
-    expect(screen.getByText(`© ${pluginInfo.year} Hakan Serce · MIT License`)).toBeInTheDocument();
+    expect(screen.getByText(`© ${pluginInfo.year} Hakan Serce · Apache License 2.0`)).toBeInTheDocument();
   });
 
   it('links to the repository in a new tab', () => {

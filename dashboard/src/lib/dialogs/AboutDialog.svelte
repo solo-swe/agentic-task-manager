@@ -3,7 +3,7 @@
   // CompMD's site (compmd.dev, T-548): atm's own address, the one the Help menu opens too (0.7.0's package named the
   // old one; 0.7.1's names this)
   import { COMPMD_URL as compmdHomepage } from '../menu-actions';
-  import { pluginInfo } from '../plugin-info';
+  import { licenseName, pluginInfo } from '../plugin-info';
   import { dashboard } from '../state.svelte';
   import Dialog from '../ui/Dialog.svelte';
   import Logo from '../ui/Logo.svelte';
@@ -37,7 +37,7 @@
     <dt>Author</dt>
     <dd>{pluginInfo.author}</dd>
     <dt>License</dt>
-    <dd>{pluginInfo.license}</dd>
+    <dd>{licenseName(pluginInfo.license)}</dd>
     <dt>Source</dt>
     <dd><a href={pluginInfo.repository} target="_blank" rel="noopener noreferrer">{pluginInfo.repository}</a></dd>
     <!-- What renders task text, Help and What's new, shipped with the plugin -->

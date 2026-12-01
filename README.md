@@ -8,7 +8,7 @@
 
 **One program to install. Nothing else to set up. Works with any language.**
 
-![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
+![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)
 
 > [!NOTE]
 > **Used the Claude Code plugin (0.32.0 and before)?** atm is now the `atm` command, with its own skills. Your
@@ -798,7 +798,7 @@ agentic-task-manager/
 ├── .github/workflows/           # CI, the release, the Homebrew formula and the skills export
 ├── AGENTS.md                    # Development notes for agents
 ├── README.md                    # This file
-└── LICENSE                      # MIT
+└── LICENSE                      # Apache License 2.0
 ```
 
 ---
@@ -873,7 +873,7 @@ Contributions welcome! Please open an issue or PR on [GitHub](https://github.com
 
 ## License
 
-MIT - see [LICENSE](LICENSE).
+Apache License 2.0 - see [LICENSE](LICENSE). Releases before 0.46.0 were under the MIT License.
 
 ## Author
 

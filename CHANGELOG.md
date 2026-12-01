@@ -7,8 +7,8 @@ The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0,
 ## [0.46.0] - 2026-12-01
 
 The sprint *Tab Focused Layout*: the app's layout setting and its tab-focused layout, the task's and the document's own
-pages, replies on inbox items, a timeline, inbox items named with their project's key, `claim hold` on Windows, and
-American English throughout.
+pages, replies on inbox items, a timeline, inbox items named with their project's key, `claim hold` on Windows,
+American English throughout, and the Apache License 2.0.
 
 ### Added
 - **The layout setting** (ATM-803): Settings ▸ Appearance ▸ Layout in the app, Project-focused or Tab-focused, kept
@@ -47,6 +47,9 @@ American English throughout.
   (`{id, ref, status}`).
 
 ### Changed
+- **atm is under the Apache License 2.0** (ATM-834), from this release on; earlier releases stay under the MIT License.
+  `LICENSE`, `Cargo.toml`'s `license` (`Apache-2.0`), the Homebrew formula's, the README, and the footer and About
+  (`© 2026 Hakan Serce · Apache License 2.0`). The themes' palettes and CompMD keep their own MIT licenses.
 - **All projects' List** (ATM-832) draws its tasks as cards, as a project's List does.
 - **American English** (ATM-824) across the UI, atm's output, `docs/agent/`, the docs, code and tests;
   `american-english.test.ts` checks it.

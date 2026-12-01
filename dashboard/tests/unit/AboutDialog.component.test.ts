@@ -28,7 +28,7 @@ describe('AboutDialog', () => {
     expect(dialog).toHaveTextContent(pluginInfo.description);
     expect(dialog).toHaveTextContent(`Version ${pluginInfo.version}`);
     expect(dialog).toHaveTextContent('Author Hakan Serce');
-    expect(dialog).toHaveTextContent('License MIT');
+    expect(dialog).toHaveTextContent('License Apache License 2.0');
     expect(screen.getByRole('link', { name: pluginInfo.repository })).toHaveAttribute('target', '_blank');
     // App-wide (ATM-697): the address stays as it was
     expect(location.search).toBe('');

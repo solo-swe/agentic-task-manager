@@ -9,6 +9,7 @@ The short version, for people using atm. The full list of changes, for developer
 - Reply on inbox ideas: leave a note, ask a question, answer one. Agents ask instead of guessing.
 - A Timeline of sprints, releases, tasks and reviews, for one project or all of them, and the last two weeks on the Overview.
 - Inbox ideas are named with their project, like ATM-IN-15, so each name says where it belongs.
+- atm's license is now the Apache License 2.0 (it was MIT).
 
 ## [0.45.0] - 2026-11-30
 

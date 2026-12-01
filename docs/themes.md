@@ -30,7 +30,8 @@ The dark-only themes in the tables below stay documented, in case the decision c
   allows reusing the palette are used:
   - Material Theme (Equinusocio, no license)
   - Monokai Pro (commercial)
-  - Bearded Theme (GPL-3.0; this project is MIT, so treated as excluded)
+  - Bearded Theme (GPL-3.0; this project is under the Apache License 2.0, MIT when this was written, so treated as
+    excluded)
   - Panda (no license)
 - **Near-duplicates:** "Theme" by tal7aouy is a clone of One Dark Pro with the same palette, so it is replaced by the
   next one, Darcula. One Dark Pro, Atom One Dark and One Monokai are close too; they stay, as different enough in use.

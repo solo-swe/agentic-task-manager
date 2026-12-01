@@ -51,7 +51,7 @@ class Atm < Formula
   desc "Agentic Task Manager: file-based tasks for agentic development, and their dashboard"
   homepage "https://github.com/solo-swe/agentic-task-manager"
   version "$version"
-  license "MIT"
+  license "Apache-2.0"
 
   on_macos do
     on_arm do
