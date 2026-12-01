@@ -1438,7 +1438,7 @@ test.describe('the dashboard in the atm app', () => {
       `/projects/${id}/documents`,
       `/projects/${id}/inbox`,
       `/projects/${id}/progress`,
-      `/projects/${id}/documents/docs/design.md`,
+      // (A document's page is the content edge to edge: documents.spec.ts)
       '/projects',
       '/board',
       '/timeline',
@@ -1468,6 +1468,31 @@ test.describe('the dashboard in the atm app', () => {
   });
 
   // ATM-830 (Hakan, CR-228): what each tab puts in the title bar, tab-focused
+  // Hakan: Analysis showed Progress whatever sub-tab was clicked, a project's and All's
+  test(
+    'tab-focused: Analysis’ sub-tabs switch its views, a project’s and All projects’',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await tasksServer.asApp({ layout: 'tab' });
+      tasksServer.use('standard');
+      await page.goto(`/projects/${tasksServer.projectId}/progress`);
+      await expect(page.locator('#panel-progress')).toBeVisible();
+      await page.locator('#tab-agents').click();
+      await expect.poll(() => addressOf(page)).toMatch(/\/agents(\?|$)/);
+      await expect(page.locator('#tab-agents')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('#panel-agents')).toBeVisible();
+      await expect(page.locator('#panel-progress')).toBeHidden();
+      await page.locator('#tab-progress').click();
+      await expect(page.locator('#panel-progress')).toBeVisible();
+      // All projects'
+      await page.goto('/progress');
+      await page.locator('#overview-tab-agents').click();
+      await expect.poll(() => addressOf(page)).toMatch(/\/agents(\?|$)/);
+      await expect(page.locator('#overview-tab-agents')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('#overview-agents')).toBeVisible();
+    },
+  );
+
   test('tab-focused: the title bar has the tasks’ search and counts on the task views only; a task’s or a document’s page its own title', async ({
     page,
     tasksServer,

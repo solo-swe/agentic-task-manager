@@ -53,6 +53,8 @@
     countSprints?: boolean;
     /** The card's look: a project's Overview card, or All's own (there `project-card` is a project's card) */
     cardClass?: string;
+    /** A label at the left of each row (All's: its project's key, in its color) */
+    rowLabels?: { row: number; label: string; color?: string }[];
   }
   let {
     win,
@@ -67,6 +69,7 @@
     ids,
     countSprints = false,
     cardClass = 'project-card',
+    rowLabels = [],
   }: Props = $props();
 
   const DAY = 86_400_000;
@@ -83,7 +86,9 @@
     }),
   );
   const marks = $derived(releases.map((r) => ({ ...r, left: pos(at(r.release.at)) })));
-  const rows = $derived(Math.max(1, ...bars.map((b) => b.row + 1), ...marks.map((m) => m.row + 1)));
+  const rows = $derived(
+    Math.max(1, ...bars.map((b) => b.row + 1), ...marks.map((m) => m.row + 1), ...rowLabels.map((l) => l.row + 1)),
+  );
   const counts = $derived.by(() => {
     // The columns are sized by the busiest day's larger count
     const most = Math.max(1, ...days.map((d) => Math.max(d.started, d.done)));
@@ -152,8 +157,24 @@
   {#if problem}
     <p class="muted tl-problem">The timeline couldn’t be read: {problem}</p>
   {:else}
-    <div class="tl-recent" id={ids.chart} role="img" aria-label={label} aria-busy={!loaded}>
+    <div
+      class="tl-recent"
+      class:labeled={rowLabels.length > 0}
+      id={ids.chart}
+      role="img"
+      aria-label={label}
+      aria-busy={!loaded}
+    >
       <div class="tl-recent-sprints" style:height="{rows * ROW - 2}px">
+        <!-- Each row's project, at its left (All's, Hakan in CR-230) -->
+        {#each rowLabels as l (l.row)}
+          <span
+            class="tl-recent-row-label"
+            data-row-label={l.label}
+            style:top="{l.row * ROW}px"
+            style:--project-color={l.color}>{l.label}</span
+          >
+        {/each}
         {#each bars as s (s.key)}
           <span
             class="tl-recent-sprint"
@@ -200,6 +221,11 @@
           <span class="tl-recent-date" style:left="{t.left}%">{t.label}</span>
         {/each}
         <span class="tl-recent-date tl-recent-now">Now</span>
+      </div>
+      <!-- What the columns are -->
+      <div class="tl-recent-legend" aria-hidden="true">
+        <span><span class="tl-key tl-key-started"></span>Tasks started</span>
+        <span><span class="tl-key tl-key-done"></span>Tasks done</span>
       </div>
     </div>
   {/if}

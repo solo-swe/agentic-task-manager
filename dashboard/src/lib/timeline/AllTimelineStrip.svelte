@@ -87,6 +87,7 @@
   const placed = $derived.by(() => {
     const sprints: StripSprint[] = [];
     const releases: StripRelease[] = [];
+    const labels: { row: number; label: string; color: string }[] = [];
     let row = 0;
     for (const project of projects) {
       const timeline = timelines[project.id];
@@ -107,9 +108,10 @@
           color,
           text: `${name} · ${releaseText(r, now)}`,
         });
+      labels.push({ row, label: name, color });
       row += 1;
     }
-    return { sprints, releases };
+    return { sprints, releases, labels };
   });
   /** The tasks started and done each day, summed over the projects shown */
   const days = $derived.by(() => {
@@ -141,6 +143,7 @@
   {problem}
   sprints={placed.sprints}
   releases={placed.releases}
+  rowLabels={placed.labels}
   {days}
   {href}
   onopen={() => navigate(href)}

@@ -1021,4 +1021,42 @@ test.describe('a document’s page', () => {
     await expect(docPage(page).locator('#doc-gutter .marked')).toHaveText(['40', '41', '42']);
     await expect(docPage(page).locator('#doc-line-mark')).toBeInViewport();
   });
+
+  // Hakan, CR-228: tab-focused, a gray desk showed around the page, the line numbers inside it
+  test('tab-focused: the document is the tab’s content, edge to edge under the title bar, on no desk', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.setDocument(projectDocument('docs/design.md', DESIGN));
+    tasksServer.use(PROJECT);
+    await page.goto('/projects/fixture/documents/docs/design.md');
+    await expect(docPage(page).locator('.doc-body')).toBeVisible();
+    const look = await page.evaluate(() => {
+      const viewer = document.querySelector<HTMLElement>('#doc-page')!;
+      const box = viewer.getBoundingClientRect();
+      const bar = document.querySelector('#app-titlebar')!.getBoundingClientRect();
+      const main = document.querySelector('#app-main')!.getBoundingClientRect();
+      const page = getComputedStyle(viewer).getPropertyValue('--doc-page').trim();
+      const probe = document.createElement('span');
+      probe.style.color = page;
+      document.body.append(probe);
+      const pageColor = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        top: Math.round(box.top - bar.bottom),
+        left: Math.round(box.left - main.left),
+        right: Math.round(main.right - box.right),
+        border: getComputedStyle(viewer).borderTopWidth,
+        desk: getComputedStyle(viewer.querySelector('.doc-body')!).backgroundColor,
+        pageColor,
+      };
+    });
+    expect(look.top).toBe(0);
+    // Out of the window's side padding, to the content area's edges (the padding is the main area's own)
+    expect(look.left).toBeLessThanOrEqual(-20);
+    expect(look.right).toBeLessThanOrEqual(-20);
+    expect(look.border).toBe('0px');
+    expect(look.desk).toBe(look.pageColor);
+  });
 });

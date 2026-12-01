@@ -118,6 +118,14 @@ describe('AllTimelineStrip', () => {
     ]);
     expect(sprints[0].title).toMatch(/^ATM · Sprint Tabs: /);
     expect(sprints[1].title).toMatch(/^LFB · Sprint Pages: /);
+    // Each row says whose it is (Hakan, CR-230); the columns have a legend
+    expect(
+      [...strip.querySelectorAll<HTMLElement>('[data-row-label]')].map((l) => [l.textContent, l.style.top]),
+    ).toEqual([
+      ['ATM', '0px'],
+      ['LFB', '20px'],
+    ]);
+    expect(strip.querySelector('.tl-recent-legend')?.textContent).toBe('Tasks started Tasks done');
     expect(strip.querySelector('[data-release="1.0"]')?.getAttribute('title')).toMatch(/^ATM · Release 1\.0: made /);
     expect(strip.getAttribute('aria-label')).toBe('The last 14 days: 3 tasks started, 5 done, 2 sprints, 1 release');
     expect(container.querySelector('#all-recent-summary')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(

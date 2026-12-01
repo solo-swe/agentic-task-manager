@@ -2535,9 +2535,20 @@ button.repo-ref {
    column centered; its title row is up in the app's title bar. The webapp's and the project-focused layout's are as
    above */
 html[data-layout='tab'] .doc-viewer.doc-page-view {
+  max-width: none;
   border: none;
   border-radius: 0;
-  background: transparent;
+  /* No desk: the tab's content is the page, its text column centered, the line numbers in a gutter at its left
+     (Hakan, CR-228: the gray around the page, the numbers inside it) */
+  --doc-desk: var(--doc-page);
+  --doc-page-border: none;
+  --doc-page-shadow: none;
+  --doc-page-radius: 0;
+  background: var(--doc-page);
+}
+/* Edge to edge under the title bar: out of the tab's top room and the window's side padding */
+html[data-layout='tab'] .document-page {
+  margin: calc(-1 * var(--tab-content-top)) calc(-1 * var(--space-9)) 0;
 }
 /* "Doc:" before its title, in the app's title bar only */
 #app-titlebar-page .doc-title::before {
@@ -5751,6 +5762,38 @@ svg.graph-minimap.hidden {
 .tl-recent-now {
   right: 0;
   padding-left: 0;
+}
+/* All's rows labeled (ATM-829): each project's key in a column at the left, the strip's lines all after it, so the
+   days line up under the sprints */
+.tl-recent.labeled {
+  --tl-label-width: 48px;
+}
+.tl-recent.labeled > * {
+  margin-left: var(--tl-label-width);
+}
+.tl-recent-row-label {
+  position: absolute;
+  left: calc(-1 * var(--tl-label-width));
+  width: calc(var(--tl-label-width) - var(--space-3));
+  overflow: hidden;
+  color: var(--project-color, var(--text-muted));
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* What the columns are: under the axis */
+.tl-recent-legend {
+  display: flex;
+  gap: var(--space-6);
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+}
+.tl-recent-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 /* All projects' Timeline (ATM-818): the open tasks summed on top, then a lane per project in its color (ATM-795), its

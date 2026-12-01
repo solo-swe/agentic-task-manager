@@ -45,6 +45,14 @@ describe('tabTitle', () => {
     expect(title(`/projects/atm/kanban?doc=${encodeURIComponent('docs/x.md#L4-L9')}`).title).toBe('ATM - x.md');
     // A document over All's page
     expect(title('/board?doc=docs/a.md').title).toBe('All - a.md');
+    // A document's own page (ATM-806)
+    expect(title('/projects/atm/documents/docs/sidebar-overhaul-design.md').title).toBe(
+      'ATM - sidebar-overhaul-design.md',
+    );
+  });
+
+  it('a task’s own page is named by its key, which names its project (CR-228)', () => {
+    expect(title('/projects/atm/tasks/ATM-756')).toEqual({ title: 'ATM-756', icon: 'square-kanban' });
   });
 
   it('a project without a key by its name, cut to 16 characters; one not listed by its ID', () => {
