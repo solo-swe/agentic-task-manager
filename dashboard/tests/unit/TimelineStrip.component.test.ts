@@ -121,7 +121,9 @@ describe('TimelineStrip', () => {
     const chart = await strip(container);
     expect(container.querySelectorAll('button')).toHaveLength(0);
     expect(chart.getAttribute('role')).toBe('img');
-    expect(chart.getAttribute('aria-label')).toBe('The last 14 days: 2 tasks started, 5 done, sprint Second, 1 release');
+    expect(chart.getAttribute('aria-label')).toBe(
+      'The last 14 days: 2 tasks started, 5 done, sprint Second, 1 release',
+    );
     expect(container.querySelector('#tl-recent-summary')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
       '2 started 5 done',
     );
