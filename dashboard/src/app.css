@@ -37,6 +37,15 @@ body {
 html[data-layout='tab'] #app-main {
   padding-top: var(--tab-content-top);
 }
+/* The window never scrolls sideways (Hakan, ATM-830): a two-finger swipe on something wider than it slid the whole
+   page, its title bar too, left under macOS's window buttons. A wide view scrolls itself (a board, a table) */
+html[data-layout='tab'] {
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+}
+html[data-layout='tab'] body {
+  overflow-x: clip;
+}
 html[data-layout='tab'] .graph-section > .sub-tabs,
 html[data-layout='tab'] .projects-overview > .sub-tabs {
   padding-top: 0;

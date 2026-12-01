@@ -193,6 +193,9 @@
     flex: 1 1 auto;
     gap: var(--space-5);
     min-width: 0;
+    /* What doesn't fit is cut at its end, never pushes the bar wider than the window (which a sideways swipe would
+       then scroll, the bar's start under macOS's window buttons) */
+    overflow-x: clip;
   }
   /* The parts and their elements lay out as the bar's own items */
   .app-titlebar-parts,

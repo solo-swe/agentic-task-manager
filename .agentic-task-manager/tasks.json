@@ -2087,7 +2087,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 833,
+    "next_number": 834,
     "review": "async"
   },
   "tasks": [
@@ -21884,6 +21884,44 @@
       ],
       "completed_at": "2026-12-01T19:50:26Z",
       "completed_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "01a23328-de64-753c-a043-2ccb9782e537",
+      "name": "All projects' in-review cards link their code review; the tab-focused window never scrolls sideways",
+      "type": "bugfix",
+      "priority": "P2",
+      "description": "Two follow-ups from Hakan, after ATM-832 and ATM-830.\n\n## The CR link on All projects' cards\nA project's in-review card links its code review (`ReviewLink`, its reference and where it stands). All projects' Board and List show none: their cards come from each project's summary, which carries no review.\n- atm's summary: a review column's card carries `review` (`{id, ref, status}`), as a task view's `derived.review` has it (`crates/atm-lib/src/summary.rs`, the schema's `BoardCard`).\n- `AllProjectsBoard.svelte` and `AllProjectsList.svelte` draw `ReviewLink` on in-review cards, in the card's project.\n\n## The window never scrolls sideways (tab-focused)\nA two-finger sideways swipe on something wider than the window scrolled the whole page, its title bar too, under macOS's window buttons. Tab-focused only (the webapp and project-focused untouched): the root never scrolls sideways, the body clips, the title bar's page part cuts what doesn't fit.\n\n## Tests\nThe summary's unit test, an e2e test on All's Board and List, and one in `app.spec.ts` for the sideways scroll.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/summary.rs",
+        "crates/atm-lib/src/summary/tests.rs",
+        "crates/atm-lib/src/query.rs",
+        "crates/atm-common/schema/api.schema.json",
+        "dashboard/src/lib/overview/AllProjectsBoard.svelte",
+        "dashboard/src/lib/overview/AllProjectsList.svelte",
+        "dashboard/src/lib/shell/AppTitleBar.svelte",
+        "dashboard/src/app.css",
+        "dashboard/tests/e2e/all-projects-board.spec.ts",
+        "dashboard/tests/e2e/app.spec.ts"
+      ],
+      "created_at": "2026-12-01T19:50:46Z",
+      "updated_at": "2026-12-01T19:50:47Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T19:50:46Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 833,
+      "started_at": "2026-12-01T19:50:47Z",
+      "started_by": "claude:c8e6a7cf"
     }
   ]
 }

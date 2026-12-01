@@ -465,6 +465,47 @@ test.describe('All projects board', () => {
     await expect(page.locator('#overview-tab-board')).toHaveAttribute('aria-selected', 'true');
   });
 
+  // Hakan (ATM-832): an in-review card links its code review, on the board and the List, as a project's cards do
+  test('an in-review card links its code review on the Board and the List; a click opens the review’s page', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.clock.setFixedTime(NOW);
+    tasksServer.addProject(
+      'docs',
+      'minimal',
+      'Docs',
+      summary({
+        last_activity: '2026-03-01T11:00:00Z',
+        board: board({
+          review: [
+            boardCard('D-1', 'Style guide', {
+              since: '2026-03-01T10:00:00Z',
+              review: { id: 'r-7', ref: 'CR-7', status: 'waiting' },
+            }),
+            boardCard('D-2', 'No review yet', { since: '2026-03-01T10:30:00Z' }),
+          ],
+        }),
+      }),
+    );
+    await openDashboard(page, tasksServer, 'standard');
+    await openView(page, 'board', { overview: true });
+    const card = (id: string) => page.locator(`#all-board .board-card[data-project="docs"][data-id="${id}"]`);
+    const link = card('D-1').locator('.card-review .review-link.prominent');
+    await expect(link).toHaveAttribute('data-review', 'CR-7');
+    await expect(link.locator('.review-link-status')).toHaveText('Waiting for review');
+    await expect(card('D-2').locator('.review-link')).toHaveCount(0);
+
+    await page.locator('#overview-tab-list').click();
+    const row = page.locator('#all-list .all-list-row[data-project="docs"][data-id="D-1"]');
+    await expect(row.locator('.card-review .review-link')).toHaveAttribute('data-review', 'CR-7');
+    await expect(page.locator('#all-list .all-list-row[data-id="D-2"] .review-link')).toHaveCount(0);
+    // It opens the review's page in the card's project, not the task's details
+    await row.locator('.review-link').click();
+    await expect(page).toHaveURL(/\/projects\/docs\/reviews\/CR-7/);
+    await expect(page.locator('#detail-overlay.open')).toHaveCount(0);
+  });
+
   test('Active only applies to the board too', async ({ page, tasksServer }) => {
     await page.clock.setFixedTime(NOW);
     const idle = summary({

@@ -1404,6 +1404,38 @@ test.describe('the dashboard in the atm app', () => {
     await expect.poll(async () => Math.round((await box(bar)).x)).toBe(edge);
   });
 
+  // Hakan (ATM-830): a sideways swipe slid the page, its title bar too, left under macOS's window buttons
+  test('tab-focused, the window never scrolls sideways: the title bar stays at its place, whatever is wider', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+    const bar = page.locator('#app-titlebar');
+    await expect(bar).toBeVisible();
+    const at = (await bar.boundingBox())!.x;
+    // Something wider than the window, in the page and in the title bar's page part; then a swipe to the right
+    await page.evaluate(() => {
+      const wide = (into: Element) => {
+        const el = document.createElement('div');
+        el.style.cssText = 'width: 4000px; height: 10px; flex: none';
+        into.append(el);
+      };
+      wide(document.querySelector('#app-main')!);
+      wide(document.querySelector('#app-titlebar-page')!);
+    });
+    const middle = page.viewportSize()!;
+    await page.mouse.move(middle.width / 2, middle.height / 2);
+    await page.mouse.wheel(600, 0);
+    await page.evaluate(() => window.scrollBy(600, 0));
+    expect(await page.evaluate(() => document.scrollingElement!.scrollLeft)).toBe(0);
+    expect((await bar.boundingBox())!.x).toBe(at);
+    // The bar is never wider than the window
+    const width = await page.evaluate(() => document.querySelector('#app-titlebar')!.scrollWidth);
+    expect(width).toBeLessThanOrEqual(middle.width);
+  });
+
   // ATM-830 (Hakan, CR-228): tab-focused, the title bar carries the tab's bar and the content starts under it, the same
   // room on every tab: one constant (--tab-content-top)
   test('tab-focused: every tab’s content starts the same room under the title bar', async ({ page, tasksServer }) => {

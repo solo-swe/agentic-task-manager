@@ -1624,6 +1624,14 @@ the skill runs, reads or decides. Nothing in it runs a command copied from an it
 git config or hooks, or pushes. Tests: atm-common's `an_item_is_named_with_its_projects_key`, atm-lib's
 `items_are_named_with_the_projects_key_and_found_by_either_name`, `scenarios/inbox.json` (ATM-831).
 
+**A field the dashboard acts on: the summary's in-review cards carry their code review (ATM-833).** A `board` card in
+the review column gains `review` (`{id, ref, status}`), the same value as the task view's `derived.review` (ATM-717),
+from the same reads: the task's `code_reviews` links and the project's review store (`ReviewStatuses`). The dashboard
+shows it as All projects' cards' review link (`ReviewLink`, I1: text), whose address is built by `reviewPageOf` from
+the card's listed project ID and the reference, as a project's cards already do; the review page's route checks the
+reference as before (I11). No route, command or path is added; no agent reads it. Tests: atm-lib's
+`a_review_card_carries_its_code_review_and_no_other_card_does`, `all-projects-board.spec.ts`.
+
 **Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record
 their invariants in the entries above as they landed. Together:
 

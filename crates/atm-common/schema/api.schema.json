@@ -647,6 +647,10 @@
         "since": { "type": ["string", "null"], "description": "In progress, review, blocked: since when" },
         "waiting_on": { "type": ["string", "null"], "description": "Blocked: who decides" },
         "questions": { "type": "integer", "description": "Blocked: how many questions" },
+        "review": {
+          "$ref": "#/$defs/TaskReview",
+          "description": "In review: its code review, as its view's derived.review (ATM-832: All projects' board and List link it); absent without one"
+        },
         "completed_at": { "type": ["string", "null"], "description": "Done: when" },
         "with_user": { "type": "boolean", "description": "To do (T-349): done with the user" },
         "waiting_for": {

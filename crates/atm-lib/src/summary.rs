@@ -258,6 +258,9 @@ struct Shown<'a> {
     /// A task (a dependency) by its label: its key, another project's by its key there, else
     /// its ID.
     label: &'a dyn Fn(&str) -> String,
+    /// A task's code review, as its view's `derived.review` has it (`{id, ref, status}`), for the review column's
+    /// cards (ATM-832: All projects' board and List link it, as a project's cards do)
+    review: &'a dyn Fn(&Task) -> Option<Value>,
 }
 
 /// What a project's Kanban card shows, nothing more, and `extra`.
@@ -443,11 +446,11 @@ fn board(
     let review_cards = review
         .iter()
         .map(|t| {
-            board_card(
-                shown,
-                t,
-                &[("since", or_null(since(t, "review_requested_at")))],
-            )
+            let mut extra = vec![("since", or_null(since(t, "review_requested_at")))];
+            if let Some(review) = (shown.review)(t) {
+                extra.push(("review", review));
+            }
+            board_card(shown, t, &extra)
         })
         .collect();
     let blocked_cards = blocked
@@ -641,10 +644,13 @@ pub fn project_summary(project: &Project) -> Result<Value> {
             None => id.to_string(),
         }
     };
+    let review_statuses = crate::query::ReviewStatuses::of(project);
+    let review = |t: &Task| crate::waiting::review_of(t, &review_statuses.of_task(t));
     let shown = Shown {
         vocab,
         document,
         label: &label,
+        review: &review,
     };
     // What the loop takes next with its default selection, by the very rule `atm loop next` follows
     let here = store.working_copy().map(atm_common::Shown::shown);

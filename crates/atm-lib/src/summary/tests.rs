@@ -39,6 +39,29 @@ fn counts_are_by_kind_and_skipped_tasks_count_as_neither() {
     assert_eq!(s["stats"]["tasks"], json!(4));
 }
 
+// ATM-832: All projects' board and List link a card's code review, as a project's cards do
+#[test]
+fn a_review_card_carries_its_code_review_and_no_other_card_does() {
+    let p = project(
+        &json!([
+            {"id": "T-1", "status": "in_review", "code_reviews": [
+                {"id": "r-1", "ref": "CR-1"}, {"id": "r-2", "ref": "CR-2"}
+            ]},
+            {"id": "T-2", "status": "in_review"},
+            {"id": "T-3", "status": "done", "completed_at": "2026-01-01T00:00:00Z",
+             "code_reviews": [{"id": "r-3", "ref": "CR-3"}]}
+        ]),
+        &json!({}),
+    );
+    let s = project_summary(&p).unwrap();
+    let cards = s["board"]["review"]["cards"].as_array().unwrap();
+    let of = |id: &str| cards.iter().find(|c| c["id"] == id).unwrap();
+    // The latest link, without a status here: this store has no reviews (another branch's, as a view says it)
+    assert_eq!(of("T-1")["review"], json!({"id": "r-2", "ref": "CR-2"}));
+    assert_eq!(of("T-2").get("review"), None);
+    assert_eq!(s["board"]["done"]["cards"][0].get("review"), None);
+}
+
 #[test]
 fn a_keys_format_project_gives_its_tasks_keys_and_a_legacy_one_does_not() {
     const SETUP: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8001";

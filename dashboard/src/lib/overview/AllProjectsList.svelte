@@ -15,6 +15,7 @@
   import { DEFAULT_VOCABULARY, priorityRank } from '../vocab';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
+  import ReviewLink from '../details/ReviewLink.svelte';
 
   let { projects }: { projects: ProjectEntry[] } = $props();
 
@@ -96,6 +97,17 @@
                   >
                 {/if}
               </div>
+              <!-- Its code review, as a project's card links it (ATM-832, from the summary) -->
+              {#if group.id === 'review' && card.review}
+                <div class="card-review">
+                  <ReviewLink
+                    project={row.project.id}
+                    reference={card.review.ref}
+                    status={card.review.status}
+                    prominent
+                  />
+                </div>
+              {/if}
             </div>
             <div class="task-facts" class:empty={!line}>
               {#if line}<div class="task-fact task-fact-time all-list-status">{line}</div>{/if}

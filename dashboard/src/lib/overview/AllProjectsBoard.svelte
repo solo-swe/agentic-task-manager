@@ -13,6 +13,7 @@
   import ProjectColorLegend from './ProjectColorLegend.svelte';
   import { projectColor, projectColors } from '../project-colors';
   import TaskKey from '../ui/TaskKey.svelte';
+  import ReviewLink from '../details/ReviewLink.svelte';
   import { followInPlace } from '../new-tab-clicks';
   import { withTask } from '../routes';
 
@@ -128,6 +129,17 @@
                   (column.id === 'todo' && card.with_user && !card.waiting_for?.length)}
               >
                 {line}
+              </div>
+            {/if}
+            <!-- Its code review, as a project's card links it (ATM-832, from the summary) -->
+            {#if column.id === 'review' && card.review}
+              <div class="card-review">
+                <ReviewLink
+                  project={item.project.id}
+                  reference={card.review.ref}
+                  status={card.review.status}
+                  prominent
+                />
               </div>
             {/if}
           </div>
