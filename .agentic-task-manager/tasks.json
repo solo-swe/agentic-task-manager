@@ -21610,7 +21610,7 @@
       "description": "All projects' Overview gets the last 14 days too, as the project's Overview has (new-3's look): the tasks started and done per day summed over the projects shown, their sprints and releases (in each project's color), and an *Open the Timeline* link to All projects' Timeline at those two weeks.\n\n## Change\n- Share the strip's drawing between the two (a strip component taking its data), the project one from `loadTimeline`, the All one from `loadAllTimeline` plus the day counts (from the summaries, or a `bucket=day` route on the all-projects timeline if atm needs it).\n- Placed on All projects' Overview page.\n\n## Tests\nComponent tests, an e2e spec.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a23290-17a4-75be-808b-390226eb2caa"
       ],
@@ -21619,7 +21619,7 @@
         "dashboard/src/lib/overview/ProjectsOverview.svelte"
       ],
       "created_at": "2026-12-01T17:03:53Z",
-      "updated_at": "2026-12-01T18:32:34Z",
+      "updated_at": "2026-12-01T18:46:33Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21632,7 +21632,24 @@
       "review": "async",
       "number": 829,
       "started_at": "2026-12-01T18:32:34Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "65f4c0707d7e4f889e77b99e30e244f30add34c5",
+      "code_reviews": [
+        {
+          "id": "01a232ee-1608-70e3-8460-9c006ea45595",
+          "ref": "CR-230"
+        }
+      ],
+      "review_requested_at": "2026-12-01T18:46:33Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-01T18:46:33Z",
+          "kind": "review",
+          "text": "CR-230: The timeline strip on All projects' Overview",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a23290-17a4-75be-808b-39049429c5cc",
