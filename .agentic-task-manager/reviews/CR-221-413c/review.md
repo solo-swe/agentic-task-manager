@@ -2,12 +2,12 @@
 id = "01a230b7-b553-729b-bce4-c3c09c15413c"
 number = 221
 title = "Timeline: the routes, the app commands and atm project timeline"
-status = "open"
+status = "approved"
 tasks = ["ATM-816"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T08:27:55Z
-updated = 2026-12-01T08:27:55Z
+updated = 2026-12-01T08:28:33Z
 +++
 
 The timeline's reads (docs/timeline-design.md §4, §6): the routes, the app's commands and `atm project timeline`, on ATM-815's `atm_lib::timeline`.
