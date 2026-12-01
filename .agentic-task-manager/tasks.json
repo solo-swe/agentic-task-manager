@@ -1657,16 +1657,46 @@
       },
       {
         "id": "Fixes, packs and the next designs",
-        "state": "active",
+        "state": "closed",
         "goal": "Fix the review and card annoyances, bundle the new CompMD packs, add find in page and the Omniboard’s project colours and filter, and settle the next designs (the tab-focused layout, inbox replies, the timeline)",
         "release": "0.45.0",
-        "start": "2026-11-29T22:27:01Z"
+        "start": "2026-11-29T22:27:01Z",
+        "end": "2026-12-01T00:56:46Z",
+        "report": {
+          "done": [
+            "01a210c6-001c-7675-8b5c-716ec0a3b3e4",
+            "01a21f45-5a41-7456-8f9d-2c4bdb6cf575",
+            "01a21f69-b556-741b-aa50-21253a93ee83",
+            "01a21f69-b557-74aa-b619-99b46e4bba0f",
+            "01a21f69-b557-74aa-b619-99b5ca3e3403",
+            "01a21f69-b557-74aa-b619-99b6eb784b4e",
+            "01a21f69-b557-74aa-b619-99b7d14801b6",
+            "01a21f69-b557-74aa-b619-99b86c1fd497",
+            "01a21f71-8b52-7370-aadb-539240cd7925",
+            "01a21f71-8b52-7370-aadb-5393c314858b",
+            "01a21f71-8b52-7370-aadb-5396c752cb46",
+            "01a21f71-8b52-7370-aadb-5397060a30b1",
+            "01a21f71-8b52-7370-aadb-53984d3534b7",
+            "01a21f71-8b52-7370-aadb-53997caa601a",
+            "01a21f71-8b52-7370-aadb-539a703d216a",
+            "01a21f71-8b52-7370-aadb-539bdb848d0e",
+            "01a21f79-ee35-7546-b2dc-bf650e491e3f",
+            "01a22aeb-0b86-7128-b2fa-2768b87cf6bc",
+            "01a22eb3-3012-717a-bc8c-9fc0a4877483"
+          ],
+          "carried": [],
+          "added": [
+            "01a22aeb-0b86-7128-b2fa-2768b87cf6bc",
+            "01a22eb3-3012-717a-bc8c-9fc0a4877483"
+          ]
+        }
       },
       {
         "id": "Tab Focused Layout",
-        "state": "planned",
+        "state": "active",
         "goal": "The tab-focused layout, inbox replies and the timeline, from their approved designs",
-        "due": "2026-12-02"
+        "due": "2026-12-02",
+        "start": "2026-12-01T00:56:47Z"
       },
       {
         "id": "Remote Projects",
@@ -2052,7 +2082,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 824,
+    "next_number": 825,
     "review": "async"
   },
   "tasks": [
@@ -21973,6 +22003,45 @@
       "sprint": "Tab Focused Layout",
       "review": "async",
       "number": 823
+    },
+    {
+      "id": "01a22f1b-2bba-77d8-abd8-c4b30f94b78f",
+      "name": "American English everywhere in atm",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "docs",
+        "ux"
+      ],
+      "description": "Hakan: only American English in atm, not American and British mixed. Today both appear, often in the same file: `color` in code and CSS beside *colour* in comments and the UI (the Omniboard legend's \"Pick Blog's colour\"), *licence*, *behaviour*, *favourite*, *organise*, *centre*, *cancelled*.\n\n## Scope\nEverything atm ships or shows, and the repository's own text:\n- **The UI:** labels, `aria-label`s, titles, messages, empty states, in the dashboard and the app.\n- **atm's output:** the CLI's messages, help (`--help`), errors and hints; `docs/help.md` (the dashboard's Help).\n- **Agents' text:** `skills/`, `docs/agent/` (what `atm docs` prints), and the skills' descriptions.\n- **Code:** comments, identifiers, test names, file names (e.g. `no-hardcoded-colours.test.ts`).\n- **Docs:** `README.md`, `AGENTS.md`, `docs/` (guides, designs, ADRs), `CHANGELOG.md` and `WHATS-NEW.md` (What's new is shown in the dashboard, past entries included).\n\nNot: review records under `.agentic-task-manager/reviews/` and task text in `tasks.json` (records of what people wrote), and quoted text from outside (a dependency's API, an advisory's title).\n\n## Careful with what is stored or matched\nA renamed localStorage key, setting, JSON field, CSS class or `data-` attribute the e2e specs use, CLI flag or route would break existing users or links. List each one found; keep reading the old name where users already have it stored (or leave the stored name and change only the text), and say which in the review.\n\n## Keep it\n- A unit test that fails on a British spelling in the shipped text and code (a list: colour, behaviour, licence, favour, honour, centre, organis-, recognis-, analys-e, cancelled, travelled, grey, catalogue, ...), with an allow-list for quoted outside text. Where it fits beside `tokens.test.ts`.\n- One line in `AGENTS.md` and the guides: atm is written in American English.\n\n## Tests\n`pnpm run check`, the unit tests, the full functional e2e; `cargo test`, `clippy`, the CLI suite. Skills and `docs/agent/` change, so the written skill review in `docs/security-architecture.md` §3.3 (wording only, nothing new to run).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src",
+        "crates",
+        "app/src-tauri/src",
+        "skills",
+        "docs",
+        "CHANGELOG.md",
+        "WHATS-NEW.md",
+        "AGENTS.md",
+        "README.md"
+      ],
+      "created_at": "2026-12-01T00:57:19Z",
+      "updated_at": "2026-12-01T00:57:19Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T00:57:19Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 824
     }
   ]
 }
