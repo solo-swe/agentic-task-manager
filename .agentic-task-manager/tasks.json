@@ -1967,7 +1967,12 @@
       },
       {
         "id": "0.45.0",
-        "state": "planned"
+        "state": "released",
+        "pr": {
+          "number": 65,
+          "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
+        },
+        "released_at": "2026-12-01T00:35:40Z"
       }
     ],
     "migrations": [
@@ -19620,7 +19625,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-11-25T03:35:41Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:33cba067",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19687,7 +19692,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f45-5a41-7456-8f9d-2c4bdb6cf575",
@@ -19706,7 +19712,7 @@
         "docs/adr/ADR-010-compmd-packs-from-a-registry-at-runtime.md"
       ],
       "created_at": "2026-11-27T23:09:28Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19781,7 +19787,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f69-b556-741b-aa50-21253a93ee83",
@@ -19802,7 +19809,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19862,7 +19869,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b46e4bba0f",
@@ -19879,7 +19887,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19939,7 +19947,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b5ca3e3403",
@@ -19956,7 +19965,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20013,7 +20022,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b6eb784b4e",
@@ -20033,7 +20043,7 @@
         "dashboard/src/lib/reviews/ChainBox.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20093,7 +20103,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b7d14801b6",
@@ -20114,7 +20125,7 @@
         "dashboard/src/lib/menu-actions.ts"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20175,7 +20186,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f69-b557-74aa-b619-99b86c1fd497",
@@ -20194,7 +20206,7 @@
         "dashboard/src/lib/details/DetailPanel.svelte"
       ],
       "created_at": "2026-11-27T23:49:11Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20254,7 +20266,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539240cd7925",
@@ -20275,7 +20288,7 @@
         "docs/tab-focused-layout-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20336,7 +20349,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5393c314858b",
@@ -20357,7 +20371,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20418,7 +20432,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5394f1f1c189",
@@ -20502,7 +20517,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20562,7 +20577,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5397060a30b1",
@@ -20580,7 +20596,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20640,7 +20656,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53984d3534b7",
@@ -20658,7 +20675,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20735,7 +20752,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53997caa601a",
@@ -20754,7 +20772,7 @@
         "docs/timeline-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20832,7 +20850,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539a703d216a",
@@ -20850,7 +20869,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20910,7 +20929,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539bdb848d0e",
@@ -20929,7 +20949,7 @@
         "docs/inbox-replies-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -20990,7 +21010,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-539cb8d63b91",
@@ -21011,7 +21032,7 @@
         "docs/viewer-on-devtools-spike.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21073,7 +21094,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a21f79-ee35-7546-b2dc-bf650e491e3f",
@@ -21113,7 +21135,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-11-28T00:06:54Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21171,7 +21193,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a22aeb-0b86-7128-b2fa-2768b87cf6bc",
@@ -21197,7 +21220,7 @@
         "docs/review-performance.md"
       ],
       "created_at": "2026-11-30T05:26:16Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21264,7 +21287,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305851ffd103",
@@ -21793,7 +21817,7 @@
         "docs/guides/tauri.md"
       ],
       "created_at": "2026-11-30T23:03:44Z",
-      "updated_at": "2026-11-30T23:38:52Z",
+      "updated_at": "2026-12-01T00:37:16Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21847,7 +21871,8 @@
       "pr": {
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
-      }
+      },
+      "merged_at": "2026-12-01T00:35:40Z"
     },
     {
       "id": "01a22eb3-e1a0-7315-85b2-a617c579bafa",
