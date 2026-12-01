@@ -1,0 +1,27 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "a8d4160653d218664a4b0543257b018a7f5f9d24",
+    "head": "a9ea54540bc48183da6dda70603a7dff4f837461"
+  },
+  "files": [
+    {
+      "path": "dashboard/src/lib/shell/Sidebar.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/app.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/Sidebar.component.test.ts",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-12-01T07:05:48Z"
+}

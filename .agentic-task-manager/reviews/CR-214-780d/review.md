@@ -2,12 +2,12 @@
 id = "01a2303c-7308-744d-9a74-e1fb83c5780d"
 number = 214
 title = "Tab-focused sidebar: New Tab, Pinned and Open"
-status = "open"
+status = "approved"
 tasks = ["ATM-807"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T06:13:17Z
-updated = 2026-12-01T06:13:17Z
+updated = 2026-12-01T06:57:22Z
 +++
 
 The tab-focused sidebar (docs/tab-focused-layout-design.md §5.1, §5.2): the window's tabs, after Arc's. It replaces 0.44.0's sidebar (the scope and its items), which goes in both layouts (§7).

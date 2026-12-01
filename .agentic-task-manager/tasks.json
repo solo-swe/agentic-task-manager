@@ -21608,13 +21608,13 @@
       "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §5 and §9.5.\n\nThe tab-focused sidebar: New Tab, the Pinned and Open sections and their rows, dragging between sections, the right-click items, and the rail when the sidebar is hidden. Grouping as the design's §8.3 proposes.\n\n## Tests\nComponent tests; e2e specs, tagged `@webkit` for the sidebar's layout.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-305851ffd103"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T06:59:19Z",
+      "updated_at": "2026-12-01T07:05:48Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21628,11 +21628,15 @@
       "sprint": "Tab Focused Layout",
       "started_at": "2026-12-01T06:59:19Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "a329c5a319b189d3c4cac51b092b2cefbc237d64",
+      "commit": "a9ea54540bc48183da6dda70603a7dff4f837461",
       "code_reviews": [
         {
           "id": "01a2303c-7308-744d-9a74-e1fb83c5780d",
           "ref": "CR-214"
+        },
+        {
+          "id": "01a2306c-8719-768c-be32-c1863ef860c2",
+          "ref": "CR-215"
         }
       ],
       "notes": [
@@ -21647,6 +21651,12 @@
           "kind": "note",
           "text": "Approved: in CR-214 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T07:05:48Z",
+          "kind": "review",
+          "text": "CR-215: Sidebar rows drag with the pointer (CR-214 c1)",
+          "by": "claude:c8e6a7cf"
         }
       ],
       "reviews": [
@@ -21655,7 +21665,9 @@
           "to": "2026-12-01T06:57:22Z",
           "outcome": "approved"
         }
-      ]
+      ],
+      "review_requested_at": "2026-12-01T07:05:48Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305d7321d0e9",

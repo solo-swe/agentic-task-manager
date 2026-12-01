@@ -2,12 +2,12 @@
 id = "01a2302b-d682-70a6-ae34-f90805561dd7"
 number = 213
 title = "Project-focused layout in the app"
-status = "open"
+status = "approved"
 tasks = ["ATM-804"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T05:55:09Z
-updated = 2026-12-01T05:55:09Z
+updated = 2026-12-01T06:52:50Z
 +++
 
 The app's project-focused layout (docs/tab-focused-layout-design.md §4): the webapp's page in each tab, with no sidebar. It is the default since ATM-803.
