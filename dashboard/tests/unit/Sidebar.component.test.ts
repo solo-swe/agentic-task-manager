@@ -44,16 +44,6 @@ const row = (container: HTMLElement, address: string) =>
 const tabOf = (container: HTMLElement, address: string) =>
   row(container, address).querySelector<HTMLElement>('.app-sidebar-tab-select')!;
 
-function dragData(): DataTransfer {
-  const data = new Map<string, string>();
-  return {
-    setData: (k: string, v: string) => void data.set(k, v),
-    getData: (k: string) => data.get(k) ?? '',
-    effectAllowed: 'all',
-    dropEffect: 'move',
-  } as unknown as DataTransfer;
-}
-
 describe('the tab-focused sidebar (ATM-807)', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -122,12 +112,21 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     const { container } = render(Sidebar);
     expect(rows(container, 'pinned')).toEqual(['Beta - Tasks']);
     expect(container.querySelector('#app-sidebar-pinned-empty')).toBeNull();
+    // With the pointer (CR-214): pressed on the row's tab, moved past the threshold over `to` (its upper half: no
+    // layout here, so every box is at 0), let go; the click that follows is no select
     const drag = async (from: HTMLElement, to: HTMLElement) => {
-      const dataTransfer = dragData();
-      await fireEvent.dragStart(from, { dataTransfer });
-      await fireEvent.dragOver(to, { dataTransfer });
-      await fireEvent.drop(to, { dataTransfer });
-      await fireEvent.dragEnd(from, { dataTransfer });
+      const button = from.querySelector<HTMLElement>('.app-sidebar-tab-select')!;
+      const shown = appTabs.active;
+      const pointAt = document.elementFromPoint;
+      document.elementFromPoint = () =>
+        to.classList.contains('app-sidebar-tab') ? to.querySelector('.app-sidebar-tab-select') : to;
+      await fireEvent.pointerDown(button, { button: 0, pointerId: 1, clientY: 0 });
+      await fireEvent.pointerMove(button, { pointerId: 1, clientY: -10 });
+      expect(from).toHaveClass('dragging');
+      await fireEvent.pointerUp(button, { pointerId: 1, clientY: -10 });
+      await fireEvent.click(button);
+      document.elementFromPoint = pointAt;
+      expect(appTabs.active).toBe(shown);
     };
     // Open's last row dropped on its first: before it
     await drag(row(container, '/projects/a/reviews'), row(container, '/projects/a/kanban'));
@@ -144,6 +143,25 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     expect(rows(container, 'pinned')).toEqual(['ALP - Inbox']);
     expect(rows(container, 'open')).toEqual(['Beta - Tasks', 'ALP - Tasks', 'ALP - Code Reviews']);
     expect(appTabs.tabs.map((t) => !!t.pinned)).toEqual([true, false, false, false]);
+  });
+
+  it('a press that moves less than the threshold is a click, not a drag; a drag let go outside the sections moves nothing', async () => {
+    const { container } = render(Sidebar);
+    const button = tabOf(container, '/projects/b/kanban');
+    await fireEvent.pointerDown(button, { button: 0, pointerId: 1, clientY: 0 });
+    await fireEvent.pointerMove(button, { pointerId: 1, clientY: 3 });
+    expect(row(container, '/projects/b/kanban')).not.toHaveClass('dragging');
+    await fireEvent.pointerUp(button, { pointerId: 1, clientY: 3 });
+    await fireEvent.click(button);
+    expect(appTabs.current?.address).toBe('/projects/b/kanban');
+    const before = appTabs.tabs.map((t) => t.address);
+    const pointAt = document.elementFromPoint;
+    document.elementFromPoint = () => document.body;
+    await fireEvent.pointerDown(button, { button: 0, pointerId: 1, clientY: 0 });
+    await fireEvent.pointerMove(button, { pointerId: 1, clientY: 40 });
+    await fireEvent.pointerUp(button, { pointerId: 1, clientY: 40 });
+    document.elementFromPoint = pointAt;
+    expect(appTabs.tabs.map((t) => t.address)).toEqual(before);
   });
 
   it('the arrows on its edge resize it, kept within bounds', async () => {

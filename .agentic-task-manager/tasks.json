@@ -21403,13 +21403,13 @@
       "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §4 and §9.2.\n\nIn the project-focused layout, each tab shows the webapp's header and item tabs, with + on All projects. The scope selector and the sidebar are removed from this layout (§7).\n\n## Tests\nComponent tests and e2e specs, WebKit-tagged where the layout could differ.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-305851ffd103"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T05:55:09Z",
+      "updated_at": "2026-12-01T06:53:08Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21431,15 +21431,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T05:55:09Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T05:55:09Z",
           "kind": "review",
           "text": "CR-213: Project-focused layout in the app",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T06:52:50Z",
+          "kind": "note",
+          "text": "Approved: in CR-213 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T06:53:08Z",
+          "kind": "outcome",
+          "text": "Approved on CR-213: the project-focused layout, the webapp page in each tab with the chevron and item tabs, + on All projects.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T05:55:09Z",
+          "to": "2026-12-01T06:52:50Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T06:53:08Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305a652b601a",
@@ -21588,13 +21608,13 @@
       "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §5 and §9.5.\n\nThe tab-focused sidebar: New Tab, the Pinned and Open sections and their rows, dragging between sections, the right-click items, and the rail when the sidebar is hidden. Grouping as the design's §8.3 proposes.\n\n## Tests\nComponent tests; e2e specs, tagged `@webkit` for the sidebar's layout.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "in_progress",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-305851ffd103"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T06:13:17Z",
+      "updated_at": "2026-12-01T06:59:19Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21606,7 +21626,7 @@
         }
       ],
       "sprint": "Tab Focused Layout",
-      "started_at": "2026-12-01T05:55:25Z",
+      "started_at": "2026-12-01T06:59:19Z",
       "started_by": "claude:c8e6a7cf",
       "commit": "a329c5a319b189d3c4cac51b092b2cefbc237d64",
       "code_reviews": [
@@ -21615,14 +21635,25 @@
           "ref": "CR-214"
         }
       ],
-      "review_requested_at": "2026-12-01T06:13:17Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T06:13:17Z",
           "kind": "review",
           "text": "CR-214: Tab-focused sidebar: New Tab, Pinned and Open",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T06:57:22Z",
+          "kind": "note",
+          "text": "Approved: in CR-214 (round 1)",
+          "by": "Hakan Serce"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T06:13:17Z",
+          "to": "2026-12-01T06:57:22Z",
+          "outcome": "approved"
         }
       ]
     },

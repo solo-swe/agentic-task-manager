@@ -116,35 +116,75 @@
     tabs.close(tab.id);
   }
 
-  // Dragging a row: within its section, or into the other (pinning or unpinning it). Dropped on a row, it goes before
-  // that row; on a section's free space, at its end
+  // Dragging a row (CR-214): within its section, or into the other (pinning or unpinning it), with the pointer, as the
+  // strip's tabs are (T-532): WebKit, the app's webview, never starts HTML5 drag and drop from a button, and the
+  // window's own drop handling shows a copy cursor over it. Over a row's upper half, it lands before that row; over its
+  // lower half, after it; over a section's free space, at its end
+  const THRESHOLD = 5;
+  let press: { id: string; y: number; pointer: number } | null = null;
   let dragged = $state<string | null>(null);
   let over = $state<{ pinned: boolean; at: number } | null>(null);
-  function ondragstart(e: DragEvent, tab: AppTab) {
-    dragged = tab.id;
-    e.dataTransfer?.setData('text/plain', tab.id);
-    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+  /** A drag just ended: the click the browser may send after it isn't a select */
+  let justDragged = false;
+
+  /** Where a row dropped at the point (`x`, `y`) would go, or none outside the sections */
+  function targetAt(x: number, y: number): { pinned: boolean; at: number } | null {
+    const hit = document.elementFromPoint(x, y);
+    const sectionEl = hit?.closest<HTMLElement>('.app-sidebar-section');
+    if (!sectionEl) return null;
+    const pinned = sectionEl.id === 'app-sidebar-pinned';
+    const list = pinned ? sections.pinned : sections.open;
+    const rowEl = hit?.closest<HTMLElement>('.app-sidebar-tab');
+    if (!rowEl) return { pinned, at: list.length };
+    const index = list.findIndex((t) => t.id === rowEl.dataset.tab);
+    const box = rowEl.getBoundingClientRect();
+    return { pinned, at: index + (y > box.top + box.height / 2 ? 1 : 0) };
   }
-  function ondragover(e: DragEvent, pinned: boolean, at: number) {
-    if (!dragged) return;
-    e.preventDefault();
-    e.stopPropagation();
-    over = { pinned, at };
+
+  // A press follows the pointer on the window until it is let go: wherever the pointer goes, over a row, a section's
+  // free space or out of the sidebar
+  function onrowpointerdown(e: PointerEvent, tab: AppTab) {
+    if (e.button !== 0) return;
+    justDragged = false;
+    press = { id: tab.id, y: e.clientY, pointer: e.pointerId };
+    window.addEventListener('pointermove', onrowpointermove);
+    window.addEventListener('pointerup', onrowpointerup);
+    window.addEventListener('pointercancel', onrowpointerup);
   }
-  function ondrop(e: DragEvent, pinned: boolean, at: number) {
-    if (!dragged) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const section = pinned ? sections.pinned : sections.open;
-    const from = section.findIndex((t) => t.id === dragged);
+  onMount(() => () => stopFollowing());
+  function stopFollowing() {
+    window.removeEventListener('pointermove', onrowpointermove);
+    window.removeEventListener('pointerup', onrowpointerup);
+    window.removeEventListener('pointercancel', onrowpointerup);
+  }
+  function onrowpointermove(e: PointerEvent) {
+    if (!press || e.pointerId !== press.pointer) return;
+    if (dragged === null && Math.abs(e.clientY - press.y) < THRESHOLD) return;
+    dragged = press.id;
+    over = targetAt(e.clientX, e.clientY);
+  }
+  function onrowpointerup(e: PointerEvent) {
+    if (!press || e.pointerId !== press.pointer) return;
+    stopFollowing();
+    const id = dragged;
+    const target = over;
+    press = null;
+    dragged = null;
+    over = null;
+    if (id === null) return;
+    justDragged = true;
+    if (!target) return;
+    const list = target.pinned ? sections.pinned : sections.open;
+    const from = list.findIndex((t) => t.id === id);
     // Within its own section, a row moved down leaves a gap above where it lands
-    tabs.place(dragged, pinned, from >= 0 && from < at ? at - 1 : at);
-    dragged = null;
-    over = null;
+    tabs.place(id, target.pinned, from >= 0 && from < target.at ? target.at - 1 : target.at);
   }
-  function ondragend() {
-    dragged = null;
-    over = null;
+  function onrowclick(tab: AppTab) {
+    if (justDragged) {
+      justDragged = false;
+      return;
+    }
+    tabs.select(tab.id);
   }
 
   // The edge: dragged, or the arrows with it focused, resizes the sidebar
@@ -183,8 +223,6 @@
     aria-label={label}
     aria-orientation="vertical"
     tabindex="-1"
-    ondragover={(e) => ondragover(e, pinned, list.length)}
-    ondrop={(e) => ondrop(e, pinned, list.length)}
   >
     {#each list as tab, index (tab.id)}
       {@const shown = shownOf(tab)}
@@ -200,12 +238,7 @@
         data-address={tab.address}
         title={shown.title}
         role="presentation"
-        draggable="true"
         style:--project-color={color}
-        ondragstart={(e) => ondragstart(e, tab)}
-        ondragover={(e) => ondragover(e, pinned, index)}
-        ondrop={(e) => ondrop(e, pinned, index)}
-        {ondragend}
       >
         <!-- The tab itself, over the whole row (Enter and Space show it, as a button's click), named by its title; the
              right-click menu finds it by its ID, as the strip's -->
@@ -216,8 +249,9 @@
           aria-selected={active}
           aria-labelledby="{TAB_ID_PREFIX}{tab.id}-label"
           tabindex={active ? 0 : -1}
-          onclick={() => tabs.select(tab.id)}
+          onclick={() => onrowclick(tab)}
           onauxclick={(e) => onrowauxclick(e, tab)}
+          onpointerdown={(e) => onrowpointerdown(e, tab)}
         ></button>
         {#if color}<span class="app-sidebar-tab-mark" aria-hidden="true"></span>{/if}
         <span class="app-sidebar-icon"><Icon name={shown.icon} size={16} /></span>
@@ -513,6 +547,9 @@
   }
   .app-sidebar-tab.dragging {
     opacity: 0.5;
+  }
+  .app-sidebar-tab.dragging .app-sidebar-tab-select {
+    cursor: grabbing;
   }
   /* Where a dragged row would land: a line above the row it goes before */
   .app-sidebar-tab.drop-before {

@@ -1180,7 +1180,8 @@ test.describe('the dashboard in the atm app', () => {
     },
   );
 
-  test('the tab-focused sidebar’s rows drag within their section and between Pinned and Open (ATM-807)', async ({
+  // With the pointer (CR-214: HTML5 drag and drop never started in the app's WebKit); in WebKit too
+  test('the tab-focused sidebar’s rows drag within their section and between Pinned and Open (ATM-807) @webkit', async ({
     page,
     tasksServer,
   }) => {
