@@ -22853,14 +22853,14 @@
       "description": "Hakan pins tabs, and the next time the app opens they show as unpinned. He switches between `tauri dev` and an older installed app.\n\n## Look into\n- Both builds have the identifier `com.solo-swe.atm`, so they share `app_data_dir()` and the one saved-tabs file (`app/src-tauri/src/session.rs`). An installed app from before ATM-808 doesn't know `pinned` (`#[serde(default)]`) and writes the file back without it: the pins are lost the next time it saves. Confirm this is the cause, or find the real one: the save after pinning (`save_tabs`), the order of saves at quit, the dashboard's `app-tabs.svelte.ts` sending the pinned count.\n\n## Change\n- If the dev and the installed app share the file: `tauri dev` keeps its tabs apart (its own file name or folder in a debug build), so neither overwrites the other's.\n- If pinning itself isn't saved (or not at quit), fix that.\n\n## Tests\nA session test for whatever the cause was (a file round trip keeping `pinned`; a debug build's file apart).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [],
       "files": [
         "app/src-tauri/src/session.rs",
         "dashboard/src/lib/app-tabs.svelte.ts"
       ],
       "created_at": "2026-12-01T17:03:53Z",
-      "updated_at": "2026-12-01T17:03:53Z",
+      "updated_at": "2026-12-01T17:05:26Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22871,7 +22871,18 @@
       ],
       "sprint": "Tab Focused Layout",
       "review": "async",
-      "number": 826
+      "number": 826,
+      "started_at": "2026-12-01T17:04:00Z",
+      "started_by": "claude:c8e6a7cf",
+      "skipped_at": "2026-12-01T17:05:26Z",
+      "notes": [
+        {
+          "at": "2026-12-01T17:05:26Z",
+          "kind": "note",
+          "text": "Skipped: Only the old installed app: it predates pins (ATM-808) and saves the shared windows.json without them. Goes away once 0.46.0 is installed; a separate dev file is not a fix for real version mixes, so nothing changed.",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a23290-17a4-75be-808b-390125c9bd00",
