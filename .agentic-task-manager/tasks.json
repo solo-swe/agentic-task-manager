@@ -21417,7 +21417,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T01:14:36Z",
+      "updated_at": "2026-12-01T01:32:53Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21430,7 +21430,8 @@
       ],
       "sprint": "Tab Focused Layout",
       "started_at": "2026-12-01T01:14:36Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "85ee8b21dff66fa724afc426963c9267cda3edae"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305befdba34a",

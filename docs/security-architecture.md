@@ -1531,6 +1531,13 @@ review's own commits of a range, its tree rebuilt from the round before's (docs/
   other tasks' commits out and to commit with `atm vcs commit`, which they already do. Nothing new to run, fetch or
   read (§3.3: a written review, no sandbox run).
 
+**A task's own page (ATM-805).** One more page path, `/projects/<id>/tasks/<key>` (and under `/w/<w>`), answered
+with the same page and CSP as `/` (I13), matched by `PAGE_PATH` and atm-api's `pages.rs` (the key letters, digits, `-`
+and `.`, at most 64, as a review's reference; nothing deeper), so no file is looked up by it. The key is the page's
+input as `?task=` is: found among the loaded tasks (`findTask`), never fetched, evaluated or written as markup; one that
+names no task says so in text. The page shows what the details panel shows, through the same component. No new route,
+command or field.
+
 **Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record
 their invariants in the entries above as they landed. Together:
 
