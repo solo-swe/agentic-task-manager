@@ -272,6 +272,27 @@ fn vocab(command: VocabCommand, ctx: Context, cwd: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The status's inbox lines, for the person (ATM-760, ATM-810): the open items and the questions waiting on you here,
+/// then each other project whose inbox asks about what this one left there; none when there is nothing
+fn inbox_lines(open: usize, questions: usize, asked_elsewhere: &[(String, usize)]) -> Vec<String> {
+    let mut lines = Vec::new();
+    if open > 0 || questions > 0 {
+        let waiting = match questions {
+            0 => String::new(),
+            1 => ", 1 question waiting on you".into(),
+            n => format!(", {n} questions waiting on you"),
+        };
+        lines.push(format!("Inbox: {open} open{waiting} (/atm-triage-inbox)"));
+    }
+    for (other, count) in asked_elsewhere {
+        lines.push(format!(
+            "{other}'s inbox has {count} question{} about what you left there (atm inbox list --project {other} --mine)",
+            if *count == 1 { "" } else { "s" }
+        ));
+    }
+    lines
+}
+
 /// Run a project command in `cwd`.
 ///
 /// # Errors
@@ -305,9 +326,23 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 project_stats(&project, &StatsQuery::default(), now)?["forecast"].clone();
             // The inbox's open items (ATM-760, docs/inbox-design.md §5): a line for the person; never the loop's
             let inbox_open = atm_lib::inbox::open_count(&project)?;
+            // Questions waiting on the requester (ATM-810, docs/inbox-replies-design.md §4): this project's own, and
+            // other registered projects' about what this one left there
+            let questions = atm_lib::inbox::questions_waiting(&project)?;
+            let asked_elsewhere = atm_lib::inbox::asked_elsewhere(&project).unwrap_or_default();
             if let Some(report) = status.report.as_object_mut() {
                 report.insert("forecast".into(), forecast.clone());
                 report.insert("inbox_open".into(), serde_json::json!(inbox_open));
+                report.insert("inbox_questions".into(), serde_json::json!(questions));
+                report.insert(
+                    "inbox_asked_elsewhere".into(),
+                    serde_json::json!(
+                        asked_elsewhere
+                            .iter()
+                            .map(|(project, questions)| serde_json::json!({"project": project, "questions": questions}))
+                            .collect::<Vec<_>>()
+                    ),
+                );
             }
             if ctx.json {
                 print_json(&status.report);
@@ -333,8 +368,8 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 if let Some(line) = forecast_line(&forecast) {
                     crate::output::emit(&labels.text(&line));
                 }
-                if inbox_open > 0 {
-                    crate::output::emit(&format!("Inbox: {inbox_open} open (/atm-triage-inbox)"));
+                for line in inbox_lines(inbox_open, questions, &asked_elsewhere) {
+                    crate::output::emit(&line);
                 }
                 if let Some(warning) = shared {
                     crate::output::emit(&format!(

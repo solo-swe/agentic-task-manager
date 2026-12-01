@@ -24,6 +24,21 @@ pub struct Text {
     text_file: Option<String>,
 }
 
+/// What a reply is: one of a note, a question, or an answer to question `r<n>`.
+#[derive(Debug, Args)]
+#[group(required = true, multiple = false)]
+pub struct ReplyKindArg {
+    /// A note: what was decided, or is in mind
+    #[arg(long)]
+    note: bool,
+    /// A question to the item's requester (an open item only)
+    #[arg(long)]
+    question: bool,
+    /// An answer to the item's question r<n>
+    #[arg(long, value_name = "r<n>")]
+    answer: Option<String>,
+}
+
 /// The inbox commands.
 #[derive(Debug, Subcommand)]
 pub enum InboxCommand {
@@ -90,6 +105,31 @@ pub enum InboxCommand {
         /// A task made from it (its key); repeat for each
         #[arg(long = "task", value_name = "KEY", required = true)]
         tasks: Vec<String>,
+        /// The decision, written in the item's thread as a note (Markdown)
+        #[arg(long, conflicts_with = "note_file")]
+        note: Option<String>,
+        /// The decision's note, from a file
+        #[arg(long, value_name = "FILE")]
+        note_file: Option<String>,
+        #[arg(long)]
+        agent: Option<String>,
+    },
+    /// Reply on an item (docs/inbox-replies-design.md): a note, a question to its requester, or an answer to one
+    Reply {
+        /// The item (IN-3; KEY:IN-3 for another registered project's, to answer what you left there)
+        item: String,
+        #[command(flatten)]
+        kind: ReplyKindArg,
+        /// The reply (Markdown)
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        /// The reply, from a file
+        #[arg(long, value_name = "FILE")]
+        body_file: Option<String>,
+        /// Another registered project's inbox (its key or ID): answering a question on an item this project left
+        /// there
+        #[arg(long, value_name = "KEY")]
+        project: Option<String>,
         #[arg(long)]
         agent: Option<String>,
     },
@@ -162,7 +202,8 @@ fn tasks_line(item: &Value) -> String {
         .unwrap_or_default()
 }
 
-/// One line per item: its ID, its state, its title, and what became of it
+/// One line per item: its ID, its state, its title, what became of it, and its thread's state (ATM-810): a question
+/// waiting on its requester, else how many replies
 fn line(item: &Value) -> String {
     let state = field(item, "state");
     let outcome = match state {
@@ -170,7 +211,53 @@ fn line(item: &Value) -> String {
         "injected" => format!(" → {}", tasks_line(item)),
         _ => String::new(),
     };
-    format!("{}  {state}  {}{outcome}", field(item, "id"), title(item))
+    let replies = atm_common::inbox::replies_of(item).len();
+    let open = item
+        .get("open_questions")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let thread = if item.get("waiting_on_requester") == Some(&json!(true)) {
+        format!(
+            " · {open} question{} waiting on the requester",
+            if open == 1 { "" } else { "s" }
+        )
+    } else if replies > 0 {
+        format!(
+            " · {replies} repl{}",
+            if replies == 1 { "y" } else { "ies" }
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "{}  {state}  {}{outcome}{thread}",
+        field(item, "id"),
+        title(item)
+    )
+}
+
+/// An item's thread, a reply a block: its ID, kind, who (and from where), when, then its text indented
+fn print_thread(item: &Value) {
+    for reply in atm_common::inbox::replies_of(item) {
+        let kind = match (field(reply, "kind"), field(reply, "answers")) {
+            ("answer", question) => format!("answer to {question}"),
+            ("question", _) if reply.get("open") == Some(&json!(true)) => "question (open)".into(),
+            (kind, _) => kind.to_string(),
+        };
+        let from = match field(reply, "from_project") {
+            "" => String::new(),
+            project => format!(", from {project}"),
+        };
+        println!(
+            "  {}  {kind} · {}{from} · {}",
+            field(reply, "id"),
+            field(reply, "by"),
+            field(reply, "at")
+        );
+        for text in field(reply, "body").lines() {
+            println!("      {text}");
+        }
+    }
 }
 
 /// The project an inbox is read from (ATM-773): this one, or the user's registered one `project` names (its key or
@@ -309,6 +396,72 @@ fn show(ctx: Context, cwd: &Path, item: &str, project: Option<&str>) -> Result<(
     for text in field(&item, "text").lines() {
         println!("  {text}");
     }
+    if !atm_common::inbox::replies_of(&item).is_empty() {
+        println!();
+        print_thread(&item);
+    }
+    Ok(())
+}
+
+/// A reply's body: given, or from a file
+fn body_of(body: Option<String>, file: Option<String>, cwd: &Path, option: &str) -> Result<String> {
+    match (body, file) {
+        (Some(body), _) => Ok(body),
+        (None, Some(file)) => crate::option_file::read_option_file(cwd, option, &file),
+        (None, None) => Err(Error::Invalid(format!(
+            "give the reply's text: --body, or --{option} with it"
+        ))),
+    }
+}
+
+/// `atm inbox reply` (ATM-810): a note, a question or an answer on an item of this project's inbox, or, with
+/// `--project` (`KEY:IN-3`), an answer on an item this project left in another registered project's
+struct ReplyTo {
+    item: String,
+    kind: ReplyKindArg,
+    body: String,
+    project: Option<String>,
+    agent: Option<String>,
+}
+
+fn reply(ctx: Context, cwd: &Path, to: &ReplyTo) -> Result<()> {
+    let (id, project) = item_and_project(&to.item, to.project.as_deref())?;
+    let (kind, answers) = match (&to.kind.answer, to.kind.question) {
+        (Some(question), _) => (
+            atm_common::inbox::ReplyKind::Answer,
+            Some(question.as_str()),
+        ),
+        (None, true) => (atm_common::inbox::ReplyKind::Question, None),
+        (None, false) => (atm_common::inbox::ReplyKind::Note, None),
+    };
+    let here = Project::open(cwd)?;
+    let (mut target, from) = match project {
+        None => (here, None),
+        Some(name) => {
+            let from = inbox::project_name(&here)?;
+            let folder = atm_lib::foreign::registered_project(name, here.root())?;
+            (Project::open(&folder)?, Some(from))
+        }
+    };
+    target = target.with_actor(Some(agent_identity(to.agent.as_deref(), cwd)));
+    if ctx.dry(&format!("reply on {id} ({})", kind.as_str())) {
+        return Ok(());
+    }
+    let reply = inbox::reply(&mut target, id, kind, answers, &to.body, from.as_deref())?;
+    if ctx.json {
+        print_json(&reply);
+    } else {
+        println!(
+            "{}: {} {}",
+            id.to_ascii_uppercase(),
+            field(&reply, "id"),
+            match kind {
+                atm_common::inbox::ReplyKind::Answer =>
+                    format!("answers {}", answers.unwrap_or_default()),
+                other => other.as_str().to_string(),
+            }
+        );
+    }
     Ok(())
 }
 
@@ -343,6 +496,33 @@ fn add_elsewhere(
             title(&item)
         );
     }
+    Ok(())
+}
+
+/// `atm inbox inject`: the tasks an open item became, and with `note`, the decision in its thread (ATM-810)
+fn inject(
+    ctx: Context,
+    cwd: &Path,
+    item: &str,
+    tasks: &[String],
+    note: Option<&str>,
+    agent: Option<&str>,
+) -> Result<()> {
+    if ctx.dry(&format!("record that {item} became {}", tasks.join(", "))) {
+        return Ok(());
+    }
+    let item = inbox::inject(&mut opened(cwd, agent)?, item, tasks, note)?;
+    let keys = item
+        .get("tasks")
+        .and_then(Value::as_array)
+        .map(|t| {
+            t.iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default();
+    report(ctx, &item, &format!("injected → {keys}"));
     Ok(())
 }
 
@@ -407,22 +587,36 @@ pub fn run(command: InboxCommand, ctx: Context, cwd: &Path) -> Result<()> {
             let item = inbox::discard(&mut opened(cwd, agent.as_deref())?, &item, &reason)?;
             report(ctx, &item, &format!("discarded · {reason}"));
         }
-        InboxCommand::Inject { item, tasks, agent } => {
-            if ctx.dry(&format!("record that {item} became {}", tasks.join(", "))) {
-                return Ok(());
-            }
-            let item = inbox::inject(&mut opened(cwd, agent.as_deref())?, &item, &tasks)?;
-            let keys = item
-                .get("tasks")
-                .and_then(Value::as_array)
-                .map(|t| {
-                    t.iter()
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                })
-                .unwrap_or_default();
-            report(ctx, &item, &format!("injected → {keys}"));
+        InboxCommand::Inject {
+            item,
+            tasks,
+            note,
+            note_file,
+            agent,
+        } => {
+            let note = match (note, note_file) {
+                (None, None) => None,
+                (note, file) => Some(body_of(note, file, cwd, "note-file")?),
+            };
+            inject(ctx, cwd, &item, &tasks, note.as_deref(), agent.as_deref())?;
+        }
+        InboxCommand::Reply {
+            item,
+            kind,
+            body,
+            body_file,
+            project,
+            agent,
+        } => {
+            let body = body_of(body, body_file, cwd, "body-file")?;
+            let to = ReplyTo {
+                item,
+                kind,
+                body,
+                project,
+                agent,
+            };
+            reply(ctx, cwd, &to)?;
         }
         InboxCommand::Restore { item, agent } => {
             if ctx.dry(&format!("restore {item}")) {

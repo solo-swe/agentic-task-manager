@@ -775,7 +775,13 @@
       "description": "The project's inbox (ATM-761): how many items wait to be triaged, the Inbox item's badge; absent from an older server",
       "additionalProperties": false,
       "required": ["open"],
-      "properties": { "open": { "type": "integer" } }
+      "properties": {
+        "open": { "type": "integer" },
+        "questions": {
+          "type": "integer",
+          "description": "Open items of this project's own (no from_project) with a question waiting on their requester (ATM-810); absent from an older server"
+        }
+      }
     },
     "OverviewProgress": {
       "type": "object",

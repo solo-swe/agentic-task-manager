@@ -332,7 +332,7 @@ describe('serve', () => {
       // The card's line (T-255): no creation times, no work recorded
       stats: { started: null, tasks: 8, agent_minutes: 0 },
       // No inbox yet (ATM-761)
-      inbox: { open: 0 },
+      inbox: { open: 0, questions: 0 },
     });
     assert.deepEqual(
       [byId.eeee5555.summary.percent, byId.eeee5555.summary.recent_sprints, byId.eeee5555.summary.last_activity],
@@ -357,7 +357,10 @@ describe('serve', () => {
     assert.equal(runAtm(['inbox', 'add', 'Later'], root, { ...env, ATM_AGENT: 'Ana' }).code, 0);
     const noted = await fetch(url, { headers: { 'If-None-Match': before } });
     assert.equal(noted.status, 200);
-    assert.deepEqual((await noted.json()).projects.find((p) => p.id === 'abcd1234').summary.inbox, { open: 1 });
+    assert.deepEqual((await noted.json()).projects.find((p) => p.id === 'abcd1234').summary.inbox, {
+      open: 1,
+      questions: 0,
+    });
     atm(['service', 'stop'], root);
   });
 

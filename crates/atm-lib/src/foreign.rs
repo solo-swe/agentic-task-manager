@@ -344,6 +344,16 @@ pub fn registered_project(name: &str, except: Option<&Path>) -> Result<PathBuf> 
     }
 }
 
+/// Every registered project but the one at `except`, opened as far as it can be; one that can't be is left out
+/// (ATM-810: the questions other projects' inboxes ask about what this one left there).
+#[must_use]
+pub fn other_projects(except: Option<&Path>) -> Vec<Project> {
+    registered(except)
+        .into_iter()
+        .filter_map(|o| Project::open_tolerant(&o.folder).ok())
+        .collect()
+}
+
 /// The registered projects (but the one at `except`) whose key (`meta.key`) is `key`, in any case.
 #[must_use]
 pub fn projects_with_key(key: &str, except: Option<&Path>) -> Vec<Project> {

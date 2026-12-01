@@ -982,6 +982,342 @@
     "expect": { "stdoutIncludes": ["\"inbox_open\": 0"] }
   },
   {
+    "name": "inbox reply (ATM-810): an agent asks, the requester answers; show prints the thread, the question answered",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/inbox.json": {
+          "version": 1,
+          "next": 2,
+          "items": [
+            {
+              "id": "IN-1",
+              "text": "Filter the board by project",
+              "state": "created",
+              "created_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana"
+            }
+          ]
+        }
+      },
+      "commands": [
+        [
+          "sh",
+          "-c",
+          "ATM_AGENT=claude:abc ATM_NOW=2026-11-24T10:00:00Z \"$ATM\" inbox reply IN-1 --question --body 'Per browser or per project?'"
+        ],
+        [
+          "sh",
+          "-c",
+          "ATM_AGENT=Ana ATM_NOW=2026-11-24T11:00:00Z \"$ATM\" inbox reply IN-1 --answer r1 --body 'Per browser.'"
+        ]
+      ]
+    },
+    "args": ["inbox", "show", "IN-1"],
+    "expect": {
+      "stdoutIncludes": [
+        "IN-1  created  Filter the board by project · 2 replies",
+        "  r1  question · claude:abc · 2026-11-24T10:00:00Z\n      Per browser or per project?",
+        "  r2  answer to r1 · Ana · 2026-11-24T11:00:00Z\n      Per browser."
+      ],
+      "files": {
+        ".agentic-task-manager/inbox.json": {
+          "version": 1,
+          "next": 2,
+          "items": [
+            {
+              "id": "IN-1",
+              "text": "Filter the board by project",
+              "state": "created",
+              "created_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "replies": [
+                {
+                  "id": "r1",
+                  "kind": "question",
+                  "by": "claude:abc",
+                  "at": "2026-11-24T10:00:00Z",
+                  "body": "Per browser or per project?"
+                },
+                {
+                  "id": "r2",
+                  "kind": "answer",
+                  "by": "Ana",
+                  "at": "2026-11-24T11:00:00Z",
+                  "body": "Per browser.",
+                  "answers": "r1"
+                }
+              ],
+              "updated_at": "2026-11-24T11:00:00Z"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "inbox reply: an open question shows on list and show, and --json says it is open",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/inbox.json": {
+          "version": 1,
+          "next": 2,
+          "items": [
+            {
+              "id": "IN-1",
+              "text": "An idea",
+              "state": "created",
+              "created_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "replies": [
+                { "id": "r1", "kind": "question", "by": "claude:abc", "at": "2026-11-24T10:00:00Z", "body": "Which?" }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "args": ["inbox", "show", "IN-1", "--json"],
+    "expect": {
+      "stdoutIncludes": ["\"open\": true", "\"waiting_on_requester\": true", "\"open_questions\": [\n    \"r1\"\n  ]"]
+    }
+  },
+  {
+    "name": "inbox list marks an item whose question waits on its requester",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/inbox.json": {
+          "version": 1,
+          "next": 2,
+          "items": [
+            {
+              "id": "IN-1",
+              "text": "An idea",
+              "state": "created",
+              "created_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "replies": [
+                { "id": "r1", "kind": "question", "by": "claude:abc", "at": "2026-11-24T10:00:00Z", "body": "Which?" }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "args": ["inbox", "list"],
+    "expect": { "stdoutIncludes": ["IN-1  created  An idea · 1 question waiting on the requester"] }
+  },
+  {
+    "name": "inbox reply refuses: another agent answering here, a question on a decided item, an answer to no question",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/inbox.json": {
+          "version": 1,
+          "next": 3,
+          "items": [
+            {
+              "id": "IN-1",
+              "text": "a",
+              "state": "created",
+              "created_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "replies": [{ "id": "r1", "kind": "question", "by": "Ana", "at": "2026-11-24T10:00:00Z", "body": "?" }]
+            },
+            {
+              "id": "IN-2",
+              "text": "b",
+              "state": "discarded",
+              "reason": "duplicate",
+              "created_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana"
+            }
+          ]
+        }
+      },
+      "commands": [
+        [
+          "sh",
+          "-c",
+          "ATM_AGENT=claude:abc \"$ATM\" inbox reply IN-1 --answer r1 --body x 2>&1 | grep -q 'only IN-1.s requester or a person'"
+        ],
+        [
+          "sh",
+          "-c",
+          "ATM_AGENT=Ana \"$ATM\" inbox reply IN-2 --question --body x 2>&1 | grep -q 'is discarded: only a'"
+        ]
+      ]
+    },
+    "env": { "ATM_AGENT": "Ana" },
+    "args": ["inbox", "reply", "IN-1", "--answer", "r7", "--body", "x"],
+    "expect": { "exit": 1, "stderrIncludes": ["IN-1 has no question r7"] }
+  },
+  {
+    "name": "inbox reply needs one kind, and a body",
+    "setup": {
+      "files": { ".agentic-task-manager/tasks.json": { "tasks": [] } }
+    },
+    "env": { "ATM_AGENT": "Ana" },
+    "args": ["inbox", "reply", "IN-1", "--note"],
+    "expect": { "exit": 2, "stderrIncludes": ["give the reply's text"] }
+  },
+  {
+    "name": "inbox inject --note: the decision in the item's thread",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": [{ "id": "T-001", "name": "Made", "status": "todo" }]
+        },
+        ".agentic-task-manager/inbox.json": {
+          "version": 1,
+          "next": 2,
+          "items": [
+            {
+              "id": "IN-1",
+              "text": "an idea",
+              "state": "created",
+              "created_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana"
+            }
+          ]
+        }
+      }
+    },
+    "env": { "ATM_AGENT": "claude:abc", "ATM_NOW": "2026-11-24T12:00:00Z" },
+    "args": ["inbox", "inject", "IN-1", "--task", "T-001", "--note", "One task for now.", "--json"],
+    "expect": {
+      "stdoutIncludes": [
+        "\"state\": \"injected\"",
+        "\"kind\": \"note\"",
+        "\"body\": \"One task for now.\"",
+        "\"by\": \"claude:abc\""
+      ]
+    }
+  },
+  {
+    "name": "inbox reply --project: an agent of the project that left the item answers its question there",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": { "id": "lfb00001", "key": "LFB" },
+          "tasks": []
+        },
+        "atm/.agentic-task-manager/tasks.json": {
+          "meta": { "id": "atm00001", "key": "ATM" },
+          "tasks": []
+        },
+        "atm/.agentic-task-manager/inbox.json": {
+          "version": 1,
+          "next": 2,
+          "items": [
+            {
+              "id": "IN-1",
+              "text": "Your API answers 500",
+              "state": "created",
+              "created_at": "2026-11-24T09:00:00Z",
+              "created_by": "claude:abc",
+              "from_project": "LFB",
+              "replies": [
+                { "id": "r1", "kind": "question", "by": "Hakan", "at": "2026-11-24T10:00:00Z", "body": "Which route?" }
+              ]
+            }
+          ]
+        }
+      },
+      "commands": [["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace add-project default atm"]]
+    },
+    "env": { "ATM_AGENT": "claude:def", "ATM_NOW": "2026-11-24T11:00:00Z" },
+    "args": ["inbox", "reply", "ATM:IN-1", "--answer", "r1", "--body", "POST /v1/items"],
+    "expect": {
+      "stdout": "IN-1: r2 answers r1\n",
+      "files": {
+        "atm/.agentic-task-manager/inbox.json": {
+          "version": 1,
+          "next": 2,
+          "items": [
+            {
+              "id": "IN-1",
+              "text": "Your API answers 500",
+              "state": "created",
+              "created_at": "2026-11-24T09:00:00Z",
+              "created_by": "claude:abc",
+              "from_project": "LFB",
+              "replies": [
+                { "id": "r1", "kind": "question", "by": "Hakan", "at": "2026-11-24T10:00:00Z", "body": "Which route?" },
+                {
+                  "id": "r2",
+                  "kind": "answer",
+                  "by": "claude:def",
+                  "at": "2026-11-24T11:00:00Z",
+                  "body": "POST /v1/items",
+                  "answers": "r1",
+                  "from_project": "LFB"
+                }
+              ],
+              "updated_at": "2026-11-24T11:00:00Z"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "project status: the questions waiting on you here, and another project's about what this one left there",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": { "id": "lfb00001", "key": "LFB" },
+          "tasks": [{ "id": "T-001", "status": "todo" }]
+        },
+        ".agentic-task-manager/inbox.json": {
+          "version": 1,
+          "next": 2,
+          "items": [
+            {
+              "id": "IN-1",
+              "text": "mine",
+              "state": "created",
+              "created_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "replies": [
+                { "id": "r1", "kind": "question", "by": "claude:abc", "at": "2026-11-24T10:00:00Z", "body": "?" }
+              ]
+            }
+          ]
+        },
+        "atm/.agentic-task-manager/tasks.json": {
+          "meta": { "id": "atm00001", "key": "ATM" },
+          "tasks": []
+        },
+        "atm/.agentic-task-manager/inbox.json": {
+          "version": 1,
+          "next": 2,
+          "items": [
+            {
+              "id": "IN-1",
+              "text": "left by LFB",
+              "state": "created",
+              "created_at": "2026-11-24T09:00:00Z",
+              "created_by": "claude:abc",
+              "from_project": "LFB",
+              "replies": [{ "id": "r1", "kind": "question", "by": "Hakan", "at": "2026-11-24T10:00:00Z", "body": "?" }]
+            }
+          ]
+        }
+      },
+      "commands": [["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace add-project default atm"]]
+    },
+    "args": ["project", "status"],
+    "expect": {
+      "stdoutIncludes": [
+        "Inbox: 1 open, 1 question waiting on you (/atm-triage-inbox)",
+        "ATM's inbox has 1 question about what you left there (atm inbox list --project ATM --mine)"
+      ]
+    }
+  },
+  {
     "name": "vcs commit takes the inbox along with tasks.json",
     "setup": {
       "files": {

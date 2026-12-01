@@ -11,7 +11,9 @@
 //!   still names the old number). As the tasks' renumbering, it is no conflict: the merge goes on.
 //! - `next` is past every item kept.
 
-use atm_common::inbox::{INBOX_VERSION, InboxState, item_id, item_number, next_number, state_of};
+use atm_common::inbox::{
+    INBOX_VERSION, InboxState, item_id, item_number, next_number, reply_id, reply_number, state_of,
+};
 use serde_json::{Map, Value, json};
 
 fn items(doc: &Value) -> Vec<Map<String, Value>> {
@@ -47,11 +49,71 @@ fn text(item: &Map<String, Value>, key: &str) -> String {
         .to_string()
 }
 
-/// One item as both branches changed it
+/// One item as both branches changed it, with both branches' replies (ATM-810)
 fn combined(ours: &Map<String, Value>, theirs: &Map<String, Value>) -> Map<String, Value> {
     if ours == theirs {
         return ours.clone();
     }
+    let mut merged = chosen(ours, theirs);
+    if let Some(replies) = merged_replies(ours, theirs) {
+        merged.insert("replies".into(), replies);
+    }
+    merged
+}
+
+/// An item's thread as both branches have it: every reply of either, by ID, ours first. A reply both added with one
+/// ID but different content (each replied at once) is both: theirs takes the next free ID, as items do. None when
+/// neither has a reply.
+fn merged_replies(ours: &Map<String, Value>, theirs: &Map<String, Value>) -> Option<Value> {
+    let list = |i: &Map<String, Value>| {
+        i.get("replies")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let (our_replies, their_replies) = (list(ours), list(theirs));
+    if our_replies.is_empty() && their_replies.is_empty() {
+        return None;
+    }
+    let reply_key = |r: &Value| {
+        r.get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let mut merged = our_replies.clone();
+    let mut later: Vec<Value> = Vec::new();
+    for reply in their_replies {
+        match merged.iter().find(|r| reply_key(r) == reply_key(&reply)) {
+            Some(same) if *same == reply => {}
+            Some(_) => later.push(reply),
+            None => merged.push(reply),
+        }
+    }
+    let next = merged
+        .iter()
+        .filter_map(|r| r.get("id").and_then(Value::as_str).and_then(reply_number))
+        .max()
+        .map_or(1, |n| n + 1);
+    for (number, mut reply) in (next..).zip(later) {
+        reply["id"] = json!(reply_id(number));
+        merged.push(reply);
+    }
+    // Oldest first, as written
+    merged.sort_by(|a, b| {
+        let at = |r: &Value| {
+            r.get("at")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        at(a).cmp(&at(b))
+    });
+    Some(Value::Array(merged))
+}
+
+/// Which branch's version of one item is taken (its replies are both branches', [`merged_replies`])
+fn chosen(ours: &Map<String, Value>, theirs: &Map<String, Value>) -> Map<String, Value> {
     let injected =
         |i: &Map<String, Value>| state_of(&Value::Object(i.clone())) == Some(InboxState::Injected);
     match (injected(ours), injected(theirs)) {
@@ -245,6 +307,68 @@ mod tests {
         // The other way around
         let (merged, _) = merge_inbox(&base, &theirs, &ours);
         assert_eq!(ids(&merged), ["IN-2"]);
+    }
+
+    /// ATM-810: an item's replies are both branches', by ID; one ID given to two replies keeps both, theirs renumbered
+    #[test]
+    fn replies_on_both_branches_are_all_kept_and_one_id_twice_takes_the_next() {
+        let reply = |id: &str, by: &str, at: &str| json!({"id": id, "kind": "note", "by": by, "at": at, "body": by});
+        let with = |updated: &str, replies: Value| {
+            let mut i = item("IN-1", "created", updated);
+            i["replies"] = replies;
+            i
+        };
+        let base = doc(&[with(
+            "a",
+            json!([reply("r1", "Hakan", "2026-11-24T10:00:00Z")]),
+        )]);
+        let ours = doc(&[with(
+            "b",
+            json!([
+                reply("r1", "Hakan", "2026-11-24T10:00:00Z"),
+                reply("r2", "claude", "2026-11-24T11:00:00Z")
+            ]),
+        )]);
+        let theirs = doc(&[with(
+            "c",
+            json!([
+                reply("r1", "Hakan", "2026-11-24T10:00:00Z"),
+                reply("r2", "Ana", "2026-11-24T12:00:00Z")
+            ]),
+        )]);
+        let (merged, _) = merge_inbox(&base, &ours, &theirs);
+        let replies = merged["items"][0]["replies"].as_array().unwrap();
+        let summary: Vec<(String, String)> = replies
+            .iter()
+            .map(|r| (text_of(r, "id"), text_of(r, "by")))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("r1".into(), "Hakan".into()),
+                ("r2".into(), "claude".into()),
+                ("r3".into(), "Ana".into())
+            ]
+        );
+        // A reply only one branch added is kept, whichever version of the item wins
+        let theirs = doc(&[with(
+            "z",
+            json!([reply("r1", "Hakan", "2026-11-24T10:00:00Z")]),
+        )]);
+        let (merged, _) = merge_inbox(&base, &ours, &theirs);
+        assert_eq!(
+            merged["items"][0]["updated_at"], "z",
+            "the later change wins"
+        );
+        assert_eq!(merged["items"][0]["replies"].as_array().unwrap().len(), 2);
+    }
+
+    fn text_of(value: &Value, key: &str) -> String {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
     }
 
     #[test]

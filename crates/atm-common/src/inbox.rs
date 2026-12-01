@@ -19,6 +19,121 @@ pub const MAX_TEXT: usize = 20_000;
 pub const MAX_REASON: usize = 500;
 /// An item's ID prefix: `IN-12`.
 const PREFIX: &str = "IN-";
+/// An item's replies, at most (docs/inbox-replies-design.md §2, ATM-810).
+pub const MAX_REPLIES: usize = 200;
+/// A reply's ID prefix, per item: `r3`.
+const REPLY_PREFIX: &str = "r";
+
+/// What a reply on an item is (docs/inbox-replies-design.md §1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplyKind {
+    /// What the one triaging decided, or has in mind.
+    Note,
+    /// A question to the requester: open until an answer names it.
+    Question,
+    /// An answer to a question (its `answers`).
+    Answer,
+}
+
+impl ReplyKind {
+    /// Its name in the file and the commands.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Note => "note",
+            Self::Question => "question",
+            Self::Answer => "answer",
+        }
+    }
+
+    /// The kind named `name`, or none.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "note" => Some(Self::Note),
+            "question" => Some(Self::Question),
+            "answer" => Some(Self::Answer),
+            _ => None,
+        }
+    }
+}
+
+/// The ID of an item's reply number `n`: `r3`.
+#[must_use]
+pub fn reply_id(n: u64) -> String {
+    format!("{REPLY_PREFIX}{n}")
+}
+
+/// The number a reply ID names (`r3`), or none for anything else (`r0`, `R3`, `r`, `3`).
+#[must_use]
+pub fn reply_number(id: &str) -> Option<u64> {
+    let rest = id.strip_prefix(REPLY_PREFIX)?;
+    if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) || rest.starts_with('0') {
+        return None;
+    }
+    rest.parse().ok()
+}
+
+/// An item's replies, oldest first; none when it has none (or they aren't a list).
+#[must_use]
+pub fn replies_of(item: &Value) -> &[Value] {
+    item.get("replies")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// The next reply number of an item: one past its highest.
+#[must_use]
+pub fn next_reply_number(item: &Value) -> u64 {
+    replies_of(item)
+        .iter()
+        .filter_map(|r| r.get("id").and_then(Value::as_str).and_then(reply_number))
+        .max()
+        .map_or(1, |n| n + 1)
+}
+
+/// The IDs of an item's questions no answer names yet, oldest first (derived: nothing is stored for it).
+#[must_use]
+pub fn open_questions(item: &Value) -> Vec<String> {
+    let replies = replies_of(item);
+    let answered = |id: &str| {
+        replies.iter().any(|r| {
+            r.get("kind").and_then(Value::as_str) == Some(ReplyKind::Answer.as_str())
+                && r.get("answers").and_then(Value::as_str) == Some(id)
+        })
+    };
+    replies
+        .iter()
+        .filter(|r| r.get("kind").and_then(Value::as_str) == Some(ReplyKind::Question.as_str()))
+        .filter_map(|r| r.get("id").and_then(Value::as_str))
+        .filter(|id| !answered(id))
+        .map(String::from)
+        .collect()
+}
+
+/// Whether an item waits on its requester: open (created), with a question no answer names yet.
+#[must_use]
+pub fn waits_on_requester(item: &Value) -> bool {
+    state_of(item) == Some(InboxState::Created) && !open_questions(item).is_empty()
+}
+
+/// A reply's body, trimmed, or why it can't be one: empty, or longer than [`MAX_TEXT`] characters.
+///
+/// # Errors
+/// `Invalid`.
+pub fn checked_body(body: &str) -> Result<String> {
+    let body = body.trim();
+    if body.is_empty() {
+        return Err(Error::Invalid("a reply needs some text".into()));
+    }
+    let length = body.chars().count();
+    if length > MAX_TEXT {
+        return Err(Error::Invalid(format!(
+            "a reply is at most {MAX_TEXT} characters ({length} given)"
+        )));
+    }
+    Ok(body.to_string())
+}
 
 /// Where an item is (docs/inbox-design.md §3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -256,6 +371,56 @@ mod tests {
         );
         assert_eq!(next_number(&json!({"items": []})), 1);
         assert_eq!(next_number(&json!({"next": 0})), 1);
+    }
+
+    #[test]
+    fn reply_ids_kinds_and_bodies() {
+        assert_eq!(reply_id(3), "r3");
+        for (id, n) in [("r1", Some(1)), ("r12", Some(12))] {
+            assert_eq!(reply_number(id), n, "{id}");
+        }
+        for id in ["r0", "r01", "r", "R3", "3", "rx", "r-1", ""] {
+            assert_eq!(reply_number(id), None, "{id}");
+        }
+        for kind in [ReplyKind::Note, ReplyKind::Question, ReplyKind::Answer] {
+            assert_eq!(ReplyKind::parse(kind.as_str()), Some(kind));
+        }
+        assert_eq!(ReplyKind::parse("comment"), None);
+        assert_eq!(checked_body("  yes \n").unwrap(), "yes");
+        assert!(checked_body(" ").is_err());
+        assert!(checked_body(&"x".repeat(MAX_TEXT)).is_ok());
+        assert!(checked_body(&"x".repeat(MAX_TEXT + 1)).is_err());
+    }
+
+    #[test]
+    fn open_questions_are_those_no_answer_names_and_an_open_item_with_one_waits() {
+        let item =
+            |state: &str, replies: Value| json!({"id": "IN-1", "state": state, "replies": replies});
+        let thread = json!([
+            {"id": "r1", "kind": "question", "body": "a?"},
+            {"id": "r2", "kind": "note", "body": "n"},
+            {"id": "r3", "kind": "question", "body": "b?"},
+            {"id": "r4", "kind": "answer", "answers": "r1", "body": "a"},
+        ]);
+        let open = item("created", thread.clone());
+        assert_eq!(open_questions(&open), ["r3"]);
+        assert!(waits_on_requester(&open));
+        assert_eq!(next_reply_number(&open), 5);
+        // Decided, the question stays open but nothing waits; none asked, nothing waits
+        assert!(!waits_on_requester(&item("injected", thread)));
+        let quiet = json!({"id": "IN-2", "state": "created"});
+        assert!(open_questions(&quiet).is_empty() && !waits_on_requester(&quiet));
+        assert_eq!(next_reply_number(&quiet), 1);
+        // Two answers to one question: answered once is enough
+        let twice = item(
+            "created",
+            json!([
+                {"id": "r1", "kind": "question"},
+                {"id": "r2", "kind": "answer", "answers": "r1"},
+                {"id": "r3", "kind": "answer", "answers": "r1"},
+            ]),
+        );
+        assert_eq!(open_questions(&twice), Vec::<String>::new());
     }
 
     #[test]

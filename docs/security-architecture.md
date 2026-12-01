@@ -1545,6 +1545,23 @@ it once decoded, ATM-676). The path is the page's input as `?doc=` is: parsed by
 inside the project (`resolvePath`), then read through the documents route, which checks it as it always does (I19: git's
 files, never ignored ones, never outside the project). No new route, command or field.
 
+**Replies on inbox items (ATM-810, docs/inbox-replies-design.md §7).** An item's thread, `replies` in `inbox.json`
+(notes, questions to the requester, answers), written by `atm inbox reply` and `atm inbox inject --note-file`.
+- **A field agents act on, data like the item's text (I1):** the triage skill reads the thread with the user; a reply
+  never moves an item, makes a task or runs anything. `docs/agent/commands.md` says so in the same words as for the
+  item. A reply is checked as the item's text is (not empty, at most 20,000 characters, at most 200 an item), stored
+  through the store with its lock (I6), merged by the merge driver by ID (I9), never edited or removed.
+- **Who writes (atm-lib's `inbox::reply`, a table of cases):** a note or a question by anyone of the project (a
+  question only while the item is open); an answer by the item's requester or a person of the project; from another
+  project only an answer, and only from the project the item came from (`from_project`, matched in any case), recorded
+  on the reply as `from_project`. That is the reach `atm inbox add --project` already has (ATM-772): the project is
+  found among the user's registered ones only (`foreign::registered_project`), never by a path.
+- **Reading another project's inbox:** `atm project status` counts, in each registered project, the open items this
+  project left there that have a question waiting (`inbox::asked_elsewhere`): read only, a count and the project's name,
+  through `Project::open_tolerant` as ADR-007 §7 reads another project's task.
+- **No new route or app command yet** (ATM-811 adds them, with their entries). The summary's `inbox.questions` is a
+  count.
+
 **Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record
 their invariants in the entries above as they landed. Together:
 

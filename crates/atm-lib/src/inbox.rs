@@ -10,6 +10,14 @@
 //! | inject (tasks that exist) | anyone | created; final |
 //! | restore | a person | discarded |
 //!
+//! Replies (docs/inbox-replies-design.md §3, ATM-810), a thread under each item, kept through every state:
+//!
+//! | Reply | Who | While |
+//! |---|---|---|
+//! | note | anyone of the project (the triage skill: its proposals and decisions) | any state |
+//! | question | anyone of the project | created |
+//! | answer (to a question) | the requester (`created_by`); any person of the project; from the project the item came from (`from_project`), anyone there | any state |
+//!
 //! Each move runs in one change of the store, under its lock: an injection records the item's tasks and each task's
 //! `from` together.
 
@@ -17,7 +25,9 @@ use atm_common::Task;
 use atm_common::archive::recent_since;
 use atm_common::edits::is_agent;
 use atm_common::inbox::{
-    InboxState, checked_reason, checked_text, item_id, item_number, next_number, state_of,
+    InboxState, MAX_REPLIES, ReplyKind, checked_body, checked_reason, checked_text, item_id,
+    item_number, next_number, next_reply_number, open_questions, replies_of, reply_id, state_of,
+    waits_on_requester,
 };
 use atm_common::time::{now_iso, parse_iso};
 use atm_common::vocabulary::Kind;
@@ -176,7 +186,7 @@ pub fn list(project: &Project, which: Listing, archived: bool) -> Result<Listed>
             Listing::Open => state_of(i) == Some(InboxState::Created),
             Listing::In(state) => state_of(i) == Some(state),
         })
-        .map(|i| with_task_states(project, i))
+        .map(|i| with_task_states(project, i).map(with_thread))
         .collect::<Result<_>>()?;
     Ok(Listed {
         items,
@@ -210,10 +220,28 @@ pub fn show(project: &Project, id: &str) -> Result<Value> {
             .into_iter()
             .find(|i| number_of(i) == number)
         {
-            return with_task_states(project, item);
+            return with_task_states(project, item).map(with_thread);
         }
     }
     Err(no_item(number))
+}
+
+/// An item as read, with where its thread stands (ATM-810), derived, never stored: each question's `open` (no answer
+/// names it yet), the item's `open_questions` (their IDs) and `waiting_on_requester` (open, with one).
+#[must_use]
+pub fn with_thread(mut item: Value) -> Value {
+    let open = open_questions(&item);
+    if let Some(replies) = item.get_mut("replies").and_then(Value::as_array_mut) {
+        for reply in replies.iter_mut() {
+            if reply.get("kind").and_then(Value::as_str) == Some(ReplyKind::Question.as_str()) {
+                let id = reply.get("id").and_then(Value::as_str).unwrap_or_default();
+                reply["open"] = json!(open.iter().any(|o| o == id));
+            }
+        }
+    }
+    item["waiting_on_requester"] = json!(waits_on_requester(&item));
+    item["open_questions"] = json!(open);
+    item
 }
 
 fn parsed(id: &str) -> Result<u64> {
@@ -392,13 +420,164 @@ pub fn restore(project: &mut Project, id: &str) -> Result<Value> {
     })
 }
 
-/// Record that an open item became `tasks` (at least one, each a working task of this project): the item injected
-/// with their keys, and each task's `from` naming the item. Final.
+/// A reply on item `id` (docs/inbox-replies-design.md §2–§3, ATM-810): a note, a question, or an answer to question
+/// `answers`, as the one acting. `from`: the project the one acting is in, when it answers from the project the item
+/// came from (`--project`, ATM-772's way back); none for this project's own. The reply, as stored.
+///
+/// - A note: anyone of the project, in any state. A question: anyone of the project, while the item is open.
+/// - An answer: to a question the item has; by its requester (`created_by`), any person of the project, or, from the
+///   project the item came from (`from_project`), anyone there. Another project only answers.
+/// - At most [`MAX_REPLIES`] an item; never edited or removed (a wrong one is corrected by another note).
 ///
 /// # Errors
-/// `Invalid` with no task; `NotFound` for a task that isn't a working one; `Refused` for an item no longer open; the
-/// store's.
-pub fn inject(project: &mut Project, id: &str, tasks: &[String]) -> Result<Value> {
+/// `Invalid` for an empty or too long body, an answer without its question or another kind with one, no item ID;
+/// `Refused` for who or when §3 doesn't allow, a full thread; `NotFound` for no such item or question; the store's.
+pub fn reply(
+    project: &mut Project,
+    id: &str,
+    kind: ReplyKind,
+    answers: Option<&str>,
+    body: &str,
+    from: Option<&str>,
+) -> Result<Value> {
+    let number = parsed(id)?;
+    let body = checked_body(body)?;
+    let answers = answers.map(str::trim);
+    match (kind, answers) {
+        (ReplyKind::Answer, None | Some("")) => {
+            return Err(Error::Invalid(
+                "an answer names the question it answers (--answer r<n>)".into(),
+            ));
+        }
+        (ReplyKind::Note | ReplyKind::Question, Some(_)) => {
+            return Err(Error::Invalid(format!(
+                "a {} answers no question",
+                kind.as_str()
+            )));
+        }
+        _ => {}
+    }
+    let from = from.map(str::trim);
+    if from == Some("") {
+        return Err(Error::Invalid(
+            "the project a reply comes from has no name".into(),
+        ));
+    }
+    if from.is_some() && kind != ReplyKind::Answer {
+        return Err(Error::Refused(format!(
+            "from another project a reply only answers a question (a {} is this project's)",
+            kind.as_str()
+        )));
+    }
+    let by = actor(project);
+    let agent = is_agent(project.actor());
+    let states: &[InboxState] = if kind == ReplyKind::Question {
+        &[InboxState::Created]
+    } else {
+        &[
+            InboxState::Created,
+            InboxState::Discarded,
+            InboxState::Injected,
+        ]
+    };
+    project.change(|work| {
+        let doing = if kind == ReplyKind::Question {
+            "asked a question"
+        } else {
+            "replied to"
+        };
+        let item = item_in(work, number, states, doing)?;
+        if let Some(question) = answers {
+            may_answer(
+                item,
+                question,
+                &Answerer {
+                    by: &by,
+                    agent,
+                    from,
+                },
+            )?;
+        }
+        if replies_of(item).len() >= MAX_REPLIES {
+            return Err(Error::Refused(format!(
+                "{} has {MAX_REPLIES} replies, as many as an item takes",
+                item_id(number)
+            )));
+        }
+        let now = now_iso();
+        let mut reply = json!({
+            "id": reply_id(next_reply_number(item)), "kind": kind.as_str(),
+            "by": by, "at": now, "body": body,
+        });
+        if let Some(question) = answers {
+            reply["answers"] = json!(question);
+        }
+        if let Some(name) = from {
+            reply["from_project"] = json!(name);
+        }
+        push_reply(item, reply.clone());
+        item["updated_at"] = json!(now);
+        Ok(reply)
+    })
+}
+
+/// Who answers a question: who, whether an agent, and from which project (none: this one)
+struct Answerer<'a> {
+    by: &'a str,
+    agent: bool,
+    from: Option<&'a str>,
+}
+
+/// Whether `who` may answer question `question` of `item` (docs/inbox-replies-design.md §3): the question exists;
+/// here, the requester or a person answers; from the project the item came from, anyone there.
+fn may_answer(item: &Value, question: &str, who: &Answerer) -> Result<()> {
+    let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
+    let asked = replies_of(item).iter().any(|r| {
+        r.get("id").and_then(Value::as_str) == Some(question)
+            && r.get("kind").and_then(Value::as_str) == Some(ReplyKind::Question.as_str())
+    });
+    if !asked {
+        return Err(Error::NotFound(format!("{id} has no question {question}")));
+    }
+    let requester = item.get("created_by").and_then(Value::as_str) == Some(who.by);
+    let came_from = item.get("from_project").and_then(Value::as_str);
+    match who.from {
+        // From the project the item came from: anyone there (as anyone there may add to it)
+        Some(name) if came_from.is_some_and(|c| c.eq_ignore_ascii_case(name)) => Ok(()),
+        Some(name) => Err(Error::Refused(format!(
+            "{id} didn't come from {name}: only its requester's project answers from there"
+        ))),
+        // Here: the requester, or a person
+        None if requester || !who.agent => Ok(()),
+        None => Err(Error::Refused(format!(
+            "only {id}'s requester or a person of the project answers its questions ({} is an agent)",
+            who.by
+        ))),
+    }
+}
+
+/// `reply` added at the end of `item`'s thread (its first, when it has none)
+fn push_reply(item: &mut Value, reply: Value) {
+    match item.get_mut("replies").and_then(Value::as_array_mut) {
+        Some(list) => list.push(reply),
+        None => item["replies"] = json!([reply]),
+    }
+}
+
+/// Record that an open item became `tasks` (at least one, each a working task of this project): the item injected
+/// with their keys, and each task's `from` naming the item. Final. With `note`, the decision written in its thread
+/// too (`--note`, docs/inbox-replies-design.md §3: the triage skill's), in the same change.
+///
+/// # Errors
+/// `Invalid` with no task, or a note that is empty or too long; `NotFound` for a task that isn't a working one;
+/// `Refused` for an item no longer open or a full thread; the store's.
+pub fn inject(
+    project: &mut Project,
+    id: &str,
+    tasks: &[String],
+    note: Option<&str>,
+) -> Result<Value> {
+    let note = note.map(checked_body).transpose()?;
     let number = parsed(id)?;
     if tasks.is_empty() {
         return Err(Error::Invalid(format!(
@@ -430,6 +609,19 @@ pub fn inject(project: &mut Project, id: &str, tasks: &[String]) -> Result<Value
         // The item first: a refusal (not open) changes no task
         let item = item_in(work, number, &[InboxState::Created], "injected")?;
         let now = now_iso();
+        if let Some(note) = &note {
+            if replies_of(item).len() >= MAX_REPLIES {
+                return Err(Error::Refused(format!(
+                    "{} has {MAX_REPLIES} replies, as many as an item takes: inject it without --note",
+                    item_id(number)
+                )));
+            }
+            let reply = json!({
+                "id": reply_id(next_reply_number(item)), "kind": ReplyKind::Note.as_str(),
+                "by": by, "at": now, "body": note,
+            });
+            push_reply(item, reply);
+        }
         item["state"] = json!(InboxState::Injected.as_str());
         item["tasks"] = json!(keys);
         item["decided_at"] = json!(now);
@@ -584,6 +776,43 @@ pub fn listing_of(state: Option<&str>) -> Result<Listing> {
             .map(Listing::In)
             .ok_or_else(|| Error::Invalid(format!("no inbox state {other:?}"))),
     }
+}
+
+/// How many of the project's own open items (no `from_project`) have a question waiting on their requester, a person
+/// here (ATM-810): the status line's *1 question waiting on you*.
+///
+/// # Errors
+/// When the inbox can't be read.
+pub fn questions_waiting(project: &Project) -> Result<usize> {
+    Ok(items(&project.store().inbox(false)?)
+        .iter()
+        .filter(|i| i.get("from_project").is_none() && waits_on_requester(i))
+        .count())
+}
+
+/// The other registered projects whose inbox has a question about an item this project left there (ATM-810,
+/// docs/inbox-replies-design.md §4): each one's name and how many such items wait, those with any. A project that
+/// can't be read is left out.
+///
+/// # Errors
+/// When this project has no name to be known by elsewhere.
+pub fn asked_elsewhere(project: &Project) -> Result<Vec<(String, usize)>> {
+    let name = project_name(project)?;
+    Ok(crate::foreign::other_projects(project.root())
+        .iter()
+        .filter_map(|other| {
+            let waiting = items(&other.store().inbox(false).ok()?)
+                .iter()
+                .filter(|i| {
+                    i.get("from_project")
+                        .and_then(Value::as_str)
+                        .is_some_and(|f| f.eq_ignore_ascii_case(&name))
+                        && waits_on_requester(i)
+                })
+                .count();
+            (waiting > 0).then(|| (project_name(other).unwrap_or_default(), waiting))
+        })
+        .collect())
 }
 
 /// How many items wait in the inbox (created): the status line's and the dashboard's badge.
