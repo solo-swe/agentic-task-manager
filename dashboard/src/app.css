@@ -2546,6 +2546,18 @@ html[data-layout='tab'] .doc-viewer.doc-page-view {
   --doc-page-radius: 0;
   background: var(--doc-page);
 }
+/* Its line numbers left of the page, outside it, as an editor's gutter (Hakan, CR-228): the body keeps room for them
+   at its left, and a code file's page no longer leaves its own margin for them */
+html[data-layout='tab'] .doc-page-view .doc-body {
+  padding-left: calc(var(--doc-body-pad) + 56px);
+}
+html[data-layout='tab'] .doc-page-view .doc-gutter {
+  left: auto;
+  right: calc(100% + var(--space-4));
+}
+html[data-layout='tab'] .doc-page-view .doc-page:is([data-kind='code'], [data-kind='text']) {
+  padding-left: var(--space-9);
+}
 /* Edge to edge under the title bar: out of the tab's top room and the window's side padding */
 html[data-layout='tab'] .document-page {
   margin: calc(-1 * var(--tab-content-top)) calc(-1 * var(--space-9)) 0;
@@ -5769,6 +5781,7 @@ svg.graph-minimap.hidden {
   --tl-label-width: 48px;
 }
 .tl-recent.labeled > * {
+  width: auto;
   margin-left: var(--tl-label-width);
 }
 .tl-recent-row-label {

@@ -238,6 +238,13 @@ test.describe('All projects’ Timeline (ATM-818)', () => {
     const sprints = strip.locator('[data-sprint]');
     await expect(sprints).not.toHaveCount(0);
     await expect(strip.locator('[data-sprint="L1"]')).toHaveAttribute('title', /^LFB · Sprint Pages: /);
+    // Each row named; the rows, the days and the axis inside the card, after the names (Hakan, CR-230)
+    await expect(strip.locator('[data-row-label]')).toHaveText(['Time', 'LFB']);
+    const fits = await page.locator('#all-recent').evaluate((card) => {
+      const right = card.getBoundingClientRect().right;
+      return [...card.querySelectorAll('.tl-recent > *')].every((part) => part.getBoundingClientRect().right <= right);
+    });
+    expect(fits).toBe(true);
     expect(tasksServer.timelineRequests.filter((r) => r.includes('bucket=day')).length).toBeGreaterThanOrEqual(2);
     await page.locator('#all-overview-timeline').click();
     await expect(page).toHaveURL(/\/timeline\?.*from=2026-11-06T12:00Z&to=2026-11-20T12:00Z/);
