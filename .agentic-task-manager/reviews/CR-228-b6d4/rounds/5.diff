@@ -1,0 +1,296 @@
+diff --git a/dashboard/src/lib/agents.ts b/dashboard/src/lib/agents.ts
+index 4829e734..15384a7c 100644
+--- a/dashboard/src/lib/agents.ts
++++ b/dashboard/src/lib/agents.ts
+@@ -16,11 +16,20 @@ export interface AgentBar {
+   live: boolean;
+   /** An earlier stretch of the task's work (an attempt taken back, a round before a review), not its last */
+   earlier?: boolean;
++  /** Which stretch of the task's work it is, from 0: a task worked in several (attempts, rounds) has a bar for each,
++   * maybe in the same lane */
++  stretch: number;
+   /** On the overview's Agents tab (T-333): the task's project, and a key unique across projects */
+   project?: { id: string; name: string };
+   key?: string;
+ }
+ 
++/** A bar's key in a lane, unique: its task (across projects on the overview's) and its stretch. By the task alone, two
++ * rounds of one task by one agent made the same key twice, and Svelte stopped drawing the tab (Hakan, CR-228) */
++export function barKey(bar: AgentBar): string {
++  return `${bar.key ?? bar.task.id}#${bar.stretch}`;
++}
++
+ export interface AgentLane {
+   /** The agent's identity, or UNATTRIBUTED for tasks from before agents were recorded */
+   agent: string;
+@@ -61,7 +70,7 @@ export function agentTimeline(
+       const last = i === pieces.length - 1;
+       const live = !!task.derived?.work?.live && last;
+       const agent = (live ? claims.get(task.id)?.agent : undefined) ?? piece.by ?? startedBy(task) ?? UNATTRIBUTED;
+-      const bar = { task, start: piece.start, end: piece.end, live, ...(last ? {} : { earlier: true }) };
++      const bar = { task, start: piece.start, end: piece.end, live, stretch: i, ...(last ? {} : { earlier: true }) };
+       byAgent.set(agent, [...(byAgent.get(agent) ?? []), bar]);
+     });
+   }
+diff --git a/dashboard/src/lib/agents/AgentsTab.svelte b/dashboard/src/lib/agents/AgentsTab.svelte
+index f4de39b7..ee7ea66b 100644
+--- a/dashboard/src/lib/agents/AgentsTab.svelte
++++ b/dashboard/src/lib/agents/AgentsTab.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { agentTimeline, timeTicks, UNATTRIBUTED, type AgentBar, type AgentTimeline } from '../agents';
++  import { agentTimeline, barKey, timeTicks, UNATTRIBUTED, type AgentBar, type AgentTimeline } from '../agents';
+   import { approvedBy, isAgent } from '../actors';
+   import { shortAgent } from '../claims';
+   import Icon from '../ui/Icon.svelte';
+@@ -318,7 +318,7 @@
+         </div>
+         <div class="agent-track">
+           {#each ticks as t (t)}<span class="agents-gridline" style="left:{pos(t)}%"></span>{/each}
+-          {#each lane.bars as bar (bar.key ?? bar.task.id)}
++          {#each lane.bars as bar (barKey(bar))}
+             {@const seg = segment(bar.start, bar.end)}
+             {@const approver = approvedBy(bar.task)}
+             {#if seg}
+@@ -368,7 +368,7 @@
+         onpointercancel={onBrushUp}
+       >
+         {#each timeline.lanes as lane, i (lane.agent)}
+-          {#each lane.bars as bar (bar.key ?? bar.task.id)}
++          {#each lane.bars as bar (barKey(bar))}
+             <span
+               class="overview-bar"
+               class:graph-dimmed={narrowed && !matching.has(bar.task.id)}
+diff --git a/dashboard/src/lib/compmd.ts b/dashboard/src/lib/compmd.ts
+index 27ae09f0..902cc4c5 100644
+--- a/dashboard/src/lib/compmd.ts
++++ b/dashboard/src/lib/compmd.ts
+@@ -134,6 +134,25 @@ export interface GutterRow {
+  * a line below its top, so the component's own lines spread over it) to the next one's top, the page's `top` before the
+  * first and its `bottom` after the last. CompMD says where each line is; nothing here matches the text.
+  */
++/**
++ * The rows whose numbers can be read (Hakan, CR-228): each number is centered in its row, and one that would overlap the
++ * last shown (`label` tall) isn't shown: lines crowded in a small gap (a frontmatter CompMD draws nothing of, many blank
++ * lines) show their first, then the next that has room. A line that draws text takes the place of a blank one it would
++ * overlap. The rows themselves stay as they are (a press picks among all of them); this is what the gutter draws.
++ */
++export function legibleRows(rows: readonly GutterRow[], label: number): GutterRow[] {
++  const center = (r: GutterRow) => r.top + r.height / 2;
++  const shown: GutterRow[] = [];
++  for (const row of rows) {
++    // Pop the blank ones this text line would overlap; then it is shown if it clears what is left
++    while (row.drawn && shown.length && !shown.at(-1)!.drawn && center(row) - center(shown.at(-1)!) < label)
++      shown.pop();
++    const last = shown.at(-1);
++    if (!last || center(row) - center(last) >= label) shown.push(row);
++  }
++  return shown;
++}
++
+ export function gutterRows(
+   drawn: readonly DrawnLine[],
+   total: number,
+diff --git a/dashboard/src/lib/documents/DocumentPage.svelte b/dashboard/src/lib/documents/DocumentPage.svelte
+index 1dae9a5c..2ff63285 100644
+--- a/dashboard/src/lib/documents/DocumentPage.svelte
++++ b/dashboard/src/lib/documents/DocumentPage.svelte
+@@ -9,7 +9,7 @@
+ 
+ <script lang="ts">
+   import type { Snippet } from 'svelte';
+-  import { gutterRows, type DrawnLine, type GutterRow } from '../compmd';
++  import { gutterRows, legibleRows, type DrawnLine, type GutterRow } from '../compmd';
+   import type { DocumentRef } from '../documents';
+   import LinePlus from '../ui/LinePlus.svelte';
+   import CompMd from './CompMd.svelte';
+@@ -78,6 +78,9 @@
+   const within = (p: PagePart, line: number) => line >= p.from && line <= p.to;
+   const drawn = $derived(shownParts.flatMap((p) => (placed[p.from]?.drawn ?? []).filter((l) => within(p, l.line))));
+   const rows = $derived(shownParts.flatMap((p) => (placed[p.from]?.rows ?? []).filter((r) => within(p, r.from))));
++  /** The rows whose numbers are drawn: none over another (Hakan, CR-228); a number is a line of the gutter's text
++   * (app.css: --text-xs at 1.6), about 18px */
++  const legible = $derived(legibleRows(rows, 18));
+   $effect(() => {
+     onplaced?.({ drawn, rows });
+   });
+@@ -183,7 +186,7 @@
+     <!-- A Markdown document's line numbers (T-406): each line beside its text, where CompMD drew it; lines that draw
+          nothing in the gaps. In a review, each row that draws text takes a + under the pointer (ATM-650) -->
+     <div class="doc-gutter doc-gutter-lines" id="doc-gutter" aria-hidden={onpress ? undefined : 'true'}>
+-      {#each rows as row (row.from)}
++      {#each legible as row (row.from)}
+         <!-- svelte-ignore a11y_no_static_element_interactions (pressing a number picks its lines, as its + does) -->
+         <div
+           class:marked={marked?.(row.from, row.to) ?? false}
+diff --git a/dashboard/src/lib/documents/DocumentViewer.svelte b/dashboard/src/lib/documents/DocumentViewer.svelte
+index df11e071..fd78dc3e 100644
+--- a/dashboard/src/lib/documents/DocumentViewer.svelte
++++ b/dashboard/src/lib/documents/DocumentViewer.svelte
+@@ -97,8 +97,11 @@
+       return;
+     }
+     validators = result.validators;
+-    doc = result.document;
+     error = null;
++    // The same document again (the app's reloads answer it whole, never "unchanged"): what is shown stays, so the
++    // page isn't drawn again and its line numbers don't blink at each change in the project (Hakan, CR-228)
++    if (poll && doc && JSON.stringify(doc) === JSON.stringify(result.document)) return;
++    doc = result.document;
+   }
+ 
+   // A file opened: load it (what was shown goes, so a stale file never shows under the new name)
+diff --git a/dashboard/tests/e2e/documents.spec.ts b/dashboard/tests/e2e/documents.spec.ts
+index ac616499..1a20c87e 100644
+--- a/dashboard/tests/e2e/documents.spec.ts
++++ b/dashboard/tests/e2e/documents.spec.ts
+@@ -491,7 +491,7 @@ test.describe('the document viewer: lines, images, refreshing', () => {
+   /** The gutter's row for a line, and the text box CompMD drew it in, both in the viewport */
+   const rowOf = (page: Page, line: number) => page.locator(`#doc-gutter div[data-line="${line}"]`);
+ 
+-  test('a Markdown document: every line numbered, 1, 2, 3…, each beside its text; blank lines in the gaps', async ({
++  test('a Markdown document: its lines numbered in order, each beside its text, blank lines in the gaps; none over another', async ({
+     page,
+     tasksServer,
+   }) => {
+@@ -499,12 +499,18 @@ test.describe('the document viewer: lines, images, refreshing', () => {
+     await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+     await follow(page, '/projects/fixture/list?doc=docs/spec.md');
+     const numbers = page.locator('#doc-gutter div');
+-    await expect(numbers).toHaveCount(MARKDOWN_LINES);
+-    // No line skipped: the frontmatter's three lines and the blank ones count
+-    expect((await numbers.allTextContents()).map((t) => t.trim())).toEqual(
+-      Array.from({ length: MARKDOWN_LINES }, (_, i) => String(i + 1)),
++    await expect(rowOf(page, MARKDOWN_LINES)).toHaveCount(1);
++    // In order from 1 to the last; a number that would sit on another isn't drawn (Hakan, CR-228: the frontmatter's
++    // lines, which draw nothing, were drawn on top of each other), so each has its line's room
++    const shown = (await numbers.allTextContents()).map((t) => Number(t.trim()));
++    expect(shown[0]).toBe(1);
++    expect(shown).toEqual([...shown].sort((a, b) => a - b));
++    expect(shown.length).toBeGreaterThan(MARKDOWN_LINES * 0.8);
++    const middles = await numbers.evaluateAll((rows) =>
++      rows.map((r) => r.getBoundingClientRect().top + r.getBoundingClientRect().height / 2),
+     );
+-    await expect(rowOf(page, 2)).toHaveClass(/blank/);
++    for (let i = 1; i < middles.length; i++) expect(middles[i] - middles[i - 1]).toBeGreaterThanOrEqual(17);
++    await expect(rowOf(page, 5)).toHaveClass(/blank/);
+     await expect(rowOf(page, 4)).not.toHaveClass(/blank/);
+     const place = await page.locator('#doc-viewer').evaluate((el) => {
+       const mid = (r: DOMRect) => r.top + r.height / 2;
+diff --git a/dashboard/tests/unit/DocumentViewer.component.test.ts b/dashboard/tests/unit/DocumentViewer.component.test.ts
+index 7e09df2b..d988e636 100644
+--- a/dashboard/tests/unit/DocumentViewer.component.test.ts
++++ b/dashboard/tests/unit/DocumentViewer.component.test.ts
+@@ -75,6 +75,25 @@ describe('DocumentViewer, with a source of its own', () => {
+     expect(on.onclose).toHaveBeenCalledOnce();
+   });
+ 
++  // Hakan, CR-228: in the app every reload answers the document whole (the viewer keeps the one shown when it is the
++  // same, so the page isn't drawn again; jsdom draws no layout, so that part is the app's to see)
++  it('a reload answering the same document keeps it shown; a changed one is shown', async () => {
++    vi.spyOn(console, 'error').mockImplementation(() => {});
++    loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
++    const files = { 'docs/plan.md': '# The plan\n\nShip it.' };
++    const source = roundSource(files);
++    const props = { source, ref: { path: 'docs/plan.md' }, refresh: { every: null, reloadedAt: 1 }, ...handlers() };
++    const { rerender } = render(DocumentViewer, props);
++    const shown = await screen.findByText(/Ship it\./);
++    await rerender({ ...props, refresh: { every: null, reloadedAt: 2 } });
++    await vi.waitFor(() => expect(source.asked).toHaveLength(2));
++    await new Promise((r) => setTimeout(r, 0));
++    expect(screen.getByText(/Ship it\./)).toBe(shown);
++    files['docs/plan.md'] = '# The plan\n\nShip it today.';
++    await rerender({ ...props, refresh: { every: null, reloadedAt: 3 } });
++    expect(await screen.findByText(/Ship it today\./)).toBeInTheDocument();
++  });
++
+   it('a file the source hasn’t says so; with no source, nothing shows', async () => {
+     const on = handlers();
+     const { unmount } = render(DocumentViewer, {
+diff --git a/dashboard/tests/unit/agents.test.ts b/dashboard/tests/unit/agents.test.ts
+index 8dcdd71a..f1f116e7 100644
+--- a/dashboard/tests/unit/agents.test.ts
++++ b/dashboard/tests/unit/agents.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vitest';
+-import { agentTimeline, timeTicks, UNATTRIBUTED } from '../../src/lib/agents';
++import { agentTimeline, barKey, timeTicks, UNATTRIBUTED } from '../../src/lib/agents';
+ import type { Claim } from '../../src/lib/claims';
+ import type { Task } from '../../src/lib/types';
+ import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
+@@ -149,6 +149,24 @@ describe('agentTimeline', () => {
+       ['alice', [20], 0],
+     ]);
+   });
++
++  // Hakan, CR-228: two rounds of one task by one agent drew two bars with the same key; Svelte stopped drawing the tab
++  it('two stretches of one task in one lane have keys of their own, on a project’s tab and on the overview’s', () => {
++    const t = worked('a', 0, 90, 'alice');
++    const work = {
++      minutes: 50,
++      live: false,
++      spans: [
++        { from: iso(T0), to: iso(T0 + 20 * M), by: 'alice' },
++        { from: iso(T0 + 60 * M), to: iso(T0 + 90 * M), by: 'alice' },
++      ],
++    };
++    const [alice] = timeline([{ ...t, derived: { ...t.derived, work } as Task['derived'] }], new Map(), T0)!.lanes;
++    expect(alice.bars.map((b) => b.stretch)).toEqual([0, 1]);
++    expect(alice.bars.map(barKey)).toEqual(['a#0', 'a#1']);
++    // The overview's, by project
++    expect(alice.bars.map((b) => barKey({ ...b, key: `p1/${b.task.id}` }))).toEqual(['p1/a#0', 'p1/a#1']);
++  });
+ });
+ 
+ describe('timeTicks', () => {
+diff --git a/dashboard/tests/unit/compmd.test.ts b/dashboard/tests/unit/compmd.test.ts
+index 47d23f9b..c7925bbe 100644
+--- a/dashboard/tests/unit/compmd.test.ts
++++ b/dashboard/tests/unit/compmd.test.ts
+@@ -15,6 +15,7 @@ import {
+   frontmatter,
+   FRONTMATTER_LINES,
+   gutterRows,
++  legibleRows,
+   loadCompmd,
+   resetCompmd,
+   safeDecode,
+@@ -265,6 +266,38 @@ describe('a Markdown document’s gutter: every line (T-406)', () => {
+   });
+ });
+ 
++// Hakan, CR-228: lines crowded in a small gap (a frontmatter) had their numbers drawn on top of each other
++describe('legibleRows', () => {
++  const row = (from: number, top: number, height: number, drawn: boolean): GutterRow => ({
++    from,
++    to: from,
++    top,
++    height,
++    drawn,
++  });
++  const shown = (rows: GutterRow[]) => legibleRows(rows, 18).map((r) => r.from);
++
++  it('rows with room for their numbers are all shown', () => {
++    expect(shown([row(1, 0, 20, true), row(2, 20, 20, false), row(3, 40, 20, true)])).toEqual([1, 2, 3]);
++    expect(shown([])).toEqual([]);
++  });
++
++  it('crowded blank lines show their first, then the next with room', () => {
++    // Lines 1–5 in 20px (a frontmatter): 4px each
++    const crowded = [1, 2, 3, 4, 5].map((n) => row(n, (n - 1) * 4, 4, false));
++    expect(shown([...crowded, row(6, 20, 20, false), row(7, 40, 20, false)])).toEqual([1, 6, 7]);
++    // Nine of them over 36px: every fifth has room
++    expect(shown([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => row(n, (n - 1) * 4, 4, false)))).toEqual([1, 6]);
++  });
++
++  it('a line that draws text takes the place of the blank ones it would cover', () => {
++    const rows = [row(1, 0, 4, false), row(2, 4, 4, false), row(3, 8, 20, true), row(4, 28, 20, true)];
++    expect(shown(rows)).toEqual([3, 4]);
++    // A blank one with room before it stays
++    expect(shown([row(1, 0, 20, false), row(2, 20, 4, false), row(3, 24, 20, true)])).toEqual([1, 3]);
++  });
++});
++
+ describe('links', () => {
+   it('only web and mail addresses and anchors in the page are followed', () => {
+     expect(['https://a', 'http://a', 'mailto:a@b', '#x', ' #x'].map(safeHref)).toEqual([true, true, true, true, true]);
