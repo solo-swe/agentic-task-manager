@@ -1,0 +1,340 @@
+diff --git a/dashboard/src/lib/allboard.ts b/dashboard/src/lib/allboard.ts
+index 217d9127..043b80bc 100644
+--- a/dashboard/src/lib/allboard.ts
++++ b/dashboard/src/lib/allboard.ts
+@@ -1,6 +1,30 @@
+ // The All projects board (docs/all-projects-kanban-proposal.md §3, §4): every project's board summary (api/projects)
+ // merged into five columns, each sorted by its own rule and cut at one cap, with "+ N more" per project for the rest.
++import { shortAgent } from './claims';
++import { formatAgo } from './format';
++import { shortId } from './keys';
+ import type { BoardCard, BoardColumnId, ProjectBoard, ProjectEntry } from './load';
++import { waitText } from './waiting';
++
++/** A card's state in words, by its column (All's board and List): who works on it, how long it waits, when it was
++ * finished, or, to do, what it waits for or that it is done with you */
++export function cardStatus(card: BoardCard, column: string, now: number): string | null {
++  if (column === 'active' && card.by)
++    return [shortAgent(card.by), card.since && formatAgo(card.since, now)].filter(Boolean).join(' · ');
++  if (column === 'review') return waitText({ on: 'reviewer', since: card.since ?? undefined }, 'review', now);
++  if (column === 'blocked') {
++    const on = card.waiting_on === 'user' || card.waiting_on === 'agent' ? card.waiting_on : 'unknown';
++    const questions = Array.from({ length: card.questions ?? 0 }, () => '');
++    return waitText({ on, since: card.since ?? undefined, questions }, 'blocked', now);
++  }
++  if (column === 'done' && card.completed_at) return `Done ${formatAgo(card.completed_at, now)}`;
++  // To do, but not for the loop now (T-349): waiting on dependencies, or done with you
++  // With task keys, by the keys the summary gives (T-549)
++  if (column === 'todo' && card.waiting_for?.length)
++    return `Waits on ${(card.waiting_for_labels ?? card.waiting_for.map(shortId)).join(', ')}`;
++  if (column === 'todo' && card.with_user) return 'With you';
++  return null;
++}
+ 
+ /** Which board (T-340): the active sprints' tasks (the default) or every task, as before */
+ export type BoardScope = 'active' | 'all';
+diff --git a/dashboard/src/lib/overview/AllProjectsBoard.svelte b/dashboard/src/lib/overview/AllProjectsBoard.svelte
+index 9b68ff67..3b33b2f5 100644
+--- a/dashboard/src/lib/overview/AllProjectsBoard.svelte
++++ b/dashboard/src/lib/overview/AllProjectsBoard.svelte
+@@ -2,21 +2,17 @@
+   // The All projects board (T-259, docs/all-projects-kanban-proposal.md §3): what's happening now, everywhere. Cards
+   // like a project's Kanban cards, each with its project's chip; a card opens the task's details over the board
+   // (T-411), the chip the project, "+ N more" the project's Kanban. Grouped by project, a lane per project instead of the chips.
+-  import { allBoard, allBoardLanes, type AllBoardCard, type AllBoardColumn } from '../allboard';
++  import { allBoard, allBoardLanes, cardStatus, type AllBoardCard, type AllBoardColumn } from '../allboard';
+   import { boardSearch } from './board-search.svelte';
+-  import { shortAgent } from '../claims';
+-  import { formatAgo } from '../format';
+   import type { ProjectEntry } from '../load';
+   import { dashboard } from '../state.svelte';
+   import { kindStyle, priorityStyle, typeStyle } from '../theme';
+   import { DEFAULT_VOCABULARY, priorityRank } from '../vocab';
+-  import { waitText } from '../waiting';
+   import KanbanScroll from '../kanban/KanbanScroll.svelte';
+   import ProjectLogo from '../ui/ProjectLogo.svelte';
+   import ProjectColorLegend from './ProjectColorLegend.svelte';
+   import { projectColor, projectColors } from '../project-colors';
+   import TaskKey from '../ui/TaskKey.svelte';
+-  import { shortId } from '../keys';
+   import { followInPlace } from '../new-tab-clicks';
+   import { withTask } from '../routes';
+ 
+@@ -51,25 +47,8 @@
+   const KINDS = { todo: 'todo', active: 'active', review: 'review', blocked: 'blocked', done: 'done' } as const;
+   const LABELS_SHOWN = 2;
+ 
+-  /** The card's last line, by column: who works on it, how long it waits, or when it was finished */
+-  function status({ card }: AllBoardCard, column: string): string | null {
+-    if (column === 'active' && card.by)
+-      return [shortAgent(card.by), card.since && formatAgo(card.since, dashboard.loadedAt)].filter(Boolean).join(' · ');
+-    if (column === 'review')
+-      return waitText({ on: 'reviewer', since: card.since ?? undefined }, 'review', dashboard.loadedAt);
+-    if (column === 'blocked') {
+-      const on = card.waiting_on === 'user' || card.waiting_on === 'agent' ? card.waiting_on : 'unknown';
+-      const questions = Array.from({ length: card.questions ?? 0 }, () => '');
+-      return waitText({ on, since: card.since ?? undefined, questions }, 'blocked', dashboard.loadedAt);
+-    }
+-    if (column === 'done' && card.completed_at) return `Done ${formatAgo(card.completed_at, dashboard.loadedAt)}`;
+-    // To do, but not for the loop now (T-349): waiting on dependencies, or done with you
+-    // With task keys, by the keys the summary gives (T-549)
+-    if (column === 'todo' && card.waiting_for?.length)
+-      return `Waits on ${(card.waiting_for_labels ?? card.waiting_for.map(shortId)).join(', ')}`;
+-    if (column === 'todo' && card.with_user) return 'With you';
+-    return null;
+-  }
++  /** The card's last line, by column (allboard.ts, shared with All's List) */
++  const status = ({ card }: AllBoardCard, column: string) => cardStatus(card, column, dashboard.loadedAt);
+ 
+   /** The task's details over the board, which stays (T-411); the chip opens the project */
+   function open(item: AllBoardCard) {
+diff --git a/dashboard/src/lib/overview/AllProjectsList.svelte b/dashboard/src/lib/overview/AllProjectsList.svelte
+index 8d96babe..2898519c 100644
+--- a/dashboard/src/lib/overview/AllProjectsList.svelte
++++ b/dashboard/src/lib/overview/AllProjectsList.svelte
+@@ -4,13 +4,14 @@
+   // project's summary: what is ready, at work, waiting and done lately, in the active sprints or all of them), the same
+   // search and options, but no cap per column: every card the summaries carry, and "+ N more" for what they leave out
+   // (they carry a project's first cards of each column). A row opens the task's details over the list, as a card does.
+-  import { allBoard, type AllBoardCard } from '../allboard';
++  import { allBoard, cardStatus, type AllBoardCard } from '../allboard';
++  import { projectColor, projectColors } from '../project-colors';
+   import { boardSearch } from './board-search.svelte';
+   import type { ProjectEntry } from '../load';
+   import { dashboard } from '../state.svelte';
+   import { followInPlace } from '../new-tab-clicks';
+   import { withTask } from '../routes';
+-  import { priorityStyle, typeStyle } from '../theme';
++  import { kindStyle, priorityStyle, typeStyle } from '../theme';
+   import { DEFAULT_VOCABULARY, priorityRank } from '../vocab';
+   import ProjectLogo from '../ui/ProjectLogo.svelte';
+   import TaskKey from '../ui/TaskKey.svelte';
+@@ -23,6 +24,14 @@
+     allBoard(projects, Infinity, search.match, dashboard.boardScope).filter((g) => g.cards.length || g.more.length),
+   );
+   const tasksText = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
++  // Each project's color (ATM-795), as on the board: its chip's monogram
++  const colors = $derived(
++    projectColors(
++      projects.map((p) => p.id),
++      dashboard.projectColorPicks,
++    ),
++  );
++  const colorOf = (id: string) => projectColor(colors.get(id) ?? 0);
+ 
+   function open(row: AllBoardCard) {
+     void dashboard.openOnBoard(row.project.id, row.card.id);
+@@ -38,37 +47,63 @@
+           >{search.match ? `${group.cards.length} of ${group.total}` : tasksText(group.total)}</span
+         >
+       </header>
+-      <ul class="all-list-rows">
++      <!-- Cards as a project's List draws them (TaskCard, Hakan in CR-228): its key, its name and chips, who and when at
++           its right; from what the summaries carry, so no description, notes or dependencies' links -->
++      <div class="task-grid all-list-rows">
+         {#each group.cards as row (row.project.id + '/' + row.card.id)}
+           {@const card = row.card}
+           {@const ts = typeStyle(card.type ?? '')}
+-          <li class="all-list-row" data-id={card.id} data-project={row.project.id}>
+-            <button
+-              class="board-project-chip"
+-              title="Open {row.project.name}"
+-              onclick={() => dashboard.openProject(row.project.id)}
+-              ><ProjectLogo project={row.project} size={14} /><span class="board-project-name">{row.project.name}</span
+-              ></button
+-            >
+-            <span class="kanban-card-id"><TaskKey task={card} /></span>
+-            <a
+-              class="all-list-name card-link"
+-              href={withTask(dashboard.projectAddress(row.project.id), card.key ?? card.id)}
+-              onclick={(e) => followInPlace(e, () => open(row))}>{card.name}</a
+-            >
+-            {#if card.type}<span class="badge" style="background:{ts.bg};color:{ts.color}">{card.type}</span>{/if}
+-            {#if card.priority}
+-              {@const ps = priorityStyle(priorityRank(DEFAULT_VOCABULARY, card.priority))}
+-              <span
+-                class="badge priority-badge"
+-                data-priority={card.priority}
+-                style="background:{ps.bg};color:{ps.color}">{card.priority}</span
++          {@const ks = kindStyle(group.id)}
++          {@const line = cardStatus(card, group.id, dashboard.loadedAt)}
++          <div
++            class="task-card kind-{group.id} all-list-row"
++            data-id={card.id}
++            data-project={row.project.id}
++            style:--project-color={colorOf(row.project.id)}
++          >
++            <div class="task-id"><TaskKey task={card} /></div>
++            <div class="task-body">
++              <a
++                class="task-name all-list-name card-link"
++                href={withTask(dashboard.projectAddress(row.project.id), card.key ?? card.id)}
++                onclick={(e) => followInPlace(e, () => open(row))}>{card.name}</a
+               >
+-            {/if}
+-            {#if card.sprint}<span class="all-list-sprint" title="Sprint: {card.sprint}">{card.sprint}</span>{/if}
+-          </li>
++              <div class="task-meta">
++                <button
++                  class="board-project-chip"
++                  title="Open {row.project.name}"
++                  onclick={() => dashboard.openProject(row.project.id)}
++                  ><ProjectLogo project={row.project} size={14} /><span class="board-project-name"
++                    >{row.project.name}</span
++                  ></button
++                >
++                {#if card.sprint}<span class="badge all-list-sprint" title="Sprint: {card.sprint}">{card.sprint}</span
++                  >{/if}
++                {#if card.type}<span class="badge" style="background:{ts.bg};color:{ts.color}">{card.type}</span>{/if}
++                <span class="badge" style="background:{ks.bg};color:{ks.color}">{group.label}</span>
++                {#if card.priority}
++                  {@const ps = priorityStyle(priorityRank(DEFAULT_VOCABULARY, card.priority))}
++                  <span
++                    class="badge priority-badge"
++                    data-priority={card.priority}
++                    style="background:{ps.bg};color:{ps.color}">{card.priority}</span
++                  >
++                {/if}
++                {#if card.labels.length}
++                  <span class="label-chips"
++                    >{#each card.labels as label (label)}<span class="label-chip" data-label={label}>{label}</span
++                      >{/each}</span
++                  >
++                {/if}
++              </div>
++            </div>
++            <div class="task-facts" class:empty={!line}>
++              {#if line}<div class="task-fact task-fact-time all-list-status">{line}</div>{/if}
++            </div>
++            <div class="task-tags"></div>
++          </div>
+         {/each}
+-      </ul>
++      </div>
+       {#each group.more as more (more.project.id)}
+         <button
+           class="kanban-show-all board-more"
+@@ -96,34 +131,9 @@
+     flex-direction: column;
+     gap: var(--space-6);
+   }
+-  .all-list-rows {
+-    list-style: none;
+-    margin: 0;
+-    padding: 0;
+-    border: 1px solid var(--border);
+-    border-radius: var(--radius-md);
+-    background: var(--surface);
+-  }
+-  .all-list-row {
+-    display: flex;
+-    align-items: center;
+-    gap: var(--space-4);
+-    padding: var(--space-3) var(--space-5);
+-    min-width: 0;
+-  }
+-  .all-list-row + .all-list-row {
+-    border-top: 1px solid var(--border);
+-  }
+-  .all-list-name {
+-    flex: 1;
+-    min-width: 0;
+-    overflow: hidden;
+-    text-overflow: ellipsis;
+-    white-space: nowrap;
+-  }
++  /* The cards are a project's List's (app.css: .task-grid, .task-card); the sprint a quiet chip */
+   .all-list-sprint {
+     color: var(--text-muted);
+-    font-size: var(--text-sm);
+-    white-space: nowrap;
++    background: var(--surface2);
+   }
+ </style>
+diff --git a/dashboard/tests/e2e/all-projects-board.spec.ts b/dashboard/tests/e2e/all-projects-board.spec.ts
+index 825262a2..651fc2c9 100644
+--- a/dashboard/tests/e2e/all-projects-board.spec.ts
++++ b/dashboard/tests/e2e/all-projects-board.spec.ts
+@@ -439,8 +439,14 @@ test.describe('All projects board', () => {
+     await expect(list.locator('.list-group-name')).toHaveText(['To Do', 'In progress', 'Blocked', 'Done']);
+     // Every card the summaries carry, in the board's order: To Do's 3 of its 13, and the 10 Shop's summary leaves out
+     const todo = list.locator('.list-group[data-group="todo"]');
+-    await expect(todo.locator('.all-list-row .kanban-card-id')).toHaveText(['B-1', 'T-008', 'T-009']);
++    await expect(todo.locator('.all-list-row .task-id')).toHaveText(['B-1', 'T-008', 'T-009']);
+     await expect(todo.locator('.all-list-row').first().locator('.board-project-name')).toHaveText('Blog');
++    // Each a card as a project's List draws it (ATM-832): its key, its name, its chips, its column's state
++    const first = todo.locator('.all-list-row').first();
++    await expect(first).toHaveClass(/task-card/);
++    await expect(first).toHaveClass(/kind-todo/);
++    await expect(first.locator('.task-name')).not.toBeEmpty();
++    await expect(first.locator('.task-meta .badge').filter({ hasText: 'To Do' })).toHaveCount(1);
+     await expect(todo.locator('.list-group-count')).toHaveText('13 tasks');
+     await expect(todo.locator('.board-more')).toHaveText(['+ 10 more in Shop']);
+     // The options are the board's: the search narrows it
+diff --git a/dashboard/tests/unit/allboard.test.ts b/dashboard/tests/unit/allboard.test.ts
+index d3c91f7f..a309dcb3 100644
+--- a/dashboard/tests/unit/allboard.test.ts
++++ b/dashboard/tests/unit/allboard.test.ts
+@@ -1,5 +1,13 @@
+ import { describe, expect, it } from 'vitest';
+-import { allBoard, allBoardLanes, BOARD_COLUMNS, boardOf, withoutActiveSprint } from '../../src/lib/allboard';
++import {
++  allBoard,
++  allBoardLanes,
++  BOARD_COLUMNS,
++  boardOf,
++  cardStatus,
++  withoutActiveSprint,
++} from '../../src/lib/allboard';
++import { shortAgent } from '../../src/lib/claims';
+ import type { BoardCard, BoardColumnId, ProjectEntry } from '../../src/lib/load';
+ import { emptyBoard, olderServer, summary } from './summary.helpers';
+ 
+@@ -184,3 +192,32 @@ describe('the active sprints or all tasks (T-340)', () => {
+     expect(boardOf({ ...older, missing: true }, 'active')).toBeNull();
+   });
+ });
++
++// A card's state in words, the board's and All's List's (ATM-832: the List's cards say it as the board's do)
++describe('cardStatus', () => {
++  const NOW = Date.parse('2026-12-01T12:00:00Z');
++  const since = '2026-12-01T10:00:00Z';
++
++  it('at work: who and since when; nobody named, nothing', () => {
++    const line = cardStatus(card('A', { by: 'claude:ab12', since }), 'active', NOW)!;
++    expect(line.startsWith(`${shortAgent('claude:ab12')} · `)).toBe(true);
++    expect(cardStatus(card('A'), 'active', NOW)).toBeNull();
++  });
++
++  it('waiting for a review, or blocked: how long it waits, and on whom', () => {
++    expect(cardStatus(card('A', { since }), 'review', NOW)).toEqual(expect.any(String));
++    const blocked = cardStatus(card('A', { since, waiting_on: 'user', questions: 2 }), 'blocked', NOW)!;
++    expect(blocked).toEqual(expect.any(String));
++    expect(blocked.length).toBeGreaterThan(0);
++  });
++
++  it('done: when; to do: what it waits for, or done with you; else nothing', () => {
++    expect(cardStatus(card('A', { completed_at: since }), 'done', NOW)).toMatch(/^Done /);
++    expect(cardStatus(card('A'), 'done', NOW)).toBeNull();
++    expect(
++      cardStatus(card('A', { waiting_for: ['t1', 't2'], waiting_for_labels: ['ATM-1', 'ATM-2'] }), 'todo', NOW),
++    ).toBe('Waits on ATM-1, ATM-2');
++    expect(cardStatus(card('A', { with_user: true }), 'todo', NOW)).toBe('With you');
++    expect(cardStatus(card('A'), 'todo', NOW)).toBeNull();
++  });
++});
+diff --git a/dashboard/tests/unit/derived-rules.test.ts b/dashboard/tests/unit/derived-rules.test.ts
+index 2755852b..d1fd053a 100644
+--- a/dashboard/tests/unit/derived-rules.test.ts
++++ b/dashboard/tests/unit/derived-rules.test.ts
+@@ -35,8 +35,8 @@ const ALLOWED: Record<string, string> = {
+   'lib/details/TaskDetails.svelte': 'shows a task’s times and review state (the panel’s and the task page’s, ATM-805)',
+   'lib/kanban/KanbanCard.svelte': 'shows the review state’s label on the card',
+   'lib/overview/ProjectCard.svelte': 'shows when the last task was done',
+-  'lib/overview/AllProjectsBoard.svelte': 'shows when a card was done',
+-  'lib/allboard.ts': 'sorts the Omniboard’s done cards by when, as the summary serves them',
++  'lib/allboard.ts':
++    'sorts the Omniboard’s done cards by when, as the summary serves them, and says when a card was done (its board’s and its List’s, ATM-832)',
+   'lib/graph/DepGraph.svelte': 'colors a node by its status’s kind',
+   'lib/progress/ProgressWidget.svelte': 'colors the status split by kind',
+   'lib/kanban.ts': 'orders a column’s cards by when they entered it',
