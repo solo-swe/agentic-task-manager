@@ -34,22 +34,35 @@
   // A component of its own (docs/code-review-design.md §3.1, ATM-571): it reads no dashboard state. Whoever shows it
   // passes what is open (`ref`), where the files come from (`source`; none, nothing to show), when to ask again
   // (`refresh`), the page's style, and what Back, Close and a link to another document do.
+  //
+  // As a page (`page`, ATM-805's sibling ATM-806: /projects/<id>/documents/<path>, docs/tab-focused-layout-design.md
+  // §5.3): the same parts at the page's width, in the page's place, with no window around them (nothing to move,
+  // resize or close; Back leaves it, and Escape closes only the find bar and the contents)
   let {
     source,
     ref,
     refresh,
     docStyle = 'auto',
+    page = false,
+    pageHref = null,
     onback,
     onclose,
     onopen,
+    onopenpage,
   }: {
     source: DocumentSource | null;
     ref: DocumentRef | null;
     refresh: DocumentRefresh;
     docStyle?: string;
+    /** Shown as the document's own page rather than a window */
+    page?: boolean;
+    /** The window's link to the document's own page, when it has one */
+    pageHref?: string | null;
     onback: () => void;
     onclose: () => void;
     onopen: (ref: DocumentRef) => void;
+    /** The link to the document's page was followed (in place; a click with ⌘ or Ctrl is the link's own) */
+    onopenpage?: (e: MouseEvent) => void;
   } = $props();
 
   const open = $derived(ref !== null && source !== null);
@@ -366,7 +379,8 @@
   // Where it is and how big: kept per browser, inside the window
   let width = $state(window.innerWidth);
   let height = $state(window.innerHeight);
-  const narrow = $derived(width < VIEWER_NARROW);
+  // A page is never a window: nothing to place, move or resize
+  const narrow = $derived(page || width < VIEWER_NARROW);
   const stored = getPref('documentViewer', null);
   let geometry = $state<ViewerGeometry>(
     isGeometry(stored) ? stored : defaultGeometry(window.innerWidth, window.innerHeight),
@@ -465,6 +479,8 @@
   });
 
   function onKeydownCapture(e: KeyboardEvent) {
+    // A page under a task's details or a dialog leaves the keys to them
+    if (page && document.querySelector('#detail-overlay.open, [role="dialog"][data-state="open"]')) return;
     if (open && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
       // The viewer's find, never the browser's (it doesn't reach CompMD's frames) nor the page's under it
       e.preventDefault();
@@ -484,7 +500,8 @@
       tocOpen = false; // the contents first, then the viewer
       return;
     }
-    onback();
+    // A page isn't closed by Escape: the window's Back only
+    if (!page) onback();
   }
 
   const MESSAGES: Record<DocumentError, string> = {
@@ -502,8 +519,9 @@
     class="doc-viewer"
     class:narrow
     class:scrolled
-    id="doc-viewer"
-    role="dialog"
+    class:doc-page-view={page}
+    id={page ? 'doc-page' : 'doc-viewer'}
+    role={page ? 'region' : 'dialog'}
     aria-label="Document: {title}"
     data-kind={doc?.kind ?? ''}
     data-doc-style={docStyle === 'auto' ? null : docStyle}
@@ -516,17 +534,19 @@
     <div
       class="doc-titlebar"
       role="toolbar"
-      tabindex="0"
-      aria-label="Move the document window with the arrow keys; Shift and the arrows resize it"
+      tabindex={page ? undefined : 0}
+      aria-label={page ? 'Document' : 'Move the document window with the arrow keys; Shift and the arrows resize it'}
       onpointerdown={(e) => startDrag(e, 'move')}
       onpointermove={onDrag}
       onpointerup={endDrag}
       onpointercancel={endDrag}
       onkeydown={(e) => onKeys(e, false)}
     >
-      <button class="doc-back" id="doc-back" aria-label="Back" title="Back" onclick={() => onback()}
-        ><Icon name="chevron-left" /></button
-      >
+      {#if !page}
+        <button class="doc-back" id="doc-back" aria-label="Back" title="Back" onclick={() => onback()}
+          ><Icon name="chevron-left" /></button
+        >
+      {/if}
       <div class="doc-heading">
         <h3 class="doc-title" id="doc-title">{title}</h3>
         <div class="doc-path" id="doc-path">
@@ -541,9 +561,22 @@
           ><Icon name="external-link" size={14} />Open on {repoFile.host}</a
         >
       {/if}
-      <button class="doc-close" id="doc-close" aria-label="Close" title="Close" onclick={() => onclose()}
-        ><Icon name="x" size={13} /></button
-      >
+      {#if pageHref && !page}
+        <!-- The document's own page (ATM-806): in place, or a new tab with ⌘-click -->
+        <a
+          class="doc-action doc-open-page"
+          id="doc-open-page"
+          href={pageHref}
+          title="Open as a page"
+          aria-label="Open as a page"
+          onclick={(e) => onopenpage?.(e)}><Icon name="maximize-2" size={14} /></a
+        >
+      {/if}
+      {#if !page}
+        <button class="doc-close" id="doc-close" aria-label="Close" title="Close" onclick={() => onclose()}
+          ><Icon name="x" size={13} /></button
+        >
+      {/if}
     </div>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (a click only clears the
          text fragment's mark) -->

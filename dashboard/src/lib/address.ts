@@ -34,11 +34,13 @@ const isOverviewPath = (value: unknown): value is OverviewPath => OVERVIEW_PATHS
 const NEW_TAB = 'new';
 
 /** Parameters in the path, not the query */
-const PATH_KEYS = ['workspace', 'project', 'overview', 'view', 'review', 'section', 'taskpage', NEW_TAB];
+const PATH_KEYS = ['workspace', 'project', 'overview', 'view', 'review', 'section', 'taskpage', 'docpage', NEW_TAB];
 /** The project tab a review's page is under: /projects/<id>/reviews/<CR> (ATM-574) */
 const REVIEWS = 'reviews';
 /** The path a task's own page is under: /projects/<id>/tasks/<key> (ATM-805, docs/tab-focused-layout-design.md §5.3) */
 const TASKS = 'tasks';
+/** The tab a document's own page is under: /projects/<id>/documents/<path> (ATM-806), its path's segments after it */
+const DOCUMENTS = 'documents';
 /** A review page's sub-tabs (ATM-697): the Overview at the review's own path, the others after it (…/<CR>/diffs) */
 export const REVIEW_SECTIONS = ['overview', 'diffs', 'comments'] as const;
 export type ReviewSection = (typeof REVIEW_SECTIONS)[number];
@@ -86,6 +88,11 @@ export function addressParams(address: string): URLSearchParams {
       params.set('project', id);
       params.set('view', TASKS);
       params.set('taskpage', rest[0]);
+    } else if (first === PROJECTS && tab === DOCUMENTS && rest.length > 0) {
+      // The document's path, as `?doc=` writes it (its lines or heading at the end): its segments joined again
+      params.set('project', id);
+      params.set('view', DOCUMENTS);
+      params.set('docpage', rest.join('/'));
     } else if (
       first === PROJECTS &&
       tab === REVIEWS &&
@@ -123,13 +130,21 @@ export function formatAddress(params: URLSearchParams): string {
   const review = view === REVIEWS ? params.get('review') : null;
   const section = review ? params.get('section') : null;
   const taskPage = view === TASKS ? params.get('taskpage') : null;
+  const docPage = view === DOCUMENTS ? params.get('docpage') : null;
   if (project) {
     path =
       `${prefix}/${PROJECTS}/${encodeURIComponent(project)}` +
       (view ? `/${encodeURIComponent(view)}` : '') +
       (review ? `/${encodeURIComponent(review)}` : '') +
       (isSection(section) && section !== 'overview' ? `/${section}` : '') +
-      (taskPage ? `/${encodeURIComponent(taskPage)}` : '');
+      (taskPage ? `/${encodeURIComponent(taskPage)}` : '') +
+      // Each segment of the document's path on its own, so its slashes stay; a line's colon stays readable
+      (docPage
+        ? docPage
+            .split('/')
+            .map((s) => `/${encodeURIComponent(s).replace(/%3A/g, ':')}`)
+            .join('')
+        : '');
     pathView = true;
   } else if (params.has('overview')) {
     path = `${prefix}/` + (view && isOverviewPath(view) ? view : PROJECTS);
@@ -149,7 +164,8 @@ export function formatAddress(params: URLSearchParams): string {
           // A review is a path's alone, on the reviews tab, and so is its sub-tab; a task's page too
           key === 'review' ||
           key === 'section' ||
-          key === 'taskpage'
+          key === 'taskpage' ||
+          key === 'docpage'
         ),
     )
     .map(([key, value]) =>
@@ -162,11 +178,11 @@ export function formatAddress(params: URLSearchParams): string {
 
 /** The dashboard's page paths, as `src/routes/` has them and `atm serve` answers them (atm-api's pages.rs):
  * `/`, `/projects`, `/projects/<id>`, `/projects/<id>/<tab>`, `/projects/<id>/reviews/<CR>` (and its sub-tabs,
- * `…/<CR>/diffs` and `…/<CR>/comments`, ATM-697), `/projects/<id>/tasks/<key>` (a task's page, ATM-805), `/board`,
- * `/list`, `/progress`, `/agents`, `/reviews` (ATM-575), `/new` (ATM-751), each also under `/w/<w>` (and `/w/<w>`
- * itself) */
+ * `…/<CR>/diffs` and `…/<CR>/comments`, ATM-697), `/projects/<id>/tasks/<key>` (a task's page, ATM-805),
+ * `/projects/<id>/documents/<path>` (a document's page, ATM-806: its segments, never `.` or `..`), `/board`, `/list`,
+ * `/progress`, `/agents`, `/reviews` (ATM-575), `/new` (ATM-751), each also under `/w/<w>` (and `/w/<w>` itself) */
 export const PAGE_PATH =
-  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64})?)?|board|list|progress|agents|reviews|new)?\/?)?$/;
+  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|reviews|new)?\/?)?$/;
 
 /** The sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-751): each page belongs to one */
 export const ITEMS = ['overview', 'inbox', 'tasks', 'reviews', 'documents', 'analysis'] as const;

@@ -1538,6 +1538,13 @@ input as `?task=` is: found among the loaded tasks (`findTask`), never fetched, 
 names no task says so in text. The page shows what the details panel shows, through the same component. No new route,
 command or field.
 
+**A document's own page (ATM-806).** One more page path, `/projects/<id>/documents/<path>` (and under `/w/<w>`),
+answered with the same page and CSP as `/` (I13), matched by `PAGE_PATH` and `pages.rs` (one or more segments, none
+empty, `.` or `..`; an encoded `%2E%2E` reaches no file either, as the server looks none up here, and the page refuses
+it once decoded, ATM-676). The path is the page's input as `?doc=` is: parsed by the same `docOf` rules and resolved
+inside the project (`resolvePath`), then read through the documents route, which checks it as it always does (I19: git's
+files, never ignored ones, never outside the project). No new route, command or field.
+
 **Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record
 their invariants in the entries above as they landed. Together:
 

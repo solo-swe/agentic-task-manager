@@ -179,7 +179,11 @@ export function formatLines(lines: [number, number]): string {
  * text (`#doc=…`, safeTree's docLink) */
 export function docOf(address: string): DocumentRef | null {
   const value = (address.startsWith('#') ? new URLSearchParams(address.slice(1)) : addressParams(address)).get('doc');
-  if (!value) return null;
+  return value ? docRefOf(value) : null;
+}
+
+/** The document a `?doc=` value names: `<path>[:L<n>[-L<m>]][#<heading>]` (the path resolved inside the project) */
+function docRefOf(value: string): DocumentRef | null {
   const sharp = value.indexOf('#');
   const target = sharp >= 0 ? value.slice(0, sharp) : value;
   const heading = sharp >= 0 ? value.slice(sharp + 1) : '';
@@ -195,6 +199,25 @@ export function docOf(address: string): DocumentRef | null {
 export function docParamValue(ref: DocumentRef): string {
   const fragment = ref.text ?? ref.heading;
   return ref.path + (ref.lines ? `:${formatLines(ref.lines)}` : '') + (fragment ? `#${fragment}` : '');
+}
+
+/** The document whose own page `address` is (`/projects/<id>/documents/<path>`, ATM-806): its path, and its lines or
+ * heading as `?doc=` writes them (`…/docs/x.md:L40`, `…/docs/x.md%23routes`); none for any other address */
+export function documentPageOf(address: string): DocumentRef | null {
+  const params = addressParams(address);
+  const value = params.has('project') && params.get('view') === 'documents' ? params.get('docpage') : null;
+  return value ? docRefOf(value) : null;
+}
+
+/** The page of document `ref` of `project`, in the workspace `address` is in, with nothing else open over it */
+export function documentPageAddress(address: string, project: string, ref: DocumentRef): string {
+  const params = new URLSearchParams();
+  const workspace = addressParams(address).get('workspace');
+  if (workspace) params.set('workspace', workspace);
+  params.set('project', project);
+  params.set('view', 'documents');
+  params.set('docpage', docParamValue(ref));
+  return formatAddress(params);
 }
 
 /** `address` with `ref` open (or none, for null), keeping the other parameters */

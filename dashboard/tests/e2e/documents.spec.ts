@@ -964,3 +964,61 @@ test.describe('the document viewer: tables', () => {
     expect((await viewer(page).boundingBox())!.width).toBeLessThanOrEqual(360);
   });
 });
+
+// ATM-806 (docs/tab-focused-layout-design.md §5.3): a document's own page, /projects/<id>/documents/<path>, the
+// viewer's parts at the page's width
+test.describe('a document’s page', () => {
+  const docPage = (page: Page) => page.locator('#doc-page');
+  const CODE = Array.from({ length: 120 }, (_, i) => `const line${i + 1} = ${i + 1};`).join('\n') + '\n';
+
+  test('opens at its address: the document as the viewer shows it, in the page, with nothing to move or close', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.setDocument(projectDocument('docs/design.md', DESIGN));
+    tasksServer.use(PROJECT);
+    await page.goto('/projects/fixture/documents/docs/design.md');
+    await expect(docPage(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+    await expect(docPage(page)).toHaveAttribute('role', 'region');
+    await expect(docPage(page).locator('#doc-title')).toHaveText('The design');
+    await expect(docPage(page).locator('#doc-path')).toHaveText('docs/design.md');
+    await expect(docPage(page).locator('.compmd-page h2')).toHaveText('Routes');
+    // A page, not a window: no Back, ×, grip or floating viewer
+    await expect(docPage(page).locator('#doc-back, #doc-close, #doc-grip')).toHaveCount(0);
+    await expect(viewer(page)).toHaveCount(0);
+    expect((await docPage(page).boundingBox())!.width).toBeGreaterThan(800);
+    // Escape leaves it where it is
+    await page.keyboard.press('Escape');
+    await expect(docPage(page)).toBeVisible();
+  });
+
+  test('the viewer links to it; Back returns to where it was opened from', async ({ page, tasksServer }) => {
+    await openWithDocument(page, tasksServer);
+    const link = viewer(page).locator('#doc-open-page');
+    await expect(link).toHaveAttribute('href', '/projects/fixture/documents/docs/design.md');
+    await link.click();
+    await expect(docPage(page).locator('#doc-title')).toHaveText('The design');
+    await expect(viewer(page)).toHaveCount(0);
+    expect(addressOf(page)).toBe('/projects/fixture/documents/docs/design.md');
+    await page.goBack();
+    await expect(docPage(page)).toHaveCount(0);
+    await expect(viewer(page).locator('#doc-title')).toHaveText('The design');
+  });
+
+  test('a link to lines opens the page at them, marked', async ({ page, tasksServer }) => {
+    tasksServer.setDocument(
+      projectDocument('src/app.ts', CODE, {
+        kind: 'code',
+        language: 'ts',
+        document: '```ts\n' + CODE + '```\n',
+        line_offset: 1,
+        lines: 120,
+      }),
+    );
+    tasksServer.use(PROJECT);
+    await page.goto('/projects/fixture/documents/src/app.ts:L40-L42');
+    await expect(docPage(page).locator('#doc-path')).toHaveText('src/app.ts · lines 40–42');
+    await expect(docPage(page).locator('#doc-gutter .marked')).toHaveText(['40', '41', '42']);
+    await expect(docPage(page).locator('#doc-line-mark')).toBeInViewport();
+  });
+});

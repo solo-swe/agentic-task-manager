@@ -2485,6 +2485,16 @@ button.repo-ref {
   inset: 0;
   border-radius: 0;
 }
+/* A document's own page (ATM-806): in the page's place, at its width up to a reading one, not over it */
+.doc-viewer.doc-page-view {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  width: 100%;
+  max-width: 1100px;
+  border-radius: var(--radius-xl);
+  box-shadow: none;
+}
 .doc-titlebar {
   display: flex;
   align-items: center;
@@ -3074,10 +3084,11 @@ button.repo-ref {
 /* A task's own page (ATM-805): the details at the page's width, up to a reading width, scrolling inside as the
    panel does */
 .task-page {
+  /* Down to the status bar (basis 0, as the boards, T-265), its sections scrolling inside */
+  flex: 1 1 0;
   display: flex;
   justify-content: center;
-  height: 100%;
-  min-height: 0;
+  min-height: 320px;
 }
 .task-page-panel.detail-panel {
   display: flex;
@@ -3085,7 +3096,6 @@ button.repo-ref {
   width: 100%;
   max-width: 960px;
   max-height: none;
-  height: 100%;
   overflow: hidden;
   padding: var(--space-7) var(--space-8);
 }

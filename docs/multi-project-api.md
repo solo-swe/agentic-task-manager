@@ -321,6 +321,7 @@ text the page reads, never a file it looks up.
 | `/new` | the app's new tab: a chooser of scope and item (docs/sidebar-overhaul-design.md §3, ATM-755) |
 | `/projects/<id>/reviews/<CR>` | a review's page (ATM-574; its reference letters, digits, `-` and `.`, at most 64) on its Overview, `…/<CR>/diffs` and `…/<CR>/comments` its other sub-tabs (ATM-697), with `?round=&against=&file=` the view and the file gone to and `?comment=c12` a comment in view (never a `#` anchor: the app's `atm://` links carry none), titled by the project's key, the reference and the title. A click opens it in place; ⌘ or Ctrl, or a middle click, in a new tab (ATM-698). In the browser it is a page of its own, without the dashboard's title bar and view tabs; in the app it is in a tab, under the window's title bar and its tabs (ATM-574) |
 | `/projects/<id>/tasks/<key>` | a task's own page (ATM-805, docs/tab-focused-layout-design.md §5.3; its key or ID letters, digits, `-` and `.`, at most 64, found as `?task=` finds one: an earlier key, an alias or the ID too): the details panel's content at the page's width, in the project's page, Back returning to where it was opened from. The details panel links to it (*Open as a page*) |
+| `/projects/<id>/documents/<path>` | a document's own page (ATM-806, docs/tab-focused-layout-design.md §5.3): the document viewer's parts (the gutter, the contents, find, *Open on GitHub*) at the page's width, in the project's page. The path as `?doc=` writes it: `…/docs/x.md:L40-L45` its lines, `…/docs/x.md%23routes` a heading; its segments never `.` or `..`. The viewer links to it (*Open as a page*); a link to another document from the page opens that one's page |
 | `/w/<w>`, `/w/<w>/…` | any of the above in workspace `<w>` (§2.8, T-457): `/w/<w>` its landing page. Without `/w/<w>`, `default`'s; `/` itself opens the workspace opened last |
 
 What is open over a page is in the query: `?task=T-1` a task's details, `?doc=docs/x.md:L40` (or `#heading`, encoded) a
@@ -328,7 +329,8 @@ document in the viewer, `?sprint=active` the Sprint filter. Settings, Help, What
 above every tab, in no address (ATM-697); an older address's `?about` or `?help` opens its dialog and leaves the
 address. The server ignores the query. The paths are atm-api's `pages.rs` (and `PAGE_PATH` in
 `dashboard/src/lib/address.ts`): a tab is lowercase letters, nothing deeper than a tab but a review under `reviews`
-and its `diffs` or `comments`, and a task under `tasks`; any other path gets `404`. An old link from before T-429 (`/#project=<id>&view=list&doc=…`) still opens: the page reads the
+and its `diffs` or `comments`, a task under `tasks`, and a document's path under `documents`; any other path gets
+`404`. An old link from before T-429 (`/#project=<id>&view=list&doc=…`) still opens: the page reads the
 old parameters from its hash and moves to the new address.
 
 ### 2.8 `api/v2/workspaces`: the workspaces (ADR-003, T-456)

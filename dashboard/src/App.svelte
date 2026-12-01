@@ -21,6 +21,9 @@
   import { page } from '$app/state';
   import { addressOf, reviewOf, taskPageOf } from './lib/address';
   import TaskPage from './lib/details/TaskPage.svelte';
+  import { documentPageAddress, documentPageOf, type DocumentRef } from './lib/documents';
+  import { currentAddress, goBack, navigate } from './lib/navigation';
+  import { tabActions, wantsNewTab } from './lib/tab-actions';
   import AppTitleBar from './lib/shell/AppTitleBar.svelte';
   import ReviewsTab from './lib/shell/ReviewsTab.svelte';
   import NewTabPage from './lib/shell/NewTabPage.svelte';
@@ -31,6 +34,30 @@
   const reviewing = $derived(dashboard.route.page === 'project' && !!reviewOf(addressOf(page.url)).review);
   // One naming a task's own page (/projects/<id>/tasks/ATM-7, ATM-805): the task, in the page's place
   const taskPage = $derived(taskPageOf(addressOf(page.url)));
+  // One naming a document's own page (/projects/<id>/documents/docs/x.md, ATM-806): the document, in the page's place
+  const docPage = $derived(documentPageOf(addressOf(page.url)));
+  /** The floating viewer's link to the document's own page, for a project's document */
+  const docPageHref = $derived(
+    dashboard.route.page === 'project' && dashboard.docRef && dashboard.projectId
+      ? documentPageAddress(addressOf(page.url), dashboard.projectId, dashboard.docRef)
+      : null,
+  );
+  const tabs = tabActions();
+  /** A link to a page followed as any link: in place, or a new tab with ⌘-click, Ctrl-click or a middle click */
+  function followPage(e: MouseEvent, href: string) {
+    if (wantsNewTab(e)) {
+      if (!inApp) return;
+      e.preventDefault();
+      tabs.open(href);
+      return;
+    }
+    e.preventDefault();
+    navigate(href);
+  }
+  /** Another document from a document's page: its own page, in place */
+  function openDocumentPage(ref: DocumentRef) {
+    if (dashboard.projectId) navigate(documentPageAddress(currentAddress(), dashboard.projectId, ref));
+  }
 
   // The document viewer's files (ATM-571): the shown project's working copy; on the Omniboard, that of the project
   // whose task is open over it (T-411)
@@ -90,6 +117,20 @@
     {#if dashboard.route.page === 'project' && taskPage}
       <!-- A task's own page (/projects/<id>/tasks/<key>, ATM-805) -->
       <TaskPage reference={taskPage} />
+    {:else if dashboard.route.page === 'project' && docPage}
+      <!-- A document's own page (/projects/<id>/documents/<path>, ATM-806): the viewer's parts at the page's width -->
+      <div class="document-page" id="document-page">
+        <DocumentViewer
+          page
+          source={documents}
+          ref={docPage}
+          refresh={documentRefresh}
+          docStyle={dashboard.docStyle}
+          onback={goBack}
+          onclose={goBack}
+          onopen={openDocumentPage}
+        />
+      </div>
     {:else if dashboard.route.page === 'project'}
       <ViewPanel />
     {:else}
@@ -105,9 +146,11 @@
   ref={dashboard.docRef}
   refresh={documentRefresh}
   docStyle={dashboard.docStyle}
+  pageHref={docPageHref}
   onback={() => dashboard.documentBack()}
   onclose={() => dashboard.closeDocument()}
   onopen={(ref) => dashboard.openDocument(ref)}
+  onopenpage={(e) => docPageHref && followPage(e, docPageHref)}
 />
 <WhatsNew />
 <AboutDialog />
@@ -137,5 +180,13 @@
   /* The new tab's chooser, under the app's title bar */
   .new-tab-main {
     min-height: calc(100vh - 40px);
+  }
+  /* A document's own page (ATM-806): the viewer down to the status bar (basis 0, as the boards, T-265), scrolling
+     inside it, up to a reading width */
+  .document-page {
+    flex: 1 1 0;
+    display: flex;
+    justify-content: center;
+    min-height: 320px;
   }
 </style>

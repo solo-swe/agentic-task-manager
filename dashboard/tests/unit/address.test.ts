@@ -437,6 +437,61 @@ describe('a task’s page in the address', () => {
   });
 });
 
+// ATM-806: a document's own page, /projects/<id>/documents/<path> (its parsing is documents.ts's documentPageOf)
+describe('a document’s page in the address', () => {
+  it('reads the path’s segments after documents, the query kept; the Documents list is still a tab', () => {
+    expect(params('/projects/abc/documents/docs/x.md:L40?task=T-1')).toEqual([
+      ['project', 'abc'],
+      ['view', 'documents'],
+      ['docpage', 'docs/x.md:L40'],
+      ['task', 'T-1'],
+    ]);
+    expect(params('/projects/abc/documents')).toEqual([
+      ['project', 'abc'],
+      ['view', 'documents'],
+    ]);
+    expect(params('/projects/abc/kanban?docpage=x.md')).toEqual([
+      ['project', 'abc'],
+      ['view', 'kanban'],
+    ]);
+  });
+
+  it('writes it in the path, on its own tab only, round trip whole', () => {
+    const write = (entries: [string, string][]) => formatAddress(new URLSearchParams(entries));
+    expect(
+      write([
+        ['project', 'abc'],
+        ['view', 'documents'],
+        ['docpage', 'docs/a b.md#h'],
+      ]),
+    ).toBe('/projects/abc/documents/docs/a%20b.md%23h');
+    expect(
+      write([
+        ['project', 'abc'],
+        ['view', 'list'],
+        ['docpage', 'docs/x.md'],
+      ]),
+    ).toBe('/projects/abc/list');
+    const address = '/w/work/projects/abc/documents/src/app.ts:L40-L45?task=T-1';
+    expect(formatAddress(addressParams(address))).toBe(address);
+  });
+
+  it('is one of the dashboard’s pages; a segment . or .. or an empty one is not', () => {
+    for (const path of [
+      '/projects/abc/documents/README.md',
+      '/projects/abc/documents/docs/guides/svelte.md',
+      '/w/work/projects/abc/documents/src/app.ts:L40',
+    ])
+      expect(isPagePath(path), path).toBe(true);
+    for (const path of [
+      '/projects/abc/documents/../x.md',
+      '/projects/abc/documents/docs/./x.md',
+      '/projects/abc/documents/docs//x.md',
+    ])
+      expect(isPagePath(path), path).toBe(false);
+  });
+});
+
 describe('a review in the address (ATM-574)', () => {
   it('reads a review’s page from the path, and its view from the query', () => {
     expect(params('/projects/abc/reviews/CR-7?round=3&against=1&file=src/a.rs')).toEqual([
