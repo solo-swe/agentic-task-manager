@@ -81,6 +81,12 @@ export function inboxUrl(project: string, state: InboxState = 'created', archive
   return projectRoute(project, 'inbox') + (text ? `?${text}` : '');
 }
 
+/** *Asked of you* (GET …/projects/<id>/inbox/asked, ATM-814): the questions other projects' inboxes ask about what
+ * this one left there */
+export function askedUrl(project: string): string {
+  return projectRoute(project, 'inbox/asked');
+}
+
 /** A project's documents (GET …/projects/<id>/documents without a path, ATM-765): those `q` names, every one without */
 export function documentsUrl(project: string, q = ''): string {
   const query = q.trim();

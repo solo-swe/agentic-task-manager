@@ -117,6 +117,42 @@ fn the_list_is_atm_libs_answer_stamped_with_an_etag_a_poll_of_it_unchanged_is_a_
 }
 
 #[test]
+fn asked_of_you_is_atm_libs_answer_with_an_etag_a_poll_of_it_unchanged_is_a_304() {
+    let asked = vec![json!({"project": "p2", "project_name": "LFB", "item": {"id": "IN-4"}})];
+    let (project, calls) = bound(FakeProject {
+        asked: Ok(asked.clone()),
+        ..FakeProject::default()
+    });
+    let got = answer(get_asked(project.as_ref(), &plain()));
+    assert_eq!(got.status, StatusCode::OK);
+    assert_eq!(got.unstamped(), json!({ "asked": asked }));
+    assert_eq!(calls.taken(), [Call::Asked]);
+    let tag = got.tag();
+    assert_eq!(
+        answer(get_asked(project.as_ref(), &having(&tag))).status,
+        StatusCode::NOT_MODIFIED
+    );
+    // None asked: an empty list, its own tag
+    let (none, _) = bound(FakeProject::default());
+    let empty = answer(get_asked(none.as_ref(), &having(&tag)));
+    assert_eq!(empty.unstamped(), json!({ "asked": [] }));
+    assert_ne!(empty.tag(), tag);
+}
+
+#[test]
+fn each_refusal_of_asked_of_you_is_its_status() {
+    for (error, status) in refusals() {
+        let (project, _) = bound(FakeProject {
+            asked: Err(error.clone()),
+            ..FakeProject::default()
+        });
+        let got = answer(get_asked(project.as_ref(), &plain()));
+        assert_eq!(got.status, status, "{error}");
+        assert_eq!(got.json(), json!({"error": error.to_string()}));
+    }
+}
+
+#[test]
 fn each_refusal_of_the_list_is_its_status() {
     for (error, status) in refusals() {
         let (project, _) = bound(FakeProject {

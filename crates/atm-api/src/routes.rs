@@ -151,6 +151,8 @@ enum ProjectRead<'a> {
     Drafts(&'a str),
     /// Its inbox's items (ATM-761)
     Inbox,
+    /// The questions other projects' inboxes ask about what it left there (ATM-814)
+    Asked,
 }
 
 impl<'a> ProjectRead<'a> {
@@ -169,6 +171,7 @@ impl<'a> ProjectRead<'a> {
             ["reviews", review] if !review.is_empty() => Self::Review(review),
             ["reviews", review, "drafts"] if !review.is_empty() => Self::Drafts(review),
             ["inbox"] => Self::Inbox,
+            ["inbox", "asked"] => Self::Asked,
             _ => return None,
         })
     }
@@ -199,6 +202,7 @@ fn serve_project_read(
         ProjectRead::Review(review) => reviews::get_review(project, review, query, request),
         ProjectRead::Drafts(review) => reviews::get_drafts(project, review),
         ProjectRead::Inbox => inbox::get_inbox(project, query, request),
+        ProjectRead::Asked => inbox::get_asked(project, request),
     }
 }
 
@@ -265,7 +269,8 @@ pub fn serve(projects: &Projects, path: &str, query: &str, request: &HeaderMap) 
             | ProjectRead::Files
             | ProjectRead::Reviews
             | ProjectRead::Review(_)
-            | ProjectRead::Inbox),
+            | ProjectRead::Inbox
+            | ProjectRead::Asked),
         ) = ProjectRead::named(&route.split('/').collect::<Vec<_>>())
     {
         return serve_project_read(default, id, read, query, request);

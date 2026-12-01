@@ -33,6 +33,7 @@
   import Dialog from '../ui/Dialog.svelte';
   import { QUESTION_MARKS, questionMark } from '../inbox-replies';
   import InboxThread from './InboxThread.svelte';
+  import AskedOfYou from './AskedOfYou.svelte';
 
   const project = $derived(dashboard.projectId);
   const list = $derived(inboxListOf(dashboard.address));
@@ -46,9 +47,12 @@
   let asked = '';
   const loads = latest();
 
+  /** How many times the inbox was asked for: *Asked of you* is asked again with it */
+  let loadCount = $state(0);
   async function load() {
     const id = project;
     if (!id) return;
+    loadCount += 1;
     const key = JSON.stringify([id, list.archived]);
     // Another listing: asked afresh, not by the last one's validators
     if (key !== asked) validators = undefined;
@@ -207,6 +211,9 @@
   </div>
 
   {#if problem}<p class="inbox-problem" role="alert" id="inbox-problem">{problem}</p>{/if}
+
+  <!-- What other projects ask of this one (ATM-814): asked again with this inbox -->
+  {#if project}<AskedOfYou {project} refresh={loadCount} />{/if}
 
   {#if listing && !shownItems.length}
     <p class="inbox-empty" id="inbox-empty">

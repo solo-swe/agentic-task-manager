@@ -90,6 +90,8 @@ function projectCall(workspace: string, project: string, route: string[], query:
       args: { ...at, review, round: roundOf(query, 'round'), against: roundOf(query, 'against') },
     };
   }
+  // Asked of you (ATM-814): the questions other projects' inboxes ask about what this one left there
+  if (first === 'inbox' && review === 'asked' && more.length === 0) return { command: 'inbox_asked', args: at };
   if (route.length !== 1) return null;
   switch (first) {
     case 'tasks':

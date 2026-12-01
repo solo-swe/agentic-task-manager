@@ -1538,6 +1538,57 @@ describe('serve', () => {
     atm(['service', 'stop'], root);
   });
 
+  test('asked of you (ATM-814): another registered project’s question on what this one left there; read only, with an ETag', async () => {
+    const atmHome = home();
+    const atm = atmIn(atmHome);
+    const root = project({ meta: { id: 'lfb00001', key: 'LFB', project: 'Requester' }, tasks: [] });
+    const other = project({ meta: { id: 'atm00001', key: 'ATM', project: 'Other' }, tasks: [] });
+    const question = { id: 'r1', kind: 'question', by: 'Hakan', at: '2026-11-24T10:00:00Z', body: 'Which route?' };
+    const item = (id, from, replies) => ({
+      id,
+      text: `${id} text`,
+      state: 'created',
+      created_at: '2026-11-24T09:00:00Z',
+      created_by: 'claude:abc',
+      ...(from ? { from_project: from } : {}),
+      replies,
+    });
+    fs.writeFileSync(
+      path.join(other, '.agentic-task-manager', 'inbox.json'),
+      JSON.stringify({
+        version: 1,
+        next: 4,
+        items: [
+          item('IN-1', 'LFB', [question]),
+          item('IN-2', 'LFB', [question, { ...question, id: 'r2', kind: 'answer', answers: 'r1', body: 'This one' }]),
+          item('IN-3', null, [question]),
+        ],
+      }),
+    );
+    const port = ports();
+    assert.equal(atm(['service', '--port', String(port)], root).code, 0);
+    assert.equal(atm(['workspace', 'add-project', 'default', other], root).code, 0);
+    const origin = `http://localhost:${port}`;
+    const asked = `${origin}/api/v2/workspaces/default/projects/lfb00001/inbox/asked`;
+    let r = await fetch(asked);
+    assert.equal(r.status, 200, await r.clone().text());
+    const body = await r.json();
+    // Only the open item LFB left there whose question is unanswered
+    assert.deepEqual(
+      body.asked.map((a) => [a.project, a.project_name, a.item.id, a.item.open_questions]),
+      [['atm00001', 'ATM', 'IN-1', ['r1']]],
+    );
+    const tag = r.headers.get('etag');
+    assert.ok(tag);
+    assert.equal((await fetch(asked, { headers: { 'If-None-Match': tag } })).status, 304);
+    // v1's path too; the other project asks nothing of itself; a change is no route here
+    assert.equal((await fetch(`${origin}/api/v1/projects/lfb00001/inbox/asked`)).status, 200);
+    r = await fetch(`${origin}/api/v2/workspaces/default/projects/atm00001/inbox/asked`);
+    assert.deepEqual((await r.json()).asked, []);
+    assert.equal((await fetch(asked, { method: 'POST', headers: { Origin: origin } })).status, 403);
+    atm(['service', 'stop'], root);
+  });
+
   test('review reads (ATM-574): the list, a review’s page for each view, a round’s sides; read-only, as the user', async () => {
     const atmHome = home();
     const atm = atmIn(atmHome);

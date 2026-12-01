@@ -1022,6 +1022,56 @@ fn questions_waiting_counts_this_projects_own_open_items_with_an_open_question()
     assert_eq!(questions_waiting(&p).unwrap(), 1, "IN-1 only");
 }
 
+// Asked of you (ATM-814, docs/inbox-replies-design.md §4)
+
+#[test]
+fn asked_in_lists_the_items_this_project_left_there_with_a_question_waiting_on_it() {
+    let asking = |id: &str, from: Option<&str>, state: &str, answered: bool| {
+        let mut it = item(
+            id,
+            state,
+            (state != "created").then_some("2026-11-24T10:00:00Z"),
+        );
+        let mut replies = vec![json!({"id": "r1", "kind": "question", "body": "?"})];
+        if answered {
+            replies.push(json!({"id": "r2", "kind": "answer", "answers": "r1", "body": "!"}));
+        }
+        it["replies"] = json!(replies);
+        if let Some(from) = from {
+            it["from_project"] = json!(from);
+        }
+        it
+    };
+    let there = inbox(&[
+        asking("IN-1", Some("LFB"), "created", false),
+        asking("IN-2", Some("lfb"), "created", false),
+        asking("IN-3", Some("LFB"), "created", true),
+        asking("IN-4", Some("LFB"), "injected", false),
+        asking("IN-5", Some("OTHER"), "created", false),
+        asking("IN-6", None, "created", false),
+        item("IN-7", "created", None),
+    ]);
+    let asked = asked_in("LFB", ("abcd1234", "ATM"), &there);
+    // Waiting on LFB: open, from LFB (any case), its question unanswered
+    assert_eq!(
+        asked
+            .iter()
+            .map(|a| a["item"]["id"].as_str().unwrap_or_default())
+            .collect::<Vec<_>>(),
+        ["IN-1", "IN-2"]
+    );
+    assert_eq!(asked[0]["project"], "abcd1234");
+    assert_eq!(asked[0]["project_name"], "ATM");
+    // With the thread as atm reads it
+    assert_eq!(asked[0]["item"]["open_questions"], json!(["r1"]));
+    assert_eq!(asked[0]["item"]["waiting_on_requester"], true);
+    assert_eq!(asked_in("NONE", ("x", "X"), &there), Vec::<Value>::new());
+    assert_eq!(
+        asked_in("LFB", ("x", "X"), &atm_common::inbox::empty_inbox()),
+        Vec::<Value>::new()
+    );
+}
+
 // The page's reply (ATM-811, docs/inbox-replies-design.md §5)
 
 #[test]

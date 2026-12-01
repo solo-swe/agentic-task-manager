@@ -62,6 +62,7 @@ pub(super) enum Call {
     UpdateDraft(ReviewRef, String, DraftUpdate),
     RemoveDraft(ReviewRef, String),
     Inbox(Listing, bool),
+    Asked,
     InboxAsUser,
     AddItem(NewItem),
     EditItem(String, ItemEdit),
@@ -166,6 +167,8 @@ pub(super) struct FakeProject {
     pub inbox: Result<Value>,
     /// What a change of its inbox answers (the item); an error refuses to open the project as the user
     pub inbox_changes: Result<Result<Value>>,
+    /// What *Asked of you* answers (ATM-814)
+    pub asked: Result<Vec<Value>>,
     /// What listing its documents answers (ATM-765)
     pub documents: Result<Value>,
     /// What its documents' listing is made from: none without git
@@ -192,6 +195,7 @@ impl Default for FakeProject {
             live_stamp: Ok(None),
             inbox: Ok(json!({"items": [], "created": 0, "discarded": 0, "injected": 0})),
             inbox_changes: Ok(Ok(json!({"id": "IN-1", "state": "created"}))),
+            asked: Ok(Vec::new()),
             documents: Ok(
                 json!({"documents": [{"path": "README.md", "title": "Read me"}], "submodules": [], "more": 0}),
             ),
@@ -461,6 +465,11 @@ impl ProjectSource for Bound<FakeProject> {
     fn inbox(&self, which: Listing, archived: bool) -> Result<Value> {
         self.calls.note(Call::Inbox(which, archived));
         self.fake.inbox.clone()
+    }
+
+    fn asked_of(&self) -> Result<Vec<Value>> {
+        self.calls.note(Call::Asked);
+        self.fake.asked.clone()
     }
 
     fn inbox_as_user(&self) -> Result<Box<dyn InboxChanges>> {

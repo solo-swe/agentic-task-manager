@@ -150,6 +150,11 @@ pub trait ProjectSource {
     /// # Errors
     /// The project or its inbox can't be read.
     fn inbox(&self, which: Listing, archived: bool) -> Result<Value>;
+    /// *Asked of you* (ATM-814): the open items it left in the user's other projects with a question waiting on it.
+    ///
+    /// # Errors
+    /// The project can't be read, or has no name to be known by elsewhere.
+    fn asked_of(&self) -> Result<Vec<Value>>;
     /// Its inbox, to change as the user at the machine (never an agent's identity).
     ///
     /// # Errors
@@ -426,6 +431,10 @@ impl ProjectSource for Member {
 
     fn inbox_as_user(&self) -> Result<Box<dyn InboxChanges>> {
         Ok(Box::new(self.project_as_user()?))
+    }
+
+    fn asked_of(&self) -> Result<Vec<Value>> {
+        inbox::asked_of(&self.project()?)
     }
 }
 

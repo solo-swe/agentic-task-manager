@@ -1573,6 +1573,16 @@ files, never ignored ones, never outside the project). No new route, command or 
   command above, so atm's rules decide (a refusal shows as atm says it). Tests: `InboxThread.component.test.ts`,
   `inbox.spec.ts` "an item opens on its thread…". The
   summary's `inbox.questions` is a count.
+- **Asked of you (ATM-814):** `GET …/projects/<p>/inbox/asked` (v2's and v1's) and the app's `inbox_asked`, one
+  atm-lib read (`inbox::asked_of`): across the user's registered projects only (`foreign::other_projects`, never a
+  path), the open items this project left there (`from_project`, its key or ID) with a question waiting on it, each
+  with that project's ID and key and the item's thread. Read only, with an `ETag`, behind I11's read checks (the Host;
+  refused from another site); no change is routed there (a POST is refused). A project that can't be read is left
+  out. The page shows the questions as text through CompMD (untrusted, as task text) and links to that project's
+  inbox, where a person of it answers through its own route (above); the page never writes into another project.
+  Tests: atm-lib's `asked_in_…` table, atm-api's `asked_of_you_…` and its refusals, the app's
+  `the_asked_command_…`, `serve.test.mjs` "asked of you (ATM-814)…", `AskedOfYou.component.test.ts`,
+  `inbox.spec.ts` "Asked of you…".
 - **The triage skill (ATM-813), so a written skill review** (no API key for the sandbox run; §3.3): `/atm-triage-inbox`
   reads each item's thread before proposing; instead of guessing, it proposes a question for the requester's thread,
   and records each decision as a note (`atm inbox inject … --note-file`, `atm inbox reply --note`), all on the user's

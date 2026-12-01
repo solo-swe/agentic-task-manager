@@ -5,6 +5,7 @@
 //! | Method | Resource | Does |
 //! |---|---|---|
 //! | GET | `inbox?state=&archived=` | the items (the open ones by default) |
+//! | GET | `inbox/asked` | the questions other projects ask about what this one left there (ATM-814) |
 //! | POST | `inbox` | an item added |
 //! | PATCH | `inbox/<IN>` | an open item's text |
 //! | POST | `inbox/<IN>/decisions` | discarded (with a reason) or restored |
@@ -48,6 +49,21 @@ pub(super) fn get_inbox(project: &dyn ProjectSource, query: &str, request: &Head
         return not_modified(&tag, &[]);
     }
     ok_json(&stamped(listed), Some(&tag))
+}
+
+/// `GET …/inbox/asked` (ATM-814, docs/inbox-replies-design.md §4): *Asked of you*, the open items this project left in
+/// the user's other registered projects with a question waiting on it, each with the project it is in. Read only;
+/// tagged by what it holds, so a poll of it unchanged is a 304.
+pub(super) fn get_asked(project: &dyn ProjectSource, request: &HeaderMap) -> Response {
+    let asked = match project.asked_of() {
+        Ok(asked) => asked,
+        Err(e) => return error_response(&e),
+    };
+    let tag = etag(&serde_json::json!(["asked", &asked]));
+    if unchanged(request, &tag) {
+        return not_modified(&tag, &[]);
+    }
+    ok_json(&stamped(serde_json::json!({ "asked": asked })), Some(&tag))
 }
 
 /// The answer to an inbox change: 201 with the item made, 200 with the item changed, or atm-lib's refusal.

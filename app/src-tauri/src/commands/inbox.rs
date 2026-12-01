@@ -43,6 +43,22 @@ pub async fn project_inbox(
     })))
 }
 
+/// `GET …/inbox/asked` (ATM-814): *Asked of you*, the open items this project left in the user's other registered
+/// projects with a question waiting on it, each with the project it is in. Read only.
+///
+/// # Errors
+/// No such workspace or project; a project with no name to be known by elsewhere.
+#[tauri::command]
+#[specta::specta]
+pub async fn inbox_asked(
+    state: State<'_, AppState>,
+    workspace: String,
+    project: String,
+) -> Result<Json, AppError> {
+    let project = member(&state.workspaces, &workspace, &project)?.project()?;
+    Ok(Json(json!({ "asked": inbox::asked_of(&project)? })))
+}
+
 /// `POST …/inbox`: an item added, as the user.
 ///
 /// # Errors

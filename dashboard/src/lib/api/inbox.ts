@@ -1,7 +1,7 @@
 // A project's inbox (docs/inbox-design.md §6–§7, ATM-762): its items, read as the other routes are (conditionally, by
 // `ETag`), and the page's changes, as the user: add, edit, discard with a reason, restore. Injecting is an agent's
 // (the triage skill's), never the page's.
-import { browserFetch, fetchFile, inboxUrl, type Fetch, type InboxState, type Validators } from './http';
+import { askedUrl, browserFetch, fetchFile, inboxUrl, type Fetch, type InboxState, type Validators } from './http';
 import { send, type ChangeResult } from './review-changes';
 
 /** What a task an item became is now, as atm answers it (ATM-773): another project's names its `project` */
@@ -94,6 +94,39 @@ export async function loadInbox(
     },
     validators: file.validators,
   };
+}
+
+/** An item this project left in another project, with a question waiting on it (ATM-814, *Asked of you*) */
+export interface AskedItem {
+  /** The project it is in: its ID, and its key or name */
+  project: string;
+  project_name: string;
+  item: InboxItem;
+}
+
+export type AskedResult = { unchanged: true } | { unchanged: false; asked: AskedItem[]; validators: Validators };
+
+/** *Asked of you*: the questions other projects' inboxes ask about what this one left there; anything unexpected in
+ * the answer left out */
+export async function loadAsked(
+  project: string,
+  fetchFn: Fetch = browserFetch,
+  since?: Validators,
+): Promise<AskedResult> {
+  const file = await fetchFile(askedUrl(project), fetchFn, since);
+  if (file.unchanged) return file;
+  const data = (file.data ?? {}) as { asked?: unknown };
+  const asked = (Array.isArray(data.asked) ? data.asked : []).filter(
+    (a): a is AskedItem =>
+      !!a &&
+      typeof a === 'object' &&
+      typeof a.project === 'string' &&
+      typeof a.project_name === 'string' &&
+      !!a.item &&
+      typeof a.item.id === 'string' &&
+      typeof a.item.text === 'string',
+  );
+  return { unchanged: false, asked, validators: file.validators };
 }
 
 const item = (id: string) => `/${encodeURIComponent(id)}`;

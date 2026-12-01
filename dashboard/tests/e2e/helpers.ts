@@ -498,6 +498,8 @@ export class TasksServer {
   /** The default project's inbox (ATM-762), and its archive, newest first; atm's rules for its changes, played */
   inbox: FixtureInboxItem[] = [];
   inboxArchive: FixtureInboxItem[] = [];
+  /** What the default project's *Asked of you* answers (ATM-814): items it left in other projects, waiting on it */
+  askedOfYou: { project: string; project_name: string; item: FixtureInboxItem }[] = [];
   /** The inbox listings asked for (their query), and the changes the page sent with their session token */
   inboxRequests: string[] = [];
   inboxChanges: { method: string; path: string; body: unknown; session: string | undefined }[] = [];
@@ -825,6 +827,8 @@ export class TasksServer {
       const url = new URL(request.url());
       const answer = ([status, body]: [number, unknown]) =>
         route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      // Asked of you (ATM-814): what other projects' inboxes ask about what this one left there
+      if (request.method() === 'GET' && rest === '/asked') return answer([200, { asked: this.askedOfYou }]);
       if (request.method() === 'GET') {
         this.inboxRequests.push(url.search);
         return answer(
@@ -1273,6 +1277,8 @@ export class TasksServer {
         const found = project === this.projectId ? this.documents.get(String(args.path ?? '')) : undefined;
         return found ? { ok: found } : { error: { kind: 'not_found', message: 'not in the project' } };
       }
+      case 'inbox_asked':
+        return project === this.projectId ? { ok: { asked: this.askedOfYou } } : unknown;
       case 'project_inbox':
       case 'add_inbox_item':
       case 'edit_inbox_item':

@@ -1,8 +1,16 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { inboxListOf, withInboxList } from '../../src/lib/address';
-import { inboxUrl, type Fetch } from '../../src/lib/api/http';
-import { addItem, discardItem, editItem, loadInbox, replyToItem, restoreItem } from '../../src/lib/api/inbox';
+import { askedUrl, inboxUrl, type Fetch } from '../../src/lib/api/http';
+import {
+  addItem,
+  discardItem,
+  editItem,
+  loadAsked,
+  loadInbox,
+  replyToItem,
+  restoreItem,
+} from '../../src/lib/api/inbox';
 import { callFor } from '../../src/lib/api/ipc';
 import { setApiWorkspace } from '../../src/lib/api/workspace';
 
@@ -111,6 +119,37 @@ describe('loadInbox', () => {
     const fetch = vi.fn(async () => new Response(null, { status: 304 })) as unknown as Fetch;
     expect(await loadInbox('p1', 'created', false, fetch, { etag: '"i1"' })).toEqual({ unchanged: true });
     await expect(loadInbox('p1', 'created', false, answering({}, 500))).rejects.toThrow('HTTP 500');
+  });
+});
+
+// ATM-814: Asked of you, the questions other projects' inboxes ask about what this one left there
+describe('loadAsked', () => {
+  const asked = (body: unknown) =>
+    vi.fn(
+      async () => new Response(JSON.stringify(body), { status: 200, headers: { ETag: '"a1"' } }),
+    ) as unknown as Fetch;
+  const entry = { project: 'p2', project_name: 'ATM', item: { id: 'IN-4', text: 'A bug', state: 'created' } };
+
+  it('its route and command: under the project’s inbox', () => {
+    expect(askedUrl('p1')).toBe('/api/v1/projects/p1/inbox/asked');
+    setApiWorkspace('w');
+    expect(askedUrl('p1')).toBe('/api/v2/workspaces/w/projects/p1/inbox/asked');
+    expect(callFor('/api/v2/workspaces/w/projects/p1/inbox/asked')).toEqual({
+      command: 'inbox_asked',
+      args: { workspace: 'w', project: 'p1' },
+    });
+    expect(callFor('/api/v1/projects/p1/inbox/asked/x')).toBeNull();
+  });
+
+  it('each entry with its project and item; anything unexpected left out; a 304 is unchanged', async () => {
+    const result = await loadAsked(
+      'p1',
+      asked({ asked: [entry, { project: 'p3' }, null, { ...entry, item: { id: 5 } }, { ...entry, project_name: 1 }] }),
+    );
+    expect(result).toEqual({ unchanged: false, asked: [entry], validators: { etag: '"a1"' } });
+    expect(await loadAsked('p1', asked({}))).toMatchObject({ asked: [] });
+    const fetch = vi.fn(async () => new Response(null, { status: 304 })) as unknown as Fetch;
+    expect(await loadAsked('p1', fetch, { etag: '"a1"' })).toEqual({ unchanged: true });
   });
 });
 

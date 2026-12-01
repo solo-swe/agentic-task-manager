@@ -1420,3 +1420,33 @@ fn the_reply_command_writes_the_thread_as_the_user_and_only_from_the_apps_page()
     assert_eq!(thread[0]["open"], json!(false), "{listed}");
     std::fs::remove_dir_all(&home).expect("clean up");
 }
+
+/// ATM-814: *Asked of you*, as its REST route: read only; no other project registered, nothing asked; an unknown
+/// project its error; a page from anywhere else can't call it
+#[test]
+#[cfg_attr(
+    windows,
+    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
+)]
+fn the_asked_command_reads_what_other_projects_ask_and_only_from_the_apps_page() {
+    let home = a_state_with_a_project("inbox-asked");
+    let (_app, windows) = mock_app(&home, tauri::generate_handler![inbox_asked], &["main"]);
+    let window = &windows[0];
+    let at = json!({"workspace": "work", "project": "abcd1234"});
+    assert_eq!(call(window, "inbox_asked", &at), Ok(json!({"asked": []})));
+    let unknown = call(
+        window,
+        "inbox_asked",
+        &json!({"workspace": "work", "project": "nope"}),
+    )
+    .expect_err("no such project");
+    assert_eq!(unknown["kind"], json!("not_found"), "{unknown}");
+    for elsewhere in ELSEWHERE {
+        assert!(
+            tauri::test::get_ipc_response(window, ipc_request("inbox_asked", &at, elsewhere))
+                .is_err(),
+            "inbox_asked answered a page from {elsewhere}"
+        );
+    }
+    std::fs::remove_dir_all(&home).expect("clean up");
+}

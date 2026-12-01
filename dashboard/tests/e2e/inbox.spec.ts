@@ -145,6 +145,44 @@ test.describe('the Inbox page', () => {
     await expect(rows(page).first()).toHaveAttribute('data-item', 'IN-5');
   });
 
+  // ATM-814 (docs/inbox-replies-design.md §4): the requester's project shows what other projects ask of it
+  test('Asked of you: a question another project asks about an item left there, with a link to answer it there', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    tasksServer.askedOfYou = [
+      {
+        project: 'second',
+        project_name: 'SEC',
+        item: {
+          id: 'IN-7',
+          text: 'Your API drops the sprint\n\nSeen on 0.45',
+          state: 'created',
+          from_project: 'STD',
+          replies: [{ id: 'r1', kind: 'question', body: 'Which **route**?', by: 'Ana', open: true }],
+          waiting_on_requester: true,
+        },
+      },
+    ];
+    await openInbox(page, tasksServer);
+    const asked = page.locator('#inbox-asked');
+    await expect(asked).toBeVisible();
+    const entry = asked.locator('.inbox-asked-item[data-item="IN-7"]');
+    await expect(entry.locator('.inbox-asked-project')).toHaveText('SEC');
+    await expect(entry.locator('.inbox-asked-title')).toHaveText('Your API drops the sprint');
+    await expect(entry.locator('.inbox-asked-question strong')).toHaveText('route');
+    // The link opens that project's inbox, where it is answered
+    await entry.locator('.inbox-asked-open').click();
+    await expect(page).toHaveURL(/\/projects\/second\/inbox$/);
+  });
+
+  test('Asked of you: nothing asked, no section', async ({ page, tasksServer }) => {
+    await openInbox(page, tasksServer);
+    await expect(page.locator('#inbox-items')).toBeVisible();
+    await expect(page.locator('#inbox-asked')).toHaveCount(0);
+  });
+
   test('a reply atm refuses says why, and the text stays', async ({ page, tasksServer }) => {
     await openInbox(page, tasksServer);
     await page.locator('.inbox-chip[data-state="discarded"]').click();

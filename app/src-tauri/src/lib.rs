@@ -26,7 +26,8 @@ use commands::{
     version, worktrees,
 };
 use commands::{
-    add_inbox_item, decide_inbox_item, edit_inbox_item, project_inbox, reply_inbox_item,
+    add_inbox_item, decide_inbox_item, edit_inbox_item, inbox_asked, project_inbox,
+    reply_inbox_item,
 };
 use commands::{
     add_review_comment, add_review_draft, close_review, create_review, list_review_drafts,
@@ -93,6 +94,7 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
         edit_inbox_item,
         decide_inbox_item,
         reply_inbox_item,
+        inbox_asked,
         subscribe_links::<tauri::Wry>,
         check_update,
         install_update,

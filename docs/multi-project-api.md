@@ -441,6 +441,7 @@ with a reason or `injected` into tasks. Under `api/v2/workspaces/<w>/projects/<p
 | Route | Body | Does | Answer |
 |---|---|---|---|
 | `GET inbox?state=&archived=` | — | the items `state` names (`created`, the open ones, by default; `discarded`, `injected`, `all`), of the archive with `archived=1`, newest first; also at `api/v1/projects/<p>/inbox` | `200`, `{items, created, discarded, injected}` (the counts are the whole inbox's or archive's), with an `ETag`: `304` while it is unchanged |
+| `GET inbox/asked` | — | *Asked of you* (ATM-814, docs/inbox-replies-design.md §4): across the user's registered projects, the open items this project left there (`from_project`) with a question waiting on it; read only; also at `api/v1/projects/<p>/inbox/asked` | `200`, `{asked: [{project, project_name, item}]}` (the project's ID, its key or name, the item with its thread), with an `ETag`: `304` while it is unchanged |
 | `POST inbox` | `{text}` | an item added, as the user (`atm inbox add`) | `201`, `{item}` |
 | `PATCH inbox/<IN>` | `{text}` | an open item's text (`atm inbox edit`) | `200`, `{item}` |
 | `POST inbox/<IN>/decisions` | `{decision: "discarded", reason}` or `{decision: "restored"}` | a person's decision (`atm inbox discard`, `restore`) | `201`, `{item}` |
@@ -456,7 +457,7 @@ with a reason or `injected` into tasks. Under `api/v2/workspaces/<w>/projects/<p
   listing's items carry their `replies`, each question with its `open`, and the item's `open_questions` and
   `waiting_on_requester`; a reply changes the listing's `ETag`.
 - The app's commands do the same, one each: `project_inbox` (with `which` and `archived`), `add_inbox_item`,
-  `edit_inbox_item`, `decide_inbox_item` and `reply_inbox_item` (with `id` and `reply`).
+  `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item` (with `id` and `reply`) and `inbox_asked` (ATM-814).
 
 ## 3. `GET /api/projects`
 

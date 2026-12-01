@@ -829,14 +829,64 @@ pub fn asked_elsewhere(project: &Project) -> Result<Vec<(String, usize)>> {
         .filter_map(|other| {
             let waiting = items(&other.store().inbox(false).ok()?)
                 .iter()
-                .filter(|i| {
-                    i.get("from_project")
-                        .and_then(Value::as_str)
-                        .is_some_and(|f| f.eq_ignore_ascii_case(&name))
-                        && waits_on_requester(i)
-                })
+                .filter(|i| asked_of_requester(i, &name))
                 .count();
             (waiting > 0).then(|| (project_name(other).unwrap_or_default(), waiting))
+        })
+        .collect())
+}
+
+/// Whether `item` is one the project named `name` left there, with a question waiting on it
+fn asked_of_requester(item: &Value, name: &str) -> bool {
+    item.get("from_project")
+        .and_then(Value::as_str)
+        .is_some_and(|f| f.eq_ignore_ascii_case(name))
+        && waits_on_requester(item)
+}
+
+/// The items `inbox` (another project's, `there`: `{id, name}`) holds that the project named `name` left, with a
+/// question waiting on it: each `{project, project_name, item}`, the item with its thread (ATM-814, the requester's
+/// *Asked of you*), oldest question first as the inbox lists them.
+#[must_use]
+pub fn asked_in(name: &str, there: (&str, &str), inbox: &Value) -> Vec<Value> {
+    items(inbox)
+        .iter()
+        .filter(|i| asked_of_requester(i, name))
+        .map(|i| {
+            json!({
+                "project": there.0,
+                "project_name": there.1,
+                "item": with_thread(i.clone()),
+            })
+        })
+        .collect()
+}
+
+/// *Asked of you* (docs/inbox-replies-design.md §4, ATM-814): across the user's registered projects, the open items
+/// this project left there (`from_project`) with a question waiting on it, each with the project it is in. Read only,
+/// as `asked_elsewhere` counts them; a project that can't be read is left out.
+///
+/// # Errors
+/// When this project has no name to be known by elsewhere.
+pub fn asked_of(project: &Project) -> Result<Vec<Value>> {
+    let name = project_name(project)?;
+    Ok(crate::foreign::other_projects(project.root())
+        .iter()
+        .flat_map(|other| {
+            let Ok(document) = other.store().document() else {
+                return Vec::new();
+            };
+            let id = document
+                .get("meta")
+                .and_then(|m| m.get("id"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let shown = project_name(other).unwrap_or_else(|_| id.clone());
+            match other.store().inbox(false) {
+                Ok(inbox) => asked_in(&name, (&id, &shown), &inbox),
+                Err(_) => Vec::new(),
+            }
         })
         .collect())
 }
