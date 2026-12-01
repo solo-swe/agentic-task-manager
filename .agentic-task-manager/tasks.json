@@ -2087,7 +2087,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 835,
+    "next_number": 836,
     "review": "async"
   },
   "tasks": [
@@ -21409,7 +21409,8 @@
         "01a23290-17a4-75be-808b-39049429c5cc",
         "01a232aa-fb6d-71dc-bdd0-0809fd2f647e",
         "01a232fc-ddcb-7073-85cb-202b9fba4f19",
-        "01a2333f-645d-74cd-868a-8018a8b3c845"
+        "01a2333f-645d-74cd-868a-8018a8b3c845",
+        "01a23345-c3c4-761a-b5b0-d4a37730d0b0"
       ],
       "files": [
         "Cargo.toml",
@@ -21419,7 +21420,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-01T00:58:20Z",
-      "updated_at": "2026-12-01T20:15:23Z",
+      "updated_at": "2026-12-01T20:22:21Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22035,6 +22036,36 @@
           "by": "claude:c8e6a7cf"
         }
       ]
+    },
+    {
+      "id": "01a23345-c3c4-761a-b5b0-d4a37730d0b0",
+      "name": "The New Tab page fits the window, with the status bar",
+      "type": "bugfix",
+      "priority": "P2",
+      "description": "Hakan: in the app, the New Tab page (the chooser of scope and item, ATM-755) shows a scrollbar and no status bar.\n\n## Cause\n`App.svelte` draws the New Tab page without the `Footer`, and sizes its main area `min-height: calc(100vh - 40px)` on top of the body's padding (and, tab-focused, the content's top room), so it is always taller than the window.\n\n## Change\nThe New Tab page laid out as every other page: its main area takes the rest of the window (`app-main`), the status bar under it. No scrollbar while the chooser fits.\n\n## Tests\nAn e2e test in the app, in both layouts: the New Tab page has the status bar at the window's bottom and the page doesn't scroll.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/App.svelte",
+        "dashboard/tests/e2e/app.spec.ts"
+      ],
+      "created_at": "2026-12-01T20:22:19Z",
+      "updated_at": "2026-12-01T20:22:22Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Tab Focused Layout",
+          "from": "2026-12-01T20:22:19Z"
+        }
+      ],
+      "sprint": "Tab Focused Layout",
+      "review": "async",
+      "number": 835,
+      "started_at": "2026-12-01T20:22:22Z",
+      "started_by": "claude:c8e6a7cf"
     }
   ]
 }

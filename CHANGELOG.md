@@ -61,6 +61,8 @@ American English throughout, and the Apache License 2.0.
 - **Analysis' Agents sub-tab** shows the Agents (it showed Progress), a project's and All projects'; the Agents tab no
   longer stops drawing over duplicate bar keys (ATM-830).
 - **A document reloaded unchanged** isn't drawn again, so its line numbers no longer blink (ATM-830).
+- **The New Tab page** (ATM-835) fits the window, with the status bar under it, as every page; it scrolled, with
+  none.
 - **The tab-focused window** (ATM-833) never scrolls sideways: a swipe no longer slides the title bar under macOS's
   window buttons, and a sheet or menu opened leaves the title bar in place.
 

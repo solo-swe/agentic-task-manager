@@ -106,7 +106,9 @@
   <!-- The new tab (ATM-755): its chooser of scope and item, under the window's sidebar and title bar -->
   {#if dashboard.withSidebar}<Sidebar />{/if}
   {#if inApp}<AppTitleBar title="New Tab" end={reviewEnd} />{/if}
-  <main class="new-tab-main" id="app-main"><NewTabPage /></main>
+  <!-- As every page: the rest of the window, the status bar under it (Hakan, ATM-835: it scrolled, with none) -->
+  <main class="app-main" id="app-main"><NewTabPage /></main>
+  <Footer />
 {:else if reviewing}
   <!-- A review's page in the browser (ATM-574): the whole window -->
   <div class="review-window" id="review-window">
@@ -181,10 +183,6 @@
   .review-window-main {
     flex: 1;
     min-height: 0;
-  }
-  /* The new tab's chooser, under the app's title bar */
-  .new-tab-main {
-    min-height: calc(100vh - 40px);
   }
   /* A document's own page (ATM-806): the viewer down to the status bar (basis 0, as the boards, T-265), scrolling
      inside it, up to a reading width */

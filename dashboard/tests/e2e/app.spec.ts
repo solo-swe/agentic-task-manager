@@ -1447,6 +1447,25 @@ test.describe('the dashboard in the atm app', () => {
     expect(width).toBeLessThanOrEqual(middle.width);
   });
 
+  // Hakan (ATM-835): the New Tab page scrolled, with no status bar
+  for (const layout of ['tab', 'project'] as const) {
+    test(`${layout}-focused, the New Tab page fits the window, with the status bar at its bottom`, async ({
+      page,
+      tasksServer,
+    }) => {
+      await tasksServer.asApp({ layout });
+      tasksServer.use('standard');
+      await page.goto('/new');
+      await expect(page.locator('#new-tab-scopes')).toBeVisible();
+      const bar = page.locator('#status-bar');
+      await expect(bar).toBeVisible();
+      const { height } = page.viewportSize()!;
+      const box = (await bar.boundingBox())!;
+      expect(Math.round(box.y + box.height)).toBe(height);
+      expect(await page.evaluate(() => document.scrollingElement!.scrollHeight)).toBeLessThanOrEqual(height);
+    });
+  }
+
   // Hakan (ATM-833): the ⋮ button's sheet locked the scroll (Bits UI: the body's overflow), which moved the title bar
   // down by the body's padding; a menu's lock is the same
   test(
