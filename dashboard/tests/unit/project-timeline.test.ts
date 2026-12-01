@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   bucketFor,
+  burndownPath,
   inboxText,
   isTaskCount,
+  keepingWindow,
   MIN_SPAN,
   packRows,
   panTimeline,
@@ -107,6 +109,50 @@ describe('withTimelineWindow', () => {
     expect(address.startsWith('/w/work/projects/demo/timeline?')).toBe(true);
     expect(address).toContain('task=ATM-1');
     expect(timelineWindowOf(address, NOW)).toEqual({ ...next, range: null });
+  });
+});
+
+describe('keepingWindow (ATM-818: All’s timeline opens a project’s at its window)', () => {
+  it.each([
+    ['a preset', '/timeline?range=year', `${PAGE}?range=year`],
+    [
+      'a window of times',
+      '/timeline?from=2026-11-01T09:30Z&to=2026-11-03T00:00Z',
+      `${PAGE}?from=2026-11-01T09:30Z&to=2026-11-03T00:00Z`,
+    ],
+    ['the default (none)', '/timeline', PAGE],
+  ])('%s', (_, shown, expected) => {
+    expect(keepingWindow(PAGE, shown)).toBe(expected);
+  });
+
+  it('replaces the window the address had, and keeps the rest of it', () => {
+    expect(keepingWindow(`${PAGE}?range=week&task=ATM-1`, '/timeline?hide=p2')).toBe(`${PAGE}?task=ATM-1`);
+    expect(keepingWindow(`${PAGE}?range=week`, '/timeline?range=all&hide=p2')).toBe(`${PAGE}?range=all`);
+  });
+});
+
+describe('burndownPath (ATM-818)', () => {
+  const base = NOW - 10 * DAY;
+
+  it('none without points', () => {
+    expect(burndownPath([], base, 10)).toBe('');
+  });
+
+  it('one point: where it starts, in hours from the base across and the share of the top left down', () => {
+    expect(burndownPath([{ t: base + 2 * HOUR, remaining: 5 }], base, 10)).toBe('M2.000 0.5000');
+  });
+
+  it('a step per point: each count held until the next', () => {
+    const points = [
+      { t: base, remaining: 10 },
+      { t: base + DAY, remaining: 8 },
+      { t: base + 2 * DAY, remaining: 0 },
+    ];
+    expect(burndownPath(points, base, 10)).toBe('M0.000 0.0000 H24.000 V0.2000 H48.000 V1.0000');
+  });
+
+  it('a top of none counts as one, so nothing divides by zero', () => {
+    expect(burndownPath([{ t: base, remaining: 0 }], base, 0)).toBe('M0.000 1.0000');
   });
 });
 

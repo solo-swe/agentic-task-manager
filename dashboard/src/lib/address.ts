@@ -1,7 +1,8 @@
 // The dashboard's address (T-429): the page in the path, what is open over it in the query.
 //
 //   /                          the landing page (the overview with two or more projects, the project with one)
-//   /projects                  the overview's project cards; /board, /list, /progress, /agents, /reviews its other tabs
+//   /projects                  the overview's project cards; /board, /list, /progress, /agents, /timeline, /reviews its
+//                              other tabs
 //   /projects/<id>[/<tab>]     a project, on a tab (kanban, list, graph, progress, agents, timeline, project, reviews,
 //                              inbox, documents); without one, its Overview (the `project` tab, docs/sidebar-overhaul-design.md)
 //   /new                       the app's new tab: a chooser of scope and item (ATM-755)
@@ -17,8 +18,9 @@
 import { isInboxFilter, type InboxFilter } from './inbox-outcome';
 
 /** The All projects page's tabs (T-259): the project cards, the board of every project's tasks and their list
- * (ATM-752), every project's progress (T-329) or agents (T-333), and all reviews (ATM-575) */
-export const OVERVIEW_TABS = ['projects', 'board', 'list', 'progress', 'agents', 'reviews'] as const;
+ * (ATM-752), every project's progress (T-329), agents (T-333) or sprints and releases over time (ATM-818), and all
+ * reviews (ATM-575) */
+export const OVERVIEW_TABS = ['projects', 'board', 'list', 'progress', 'agents', 'timeline', 'reviews'] as const;
 export type OverviewTab = (typeof OVERVIEW_TABS)[number];
 
 export function isOverviewTab(value: unknown): value is OverviewTab {
@@ -180,9 +182,10 @@ export function formatAddress(params: URLSearchParams): string {
  * `/`, `/projects`, `/projects/<id>`, `/projects/<id>/<tab>`, `/projects/<id>/reviews/<CR>` (and its sub-tabs,
  * `…/<CR>/diffs` and `…/<CR>/comments`, ATM-697), `/projects/<id>/tasks/<key>` (a task's page, ATM-805),
  * `/projects/<id>/documents/<path>` (a document's page, ATM-806: its segments, never `.` or `..`), `/board`, `/list`,
- * `/progress`, `/agents`, `/reviews` (ATM-575), `/new` (ATM-751), each also under `/w/<w>` (and `/w/<w>` itself) */
+ * `/progress`, `/agents`, `/timeline` (ATM-818), `/reviews` (ATM-575), `/new` (ATM-751), each also under `/w/<w>` (and
+ * `/w/<w>` itself) */
 export const PAGE_PATH =
-  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|reviews|new)?\/?)?$/;
+  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new)?\/?)?$/;
 
 /** The sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-751): each page belongs to one */
 export const ITEMS = ['overview', 'inbox', 'tasks', 'reviews', 'documents', 'analysis'] as const;
@@ -205,7 +208,7 @@ const ITEM_OF: Record<string, Item> = {
   documents: 'documents',
   progress: 'analysis',
   agents: 'analysis',
-  // A project's Timeline (ATM-817)
+  // A project's Timeline (ATM-817), and All projects' (ATM-818)
   timeline: 'analysis',
 };
 

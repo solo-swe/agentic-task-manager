@@ -83,7 +83,8 @@ export const ALL_ITEM_VIEWS: Partial<Record<Item, readonly OverviewTab[]>> = {
   overview: ['projects'],
   tasks: ['board', 'list'],
   reviews: ['reviews'],
-  analysis: ['progress', 'agents'],
+  // Its Timeline (ATM-818): each project's sprints and releases, under their open tasks summed
+  analysis: ['progress', 'agents', 'timeline'],
 };
 
 /** The item a project's view belongs to */

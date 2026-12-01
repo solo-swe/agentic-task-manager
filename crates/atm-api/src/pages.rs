@@ -2,7 +2,7 @@
 //! one its path names. Nothing else is served under them: a project's ID or tab is only text the page reads.
 
 /// A page's path without its leading `/` and an optional trailing `/`: the root, `board`, `list` (every project's
-/// tasks as a list, ATM-751), `progress`, `agents`, `reviews` (every project's, ATM-575), `new` (the app's new tab,
+/// tasks as a list, ATM-751), `progress`, `agents`, `timeline` (ATM-818), `reviews` (every project's, ATM-575), `new` (the app's new tab,
 /// ATM-751), `projects`, `projects/<id>`, `projects/<id>/<tab>` (a tab in lowercase letters: `inbox` and `documents`
 /// too) or a review's page, `projects/<id>/reviews/<CR>` (its reference: letters, digits, `-` and `.`, as `CR-8.2`),
 /// on its Overview, or `…/<CR>/diffs` or `…/<CR>/comments`, its other sub-tabs (ATM-697), or a task's page,
@@ -12,7 +12,7 @@
 fn is_form(rest: &str) -> bool {
     if matches!(
         rest,
-        "" | "board" | "list" | "progress" | "agents" | "reviews" | "new" | "projects"
+        "" | "board" | "list" | "progress" | "agents" | "timeline" | "reviews" | "new" | "projects"
     ) {
         return true;
     }
@@ -107,6 +107,9 @@ mod tests {
             "/projects/abcd1234/documents/docs/guides/svelte.md",
             "/projects/abcd1234/documents/src/app.ts:L40-L45",
             "/w/work/projects/abcd1234/documents/docs/x.md%23routes",
+            // All projects' timeline (ATM-818)
+            "/timeline",
+            "/w/work/timeline/",
         ] {
             assert!(is_page(page), "{page}");
         }
@@ -138,6 +141,7 @@ mod tests {
             "/new/x",
             "/list/x",
             "/news",
+            "/timeline/x",
             "/projects/abcd1234/tasks/ATM-7/notes",
             "/projects/abcd1234/tasks/ATM 7",
             "/projects//tasks/ATM-7",

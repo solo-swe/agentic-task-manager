@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { atmNowFor, expect, openDashboard, test, type TasksData } from './helpers';
+import { atmNowFor, atmSummaryOf, expect, openDashboard, test, type TasksData } from './helpers';
 
 // A project's Timeline (ATM-817, docs/timeline-design.md §3): Analysis's third sub-tab, atm's own answer for each
 // window (`atm project timeline --json`, the fixture's route)
@@ -175,6 +175,84 @@ test.describe('the Timeline (ATM-817)', () => {
     await expect(line).toHaveText(/Nov 11/);
     await page.mouse.move(lanes.x + lanes.width / 2, lanes.y + lanes.height + 60);
     await expect(line).toHaveCount(0);
+  });
+});
+
+// All projects' Timeline (ATM-818): a lane per project with its sprints and releases, their open tasks summed on top,
+// the project filter (ATM-796) choosing them; atm's answer for each project, put together as atm serve does
+const LIFEBOOK: TasksData = {
+  meta: {
+    project: 'Lifebook',
+    key: 'LFB',
+    sprints: [{ id: 'L1', name: 'Pages', state: 'active', start: '2026-11-14T09:00:00Z', due: '2026-11-28' }],
+  },
+  tasks: [
+    { id: 'LFB-1', name: 'Draw', type: 'feature', status: 'todo', sprint: 'L1', created_at: '2026-11-15T09:00:00Z' },
+  ],
+};
+const ALL_NOVEMBER = '/timeline?from=2026-11-01&to=2026-11-30';
+
+test.describe('All projects’ Timeline (ATM-818)', () => {
+  test.beforeEach(({ tasksServer }) => {
+    tasksServer.withAtmSummary().addProject('lfb', LIFEBOOK, 'Lifebook', atmSummaryOf(LIFEBOOK));
+  });
+
+  test('Analysis’s third sub-tab: a lane per project, its sprints and releases only, the open tasks on top', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDashboard(page, tasksServer, DATA);
+    await page.goto('/progress');
+    await page.locator('#overview-tab-timeline').click();
+    await expect(page).toHaveURL(/\/timeline(\?|$)/);
+    const timeline = page.locator('#overview-panel #timeline');
+    const lanes = timeline.locator('.tl-track[data-lane="project"]');
+    await expect(lanes).toHaveCount(2);
+    await expect(timeline.locator('.tl-project-name')).toHaveText(['Time', 'LFB']);
+    await expect(lanes.nth(0).locator('[data-sprint="S1"]')).toHaveText('First');
+    await expect(lanes.nth(1).locator('[data-sprint="L1"]')).toHaveAttribute('title', /^LFB · Sprint Pages: .+ – now$/);
+    await expect(lanes.nth(0).locator('[data-release="1.0"]')).toBeVisible();
+    // No tasks, reviews or inbox here
+    await expect(timeline.locator('.tl-task, .tl-review, .tl-inbox')).toHaveCount(0);
+    // The two projects' open tasks now: T-2 and LFB-1
+    await expect(timeline.locator('#timeline-burndown')).toHaveAttribute(
+      'aria-label',
+      'Open tasks in the projects shown: 2 now',
+    );
+    expect(tasksServer.timelineRequests.at(-1)).not.toContain('bucket');
+  });
+
+  test('a project’s name opens its own Timeline at the same window', async ({ page, tasksServer }) => {
+    await openDashboard(page, tasksServer, DATA);
+    await page.goto(ALL_NOVEMBER);
+    await page.locator('#timeline .tl-project-name[data-project="lfb"]').click();
+    await expect(page).toHaveURL(/\/projects\/lfb\/timeline\?from=2026-11-01&to=2026-11-30$/);
+    await expect(page.locator('#panel-timeline #timeline [data-sprint="L1"]')).toHaveText('Pages');
+    await expect(page.locator('#panel-timeline #timeline-range')).toHaveText('Nov 1, 2026 – Nov 30, 2026');
+  });
+
+  test('the project filter leaves a project out of the lanes and the open tasks, kept in the address', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDashboard(page, tasksServer, DATA);
+    await page.goto(ALL_NOVEMBER);
+    const timeline = page.locator('#timeline');
+    await expect(timeline.locator('.tl-track[data-lane="project"]')).toHaveCount(2);
+    await page.locator('#board-projects').click();
+    await page.locator('#board-projects-menu [data-project="lfb"]').click();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(/[?&]hide=lfb/);
+    await expect(timeline.locator('.tl-track[data-lane="project"]')).toHaveCount(1);
+    await expect(timeline.locator('[data-sprint="L1"]')).toHaveCount(0);
+    await expect(timeline.locator('#timeline-burndown')).toHaveAttribute(
+      'aria-label',
+      'Open tasks in the projects shown: 1 now',
+    );
+    // The window stays as it was
+    await expect(timeline.locator('#timeline-range')).toHaveText('Nov 1, 2026 – Nov 30, 2026');
+    await page.reload();
+    await expect(timeline.locator('.tl-track[data-lane="project"]')).toHaveCount(1);
   });
 });
 

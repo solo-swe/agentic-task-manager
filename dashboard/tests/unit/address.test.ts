@@ -199,9 +199,29 @@ describe('the address (T-429)', () => {
   });
 
   it("knows the dashboard's page paths, which src/routes/ has a page for", () => {
-    for (const path of ['/', '/projects', '/projects/abc', '/projects/abc/list', '/board', '/progress', '/agents'])
+    for (const path of [
+      '/',
+      '/projects',
+      '/projects/abc',
+      '/projects/abc/list',
+      '/board',
+      '/progress',
+      '/agents',
+      // All projects' Timeline (ATM-818), and a project's
+      '/timeline',
+      '/w/work/timeline/',
+      '/projects/abc/timeline',
+    ])
       expect(isPagePath(path), path).toBe(true);
-    for (const path of ['/api/projects', '/p/abc/claims.json', '/assets/x.js', '/projects/a/b/c', '/boards'])
+    for (const path of [
+      '/api/projects',
+      '/p/abc/claims.json',
+      '/assets/x.js',
+      '/projects/a/b/c',
+      '/boards',
+      '/timeline/x',
+      '/api/timeline',
+    ])
       expect(isPagePath(path), path).toBe(false);
     // The route matchers' lists are the dashboard's own
     expect(PROJECT_TABS).toEqual([...VIEWS]);

@@ -78,6 +78,50 @@ export interface Timeline {
 
 export const isTaskCount = (t: TimelineTaskEvent | TimelineTaskCount): t is TimelineTaskCount => 'start' in t;
 
+/** A project on All projects' timeline (ATM-818): its sprints and releases only; `name` its key, else its name */
+export interface ProjectTimeline {
+  id: string;
+  name: string;
+  sprints: TimelineSprint[];
+  releases: TimelineRelease[];
+}
+
+/** All projects' timeline for a window, as its route answers it */
+export interface AllTimeline {
+  from: string;
+  to: string;
+  projects: ProjectTimeline[];
+}
+
+/** What a timeline's lanes are drawn with (lib/timeline/TimelineFrame.svelte): the answer, the window, and where an
+ * event goes */
+export interface TimelineView<T> {
+  /** atm's answer, none until it comes */
+  data: T | null;
+  now: number;
+  /** The window's length, in ms */
+  span: number;
+  /** A lane's width, in px */
+  trackPx: number;
+  /** A time's place on a strip: hours from the answer's start (`--t`, `--e`) */
+  hours: (t: number) => string;
+  /** Whether a span (or a moment) is in the window once it rests */
+  shown: (start: number, end?: number) => boolean;
+  /** Show another window */
+  moveTo: (w: TimeWindow) => void;
+}
+
+/**
+ * The open tasks' line on a strip (ATM-818): an SVG path, across in hours from the answer's start, down as the share
+ * of `top` left (0 at the top), a step per point (each count held until the next); empty without points. `points`
+ * are in time order, each a count at its time (a day's end).
+ */
+export function burndownPath(points: readonly { t: number; remaining: number }[], base: number, top: number): string {
+  const x = (t: number) => ((t - base) / HOUR).toFixed(3);
+  const y = (n: number) => (1 - n / Math.max(1, top)).toFixed(4);
+  return points.map((p, i) => (i ? `H${x(p.t)} V${y(p.remaining)}` : `M${x(p.t)} ${y(p.remaining)}`)).join(' ');
+}
+
 /** The presets, by the span each shows */
 export const RANGES = { week: 7 * DAY, month: 30 * DAY, quarter: 91 * DAY, year: 365 * DAY } as const;
 export type RangeName = keyof typeof RANGES | 'all';
@@ -152,6 +196,19 @@ export function withTimelineWindow(address: string, next: RangeName | TimeWindow
   } else {
     params.set('from', minute(next.start));
     params.set('to', minute(next.end));
+  }
+  return formatAddress(params);
+}
+
+/** `address` showing the window `shown` shows (its preset or its times, as written): a link from one timeline to
+ * another (All's to a project's, ATM-818) keeps the window */
+export function keepingWindow(address: string, shown: string): string {
+  const source = addressParams(shown);
+  const params = addressParams(address);
+  for (const key of ['from', 'to', 'range']) {
+    params.delete(key);
+    const value = source.get(key);
+    if (value) params.set(key, value);
   }
   return formatAddress(params);
 }

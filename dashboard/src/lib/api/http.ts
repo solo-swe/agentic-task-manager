@@ -95,6 +95,13 @@ export function timelineUrl(project: string, from: string, to: string, bucket: s
   return `${projectRoute(project, 'timeline')}?${query}`;
 }
 
+/** All projects' timeline (GET <w>/timeline, api/timeline for `default`; ATM-816): each project's sprints and releases
+ * in a window (ISO times) */
+export function allTimelineUrl(from: string, to: string): string {
+  const prefix = workspacePrefix();
+  return `${prefix ? `${prefix}/timeline` : '/api/timeline'}?${new URLSearchParams({ from, to })}`;
+}
+
 /** A project's documents (GET …/projects/<id>/documents without a path, ATM-765): those `q` names, every one without */
 export function documentsUrl(project: string, q = ''): string {
   const query = q.trim();

@@ -11,6 +11,7 @@ const PROJECT_TABS: Record<string, string> = {
   graph: 'Dependencies',
   progress: 'Progress',
   agents: 'Agents',
+  timeline: 'Timeline',
   project: 'Overview',
   reviews: 'Reviews',
   inbox: 'Inbox',
@@ -24,6 +25,7 @@ const OVERVIEW_TABS: Record<string, string> = {
   list: 'List',
   progress: 'Progress',
   agents: 'Agents',
+  timeline: 'Timeline',
   reviews: 'All reviews',
 };
 

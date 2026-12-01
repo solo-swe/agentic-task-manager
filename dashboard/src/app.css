@@ -5495,6 +5495,80 @@ svg.graph-minimap.hidden {
 .tl-empty {
   margin: 0;
 }
+/* All projects' Timeline (ATM-818): the open tasks summed on top, then a lane per project in its color (ATM-795), its
+   sprints in rows and its releases under them */
+.tl-track[data-lane='burndown'] {
+  height: 72px;
+}
+.tl-burndown {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  width: 100%;
+  height: calc(100% - 8px);
+  overflow: visible;
+  pointer-events: none;
+}
+.tl-burndown path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.tl-burndown-top {
+  position: absolute;
+  top: 0;
+  left: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+  pointer-events: none;
+  z-index: 4;
+}
+.tl-track.tl-project {
+  height: calc(var(--rows) * 26px + 42px);
+}
+.tl-project .tl-sprint {
+  border-color: var(--project-color);
+  background: color-mix(in srgb, var(--project-color) 22%, var(--surface));
+}
+.tl-project .tl-sprint.planned {
+  background: transparent;
+}
+.tl-project .tl-release {
+  top: auto;
+  bottom: 2px;
+  color: var(--project-color);
+}
+.tl-project .tl-diamond {
+  background: var(--project-color);
+}
+.tl-project .tl-release.planned .tl-diamond {
+  background: transparent;
+  border-color: var(--project-color);
+}
+.tl-project-label {
+  display: flex;
+  min-width: 0;
+  border-left: 3px solid var(--project-color);
+  padding-left: var(--space-3);
+}
+.tl-project-name {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tl-project-name:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
 
 /* Progress tab: where the time went, for the burndown's range (T-242) */
 .progress-time-use {

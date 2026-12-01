@@ -67,11 +67,13 @@ describe('the items’ views', () => {
   it('All projects has four items, Tasks with the Board and the List; every overview tab is in one', () => {
     expect(Object.keys(ALL_ITEM_VIEWS)).toEqual(ALL_ITEMS);
     expect(ALL_ITEM_VIEWS.tasks).toEqual(['board', 'list']);
-    expect(ALL_ITEM_VIEWS.analysis).toEqual(['progress', 'agents']);
+    // The Timeline (ATM-818) beside Progress and Agents
+    expect(ALL_ITEM_VIEWS.analysis).toEqual(['progress', 'agents', 'timeline']);
     expect(OVERVIEW_TABS.map(itemOfOverviewTab)).toEqual([
       'overview',
       'tasks',
       'tasks',
+      'analysis',
       'analysis',
       'analysis',
       'reviews',

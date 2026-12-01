@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { timelineUrl, type Fetch } from '../../src/lib/api/http';
+import { allTimelineUrl, timelineUrl, type Fetch } from '../../src/lib/api/http';
 import { callFor } from '../../src/lib/api/ipc';
-import { loadTimeline } from '../../src/lib/api/timeline';
+import { loadAllTimeline, loadTimeline } from '../../src/lib/api/timeline';
 import { setApiWorkspace } from '../../src/lib/api/workspace';
 
 // The timeline's client (lib/api/timeline.ts, ATM-817): its route, and its answer read as far as it is one. The
@@ -96,5 +96,75 @@ describe('loadTimeline', () => {
       unchanged: true,
     });
     await expect(loadTimeline('p1', FROM, TO, null, answering({ error: 'x' }, 400))).rejects.toThrow('HTTP 400');
+  });
+});
+
+// All projects' (ATM-818)
+describe('allTimelineUrl', () => {
+  it('the default workspace’s route, or another workspace’s, with the window', () => {
+    expect(allTimelineUrl(FROM, TO)).toBe(
+      '/api/timeline?from=2026-11-01T00%3A00%3A00.000Z&to=2026-11-30T00%3A00%3A00.000Z',
+    );
+    setApiWorkspace('w');
+    expect(allTimelineUrl(FROM, TO)).toMatch(/^\/api\/v2\/workspaces\/w\/timeline\?from=.*&to=/);
+  });
+
+  it('the app’s command for it, in either workspace', () => {
+    expect(callFor(allTimelineUrl(FROM, TO))).toEqual({
+      command: 'timeline',
+      args: { workspace: 'default', from: FROM, to: TO },
+    });
+    setApiWorkspace('w');
+    expect(callFor(allTimelineUrl(FROM, TO))).toEqual({
+      command: 'timeline',
+      args: { workspace: 'w', from: FROM, to: TO },
+    });
+  });
+});
+
+describe('loadAllTimeline', () => {
+  const sprint = { id: 'S1', name: 'First', state: 'closed', start: FROM, end: TO, due: '', release: '1.0' };
+  const release = { id: '1.0', name: '1.0', state: 'released', at: TO, planned: false };
+  const project = { id: 'p1', name: 'ATM', sprints: [sprint], releases: [release] };
+
+  it('each project with its sprints and releases, and the validators', async () => {
+    const fetch = answering({ from: FROM, to: TO, projects: [project] });
+    expect(await loadAllTimeline(FROM, TO, fetch)).toEqual({
+      unchanged: false,
+      timeline: { from: FROM, to: TO, projects: [project] },
+      validators: { etag: '"t1"' },
+    });
+    expect(fetch).toHaveBeenCalledWith(allTimelineUrl(FROM, TO), expect.anything());
+  });
+
+  it('anything unexpected left out: a project without an ID or a name, a sprint or release that isn’t one', async () => {
+    const result = await loadAllTimeline(
+      FROM,
+      TO,
+      answering({
+        projects: [
+          null,
+          { id: 'p2' },
+          { name: 'No ID' },
+          { id: 'p3', name: 'Lists', sprints: [{ name: 'No start' }, sprint], releases: 'none' },
+          project,
+        ],
+      }),
+    );
+    expect(result).toEqual({
+      unchanged: false,
+      timeline: {
+        from: FROM,
+        to: TO,
+        projects: [{ id: 'p3', name: 'Lists', sprints: [sprint], releases: [] }, project],
+      },
+      validators: { etag: '"t1"' },
+    });
+  });
+
+  it('an answer that isn’t an object: no projects; a 304 is unchanged; an error rejects', async () => {
+    expect(await loadAllTimeline(FROM, TO, answering('x'))).toMatchObject({ timeline: { projects: [] } });
+    expect(await loadAllTimeline(FROM, TO, answering(null, 304), { etag: '"t1"' })).toEqual({ unchanged: true });
+    await expect(loadAllTimeline(FROM, TO, answering({ error: 'x' }, 500))).rejects.toThrow('HTTP 500');
   });
 });

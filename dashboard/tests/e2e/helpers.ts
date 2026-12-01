@@ -30,6 +30,8 @@ const V1_TASKS = /\/api\/v1\/projects\/([^/]+)\/tasks(\?.*)?$/;
 const V1_STATS = /\/api\/v1\/projects\/([^/]+)\/stats(\?.*)?$/;
 /** A project's timeline (ATM-816) */
 const V1_TIMELINE = /\/api\/v1\/projects\/([^/]+)\/timeline(\?.*)?$/;
+/** All projects' timeline (ATM-816, the default workspace's) */
+const ALL_TIMELINE = /\/api\/timeline(\?.*)?$/;
 /** A project's documents route: a file (`?path=`), or without a path its documents' listing (ATM-766) */
 const V1_DOCUMENTS = /\/api\/v1\/projects\/([^/]+)\/documents(\?|$)/;
 const V1_FILES = /\/api\/v1\/projects\/([^/]+)\/files\?/;
@@ -685,6 +687,26 @@ export class TasksServer {
     ];
   }
 
+  /**
+   * All projects' timeline for the window `query` asks (GET api/timeline, ATM-816): each listed project's sprints and
+   * releases from atm's own answer for it, named by its key (else its name), as atm serve puts them together; one that
+   * isn't a task file left out
+   */
+  allTimeline(query: URLSearchParams): string {
+    let window = { from: query.get('from') ?? '', to: query.get('to') ?? '' };
+    const projects = this.projectList()
+      .filter((p) => !p.missing)
+      .flatMap((p) => {
+        const body = p.id === this.projectId ? this.body : (this.others.get(p.id)?.body ?? null);
+        if (body === null || !isTaskFile(body)) return [];
+        const own = JSON.parse(asTimeline(body, p.id === this.projectId ? this.archiveBody : null, query));
+        window = { from: own.from, to: own.to };
+        const key = (p.summary as { key?: string } | null)?.key;
+        return [{ id: p.id, name: key || p.name, sprints: own.sprints, releases: own.releases }];
+      });
+    return JSON.stringify({ ...window, projects });
+  }
+
   /** Workspaces besides `default` (api/v2/workspaces), and the one opened last; their projects aren't served */
   private workspaceList: string[] = [];
   private recentWorkspace = 'default';
@@ -793,6 +815,11 @@ export class TasksServer {
         contentType: 'application/json',
         body: asTimeline(body, id === this.projectId ? this.archiveBody : null, url.searchParams),
       });
+    });
+    await this.page.route(ALL_TIMELINE, (route) => {
+      const url = new URL(route.request().url());
+      this.timelineRequests.push(url.searchParams.toString());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: this.allTimeline(url.searchParams) });
     });
     const isDefault = (url: string, pattern: RegExp) => decodeURIComponent(pattern.exec(url)![1]) === this.projectId;
     await this.page.route(ARCHIVE_JSON, (route) => {
@@ -1317,6 +1344,12 @@ export class TasksServer {
         for (const name of ['from', 'to', 'bucket']) if (typeof args[name] === 'string') query.set(name, args[name]);
         this.timelineRequests.push(query.toString());
         return { ok: views(asTimeline(body, project === this.projectId ? this.archiveBody : null, query)) };
+      }
+      case 'timeline': {
+        const query = new URLSearchParams();
+        for (const name of ['from', 'to']) if (typeof args[name] === 'string') query.set(name, args[name]);
+        this.timelineRequests.push(query.toString());
+        return { ok: views(this.allTimeline(query)) };
       }
       case 'project_reviews':
         return body ? { ok: this.reviewList ?? { reviews: [], you: 'Ana' } } : unknown;
