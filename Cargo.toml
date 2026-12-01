@@ -93,7 +93,7 @@ notify = "8.2.1"
 # A review's header (review.md's front matter, docs/code-review-design.md §3.3; approved by Hakan in the design
 # review, ATM-562). Already in the tree through Tauri
 toml = "1.2"
-notify-debouncer-full = "0.7.0"
+notify-debouncer-full = "0.8.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
