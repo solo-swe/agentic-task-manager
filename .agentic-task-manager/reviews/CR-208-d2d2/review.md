@@ -2,12 +2,12 @@
 id = "01a22f3c-31cb-7690-bbcb-93542c82d2d2"
 number = 208
 title = "The task's own page: /projects/<id>/tasks/<key>"
-status = "open"
+status = "approved"
 tasks = ["ATM-805"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T01:33:23Z
-updated = 2026-12-01T01:49:27Z
+updated = 2026-12-01T05:31:06Z
 +++
 
 A task's own page, `/projects/<id>/tasks/<key>` (docs/tab-focused-layout-design.md §5.3), in either layout and on the web.

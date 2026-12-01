@@ -2,12 +2,12 @@
 id = "01a22f2a-ee35-7408-9d5b-636f9ca32fc6"
 number = 207
 title = "The layout setting: Project-focused or Tab-focused"
-status = "open"
+status = "approved"
 tasks = ["ATM-803"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T01:14:32Z
-updated = 2026-12-01T01:14:32Z
+updated = 2026-12-01T05:31:37Z
 +++
 
 The app's **Layout** setting (docs/tab-focused-layout-design.md §3), the first task of the tab-focused layout.

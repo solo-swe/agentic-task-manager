@@ -2,12 +2,12 @@
 id = "01a22f21-6352-706d-ba4b-51e753016484"
 number = 206
 title = "claim hold on Windows: one open, retries, tests that wait for events"
-status = "open"
+status = "approved"
 tasks = ["ATM-823"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T01:04:06Z
-updated = 2026-12-01T01:04:06Z
+updated = 2026-12-01T05:30:14Z
 +++
 
 The Windows `claim hold` test that failed on PR #65 (run 46540450397), found from that run's own log.

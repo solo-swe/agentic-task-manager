@@ -2,12 +2,12 @@
 id = "01a22f5e-b4c5-7337-91e6-71b2f4aecc85"
 number = 211
 title = "Timeline events in atm-lib: a window, buckets, each kind"
-status = "open"
+status = "approved"
 tasks = ["ATM-815"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T02:11:05Z
-updated = 2026-12-01T02:11:05Z
+updated = 2026-12-01T05:31:18Z
 +++
 
 The timeline's events in atm-lib (docs/timeline-design.md §2, §4), `atm_lib::timeline`: one place for the CLI, the routes and the app (ATM-816 next).

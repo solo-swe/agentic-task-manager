@@ -2,12 +2,12 @@
 id = "01a22f4a-ceca-711f-9b43-e7b57f58189f"
 number = 209
 title = "The document's own page: /projects/<id>/documents/<path>"
-status = "open"
+status = "approved"
 tasks = ["ATM-806"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T01:49:21Z
-updated = 2026-12-01T01:49:21Z
+updated = 2026-12-01T05:30:34Z
 +++
 
 A document's own page, `/projects/<id>/documents/<path>` (docs/tab-focused-layout-design.md §5.3), in either layout and on the web.
