@@ -1,0 +1,49 @@
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index fbc8bf3a..20bf3e00 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -2546,6 +2546,18 @@ html[data-layout='tab'] .doc-viewer.doc-page-view {
+   --doc-page-radius: 0;
+   background: var(--doc-page);
+ }
++/* Its line numbers left of the page, outside it, as an editor's gutter (Hakan, CR-228): the body keeps room for them
++   at its left, and a code file's page no longer leaves its own margin for them */
++html[data-layout='tab'] .doc-page-view .doc-body {
++  padding-left: calc(var(--doc-body-pad) + 56px);
++}
++html[data-layout='tab'] .doc-page-view .doc-gutter {
++  left: auto;
++  right: calc(100% + var(--space-4));
++}
++html[data-layout='tab'] .doc-page-view .doc-page:is([data-kind='code'], [data-kind='text']) {
++  padding-left: var(--space-9);
++}
+ /* Edge to edge under the title bar: out of the tab's top room and the window's side padding */
+ html[data-layout='tab'] .document-page {
+   margin: calc(-1 * var(--tab-content-top)) calc(-1 * var(--space-9)) 0;
+@@ -5769,6 +5781,7 @@ svg.graph-minimap.hidden {
+   --tl-label-width: 48px;
+ }
+ .tl-recent.labeled > * {
++  width: auto;
+   margin-left: var(--tl-label-width);
+ }
+ .tl-recent-row-label {
+diff --git a/dashboard/tests/e2e/timeline.spec.ts b/dashboard/tests/e2e/timeline.spec.ts
+index 112159e5..e1c523d7 100644
+--- a/dashboard/tests/e2e/timeline.spec.ts
++++ b/dashboard/tests/e2e/timeline.spec.ts
+@@ -238,6 +238,13 @@ test.describe('All projects’ Timeline (ATM-818)', () => {
+     const sprints = strip.locator('[data-sprint]');
+     await expect(sprints).not.toHaveCount(0);
+     await expect(strip.locator('[data-sprint="L1"]')).toHaveAttribute('title', /^LFB · Sprint Pages: /);
++    // Each row named; the rows, the days and the axis inside the card, after the names (Hakan, CR-230)
++    await expect(strip.locator('[data-row-label]')).toHaveText(['Time', 'LFB']);
++    const fits = await page.locator('#all-recent').evaluate((card) => {
++      const right = card.getBoundingClientRect().right;
++      return [...card.querySelectorAll('.tl-recent > *')].every((part) => part.getBoundingClientRect().right <= right);
++    });
++    expect(fits).toBe(true);
+     expect(tasksServer.timelineRequests.filter((r) => r.includes('bucket=day')).length).toBeGreaterThanOrEqual(2);
+     await page.locator('#all-overview-timeline').click();
+     await expect(page).toHaveURL(/\/timeline\?.*from=2026-11-06T12:00Z&to=2026-11-20T12:00Z/);

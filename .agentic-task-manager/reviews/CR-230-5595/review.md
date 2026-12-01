@@ -7,14 +7,12 @@ tasks = ["ATM-829"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T18:46:33Z
-updated = 2026-12-01T19:02:32Z
+updated = 2026-12-01T19:11:00Z
 +++
 
-Round 2: your note that the strip didn't say what it shows.
+Your notes on the last round:
 
-- **Each row names its project:** its key at the row's left, in the project's color. The sprints, the days and the axis line up after that column.
-- **A legend under the bar chart:** ■ Tasks started ■ Tasks done. The project's Overview strip has it too.
+- **All's strip** fits its card again: the rows had the names' column added to their full width. The e2e spec now checks each part ends inside the card.
+- **A document's line numbers** (tab-focused) are left of the page, outside it, as an editor's gutter. The body keeps room for them, and a code file's page no longer leaves its own margin for them. The app's test fixture doesn't render a document, so please look at a code file and a Markdown one.
 
-This round's commit also carries CR-228's fixes (one commit for both; `app.css` has both).
-
-Checks: check, unit tests (2,445), the full e2e (705).
+One commit for both reviews (`app.css`).
