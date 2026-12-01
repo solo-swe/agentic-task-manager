@@ -2046,7 +2046,7 @@ describe('serve', () => {
     const root = project();
     const stopped = await atmAsync(['service', 'stop', '--port', String(port)], root, atmHome);
     assert.notEqual(stopped.code, 0);
-    // Neither process was signalled, and the record of the one still running is kept
+    // Neither process was signaled, and the record of the one still running is kept
     assert.equal(alive(itself.pid), true);
     assert.equal(alive(victim.pid), true);
     assert.equal(alive(other.pid), true);

@@ -47,7 +47,7 @@ export interface Prefs {
   needsYouNotify: boolean;
   /** The Documents page's open folders, by project id (ATM-766): their paths */
   documentFolders: Record<string, string[]>;
-  /** The colours picked for projects on the All projects board, by project id (ATM-795): an index of the palette */
+  /** The colors picked for projects on the All projects board, by project id (ATM-795): an index of the palette */
   projectColors: Record<string, number>;
   /** The projects the Omniboard (its Board and List) leaves out, by id (ATM-796) */
   boardHidden: string[];

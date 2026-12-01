@@ -1,9 +1,9 @@
 /* Ayu theme. Palette: https://github.com/ayu-theme/vscode-ayu (Dark for dark, Light for light); MIT.
-   Colours that missed the contrast targets were moved to the nearest passing shade, as noted per block; the
-   graph node fills are the type colours mixed into the surface. Contrast is checked by
+   Colors that missed the contrast targets were moved to the nearest passing shade, as noted per block; the
+   graph node fills are the type colors mixed into the surface. Contrast is checked by
    tests/unit/theme-contrast.test.ts (targets in docs/theme-validation.md). */
 
-/* Adjusted for contrast (nearest passing colour, see docs/theme-validation.md):
+/* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - text-muted: #5a6673 -> #76808b (muted text contrast)
    - burndown series #3987e5/#d95926 (the Default dark pair), which passes the chart validator on this surface */
 :root[data-theme='ayu'] {
@@ -35,7 +35,7 @@
   --series-scope: #d95926;
 }
 
-/* Adjusted for contrast (nearest passing colour, see docs/theme-validation.md):
+/* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - text-muted: #8a9199 -> #70757c (muted text contrast)
    - accent: #ffaa33 -> #b57924 (label contrast)
    - green: #6cbf43 -> #549534 (label contrast)

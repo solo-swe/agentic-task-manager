@@ -63,7 +63,7 @@ test.describe('saved view', () => {
     await expect(done.getByRole('button', { name: 'Show the latest 20' })).toBeVisible();
   });
 
-  test('greying out filtered tasks in the graph is remembered', async ({ page, tasksServer }) => {
+  test('graying out filtered tasks in the graph is remembered', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, project('p1'), { tab: 'graph' });
     await page.locator('#task-search').fill('editor');
     await page.locator('#graph-filtered [data-mode="dim"]').click();

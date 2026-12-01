@@ -1,5 +1,5 @@
 // Notes stay short (DM-4.2): at most 500 characters, anything longer belongs in a file in the repository. The other
-// note behaviour is in scenarios/notes.json; exact lengths are easier to write here.
+// note behavior is in scenarios/notes.json; exact lengths are easier to write here.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

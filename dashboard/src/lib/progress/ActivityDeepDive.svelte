@@ -29,7 +29,7 @@
     workingNow?: number | null;
     onopen?: (id: string) => void;
     /** The overview's Activity by project (T-328 review): the series' types are projects, its workers "project ·
-     * agent"; completions, who was working and the dots are stacked and coloured by project */
+     * agent"; completions, who was working and the dots are stacked and colored by project */
     group?: { color: (project: string) => string; of: (worker: string) => string; order: string[] };
   } = $props();
   const openTask = (id: string) => (onopen ? onopen(id) : dashboard.showDetail(id));
@@ -51,7 +51,7 @@
   const xt = (t: number) => PAD_L + ((t - b[0].start) / (b[n - 1].end - b[0].start)) * plotW;
   const scale = (max: number) => (v: number) => H - 2 - (v / Math.max(1e-9, max)) * (H - 8);
 
-  // Agents are shades of the accent colour, so they never look like a task type (types own the other hues). The
+  // Agents are shades of the accent color, so they never look like a task type (types own the other hues). The
   // shade follows the (sorted) agent, not its rank.
   const AGENT_SHADES = [100, 62, 32, 82, 47];
   const agentColor = (agent: string) =>
@@ -178,7 +178,7 @@
 {/snippet}
 
 <!-- Stretches with no agent at work, hatched behind the marks of every chart -->
-{#snippet idleBands(labelled: boolean)}
+{#snippet idleBands(labeled: boolean)}
   {#each idle as g (g.start)}
     {@const x0 = Math.max(PAD_L, xt(g.start))}
     {@const x1 = Math.min(W - PAD_R, xt(g.end))}
@@ -186,7 +186,7 @@
       <rect x={x0} y="4" width={x1 - x0} height={H - 6} class="idle-band"
         ><title>Idle {formatMinutes((g.end - g.start) / 60_000)}: {when(g.start)} – {when(g.end)}</title></rect
       >
-      {#if labelled && x1 - x0 > 46}
+      {#if labeled && x1 - x0 > 46}
         <text x={(x0 + x1) / 2} y={H / 2 + 4} class="idle-label" text-anchor="middle"
           >idle {formatMinutes((g.end - g.start) / 60_000)}</text
         >
@@ -202,8 +202,8 @@
         Tasks completed {period}, per {series.unitLabel}, by {group ? 'project' : 'type'}
         <InfoTip label="tasks completed">
           <p>
-            Per {series.unitLabel}, the tasks done in it (not skipped), stacked by type, in the dashboard's type
-            colours. A task counts when it was done, so one that waited for a review counts at the review's end.
+            Per {series.unitLabel}, the tasks done in it (not skipped), stacked by type, in the dashboard's type colors.
+            A task counts when it was done, so one that waited for a review counts at the review's end.
           </p>
           <p>Idle stretches (nobody working, nothing waiting on you) are hatched behind the bars.</p>
         </InfoTip>
@@ -328,7 +328,7 @@
     <svg viewBox="0 0 {W} {H + 2}" width="100%" onpointermove={onMove} onpointerleave={onLeave}>
       {@render frame(formatMinutes(maxCycle))}
       {@render idleBands(false)}
-      <!-- The typical time of each kind: agents alone solid, labelled on the right; with you dashed, on the left -->
+      <!-- The typical time of each kind: agents alone solid, labeled on the right; with you dashed, on the left -->
       {#each perTask as side (side.key)}
         {#if side.median !== null}
           {@const y = yCycle(Math.min(side.median, maxCycle))}

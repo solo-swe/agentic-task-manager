@@ -21,7 +21,7 @@
   const maxCount = $derived(Math.max(1, ...bins.map((b) => b.alone.length + b.withYou.length)));
   const y = (count: number) => H - (count / maxCount) * (H - TOP);
   const total = $derived(bins.reduce((n, b) => n + b.alone.length + b.withYou.length, 0));
-  // Edges labelled under the axis: enough to read the scale without crowding it
+  // Edges labeled under the axis: enough to read the scale without crowding it
   const TICKS = new Set([0, 10, 30, 60, 120, 240]);
   const tickLabel = (m: number) => (m === 240 ? '4 h+' : m < 60 ? `${m} m` : `${m / 60} h`);
   // Where a median falls: its bin, and how far into it (the open-ended last bin: its middle)

@@ -113,7 +113,7 @@ export function buildBoard(
 export interface KanbanLane {
   /** The sprint's ID, or BACKLOG */
   key: string;
-  /** Its place in the project's sprints (for its colour); -1 for the backlog */
+  /** Its place in the project's sprints (for its color); -1 for the backlog */
   index: number;
   done: number;
   total: number;

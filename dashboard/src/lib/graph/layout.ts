@@ -78,7 +78,7 @@ function smoothPath(points: { x: number; y: number }[]): string {
 interface Placement {
   width: number;
   height: number;
-  /** Each task's centre */
+  /** Each task's center */
   centers: Map<string, { x: number; y: number }>;
   edges: GraphEdge[];
 }
@@ -123,7 +123,7 @@ function placementOf(key: string, tasks: Task[], visible: Set<string>): Placemen
 
 /**
  * Laid out by dagre, left to right: ranks by dependency (network simplex, so a task sits close to what it feeds),
- * fewer crossings, each task lined up with its neighbours. Only dependencies on tasks in `tasks` count.
+ * fewer crossings, each task lined up with its neighbors. Only dependencies on tasks in `tasks` count.
  */
 export function layoutGraph(tasks: Task[]): GraphLayout {
   if (tasks.length === 0) return { width: 0, height: 0, nodes: [], edges: [] };

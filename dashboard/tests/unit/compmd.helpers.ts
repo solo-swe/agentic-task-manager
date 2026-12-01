@@ -21,14 +21,14 @@ const WASM = join(
   dirname(fileURLToPath(import.meta.url)),
   '../../node_modules/@compmd/processor/pkg/compmd_wasm_bg.wasm',
 );
-let initialised = false;
+let initialized = false;
 
 export function realCompmd(): Promise<CompmdModule> {
-  if (!initialised) {
+  if (!initialized) {
     initSync({ module: readFileSync(WASM) });
-    initialised = true;
+    initialized = true;
   }
-  // The sandbox follows the reader's colour scheme; jsdom has no matchMedia
+  // The sandbox follows the reader's color scheme; jsdom has no matchMedia
   window.matchMedia ??= ((query: string) => ({
     matches: false,
     media: query,

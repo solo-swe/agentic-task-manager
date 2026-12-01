@@ -79,7 +79,7 @@ Extends [v4/data-model.md](v4/data-model.md); everything optional, files without
 | `sprints` | `id` (its name), `goal`, `state`, `release`, `start`, `end`, `due`, `report` | in order: the order they are planned and worked in |
 | `releases` | `id`, `name`, `state`, `target`, `pr`, `released_at` | in order |
 | `components` | `id`, `label`, `paths`, `review` | `paths` are globs, matched against tasks' `files` |
-| `review` | — | the project's default review mode; `none` when absent (today's behaviour) |
+| `review` | — | the project's default review mode; `none` when absent (today's behavior) |
 | `sprint_names` | — | how atm names a sprint created without a name: `people` (default) or `time` (SR-2.9) |
 
 | ID | P | Requirement |

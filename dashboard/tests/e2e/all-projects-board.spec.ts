@@ -97,8 +97,8 @@ test.describe('All projects board', () => {
     await expect(column(page, 'todo').locator('.kanban-count')).toHaveText('13');
   });
 
-  // ATM-795 (IN-13): each project's cards marked with its colour, a legend naming them; a colour picked is kept
-  test('each project’s cards carry its colour, the legend names them; a colour picked is kept after a reload', async ({
+  // ATM-795 (IN-13): each project's cards marked with its color, a legend naming them; a color picked is kept
+  test('each project’s cards carry its color, the legend names them; a color picked is kept after a reload', async ({
     page,
     tasksServer,
   }) => {
@@ -114,7 +114,7 @@ test.describe('All projects board', () => {
     const legend = page.locator('#board-legend');
     // In the workspace's order of projects, as the board has them
     await expect(legend.locator('.board-legend-item')).toHaveText([/Blog/, /Shop/]);
-    // Blog's swatch: another colour, the first of the palette that isn't its own
+    // Blog's swatch: another color, the first of the palette that isn't its own
     const item = legend.locator('.board-legend-item[data-project="blog"]');
     const own = Number(await item.getAttribute('data-color'));
     const other = own === 0 ? 1 : 0;

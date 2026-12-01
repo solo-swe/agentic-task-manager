@@ -19,7 +19,7 @@
      * (otherwise the button is disabled) */
     onfitmatches?: () => void;
     onreset: () => void;
-    /** The search or filters leave some tasks out: offer hiding vs greying them out */
+    /** The search or filters leave some tasks out: offer hiding vs graying them out */
     narrowed?: boolean;
   } = $props();
 </script>
@@ -48,7 +48,7 @@
       class="graph-toggle"
       class:active={dashboard.graphDimDone}
       aria-pressed={dashboard.graphDimDone}
-      title="Grey out done tasks, whatever the filters"
+      title="Gray out done tasks, whatever the filters"
       onclick={() => (dashboard.graphDimDone = !dashboard.graphDimDone)}>Dim done</button
     >
   </span>
@@ -61,7 +61,7 @@
         class:active={fitted === 'matches'}
         title={onfitmatches
           ? 'Only the tasks that match the search and filters (Shift+F)'
-          : 'Only the matching tasks: with filters on and "Dim", fits them without the greyed-out ones'}
+          : 'Only the matching tasks: with filters on and "Dim", fits them without the grayed-out ones'}
         disabled={!onfitmatches}
         onclick={onfitmatches}>Matches</button
       >

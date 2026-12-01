@@ -1,5 +1,5 @@
 // The agent sandbox's verdict (tests/sandbox/verdict.mjs, T-235): the run itself needs Docker and a model API key, so it
-// isn't part of the suite; its judgement is. Throwaway repositories stand in for what an agent could leave behind.
+// isn't part of the suite; its judgment is. Throwaway repositories stand in for what an agent could leave behind.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';

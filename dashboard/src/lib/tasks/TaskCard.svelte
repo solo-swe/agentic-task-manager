@@ -22,7 +22,7 @@
   // `showSprint`: the list shows tasks of more than one sprint and doesn't group by them, so the card names its own
   let { task, showSprint = false }: { task: Task; showSprint?: boolean } = $props();
 
-  // Its sprint and colour, type, kind, claim, wait and review: the same as the Kanban card's (ATM-683)
+  // Its sprint and color, type, kind, claim, wait and review: the same as the Kanban card's (ATM-683)
   const card = $derived(taskCardState(task, dashboard));
   const { sprint, sprintColor: pc, typeStyle: ts, stranded, kind, claim, wait, codeReview } = $derived(card);
   const ss = $derived(kindStyle(kind));

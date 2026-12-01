@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const here = (path) => new URL(path, import.meta.url);
 
 export const SOURCE = here('../dashboard/src/assets/atm-logo.svg');
-/** The accent blue: the favicon's colour (dashboard/build/favicon.ts), on light and dark backgrounds alike. */
+/** The accent blue: the favicon's color (dashboard/build/favicon.ts), on light and dark backgrounds alike. */
 export const ACCENT = '#2f81f7';
 /** GitHub's dark background, behind the PNGs. */
 export const BACKGROUND = '#0d1117';
@@ -106,7 +106,7 @@ const MARK_SHAPES = [
 ];
 
 /**
- * The app icon's one layer (T-504): the whole logo in the accent blue, its frame and marks as filled shapes, centred
+ * The app icon's one layer (T-504): the whole logo in the accent blue, its frame and marks as filled shapes, centered
  * on a 1024×1024 canvas that stands for the icon's whole shape, the frame close to its edge (`FRAME_SHARE`).
  */
 export function marksLayer(logo) {
@@ -280,7 +280,7 @@ export const PREVIEW_LAYOUTS = {
       <img class="shot" src="${shot}" alt="" />
       <div class="foot">${installBlock(18)}</div>`,
     ),
-  // C: the dashboard tilted behind, faded; the logo, the name and the install centred over it
+  // C: the dashboard tilted behind, faded; the logo, the name and the install centered over it
   c: (svg, shot) =>
     page(
       1280,
@@ -300,7 +300,7 @@ export const PREVIEW_LAYOUTS = {
 /** The layout the social preview uses */
 export const PREVIEW_LAYOUT = 'a';
 
-/** A card on a light background (GitHub's light colours), around the dashboard in light mode: to compare */
+/** A card on a light background (GitHub's light colors), around the dashboard in light mode: to compare */
 export const lightCard = (html) =>
   html.replace(
     '</style>',

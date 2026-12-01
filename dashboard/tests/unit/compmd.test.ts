@@ -112,7 +112,7 @@ describe('the pack modules', () => {
 });
 
 describe('loading CompMD', () => {
-  it('imports the served module once and initialises it, for every text', async () => {
+  it('imports the served module once and initializes it, for every text', async () => {
     const init = vi.fn(async () => undefined);
     const importer = vi.fn<(url: string) => Promise<unknown>>(async () => ({
       init,

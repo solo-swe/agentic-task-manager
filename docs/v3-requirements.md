@@ -41,21 +41,21 @@ Priorities: **P1** must ship in this round; **P2** if cheap, otherwise later.
 
 | ID | P | Requirement |
 |---|---|---|
-| FR-2.1 | P1 | Every colour is a CSS token, defined for both light and dark. Nothing in components hard-codes a dark colour (today the graph node fills do). |
+| FR-2.1 | P1 | Every color is a CSS token, defined for both light and dark. Nothing in components hard-codes a dark color (today the graph node fills do). |
 | FR-2.2 | P1 | Default: follow the operating system (`prefers-color-scheme`). A **System / Light / Dark** control in the header overrides it. |
 | FR-2.3 | P1 | The choice is remembered per browser (shared by all projects). |
 | FR-2.4 | P1 | The right mode applies before the first paint (no flash of the wrong mode on load). |
-| FR-2.5 | P1 | All views work in both modes: stats, filters, cards, detail and What's new panels, graph (nodes, edges, minimap), Kanban, Progress (chart series colours validated per mode, as was done for dark). |
+| FR-2.5 | P1 | All views work in both modes: stats, filters, cards, detail and What's new panels, graph (nodes, edges, minimap), Kanban, Progress (chart series colors validated per mode, as was done for dark). |
 | FR-2.6 | P1 | Screenshot baselines cover light mode for the main views. |
 
 ### FR-3 Themes
 
 | ID | P | Requirement |
 |---|---|---|
-| FR-3.1 | P1 | Built-in themes, each with a light and a dark variant: **Default** (today's GitHub-like look), **Nord**, **Solarized**, **Catppuccin** (Latte for light, Mocha for dark), **Tokyo Night** (Day for light, Night for dark) and **High contrast**. Colours follow each theme's published palette; where a palette has no fitting colour for a slot (e.g. a chart series that fails validation), the nearest passing colour is used and noted in the theme file. |
+| FR-3.1 | P1 | Built-in themes, each with a light and a dark variant: **Default** (today's GitHub-like look), **Nord**, **Solarized**, **Catppuccin** (Latte for light, Mocha for dark), **Tokyo Night** (Day for light, Night for dark) and **High contrast**. Colors follow each theme's published palette; where a palette has no fitting color for a slot (e.g. a chart series that fails validation), the nearest passing color is used and noted in the theme file. |
 | FR-3.2 | P1 | A theme picker next to the mode control; remembered per browser. |
-| FR-3.3 | P1 | Each theme defines the full token set: surfaces, text, accent, status, type and phase colours, chart series. Status colours keep their meaning in every theme (done is green-ish, blocked red-ish). |
-| FR-3.4 | P1 | Text and chart colours meet contrast requirements in every theme and mode, checked with the same palette validator used for the burndown. High contrast is designed to meet WCAG AAA for text. |
+| FR-3.3 | P1 | Each theme defines the full token set: surfaces, text, accent, status, type and phase colors, chart series. Status colors keep their meaning in every theme (done is green-ish, blocked red-ish). |
+| FR-3.4 | P1 | Text and chart colors meet contrast requirements in every theme and mode, checked with the same palette validator used for the burndown. High contrast is designed to meet WCAG AAA for text. |
 | FR-3.5 | P2 | Themes are data (one token map per theme), so adding a theme doesn't touch components. |
 
 ### FR-4 Counts on filter buttons

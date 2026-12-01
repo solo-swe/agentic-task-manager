@@ -53,7 +53,7 @@ pub fn page_address(address: &str) -> Option<String> {
     link_address(&format!("{SCHEME}://{rest}"))
 }
 
-/// A new window labelled `label`, as the main window is configured (`tauri.conf.json`), on the dashboard's page.
+/// A new window labeled `label`, as the main window is configured (`tauri.conf.json`), on the dashboard's page.
 ///
 /// # Errors
 /// When Tauri can't make it.

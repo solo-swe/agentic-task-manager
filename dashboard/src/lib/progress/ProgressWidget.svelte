@@ -127,7 +127,7 @@
                 >&nbsp;· {p.overall.skipped} skipped</span
               >{/if}
           </div>
-          <!-- Status split: a stacked bar (part of a whole), labelled in the legend -->
+          <!-- Status split: a stacked bar (part of a whole), labeled in the legend -->
           <div class="status-bar" aria-hidden="true">
             {#each p.byStatus as s (s.status)}
               <span

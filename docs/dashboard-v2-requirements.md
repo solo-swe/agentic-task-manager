@@ -10,7 +10,7 @@ The dashboard is now a tested Svelte 5 app (`dashboard/`) built into one self-co
    `/atm:update-dashboard` makes up its "What's new" line from the version numbers.
 2. **Kanban board.** A status-oriented view of the work, next to the dependency graph.
 3. **Burndown and per-phase completion estimates.** How much work is left, and when each phase is likely to be done.
-4. **Two behaviour fixes:** auto-refresh should be on by default, and filtering should not reset the graph's zoom.
+4. **Two behavior fixes:** auto-refresh should be on by default, and filtering should not reset the graph's zoom.
 
 On screen, the dependency graph section becomes a tabbed panel: **Dependency Graph | Kanban | Progress**.
 
@@ -81,14 +81,14 @@ Priorities: **P1** must ship in this round; **P2** should ship if cheap, otherwi
 | FR-5.3 | P2 | An optional `estimated_minutes` field, which `/atm:create-tasks` can fill when asked. |
 | FR-5.4 | P1 | Schema documentation is updated in `README.md`, `plugin/CLAUDE.md` and `plugin/templates/tasks.json`. |
 
-### FR-6 Behaviour fixes
+### FR-6 Behavior fixes
 
 | ID | P | Requirement |
 |---|---|---|
 | FR-6.1 | P1 | **Auto-refresh is on by default** (every 5 seconds), so the dashboard is live as soon as it opens. |
 | FR-6.2 | P1 | The auto-refresh setting and interval are remembered per browser (`localStorage`), so switching it off survives a reload. Without storage, the default applies and nothing breaks. |
 | FR-6.3 | P1 | **Changing filters never changes the graph's zoom level.** This applies whether or not the user has zoomed. The same goes for a reload that changes the set of visible tasks. Only the first load fits the graph automatically (and the "fit" button, on request). |
-| FR-6.4 | P1 | After the visible tasks change, the pan position is kept if at least one task is still on screen. If none is, the view pans at the same zoom level to bring the graph into view: centred on the task in progress (or the next todo) if there is one, otherwise starting at the graph's top-left corner. |
+| FR-6.4 | P1 | After the visible tasks change, the pan position is kept if at least one task is still on screen. If none is, the view pans at the same zoom level to bring the graph into view: centered on the task in progress (or the next todo) if there is one, otherwise starting at the graph's top-left corner. |
 | FR-6.5 | P1 | The minimap and zoom label update to match the new layout. |
 
 ### Non-functional requirements
@@ -97,7 +97,7 @@ Priorities: **P1** must ship in this round; **P2** should ship if cheap, otherwi
 |---|---|
 | NFR-1 | The dashboard stays a single self-contained file: no runtime dependencies, no external requests. Charts are hand-written SVG. The size budget stays at 150 KB (0.6.0 is 77 KB). |
 | NFR-2 | Stays usable with 500 tasks: switching tabs and refreshing data feel instant (under 200 ms render). |
-| NFR-3 | Matches the existing dark theme and colours: status colours on the Kanban board and in charts, phase colours in the phase table. |
+| NFR-3 | Matches the existing dark theme and colors: status colors on the Kanban board and in charts, phase colors in the phase table. |
 | NFR-4 | Tests follow the project conventions: unit tests for every new `src/lib` module (90% line threshold), e2e specs for each tab, screenshot baselines per tab. Anything that depends on the current time is tested with a fixed clock (`page.clock`, `vi.useFakeTimers`). |
 | NFR-5 | Backward compatible: a 0.6.0-era `tasks.json` renders without errors in every tab. |
 
@@ -114,7 +114,7 @@ again. A calendar-time rate ("tasks per day") averages those idle gaps into nons
 3. **Phase estimates follow the loop's order** (lowest phase first). The remaining work for phase N is all
    unfinished tasks in phases ≤ N, multiplied by the pace. Shown as working time, e.g. "≈ 1 h 10 m of agent work
    (50 m – 1 h 40 m)".
-4. **Calendar estimate:** the same working time added to "now", labelled "if the loop keeps running". This is shown
+4. **Calendar estimate:** the same working time added to "now", labeled "if the loop keeps running". This is shown
    as secondary information, because nobody can predict when the next session starts.
 5. **Blocked** and **skipped** tasks don't count as remaining work. Blocked tasks are listed with a warning, since
    they hold back their phase.
@@ -125,7 +125,7 @@ Each milestone becomes one phase of tasks and one release.
 
 | Release | Contents | Why this order |
 |---|---|---|
-| **0.7.0** | FR-6 (behaviour fixes), FR-1 (release notes) and FR-5.1, FR-5.2, FR-5.4 (start/complete timestamps in the skills) | Small and useful straight away. The fixes are the first entries in the new changelog, and projects start collecting the timing data the forecasts need. |
+| **0.7.0** | FR-6 (behavior fixes), FR-1 (release notes) and FR-5.1, FR-5.2, FR-5.4 (start/complete timestamps in the skills) | Small and useful straight away. The fixes are the first entries in the new changelog, and projects start collecting the timing data the forecasts need. |
 | **0.8.0** | FR-2 (tabs) and FR-3 (Kanban) | The tab panel is needed by both views. Kanban needs no new data. |
 | **0.9.0** | FR-4 (Progress tab) and the P2 items that turned out cheap | By then, real projects (including this repo's `docs/tasks.json`) have timing data to check the estimates against. |
 
@@ -140,7 +140,7 @@ Each milestone becomes one phase of tasks and one release.
   remembered". "Changing the visible tasks re-fits" becomes "keeps the zoom level, and pans only when no task would
   be visible". Every other spec that relies on auto-refresh being off must switch it off explicitly or use a fixed
   clock, so a background reload can't change what it checks.
-- **e2e tests:** tab behaviour (hash, keyboard, state kept, filters), Kanban columns and ordering, the progress table
+- **e2e tests:** tab behavior (hash, keyboard, state kept, filters), Kanban columns and ordering, the progress table
   with a fixed clock, the What's new panel and its "new" marker, and fallbacks with old `tasks.json` files. New
   screenshot baselines for each tab.
 

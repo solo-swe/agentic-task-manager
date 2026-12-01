@@ -183,7 +183,7 @@ The fallbacks go. Each comment comes with `editable`.
 ### 4.6 What the dashboard keeps
 
 - Formatting and words: "2 h 10 m", "due tomorrow", the labels for atm's values.
-- Layout, charts' geometry, colours.
+- Layout, charts' geometry, colors.
 - Display order.
 - Filtering and search over the fields atm gives.
 

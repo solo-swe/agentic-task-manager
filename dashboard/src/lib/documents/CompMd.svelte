@@ -71,7 +71,7 @@
     onopen?: (ref: DocumentRef) => void;
   } = $props();
 
-  /** The turn this render waits for, cancelled when the text changes or it is gone */
+  /** The turn this render waits for, canceled when the text changes or it is gone */
   let cancelTurn: (() => void) | null = null;
   /** The turn's render, done once CompMD has drawn */
   let turnDone: (() => void) | null = null;

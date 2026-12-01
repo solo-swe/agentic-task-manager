@@ -953,7 +953,7 @@ fn each_review_command_answers_what_the_page_reads() {
     let wrong = call(
         window,
         "create_review",
-        &on(json!({"opening": {"title": "x", "colour": "red"}})),
+        &on(json!({"opening": {"title": "x", "color": "red"}})),
     )
     .expect_err("not an opening");
     assert_eq!(wrong["kind"], json!("invalid"), "{wrong}");

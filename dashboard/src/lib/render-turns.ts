@@ -7,8 +7,8 @@
 interface Turn {
   where: () => Element | undefined;
   render: () => Promise<void>;
-  /** Cancelled: not rendered, even once picked to go next (ATM-620) */
-  cancelled?: boolean;
+  /** Canceled: not rendered, even once picked to go next (ATM-620) */
+  canceled?: boolean;
 }
 
 const waiting = new Set<Turn>();
@@ -59,9 +59,9 @@ function next() {
   waiting.delete(turn);
   running = true;
   whenIdle(() => {
-    // Cancelled while it waited for the page to be idle (ATM-620): its render gone with it, the next one's turn. A
+    // Canceled while it waited for the page to be idle (ATM-620): its render gone with it, the next one's turn. A
     // render of a text whose CompMd was destroyed made a view nothing would destroy, holding the card it was in
-    if (turn.cancelled) {
+    if (turn.canceled) {
       running = false;
       next();
       return;
@@ -90,7 +90,7 @@ export function takeTurn(where: () => Element | undefined, render: () => Promise
   waiting.add(turn);
   next();
   return () => {
-    turn.cancelled = true;
+    turn.canceled = true;
     waiting.delete(turn);
   };
 }

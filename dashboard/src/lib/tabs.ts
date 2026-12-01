@@ -131,7 +131,7 @@ export function projectPage(address: string, view: ViewId): string {
   return formatAddress(params);
 }
 
-/** The neighbour of `value` in `values` for arrow-key navigation, wrapping around at the ends */
+/** The neighbor of `value` in `values` for arrow-key navigation, wrapping around at the ends */
 export function adjacent<T>(values: readonly T[], value: T, step: 1 | -1): T {
   const i = Math.max(0, values.indexOf(value));
   return values[(i + step + values.length) % values.length];

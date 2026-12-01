@@ -28,8 +28,8 @@ both.
 
 | | The page | Dark mode | Type, width | Changes and comments |
 |---|---|---|---|---|
-| **Microsoft Word** (Print Layout) | A white sheet with a shadow on a grey canvas, at its paper size (Letter or A4), 1 in margins | The canvas and the ribbon go dark. The page goes dark too, and **Switch Modes** (View tab) turns it back to white; Word remembers the choice. On the Mac, *Dark Mode has a white page color* keeps it white for good, and Windows has the same setting. Microsoft's advice: switch the page to light to preview the document as it will print and be shared [^word-dark] | Body text at 11–12 pt (about 15–16 px), a measure of about 6.5 in | Tracked changes: inserted text underlined in the author's colour, deleted text struck through, and a **change bar** in the left margin beside each changed line. Comments are balloons in a **right margin**, tied to their text by a line |
-| **Google Docs** (web) | A white page on a light grey canvas, Letter or A4 with 1 in margins; or *Pageless*, one long sheet | The web app has none: the page is always light [^docs-web] | 11 pt Arial by default, 1.15 line spacing | Suggestions: insertions in colour, deletions struck through. Comments are cards in the right margin, level with the highlighted text they are about |
+| **Microsoft Word** (Print Layout) | A white sheet with a shadow on a gray canvas, at its paper size (Letter or A4), 1 in margins | The canvas and the ribbon go dark. The page goes dark too, and **Switch Modes** (View tab) turns it back to white; Word remembers the choice. On the Mac, *Dark Mode has a white page color* keeps it white for good, and Windows has the same setting. Microsoft's advice: switch the page to light to preview the document as it will print and be shared [^word-dark] | Body text at 11–12 pt (about 15–16 px), a measure of about 6.5 in | Tracked changes: inserted text underlined in the author's color, deleted text struck through, and a **change bar** in the left margin beside each changed line. Comments are balloons in a **right margin**, tied to their text by a line |
+| **Google Docs** (web) | A white page on a light gray canvas, Letter or A4 with 1 in margins; or *Pageless*, one long sheet | The web app has none: the page is always light [^docs-web] | 11 pt Arial by default, 1.15 line spacing | Suggestions: insertions in color, deletions struck through. Comments are cards in the right margin, level with the highlighted text they are about |
 | **Google Docs** (Android, iOS) | The same document, as a page | A dark theme inverts the page. The document's **More** menu has *View in light theme*, so the reader can check it as collaborators see it: Google says it isn't a good idea to send an important document seen only in the inverted theme [^docs-dark] | | |
 | **Apple Pages** | A white sheet on a canvas | The app's chrome follows macOS's Dark Mode; the page stays white. There is no dark page setting; users who want one paint a dark shape behind their text, which then prints and exports [^pages] | | Comments in the margin; tracked changes as Word's |
 | **Notion** | No paper: the text lies on the app's own canvas | The whole canvas goes dark with the app | About 700 px of text, or **Full width**; **Default**, **Serif** or **Mono** type per page; **Small text** [^notion] | Comments in the right margin or under a block |
@@ -46,7 +46,7 @@ and their defaults change between versions (Word's default font has changed twic
    its page is the app.
 3. **Reading type.** 15–16 px of text, a line height of 1.15–1.6, about 65–75 characters a line, headings in a clear
    scale (the title about twice the text).
-4. **The marks live in the margins.** A changed line gets a bar in the left margin and its words a colour or a strike;
+4. **The marks live in the margins.** A changed line gets a bar in the left margin and its words a color or a strike;
    a comment sits in the right margin, its text highlighted. The text itself stays readable.
 
 ## 3. What atm shows now
@@ -56,11 +56,11 @@ with the Default theme.
 
 **Dark mode, the default page style (Auto):**
 
-![The review's rendered side in dark mode: a near-black page on a lighter grey desk, every line in a green box](images/rendered-document/review-auto-dark.png)
+![The review's rendered side in dark mode: a near-black page on a lighter gray desk, every line in a green box](images/rendered-document/review-auto-dark.png)
 
 **Light mode, Auto:**
 
-![The same in light mode: a white page on a grey desk, every line in a light green box](images/rendered-document/review-auto-light.png)
+![The same in light mode: a white page on a gray desk, every line in a light green box](images/rendered-document/review-auto-light.png)
 
 **Dark mode, the Docs style** (Settings → Document style):
 
@@ -70,7 +70,7 @@ with the Default theme.
 
 | What | Where | Effect |
 |---|---|---|
-| **The page is darker than its desk** | `RenderedSide.svelte`: without a style, `--doc-desk: var(--surface2)` and `--doc-page: var(--bg)`. Its comment says "a white page (the theme's background) on a grey desk", which is true only in light mode | In dark mode the page is `#0d1117` on `#21262d`: a dark hole in a grey panel, the reverse of paper. Each of the 14 themes does the same with its own colours |
+| **The page is darker than its desk** | `RenderedSide.svelte`: without a style, `--doc-desk: var(--surface2)` and `--doc-page: var(--bg)`. Its comment says "a white page (the theme's background) on a gray desk", which is true only in light mode | In dark mode the page is `#0d1117` on `#21262d`: a dark hole in a gray panel, the reverse of paper. Each of the 14 themes does the same with its own colors |
 | **The page follows the app's mode** | `app.css` (`:is(.doc-viewer, .doc-sheet)`: `--doc-page: var(--surface)`) and every theme's dark block; the document styles (`themes/doc-styles.css`) each have a dark page too | A dark app always means a dark page; there is no way to keep the page light as Word and Pages do |
 | **The default type is the task panel's** | `app.css` `.compmd` and `.compmd-page h1…h6`: text at `--text-lg` (14 px), `h1` 16 px, `h2` 14 px, `h3` and below 13 px and muted | Sized for a task's description in a side panel. On a page, headings hardly stand out from the text and the page reads as dense. The GitHub, Docs and Magazine styles have proper type, but Auto is the default |
 | **Each changed line is painted, box by box** | `RenderedSide.svelte`: a 16 % green or red box over every line box CompMD drew for a changed line | A new file is entirely boxes; in dark mode the green on near-black is heavy. Word and Docs mark a change in the margin and in the words, not as a fill behind every line |
@@ -81,7 +81,7 @@ The document viewer is better in dark mode (its page is `--surface` on a `--bg` 
 the same dark page and the same panel type.
 
 **What is CompMD's here, and what is atm's.** CompMD turns the Markdown into HTML and draws its components; it reads
-the colour scheme for a frame or a component (`view.scheme()`). The page, its colours, its type and the marks over it
+the color scheme for a frame or a component (`view.scheme()`). The page, its colors, its type and the marks over it
 are atm's CSS and components: the boundary says page styles for rendered CompMD are the host's, and the document styles
 are already written that way.
 
@@ -89,14 +89,14 @@ are already written that way.
 
 | # | Change | Where |
 |---|---|---|
-| G1 | **A light page in both modes:** paper colours of its own (`--doc-page`, `--doc-desk`), and the colours the text uses on it (`--text`, `--text-muted`, `--border`, `--surface2`, `--accent`, and `--red`, `--green`, `--yellow` for the marks) set on `.doc-page`, so none of the dark theme leaks in. The desk stays the app's; the page is lighter than it | `themes/doc-styles.css` (a style of its own), `app.css` |
-| G2 | **The page's colour scheme:** `color-scheme: light` on a light page, so the browser's own parts (scrollbars, form controls) and CompMD's components and highlighted code take the light variant inside a dark app. CompMD reads the scheme of the element it renders into (`scheme()`, `@compmd/render`'s `page.d.ts`): to confirm when built. If code blocks stay dark, that is CompMD's to change, and is asked of CompMD, not built here | `app.css`; check with CompMD |
+| G1 | **A light page in both modes:** paper colors of its own (`--doc-page`, `--doc-desk`), and the colors the text uses on it (`--text`, `--text-muted`, `--border`, `--surface2`, `--accent`, and `--red`, `--green`, `--yellow` for the marks) set on `.doc-page`, so none of the dark theme leaks in. The desk stays the app's; the page is lighter than it | `themes/doc-styles.css` (a style of its own), `app.css` |
+| G2 | **The page's color scheme:** `color-scheme: light` on a light page, so the browser's own parts (scrollbars, form controls) and CompMD's components and highlighted code take the light variant inside a dark app. CompMD reads the scheme of the element it renders into (`scheme()`, `@compmd/render`'s `page.d.ts`): to confirm when built. If code blocks stay dark, that is CompMD's to change, and is asked of CompMD, not built here | `app.css`; check with CompMD |
 | G3 | **A page toggle, as Word's Switch Modes:** one button on the page (and in Settings) that turns this page dark or light, remembered | `DocumentViewer.svelte`, the diff viewer's toolbar (`DiffView.svelte`), `state.svelte.ts` (a preference) |
 | G4 | **Reading type for the default:** text at 16 px, line height 1.6, a measure of about 70 characters (the page about 760 px wide), headings in a scale (2, 1.5, 1.25 em), not muted, margins of 56–64 px | `themes/doc-styles.css` |
 | G5 | **Changes as an editor marks them:** a bar in the left margin beside each changed block (green, red, or both for a change), and one light tint per block instead of a box per line. A new file is marked once, as new (the file header says so), not line by line | `RenderedSide.svelte` |
 | G6 | **The line numbers in the margin, outside the text:** fainter; on by default, in the viewer and in a review, with a switch to turn them off, remembered (Hakan, CR-60) | `DocumentPage.svelte`, `app.css`, `state.svelte.ts` (a preference); alignment is ATM-652 |
 | G7 | **Comments in the right margin**, level with their block, the block's text highlighted | ATM-651 (and ATM-650 to make them) |
-| G8 | **Auto, kept as a choice:** the theme's own page for those who want the app's colours, without its inverted desk (the page `--surface` on a `--bg` desk, as the viewer has) | `RenderedSide.svelte` |
+| G8 | **Auto, kept as a choice:** the theme's own page for those who want the app's colors, without its inverted desk (the page `--surface` on a `--bg` desk, as the viewer has) | `RenderedSide.svelte` |
 | G9 | **The final version, without the diff's marks** (Hakan, CR-60): a toggle on each document in a review that shows it as it will read, its new side alone, with no change marks, bars or tints; the comments stay. Per document, off by default (the marks show), remembered per review and document as *Viewed* is | `RenderedSide.svelte`, `DiffView.svelte`'s rendered view, `review-data.ts` |
 
 The diff's marks and the comments must still read on the light page: G1 sets `--red`, `--green` and `--yellow` for the
@@ -122,7 +122,7 @@ has the toggle.
 ## 6. Follow-up tasks
 
 1. **The Document page style (G1, G2, G4, G8):** the new default style, a light page in both modes with its own
-   colours and `color-scheme`, reading type; Auto renamed Theme, its desk fixed; Settings lists it first. Screenshot
+   colors and `color-scheme`, reading type; Auto renamed Theme, its desk fixed; Settings lists it first. Screenshot
    tests of the viewer and the review's rendered side, in each mode. Check CompMD's components and highlighted code
    on the light page in a dark app; anything wrong there goes to CompMD.
 2. **A page toggle (G3):** the page dark or light, from the viewer and the diff viewer, remembered.

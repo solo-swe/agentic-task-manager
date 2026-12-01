@@ -1,9 +1,9 @@
 /* Catppuccin theme. Palette: https://catppuccin.com/palette (Mocha for dark, Latte for light).
-   Colours that missed the contrast targets were moved to the nearest passing shade, as noted per block; the
-   graph node fills are the type colours mixed into the background. Contrast is checked by
+   Colors that missed the contrast targets were moved to the nearest passing shade, as noted per block; the
+   graph node fills are the type colors mixed into the background. Contrast is checked by
    tests/unit/theme-contrast.test.ts (targets in docs/theme-validation.md). */
 
-/* Adjusted for contrast (nearest passing colour, see docs/theme-validation.md):
+/* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - burndown series #3987e5/#d95926 (the Default dark pair): the pastel blue/peach are too light for the chart validator's lightness band */
 :root[data-theme='catppuccin'] {
   color-scheme: dark;
@@ -34,7 +34,7 @@
   --series-scope: #d95926;
 }
 
-/* Adjusted for contrast (nearest passing colour, see docs/theme-validation.md):
+/* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - text-muted: #6c6f85 -> #63667a (muted text contrast)
    - green: #40a02b -> #368624 (label contrast)
    - yellow: #df8e1d -> #a56915 (label contrast)

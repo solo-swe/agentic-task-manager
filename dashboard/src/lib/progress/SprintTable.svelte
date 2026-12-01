@@ -45,7 +45,7 @@
       .filter((s) => s.estimate)
       .sort((a, b) => a.estimate!.minutes.likely - b.estimate!.minutes.likely)[0]?.key,
   );
-  // A sprint keeps its colour wherever it is: by its place in the project's list
+  // A sprint keeps its color wherever it is: by its place in the project's list
   const color = (key: string) => {
     const index = dashboard.sprints.sprints.findIndex((s) => s.id === key);
     return index < 0 ? 'var(--text-muted)' : phaseColor(index);

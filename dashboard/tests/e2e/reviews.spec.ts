@@ -974,7 +974,7 @@ test.describe('a review’s page', () => {
   );
 
   // ATM-652 (Hakan): the numbers weren't level with their lines, and Wrap moved them up or down. Each number's text is
-  // centred on its line's first visual line, within 1 px, wrapped or not, in Unified and Split
+  // centered on its line's first visual line, within 1 px, wrapped or not, in Unified and Split
   test(
     'every line number is level with its line’s text, and Wrap doesn’t move it',
     WEBKIT_TOO,
@@ -1002,7 +1002,7 @@ test.describe('a review’s page', () => {
       await page.getByRole('tab', { name: /^Diffs/ }).click();
       const diff = diffOf(page, 'src/long.rs');
       await expect(diff.locator('[data-compmd="ready"]').first()).toBeAttached();
-      /** Each numbered line: its number's text centre less its text's (the first character of its first visual line) */
+      /** Each numbered line: its number's text center less its text's (the first character of its first visual line) */
       const offsets = () =>
         diff.evaluate((view) =>
           [...view.querySelectorAll<HTMLElement>('.diff-code')].flatMap((run) => {
@@ -1020,17 +1020,17 @@ test.describe('a review’s page', () => {
                 }
                 if (node.data[at] === '\n') atStart = true;
               }
-            const centre = (r: DOMRect) => (r.top + r.bottom) / 2;
+            const center = (r: DOMRect) => (r.top + r.bottom) / 2;
             const range = document.createRange();
             return [...run.querySelectorAll<HTMLElement>('.diff-line')].flatMap((line, i) => {
               const number = line.querySelector('.diff-number span:last-child')?.firstChild;
               const start = starts[i];
               if (!number || !start || start.node.data[start.offset] === '\n') return [];
               range.selectNodeContents(number);
-              const n = centre(range.getBoundingClientRect());
+              const n = center(range.getBoundingClientRect());
               range.setStart(start.node, start.offset);
               range.setEnd(start.node, start.offset + 1);
-              return [Math.round((n - centre(range.getClientRects()[0])) * 10) / 10];
+              return [Math.round((n - center(range.getClientRects()[0])) * 10) / 10];
             });
           }),
         );
@@ -1080,9 +1080,9 @@ test.describe('a review’s page', () => {
       await newSide.getByRole('button', { name: 'Show 2 unchanged lines' }).click();
       await expect(newSide.locator('.doc-gutter-lines [data-line="1"]')).toBeVisible();
       await drawn(newSide);
-      // Each number's text centre less its block's first line of text's (the text, not the block's box)
+      // Each number's text center less its block's first line of text's (the text, not the block's box)
       const offsets = await newSide.evaluate((side) => {
-        const centre = (r: DOMRect) => (r.top + r.bottom) / 2;
+        const center = (r: DOMRect) => (r.top + r.bottom) / 2;
         const range = document.createRange();
         return (
           [
@@ -1093,9 +1093,9 @@ test.describe('a review’s page', () => {
         ).map(([line, block]) => {
           const number = side.querySelector(`.doc-gutter-lines [data-line="${line}"]`)!.firstChild!;
           range.selectNodeContents(number);
-          const n = centre(range.getBoundingClientRect());
+          const n = center(range.getBoundingClientRect());
           range.selectNodeContents(side.querySelector(`.compmd-page ${block}`)!);
-          return Math.round((n - centre(range.getClientRects()[0])) * 10) / 10;
+          return Math.round((n - center(range.getClientRects()[0])) * 10) / 10;
         });
       });
       for (const d of offsets) expect(Math.abs(d), JSON.stringify(offsets)).toBeLessThanOrEqual(1);
@@ -1518,7 +1518,7 @@ test.describe('a review’s page', () => {
         // run draws nothing past its end, and the fold row is above whatever it would
         const run = scroller?.closest('.diff-code');
         return {
-          centre: at === button || button.contains(at),
+          center: at === button || button.contains(at),
           top: top === button || button.contains(top),
           scrolls: !!scroller,
           below: scroller ? scroller.getBoundingClientRect().bottom <= box.top + 0.5 : true,
@@ -1526,7 +1526,7 @@ test.describe('a review’s page', () => {
           above: getComputedStyle(button).zIndex === '1',
         };
       });
-      expect(hit).toEqual({ centre: true, top: true, scrolls: true, below: true, clipped: true, above: true });
+      expect(hit).toEqual({ center: true, top: true, scrolls: true, below: true, clipped: true, above: true });
     }
   });
 
@@ -2052,17 +2052,17 @@ test.describe('the diff viewer on a review’s page', () => {
         const probe = document.createElement('span');
         probe.style.color = accent;
         el.append(probe);
-        const accentColour = getComputedStyle(probe).color;
+        const accentColor = getComputedStyle(probe).color;
         probe.remove();
-        return { colour: s.color, weight: s.fontWeight, accent: accentColour };
+        return { color: s.color, weight: s.fontWeight, accent: accentColor };
       });
     const mark = await look(changed);
     const plain = await look(newSide.locator('.doc-gutter-lines [data-line="3"]'));
     // Not the accent, not bold; a little darker than another line's, which is gray too
-    expect(mark.colour).not.toBe(mark.accent);
+    expect(mark.color).not.toBe(mark.accent);
     expect(mark.weight).toBe('400');
-    expect(plain.colour).not.toBe(mark.colour);
-    expect(plain.colour).not.toBe(plain.accent);
+    expect(plain.color).not.toBe(mark.color);
+    expect(plain.color).not.toBe(plain.accent);
     // The paragraph's two lines, on one visual line: its row says 3, not 3–4
     const row = newSide.locator('.doc-gutter-lines [data-line="3"]');
     await expect(row).toHaveText('3');
@@ -2241,19 +2241,19 @@ test.describe('the diff viewer on a review’s page', () => {
       const box = page.getByRole('textbox', { name: /^Comment on/ });
       await expect(box).toBeFocused();
       await expect(box).toBeInViewport();
-      // The box is what is drawn at its centre, not the document
+      // The box is what is drawn at its center, not the document
       const composer = view.locator('.diff-composer');
-      const centre = (await composer.boundingBox())!;
+      const center = (await composer.boundingBox())!;
       const top = await page.evaluate(
         ([x, y]) => document.elementFromPoint(x, y)?.closest('.diff-composer') !== null,
-        [centre.x + centre.width / 2, centre.y + centre.height / 2],
+        [center.x + center.width / 2, center.y + center.height / 2],
       );
       expect(top).toBe(true);
       // Beside the text it comments on, in the margin right of the page (ATM-651), not at the end of the document
       const text = (await picked.boundingBox())!;
       const sheet = (await view.locator(`.diff-pane.diff-new .doc-page`).boundingBox())!;
-      expect(centre.x).toBeGreaterThanOrEqual(sheet.x + sheet.width);
-      expect(Math.abs(centre.y - (text.y + text.height / 2 - 16))).toBeLessThan(40);
+      expect(center.x).toBeGreaterThanOrEqual(sheet.x + sheet.width);
+      expect(Math.abs(center.y - (text.y + text.height / 2 - 16))).toBeLessThan(40);
     });
 
   // ATM-650 (Hakan): the rendered view takes comments as the source view does: the + of the line under the pointer
@@ -3673,7 +3673,7 @@ test.describe('performance', { tag: '@timed' }, () => {
   // which only costs this test time). A jump to its last file must not restyle the whole page over and over: with
   // CompMD 0.7.1 each CompMD page opened or closed set the document's adopted style sheets and read a computed style,
   // a full restyle each (~1 s in the app's WebKit). CompMD 0.8.0 shares one style sheet per document and reads the
-  // colour scheme only for a frame or a component (ATM-648): the jump restyles nothing, and the page itself forces none
+  // color scheme only for a frame or a component (ATM-648): the jump restyles nothing, and the page itself forces none
   test('a jump to the last file of a long review restyles the page only for the CompMD pages it shows (measured)', async ({
     page,
     tasksServer,

@@ -67,30 +67,30 @@ pub fn resolved(cwd: &std::path::Path, references: &[String]) -> atm_common::Res
 /// A text with every task UUID in it replaced by the task's label (its key, `~` while provisional: ADR-007 §1), as
 /// people know the task: for the lines atm prints. Text without one, or a project without task keys, unchanged.
 ///
-/// One [`Labeller`] a process (ATM-679, audit C8): each printed line used to open the project and read its archive
+/// One [`Labeler`] a process (ATM-679, audit C8): each printed line used to open the project and read its archive
 /// again. It is opened again when the task file changed since it read it (the command wrote it: a key changed, a task
 /// added), or when a line names a task it doesn't know.
 #[must_use]
-pub fn labelled(cwd: &std::path::Path, text: &str) -> String {
+pub fn labeled(cwd: &std::path::Path, text: &str) -> String {
     if !has_uuid(text) {
         return text.to_string();
     }
-    LABELLER.with(|cell| {
+    LABELER.with(|cell| {
         let mut shared = cell.borrow_mut();
         if shared
             .as_ref()
-            .is_none_or(|(dir, labeller)| dir != cwd || labeller.stale())
+            .is_none_or(|(dir, labeler)| dir != cwd || labeler.stale())
         {
-            *shared = Some((cwd.to_path_buf(), Labeller::open(cwd)));
+            *shared = Some((cwd.to_path_buf(), Labeler::open(cwd)));
         }
         let (out, missed) = shared.as_ref().map_or_else(
             || (text.to_string(), false),
-            |(_, labeller)| labeller.labels(text),
+            |(_, labeler)| labeler.labels(text),
         );
         if !missed {
             return out;
         }
-        let fresh = Labeller::open(cwd);
+        let fresh = Labeler::open(cwd);
         let out = fresh.text(text);
         *shared = Some((cwd.to_path_buf(), fresh));
         out
@@ -98,8 +98,8 @@ pub fn labelled(cwd: &std::path::Path, text: &str) -> String {
 }
 
 thread_local! {
-    /// The process's labeller, and the folder it is of ([`labelled`])
-    static LABELLER: std::cell::RefCell<Option<(std::path::PathBuf, Labeller)>> =
+    /// The process's labeler, and the folder it is of ([`labeled`])
+    static LABELER: std::cell::RefCell<Option<(std::path::PathBuf, Labeler)>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -113,8 +113,8 @@ fn has_uuid(s: &str) -> bool {
         .any(|w| std::str::from_utf8(w).is_ok_and(is_uuid))
 }
 
-/// [`labelled`] for many texts of one project: the project opened once.
-pub struct Labeller {
+/// [`labeled`] for many texts of one project: the project opened once.
+pub struct Labeler {
     project: Option<(atm_lib::Project, Vec<atm_common::Task>)>,
     /// The task file's size and time when it was read: a later write (a key changed, a task added) makes it stale
     read: Option<(u64, std::time::SystemTime)>,
@@ -130,8 +130,8 @@ fn task_file_stamp(project: &atm_lib::Project) -> Option<(u64, std::time::System
     Some((meta.len(), meta.modified().ok()?))
 }
 
-impl Labeller {
-    /// The labeller of the project in `cwd` (one that can't be opened leaves texts as they are).
+impl Labeler {
+    /// The labeler of the project in `cwd` (one that can't be opened leaves texts as they are).
     #[must_use]
     pub fn open(cwd: &std::path::Path) -> Self {
         let project = atm_lib::Project::open(cwd).ok().map(|project| {
@@ -143,7 +143,7 @@ impl Labeller {
             (project, archive)
         });
         let read = project.as_ref().and_then(|(p, _)| task_file_stamp(p));
-        Labeller { project, read }
+        Labeler { project, read }
     }
 
     /// Whether the task file changed since it was read (or it can't be told).
@@ -160,7 +160,7 @@ impl Labeller {
         self.labels(text).0
     }
 
-    /// A text with its task UUIDs as labels, and whether a UUID in it named no task this labeller knows (one the
+    /// A text with its task UUIDs as labels, and whether a UUID in it named no task this labeler knows (one the
     /// command added since it was opened, or none at all).
     fn labels(&self, text: &str) -> (String, bool) {
         if !has_uuid(text) {
@@ -207,9 +207,9 @@ impl Labeller {
     }
 }
 
-/// `println!` of a line as people read it ([`labelled`]).
+/// `println!` of a line as people read it ([`labeled`]).
 pub fn say(cwd: &std::path::Path, line: &str) {
-    crate::output::emit(&labelled(cwd, line));
+    crate::output::emit(&labeled(cwd, line));
 }
 
 /// [`resolved`] for one.

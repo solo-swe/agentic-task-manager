@@ -42,7 +42,7 @@ Inbox item, §1); the build becomes tasks of the sprint *Sidebar overhaul* once 
       "id": "IN-11",
       "text": "maybe a dark sidebar?",
       "state": "discarded",
-      "reason": "The themes already set the sidebar's colours.",
+      "reason": "The themes already set the sidebar's colors.",
       "created_at": "…", "created_by": "Hakan Serce",
       "decided_at": "…", "decided_by": "Hakan Serce"
     }

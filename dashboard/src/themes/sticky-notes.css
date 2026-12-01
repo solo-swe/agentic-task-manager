@@ -1,9 +1,9 @@
 /* Sticky notes theme (T-283): a blackboard in dark mode, a whiteboard in light mode, the Kanban's cards as paper
-   sticky notes coloured by type. The board has a texture and a frame, and its columns are drawn on it: headings and
-   lines in chalk, or in blue marker. The notes are paper in both modes, so inside a card the colour tokens are dark
-   inks that read on every note colour (tests/unit/theme-contrast.test.ts checks both). */
+   sticky notes colored by type. The board has a texture and a frame, and its columns are drawn on it: headings and
+   lines in chalk, or in blue marker. The notes are paper in both modes, so inside a card the color tokens are dark
+   inks that read on every note color (tests/unit/theme-contrast.test.ts checks both). */
 
-/* The blackboard: slate green, chalk text, coloured chalk */
+/* The blackboard: slate green, chalk text, colored chalk */
 :root[data-theme='sticky-notes'] {
   color-scheme: dark;
   --bg: #1d2924;
@@ -50,7 +50,7 @@
   --card-shadow: 0 6px 10px -4px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
-/* The whiteboard: off-white, marker colours */
+/* The whiteboard: off-white, marker colors */
 :root[data-theme='sticky-notes'][data-mode='light'] {
   color-scheme: light;
   --bg: #e9ebe8;
@@ -83,9 +83,9 @@
 }
 
 /* The board's texture and frame. Blackboard: chalk dust (fractal noise), the smudges and streaks of past erasing,
-   in a wooden frame. Whiteboard: a satin sheen and faint ghosts of old marker, in an aluminium frame. The columns
+   in a wooden frame. Whiteboard: a satin sheen and faint ghosts of old marker, in an aluminum frame. The columns
    have no boxes: their headings and the lines under and between them are drawn in chalk or blue marker. --surface
-   inside the board is the board's own colour, so the columns' "N more" fades match it. */
+   inside the board is the board's own color, so the columns' "N more" fades match it. */
 :root[data-theme='sticky-notes'] .kanban-board {
   --surface: #23302a;
   --board-base: #23302a;
@@ -220,7 +220,7 @@
   --card-tilt: 1.3deg;
 }
 
-/* The note's colour by type: feature (and any other type) yellow */
+/* The note's color by type: feature (and any other type) yellow */
 :root[data-theme='sticky-notes'] .kanban-card:is([data-type='bugfix'], [data-type='bug']) {
   --card-bg: var(--note-pink);
 }

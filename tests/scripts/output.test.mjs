@@ -61,7 +61,7 @@ describe('styles', () => {
 
   test('task text can’t drive the terminal: its control characters and escape sequences are dropped, atm’s own styles kept', () => {
     // Anyone who can change tasks.json writes this (a merged pull request, another agent): an OSC 52 clipboard write,
-    // a screen clear, a window title, a bell, a carriage return over the line, a C1 CSI, and a colour
+    // a screen clear, a window title, a bell, a carriage return over the line, a C1 CSI, and a color
     const name = 'Hello \u001b]52;c;cHduZWQ=\u0007 \u001b[2J\u001b[8mhidden\u001b[0m x\ry \u009b31m world';
     const root = makeProject({
       files: {

@@ -518,7 +518,7 @@ test.describe('Mermaid diagrams in task text', () => {
     await expect(node).toBeVisible({ timeout: 15_000 });
     const fill = () => node.evaluate((el) => getComputedStyle(el).fill);
     const before = await fill();
-    // What the mode switch sets (the dashboard's colour scheme follows <html>'s data-mode)
+    // What the mode switch sets (the dashboard's color scheme follows <html>'s data-mode)
     const mode = await page.evaluate(() => document.documentElement.dataset.mode);
     await page.evaluate((m) => (document.documentElement.dataset.mode = m === 'light' ? 'dark' : 'light'), mode);
     await expect.poll(fill, { timeout: 15_000 }).not.toBe(before);
@@ -634,7 +634,7 @@ test.describe('the wireframe, card and columns packs in task text', () => {
   const text =
     'Before.\n\n' +
     '```wireframe {alt="The settings screen, with a Save button"}\nwindow "Settings":\n  button "Save" primary\n```\n\n' +
-    '::: card\n### The harbour\n\nA walk along the quay.\n\n:: #footer\nRead the walk\n::: /card\n\n' +
+    '::: card\n### The harbor\n\nA walk along the quay.\n\n:: #footer\nRead the walk\n::: /card\n\n' +
     '::: columns\n**Ingredients**\n\n:: #end\n**Method**\n::: /columns\n\n' +
     'After.\n';
   const withText = {
@@ -659,7 +659,7 @@ test.describe('the wireframe, card and columns packs in task text', () => {
       await expect(drawn.locator('.wf-button.wf-primary')).toHaveText('Save');
 
       // The card and the columns: in the page, no frame of their own; the columns side by side at the panel's width
-      await expect(described.getByRole('heading', { name: 'The harbour' })).toBeVisible();
+      await expect(described.getByRole('heading', { name: 'The harbor' })).toBeVisible();
       await expect(described).toContainText('Read the walk');
       const ingredients = described.getByText('Ingredients', { exact: true });
       const method = described.getByText('Method', { exact: true });

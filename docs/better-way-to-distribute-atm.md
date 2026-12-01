@@ -172,7 +172,7 @@ Changing the skills means the agent sandbox run, or the written skill review (§
 ## 8. T-413 (multi-harness support)
 
 Rewritten to this model: make atm work in the harnesses beyond Claude Code through `atm agents install`: try each
-harness's folder and symlink behaviour, the duplicate listings, claims through `atm claim hold`, and which harness
+harness's folder and symlink behavior, the duplicate listings, claims through `atm claim hold`, and which harness
 plugins are worth having. Its per-harness adapters (`plugin/open-code/`, `install.sh`, `skills.json`) are not built.
 
 ## 9. Rollout

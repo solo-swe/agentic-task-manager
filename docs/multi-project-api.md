@@ -624,7 +624,7 @@ worktree) is left alone, or two installs would restart the server in turn and ev
 The open dashboard compares `build` with its own to offer a reload.
 
 The old per-project servers (0.10.0–0.14.0) answer `{atm, folder, pid}`. The `folder` key identifies one, which is how
-`atm db migrate` recognises and stops it.
+`atm db migrate` recognizes and stops it.
 
 ## 5. Files in atm's state folder
 

@@ -57,7 +57,7 @@ fn pathspec(leave_out: &[&str]) -> Vec<String> {
     spec
 }
 
-/// The common options of every diff atm reads: renames found, no colour or external diff tool, paths unquoted.
+/// The common options of every diff atm reads: renames found, no color or external diff tool, paths unquoted.
 const DIFF: [&str; 5] = [
     "-c",
     "core.quotepath=off",

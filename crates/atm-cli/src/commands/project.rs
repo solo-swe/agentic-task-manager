@@ -409,7 +409,7 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
             if ctx.json {
                 print_json(&status.report);
             } else {
-                let labels = super::Labeller::open(cwd);
+                let labels = super::Labeler::open(cwd);
                 let sprints =
                     atm_common::vocabulary::Vocabulary::of_document(project.store().document()?)
                         .map(|v| {
@@ -542,7 +542,7 @@ type Section = (&'static str, &'static str, fn(&Value) -> String);
 /// states (for `--all`'s breakdown by sprint).
 pub struct StatusText<'a> {
     /// Task UUIDs as labels.
-    pub labels: &'a super::Labeller,
+    pub labels: &'a super::Labeler,
     /// The project's sprints, in order: their names and states.
     pub sprints: Vec<(String, String)>,
     /// `--all`: the counts by sprint, type and label too.

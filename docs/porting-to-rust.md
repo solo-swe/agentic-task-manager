@@ -35,7 +35,7 @@ Rust enums, the layer rule checked by the compiler. The atm app (Tauri) links th
 ```
 Cargo.toml              the workspace: edition, lints, [workspace.dependencies]
 rust-toolchain.toml     the pinned toolchain (the minimum Rust version is this one)
-deny.toml               cargo-deny: licences, advisories, bans
+deny.toml               cargo-deny: licenses, advisories, bans
 crates/
   atm-common/           model (task, sprint, release, …), vocabularies, errors, the JSON schema
   atm-db/               the store interface; jsongit (files, lock, merge, migrations, claims store); memory
@@ -165,7 +165,7 @@ only, and is published (with a frozen API) when a real user needs it.
 
 | Risk | Mitigation |
 |---|---|
-| A behaviour the suite doesn't check changes unnoticed | The suite is the spec; a bug found after the switch gets a scenario first |
+| A behavior the suite doesn't check changes unnoticed | The suite is the spec; a bug found after the switch gets a scenario first |
 | Windows: paths, line endings, file locks, process checks | CI on Windows from the first step; the lock and the watcher on cross-platform APIs |
 | The merge driver differs from Python's | Property tests on merges; both implementations merge the same fixtures during the port |
 | Users between the plugin and the formula | The switch waits for the formula and release binaries; the last plugin release says how to move |

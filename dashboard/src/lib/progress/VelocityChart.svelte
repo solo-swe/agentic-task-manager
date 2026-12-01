@@ -4,7 +4,7 @@
   import { velocity } from '../velocity';
 
   // Velocity (T-323): tasks done per closed sprint, the last ten in order, with the average as a dashed line. One
-  // series, in the accent colour; each bar names its sprint, and its tooltip what was carried over and added. The
+  // series, in the accent color; each bar names its sprint, and its tooltip what was carried over and added. The
   // sprint table above is the table view.
   const data = $derived(velocity(dashboard.sprints));
   const max = $derived(Math.max(1, ...data.sprints.map((s) => s.done)));

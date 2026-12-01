@@ -1691,7 +1691,7 @@ export async function focusGraph(page: Page) {
   await page.locator('#graph-container').focus();
 }
 
-/** The Activity pill's bars and line as drawn (ATM-739): each bar's place, size and colour, and the line's path */
+/** The Activity pill's bars and line as drawn (ATM-739): each bar's place, size and color, and the line's path */
 export async function sparkline(page: Page): Promise<string[]> {
   const svg = page.locator('#activity-card svg.sparkline');
   await expect(svg).toBeVisible();

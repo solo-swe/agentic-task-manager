@@ -15,7 +15,7 @@ What this aims for:
   (`lib/api/http.ts`); the views, dialogs, state and addresses are shared. The browser's e2e suite and screenshots
   don't change.
 - **Native where it matters to the platform:** macOS's menu bar at the top of the screen and its window buttons;
-  each platform's window behaviour (dragging, zoom, snapping). Where a platform has a feature the others don't
+  each platform's window behavior (dragging, zoom, snapping). Where a platform has a feature the others don't
   (macOS's window tabs), the app doesn't use it: the app's own works the same everywhere.
 - **Only Tauri's documented, stable APIs,** and no new plugin without a yes (the [Rust guide](guides/rust.md)).
 - **The page's privileges stay as narrow:** it calls only the app's own commands (I25), never Tauri's window or menu
@@ -46,7 +46,7 @@ bar and, where the platform has no menu bar of its own, the menus. What stays th
 | Shortcuts (§6) | ⌘ | Ctrl | Ctrl |
 | Badge (§7) | the Dock's | an overlay icon on the taskbar button | the launcher's, where the desktop shows one |
 
-Everything else (tabs, sidebar, status bar, settings, windows coming back) is the same code with the same behaviour.
+Everything else (tabs, sidebar, status bar, settings, windows coming back) is the same code with the same behavior.
 
 From Tauri's documentation: the overlay title bar, the hidden title and `trafficLightPosition` are macOS only; menus
 "appear as part of the application window for Windows or Linux, or in the menu bar on MacOS", and the menu API is
@@ -87,7 +87,7 @@ A tab's label is its project's logo and name (or "Projects Overview"), nothing e
 its icon alone (Hakan, T-516); a project's Progress and Activity pills are inside the tab too, at the subtitle line's
 right end, as they are the tab's project's (Hakan, T-530), and give way first on a narrow tab. The tab's label has the project picker after the name. The
 version chip goes (Help ▸ What's New). **Inside the tab** only the subtitle line (counts, archived, the needs-you
-chip), directly on top of the views (Graph, Kanban, List, …), with no hairline. The overview's tab is labelled with
+chip), directly on top of the views (Graph, Kanban, List, …), with no hairline. The overview's tab is labeled with
 atm's logo. **No reload button:** the page reflects changes as they happen (T-506), and View ▸ Reload (⌘R) stays in the
 menu for the rare change the watcher missed.
 
@@ -127,8 +127,8 @@ to the menus (§6); the project and workspace selectors go to the sidebar (§4).
 
 **On macOS** the window uses the overlay title bar (`titleBarStyle: "Overlay"`, "the title bar as a transparent
 overlay over the window's content", and `hiddenTitle: true`; in the window's configuration and on
-`WebviewWindowBuilder`): the traffic lights sit over the page's first row, and `trafficLightPosition` centres them in
-it (it requires the overlay and `decorations: true`). macOS keeps its own zoom, tiling and full-screen behaviour.
+`WebviewWindowBuilder`): the traffic lights sit over the page's first row, and `trafficLightPosition` centers them in
+it (it requires the overlay and `decorations: true`). macOS keeps its own zoom, tiling and full-screen behavior.
 
 **On Windows and Linux** the window has no decorations (`decorations: false`), and the page draws minimize, maximize
 and close. They call the app's commands `minimize`, `toggle_maximize` (`is_maximized`, then `maximize` or

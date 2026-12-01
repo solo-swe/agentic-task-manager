@@ -33,7 +33,7 @@ What was checked: `@compmd/processor` and `@compmd/render` 0.3.0 as published on
   `http:`, `mailto:` and `#`. The only code that runs for it is atm's choice, shipped with the plugin: CompMD, and
   Mermaid's pack in a strict frame (§3c).
 - **R6. It looks like today:** headings, lists, code, quotes and tables follow the theme and light/dark mode through
-  the dashboard's CSS tokens (`no-hardcoded-colours.test.ts` still passes); links open as today (external ones in a
+  the dashboard's CSS tokens (`no-hardcoded-colors.test.ts` still passes); links open as today (external ones in a
   new tab with `noopener noreferrer`, `#` ones scroll within the text).
 - **R7. The section rail** (T-280) keeps working: its ▲/▼ hints account for content that changes height when CompMD's
   render replaces the first one.
@@ -87,7 +87,7 @@ What was checked: `@compmd/processor` and `@compmd/render` 0.3.0 as published on
 **What `script-src` does.** It lists where the page may run JavaScript from: inline `<script>` blocks (by hash), and
 script URLs, which include every `import()` and every module those modules import. Today it has only the page's own
 inline script hashes, so the page can't load any script file at all: an injected `<script src="/anything">` or
-`import("/anything")` is refused by the browser. That is the second line of defence. The first is that task text
+`import("/anything")` is refused by the browser. That is the second line of defense. The first is that task text
 can't put a script into the page in the first place (Svelte escapes it; CompMD's raw HTML allowlist has no
 `script`). The CSP matters only if the first line ever fails, through a bug in a renderer or a new route.
 
@@ -237,7 +237,7 @@ so the theme's stylesheet is given to it with `view.styles`), giving the module 
 **Why P:** the decisive point is that Mermaid, a large library with a history of XSS bugs, renders text
 anyone with access to `tasks.json` writes; P runs it where a bug can't reach anything. P is also the path every
 later CompMD capability takes. Its costs are one-time (the frame headers and their tests). Its one visible
-difference, Mermaid's own light and dark themes instead of the dashboard's colours, can change later through the
+difference, Mermaid's own light and dark themes instead of the dashboard's colors, can change later through the
 pack's `theme` param, in CompMD.
 
 ### As built (T-285)
@@ -371,6 +371,6 @@ As written in T-284:
   math with Temml inside its frames, but its host mode passed no `math` to the page. CompMD 0.4.0 typesets it in host
   mode too, with the same Temml, loaded into the page the first time a text has math; atm took it in T-398 with no
   atm-specific code, and the page's CSP is unchanged (MathML, no inline styles or scripts).
-- **Code highlighting** is CompMD's from 0.4.0 (Shiki, GitHub's light and dark themes, token colours set through the
+- **Code highlighting** is CompMD's from 0.4.0 (Shiki, GitHub's light and dark themes, token colors set through the
   CSSOM, so no `style-src` change), in task text and the document viewer alike; atm adds no highlighter.
 - **Nothing is open.**

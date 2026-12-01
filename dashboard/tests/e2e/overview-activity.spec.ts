@@ -9,7 +9,7 @@ test.describe('Projects Overview: Activity across projects', () => {
     await page.goto('/projects');
   });
 
-  test('the chart sums every project; the popup is stacked and coloured by project', async ({ page }) => {
+  test('the chart sums every project; the popup is stacked and colored by project', async ({ page }) => {
     const card = page.locator('#activity-card');
     // The agents fixture finishes 6 tasks; twice over, plus none in the minimal one
     await expect(card).toHaveAttribute('aria-label', 'Activity: 12 tasks completed');
@@ -19,7 +19,7 @@ test.describe('Projects Overview: Activity across projects', () => {
       /Agents Project\s*6/,
       /Second Project\s*6/,
     ]);
-    // Who was working, stacked by project too; no switch to colour by type, no rows under the charts
+    // Who was working, stacked by project too; no switch to color by type, no rows under the charts
     await expect(page.locator('#dive-agents .type-chip[data-kind="Agents Project"]')).toHaveCount(1);
     await expect(page.locator('#activity-color-by, #activity-projects')).toHaveCount(0);
   });
@@ -64,7 +64,7 @@ test.describe('Projects Overview: Activity across projects', () => {
     await page.goto('/projects/second');
     await page.locator('#activity-card').click();
     await expect(page.locator('#activity-panel [data-range="all"]')).toHaveAttribute('aria-pressed', 'true');
-    // A project's page colours by type, as before
+    // A project's page colors by type, as before
     await expect(page.locator('#dive-completed h4')).toContainText('by type');
   });
 });

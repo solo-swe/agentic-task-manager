@@ -13,7 +13,7 @@
 ADR-007 gave every task a UUID and a key (`ATM-527`), and marked a key **provisional** (`~ATM-527`, a "draft" mark in
 the dashboard, `key_final: false`) until its task was on the base branch, because a merge may still move its number.
 
-- **The marker never prevented a renumber.** A clash moves a number with or without it; the marker only labelled
+- **The marker never prevented a renumber.** A clash moves a number with or without it; the marker only labeled
   *every* new task as one that might move, though very few ever do.
 - **Its bookkeeping is where the bugs are.** Keys are made final from git (`finalize_keys`, run by `atm vcs pushed`
   and `atm db migrate`): a direct push didn't run it (ATM-623); a review stored `~CMD-250` and no longer matched its

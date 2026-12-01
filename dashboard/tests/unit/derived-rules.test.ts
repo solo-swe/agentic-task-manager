@@ -37,8 +37,8 @@ const ALLOWED: Record<string, string> = {
   'lib/overview/ProjectCard.svelte': 'shows when the last task was done',
   'lib/overview/AllProjectsBoard.svelte': 'shows when a card was done',
   'lib/allboard.ts': 'sorts the Omniboard’s done cards by when, as the summary serves them',
-  'lib/graph/DepGraph.svelte': 'colours a node by its status’s kind',
-  'lib/progress/ProgressWidget.svelte': 'colours the status split by kind',
+  'lib/graph/DepGraph.svelte': 'colors a node by its status’s kind',
+  'lib/progress/ProgressWidget.svelte': 'colors the status split by kind',
   'lib/kanban.ts': 'orders a column’s cards by when they entered it',
   'lib/projectinfo.ts': 'counts the vocabulary’s statuses for the Project tab',
   // Still the dashboard's, to move (ATM-722's review: the agents' lanes and the Activity timeline)

@@ -37,9 +37,9 @@ export interface SavedView {
   filterClosedSprints: boolean;
   /** The Progress tab's burndown range: since the (focused or current) sprint started, 14 days, or all time */
   progressRange: BurndownRange;
-  /** Tasks outside the search and filters: left out of the graph, or shown greyed out */
+  /** Tasks outside the search and filters: left out of the graph, or shown grayed out */
   graphFiltered: 'hide' | 'dim';
-  /** The graph greys out done tasks, whatever the filters */
+  /** The graph grays out done tasks, whatever the filters */
   graphDimDone: boolean;
   /** The graph keeps the matching tasks fitted as the filters, the data or the panel's size change (T-341) */
   graphAutoFit: boolean;

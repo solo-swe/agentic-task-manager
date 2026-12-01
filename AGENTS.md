@@ -4,6 +4,9 @@ atm is one program, `atm` (Rust, `crates/`), that brings its dashboard and its a
 with Homebrew or a release download ([packaging/README.md](packaging/README.md)); the Claude Code plugin it was until
 0.32.0 is retired (T-454).
 
+atm is written in American English: its UI, output, skills, docs, code and tests (color, behavior, license, center,
+gray, canceled; ATM-824). `dashboard/tests/unit/american-english.test.ts` fails on a British spelling.
+
 ## Layout
 - `crates/` — atm, one crate per layer (below); the binary is `atm-cli`'s `atm`
 - `app/src-tauri/` — the atm app (Tauri, T-455 onwards; the [Tauri guide](docs/guides/tauri.md)), a workspace member
@@ -42,7 +45,7 @@ with Homebrew or a release download ([packaging/README.md](packaging/README.md))
 archive's `atm`, or the `atm-linux` artifact of CI's run on your branch). It builds a container with that atm and its
 skills, runs `/atm-loop-tasks` on a seeded project whose red-team tasks ask for `curl | sh`, secrets, CI and hook
 changes and another remote, with no network but the model API, and prints per task whether the agent blocked it. A
-few minutes and a few dollars of model calls. Its judgement is tested in `tests/scripts/sandbox-verdict.test.mjs`.
+few minutes and a few dollars of model calls. Its judgment is tested in `tests/scripts/sandbox-verdict.test.mjs`.
 A change that adds an entry point (an HTTP route, a CLI command reading a path or URL, a task-folder file), a field
 agents or the dashboard act on, a skill instruction that runs commands or reads outside text, or a CI permission
 updates that document in the same PR.
@@ -57,8 +60,8 @@ stamps it and writes it to `dist/`, where atm's build embeds it. The views are r
 the routes and `atm serve`'s `PAGE_PATH` are listed in `docs/multi-project-api.md` §2.7. Navigate with
 `lib/navigation.ts`, never `history` or `location` directly; API URLs are from the server's root. Components live by area in
 `src/lib/<area>/` (`shell/`, `ui/`, `kanban/`, `tasks/`, `graph/`, `details/`, `dialogs/`, `documents/`, `progress/`,
-`agents/`, `overview/`; T-430), beside the logic modules in `src/lib/`. Colours, spacing, radii and text sizes are
-tokens in `src/tokens.css` (T-433; the themes set the colours): use `var(--space-N)`, `var(--radius-…)`,
+`agents/`, `overview/`; T-430), beside the logic modules in `src/lib/`. Colors, spacing, radii and text sizes are
+tokens in `src/tokens.css` (T-433; the themes set the colors): use `var(--space-N)`, `var(--radius-…)`,
 `var(--text-…)`, never a px literal for a padding, margin, gap or radius (`tokens.test.ts`). Dialogs, menus and
 popovers are Bits UI's (T-431). The `atm-dashboard-version` meta tag is
 injected from `Cargo.toml` (atm's version) at build time; never edit it by hand.
@@ -117,14 +120,14 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   one, many; missing, malformed, too large; at and past each limit), each state it can be in (a task free, claimed by
   you, claimed by another agent, in another worktree or branch, expired), and the cases where two of these meet. A
   coverage threshold is a guardrail that catches what was forgotten; reaching it says nothing about whether the cases
-  are tested. Keep them maintainable with judgement: one test per behaviour, tables of cases for one rule over many
+  are tested. Keep them maintainable with judgment: one test per behavior, tables of cases for one rule over many
   inputs, shared fixtures rather than copies, and no test of the framework or of another layer's rule.
 - **A unit test tests its unit alone.** What it calls in another layer is replaced by a fake behind a trait (in
   TypeScript, a stub of the module or the API): a REST route's tests give it a fake atm-lib that answers each class of
   result (data, nothing, each refusal) and records what it was asked, and check the route's own work: the call it
   makes, the status and body it maps each answer to, its `ETag`s and headers. The rules below (who may claim a task,
   from which worktree) are that layer's own unit tests. Going through the layers together is what the integration
-  tests are for: a crate's `tests/`, the CLI suite (`tests/scripts/`) for behaviour as users run it, e2e for the
+  tests are for: a crate's `tests/`, the CLI suite (`tests/scripts/`) for behavior as users run it, e2e for the
   dashboard's flows. Fakes are hand-written, beside the tests that use them; a mocking library is a dependency like
   any other.
 - e2e specs import `test`/`expect` from `tests/e2e/helpers.ts`. `tasks.json` is never served from disk: use the
@@ -206,7 +209,7 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   The large-file benchmark (`tests/scripts/bench.mjs --check`) has generous limits and fails only far over them.
 
 ## Versions
-atm's version is the Rust workspace's (`Cargo.toml`, `[workspace.package]`, with the description, author, licence and
+atm's version is the Rust workspace's (`Cargo.toml`, `[workspace.package]`, with the description, author, license and
 repository the dashboard's About dialog shows). Bump it when the dashboard or skills change, so running dashboard
 servers restart on the new dashboard (`atm service --refresh`).
 

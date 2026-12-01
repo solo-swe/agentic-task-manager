@@ -9,7 +9,7 @@ would become.
   decided, inbox items added and decided, on one time axis, newest at the right, with a clear line for now and the
   future dimmed.
 - **For a project and for All projects:** a project's lanes by kind; All's, one lane per project with its sprints and
-  releases, in its colour (ATM-795), under a burndown of the projects shown.
+  releases, in its color (ATM-795), under a burndown of the projects shown.
 - **It lives in Analysis**, as a third sub-tab beside Progress and Agents: `/projects/<id>/timeline` and `/timeline`.
 - **It zooms and pans** as the burndown does (`time-window.ts`): the wheel or a pinch around the pointer, a drag, and
   presets. The further out, the more it sums up: single events become counts per day or week.
@@ -27,7 +27,7 @@ would become.
 | **Inbox** | an item added, injected, discarded | a dot; an injected one linked to its tasks' dots on hover |
 
 - **Tasks are the most numerous:** a hundred in a busy week. Zoomed in to a day, each is a dot with its key on hover;
-  at a week, dots; past a month, a bar per day sized by the count, done and started stacked in their colours.
+  at a week, dots; past a month, a bar per day sized by the count, done and started stacked in their colors.
 - **Who did it** shows on hover and in a filter (§3), not on the axis.
 - **Archived tasks count:** the timeline reads the archive, so last quarter's sprints are as full as this one's.
 
@@ -58,8 +58,8 @@ annotation "The window: presets, or the wheel to zoom and a drag to pan; kept in
 
 - **The header line:** the presets (Week, Month, Quarter, Year, All), the window's dates, and filters: who (everyone,
   one person, the agents) and which lanes.
-- **Lanes** from top to bottom as in §2, each labelled at its left, the axis's dates at the bottom. *Now* is a clear
-  vertical line across every lane, labelled, and everything right of it is dimmed: only planned sprints with dates
+- **Lanes** from top to bottom as in §2, each labeled at its left, the axis's dates at the bottom. *Now* is a clear
+  vertical line across every lane, labeled, and everything right of it is dimmed: only planned sprints with dates
   are there.
 - **Hover** names the event: what, when, who, with the task's or review's name. **A click opens it**, in place, as a
   link in a tab does: a task's details, a review's page, an inbox item, a sprint on the Board, a release's notes.
@@ -68,7 +68,7 @@ annotation "The window: presets, or the wheel to zoom and a drag to pan; kept in
 - **The window is in the address** (`?from=2026-11-01&to=2026-11-30`, or `?range=month`), so a link opens the same
   view.
 
-**All projects** (`/timeline`): one lane per project, in its colour, showing only its sprints and releases (no tasks,
+**All projects** (`/timeline`): one lane per project, in its color, showing only its sprints and releases (no tasks,
 reviews or inbox there). On top, a burndown of the projects shown: their open tasks over the window, summed, as the
 Progress tab draws one project's. A project's name at its lane opens its own timeline. The Omniboard's project filter
 (ATM-796) applies here too.

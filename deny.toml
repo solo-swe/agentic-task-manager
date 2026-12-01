@@ -1,4 +1,4 @@
-# cargo-deny (docs/guides/rust.md): licences, advisories, bans and sources for every dependency
+# cargo-deny (docs/guides/rust.md): licenses, advisories, bans and sources for every dependency
 [graph]
 all-features = true
 
@@ -28,7 +28,7 @@ version = 2
 # dirs) came with the atm app (T-455, approved by Hakan): used unmodified, MPL-2.0's copyleft is per file. CC0-1.0
 # (notify, the app's watcher, T-456, approved): public domain. CDLA-Permissive-2.0 (webpki-roots, Mozilla's root
 # certificates as data, via the registry client compmd-host's `client` feature brings, which tauri-plugin-compmd 0.12.0
-# always asks for; approved by Hakan): a permissive licence for data
+# always asks for; approved by Hakan): a permissive license for data
 allow = [
   "CC0-1.0",
   "CDLA-Permissive-2.0",

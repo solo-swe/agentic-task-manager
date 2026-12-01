@@ -278,7 +278,7 @@ test.describe('the dashboard in the atm app', () => {
       await tasksServer.asApp();
       tasksServer.use('standard');
       await page.goto('/');
-      // One row: the tab, labelled with the project's name, and a +; the page's header, its subtitle, Filters and the
+      // One row: the tab, labeled with the project's name, and a +; the page's header, its subtitle, Filters and the
       // charts are inside the tab, under it, without a second title
       // Its title: the scope and the item, the Overview the landing page opens on (ATM-754)
       await expect(page.locator('#app-titlebar .title-bar-tab.selected #dashboard-title')).toHaveText(
@@ -515,7 +515,7 @@ test.describe('the dashboard in the atm app', () => {
     expect(selected.coversLine).toBe(true);
     expect(selected.background).not.toBe('rgba(0, 0, 0, 0)');
     for (const t of others) expect(t.background).toBe('rgba(0, 0, 0, 0)');
-    // What is drawn there, under the selected tab's middle: the tab (its page colour), not the bar
+    // What is drawn there, under the selected tab's middle: the tab (its page color), not the bar
     const at = await page.evaluate(() => {
       const bar = document.querySelector('#app-titlebar')!.getBoundingClientRect();
       const tab = document.querySelector('.title-bar-tab.selected')!.getBoundingClientRect();
@@ -721,7 +721,7 @@ test.describe('the dashboard in the atm app', () => {
     });
   }
 
-  test('a review opens in a tab of its own (ATM-574), labelled by it, under the window’s own title bar', async ({
+  test('a review opens in a tab of its own (ATM-574), labeled by it, under the window’s own title bar', async ({
     page,
     tasksServer,
   }) => {
@@ -789,13 +789,13 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('html')).toHaveAttribute('data-doc-size', 'large');
     await page.keyboard.press('Escape');
     await expect(page.locator('#settings-overlay')).not.toHaveClass(/open/);
-    // The selected tab joins the review's top bar under it, in one colour, as a project's tab joins its page (ATM-608)
-    const colours = await page.evaluate(() => {
+    // The selected tab joins the review's top bar under it, in one color, as a project's tab joins its page (ATM-608)
+    const colors = await page.evaluate(() => {
       const of = (selector: string) => getComputedStyle(document.querySelector(selector)!).backgroundColor;
       return { tab: of('.title-bar-tab.selected'), top: of('.review-top'), bar: of('#app-titlebar') };
     });
-    expect(colours.top).toBe(colours.tab);
-    expect(colours.bar).not.toBe(colours.tab);
+    expect(colors.top).toBe(colors.tab);
+    expect(colors.bar).not.toBe(colors.tab);
     // The first tab still shows the reviews
     await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project');
     await tabs.nth(0).click();

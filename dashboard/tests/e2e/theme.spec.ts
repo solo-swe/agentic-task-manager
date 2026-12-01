@@ -69,7 +69,7 @@ test.describe('themes', () => {
       return { bg: s.getPropertyValue('--bg').trim(), accent: s.getPropertyValue('--accent').trim() };
     });
 
-  test('picking a theme changes the colours, per mode, and is remembered', async ({ page, tasksServer }) => {
+  test('picking a theme changes the colors, per mode, and is remembered', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard');
     await menu(page);
     await expect(themeSelect(page).locator('option')).toHaveText([
@@ -111,7 +111,7 @@ test.describe('themes', () => {
     expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(DARK_BG);
   });
 
-  test('the theme is a compact combo box, labelled, with the current theme and its swatch', async ({
+  test('the theme is a compact combo box, labeled, with the current theme and its swatch', async ({
     page,
     tasksServer,
   }) => {

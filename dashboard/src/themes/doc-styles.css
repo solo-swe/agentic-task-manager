@@ -3,9 +3,9 @@
    dashboard's, so the dashboard styles it, after the ideas of CompMD's editor's own (its frame.css host themes),
    in its own CSS. Each comes in the dashboard's dark mode and its light one.
 
-   A style sets the page's variables (--doc-*, app.css), the colours the rendered text uses (--text, --border,
+   A style sets the page's variables (--doc-*, app.css), the colors the rendered text uses (--text, --border,
    --surface2, --accent, as Sticky Notes' sheet does) and, for a Markdown document, its type. A code or text file keeps
-   its gutter and padding (app.css); only its paper and colours change. Fonts are the system's: the page's CSP loads
+   its gutter and padding (app.css); only its paper and colors change. Fonts are the system's: the page's CSP loads
    none from elsewhere. The same page, as `.doc-sheet`, is the diff viewer's rendered side (ATM-574). */
 
 /* ---- The text size (ATM-691): Settings' Text size, on <html> (appearance.ts DOC_SIZES), scales a Markdown

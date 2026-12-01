@@ -31,7 +31,7 @@
   // Grouped by project (T-260): a lane per project with something on the board, the most recently active first
   const columns = $derived(dashboard.boardGroupByProject ? [] : allBoard(projects, undefined, match, scope));
   const lanes = $derived(dashboard.boardGroupByProject ? allBoardLanes(projects, undefined, match, scope) : []);
-  // Each project's colour (ATM-795): its cards' mark, its chip's monogram and its legend's swatch, one per project on
+  // Each project's color (ATM-795): its cards' mark, its chip's monogram and its legend's swatch, one per project on
   // the board, distinct while the palette goes round (lib/project-colors.ts)
   const onBoard = $derived.by(() => {
     const shownColumns = dashboard.boardGroupByProject ? lanes.flatMap((l) => l.columns) : columns;

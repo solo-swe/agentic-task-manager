@@ -563,7 +563,7 @@ pub fn rename_term(
     })
 }
 
-/// The project's own list `stored`, entry `from` renamed `to` (and labelled `label`) in place: every other key of it,
+/// The project's own list `stored`, entry `from` renamed `to` (and labeled `label`) in place: every other key of it,
 /// and every other entry, kept as they are (ATM-669, audit L5: rebuilt from `id`, `label` and `kind`, an entry lost the
 /// rest). None when the project has no such list of its own, or `from` isn't in it (the defaults are in effect).
 fn renamed_in_place(

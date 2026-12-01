@@ -44,7 +44,7 @@ export interface AgentTimeline {
 }
 
 /**
- * The timeline of all `tasks`. With `matching`, the tasks outside it stay on the timeline (to be greyed out) but the
+ * The timeline of all `tasks`. With `matching`, the tasks outside it stay on the timeline (to be grayed out) but the
  * lane stats count only matching tasks.
  */
 export function agentTimeline(

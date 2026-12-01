@@ -9,14 +9,14 @@ test.describe('logo', () => {
     expect(decodeURIComponent(href!)).toContain('viewBox="0 0 32 32"');
   });
 
-  test('in About, in the accent colour; not in the title bar', async ({ page, tasksServer }) => {
+  test('in About, in the accent color; not in the title bar', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard');
     await expect(page.locator('.title-row .atm-logo')).toHaveCount(0);
     await page.locator('#footer-about').click();
     const logo = page.locator('#about-logo svg');
     await expect(logo).toBeVisible();
     await expect(logo).toHaveAttribute('stroke', 'currentColor');
-    // The accent colour: the same as a link's (both use --accent)
+    // The accent color: the same as a link's (both use --accent)
     const [logoColor, accent] = await page.evaluate(() => {
       const probe = Object.assign(document.createElement('span'), { style: 'color: var(--accent)' });
       document.body.append(probe);

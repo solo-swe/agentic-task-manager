@@ -85,7 +85,7 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     expect(badge('/projects/a/kanban')).toBeUndefined();
   });
 
-  it('each row carries its project’s colour at its left edge; a page of no project, none', () => {
+  it('each row carries its project’s color at its left edge; a page of no project, none', () => {
     appTabs.open('/projects');
     const { container } = render(Sidebar);
     expect(row(container, '/projects/a/kanban').style.getPropertyValue('--project-color')).not.toBe('');

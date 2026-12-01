@@ -225,13 +225,13 @@ test.describe('the document viewer', () => {
     await follow(page, '/projects/fixture/list?doc=docs/long.md');
     await expect(viewer(page).locator('.doc-page .compmd')).toHaveAttribute('data-compmd', 'ready');
     // The page stands apart from the desk under it
-    const colours = await viewer(page).evaluate((el) => ({
+    const colors = await viewer(page).evaluate((el) => ({
       desk: getComputedStyle(el.querySelector('.doc-body')!).backgroundColor,
       page: getComputedStyle(el.querySelector('.doc-page')!).backgroundColor,
       border: getComputedStyle(el.querySelector('.doc-page')!).borderTopStyle,
     }));
-    expect(colours.page).not.toBe(colours.desk);
-    expect(colours.border).toBe('solid');
+    expect(colors.page).not.toBe(colors.desk);
+    expect(colors.border).toBe('solid');
 
     const titleSize = () => page.locator('#doc-title').evaluate((h) => parseFloat(getComputedStyle(h).fontSize));
     expect(await titleSize()).toBe(15);
@@ -433,7 +433,7 @@ test.describe('the document viewer: lines, images, refreshing', () => {
     expect(Math.abs(sizes.gutterHeight - sizes.codeHeight)).toBeLessThan(2);
   });
 
-  test('code is highlighted by CompMD (Shiki), coloured tokens, the gutter still beside its lines', async ({
+  test('code is highlighted by CompMD (Shiki), colored tokens, the gutter still beside its lines', async ({
     page,
     tasksServer,
   }) => {
@@ -441,18 +441,18 @@ test.describe('the document viewer: lines, images, refreshing', () => {
     await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
     await follow(page, '/projects/fixture/list?doc=src/app.ts');
     const code = page.locator('#doc-viewer .compmd-page pre code');
-    // The keyword `const` is a token of its own, coloured unlike the plain text around it
+    // The keyword `const` is a token of its own, colored unlike the plain text around it
     const keyword = code.locator('span', { hasText: /^const$/ }).first();
     await expect(keyword).toBeVisible();
-    const [keywordColour, codeColour] = await Promise.all([
+    const [keywordColor, codeColor] = await Promise.all([
       keyword.evaluate((el) => getComputedStyle(el).color),
       code.evaluate((el) => getComputedStyle(el).color),
     ]);
-    expect(keywordColour).not.toBe(codeColour);
-    // Its colours follow the dashboard's mode (its color-scheme), not only the OS's
+    expect(keywordColor).not.toBe(codeColor);
+    // Its colors follow the dashboard's mode (its color-scheme), not only the OS's
     await openMenu(page, '#settings-btn');
     await page.locator('.mode-btn[data-mode="light"]').click();
-    await expect.poll(() => keyword.evaluate((el) => getComputedStyle(el).color)).not.toBe(keywordColour);
+    await expect.poll(() => keyword.evaluate((el) => getComputedStyle(el).color)).not.toBe(keywordColor);
     await expect(page.locator('#doc-gutter div')).toHaveCount(120);
     const tops = await page.locator('#doc-viewer').evaluate((el) => {
       const g = el.querySelector('#doc-gutter')!.getBoundingClientRect();

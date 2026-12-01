@@ -128,7 +128,7 @@ Each option has a sketch at the narrowest width, what the summary must add, and 
 
 - **Summary:** `has_logo` / `logo` (T-196), and `description` from `meta.description` (new, optional; set by
   `atm init --meta-file`).
-- **Pros:** identity — cards become recognisable without reading.
+- **Pros:** identity — cards become recognizable without reading.
 - **Cons:** a description takes a whole line on every card for little daily value.
 - **Verdict:** logo yes (T-196/T-197, monogram fallback); description only in the name's `title`, not on the card.
 

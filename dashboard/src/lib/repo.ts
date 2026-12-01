@@ -1,6 +1,6 @@
 // Links to a task's commit and pull request, built from the project's repository address (meta.repository, set by
 // atm init from origin or with `atm repository set`), never stored per task. GitHub, GitLab, Bitbucket and Gitea
-// (Codeberg, Forgejo) are recognised by their host name; a self-hosted server whose name doesn't say gets its kind from
+// (Codeberg, Forgejo) are recognized by their host name; a self-hosted server whose name doesn't say gets its kind from
 // meta.repository_type. Other hosts show plain text, and without an address a click explains how to set one.
 
 import { safeUrl } from './url';

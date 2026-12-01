@@ -73,7 +73,7 @@ test.describe('Agents tab', () => {
     await expect(lane(page, 'claude:bob00002').locator('.agent-now')).toHaveText('Now: T-007');
   });
 
-  test('tasks outside the search and filters are greyed out, not hidden', async ({ page, tasksServer }) => {
+  test('tasks outside the search and filters are grayed out, not hidden', async ({ page, tasksServer }) => {
     await openAgents(page, tasksServer);
     await openFilters(page);
     await filterButton(page, 'type', 'feature').click();

@@ -60,12 +60,12 @@ tasks take**, and **where the time went**, the last one as a bar rather than thr
 - **Time per task**: one card, two values side by side with their task counts; a side shows *–* when it has no
   tasks.
 - **Where the time went**: one 100% bar over the period (from the first work on): *agents working* (at least one
-  agent at work), *waiting on you* and *idle*, in the same colours and hatching as the charts below. Under it, the
+  agent at work), *waiting on you* and *idle*, in the same colors and hatching as the charts below. Under it, the
   three durations, and the agent time with parallelism (*14 h of agent time, up to 3 agents at once*) as one line.
   The same component goes on the Progress tab (T-242).
 - On narrow screens the cards stack; the bar keeps its full width.
 
-The colours: *agents working* in the accent, *waiting on you* in the review/blocked colour, *idle* as the hatching
+The colors: *agents working* in the accent, *waiting on you* in the review/blocked color, *idle* as the hatching
 (T-210), so the bar is the key to the charts.
 
 ## 4. Charts
@@ -76,8 +76,8 @@ KPI cards get one each too.
 
 ### 4.1 Tasks completed, by type
 
-- **Shows:** stacked bars per bucket, coloured by type, with a type legend and counts.
-- **Misleads:** little. Type colours are the dashboard's usual ones.
+- **Shows:** stacked bars per bucket, colored by type, with a type legend and counts.
+- **Misleads:** little. Type colors are the dashboard's usual ones.
 - **Answers:** "what got done, and when?"
 - **Recommend: keep.** Clicking a bar could open the List tab filtered to those tasks (*later, optional*).
 
@@ -85,12 +85,12 @@ KPI cards get one each too.
 
 - **Shows:** per bucket, how many agents were at work (1 = one agent the whole bucket), stacked per agent.
 - **Misleads:**
-  - **An agent is a session** (`claude:e5ea9db0`); a long project has dozens, coloured from five shades of the accent,
-    so colours repeat and the legend gets long.
+  - **An agent is a session** (`claude:e5ea9db0`); a long project has dozens, colored from five shades of the accent,
+    so colors repeat and the legend gets long.
   - **Unattributed** work (tasks without `started_by`) isn't capped, so it can show "3 agents" for old data.
 - **Answers:** "how much were agents working, and in parallel?"
 - **Recommend: change.** Stack **by kind** instead of by session: *agents* vs *people* (the Agents tab already
-  tells them apart), and draw **waiting on you** as its own band (the same colour as the Kanban's review/blocked),
+  tells them apart), and draw **waiting on you** as its own band (the same color as the Kanban's review/blocked),
   so the chart shows *working / waiting on you / idle* across time. Per-session detail stays in the hover tooltip
   and on the Agents tab. Empty state as today.
 

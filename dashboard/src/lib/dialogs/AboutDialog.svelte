@@ -36,7 +36,7 @@
     <dd>{pluginInfo.version}</dd>
     <dt>Author</dt>
     <dd>{pluginInfo.author}</dd>
-    <dt>Licence</dt>
+    <dt>License</dt>
     <dd>{pluginInfo.license}</dd>
     <dt>Source</dt>
     <dd><a href={pluginInfo.repository} target="_blank" rel="noopener noreferrer">{pluginInfo.repository}</a></dd>

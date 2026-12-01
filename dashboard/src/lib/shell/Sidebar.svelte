@@ -1,7 +1,7 @@
 <script lang="ts">
   // The atm app's sidebar in the tab-focused layout (ATM-807, docs/tab-focused-layout-design.md §5.1): the window's
   // tabs, after Arc's. From the top: the window's controls (Back and Forward, the sidebar button), New Tab, the Pinned
-  // tabs, a line, the Open ones. A row is a tab: its page's icon and title, its project's colour at its left edge, the
+  // tabs, a line, the Open ones. A row is a tab: its page's icon and title, its project's color at its left edge, the
   // page's badge, × on hover; a click shows it, a drag moves it within its section or into the other, a right-click has
   // its menu (Pin or Unpin among it; ui/AppContextMenu). Pinned takes at most half the height, then scrolls itself; Open
   // scrolls in the rest. Hidden, it leaves a rail of the tabs' icons (ATM-771): pointing at it shows the sidebar over the
@@ -70,7 +70,7 @@
   }
 
   const sections = $derived(tabSections(appTabs.tabs));
-  // Each project's colour, as All projects' board gives it (ATM-795): the mark at a row's left edge
+  // Each project's color, as All projects' board gives it (ATM-795): the mark at a row's left edge
   const colors = $derived(
     projectColors(
       dashboard.projects.map((p) => p.id),
@@ -440,7 +440,7 @@
     right: calc(-1 * var(--space-1));
     top: calc(-1 * var(--space-1));
   }
-  /* Its top strip: the title bar's height and colour, the buttons on its middle line */
+  /* Its top strip: the title bar's height and color, the buttons on its middle line */
   .app-sidebar-top {
     align-items: center;
     background: var(--surface2);
@@ -555,7 +555,7 @@
   .app-sidebar-tab.drop-before {
     box-shadow: inset 0 2px 0 var(--accent);
   }
-  /* The project's colour, a mark at the row's left edge (ATM-795) */
+  /* The project's color, a mark at the row's left edge (ATM-795) */
   .app-sidebar-tab-mark {
     background: var(--project-color);
     border-radius: var(--radius-pill);

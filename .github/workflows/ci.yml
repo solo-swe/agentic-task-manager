@@ -104,7 +104,7 @@ jobs:
         if: runner.os == 'Linux'
         run: node tests/scripts/bench.mjs --cli --check
 
-  # Licences, advisories, bans and sources of every dependency (cargo-deny at a pinned version, from crates.io), beside
+  # Licenses, advisories, bans and sources of every dependency (cargo-deny at a pinned version, from crates.io), beside
   # the Rust jobs rather than after one of them (ATM-487); it reads Cargo.lock and builds nothing of atm's
   cargo-deny:
     name: cargo-deny

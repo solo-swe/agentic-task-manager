@@ -16,7 +16,7 @@ describe('ProjectLogo', () => {
     expect(box.querySelector('img')).toHaveAttribute('width', '24');
   });
 
-  it('without a logo: the monogram, coloured by the id', () => {
+  it('without a logo: the monogram, colored by the id', () => {
     const { container } = render(ProjectLogo, { project: { id: 'abcd1234', name: 'Agentic Task Manager' } });
     const box = container.querySelector('.project-logo')!;
     expect(box).toHaveClass('monogram');

@@ -112,7 +112,7 @@ annotation "Closed when the app quits; the newest at the bottom" target="open" p
 
 - **Top to bottom:** the window's controls (traffic lights, Back and Forward, the sidebar toggle), **New Tab**,
   **Pinned**, a line, **Open**. Hidden, it leaves a rail of the tabs' icons, as the sidebar's rail does now (ATM-771).
-- **A tab's row:** its item's icon, its title (`ATM - Tasks`, `ATM - CR-171`, `ATM - ATM-790`), the project's colour
+- **A tab's row:** its item's icon, its title (`ATM - Tasks`, `ATM - CR-171`, `ATM - ATM-790`), the project's color
   (ATM-795) as a mark at its left edge, a badge where its page has one (Inbox: new items; Code Reviews and a review:
   waiting on you), and × on hover. The active tab's row is selected.
 - **Moving tabs:** drag within a section, or between Pinned and Open; right-click ▸ Pin / Unpin, Duplicate, Close,
@@ -168,7 +168,7 @@ Unchanged: project-focused, the browser's tabs being its tabs. The two new pages
 
 1. **The default layout:** project-focused, as IN-9 reads, or tab-focused for new users?
 2. **A card's click in tab-focused:** the task's page in place (§5.2, the browser's way), or a new open tab?
-3. **Grouping:** one Open section, or open tabs grouped by project (a colour mark only, as drawn, or a heading each)?
+3. **Grouping:** one Open section, or open tabs grouped by project (a color mark only, as drawn, or a heading each)?
 4. **Project-focused's pinned tabs:** shown as icons in the strip (§7), or no pinning there?
 5. **Coming back after a quit** with no pinned tab: New Tab, or All projects' Overview?
 

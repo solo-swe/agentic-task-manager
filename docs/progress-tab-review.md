@@ -113,7 +113,7 @@ This keeps "how are the security tasks going?" while every forecast keeps meanin
   - **Unlike tasks.** A docs task and a big refactor count the same.
 - **Answers:** "how trustworthy are the estimates?"
 - **Recommend: change.**
-  - Leave out tasks labelled `interactive` (and time spent blocked) from the pace, and say so.
+  - Leave out tasks labeled `interactive` (and time spent blocked) from the pace, and say so.
   - Keep assuming one agent working in series, and say so: *Assumes one agent, one task at a time; parallel
     agents finish sooner.*
   - Move the paragraph into the burndown's ⓘ and keep one short line: *Pace: ~12 m per task (last 10 tasks)*.
@@ -136,7 +136,7 @@ Columns: **Phase · Done (n/total, skipped) · Progress bar · Remaining (blocke
   - ⓘ on the table: cumulative estimates, phase order, why blocked and in-review tasks aren't in them.
   - Phase **names** next to the badge (`atm phases name`); today only the number shows.
 
-### 1.6 Agent utilisation
+### 1.6 Agent utilization
 
 *"… of agent work over 64.2 days since the first task started"*, two cards (**24/7** and **working time**, 8 h on
 weekdays), and a table per agent.
@@ -181,7 +181,7 @@ weekdays), and a table per agent.
     merged: `✓ 0–12` `✓ 14–17` (a phase with only skipped tasks counts as finished), each chip's tooltip naming
     the phases and when they finished; a click on a chip opens that phase on the Progress tab. Tens of 100% rings
     become one line, and *Active phases only* isn't needed.
-  - **By type:** one **stacked bar** (done / remaining per type, in the type colours) with a legend, instead of
+  - **By type:** one **stacked bar** (done / remaining per type, in the type colors) with a legend, instead of
     rings.
   - A **Go to** section at the bottom, with the links: *Progress tab* (opens the tab), *In review (2)*,
     *Blocked (1)* and *In progress (3)* (each opens the Kanban with that status filter). The status legend's items
@@ -197,7 +197,7 @@ weekdays), and a table per agent.
 | 1.3 | Active phases only | replace: finished phases collapse into one row | tooltip |
 | 1.4 | Estimate basis | change: no interactive tasks in the pace, parallel agents, one short line | in the burndown's ⓘ |
 | 1.5 | Phase table | change: no State column, *Finished by* first, phase names | ⓘ, tooltips |
-| 1.6 | Agent utilisation | change and move: fix the archive bug; agent / waiting on you / idle | ⓘ |
+| 1.6 | Agent utilization | change and move: fix the archive bug; agent / waiting on you / idle | ⓘ |
 | 2.1 | Header widget | change: count archived tasks | tooltip |
 | 2.2 | Widget popover | change: finished phases as chips, By type as a stacked bar, a Go to section | — |
 
@@ -205,7 +205,7 @@ weekdays), and a table per agent.
 
 1. **Burndown range:** default *since the first unfinished phase started*, *All time* one click away. *(agreed)*
 2. **Parallel agents:** the estimate keeps assuming one agent, and says so in the ⓘ and the basis line. *(agreed)*
-3. **Utilisation:** replaced on this tab by *agent time / waiting on you / idle*. *(agreed)*
+3. **Utilization:** replaced on this tab by *agent time / waiting on you / idle*. *(agreed)*
 4. **By type:** a stacked bar instead of rings. *(agreed)*
 5. **Filters:** option 2 with the two limits in §0. *(approved)*
 6. **Implementation:** follow-up tasks in phase 21 *Progress and insights*, next to the follow-ups of T-213 to
@@ -213,13 +213,13 @@ weekdays), and a table per agent.
 
 ## 5. Follow-up tasks
 
-1. **Data fixes**: header widget and utilisation count archived tasks; utilisation uses the history.
+1. **Data fixes**: header widget and utilization count archived tasks; utilization uses the history.
 2. **Filters on the Progress tab** (§0): banner, status and stage filters not applied, whole-phase estimates.
 3. **Burndown**: title row with ⓘ, time range (default since the first unfinished phase), label for work waiting on
    people, empty state; pace leaves out `interactive` tasks and says it assumes one agent.
 4. **Phase table**: finished phases in one collapsed row, no State column, *Finished by* first, phase names, ⓘ,
    *Active phases only* removed.
-5. **Agent time / waiting on you / idle** replace the utilisation section.
+5. **Agent time / waiting on you / idle** replace the utilization section.
 6. **Header popover**: rings for unfinished phases, finished ones as chips, By type as a stacked bar, a *Go to*
    section.
 

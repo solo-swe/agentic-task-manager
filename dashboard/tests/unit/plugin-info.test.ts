@@ -24,7 +24,7 @@ const changelog =
   '# Changelog\n\n## [Unreleased]\n\n## [1.2.0] - 2027-01-05\n### Added\n- x\n\n## [1.1.0] - 2026-12-01\n';
 
 describe('readPluginInfo', () => {
-  it("takes the version, author, licence and links from Cargo.toml's [workspace.package]", () => {
+  it("takes the version, author, license and links from Cargo.toml's [workspace.package]", () => {
     expect(readPluginInfo(cargoToml, changelog)).toEqual({
       name: 'atm',
       fullName: 'Agentic Task Manager',
@@ -61,7 +61,7 @@ describe('readPluginInfo', () => {
 });
 
 describe('copyright', () => {
-  it('reads "© year author · licence License"', () => {
+  it('reads "© year author · license License"', () => {
     expect(copyright(readPluginInfo(cargoToml, changelog))).toBe('© 2027 Ada Lovelace · MIT License');
   });
 });

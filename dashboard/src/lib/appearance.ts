@@ -12,9 +12,9 @@ export const MODE_LABELS: Record<ModePref, string> = { system: 'System', light: 
 export interface ThemeInfo {
   id: string;
   name: string;
-  /** A few colours of the theme's dark variant, to preview it in the menu */
+  /** A few colors of the theme's dark variant, to preview it in the menu */
   swatch: string[];
-  /** Themes that change more than colours (the board, the cards) are listed apart, after a separator */
+  /** Themes that change more than colors (the board, the cards) are listed apart, after a separator */
   group?: 'board';
 }
 

@@ -1,9 +1,9 @@
 /* Solarized theme. Palette: https://ethanschoonover.com/solarized (base03-base3 and the eight accents).
-   Colours that missed the contrast targets were moved to the nearest passing shade, as noted per block; the
-   graph node fills are the type colours mixed into the background. Contrast is checked by
+   Colors that missed the contrast targets were moved to the nearest passing shade, as noted per block; the
+   graph node fills are the type colors mixed into the background. Contrast is checked by
    tests/unit/theme-contrast.test.ts (targets in docs/theme-validation.md). */
 
-/* Adjusted for contrast (nearest passing colour, see docs/theme-validation.md):
+/* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - text: #93a1a1 -> #a9b4b4 (text contrast)
    - text-muted: #839496 -> #8d9d9e (muted text contrast)
    - accent: #268bd2 -> #2f90d4 (label contrast)
@@ -41,7 +41,7 @@
   --series-scope: #d26437;
 }
 
-/* Adjusted for contrast (nearest passing colour, see docs/theme-validation.md):
+/* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - text: #586e75 -> #4a5c62 (text contrast)
    - text-muted: #657b83 -> #576a71 (muted text contrast)
    - accent: #268bd2 -> #217ab9 (label contrast)

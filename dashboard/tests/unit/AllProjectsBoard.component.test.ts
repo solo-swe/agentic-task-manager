@@ -19,8 +19,8 @@ function project(id: string, columns: Partial<Record<BoardColumnId, BoardCard[]>
 const projects = [project('alpha', { todo: [card('A-1')] }), project('beta', { active: [card('B-1')] })];
 const colorOf = (el: Element) => (el as HTMLElement).style.getPropertyValue('--project-color');
 
-// ATM-795: each project's cards marked with its colour, a legend naming them
-describe('the All projects board: a colour per project', () => {
+// ATM-795: each project's cards marked with its color, a legend naming them
+describe('the All projects board: a color per project', () => {
   beforeEach(() => {
     dashboard.boardGroupByProject = false;
     dashboard.boardScope = 'all';
@@ -28,7 +28,7 @@ describe('the All projects board: a colour per project', () => {
   });
   afterEach(() => (dashboard.projectColorPicks = {}));
 
-  it('each card carries its project’s colour, its chip’s monogram too; two projects, two colours', () => {
+  it('each card carries its project’s color, its chip’s monogram too; two projects, two colors', () => {
     const { container } = render(AllProjectsBoard, { projects });
     const expected = projectColors(['alpha', 'beta'], {});
     const a = container.querySelector('.board-card[data-project="alpha"]')!;
@@ -40,7 +40,7 @@ describe('the All projects board: a colour per project', () => {
     expect(monogram.style.getPropertyValue('--monogram-color')).toBe(colorOf(a));
   });
 
-  it('the legend names each project on the board with its colour; one project alone needs none', () => {
+  it('the legend names each project on the board with its color; one project alone needs none', () => {
     const { container } = render(AllProjectsBoard, { projects });
     const items = [...container.querySelectorAll('#board-legend .board-legend-item')];
     expect(items.map((i) => i.textContent?.trim())).toEqual(['Project alpha', 'Project beta']);
@@ -50,7 +50,7 @@ describe('the All projects board: a colour per project', () => {
     expect(alone.querySelector('#board-legend')).toBeNull();
   });
 
-  it('a colour picked is the project’s, kept for the next time; its own again when that is picked', async () => {
+  it('a color picked is the project’s, kept for the next time; its own again when that is picked', async () => {
     const { container } = render(AllProjectsBoard, { projects });
     dashboard.pickProjectColor('alpha', 5);
     await tick();

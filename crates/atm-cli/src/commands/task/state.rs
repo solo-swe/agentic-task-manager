@@ -233,7 +233,7 @@ pub fn report(command: Command, result: &StatusChange, ctx: Context, cwd: &Path)
     if command == Command::Start
         && let Some(view) = &result.view
     {
-        let labels = crate::commands::Labeller::open(cwd);
+        let labels = crate::commands::Labeler::open(cwd);
         crate::output::emit(&labels.text(&render_task(view, &labels.palette())));
     }
     if !result.unblocked.is_empty() {

@@ -199,14 +199,14 @@ describe('task text through the real processor', () => {
 
   it('a card and columns are the ambient packs’ no-code components: expanded in the text, no code to run (ATM-791)', () => {
     const text =
-      '::: card\n### The harbour\n\nA walk along the quay.\n\n:: #footer\nRead the walk\n::: /card\n\n' +
+      '::: card\n### The harbor\n\nA walk along the quay.\n\n:: #footer\nRead the walk\n::: /card\n\n' +
       '::: columns {split=wide-end}\n**Ingredients**\n\n:: #end\n**Method**\n::: /columns\n';
     const document = new OpenDocument(requestFor(text));
     try {
       expect(document.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
       // Nothing for the sandbox: they are CompMD definitions, drawn as boxes in the page
       expect(packComponents(document.components)).toEqual([]);
-      expect(textOf(document.expanded)).toBe('The harbourA walk along the quay.Read the walkIngredientsMethod');
+      expect(textOf(document.expanded)).toBe('The harborA walk along the quay.Read the walkIngredientsMethod');
     } finally {
       document.free();
     }
@@ -299,7 +299,7 @@ describe('task text through the real processor', () => {
     expect(text).toContain('rel');
   });
 
-  // ATM-676 (audit D4): defence in depth, as CompMD shows other tags as text itself
+  // ATM-676 (audit D4): defense in depth, as CompMD shows other tags as text itself
   it('safeTree: raw HTML is kept only for CompMD’s own tags, without attributes that run, style or load; any other is text', () => {
     const htmlOf = (text: string) => {
       const kept: string[] = [];

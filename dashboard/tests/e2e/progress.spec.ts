@@ -241,7 +241,7 @@ test.describe('Progress tab: sprint table', () => {
 });
 
 test.describe('Progress tab: burndown chart', () => {
-  test('summarises the burndown for screen readers', async ({ page, tasksServer }) => {
+  test('summarizes the burndown for screen readers', async ({ page, tasksServer }) => {
     await openProgress(page, tasksServer, 'progress');
     await expect(page.locator('#burndown svg')).toHaveAttribute(
       'aria-label',

@@ -1,9 +1,9 @@
 /* Tokyo Night theme. Palette: https://github.com/folke/tokyonight.nvim (Night for dark, Day for light).
-   Colours that missed the contrast targets were moved to the nearest passing shade, as noted per block; the
-   graph node fills are the type colours mixed into the background. Contrast is checked by
+   Colors that missed the contrast targets were moved to the nearest passing shade, as noted per block; the
+   graph node fills are the type colors mixed into the background. Contrast is checked by
    tests/unit/theme-contrast.test.ts (targets in docs/theme-validation.md). */
 
-/* Adjusted for contrast (nearest passing colour, see docs/theme-validation.md):
+/* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - burndown series #6482c6/#cb7f54: blue/orange shifted 22% toward the background for the chart validator's lightness band */
 :root[data-theme='tokyo-night'] {
   color-scheme: dark;
@@ -34,7 +34,7 @@
   --series-scope: #cb7f54;
 }
 
-/* Adjusted for contrast (nearest passing colour, see docs/theme-validation.md):
+/* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - text: #3760bf -> #3256ac (text contrast)
    - text-muted: #6172b0 -> #55649b (muted text contrast)
    - accent: #2e7de9 -> #2b76db (label contrast)

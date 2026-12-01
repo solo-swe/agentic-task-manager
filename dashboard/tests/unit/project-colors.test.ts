@@ -3,8 +3,8 @@ import { PROJECT_COLOR_COUNT, projectColor, projectColors } from '../../src/lib/
 import { idHash } from '../../src/lib/projects';
 import { PHASE_PALETTE } from '../../src/lib/theme';
 
-// ATM-795: a colour for each project on the All projects board
-describe('the projects’ colours', () => {
+// ATM-795: a color for each project on the All projects board
+describe('the projects’ colors', () => {
   const ids = ['atm', 'compmd', 'blog', 'notes', 'site'];
 
   it('each its own while the palette goes round; the same whatever order the projects load in', () => {
@@ -14,9 +14,9 @@ describe('the projects’ colours', () => {
       expect(projectColors(shuffled, {})).toEqual(colors);
   });
 
-  it('a project keeps its monogram’s colour unless one before it (by ID) has it', () => {
+  it('a project keeps its monogram’s color unless one before it (by ID) has it', () => {
     const own = (id: string) => idHash(id) % PROJECT_COLOR_COUNT;
-    // Two IDs whose own colours are the same: the first by ID keeps it, the other takes the next free one
+    // Two IDs whose own colors are the same: the first by ID keeps it, the other takes the next free one
     const all = Array.from({ length: 200 }, (_, i) => `p${i}`);
     const [a, b] = all.filter((id) => own(id) === own(all[0])).slice(0, 2);
     const colors = projectColors([b, a], {});
@@ -34,7 +34,7 @@ describe('the projects’ colours', () => {
     expect(projectColors(['atm'], { atm: 1.5 }).get('atm')).toBe(projectColors(['atm'], {}).get('atm'));
   });
 
-  it('more projects than colours: every colour used once, then each its own again; none, nothing', () => {
+  it('more projects than colors: every color used once, then each its own again; none, nothing', () => {
     const many = Array.from({ length: PROJECT_COLOR_COUNT + 3 }, (_, i) => `project-${i}`);
     const colors = projectColors(many, {});
     expect(new Set(colors.values()).size).toBe(PROJECT_COLOR_COUNT);

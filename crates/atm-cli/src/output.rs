@@ -1,6 +1,6 @@
 //! How atm prints for people (docs/cli-output-design.md, T-488): the same words to a terminal and to a pipe, with
 //! styles and lines cut to the width only on a terminal. Styles follow `--color` (auto, always, never); `auto` is
-//! colour on a terminal unless `NO_COLOR` is set or `TERM` is `dumb` (anstream's rules, as clap's help has them).
+//! color on a terminal unless `NO_COLOR` is set or `TERM` is `dumb` (anstream's rules, as clap's help has them).
 //! Agents run atm with standard output piped, so they get plain text, uncut, which the CLI suite checks.
 
 use std::io::IsTerminal;
@@ -21,7 +21,7 @@ pub enum ColorWhen {
 
 #[derive(Debug, Clone, Copy)]
 struct Settings {
-    colour: bool,
+    color: bool,
     width: Option<usize>,
 }
 
@@ -36,18 +36,18 @@ pub fn init(when: ColorWhen, json: bool) {
     };
     choice.write_global();
     let stdout = std::io::stdout();
-    let colour = !json && anstream::AutoStream::choice(&stdout) != anstream::ColorChoice::Never;
+    let color = !json && anstream::AutoStream::choice(&stdout) != anstream::ColorChoice::Never;
     let width = if stdout.is_terminal() {
         terminal_size::terminal_size().map(|(w, _)| usize::from(w.0))
     } else {
         None
     };
-    let _ = SETTINGS.set(Settings { colour, width });
+    let _ = SETTINGS.set(Settings { color, width });
 }
 
 fn settings() -> Settings {
     *SETTINGS.get_or_init(|| Settings {
-        colour: false,
+        color: false,
         width: None,
     })
 }
@@ -71,19 +71,19 @@ pub fn set_project_dir(dir: &std::path::Path) {
 }
 
 /// A line as people read it, as everything atm prints for them is (the crate's print macros): a task named by its
-/// UUID shown by its key (ATM-557: `crate::commands::labelled`, which opens the project only for a line holding a
+/// UUID shown by its key (ATM-557: `crate::commands::labeled`, which opens the project only for a line holding a
 /// UUID), and no control character of task text ([`clean`]). A table's cells get their keys before it is laid out,
 /// as the width would change here.
 #[must_use]
 pub fn for_people(text: &str) -> String {
-    let labelled = match PROJECT_DIR.get() {
-        Some(dir) => crate::commands::labelled(dir, text),
+    let labeled = match PROJECT_DIR.get() {
+        Some(dir) => crate::commands::labeled(dir, text),
         None => text.to_string(),
     };
-    clean(&labelled).into_owned()
+    clean(&labeled).into_owned()
 }
 
-/// The SGR parameters atm's own styles use (bold, dim, italic, underline and their ends, the 16 colours and the
+/// The SGR parameters atm's own styles use (bold, dim, italic, underline and their ends, the 16 colors and the
 /// default one, the reset): nothing that hides, blinks or moves text.
 fn own_sgr(params: &str) -> bool {
     params.split(';').all(|p| {
@@ -99,7 +99,7 @@ fn own_sgr(params: &str) -> bool {
 /// window's title or a link, clear the screen, move the cursor or hide text, and a carriage return could print over a
 /// line. Every control character goes but the line ends and tabs, the rest of its sequence staying as plain text for
 /// the reader to see; with styling on, an SGR sequence of atm's own styles stays (the same in task text: it can only
-/// colour). The invisible format characters go too (ATM-679, [`atm_common::py::invisible_format`]): a bidirectional
+/// color). The invisible format characters go too (ATM-679, [`atm_common::py::invisible_format`]): a bidirectional
 /// override makes a line read in another order than it runs. `--json` is untouched: JSON escapes control characters
 /// itself.
 #[must_use]
@@ -110,7 +110,7 @@ pub fn clean(text: &str) -> std::borrow::Cow<'_, str> {
     if text.chars().all(keep) {
         return text.into();
     }
-    let styles = settings().colour;
+    let styles = settings().color;
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
@@ -137,7 +137,7 @@ pub fn clean(text: &str) -> std::borrow::Cow<'_, str> {
 /// A style, applied when styling is on.
 #[must_use]
 pub fn paint(style: Style, text: &str) -> String {
-    if settings().colour && !text.is_empty() && style != Style::new() {
+    if settings().color && !text.is_empty() && style != Style::new() {
         format!("{style}{text}{style:#}")
     } else {
         text.to_string()
@@ -170,12 +170,12 @@ pub fn warning_prefix() -> String {
 /// A status's style, by its kind: a project's own statuses get their kind's.
 #[must_use]
 pub fn kind_style(kind: Option<Kind>) -> Style {
-    let colour = |c: AnsiColor| Style::new().fg_color(Some(c.into()));
+    let color = |c: AnsiColor| Style::new().fg_color(Some(c.into()));
     match kind {
-        Some(Kind::Active) => colour(AnsiColor::Blue),
-        Some(Kind::Review) => colour(AnsiColor::Magenta),
-        Some(Kind::Blocked) => colour(AnsiColor::Yellow),
-        Some(Kind::Done) => colour(AnsiColor::Green),
+        Some(Kind::Active) => color(AnsiColor::Blue),
+        Some(Kind::Review) => color(AnsiColor::Magenta),
+        Some(Kind::Blocked) => color(AnsiColor::Yellow),
+        Some(Kind::Done) => color(AnsiColor::Green),
         Some(Kind::Skipped) => DIM,
         Some(Kind::Todo) | None => Style::new(),
     }

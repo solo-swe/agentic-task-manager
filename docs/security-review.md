@@ -96,8 +96,8 @@ GitHub-side settings (branch protection, default token permissions, fork PR appr
 
 Each threat from §2.4 gets a verdict:
 
-- **Handled**: the code already defends against it, and the review found no way around the defence.
-- **Partly open**: there is a defence, but the review found a gap in it (named in Notes, with its finding).
+- **Handled**: the code already defends against it, and the review found no way around the defense.
+- **Partly open**: there is a defense, but the review found a gap in it (named in Notes, with its finding).
 - **Open**: nothing defends against it today.
 - **(low)** after a verdict: the gap exists but its impact is small.
 
@@ -167,11 +167,11 @@ Severity is for this project as it is used today (a single maintainer, agents wi
   is a stored XSS if the browser runs it in the dashboard's origin (*unconfirmed*; links open in a new tab).
 - **F10 IPv4 bind, `localhost` URLs (medium, *unconfirmed*).** The server binds 127.0.0.1 but users, `whoami` and
   `serve stop` use `localhost`; another local user on `[::1]:<port>` could serve a look-alike dashboard or answer
-  `whoami` to get a pid signalled.
+  `whoami` to get a pid signaled.
 - **F8 Served files follow symlinks (low; high together with F9).** `p/<id>/tasks-archive.json` can be a symlink to
   `~/.ssh/id_rsa`; the Host check keeps other sites out, so only script in the dashboard's origin could read it.
 - **F11 No security headers (low).** No CSP, `nosniff`, `frame-ancestors` or CORP on the page and JSON. A
-  hash-based CSP would also neutralise F9.
+  hash-based CSP would also neutralize F9.
 - **F18 Smaller server items (low).** One deeply nested project fails `/api/projects` for all; no handler timeout
   and no file-size cap; `meta.id` collisions shadow another project; `ATM_HOME` is created with default
   permissions.
@@ -215,7 +215,7 @@ P0 = do first; the rest by priority. Each fix comes with the test named in its f
 | S6 | **Dashboard: one `safeUrl()` for every link.** PR links on cards and Kanban sections go through it; `atm pr --url` and the summary accept only http(s) | F9 | bugfix | P1 |
 | S7 | **Server: security headers.** CSP on `/` (hash-based `script-src`, `connect-src 'self'`, `frame-ancestors 'none'`, …), `nosniff` and CORP on every response; e2e checks the page still works under it | F11 | feature | P1 |
 | S8 | **Server: loopback and isolation.** Use `127.0.0.1` in URLs and `whoami` (confirm F10 first; note it resets saved views in localStorage); one failing project shows as missing instead of failing `/api/projects`; handler timeout; file-size cap; unique project ids; `ATM_HOME` mode 0700 | F10, F18 | bugfix | P2 |
-| S9 | **atm-cli: robust on hostile files.** Catch `RecursionError`; iterative `find_cycle`; check task shapes on load; a catch-all in `main` (and the merge driver) that reports cleanly; fix or cap the ID regex; fix the lock-breaking race; delete a legacy `.server.json` without contacting or signalling anything | F12, F13, F14 | bugfix | P2 |
+| S9 | **atm-cli: robust on hostile files.** Catch `RecursionError`; iterative `find_cycle`; check task shapes on load; a catch-all in `main` (and the merge driver) that reports cleanly; fix or cap the ID regex; fix the lock-breaking race; delete a legacy `.server.json` without contacting or signaling anything | F12, F13, F14 | bugfix | P2 |
 | S10 | **Loop: safer `--push` in `direct`.** Confirm once per loop with the commit list (or require `--yes`); a commit a hook rejects stops the loop | F19 | bugfix | P2 |
 | S11 | **CI hardening.** Top-level `permissions: contents: read`; `persist-credentials: false`; actions pinned by SHA and images by digest; Dependabot for actions, npm and docker; the artifact holds only `*-linux.png`; docs: check the run's head SHA before using its baselines, and `npm ci` instead of `npm install` | F15, F16 | infra | P2 |
 | S12 | **Distribution: protect what users run.** Branch protection with required checks on `main`; `SECURITY.md` (how to report, what the hooks run); decide whether the marketplace points at a release tag | F17 | infra | P2 |

@@ -183,7 +183,7 @@ export class DashboardState {
   /** The projects the Omniboard last left out (ATM-796), by id: what it shows when its address doesn't say; remembered
    * per browser */
   boardHidden = $state.raw<string[]>(savedBoardHidden());
-  /** The projects' colours picked for the All projects board (ATM-795), by project id: palette indices */
+  /** The projects' colors picked for the All projects board (ATM-795), by project id: palette indices */
   projectColorPicks = $state.raw<Record<string, number>>(getPref('projectColors', {}));
   /** Every listed project's tasks and claims, for the overview's views across projects (Agents T-333, Activity T-328,
    * Progress T-329): loaded while the overview is shown, refreshed with it */
@@ -386,9 +386,9 @@ export class DashboardState {
   filterClosedSprints = $state(false);
   /** The Progress tab's burndown range (part of the saved view) */
   progressRange = $state<BurndownRange>('sprint');
-  /** Tasks outside the search and filters: left out of the graph, or greyed out in it */
+  /** Tasks outside the search and filters: left out of the graph, or grayed out in it */
   graphFiltered = $state<'hide' | 'dim'>('hide');
-  /** The graph greys out done tasks, whatever the filters (part of the saved view) */
+  /** The graph grays out done tasks, whatever the filters (part of the saved view) */
   graphDimDone = $state(false);
   /** The graph keeps the matching tasks fitted; panning or zooming turns it off (part of the saved view) */
   graphAutoFit = $state(true);
@@ -1048,7 +1048,7 @@ export class DashboardState {
     navigate(withBoardHidden(currentAddress(), hidden));
   }
 
-  /** A project's colour on the All projects board picked (ATM-795), or with `null` its own again; kept per browser */
+  /** A project's color on the All projects board picked (ATM-795), or with `null` its own again; kept per browser */
   pickProjectColor(id: string, index: number | null) {
     const rest = Object.fromEntries(Object.entries(this.projectColorPicks).filter(([key]) => key !== id));
     this.projectColorPicks = index === null ? rest : { ...rest, [id]: index };

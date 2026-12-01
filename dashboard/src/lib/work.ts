@@ -1,6 +1,6 @@
 // What counts as agent work (docs/v4/data-model.md DM-4.1, dashboard D-2.2, D-3.4) is atm's one rule (ATM-721,
 // atm-lib's `work`): every attempt and every round, less its review rounds and blocks, to now while an agent is at it.
-// atm serves it on each task (`derived.work`); every chart that measures work (agents, utilisation, activity,
+// atm serves it on each task (`derived.work`); every chart that measures work (agents, utilization, activity,
 // forecast, the time per task) reads it from here.
 import { formatMinutes } from './format';
 import type { Task } from './types';

@@ -1,7 +1,7 @@
 <script lang="ts">
   // The atm app's title bar (T-513, docs/app-desktop-ui-design.md §2): one row, drawn by the page, the same on every
   // desktop, as a browser's tab strip. Room for macOS's window buttons, or the page's menus and its own buttons on
-  // Windows and Linux, and the tabs: for now the one tab, the page shown, labelled with its project's logo and name
+  // Windows and Linux, and the tabs: for now the one tab, the page shown, labeled with its project's logo and name
   // (T-514 adds the others), and a +. Everything else is inside the tab: the page's own header (TitleBar, `inTab`)
   // with its subtitle, search and Filters, Progress and Activity, and the ⋯ settings. Dragging the bar moves the
   // window, a double click maximizes it. The browser keeps its own title bar.
@@ -134,7 +134,7 @@
   /* The window's own title bar, from its very top, edge to edge of the area right of the sidebar (out of the page's
      padding, body in app.css): the sidebar is a column of the window's full height, as Notion's, so the tabs move
      with this area and need no animation of their own (T-535). Everything on its middle line, macOS's traffic lights
-     too (trafficLightPosition's y, 22, centres them at 20 px, as measured on macOS 26) */
+     too (trafficLightPosition's y, 22, centers them at 20 px, as measured on macOS 26) */
   .app-titlebar {
     align-items: center;
     background: var(--surface2);

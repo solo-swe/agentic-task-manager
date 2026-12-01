@@ -6,6 +6,8 @@ atm's own rules for the atm app, the desktop distribution proposed in
 [security-architecture.md](../security-architecture.md). Its Rust follows the [Rust guide](rust.md), its UI the
 [Svelte guide](svelte.md).
 
+Written in American English, its menus, messages, names and comments alike (ATM-824).
+
 ## Version and builds
 
 - **Tauri 2.11.1 or later** (CVE-2026-42184).
@@ -136,7 +138,7 @@ atm's own rules for the atm app, the desktop distribution proposed in
 
 - **Every case, not a coverage number** (AGENTS.md, Testing conventions): each command with each class of result
   it can give, refusals included.
-- **Domain behaviour** is tested in atm-lib, not through Tauri.
+- **Domain behavior** is tested in atm-lib, not through Tauri.
 - **Command wiring** gets tests with Tauri's mock runtime: each command reaches the right atm-lib call, and errors
   serialize as expected.
 - **End to end:** the UI runs under Playwright with mocked Tauri IPC (`tests/e2e/helpers.ts` `asApp()`, the internals

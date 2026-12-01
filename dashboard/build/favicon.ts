@@ -1,7 +1,7 @@
-/** The favicon's colour: a browser tab has no theme, and this blue reads on light and dark tab bars alike. */
+/** The favicon's color: a browser tab has no theme, and this blue reads on light and dark tab bars alike. */
 export const FAVICON_COLOR = '#2f81f7';
 
-/** The logo as a favicon: its comments dropped, currentColor made a fixed colour, as a data: URL. */
+/** The logo as a favicon: its comments dropped, currentColor made a fixed color, as a data: URL. */
 export function faviconHref(svg: string, color = FAVICON_COLOR): string {
   const icon = svg
     .replace(/<!--[\s\S]*?-->/g, '')

@@ -30,14 +30,14 @@
   const MATCH_MARGIN = 20;
   const ANIMATION_MS = 280;
 
-  // "Dim": lay out every task and grey out the ones the search and filters exclude, so the shape stays put
+  // "Dim": lay out every task and gray out the ones the search and filters exclude, so the shape stays put
   const dim = $derived(dashboard.graphFiltered === 'dim');
   // Archived tasks only with "Include archived" (D-5.3): dashboard.base has them then
   const shown = $derived(dim ? dashboard.base : dashboard.filtered);
   const matching = $derived(new Set(dashboard.filtered.map((t) => t.id)));
   const narrowed = $derived(dashboard.filtered.length < dashboard.base.length);
   const layout = $derived(layoutGraph(shown));
-  // Greyed out: outside the search and filters, or done while "Dim done" is on (whatever the filters)
+  // Grayed out: outside the search and filters, or done while "Dim done" is on (whatever the filters)
   const dimmed = $derived(
     new Set(
       layout.nodes
@@ -106,10 +106,10 @@
   // under 6 px on screen, and shaping it was most of what the tab took to show with 500 tasks (their fitted view is
   // that small). A node then names its task on hover; zoomed in, its labels are drawn
   const LABEL_MIN_ZOOM = 0.5;
-  const labelled = $derived(view.k >= LABEL_MIN_ZOOM);
+  const labeled = $derived(view.k >= LABEL_MIN_ZOOM);
 
   const nodeSize = { w: NODE_W, h: NODE_H };
-  // The tasks the search and filters leave in (in "Dim", the others are laid out too, greyed out)
+  // The tasks the search and filters leave in (in "Dim", the others are laid out too, grayed out)
   const matchBox = $derived(
     nodesBox(
       layout.nodes.filter((n) => matching.has(n.task.id)),
@@ -117,7 +117,7 @@
       MATCH_MARGIN,
     ),
   );
-  // Fitting the matches differs from fitting everything only when greyed-out tasks are laid out too
+  // Fitting the matches differs from fitting everything only when grayed-out tasks are laid out too
   const canFitMatches = $derived(dim && narrowed && matchBox !== null);
   const matchesView = () => (matchBox ? fitBox(matchBox, viewport) : fitView(content, viewport));
   // What auto-fit keeps fitted: the last fit button pressed ("All" in Hide mode is the matches anyway)
@@ -341,7 +341,7 @@
             class:graph-hovered={hovered === t.id}
             class:graph-faded={chain && !chain.has(t.id)}
             data-id={t.id}
-            data-labelled={labelled ? '' : undefined}
+            data-labeled={labeled ? '' : undefined}
           >
             <rect
               x={node.x}
@@ -353,7 +353,7 @@
               stroke={ts.color}
               stroke-width="1.5"
             />
-            {#if labelled}
+            {#if labeled}
               <text x={node.x + 8} y={node.y + 18} fill={ts.color} font-weight="700" font-size="12"
                 >{`${statusEmoji(t.status)} ${taskLabel(t)} ${TYPE_EMOJI[t.type] ?? ''}`}</text
               >

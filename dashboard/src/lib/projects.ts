@@ -62,7 +62,7 @@ export function monogram(name: string): string {
   return letters.toUpperCase() || '?';
 }
 
-/** A stable number for a project id, to pick its monogram's colour (the same project always gets the same one) */
+/** A stable number for a project id, to pick its monogram's color (the same project always gets the same one) */
 export function idHash(id: string): number {
   let h = 0;
   for (const c of id) h = (h * 31 + (c.codePointAt(0) ?? 0)) >>> 0;

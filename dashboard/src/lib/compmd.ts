@@ -400,7 +400,7 @@ const DATA_IMAGE = /^\s*data:image\//i;
 /** The raw HTML tags task text keeps: CompMD's own list (its README: `details`, `summary`, `sub`, `sup`, `kbd`, `br`,
  * and `a` with a safe `href`), less `img`, which shows its text as other images from elsewhere do. Any other tag, or one
  * of these with an attribute that runs code, styles or loads something, shows as text before CompMD sees it (ATM-676,
- * audit D4): defence in depth, CompMD shows other tags as text too */
+ * audit D4): defense in depth, CompMD shows other tags as text too */
 const RAW_TAGS = new Set(['details', 'summary', 'sub', 'sup', 'kbd', 'br', 'a']);
 const RAW_TAG = /<\s*\/?\s*([a-zA-Z][\w:-]*)([^>]*)/g;
 const RAW_UNSAFE_ATTRIBUTE = /(?:^|[\s"'/])(?:on\w+|style|src|srcset|formaction|action|xlink:href|xmlns(?::\w+)?)\s*=/i;

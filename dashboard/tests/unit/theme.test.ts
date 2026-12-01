@@ -24,7 +24,7 @@ describe('theme', () => {
     expect(kindStyle(undefined)).toBe(KIND_COLORS.todo);
   });
 
-  it('has a colour and an icon for every kind', () => {
+  it('has a color and an icon for every kind', () => {
     for (const kind of KINDS) {
       expect(KIND_COLORS[kind].color).toMatch(/^var\(--/);
       expect(KIND_EMOJI[kind]).toBeTruthy();

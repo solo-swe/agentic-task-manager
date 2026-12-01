@@ -40,11 +40,11 @@
   });
   const now = $derived(view.agentsLive ? Math.max(clock, dashboard.loadedAt) : dashboard.loadedAt);
 
-  // One lane per agent: each task a bar from start to completion (or to now while in progress), in its type colour.
-  // Tasks outside the search and filters stay, greyed out.
+  // One lane per agent: each task a bar from start to completion (or to now while in progress), in its type color.
+  // Tasks outside the search and filters stay, grayed out.
   // Archived work joins the timeline with "Include archived" (D-5.2), like the lists and the graph: a bar per task,
   // so thousands of archived tasks would make every visit slow (D-6.3). The Sprint filter scopes only the board views
-  // The overview has no search or filters to grey bars out by
+  // The overview has no search or filters to gray bars out by
   const narrowed = $derived(given === undefined && dashboard.unscoped.length < dashboard.base.length);
   const matching = $derived(new Set(dashboard.unscoped.map((t) => t.id)));
   const timeline = $derived(
@@ -194,7 +194,7 @@
   }
 
   function onBrushUp() {
-    // A click outside the window centres the window there
+    // A click outside the window centers the window there
     if (brush && !brush.moved && brush.mode === 'new')
       setWindow(panWindow(win, bounds, brush.at - (win.start + span / 2)));
     brush = null;
@@ -283,7 +283,7 @@
       <div class="agents-axis-spacer"></div>
       <div class="agents-axis" bind:this={axis}>
         {#each ticks as t (t)}
-          <!-- Centred on its time, except near the ends, where the label would stick out of the track -->
+          <!-- Centered on its time, except near the ends, where the label would stick out of the track -->
           <span
             class="agents-tick"
             style="left:{pos(t)}%;transform:translateX(-{pos(t) < 4 ? 0 : pos(t) > 96 ? 100 : 50}%)"

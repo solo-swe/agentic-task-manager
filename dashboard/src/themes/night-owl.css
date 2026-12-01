@@ -1,9 +1,9 @@
 /* Night Owl theme. Palette: https://github.com/sdras/night-owl-vscode-theme (Night Owl for dark, Light Owl for
-   light); MIT. Light Owl has no orange: it uses Night Owl's, darkened. Colours that missed the contrast targets were
-   moved to the nearest passing shade, as noted per block; the graph node fills are the type colours mixed into the
+   light); MIT. Light Owl has no orange: it uses Night Owl's, darkened. Colors that missed the contrast targets were
+   moved to the nearest passing shade, as noted per block; the graph node fills are the type colors mixed into the
    surface. Contrast is checked by tests/unit/theme-contrast.test.ts (targets in docs/theme-validation.md). */
 
-/* Adjusted for contrast (nearest passing colour, see docs/theme-validation.md):
+/* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - text-muted: #637777 -> #6f8282 (muted text contrast)
    - burndown series #3987e5/#d95926 (the Default dark pair), which passes the chart validator on this surface */
 :root[data-theme='night-owl'] {
@@ -35,7 +35,7 @@
   --series-scope: #d95926;
 }
 
-/* Adjusted for contrast (nearest passing colour, see docs/theme-validation.md):
+/* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - text-muted: #989fb1 -> #6f7481 (muted text contrast)
    - accent: #288ed7 -> #278ad1 (label contrast)
    - yellow: #e0af02 -> #a48001 (label contrast)

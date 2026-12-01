@@ -379,7 +379,7 @@ fn run(args: &[OsString]) -> u8 {
     let code = match dispatch(cli.command, ctx, &cwd) {
         Ok(code) => code,
         Err(error) => {
-            report(&labelled(&error.to_string(), &cwd), error.code(), as_json);
+            report(&labeled(&error.to_string(), &cwd), error.code(), as_json);
             error.code()
         }
     };
@@ -490,9 +490,9 @@ fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
     }
 }
 
-/// A message as people read it: its task UUIDs as labels (`commands::labelled`).
-fn labelled(message: &str, cwd: &Path) -> String {
-    commands::labelled(cwd, message)
+/// A message as people read it: its task UUIDs as labels (`commands::labeled`).
+fn labeled(message: &str, cwd: &Path) -> String {
+    commands::labeled(cwd, message)
 }
 
 /// atm's own stack: 8 MiB, what Linux and macOS give a main thread. Windows gives one 1 MiB, which a debug build's

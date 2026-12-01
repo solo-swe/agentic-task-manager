@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The All projects board's legend (ATM-795): each project on it, its logo, name and colour, the colour its cards are
+  // The All projects board's legend (ATM-795): each project on it, its logo, name and color, the color its cards are
   // marked with. Its swatch picks another of the palette's, or the project's own again.
   import { DropdownMenu } from 'bits-ui';
   import { PROJECT_COLOR_COUNT, projectColor } from '../project-colors';
@@ -14,18 +14,18 @@
   }: {
     /** The projects on the board, in the board's order */
     projects: readonly { id: string; name: string; logo?: string | null }[];
-    /** Each one's colour, a palette index */
+    /** Each one's color, a palette index */
     colors: ReadonlyMap<string, number>;
     /** Those the user picked */
     picked: Readonly<Record<string, number>>;
-    /** A colour picked for a project, or `null` for its own */
+    /** A color picked for a project, or `null` for its own */
     onpick: (id: string, index: number | null) => void;
   } = $props();
 
   const palette = Array.from({ length: PROJECT_COLOR_COUNT }, (_, i) => i);
 </script>
 
-<ul class="board-legend" id="board-legend" aria-label="The projects' colours">
+<ul class="board-legend" id="board-legend" aria-label="The projects' colors">
   {#each projects as project (project.id)}
     {@const color = colors.get(project.id) ?? 0}
     <li class="board-legend-item" data-project={project.id} data-color={color}>
@@ -36,12 +36,12 @@
               {...props}
               class="board-legend-swatch"
               style:--project-color={projectColor(color)}
-              aria-label="{project.name}'s colour: pick another"
-              title="Pick {project.name}'s colour"
+              aria-label="{project.name}'s color: pick another"
+              title="Pick {project.name}'s color"
             ></button>
           {/snippet}
         </DropdownMenu.Trigger>
-        <DropdownMenu.ContentStatic preventScroll={false} aria-label="{project.name}'s colour">
+        <DropdownMenu.ContentStatic preventScroll={false} aria-label="{project.name}'s color">
           {#snippet child({ props })}
             <span {...props} class="menu board-legend-menu">
               <span class="board-legend-palette">
@@ -53,7 +53,7 @@
                         class="board-legend-choice"
                         style:--project-color={projectColor(index)}
                         data-index={index}
-                        aria-label="Colour {index + 1}"
+                        aria-label="Color {index + 1}"
                         aria-current={index === color ? 'true' : undefined}
                         >{#if index === color}<Icon name="check" size={12} />{/if}</button
                       >
@@ -64,7 +64,7 @@
               {#if project.id in picked}
                 <DropdownMenu.Item onSelect={() => onpick(project.id, null)}>
                   {#snippet child({ props })}
-                    <button {...props} class="menu-item board-legend-own">Its own colour</button>
+                    <button {...props} class="menu-item board-legend-own">Its own color</button>
                   {/snippet}
                 </DropdownMenu.Item>
               {/if}
@@ -93,7 +93,7 @@
     display: inline-flex;
     font-size: var(--text-xs);
     gap: var(--space-3);
-    /* the colour menu (`.menu`) opens under its swatch, not under the board (CR-197) */
+    /* the color menu (`.menu`) opens under its swatch, not under the board (CR-197) */
     position: relative;
   }
   .board-legend-swatch,

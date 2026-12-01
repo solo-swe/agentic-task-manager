@@ -1,6 +1,6 @@
 import info from 'virtual:atm-plugin-info';
 
-/** atm's name, author, licence and links, from Cargo.toml at build time (see build/plugin-info.ts). */
+/** atm's name, author, license and links, from Cargo.toml at build time (see build/plugin-info.ts). */
 export interface PluginInfo {
   /** The short name, `atm` */
   name: string;

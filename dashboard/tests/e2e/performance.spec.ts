@@ -200,7 +200,7 @@ test.describe('performance with 500 tasks', { tag: '@timed' }, () => {
       .and(page.getByTitle(/^Actual size/))
       .click();
     await expect(page.locator('.graph-zoom-level')).toHaveText('100%');
-    await expect(page.locator('#panel-graph .graph-node[data-labelled]')).toHaveCount(500);
+    await expect(page.locator('#panel-graph .graph-node[data-labeled]')).toHaveCount(500);
     await expect(nodes.first().locator('text')).toHaveCount(2);
     await expect(nodes.locator('use')).toHaveCount(0);
   });
