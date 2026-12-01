@@ -203,6 +203,25 @@ export function packRows<T>(
     });
 }
 
+/** The room a release's name needs beside the one before it, in pixels */
+export const NAME_ROOM = 64;
+
+/** Which of the moments `times` get their name drawn, by index, so no two overlap: in time order, each name at least
+ * `NAME_ROOM` pixels after the last one drawn, at `px` pixels for a window of `span`; every one with no width known */
+export function shownNames(times: readonly number[], span: number, px: number): Set<number> {
+  const order = times.map((t, i) => [t, i] as const).sort((a, b) => a[0] - b[0]);
+  if (px <= 0 || span <= 0) return new Set(order.map(([, i]) => i));
+  const room = (NAME_ROOM / px) * span;
+  const named = new Set<number>();
+  let last = -Infinity;
+  for (const [t, i] of order) {
+    if (t - last < room) continue;
+    named.add(i);
+    last = t;
+  }
+  return named;
+}
+
 /** The axis's ticks for a window: dates (or times) to about four months, months past that */
 export function timelineTicks(start: number, end: number): { t: number; label: string }[] {
   if (end - start <= 120 * DAY) {

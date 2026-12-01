@@ -107,13 +107,14 @@ describe('TimelinePage', () => {
     return { from: Date.parse(params.get('from')!), to: Date.parse(params.get('to')!), replace: options?.replace };
   };
 
-  it('asks for the window the address names, and its bucket: none for a month, weeks for a year', async () => {
+  it('asks for the window the address names and one more on each side, and its bucket: none for a month, weeks for a year', async () => {
     const { container, unmount } = render(TimelinePage);
     await drawn(container);
+    // November, and its 30 days before and after, to the minute
     expect(loadTimeline).toHaveBeenCalledWith(
       'fixture',
-      '2026-11-01T00:00:00Z',
-      '2026-12-01T00:00:00Z',
+      '2026-10-02T00:00:00Z',
+      '2026-12-31T00:00:00Z',
       null,
       undefined,
       undefined,
@@ -126,7 +127,44 @@ describe('TimelinePage', () => {
     await waitFor(() => expect(loadTimeline).toHaveBeenCalled());
     const [, from, to, bucket] = loadTimeline.mock.calls[0] as [string, string, string, string];
     expect(bucket).toBe('week');
-    expect(Date.parse(to) - Date.parse(from)).toBe(365 * 86_400_000);
+    expect(Date.parse(to) - Date.parse(from)).toBe(3 * 365 * 86_400_000);
+  });
+
+  it('a pan or a zoom within what it has asks for nothing; one past it, or much narrower, asks again', async () => {
+    const { container } = render(TimelinePage);
+    await drawn(container);
+    const region = container.querySelector<HTMLElement>('.tl-lanes')!;
+    expect(loadTimeline).toHaveBeenCalledTimes(1);
+    // A fifth of the window back, written once it rests: still inside October 2 to December 31
+    await fireEvent.keyDown(region, { key: 'ArrowLeft' });
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    at(navigate.mock.lastCall![0] as string);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(loadTimeline).toHaveBeenCalledTimes(1);
+    // Past it: asked again around the new window
+    at('/projects/fixture/timeline?from=2026-08-01&to=2026-08-30');
+    await waitFor(() => expect(loadTimeline).toHaveBeenCalledTimes(2));
+    expect(loadTimeline.mock.lastCall![1]).toBe('2026-07-02T00:00:00Z');
+    // Much narrower (a day of a month's answer): asked again, for that day and the ones around it
+    at('/projects/fixture/timeline?from=2026-08-10&to=2026-08-10');
+    await waitFor(() => expect(loadTimeline).toHaveBeenCalledTimes(3));
+    expect(loadTimeline.mock.lastCall![1]).toBe('2026-08-09T00:00:00Z');
+  });
+
+  it('each event placed by CSS on its lane’s strip, as wide as the answer, moved against the window', async () => {
+    const { container } = render(TimelinePage);
+    await drawn(container);
+    const strips = [...container.querySelectorAll<HTMLElement>('.tl-strip')];
+    expect(strips).toHaveLength(5);
+    // The answer (as the stub gives it): November 1 to 30, 23:59, a little less than the window's 30 days; at its
+    // start, so not moved
+    const strip = strips[0];
+    expect(Number(strip.style.getPropertyValue('--cover'))).toBeCloseTo(719.98, 2);
+    expect(parseFloat(strip.style.width)).toBeCloseTo((719.9833 / 719.9997) * 100, 2);
+    expect(strip.style.transform).toBe('translateX(0%)');
+    expect(container.querySelector<HTMLElement>('[data-sprint="S1"]')!.style.getPropertyValue('--t')).toBe('33.0000');
+    expect(container.querySelector<HTMLElement>('[data-sprint="S1"]')!.style.getPropertyValue('--e')).toBe('201.0000');
+    expect(container.querySelector<HTMLElement>('[data-key="T-001"]')!.style.getPropertyValue('--t')).toBe('58.0000');
   });
 
   it('a lane per kind, each event a button named by its hover text, in order', async () => {
@@ -166,30 +204,56 @@ describe('TimelinePage', () => {
     expect(container.querySelector('[data-key="T-9"]')?.getAttribute('aria-label')).toContain('<img src=x onerror=1>');
   });
 
-  it('now: a labeled line across the lanes, and the future dimmed', async () => {
+  it('now: a labeled line across every lane, and the future dimmed (placed by --n)', async () => {
     const { container } = render(TimelinePage);
     await drawn(container);
-    const nowAt =
-      ((NOW - Date.parse('2026-11-01T00:00:00Z')) /
-        (Date.parse('2026-11-30T23:59:59Z') - Date.parse('2026-11-01T00:00:00Z'))) *
-      100;
     const lines = [...container.querySelectorAll<HTMLElement>('.tl-now')];
-    expect(lines).toHaveLength(5);
-    expect(parseFloat(lines[0].style.left)).toBeCloseTo(nowAt, 3);
+    // November 20, noon: 19.5 days into the answer
+    expect(lines.map((l) => l.style.getPropertyValue('--n'))).toEqual(Array(5).fill('468.0000'));
+    expect(container.querySelector<HTMLElement>('.tl-future')!.style.getPropertyValue('--n')).toBe('468.0000');
     expect(container.querySelectorAll('.tl-future')).toHaveLength(5);
     expect(container.querySelector('#timeline-now-label')).toHaveTextContent('now');
   });
 
-  it('a window all in the past: no now line, nothing dimmed', async () => {
+  it('a window all in the past: no now label (its line and the dimming are past the window’s end)', async () => {
     at('/projects/fixture/timeline?from=2026-10-01&to=2026-10-31');
     loadTimeline.mockResolvedValue(
-      answer({ sprints: [{ ...TIMELINE.sprints[0], start: '2026-10-02T00:00:00Z', end: '2026-10-09T00:00:00Z' }] }),
+      answer({
+        from: '2026-10-01T00:00:00Z',
+        to: '2026-10-31T23:59:00Z',
+        sprints: [{ ...TIMELINE.sprints[0], start: '2026-10-02T00:00:00Z', end: '2026-10-09T00:00:00Z' }],
+      }),
     );
     const { container } = render(TimelinePage);
     await drawn(container);
-    expect(container.querySelector('.tl-now')).toBeNull();
-    expect(container.querySelector('.tl-future')).toBeNull();
+    // Now is past the answer's end: its line and the dimming are past the strip's
+    const strip = container.querySelector<HTMLElement>('.tl-strip')!;
+    const now = Number(container.querySelector<HTMLElement>('.tl-now')!.style.getPropertyValue('--n'));
+    expect(now).toBeGreaterThan(Number(strip.style.getPropertyValue('--cover')));
     expect(container.querySelector('#timeline-now-label')).toBeNull();
+  });
+
+  it('a line follows the pointer over the lanes, with its time; gone when it leaves', async () => {
+    const { container } = render(TimelinePage);
+    await drawn(container);
+    const region = container.querySelector<HTMLElement>('.tl-lanes')!;
+    await fireEvent.pointerMove(region, { clientX: 0 });
+    expect(container.querySelector('#timeline-pointer')).not.toBeNull();
+    expect(container.querySelector('#timeline-pointer')?.textContent).toMatch(/\d/);
+    await fireEvent.pointerLeave(region);
+    expect(container.querySelector('#timeline-pointer')).toBeNull();
+  });
+
+  it('events outside the window shown (asked for around it) are left out of Tab and screen readers', async () => {
+    loadTimeline.mockResolvedValue(
+      answer({ tasks: [{ at: '2026-12-05T10:00:00Z', kind: 'started', key: 'T-002', name: 'Later' }] }),
+    );
+    const { container } = render(TimelinePage);
+    await drawn(container);
+    const later = container.querySelector<HTMLElement>('[data-key="T-002"]')!;
+    expect(later).toHaveAttribute('tabindex', '-1');
+    expect(later).toHaveAttribute('aria-hidden', 'true');
+    expect(container.querySelector('[data-sprint="S1"]')).toHaveAttribute('tabindex', '0');
   });
 
   it('a click opens what it is, in place', async () => {
@@ -284,7 +348,7 @@ describe('TimelinePage', () => {
     // Another key does nothing
     navigate.mockClear();
     await fireEvent.keyDown(region, { key: 'x' });
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 500));
     expect(navigate).not.toHaveBeenCalled();
   });
 

@@ -9,6 +9,7 @@ import {
   presetWindow,
   RANGES,
   releaseText,
+  shownNames,
   reviewText,
   sprintText,
   taskCountText,
@@ -201,6 +202,27 @@ describe('packRows', () => {
 
   it('none', () => {
     expect(packRows([], span)).toEqual([]);
+  });
+});
+
+describe('shownNames (CR-222: close releases drew their names over each other)', () => {
+  // A window of 100 hours over 1000 px: a name needs 64 px, 6.4 hours
+  const span = 100 * HOUR;
+
+  it('in time order, each name at least its room after the last one drawn', () => {
+    const times = [0, 3, 7, 8, 20].map((h) => h * HOUR);
+    expect([...shownNames(times, span, 1000)].sort()).toEqual([0, 2, 4]);
+  });
+
+  it('whatever their order in the list', () => {
+    expect([...shownNames([20 * HOUR, 0, 3 * HOUR], span, 1000)].sort()).toEqual([0, 1]);
+  });
+
+  it('zoomed in, all of them; every one while the width isn’t known; none of none', () => {
+    const times = [0, 3, 7].map((h) => h * HOUR);
+    expect(shownNames(times, 10 * HOUR, 1000).size).toBe(3);
+    expect(shownNames(times, span, 0).size).toBe(3);
+    expect(shownNames([], span, 1000).size).toBe(0);
   });
 });
 

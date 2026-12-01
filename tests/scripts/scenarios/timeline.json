@@ -12,8 +12,8 @@
                 "id": "S1",
                 "name": "First",
                 "state": "closed",
-                "started_at": "2026-11-02T09:00:00Z",
-                "closed_at": "2026-11-09T09:00:00Z"
+                "start": "2026-11-02T09:00:00Z",
+                "end": "2026-11-09T09:00:00Z"
               }
             ],
             "releases": [{ "id": "1.0", "name": "1.0", "state": "released", "released_at": "2026-11-09T10:00:00Z" }]

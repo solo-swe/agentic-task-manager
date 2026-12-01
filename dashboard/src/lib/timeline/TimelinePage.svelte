@@ -3,12 +3,18 @@
   // tasks started and done, reviews and inbox over one time axis, newest at the right, a labeled line for now and the
   // future dimmed. The window is in the address (`?range=year`, or `?from=&to=` once zoomed or panned): the presets
   // pick one, Ctrl/⌘ + the wheel (or a pinch) zooms around the pointer, a drag or a sideways scroll pans, and the keys
-  // do both (← → pan, + − zoom, Home to now). atm answers the window (ATM-816), the tasks summed per day or week once
-  // it is wide. Each event is a button: its hover text says what, when and which, and a click opens it.
-  import { onDestroy, untrack } from 'svelte';
+  // do both (← → pan, + − zoom, Home to now). A line follows the pointer, with its time on the axis. atm answers three
+  // windows' worth around the one shown (ATM-816), the tasks summed per day or week once it is wide, so a pan within
+  // them asks for nothing. Each event is a button: its hover text says what, when and which, and a click opens it.
+  //
+  // Fast to move (CR-222): each event's place is worked out once per answer, as hours from the answer's start in a CSS
+  // variable (`--t`, and `--e` where it ends), on a strip per lane as wide as the answer. A pan moves the strips (a
+  // transform), a zoom widens them; nothing per event runs, nor is restyled, while the window moves.
+  import { onDestroy, untrack, type Snippet } from 'svelte';
   import { reviewPageOf } from '../address';
   import type { Validators } from '../api/http';
   import { loadTimeline } from '../api/timeline';
+  import { formatWhen } from '../format';
   import { latest } from '../latest';
   import { currentAddress, navigate } from '../navigation';
   import {
@@ -21,6 +27,7 @@
     RANGE_NAMES,
     releaseText,
     reviewText,
+    shownNames,
     sprintText,
     taskCountText,
     taskEventText,
@@ -30,6 +37,7 @@
     windowText,
     withTimelineWindow,
     zoomTimeline,
+    type Bucket,
     type RangeName,
     type Timeline,
     type TimelineTaskCount,
@@ -43,7 +51,8 @@
 
   const ZOOM_STEP = 1.5;
   const DRAG_THRESHOLD = 4;
-  const DAY = 86_400_000;
+  const HOUR = 3_600_000;
+  const DAY = 24 * HOUR;
 
   // Now, to the minute: the line moves, and a preset's window with it
   let clock = $state(Date.now());
@@ -61,23 +70,24 @@
     return Number.isFinite(first) ? first : null;
   });
   const addressed = $derived(timelineWindowOf(dashboard.address, now, earliest));
-  // While a drag or the wheel moves it, the window is the page's own; written to the address once it settles
+  // While a drag or the wheel moves it, the window is the page's own; written to the address once it rests
   let moving = $state<TimeWindow | null>(null);
   const win = $derived<TimeWindow>(moving ?? addressed);
   const span = $derived(win.end - win.start);
   const pos = (t: number) => ((t - win.start) / span) * 100;
-  const ticks = $derived(timelineTicks(win.start, win.end));
   const nowAt = $derived(pos(now));
+  // The axis's dates; one under the now label is left out, so the two don't overlap
+  const ticks = $derived(timelineTicks(win.start, win.end).filter((t) => Math.abs(pos(t.t) - nowAt) > 4));
 
   let settle: ReturnType<typeof setTimeout> | undefined;
-  /** Show `next` now; write it to the address (in place: no entry for Back per step) once it stops moving */
+  /** Show `next` now; write it to the address (in place: no entry for Back per step) once it rests */
   function moveTo(next: TimeWindow) {
     moving = next;
     clearTimeout(settle);
     settle = setTimeout(() => {
       navigate(withTimelineWindow(currentAddress(), next), { replace: true });
       moving = null;
-    }, 250);
+    }, 400);
   }
   onDestroy(() => clearTimeout(settle));
   function choose(range: RangeName) {
@@ -88,7 +98,9 @@
   const zoomBy = (factor: number, anchor = 0.5) => moveTo(zoomTimeline(win, factor, anchor, now));
   const panBy = (delta: number) => moveTo(panTimeline(win, delta, now));
 
-  // The data: atm's answer for the window, asked again once the window rests, and every 30 s while in view
+  // The data: atm's answer for what the window covers, the window and one more on each side; asked again only when
+  // the window rests outside it, wants another bucket, or is much narrower; and every 30 s while in view (a 304 while
+  // unchanged)
   let timeline = $state.raw<Timeline | null>(null);
   let problem = $state<string | null>(null);
   let validators: Validators | undefined;
@@ -96,11 +108,23 @@
   const loads = latest();
   // To the minute, so a window asked again within it is the same request; whole seconds, as atm reads a time
   const minute = (t: number) => new Date(Math.round(t / 60_000) * 60_000).toISOString().replace('.000Z', 'Z');
-  const request = $derived({
-    project: dashboard.projectId,
-    from: minute(win.start),
-    to: minute(win.end),
-    bucket: bucketFor(span),
+  let cover: { project: string | null; from: number; to: number; bucket: Bucket | null } | null = null;
+  const request = $derived.by(() => {
+    const w = addressed;
+    const wide = w.end - w.start;
+    const bucket = bucketFor(wide);
+    const project = dashboard.projectId;
+    const c = cover;
+    if (
+      !c ||
+      c.project !== project ||
+      c.bucket !== bucket ||
+      w.start < c.from ||
+      w.end > c.to ||
+      c.to - c.from > 5 * wide
+    )
+      cover = { project, from: w.start - wide, to: w.end + wide, bucket };
+    return { project, from: minute(cover!.from), to: minute(cover!.to), bucket: cover!.bucket };
   });
   async function load() {
     const { project, from, to, bucket } = request;
@@ -120,59 +144,110 @@
       ask.done();
     }
   }
-  let wait: ReturnType<typeof setTimeout> | undefined;
-  // A preset or a link: asked at once. While a drag or the wheel moves it: once it pauses
+  // Asked again only when the request does: a text, so the same window anew asks nothing
+  const requestKey = $derived(JSON.stringify(request));
   $effect(() => {
-    void request;
-    clearTimeout(wait);
-    if (untrack(() => moving)) wait = setTimeout(() => void load(), 150);
-    else untrack(() => void load());
+    void requestKey;
+    untrack(() => void load());
   });
   const poll = setInterval(() => document.visibilityState === 'visible' && void load(), 30_000);
-  onDestroy(() => {
-    clearInterval(poll);
-    clearTimeout(wait);
-  });
+  onDestroy(() => clearInterval(poll));
 
   const at = (iso: string) => Date.parse(iso);
-  /** A span's visible part, as left and width percentages, or null outside the window */
-  function segment(start: number, end: number) {
-    if (end < win.start || start > win.end) return null;
-    const left = Math.max(0, pos(start));
-    return { left, width: Math.max(0, Math.min(100, pos(end)) - left) };
-  }
-  const visible = (t: number) => t >= win.start && t <= win.end;
+  // Each event's place, once per answer: hours from the answer's start, as a share of the answer (`--cover` hours).
+  // A lane's events are on a strip as wide as the answer, moved (a transform) and sized against the window shown
+  const base = $derived(timeline ? at(timeline.from) : 0);
+  const hours = (t: number) => ((t - base) / HOUR).toFixed(4);
+  /** How long the answer is */
+  const answered = $derived(timeline ? Math.max(HOUR, at(timeline.to) - base) : HOUR);
+  const coverHours = $derived((answered / HOUR).toFixed(4));
+  const nowHours = $derived(hours(now));
+  const stripWidth = $derived(`${((answered / span) * 100).toFixed(4)}%`);
+  const stripShift = $derived(`translateX(${(((base - win.start) / answered) * 100).toFixed(4)}%)`);
+  /** Whether a span (or a moment) is in the window shown once it rests: the rest is outside, so not walked by Tab */
+  const shown = (start: number, end = start) => end >= addressed.start && start <= addressed.end;
 
   const sprints = $derived(
-    packRows(timeline?.sprints ?? [], (s) => [at(s.start), s.end ? at(s.end) : now], 3).map(({ item, row }) => ({
-      sprint: item,
-      row,
-      seg: segment(at(item.start), item.end ? at(item.end) : now),
-    })),
+    packRows(timeline?.sprints ?? [], (s) => [at(s.start), s.end ? at(s.end) : now], 3).map(({ item, row }) => {
+      const [start, end] = [at(item.start), item.end ? at(item.end) : now];
+      return { sprint: item, row, start, end, t: hours(start), e: hours(end), text: sprintText(item, now) };
+    }),
   );
   const sprintRows = $derived(Math.max(1, ...sprints.map((s) => s.row + 1)));
   const reviews = $derived(
     packRows(timeline?.reviews ?? [], (r) => [at(r.opened), r.decided ? at(r.decided) : now], 4).map(
-      ({ item, row }) => ({ review: item, row, seg: segment(at(item.opened), item.decided ? at(item.decided) : now) }),
+      ({ item, row }) => {
+        const [start, end] = [at(item.opened), item.decided ? at(item.decided) : now];
+        const length = Math.max(1, end - start);
+        return {
+          review: item,
+          row,
+          start,
+          end,
+          t: hours(start),
+          e: hours(end),
+          text: reviewText(item, now),
+          // Each round's tick, as a share of the bar
+          rounds: item.rounds.map((r) => (((at(r) - start) / length) * 100).toFixed(2)),
+        };
+      },
     ),
   );
   const reviewRows = $derived(Math.max(1, ...reviews.map((r) => r.row + 1)));
   const taskEvents = $derived(
-    (timeline?.tasks ?? []).filter((t): t is TimelineTaskEvent => !isTaskCount(t) && visible(at(t.at))),
+    (timeline?.tasks ?? [])
+      .filter((t): t is TimelineTaskEvent => !isTaskCount(t))
+      .map((event) => ({ event, time: at(event.at), t: hours(at(event.at)), text: taskEventText(event, now) })),
   );
-  const taskCounts = $derived((timeline?.tasks ?? []).filter((t): t is TimelineTaskCount => isTaskCount(t)));
   const bucketSpan = $derived(timeline?.bucket === 'week' ? 7 * DAY : DAY);
-  const mostInBucket = $derived(Math.max(1, ...taskCounts.map((c) => c.started + c.done)));
-  const releases = $derived((timeline?.releases ?? []).filter((r) => visible(at(r.at))));
-  const inbox = $derived((timeline?.inbox ?? []).filter((i) => visible(at(i.at))));
+  const taskCounts = $derived.by(() => {
+    const counts = (timeline?.tasks ?? []).filter((t): t is TimelineTaskCount => isTaskCount(t));
+    const most = Math.max(1, ...counts.map((c) => c.started + c.done));
+    const bucket = timeline?.bucket ?? 'day';
+    return counts.map((count) => ({
+      count,
+      start: at(count.start),
+      t: hours(at(count.start)),
+      e: hours(at(count.start) + bucketSpan),
+      done: count.done / most,
+      started: count.started / most,
+      text: taskCountText(count, bucket),
+    }));
+  });
+  const releases = $derived(
+    (timeline?.releases ?? []).map((release) => ({
+      release,
+      time: at(release.at),
+      t: hours(at(release.at)),
+      text: releaseText(release, now),
+    })),
+  );
+  const inbox = $derived(
+    (timeline?.inbox ?? []).map((item) => ({
+      item,
+      time: at(item.at),
+      t: hours(at(item.at)),
+      text: inboxText(item, now),
+    })),
+  );
   const empty = $derived(
     !!timeline &&
-      !sprints.length &&
-      !reviews.length &&
-      !taskEvents.length &&
-      !taskCounts.length &&
-      !releases.length &&
-      !inbox.length,
+      !sprints.some((s) => shown(s.start, s.end)) &&
+      !reviews.some((r) => shown(r.start, r.end)) &&
+      !taskEvents.some((e) => shown(e.time)) &&
+      !taskCounts.some((c) => shown(c.start, c.start + bucketSpan)) &&
+      !releases.some((r) => shown(r.time)) &&
+      !inbox.some((i) => shown(i.time)),
+  );
+
+  // The lanes' width, for the release names that fit (CR-222: close ones drew their names over each other)
+  let trackPx = $state(0);
+  const named = $derived(
+    shownNames(
+      releases.map((r) => r.time),
+      span,
+      trackPx,
+    ),
   );
 
   // Clicks open what an event is, in place, as a link in the tab does
@@ -190,7 +265,7 @@
     dashboard.projectId && go(reviewPageOf(currentAddress(), dashboard.projectId, reference));
   const openInbox = () => go(projectPage(currentAddress(), 'inbox'));
   /** A bucket's bar opens its day or week */
-  const openBucket = (c: TimelineTaskCount) => moveTo({ start: at(c.start), end: at(c.start) + bucketSpan });
+  const openBucket = (start: number) => moveTo({ start, end: start + bucketSpan });
 
   // Drag the lanes to pan: only after a real drag, so a click on an event still opens it
   let lanes = $state<HTMLElement>();
@@ -204,11 +279,25 @@
     return Math.min(1, Math.max(0, (clientX - r.left) / (r.width || 1)));
   };
 
+  // The line under the pointer (CR-222): where it is over the lanes, and its time
+  let pointer = $state<{ x: number; time: number } | null>(null);
+  function follow(e: PointerEvent) {
+    if (!axis || !lanes) return;
+    const track = axis.getBoundingClientRect();
+    if (e.clientX < track.left || e.clientX > track.right) {
+      pointer = null;
+      return;
+    }
+    const share = (e.clientX - track.left) / (track.width || 1);
+    pointer = { x: e.clientX - lanes.getBoundingClientRect().left, time: win.start + share * span };
+  }
+
   function onPointerDown(e: PointerEvent) {
     if (e.button !== 0 || !(e.target as Element).closest('.tl-track, .tl-axis')) return;
     drag = { sx: e.clientX, win, id: e.pointerId, moved: false };
   }
   function onPointerMove(e: PointerEvent) {
+    follow(e);
     if (!drag || e.pointerId !== drag.id) return;
     const dx = e.clientX - drag.sx;
     if (!drag.moved) {
@@ -302,6 +391,7 @@
     aria-busy={!timeline}
     onpointerdown={onPointerDown}
     onpointermove={onPointerMove}
+    onpointerleave={() => (pointer = null)}
     onpointerup={endDrag}
     onpointercancel={endDrag}
     onclickcapture={onClickCapture}
@@ -309,123 +399,152 @@
   >
     {#snippet backdrop()}
       {#each ticks as tick (tick.t)}<span class="agents-gridline" style:left="{pos(tick.t)}%"></span>{/each}
-      {#if nowAt < 100}<span class="tl-future" style:left="{Math.max(0, nowAt)}%"></span>{/if}
-      {#if nowAt >= 0 && nowAt <= 100}<span class="tl-now" style:left="{nowAt}%"></span>{/if}
+    {/snippet}
+    <!-- A lane's events, on a strip as wide as atm's answer: a pan moves the strip, a zoom widens it -->
+    {#snippet strip(events: Snippet)}
+      <div class="tl-strip" style:width={stripWidth} style:transform={stripShift} style:--cover={coverHours}>
+        {@render events()}
+        <span class="tl-future" style:--n={nowHours}></span>
+        <span class="tl-now" style:--n={nowHours}></span>
+      </div>
     {/snippet}
 
     <div class="tl-label" id="tl-label-sprints">Sprints</div>
     <div class="tl-track" data-lane="sprints" role="group" aria-labelledby="tl-label-sprints" style:--rows={sprintRows}>
       {@render backdrop()}
-      {#each sprints as { sprint, row, seg } (sprint.id)}
-        {#if seg}
-          <button
-            class="tl-bar tl-sprint"
-            class:planned={sprint.state === 'planned'}
-            class:going={sprint.state === 'active'}
-            data-sprint={sprint.id}
-            style:left="{seg.left}%"
-            style:width="max(6px, {seg.width}%)"
-            style:--row={row}
-            title={sprintText(sprint, now)}
-            aria-label={sprintText(sprint, now)}
-            onclick={() => openSprint(sprint.id)}><span class="tl-bar-label">{sprint.name}</span></button
-          >
-        {/if}
-      {/each}
+      {@render strip(sprintEvents)}
     </div>
-
-    <div class="tl-label" id="tl-label-releases">Releases</div>
-    <div class="tl-track" data-lane="releases" role="group" aria-labelledby="tl-label-releases">
-      {@render backdrop()}
-      {#each releases as release (release.id + release.at)}
+    {#snippet sprintEvents()}
+      {#each sprints as s (s.sprint.id)}
         <button
-          class="tl-release"
-          class:planned={release.planned}
-          data-release={release.name}
-          style:left="{pos(at(release.at))}%"
-          title={releaseText(release, now)}
-          aria-label={releaseText(release, now)}
-          onclick={() => openRelease(release.name)}
-          ><span class="tl-diamond"></span><span class="tl-release-name">{release.name}</span></button
+          class="tl-bar tl-span tl-sprint"
+          class:planned={s.sprint.state === 'planned'}
+          class:going={s.sprint.state === 'active'}
+          data-sprint={s.sprint.id}
+          style:--t={s.t}
+          style:--e={s.e}
+          style:--row={s.row}
+          title={s.text}
+          aria-label={s.text}
+          tabindex={shown(s.start, s.end) ? 0 : -1}
+          aria-hidden={shown(s.start, s.end) ? undefined : 'true'}
+          onclick={() => openSprint(s.sprint.id)}><span class="tl-bar-label">{s.sprint.name}</span></button
         >
       {/each}
+    {/snippet}
+
+    <div class="tl-label" id="tl-label-releases">Releases</div>
+    <div
+      class="tl-track"
+      data-lane="releases"
+      role="group"
+      aria-labelledby="tl-label-releases"
+      bind:clientWidth={trackPx}
+    >
+      {@render backdrop()}
+      {@render strip(releaseEvents)}
     </div>
+    {#snippet releaseEvents()}
+      {#each releases as r, i (r.release.id + r.release.at)}
+        <button
+          class="tl-release tl-at"
+          class:planned={r.release.planned}
+          data-release={r.release.name}
+          style:--t={r.t}
+          title={r.text}
+          aria-label={r.text}
+          tabindex={shown(r.time) ? 0 : -1}
+          aria-hidden={shown(r.time) ? undefined : 'true'}
+          onclick={() => openRelease(r.release.name)}
+          ><span class="tl-diamond"></span>{#if named.has(i)}<span class="tl-release-name">{r.release.name}</span
+            >{/if}</button
+        >
+      {/each}
+    {/snippet}
 
     <div class="tl-label" id="tl-label-tasks">Tasks</div>
     <div class="tl-track tl-tasks" data-lane="tasks" role="group" aria-labelledby="tl-label-tasks">
       {@render backdrop()}
-      {#each taskEvents as event, i (event.key + event.kind + i)}
+      {@render strip(taskMarks)}
+    </div>
+    {#snippet taskMarks()}
+      {#each taskEvents as e, i (e.event.key + e.event.kind + i)}
         <button
-          class="tl-dot tl-task"
-          data-kind={event.kind}
-          data-key={event.key}
-          style:left="{pos(at(event.at))}%"
-          title={taskEventText(event, now)}
-          aria-label={taskEventText(event, now)}
-          onclick={() => openTask(event.key)}
+          class="tl-dot tl-at tl-task"
+          data-kind={e.event.kind}
+          data-key={e.event.key}
+          style:--t={e.t}
+          title={e.text}
+          aria-label={e.text}
+          tabindex={shown(e.time) ? 0 : -1}
+          aria-hidden={shown(e.time) ? undefined : 'true'}
+          onclick={() => openTask(e.event.key)}
         ></button>
       {/each}
-      {#each taskCounts as count (count.start)}
-        {@const seg = segment(at(count.start), at(count.start) + bucketSpan)}
-        {#if seg && timeline?.bucket}
-          <button
-            class="tl-count"
-            data-start={count.start}
-            style:left="{seg.left}%"
-            style:width="max(3px, calc({seg.width}% - 1px))"
-            style:--done={count.done / mostInBucket}
-            style:--started={count.started / mostInBucket}
-            title={taskCountText(count, timeline.bucket)}
-            aria-label={taskCountText(count, timeline.bucket)}
-            onclick={() => openBucket(count)}
-            ><span class="tl-count-started"></span><span class="tl-count-done"></span></button
-          >
-        {/if}
+      {#each taskCounts as c (c.count.start)}
+        <button
+          class="tl-count tl-span"
+          data-start={c.count.start}
+          style:--t={c.t}
+          style:--e={c.e}
+          style:--done={c.done}
+          style:--started={c.started}
+          title={c.text}
+          aria-label={c.text}
+          tabindex={shown(c.start, c.start + bucketSpan) ? 0 : -1}
+          aria-hidden={shown(c.start, c.start + bucketSpan) ? undefined : 'true'}
+          onclick={() => openBucket(c.start)}
+          ><span class="tl-count-started"></span><span class="tl-count-done"></span></button
+        >
       {/each}
-    </div>
+    {/snippet}
 
     <div class="tl-label" id="tl-label-reviews">Reviews</div>
     <div class="tl-track" data-lane="reviews" role="group" aria-labelledby="tl-label-reviews" style:--rows={reviewRows}>
       {@render backdrop()}
-      {#each reviews as { review, row, seg } (review.reference)}
-        {#if seg}
-          <button
-            class="tl-bar tl-review"
-            data-review={review.reference}
-            data-status={review.status}
-            style:left="{seg.left}%"
-            style:width="max(6px, {seg.width}%)"
-            style:--row={row}
-            title={reviewText(review, now)}
-            aria-label={reviewText(review, now)}
-            onclick={() => openReview(review.reference)}
-          >
-            {#each review.rounds as round (round)}
-              {#if visible(at(round)) && seg.width > 0}
-                <span class="tl-round" style:left="{((pos(at(round)) - seg.left) / seg.width) * 100}%"></span>
-              {/if}
-            {/each}
-            <span class="tl-bar-label">{review.reference}</span>
-          </button>
-        {/if}
-      {/each}
+      {@render strip(reviewEvents)}
     </div>
+    {#snippet reviewEvents()}
+      {#each reviews as r (r.review.reference)}
+        <button
+          class="tl-bar tl-span tl-review"
+          data-review={r.review.reference}
+          data-status={r.review.status}
+          style:--t={r.t}
+          style:--e={r.e}
+          style:--row={r.row}
+          title={r.text}
+          aria-label={r.text}
+          tabindex={shown(r.start, r.end) ? 0 : -1}
+          aria-hidden={shown(r.start, r.end) ? undefined : 'true'}
+          onclick={() => openReview(r.review.reference)}
+        >
+          {#each r.rounds as round, i (i)}<span class="tl-round" style:left="{round}%"></span>{/each}
+          <span class="tl-bar-label">{r.review.reference}</span>
+        </button>
+      {/each}
+    {/snippet}
 
     <div class="tl-label" id="tl-label-inbox">Inbox</div>
     <div class="tl-track" data-lane="inbox" role="group" aria-labelledby="tl-label-inbox">
       {@render backdrop()}
-      {#each inbox as item, i (item.id + item.kind + i)}
+      {@render strip(inboxEvents)}
+    </div>
+    {#snippet inboxEvents()}
+      {#each inbox as entry, i (entry.item.id + entry.item.kind + i)}
         <button
-          class="tl-dot tl-inbox"
-          data-kind={item.kind}
-          data-item={item.id}
-          style:left="{pos(at(item.at))}%"
-          title={inboxText(item, now)}
-          aria-label={inboxText(item, now)}
+          class="tl-dot tl-at tl-inbox"
+          data-kind={entry.item.kind}
+          data-item={entry.item.id}
+          style:--t={entry.t}
+          title={entry.text}
+          aria-label={entry.text}
+          tabindex={shown(entry.time) ? 0 : -1}
+          aria-hidden={shown(entry.time) ? undefined : 'true'}
           onclick={openInbox}
         ></button>
       {/each}
-    </div>
+    {/snippet}
 
     <div class="tl-label"></div>
     <div class="tl-axis" bind:this={axis}>
@@ -439,6 +558,11 @@
       {#if nowAt >= 0 && nowAt <= 100}<span class="tl-now-label" id="timeline-now-label" style:left="{nowAt}%">now</span
         >{/if}
     </div>
+    {#if pointer}
+      <div class="tl-pointer" id="timeline-pointer" style:left="{pointer.x}px" aria-hidden="true">
+        <span class="tl-pointer-time">{formatWhen(pointer.time, now)}</span>
+      </div>
+    {/if}
   </div>
   {#if empty}<p class="agents-empty tl-empty" id="timeline-empty">Nothing happened in this window.</p>{/if}
   <div class="agents-hint">

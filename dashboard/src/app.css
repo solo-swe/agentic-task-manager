@@ -5216,6 +5216,7 @@ svg.graph-minimap.hidden {
   margin: 0;
 }
 .tl-lanes {
+  position: relative;
   display: grid;
   grid-template-columns: 96px 1fr;
   column-gap: var(--space-6);
@@ -5257,11 +5258,30 @@ svg.graph-minimap.hidden {
 .tl-track.tl-tasks {
   height: 60px;
 }
+/* A lane's events on a strip as wide as atm's answer (--cover hours), moved and sized against the window (CR-222) */
+.tl-strip {
+  --cover: 1;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  will-change: transform;
+}
+/* A moment's place, and a span's: hours from the answer's start, as a share of it */
+.tl-at {
+  left: calc(var(--t) / var(--cover) * 100%);
+}
+.tl-span {
+  left: calc(var(--t) / var(--cover) * 100%);
+  width: max(6px, calc((var(--e) - var(--t)) / var(--cover) * 100%));
+}
+/* From now on, past the strip's end too (the lane cuts it) */
 .tl-future {
   position: absolute;
   top: 0;
   bottom: 0;
-  right: 0;
+  left: calc(var(--n) / var(--cover) * 100%);
+  right: -200vw;
   background: color-mix(in srgb, var(--bg) 55%, transparent);
   pointer-events: none;
   z-index: 3;
@@ -5270,6 +5290,7 @@ svg.graph-minimap.hidden {
   position: absolute;
   top: 0;
   bottom: 0;
+  left: calc(var(--n) / var(--cover) * 100%);
   border-left: 2px solid var(--accent);
   pointer-events: none;
   z-index: 4;
@@ -5277,6 +5298,26 @@ svg.graph-minimap.hidden {
 .tl-axis {
   position: relative;
   height: 22px;
+}
+/* The line under the pointer, across the lanes, its time on the axis (CR-222) */
+.tl-pointer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--text-muted);
+  pointer-events: none;
+  z-index: 6;
+}
+.tl-pointer-time {
+  position: absolute;
+  bottom: 2px;
+  transform: translateX(-50%);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface2);
+  color: var(--text);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
 }
 .tl-now-label {
   position: absolute;
@@ -5318,12 +5359,15 @@ svg.graph-minimap.hidden {
   outline-offset: 1px;
   z-index: 5;
 }
+/* Inside its bar, cut to it: a short bar shows what of its name fits, never over its neighbor */
 .tl-bar-label {
   display: block;
+  overflow: hidden;
   padding: 0 var(--space-2);
   font-size: var(--text-2xs);
   font-weight: 600;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .tl-sprint {
   --row: 0;
@@ -5431,6 +5475,9 @@ svg.graph-minimap.hidden {
   border: 0;
   background: none;
   cursor: pointer;
+}
+.tl-count.tl-span {
+  width: max(3px, calc((var(--e) - var(--t)) / var(--cover) * 100% - 1px));
 }
 .tl-count-started,
 .tl-count-done {

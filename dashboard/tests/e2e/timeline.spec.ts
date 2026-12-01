@@ -13,12 +13,18 @@ const DATA: TasksData = {
         id: 'S1',
         name: 'First',
         state: 'closed',
-        started_at: '2026-11-02T09:00:00Z',
-        closed_at: '2026-11-09T09:00:00Z',
+        start: '2026-11-02T09:00:00Z',
+        end: '2026-11-09T09:00:00Z',
       },
-      { id: 'S2', name: 'Second', state: 'active', started_at: '2026-11-10T09:00:00Z' },
+      { id: 'S2', name: 'Second', state: 'active', start: '2026-11-10T09:00:00Z', due: '2026-11-21' },
+      // Planned: no start, a due date; drawn from now to it
+      { id: 'S3', name: 'Third', state: 'planned', due: '2026-11-24' },
     ],
-    releases: [{ id: '1.0', name: '1.0', state: 'released', released_at: '2026-11-09T10:00:00Z' }],
+    // Two releases an hour apart: a month wide, one name has room, not both (CR-222)
+    releases: [
+      { id: '1.0', name: '1.0', state: 'released', released_at: '2026-11-09T10:00:00Z' },
+      { id: '1.0.1', name: '1.0.1', state: 'released', released_at: '2026-11-09T11:00:00Z' },
+    ],
   },
   tasks: [
     {
@@ -73,6 +79,16 @@ test.describe('the Timeline (ATM-817)', () => {
     await expect(timeline.locator('[data-key="T-1"][data-kind="done"]')).toHaveAttribute('title', /^T-1 Set up: done /);
     await expect(timeline.locator('#timeline-now-label')).toHaveText('now');
     await expect(timeline.locator('.tl-future').first()).toBeVisible();
+    // Each sprint a box from its start to its end (CR-222); the planned one from now to its due date, dashed
+    const box = async (id: string) => (await timeline.locator(`[data-sprint="${id}"]`).boundingBox())!;
+    const now = (await timeline.locator('.tl-now').first().boundingBox())!;
+    expect((await box('S1')).width).toBeGreaterThan(100);
+    expect(Math.abs((await box('S2')).x + (await box('S2')).width - now.x)).toBeLessThan(4);
+    expect(Math.abs((await box('S3')).x - now.x)).toBeLessThan(4);
+    expect((await box('S3')).width).toBeGreaterThan(40);
+    // Close releases: one name between them, not two drawn over each other
+    await expect(timeline.locator('.tl-release-name')).toHaveCount(1);
+    await expect(timeline.locator('[data-release="1.0.1"]')).toHaveAttribute('title', /^Release 1\.0\.1: made /);
     expect(tasksServer.timelineRequests.at(-1)).not.toContain('bucket');
   });
 
@@ -137,18 +153,41 @@ test.describe('the Timeline (ATM-817)', () => {
     await expect(page).toHaveURL(/[?&]task=T-1/);
     await expect(page.locator('#detail-overlay.open')).toBeVisible();
   });
+
+  test('a line follows the pointer across the lanes, with its time on the axis; gone when it leaves (CR-222)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDashboard(page, tasksServer, DATA, { tab: 'progress' });
+    await page.goto(NOVEMBER);
+    await expect(page.locator('#timeline [data-sprint="S1"]')).toBeVisible();
+    const track = (await page.locator('#timeline .tl-track[data-lane="tasks"]').boundingBox())!;
+    const lanes = (await page.locator('#timeline .tl-lanes').boundingBox())!;
+    // November 11, noon (10.5 of its 30 days across)
+    const x = track.x + (track.width * 10.5) / 30;
+    await page.mouse.move(x, track.y + 5);
+    const line = page.locator('#timeline-pointer');
+    await expect(line).toBeVisible();
+    const box = (await line.boundingBox())!;
+    expect(Math.abs(box.x - x)).toBeLessThan(2);
+    // Across every lane, top to bottom
+    expect(box.height).toBeGreaterThan(lanes.height - 4);
+    await expect(line).toHaveText(/Nov 11/);
+    await page.mouse.move(lanes.x + lanes.width / 2, lanes.y + lanes.height + 60);
+    await expect(line).toHaveCount(0);
+  });
 });
 
-// A year's window over a project with 5,000 archived tasks (docs/timeline-design.md §4): atm sums them per week, so
-// the page draws a few dozen bars, not thousands of dots
+// 5,000 archived tasks over a year (docs/timeline-design.md §4): a year's window, which atm sums per week, so the page
+// draws a few dozen bars, not thousands of dots; and a month's, a dot each, panned (CR-222: too slow to move)
 test.describe('the Timeline over a year', { tag: '@timed' }, () => {
   const BUDGET_MS = 200 * (process.env.CI ? 2 : 1);
   const ARCHIVED = 5000;
 
-  test('a year’s window is drawn within budget', async ({ page, tasksServer }) => {
+  test.beforeEach(async ({ page, tasksServer }) => {
     const day = 86_400_000;
     // Whole seconds, as atm writes its times
-    const iso = (t: number) => new Date(t).toISOString().replace('.000Z', 'Z');
+    const iso = (t: number) => new Date(Math.floor(t / 1000) * 1000).toISOString().replace('.000Z', 'Z');
     tasksServer.archive({
       meta: { archived_at: '2026-11-01T00:00:00Z' },
       tasks: Array.from({ length: ARCHIVED }, (_, i) => {
@@ -170,6 +209,9 @@ test.describe('the Timeline over a year', { tag: '@timed' }, () => {
       { ...DATA, meta: { ...DATA.meta, archived: ARCHIVED } },
       { tab: 'progress' },
     );
+  });
+
+  test('a year’s window is drawn within budget', async ({ page }) => {
     // atm's answer for the year, worked out once before it is timed: the page's drawing is what is measured
     await page.goto('/projects/fixture/timeline?range=year');
     await expect.poll(() => page.locator('#timeline .tl-count').count()).toBeGreaterThanOrEqual(40);
@@ -186,5 +228,41 @@ test.describe('the Timeline over a year', { tag: '@timed' }, () => {
     });
     console.log(`timeline, a year of ${ARCHIVED} archived tasks (ms):`, Math.round(ms));
     expect(ms).toBeLessThan(BUDGET_MS);
+  });
+
+  test('a month of dots pans and zooms smoothly: each step drawn within a frame or two', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.goto('/projects/fixture/timeline');
+    // The month and one on each side: about 700 tasks, each started and done
+    await expect.poll(() => page.locator('#timeline .tl-task').count()).toBeGreaterThan(1200);
+    expect(tasksServer.timelineRequests).toHaveLength(1);
+    const steps = await page.evaluate(async () => {
+      const lanes = document.querySelector('#timeline .tl-lanes') as HTMLElement;
+      const frame = () => new Promise((r) => requestAnimationFrame(r));
+      const times: number[] = [];
+      for (let i = 0; i < 40; i++) {
+        const start = performance.now();
+        // A sideways scroll, then (every fourth) Ctrl + the wheel
+        lanes.dispatchEvent(
+          i % 4 === 3
+            ? new WheelEvent('wheel', { deltaY: -20, ctrlKey: true, cancelable: true, bubbles: true })
+            : new WheelEvent('wheel', { deltaX: 30, cancelable: true, bubbles: true }),
+        );
+        await frame();
+        await frame();
+        times.push(performance.now() - start);
+      }
+      return times.sort((a, b) => a - b);
+    });
+    const median = steps[Math.floor(steps.length / 2)];
+    const slowest = steps[steps.length - 1];
+    console.log('timeline pan and zoom, a month of dots (ms):', JSON.stringify({ median, slowest }));
+    // Within what atm answered: asked nothing more while it moved
+    expect(tasksServer.timelineRequests).toHaveLength(1);
+    // Two frames are ~33 ms; a step that redrew every dot took several times that
+    expect(median).toBeLessThan(BUDGET_MS / 4);
+    expect(slowest).toBeLessThan(BUDGET_MS / 2);
   });
 });

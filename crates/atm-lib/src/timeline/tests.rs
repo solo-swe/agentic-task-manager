@@ -154,15 +154,28 @@ fn tasks_started_and_done_in_the_window_the_archives_too_never_the_other_changes
     assert_eq!(daily["tasks"].as_array().unwrap().len(), 4);
 }
 
+/// Each sprint shown in `timeline`: its id, start and end
+fn spans(timeline: &Value) -> Vec<(String, String, String)> {
+    timeline["sprints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            let field = |k: &str| s[k].as_str().unwrap().to_owned();
+            (field("id"), field("start"), field("end"))
+        })
+        .collect()
+}
+
 #[test]
-fn sprints_overlapping_the_window_one_going_runs_to_now_a_planned_one_only_with_dates() {
+fn sprints_overlapping_the_window_by_their_start_and_end_one_going_runs_to_now() {
     let sources = Sources {
         sprints: vec![
             json!({"id": "S1", "name": "Before", "state": "closed",
-                "started_at": "2026-10-01T09:00:00Z", "closed_at": "2026-10-20T09:00:00Z"}),
+                "start": "2026-10-01T09:00:00Z", "end": "2026-10-20T09:00:00Z"}),
             json!({"id": "S2", "name": "Across", "state": "closed",
-                "started_at": "2026-10-25T09:00:00Z", "closed_at": "2026-11-05T09:00:00Z"}),
-            json!({"id": "S3", "state": "active", "started_at": "2026-11-10T09:00:00Z", "due": "2026-11-24"}),
+                "start": "2026-10-25T09:00:00Z", "end": "2026-11-05T09:00:00Z"}),
+            json!({"id": "S3", "state": "active", "start": "2026-11-10T09:00:00Z", "due": "2026-11-24"}),
             json!({"id": "S4", "name": "Planned", "state": "planned", "due": "2026-11-28", "release": "1.0"}),
             json!({"id": "S5", "name": "Undated", "state": "planned"}),
             json!({"id": "S6", "name": "Later", "state": "planned", "due": "2026-12-15"}),
@@ -170,20 +183,54 @@ fn sprints_overlapping_the_window_one_going_runs_to_now_a_planned_one_only_with_
         ..Sources::default()
     };
     let timeline = events(&sources, november(), None);
-    let ids: Vec<&str> = timeline["sprints"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["id"].as_str().unwrap())
-        .collect();
-    assert_eq!(ids, ["S2", "S3", "S4"]);
+    let span = |id: &str, start: &str, end: &str| (id.to_owned(), start.to_owned(), end.to_owned());
+    assert_eq!(
+        spans(&timeline),
+        [
+            span("S2", "2026-10-25T09:00:00Z", "2026-11-05T09:00:00Z"),
+            // Still going: to now, whatever its due date
+            span("S3", "2026-11-10T09:00:00Z", NOW),
+            // Planned: from where the one before it ends (now) to its due date's end
+            span("S4", NOW, "2026-11-28T23:59:59Z"),
+            // The one after it, from S4's end (the undated S5 has no span and is left out)
+            span("S6", "2026-11-28T23:59:59Z", "2026-12-15T23:59:59Z"),
+        ]
+    );
     assert_eq!(
         timeline["sprints"][1]["name"], "S3",
         "named by its id without a name"
     );
-    assert_eq!(timeline["sprints"][1]["end"], NOW, "still going: to now");
-    assert_eq!(timeline["sprints"][2]["start"], "2026-11-28T00:00:00Z");
     assert_eq!(timeline["sprints"][2]["release"], "1.0");
+}
+
+#[test]
+fn a_sprint_without_a_start_runs_from_the_one_before_it_to_its_due_date() {
+    let sources = Sources {
+        sprints: vec![
+            // From before sprints kept their times: its due day alone
+            json!({"id": "Old", "state": "closed", "due": "2026-11-02"}),
+            json!({"id": "Older", "state": "closed", "due": "2026-11-06"}),
+            // Closed without an end: to its due date's end
+            json!({"id": "Kept", "state": "closed", "start": "2026-11-07T09:00:00Z", "due": "2026-11-09"}),
+            // Planned after a closed one, its due date long past now: its due day alone
+            json!({"id": "Overdue", "state": "planned", "due": "2026-11-03"}),
+            // Planned after it, from now
+            json!({"id": "Next", "state": "planned", "due": "2026-11-27"}),
+        ],
+        ..Sources::default()
+    };
+    let timeline = events(&sources, november(), None);
+    let span = |id: &str, start: &str, end: &str| (id.to_owned(), start.to_owned(), end.to_owned());
+    assert_eq!(
+        spans(&timeline),
+        [
+            span("Old", "2026-11-02T00:00:00Z", "2026-11-02T23:59:59Z"),
+            span("Older", "2026-11-02T23:59:59Z", "2026-11-06T23:59:59Z"),
+            span("Kept", "2026-11-07T09:00:00Z", "2026-11-09T23:59:59Z"),
+            span("Overdue", "2026-11-03T00:00:00Z", "2026-11-03T23:59:59Z"),
+            span("Next", NOW, "2026-11-27T23:59:59Z"),
+        ]
+    );
 }
 
 #[test]

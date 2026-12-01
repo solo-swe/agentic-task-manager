@@ -157,28 +157,57 @@ pub fn events_in(
     })
 }
 
-/// The sprints overlapping `window`: one going runs to `now`; a planned one only with dates
+/// A day's length in seconds, less one: a due date's last second
+const DAY_END: i64 = 86_399;
+
+/// When a sprint ran, as a span: its `start` to its `end` (to `now` while it runs, to its due date's end or its start
+/// once closed without one). Without a start (a planned sprint, or one from before sprints kept theirs), from where the
+/// sprint before it ended (not before now for a planned one) to its due date's end; none without a due date either
+fn sprint_span(sprint: &Value, before: Option<i64>, now: i64) -> Option<(i64, i64)> {
+    let start = at(sprint.get("start"));
+    let end = at(sprint.get("end"));
+    let due_end = day(sprint.get("due")).map(|d| d + DAY_END);
+    let active = sprint.get("state").and_then(Value::as_str) == Some("active");
+    let planned = sprint.get("state").and_then(Value::as_str) == Some("planned");
+    if let Some(start) = start {
+        let end = if active {
+            now.max(start)
+        } else {
+            end.or(due_end).unwrap_or(start).max(start)
+        };
+        return Some((start, end));
+    }
+    let due_end = due_end.or(end)?;
+    let from = before.map_or(due_end - DAY_END, |b| if planned { b.max(now) } else { b });
+    // Past its due date already (the sprint before ran late, or a planned one is overdue): its due day alone
+    Some((
+        if from <= due_end {
+            from
+        } else {
+            due_end - DAY_END
+        },
+        due_end,
+    ))
+}
+
+/// The sprints overlapping `window`, each from its start to its end (`sprint_span`)
 fn sprints_in(sprints: &[Value], window: Window, now: i64) -> Vec<Value> {
-    sprints
-        .iter()
-        .filter_map(|s| {
-            let started = at(s.get("started_at"));
-            let closed = at(s.get("closed_at"));
-            let due = day(s.get("due"));
-            // Planned: only with dates, from its start (or its due date) to its due date
-            let (start, end) = match (started, closed) {
-                (Some(start), closed) => (start, closed.or(Some(now.max(start)))),
-                (None, _) => (due?, due),
-            };
-            window.overlaps(start, end).then(|| {
-                json!({
-                    "id": text(s, "id"), "name": s.get("name").cloned().unwrap_or_else(|| text(s, "id")),
-                    "state": text(s, "state"), "start": format_iso(start), "end": end.map(format_iso),
-                    "due": text(s, "due"), "release": text(s, "release"),
-                })
-            })
-        })
-        .collect()
+    let mut before = None;
+    let mut shown = Vec::new();
+    for s in sprints {
+        let Some((start, end)) = sprint_span(s, before, now) else {
+            continue;
+        };
+        before = Some(end);
+        if window.overlaps(start, Some(end)) {
+            shown.push(json!({
+                "id": text(s, "id"), "name": s.get("name").cloned().unwrap_or_else(|| text(s, "id")),
+                "state": text(s, "state"), "start": format_iso(start), "end": format_iso(end),
+                "due": text(s, "due"), "release": text(s, "release"),
+            }));
+        }
+    }
+    shown
 }
 
 /// The releases made in `window`, or planned in it (their target)
