@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use atm_common::{Error, Result};
 use atm_lib::Project;
-use atm_lib::inbox::{self, ItemDecision, ItemEdit, Listing, NewItem};
+use atm_lib::inbox::{self, ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
 use atm_lib::query::Filters;
 use atm_lib::review_drafts::{self, Draft, DraftUpdate, NewDraft};
 use atm_lib::review_pages::ReviewQuery;
@@ -174,6 +174,11 @@ pub trait InboxChanges {
     /// # Errors
     /// What atm-lib refuses.
     fn decide_item(&mut self, id: &str, decision: &ItemDecision) -> Result<Value>;
+    /// A reply on an item (ATM-811): a note, a question, or an answer; the reply, as stored.
+    ///
+    /// # Errors
+    /// What atm-lib refuses.
+    fn reply_to_item(&mut self, id: &str, reply: &ItemReply) -> Result<Value>;
 }
 
 /// A project's reviews, changed (atm-lib's `review_requests`).
@@ -436,6 +441,10 @@ impl InboxChanges for Project {
 
     fn decide_item(&mut self, id: &str, decision: &ItemDecision) -> Result<Value> {
         inbox::decide(self, id, decision)
+    }
+
+    fn reply_to_item(&mut self, id: &str, reply: &ItemReply) -> Result<Value> {
+        inbox::reply_to(self, id, reply)
     }
 }
 

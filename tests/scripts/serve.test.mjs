@@ -1421,7 +1421,7 @@ describe('serve', () => {
     atm(['service', 'stop'], root);
   });
 
-  test('inbox (ATM-761): read with an ETag; changed only from atm’s own page with its session token, as JSON; as the user', async () => {
+  test('inbox (ATM-761): read with an ETag; changed only from atm’s own page with its session token, as JSON; as the user; replies (ATM-811)', async () => {
     const atmHome = home();
     const atm = atmIn(atmHome);
     const root = project({ meta: { id: 'abcd1234', project: 'Serve' }, tasks: [] });
@@ -1467,6 +1467,38 @@ describe('serve', () => {
       items().map((i) => [i.id, i.text, i.state]),
       [['IN-1', 'Remember the sidebar', 'created']],
     );
+    // A question and its answer (ATM-811), as the user; the listing's ETag moves with a reply
+    const before = (await fetch(inbox)).headers.get('etag');
+    r = await send('POST', `${inbox}/IN-1/replies`, { kind: 'question', body: 'Which sidebar?' });
+    assert.equal(r.status, 201, await r.clone().text());
+    assert.equal((await r.json()).reply.id, 'r1');
+    assert.equal((await fetch(inbox, { headers: { 'If-None-Match': before } })).status, 200);
+    r = await send('POST', `${inbox}/IN-1/replies`, { kind: 'answer', body: 'The left one.', answers: 'r1' });
+    assert.equal(r.status, 201, await r.clone().text());
+    const thread = items()[0].replies;
+    assert.deepEqual(
+      thread.map((x) => [x.id, x.kind, x.by]),
+      [
+        ['r1', 'question', git(['config', 'user.name'], root).trim()],
+        ['r2', 'answer', git(['config', 'user.name'], root).trim()],
+      ],
+    );
+    assert.equal(thread[0].open, false);
+    // An answer to no such question, a reply as another project, without the token: refused
+    assert.equal(
+      (await send('POST', `${inbox}/IN-1/replies`, { kind: 'answer', body: 'x', answers: 'r9' })).status,
+      404,
+    );
+    assert.equal(
+      (await send('POST', `${inbox}/IN-1/replies`, { kind: 'answer', body: 'x', answers: 'r1', from_project: 'LFB' }))
+        .status,
+      400,
+    );
+    assert.equal(
+      (await send('POST', `${inbox}/IN-1/replies`, { kind: 'note', body: 'x' }, { 'X-Atm-Session': '' })).status,
+      403,
+    );
+    assert.equal(items()[0].replies.length, 2, 'no refused reply was written');
 
     // Without the token, with another, from another site, or as a form: refused, nothing written
     const note = { text: 'Not this one' };

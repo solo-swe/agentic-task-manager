@@ -1,6 +1,6 @@
 //! The inbox's commands (docs/inbox-design.md §7, ATM-761), each the REST route of the same name, acting as the user:
-//! the items, an item added, its text changed, and a person's decision (discarded or restored). No command injects an
-//! item: an agent records that with `atm inbox inject`.
+//! the items, an item added, its text changed, a person's decision (discarded or restored), and a reply on it
+//! (ATM-811). No command injects an item: an agent records that with `atm inbox inject`.
 
 use atm_lib::inbox;
 use atm_lib::review_requests::request_from;
@@ -99,5 +99,25 @@ pub async fn decide_inbox_item(
     let decision: inbox::ItemDecision = request_from(object(decision)?)?;
     Ok(Json(
         json!({ "item": inbox::decide(&mut project, &id, &decision)? }),
+    ))
+}
+
+/// `POST …/inbox/<IN>/replies` (ATM-811): a reply, a note, a question or an answer, as the user of this project.
+///
+/// # Errors
+/// As [`add_inbox_item`].
+#[tauri::command]
+#[specta::specta]
+pub async fn reply_inbox_item(
+    state: State<'_, AppState>,
+    workspace: String,
+    project: String,
+    id: String,
+    reply: ReviewRequest,
+) -> Result<Json, AppError> {
+    let mut project = member(&state.workspaces, &workspace, &project)?.project_as_user()?;
+    let reply: inbox::ItemReply = request_from(object(reply)?)?;
+    Ok(Json(
+        json!({ "reply": inbox::reply_to(&mut project, &id, &reply)? }),
     ))
 }

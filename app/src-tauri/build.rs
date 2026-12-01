@@ -51,6 +51,7 @@ fn main() {
         "add_inbox_item",
         "edit_inbox_item",
         "decide_inbox_item",
+        "reply_inbox_item",
         "subscribe_links",
         "check_update",
         "install_update",

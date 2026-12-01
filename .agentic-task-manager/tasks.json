@@ -21336,11 +21336,11 @@
       "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §3 and §9.1 (ATM-790, approved on CR-201).\n\nA **Layout** choice in Settings ▸ Appearance: project-focused or tab-focused, kept with the app's settings and applied at once, without a reload. The default as the design's §8.1 proposes.\n\n## Tests\nUnit tests for the setting and its store; e2e: switching applies at once and survives a reload.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T01:14:32Z",
+      "updated_at": "2026-12-01T05:31:46Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21362,15 +21362,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T01:14:32Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T01:14:32Z",
           "kind": "review",
           "text": "CR-207: The layout setting: Project-focused or Tab-focused",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T05:31:37Z",
+          "kind": "note",
+          "text": "Approved: in CR-207 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T05:31:46Z",
+          "kind": "outcome",
+          "text": "Approved on CR-207: the app-only Layout setting, Project-focused or Tab-focused, kept and applied at once.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T01:14:32Z",
+          "to": "2026-12-01T05:31:37Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T05:31:46Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-30597e8c5125",
@@ -21413,11 +21433,11 @@
       "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §5 and §9.3.\n\nA page for one task at `/projects/<id>/tasks/<key>`: the details panel's parts at the page's width. Its address goes in `lib/address.ts`, atm serve's `PAGE_PATH` and `docs/multi-project-api.md` §2.7.\n\n## Tests\nAddress unit tests, component tests, and an e2e spec opening the page directly and by link.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T01:33:23Z",
+      "updated_at": "2026-12-01T05:31:15Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21439,15 +21459,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T01:33:23Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T01:33:23Z",
           "kind": "review",
           "text": "CR-208: The task's own page: /projects/<id>/tasks/<key>",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T05:31:06Z",
+          "kind": "note",
+          "text": "Approved: in CR-208 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T05:31:15Z",
+          "kind": "outcome",
+          "text": "Approved on CR-208: the task page at /projects/<id>/tasks/<key>, opened from the details panel.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T01:33:23Z",
+          "to": "2026-12-01T05:31:06Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T05:31:15Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305befdba34a",
@@ -21461,11 +21501,11 @@
       "description": "From [the tab-focused layout design](docs/tab-focused-layout-design.md) §5 and §9.4.\n\nA page for one document at `/projects/<id>/documents/<path>`: the viewer's parts at the page's width, its address in `lib/address.ts`, `PAGE_PATH` and the API doc §2.7.\n\n## Tests\nAddress unit tests and an e2e spec: opened directly, by a link, at a line.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T01:49:21Z",
+      "updated_at": "2026-12-01T05:30:45Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21487,15 +21527,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T01:49:21Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T01:49:21Z",
           "kind": "review",
           "text": "CR-209: The document's own page: /projects/<id>/documents/<path>",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T05:30:34Z",
+          "kind": "note",
+          "text": "Approved: in CR-209 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T05:30:45Z",
+          "kind": "outcome",
+          "text": "Approved on CR-209: the document page at /projects/<id>/documents/<path>, opened from the viewer.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T01:49:21Z",
+          "to": "2026-12-01T05:30:34Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T05:30:45Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-305c75d35515",
@@ -21601,11 +21661,11 @@
       "description": "From [the inbox replies design](docs/inbox-replies-design.md) §2, §3, §5 and §9.1 (ATM-799, approved on CR-202).\n\nThe `replies` field (note, question, answer) in the schema, the generated types and the merge driver. `atm inbox reply`, with the rules of §3 on who writes what (answers as §8.1 proposes). Inject's `--note`. `atm inbox show` and `list` with the thread and the open questions, and `atm project status`'s lines in both projects.\n\n## Tests\natm-lib rules as tables of cases; CLI scenarios.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T02:06:24Z",
+      "updated_at": "2026-12-01T05:30:37Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21627,15 +21687,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T02:06:24Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T02:06:24Z",
           "kind": "review",
           "text": "CR-210: Inbox replies in atm: the field, atm inbox reply, inject --note, the status lines",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T05:30:24Z",
+          "kind": "note",
+          "text": "Approved: in CR-210 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T05:30:37Z",
+          "kind": "outcome",
+          "text": "Approved on CR-210: replies on inbox items, atm inbox reply and its rules, inject --note, the thread and the status lines in both projects.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T02:06:24Z",
+          "to": "2026-12-01T05:30:24Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T05:30:37Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-3060e0e41265",
@@ -21648,13 +21728,13 @@
       "description": "From [the inbox replies design](docs/inbox-replies-design.md) §5, §7 and §9.2.\n\n`POST …/inbox/<IN>/replies` and the app's matching command, with their entries in `docs/security-architecture.md` (a new entry point and a field agents act on) and `docs/multi-project-api.md`.\n\n## Tests\nThe route's unit tests with a fake atm-lib: each answer, each refusal.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-305f7f7e42b1"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-11-30T22:59:32Z",
+      "updated_at": "2026-12-01T05:30:55Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21665,7 +21745,9 @@
           "from": "2026-11-30T22:59:32Z"
         }
       ],
-      "sprint": "Tab Focused Layout"
+      "sprint": "Tab Focused Layout",
+      "started_at": "2026-12-01T05:30:55Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-3061c36f6ddd",
@@ -21769,11 +21851,11 @@
       "description": "From [the timeline design](docs/timeline-design.md) §4 and §8.1 (ATM-797, approved on CR-203).\n\nThe events of a window, from tasks (started and done only) with the archive, sprints (planned ones only with dates), releases, reviews and the inbox, bucketed per day or week on request, and cached by the files' versions.\n\n## Tests\nTables of cases: each kind, the archive, the window's edges, the buckets.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T02:11:05Z",
+      "updated_at": "2026-12-01T05:31:27Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -21795,15 +21877,35 @@
         }
       ],
       "review_requested_at": "2026-12-01T02:11:05Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T02:11:05Z",
           "kind": "review",
           "text": "CR-211: Timeline events in atm-lib: a window, buckets, each kind",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T05:31:18Z",
+          "kind": "note",
+          "text": "Approved: in CR-211 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T05:31:27Z",
+          "kind": "outcome",
+          "text": "Approved on CR-211: atm_lib::timeline, the events of a window by day or week, from sprints, releases, tasks, reviews and the inbox.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T02:11:05Z",
+          "to": "2026-12-01T05:31:18Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-01T05:31:27Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22eab-b809-7030-9eeb-306599c83bdb",
@@ -22085,13 +22187,13 @@
       "description": "Hakan: \"we live through the same thing over and over again every release.\" The CLI suite's `claim hold` test fails on CI's Windows runner now and then, and the release PR waits for a re-run of the job each time. Latest: PR #65, run 46540450397, on a commit that changed only `tasks.json`; the same code had passed on Windows in the run before.\n\n## The failure\n[`tests/scripts/claims.test.mjs`](tests/scripts/claims.test.mjs#L323-L351), *it renews while the shell lives, and its watcher ends with the shell*: the assertion at line 342 (`renewed_at` put back by a renewal while the shell waits 1.5 s with `--every 0.3`) failed. The watcher was alive, following pid `watching` 4604, yet no renewal landed within the wait. So either it follows the wrong process (the MSYS `sh` versus its Windows process, which the test's `ps -W` capture was added to find), or it starts or first renews later than the test allows on a loaded runner.\n\n## Do\n- Find the cause from the `ps -W` capture in the failing log and the watcher's code (`atm claim hold`, how it finds the shell to follow on Windows, and when it first renews), not by retrying.\n- Fix `atm claim hold` if it follows the wrong process or misses a renewal. That is a real bug: an agent's claim could lapse during a long command on Windows.\n- If atm is right and only the test's timing is tight, make the test wait for the event it checks (the first renewal seen, then the shell's end) instead of a fixed `sleep 1.5`, with a deadline far above the runner's slowest. Don't just widen the sleep.\n- Look at the other timing-based claim tests (`--max`, a released claim) for the same pattern.\n\n## Done when\nThe test passes on Windows in CI many times running: dispatch CI on the branch several times (`gh workflow run CI --ref <branch>`), at least five green Windows runs in a row, recorded in the outcome. Never skip, mark `todo` or weaken the test without Hakan's word.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "blocked",
       "dependencies": [],
       "files": [
         "tests/scripts/claims.test.mjs"
       ],
       "created_at": "2026-12-01T00:10:09Z",
-      "updated_at": "2026-12-01T01:04:07Z",
+      "updated_at": "2026-12-01T05:30:53Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22103,7 +22205,7 @@
       "sprint": "Tab Focused Layout",
       "review": "async",
       "number": 823,
-      "started_at": "2026-12-01T00:58:29Z",
+      "started_at": "2026-12-01T05:30:48Z",
       "started_by": "claude:c8e6a7cf",
       "commit": "e1e87a79a0ca7ee23d4073d3ec9054c2b7080607",
       "code_reviews": [
@@ -22112,16 +22214,32 @@
           "ref": "CR-206"
         }
       ],
-      "review_requested_at": "2026-12-01T01:04:07Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-01T01:04:07Z",
           "kind": "review",
           "text": "CR-206: claim hold on Windows: one open, retries, tests that wait for events",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T05:30:14Z",
+          "kind": "note",
+          "text": "Approved: in CR-206 (round 1)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-01T01:04:07Z",
+          "to": "2026-12-01T05:30:14Z",
+          "outcome": "approved"
+        }
+      ],
+      "waiting_on": "user",
+      "questions": [
+        "Approved on CR-206. What is left is the proof: five green Windows runs in CI, which needs dev/0.46.0 pushed (21 local commits) and CI dispatched five times. May I push and dispatch them?"
+      ],
+      "blocked_at": "2026-12-01T05:30:53Z"
     },
     {
       "id": "01a22f1b-2bba-77d8-abd8-c4b30f94b78f",

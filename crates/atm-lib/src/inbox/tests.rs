@@ -1021,3 +1021,78 @@ fn questions_waiting_counts_this_projects_own_open_items_with_an_open_question()
     );
     assert_eq!(questions_waiting(&p).unwrap(), 1, "IN-1 only");
 }
+
+// The page's reply (ATM-811, docs/inbox-replies-design.md §5)
+
+#[test]
+fn the_page_s_reply_takes_its_fields_and_no_other() {
+    let parsed = |v: Value| serde_json::from_value::<ItemReply>(v);
+    assert_eq!(
+        parsed(json!({"kind": "answer", "body": "Yes.", "answers": "r1"})).unwrap(),
+        ItemReply {
+            kind: "answer".into(),
+            body: "Yes.".into(),
+            answers: Some("r1".into()),
+        }
+    );
+    assert_eq!(
+        parsed(json!({"kind": "note", "body": "x"}))
+            .unwrap()
+            .answers,
+        None
+    );
+    for refused in [
+        json!({"kind": "note"}),
+        json!({"body": "x"}),
+        json!({"kind": "note", "body": "x", "from_project": "LFB"}),
+        json!({"kind": "note", "body": "x", "by": "claude:a"}),
+        json!({"kind": 1, "body": "x"}),
+    ] {
+        assert!(parsed(refused.clone()).is_err(), "{refused}");
+    }
+}
+
+#[test]
+fn the_page_s_reply_is_a_reply_of_the_kind_named_as_the_one_acting_here() {
+    let new = |kind: &str, answers: Option<&str>| ItemReply {
+        kind: kind.into(),
+        body: "Text".into(),
+        answers: answers.map(Into::into),
+    };
+    let mut p = one_item("created", PERSON, Some("LFB"), PERSON);
+    let question = reply_to(&mut p, "IN-1", &new("question", None)).unwrap();
+    assert_eq!(
+        (question["id"].as_str(), question["kind"].as_str()),
+        (Some("r1"), Some("question"))
+    );
+    let answer = reply_to(&mut p, "IN-1", &new("answer", Some("r1"))).unwrap();
+    assert_eq!(answer["answers"], "r1");
+    assert!(
+        answer.get("from_project").is_none(),
+        "the page answers from this project, never as the item's origin"
+    );
+    for (wrong, why) in [
+        (new("comment", None), "no such kind"),
+        (new("Note", None), "kinds are lowercase"),
+        (new("answer", None), "an answer names its question"),
+        (new("note", Some("r1")), "a note answers nothing"),
+    ] {
+        assert!(
+            matches!(reply_to(&mut p, "IN-1", &wrong), Err(Error::Invalid(_))),
+            "{why}"
+        );
+    }
+    assert!(matches!(
+        reply_to(&mut p, "IN-1", &new("answer", Some("r9"))),
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(
+        reply_to(&mut p, "IN-7", &new("note", None)),
+        Err(Error::NotFound(_))
+    ));
+    set_state(&mut p, "discarded");
+    assert!(matches!(
+        reply_to(&mut p, "IN-1", &new("question", None)),
+        Err(Error::Refused(_))
+    ));
+}

@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex};
 
 use atm_common::{Error, Result};
-use atm_lib::inbox::{ItemDecision, ItemEdit, Listing, NewItem};
+use atm_lib::inbox::{ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
 use atm_lib::query::Filters;
 use atm_lib::review_drafts::{Draft, DraftUpdate, NewDraft, Place};
 use atm_lib::review_pages::ReviewQuery;
@@ -66,6 +66,7 @@ pub(super) enum Call {
     AddItem(NewItem),
     EditItem(String, ItemEdit),
     DecideItem(String, ItemDecision),
+    ReplyToItem(String, ItemReply),
 }
 
 impl PartialEq for Call {
@@ -489,6 +490,11 @@ impl InboxChanges for Bound<FakeInbox> {
     fn decide_item(&mut self, id: &str, decision: &ItemDecision) -> Result<Value> {
         self.calls
             .note(Call::DecideItem(id.into(), decision.clone()));
+        self.fake.0.clone()
+    }
+
+    fn reply_to_item(&mut self, id: &str, reply: &ItemReply) -> Result<Value> {
+        self.calls.note(Call::ReplyToItem(id.into(), reply.clone()));
         self.fake.0.clone()
     }
 }

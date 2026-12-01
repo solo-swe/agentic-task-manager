@@ -764,6 +764,32 @@ pub fn decide(project: &mut Project, id: &str, decision: &ItemDecision) -> Resul
     }
 }
 
+/// `POST …/inbox/<IN>/replies` (docs/inbox-replies-design.md §5, ATM-811): what the reply is, its text, and for an
+/// answer the question it answers.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ItemReply {
+    pub kind: String,
+    pub body: String,
+    #[serde(default)]
+    pub answers: Option<String>,
+}
+
+/// The page's reply on item `id`, as the one acting in this project (never from another: that is the CLI's
+/// `--project`): [`reply`] with the kind `new.kind` names.
+///
+/// # Errors
+/// `Invalid` for a kind that isn't one; what [`reply`] refuses.
+pub fn reply_to(project: &mut Project, id: &str, new: &ItemReply) -> Result<Value> {
+    let kind = ReplyKind::parse(&new.kind).ok_or_else(|| {
+        Error::Invalid(format!(
+            "a reply is a note, a question or an answer, not '{}'",
+            new.kind
+        ))
+    })?;
+    reply(project, id, kind, new.answers.as_deref(), &new.body, None)
+}
+
 /// The listing a `state` names (`created`, the open ones, when none; `discarded`, `injected`, `all`).
 ///
 /// # Errors

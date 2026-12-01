@@ -444,14 +444,19 @@ with a reason or `injected` into tasks. Under `api/v2/workspaces/<w>/projects/<p
 | `POST inbox` | `{text}` | an item added, as the user (`atm inbox add`) | `201`, `{item}` |
 | `PATCH inbox/<IN>` | `{text}` | an open item's text (`atm inbox edit`) | `200`, `{item}` |
 | `POST inbox/<IN>/decisions` | `{decision: "discarded", reason}` or `{decision: "restored"}` | a person's decision (`atm inbox discard`, `restore`) | `201`, `{item}` |
+| `POST inbox/<IN>/replies` | `{kind: "note" \| "question" \| "answer", body, answers?}` | a reply on the item, as the user (`atm inbox reply`, ATM-811; docs/inbox-replies-design.md §3): a note in any state, a question while it is open, an answer naming the question it answers (`answers: "r1"`) | `201`, `{reply}` (its `id`, `r<n>`, `kind`, `body`, `by`, `at`, `answers`) |
 
 - **The same checks as the review routes** (§2.9): the server's own `Origin`, the session token, JSON (at most 1 MB),
   each body an object with exactly its fields, acting as the user at the machine: so the inbox's own rule, that an
   agent doesn't add, edit or restore, holds whatever environment started the server. v1's path takes no change.
 - **No route injects an item**: the tasks an item became are an agent's to record (`atm inbox inject`), in the triage
   skill, with the user.
+- **A reply is this project's**: the body names no author and no origin (`from_project` is refused), so the page
+  never answers as the project an item came from; that is `atm inbox reply --project`, run in that project. The
+  listing's items carry their `replies`, each question with its `open`, and the item's `open_questions` and
+  `waiting_on_requester`; a reply changes the listing's `ETag`.
 - The app's commands do the same, one each: `project_inbox` (with `which` and `archived`), `add_inbox_item`,
-  `edit_inbox_item` and `decide_inbox_item`.
+  `edit_inbox_item`, `decide_inbox_item` and `reply_inbox_item` (with `id` and `reply`).
 
 ## 3. `GET /api/projects`
 

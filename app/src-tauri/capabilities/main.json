@@ -40,6 +40,7 @@
     "allow-add-inbox-item",
     "allow-edit-inbox-item",
     "allow-decide-inbox-item",
+    "allow-reply-inbox-item",
     "allow-subscribe-links",
     "allow-check-update",
     "allow-install-update",
