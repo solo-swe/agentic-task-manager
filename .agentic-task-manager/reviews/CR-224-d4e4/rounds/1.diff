@@ -1,0 +1,2480 @@
+diff --git a/app/src-tauri/src/links.rs b/app/src-tauri/src/links.rs
+index c7ba2a57..a7e3d72e 100644
+--- a/app/src-tauri/src/links.rs
++++ b/app/src-tauri/src/links.rs
+@@ -14,9 +14,9 @@ pub const SCHEME: &str = "atm";
+ /// A link longer than this is refused: no page's address comes near it.
+ const MAX_LINK: usize = 4096;
+ /// The first part of a page's path: the dashboard's pages (`docs/multi-project-api.md` §2.7; All's `list` and the
+-/// new tab, `new`, ATM-751).
+-const PAGES: [&str; 8] = [
+-    "projects", "board", "list", "progress", "agents", "reviews", "new", "w",
++/// new tab, `new`, ATM-751; All's `timeline`, ATM-818).
++const PAGES: [&str; 9] = [
++    "projects", "board", "list", "progress", "agents", "timeline", "reviews", "new", "w",
+ ];
+ 
+ /// The dashboard address an `atm://` link opens (`/projects/abc/list?task=T-1`), or none for anything else: another
+@@ -194,6 +194,11 @@ mod tests {
+             link_address("atm://progress?sprint=S+1&release=0.41.0").as_deref(),
+             Some("/progress?sprint=S+1&release=0.41.0")
+         );
++        // All projects' Timeline at a window (ATM-818)
++        assert_eq!(
++            link_address("atm://timeline?from=2026-11-01&to=2026-11-30").as_deref(),
++            Some("/timeline?from=2026-11-01&to=2026-11-30")
++        );
+         // A review's sub-tab and a comment in view (ATM-697), the Reviews list's filter
+         assert_eq!(
+             link_address("atm://projects/abc/reviews/CR-7/diffs?file=docs/x.md&comment=c12")
+diff --git a/crates/atm-api/src/pages.rs b/crates/atm-api/src/pages.rs
+index 6fefcf65..051266ae 100644
+--- a/crates/atm-api/src/pages.rs
++++ b/crates/atm-api/src/pages.rs
+@@ -2,7 +2,7 @@
+ //! one its path names. Nothing else is served under them: a project's ID or tab is only text the page reads.
+ 
+ /// A page's path without its leading `/` and an optional trailing `/`: the root, `board`, `list` (every project's
+-/// tasks as a list, ATM-751), `progress`, `agents`, `reviews` (every project's, ATM-575), `new` (the app's new tab,
++/// tasks as a list, ATM-751), `progress`, `agents`, `timeline` (ATM-818), `reviews` (every project's, ATM-575), `new` (the app's new tab,
+ /// ATM-751), `projects`, `projects/<id>`, `projects/<id>/<tab>` (a tab in lowercase letters: `inbox` and `documents`
+ /// too) or a review's page, `projects/<id>/reviews/<CR>` (its reference: letters, digits, `-` and `.`, as `CR-8.2`),
+ /// on its Overview, or `…/<CR>/diffs` or `…/<CR>/comments`, its other sub-tabs (ATM-697), or a task's page,
+@@ -12,7 +12,7 @@
+ fn is_form(rest: &str) -> bool {
+     if matches!(
+         rest,
+-        "" | "board" | "list" | "progress" | "agents" | "reviews" | "new" | "projects"
++        "" | "board" | "list" | "progress" | "agents" | "timeline" | "reviews" | "new" | "projects"
+     ) {
+         return true;
+     }
+@@ -107,6 +107,9 @@ mod tests {
+             "/projects/abcd1234/documents/docs/guides/svelte.md",
+             "/projects/abcd1234/documents/src/app.ts:L40-L45",
+             "/w/work/projects/abcd1234/documents/docs/x.md%23routes",
++            // All projects' timeline (ATM-818)
++            "/timeline",
++            "/w/work/timeline/",
+         ] {
+             assert!(is_page(page), "{page}");
+         }
+@@ -138,6 +141,7 @@ mod tests {
+             "/new/x",
+             "/list/x",
+             "/news",
++            "/timeline/x",
+             "/projects/abcd1234/tasks/ATM-7/notes",
+             "/projects/abcd1234/tasks/ATM 7",
+             "/projects//tasks/ATM-7",
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 07f28673..94c8d4d2 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -5495,6 +5495,80 @@ svg.graph-minimap.hidden {
+ .tl-empty {
+   margin: 0;
+ }
++/* All projects' Timeline (ATM-818): the open tasks summed on top, then a lane per project in its color (ATM-795), its
++   sprints in rows and its releases under them */
++.tl-track[data-lane='burndown'] {
++  height: 72px;
++}
++.tl-burndown {
++  position: absolute;
++  top: 6px;
++  left: 0;
++  width: 100%;
++  height: calc(100% - 8px);
++  overflow: visible;
++  pointer-events: none;
++}
++.tl-burndown path {
++  fill: none;
++  stroke: var(--accent);
++  stroke-width: 2;
++  vector-effect: non-scaling-stroke;
++}
++.tl-burndown-top {
++  position: absolute;
++  top: 0;
++  left: var(--space-2);
++  color: var(--text-muted);
++  font-size: var(--text-2xs);
++  pointer-events: none;
++  z-index: 4;
++}
++.tl-track.tl-project {
++  height: calc(var(--rows) * 26px + 42px);
++}
++.tl-project .tl-sprint {
++  border-color: var(--project-color);
++  background: color-mix(in srgb, var(--project-color) 22%, var(--surface));
++}
++.tl-project .tl-sprint.planned {
++  background: transparent;
++}
++.tl-project .tl-release {
++  top: auto;
++  bottom: 2px;
++  color: var(--project-color);
++}
++.tl-project .tl-diamond {
++  background: var(--project-color);
++}
++.tl-project .tl-release.planned .tl-diamond {
++  background: transparent;
++  border-color: var(--project-color);
++}
++.tl-project-label {
++  display: flex;
++  min-width: 0;
++  border-left: 3px solid var(--project-color);
++  padding-left: var(--space-3);
++}
++.tl-project-name {
++  overflow: hidden;
++  padding: 0;
++  border: 0;
++  background: none;
++  color: var(--text);
++  font: inherit;
++  font-weight: 600;
++  text-align: left;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++  cursor: pointer;
++}
++.tl-project-name:hover {
++  color: var(--accent);
++  text-decoration: underline;
++}
+ 
+ /* Progress tab: where the time went, for the burndown's range (T-242) */
+ .progress-time-use {
+diff --git a/dashboard/src/lib/address.ts b/dashboard/src/lib/address.ts
+index c4d88c3f..bb3f44a3 100644
+--- a/dashboard/src/lib/address.ts
++++ b/dashboard/src/lib/address.ts
+@@ -1,7 +1,8 @@
+ // The dashboard's address (T-429): the page in the path, what is open over it in the query.
+ //
+ //   /                          the landing page (the overview with two or more projects, the project with one)
+-//   /projects                  the overview's project cards; /board, /list, /progress, /agents, /reviews its other tabs
++//   /projects                  the overview's project cards; /board, /list, /progress, /agents, /timeline, /reviews its
++//                              other tabs
+ //   /projects/<id>[/<tab>]     a project, on a tab (kanban, list, graph, progress, agents, timeline, project, reviews,
+ //                              inbox, documents); without one, its Overview (the `project` tab, docs/sidebar-overhaul-design.md)
+ //   /new                       the app's new tab: a chooser of scope and item (ATM-755)
+@@ -17,8 +18,9 @@
+ import { isInboxFilter, type InboxFilter } from './inbox-outcome';
+ 
+ /** The All projects page's tabs (T-259): the project cards, the board of every project's tasks and their list
+- * (ATM-752), every project's progress (T-329) or agents (T-333), and all reviews (ATM-575) */
+-export const OVERVIEW_TABS = ['projects', 'board', 'list', 'progress', 'agents', 'reviews'] as const;
++ * (ATM-752), every project's progress (T-329), agents (T-333) or sprints and releases over time (ATM-818), and all
++ * reviews (ATM-575) */
++export const OVERVIEW_TABS = ['projects', 'board', 'list', 'progress', 'agents', 'timeline', 'reviews'] as const;
+ export type OverviewTab = (typeof OVERVIEW_TABS)[number];
+ 
+ export function isOverviewTab(value: unknown): value is OverviewTab {
+@@ -180,9 +182,10 @@ export function formatAddress(params: URLSearchParams): string {
+  * `/`, `/projects`, `/projects/<id>`, `/projects/<id>/<tab>`, `/projects/<id>/reviews/<CR>` (and its sub-tabs,
+  * `…/<CR>/diffs` and `…/<CR>/comments`, ATM-697), `/projects/<id>/tasks/<key>` (a task's page, ATM-805),
+  * `/projects/<id>/documents/<path>` (a document's page, ATM-806: its segments, never `.` or `..`), `/board`, `/list`,
+- * `/progress`, `/agents`, `/reviews` (ATM-575), `/new` (ATM-751), each also under `/w/<w>` (and `/w/<w>` itself) */
++ * `/progress`, `/agents`, `/timeline` (ATM-818), `/reviews` (ATM-575), `/new` (ATM-751), each also under `/w/<w>` (and
++ * `/w/<w>` itself) */
+ export const PAGE_PATH =
+-  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|reviews|new)?\/?)?$/;
++  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new)?\/?)?$/;
+ 
+ /** The sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-751): each page belongs to one */
+ export const ITEMS = ['overview', 'inbox', 'tasks', 'reviews', 'documents', 'analysis'] as const;
+@@ -205,7 +208,7 @@ const ITEM_OF: Record<string, Item> = {
+   documents: 'documents',
+   progress: 'analysis',
+   agents: 'analysis',
+-  // A project's Timeline (ATM-817)
++  // A project's Timeline (ATM-817), and All projects' (ATM-818)
+   timeline: 'analysis',
+ };
+ 
+diff --git a/dashboard/src/lib/api/http.ts b/dashboard/src/lib/api/http.ts
+index edb82b00..4d029449 100644
+--- a/dashboard/src/lib/api/http.ts
++++ b/dashboard/src/lib/api/http.ts
+@@ -95,6 +95,13 @@ export function timelineUrl(project: string, from: string, to: string, bucket: s
+   return `${projectRoute(project, 'timeline')}?${query}`;
+ }
+ 
++/** All projects' timeline (GET <w>/timeline, api/timeline for `default`; ATM-816): each project's sprints and releases
++ * in a window (ISO times) */
++export function allTimelineUrl(from: string, to: string): string {
++  const prefix = workspacePrefix();
++  return `${prefix ? `${prefix}/timeline` : '/api/timeline'}?${new URLSearchParams({ from, to })}`;
++}
++
+ /** A project's documents (GET …/projects/<id>/documents without a path, ATM-765): those `q` names, every one without */
+ export function documentsUrl(project: string, q = ''): string {
+   const query = q.trim();
+diff --git a/dashboard/src/lib/api/timeline.ts b/dashboard/src/lib/api/timeline.ts
+index b3df5334..ca70328e 100644
+--- a/dashboard/src/lib/api/timeline.ts
++++ b/dashboard/src/lib/api/timeline.ts
+@@ -1,7 +1,8 @@
+ // A project's timeline (docs/timeline-design.md §4, ATM-817): its events in a window, as atm gathers them (ATM-816),
+-// read as the other routes are (conditionally, by `ETag`). Anything unexpected in the answer is left out.
+-import type { Bucket, Timeline } from '../project-timeline';
+-import { browserFetch, fetchFile, timelineUrl, type Fetch, type Validators } from './http';
++// and All projects' (ATM-818), read as the other routes are (conditionally, by `ETag`). Anything unexpected in an
++// answer is left out.
++import type { AllTimeline, Bucket, Timeline, TimelineRelease, TimelineSprint } from '../project-timeline';
++import { allTimelineUrl, browserFetch, fetchFile, timelineUrl, type Fetch, type Validators } from './http';
+ 
+ export type TimelineResult = { unchanged: true } | { unchanged: false; timeline: Timeline; validators: Validators };
+ 
+@@ -9,6 +10,8 @@ const isText = (v: unknown): v is string => typeof v === 'string';
+ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
+ const listOf = <T>(value: unknown, keep: (v: Record<string, unknown>) => boolean): T[] =>
+   (Array.isArray(value) ? value : []).filter((v) => isObject(v) && keep(v)) as T[];
++const sprintsOf = (value: unknown) => listOf<TimelineSprint>(value, (s) => isText(s.name) && isText(s.start));
++const releasesOf = (value: unknown) => listOf<TimelineRelease>(value, (r) => isText(r.name) && isText(r.at));
+ 
+ /** The timeline of `project` from `from` to `to` (ISO times), task events per `bucket` when given */
+ export async function loadTimeline(
+@@ -26,8 +29,8 @@ export async function loadTimeline(
+     from: isText(data.from) ? data.from : from,
+     to: isText(data.to) ? data.to : to,
+     bucket: data.bucket === 'day' || data.bucket === 'week' ? data.bucket : null,
+-    sprints: listOf(data.sprints, (s) => isText(s.name) && isText(s.start)),
+-    releases: listOf(data.releases, (r) => isText(r.name) && isText(r.at)),
++    sprints: sprintsOf(data.sprints),
++    releases: releasesOf(data.releases),
+     tasks: listOf(
+       data.tasks,
+       (t) =>
+@@ -39,3 +42,29 @@ export async function loadTimeline(
+   };
+   return { unchanged: false, timeline, validators: file.validators };
+ }
++
++export type AllTimelineResult =
++  { unchanged: true } | { unchanged: false; timeline: AllTimeline; validators: Validators };
++
++/** All projects' timeline from `from` to `to` (ISO times): each project's sprints and releases (ATM-818) */
++export async function loadAllTimeline(
++  from: string,
++  to: string,
++  fetchFn: Fetch = browserFetch,
++  since?: Validators,
++): Promise<AllTimelineResult> {
++  const file = await fetchFile(allTimelineUrl(from, to), fetchFn, since);
++  if (file.unchanged) return file;
++  const data = (isObject(file.data) ? file.data : {}) as Record<string, unknown>;
++  const timeline: AllTimeline = {
++    from: isText(data.from) ? data.from : from,
++    to: isText(data.to) ? data.to : to,
++    projects: listOf<Record<string, unknown>>(data.projects, (p) => isText(p.id) && isText(p.name)).map((p) => ({
++      id: p.id as string,
++      name: p.name as string,
++      sprints: sprintsOf(p.sprints),
++      releases: releasesOf(p.releases),
++    })),
++  };
++  return { unchanged: false, timeline, validators: file.validators };
++}
+diff --git a/dashboard/src/lib/overview/ProjectsOverview.svelte b/dashboard/src/lib/overview/ProjectsOverview.svelte
+index db0e414c..92e8521f 100644
+--- a/dashboard/src/lib/overview/ProjectsOverview.svelte
++++ b/dashboard/src/lib/overview/ProjectsOverview.svelte
+@@ -15,6 +15,7 @@
+   import { ALL_ITEM_VIEWS, itemOfOverviewTab } from '../tabs';
+   import AllProjectsBoard from './AllProjectsBoard.svelte';
+   import AllProjectsList from './AllProjectsList.svelte';
++  import AllTimelinePage from '../timeline/AllTimelinePage.svelte';
+   import type { IconName } from '../ui/Icon.svelte';
+   import ItemTabs from '../shell/ItemTabs.svelte';
+   import SubTabs from '../shell/SubTabs.svelte';
+@@ -41,6 +42,7 @@
+     list: 'List',
+     progress: 'Progress',
+     agents: 'Agents',
++    timeline: 'Timeline',
+     reviews: 'Code Reviews',
+   };
+   const ICONS = {
+@@ -49,21 +51,24 @@
+     list: 'list-todo',
+     progress: 'trending-up',
+     agents: 'bot',
++    timeline: 'calendar',
+     reviews: 'file-diff',
+   } as const satisfies Record<OverviewTab, IconName>;
+   const subViews = $derived((ALL_ITEM_VIEWS[item] ?? []).map((id) => ({ id, label: LABELS[id], icon: ICONS[id] })));
+   const onTasks = $derived(tab === 'board' || tab === 'list');
++  // The views the project filter applies to: the Omniboard's and the Timeline (ATM-818)
++  const filtered = $derived(onTasks || tab === 'timeline');
+ 
+-  // The projects the Omniboard (its Board and List) leaves out (ATM-796): the address's `?hide=`, so a reload, Back and
+-  // a link keep them; without it, the last choice. One the workspace doesn't list is left out of it
++  // The projects the Omniboard (its Board and List) and the Timeline leave out (ATM-796): the address's `?hide=`, so a
++  // reload, Back and a link keep them; without it, the last choice. One the workspace doesn't list is left out of it
+   const known = $derived(ordered.map((p) => p.id));
+   const addressHidden = $derived(boardHiddenOf(addressOf(router.url), known));
+   const hidden = $derived(addressHidden ?? dashboard.boardHidden.filter((id) => known.includes(id)));
+   const onTasksShown = $derived(shown.filter((p) => !hidden.includes(p.id)));
+   const noSprint = $derived(withoutActiveSprint(onTasksShown, dashboard.boardScope));
+-  // The remembered choice written into the address, so the page's link opens the same board
++  // The remembered choice written into the address, so the page's link opens the same view
+   $effect(() => {
+-    if (onTasks && addressHidden === null && hidden.length) {
++    if (filtered && addressHidden === null && hidden.length) {
+       untrack(() => navigate(withBoardHidden(currentAddress(), hidden), { replace: true }));
+     }
+   });
+@@ -135,6 +140,9 @@
+         >
+       {/if}
+     {/if}
++    {#if tab === 'timeline' && (shown.length > 1 || hidden.length)}
++      <BoardProjects projects={shown} {hidden} onchoose={(next) => dashboard.setBoardHidden(next)} />
++    {/if}
+     {#if inactive}
+       <label
+         class="projects-active-only"
+@@ -160,8 +168,10 @@
+     role="tabpanel"
+     aria-labelledby={subViews.length > 1 ? `overview-tab-${tab}` : `item-${item}`}
+   >
+-    {#if onTasks && !onTasksShown.length && shown.length}
++    {#if filtered && !onTasksShown.length && shown.length}
+       <p class="kanban-empty" id="board-none-shown">Every project is left out: choose those to show under Projects.</p>
++    {:else if tab === 'timeline'}
++      <AllTimelinePage projects={onTasksShown} />
+     {:else if tab === 'board'}
+       <AllProjectsBoard projects={onTasksShown} />
+     {:else if tab === 'list'}
+diff --git a/dashboard/src/lib/places.ts b/dashboard/src/lib/places.ts
+index 7c1f7788..bdc47ea7 100644
+--- a/dashboard/src/lib/places.ts
++++ b/dashboard/src/lib/places.ts
+@@ -11,6 +11,7 @@ const PROJECT_TABS: Record<string, string> = {
+   graph: 'Dependencies',
+   progress: 'Progress',
+   agents: 'Agents',
++  timeline: 'Timeline',
+   project: 'Overview',
+   reviews: 'Reviews',
+   inbox: 'Inbox',
+@@ -24,6 +25,7 @@ const OVERVIEW_TABS: Record<string, string> = {
+   list: 'List',
+   progress: 'Progress',
+   agents: 'Agents',
++  timeline: 'Timeline',
+   reviews: 'All reviews',
+ };
+ 
+diff --git a/dashboard/src/lib/project-timeline.ts b/dashboard/src/lib/project-timeline.ts
+index 1c06aa7c..2ce6f185 100644
+--- a/dashboard/src/lib/project-timeline.ts
++++ b/dashboard/src/lib/project-timeline.ts
+@@ -78,6 +78,50 @@ export interface Timeline {
+ 
+ export const isTaskCount = (t: TimelineTaskEvent | TimelineTaskCount): t is TimelineTaskCount => 'start' in t;
+ 
++/** A project on All projects' timeline (ATM-818): its sprints and releases only; `name` its key, else its name */
++export interface ProjectTimeline {
++  id: string;
++  name: string;
++  sprints: TimelineSprint[];
++  releases: TimelineRelease[];
++}
++
++/** All projects' timeline for a window, as its route answers it */
++export interface AllTimeline {
++  from: string;
++  to: string;
++  projects: ProjectTimeline[];
++}
++
++/** What a timeline's lanes are drawn with (lib/timeline/TimelineFrame.svelte): the answer, the window, and where an
++ * event goes */
++export interface TimelineView<T> {
++  /** atm's answer, none until it comes */
++  data: T | null;
++  now: number;
++  /** The window's length, in ms */
++  span: number;
++  /** A lane's width, in px */
++  trackPx: number;
++  /** A time's place on a strip: hours from the answer's start (`--t`, `--e`) */
++  hours: (t: number) => string;
++  /** Whether a span (or a moment) is in the window once it rests */
++  shown: (start: number, end?: number) => boolean;
++  /** Show another window */
++  moveTo: (w: TimeWindow) => void;
++}
++
++/**
++ * The open tasks' line on a strip (ATM-818): an SVG path, across in hours from the answer's start, down as the share
++ * of `top` left (0 at the top), a step per point (each count held until the next); empty without points. `points`
++ * are in time order, each a count at its time (a day's end).
++ */
++export function burndownPath(points: readonly { t: number; remaining: number }[], base: number, top: number): string {
++  const x = (t: number) => ((t - base) / HOUR).toFixed(3);
++  const y = (n: number) => (1 - n / Math.max(1, top)).toFixed(4);
++  return points.map((p, i) => (i ? `H${x(p.t)} V${y(p.remaining)}` : `M${x(p.t)} ${y(p.remaining)}`)).join(' ');
++}
++
+ /** The presets, by the span each shows */
+ export const RANGES = { week: 7 * DAY, month: 30 * DAY, quarter: 91 * DAY, year: 365 * DAY } as const;
+ export type RangeName = keyof typeof RANGES | 'all';
+@@ -156,6 +200,19 @@ export function withTimelineWindow(address: string, next: RangeName | TimeWindow
+   return formatAddress(params);
+ }
+ 
++/** `address` showing the window `shown` shows (its preset or its times, as written): a link from one timeline to
++ * another (All's to a project's, ATM-818) keeps the window */
++export function keepingWindow(address: string, shown: string): string {
++  const source = addressParams(shown);
++  const params = addressParams(address);
++  for (const key of ['from', 'to', 'range']) {
++    params.delete(key);
++    const value = source.get(key);
++    if (value) params.set(key, value);
++  }
++  return formatAddress(params);
++}
++
+ /** The bucket a window of `span` asks for: none to a month and a half (each event a dot), days to half a year, weeks
+  * past it */
+ export function bucketFor(span: number): Bucket | null {
+diff --git a/dashboard/src/lib/tabs.ts b/dashboard/src/lib/tabs.ts
+index 41feeb3c..8e51c058 100644
+--- a/dashboard/src/lib/tabs.ts
++++ b/dashboard/src/lib/tabs.ts
+@@ -83,7 +83,8 @@ export const ALL_ITEM_VIEWS: Partial<Record<Item, readonly OverviewTab[]>> = {
+   overview: ['projects'],
+   tasks: ['board', 'list'],
+   reviews: ['reviews'],
+-  analysis: ['progress', 'agents'],
++  // Its Timeline (ATM-818): each project's sprints and releases, under their open tasks summed
++  analysis: ['progress', 'agents', 'timeline'],
+ };
+ 
+ /** The item a project's view belongs to */
+diff --git a/dashboard/src/lib/timeline/AllTimelinePage.svelte b/dashboard/src/lib/timeline/AllTimelinePage.svelte
+new file mode 100644
+index 00000000..02ef8690
+--- /dev/null
++++ b/dashboard/src/lib/timeline/AllTimelinePage.svelte
+@@ -0,0 +1,227 @@
++<script lang="ts">
++  // All projects' Timeline, Analysis's third sub-tab there (docs/timeline-design.md §3, ATM-818): a lane per project in
++  // its color (ATM-795) with its sprints and releases only, under a burndown of the projects shown (their open tasks
++  // summed, from their summaries, as the Progress tab draws it). The project filter (ATM-796) chooses the projects; a
++  // project's name opens its own Timeline at the same window. The frame (TimelineFrame) has the window and moving in
++  // time.
++  import type { Snippet } from 'svelte';
++  import { loadAllTimeline } from '../api/timeline';
++  import type { Validators } from '../api/http';
++  import type { ProjectEntry } from '../load';
++  import { currentAddress, navigate } from '../navigation';
++  import { overviewBurndown } from '../overview-data';
++  import { projectColor, projectColors } from '../project-colors';
++  import {
++    burndownPath,
++    keepingWindow,
++    packRows,
++    releaseText,
++    shownNames,
++    sprintText,
++    type AllTimeline,
++    type Bucket,
++    type TimelineView,
++  } from '../project-timeline';
++  import { sprintBoardAddress } from '../sprint-param';
++  import { dashboard } from '../state.svelte';
++  import { projectPage } from '../tabs';
++  import TimelineFrame from './TimelineFrame.svelte';
++
++  let { projects }: { projects: readonly ProjectEntry[] } = $props();
++
++  const HOUR = 3_600_000;
++  const at = (iso: string) => Date.parse(iso);
++
++  // The projects' open tasks, day by day, summed: all of it, so a pan never asks for more
++  const burndown = $derived(overviewBurndown(projects, dashboard.loadedAt).points);
++  /** The first day with figures (All starts there) */
++  const earliest = $derived(burndown[0]?.t ?? null);
++  const colors = $derived(
++    projectColors(
++      dashboard.projects.map((p) => p.id),
++      dashboard.projectColorPicks,
++    ),
++  );
++
++  async function read(from: string, to: string, _bucket: Bucket | null, since?: Validators) {
++    const result = await loadAllTimeline(from, to, undefined, since);
++    return result.unchanged
++      ? result
++      : { unchanged: false as const, data: result.timeline, validators: result.validators };
++  }
++
++  /** Each project shown, in the page's order, with its sprints and releases placed: once per answer (and per minute,
++   * for what runs to now, and per choice of projects), kept, so the lanes and whether the window is empty share it */
++  let kept: {
++    data: AllTimeline | null;
++    now: number;
++    projects: readonly ProjectEntry[];
++    colors: Map<string, number>;
++    lanes: ReturnType<typeof layOut>;
++  } | null = null;
++  function laid(view: TimelineView<AllTimeline>) {
++    const { data, now } = view;
++    if (kept?.data !== data || kept.now !== now || kept.projects !== projects || kept.colors !== colors)
++      kept = { data, now, projects, colors, lanes: layOut(view) };
++    return kept.lanes;
++  }
++  function layOut(view: TimelineView<AllTimeline>) {
++    const { data, now, hours } = view;
++    const answered = new Map((data?.projects ?? []).map((p) => [p.id, p]));
++    return projects.map((project) => {
++      const timeline = answered.get(project.id);
++      const sprints = packRows(timeline?.sprints ?? [], (s) => [at(s.start), s.end ? at(s.end) : now], 3).map(
++        ({ item, row }) => {
++          const [start, end] = [at(item.start), item.end ? at(item.end) : now];
++          return { sprint: item, row, start, end, t: hours(start), e: hours(end), text: sprintText(item, now) };
++        },
++      );
++      const releases = (timeline?.releases ?? []).map((release) => ({
++        release,
++        time: at(release.at),
++        t: hours(at(release.at)),
++        text: releaseText(release, now),
++      }));
++      return {
++        project,
++        name: timeline?.name ?? project.name,
++        color: projectColor(colors.get(project.id) ?? 0),
++        sprints,
++        rows: Math.max(1, ...sprints.map((s) => s.row + 1)),
++        releases,
++        sprintOf: (release: string) => timeline?.sprints.find((s) => s.release === release)?.id,
++      };
++    });
++  }
++
++  /** The burndown's line over atm's answer: its path, the most open tasks in it (the lane's top), and the count now */
++  function line(view: TimelineView<AllTimeline>) {
++    const data = view.data;
++    if (!data) return null;
++    const [from, to] = [at(data.from), at(data.to)];
++    // A point before the answer starts it at its left edge
++    const before = burndown.filter((p) => p.t <= from).at(-1);
++    const inside = burndown.filter((p) => p.t > from && p.t <= to);
++    const points = before ? [{ ...before, t: from }, ...inside] : inside;
++    if (!points.length) return null;
++    const top = Math.max(1, ...points.map((p) => p.remaining));
++    return {
++      path: burndownPath(points, from, top),
++      cover: (Math.max(HOUR, to - from) / HOUR).toFixed(4),
++      top,
++      open: burndown.at(-1)?.remaining ?? 0,
++    };
++  }
++
++  function isEmpty(_: AllTimeline, view: TimelineView<AllTimeline>) {
++    const { shown } = view;
++    return laid(view).every(
++      (lane) => !lane.sprints.some((s) => shown(s.start, s.end)) && !lane.releases.some((r) => shown(r.time)),
++    );
++  }
++
++  // Clicks open the project's own pages, the window kept for its Timeline
++  const openTimeline = (id: string) =>
++    navigate(keepingWindow(projectPage(dashboard.projectAddress(id), 'timeline'), currentAddress()));
++  const openSprint = (id: string, sprint: string) => navigate(sprintBoardAddress(dashboard.projectAddress(id), sprint));
++  function openRelease(id: string, sprint: string | undefined) {
++    const address = dashboard.projectAddress(id);
++    navigate(sprint ? sprintBoardAddress(address, sprint) : projectPage(address, 'progress'));
++  }
++</script>
++
++<TimelineFrame scope="all" {earliest} bucketed={false} {read} {isEmpty} {lanes} {hint} />
++
++{#snippet hint()}
++  Drag the lanes to move in time &middot; Ctrl/&#8984; + scroll to zoom &middot; a project's name opens its own timeline
++{/snippet}
++
++{#snippet lanes(view: TimelineView<AllTimeline>, strip: Snippet<[Snippet]>, backdrop: Snippet)}
++  {@const all = laid(view)}
++  {@const shown = view.shown}
++  {@const burn = line(view)}
++  <div class="tl-label" id="tl-label-burndown">Open tasks</div>
++  <div class="tl-track" data-lane="burndown" role="group" aria-labelledby="tl-label-burndown">
++    {@render backdrop()}
++    {@render strip(burndownLine)}
++    {#if burn}<span class="tl-burndown-top" aria-hidden="true">{burn.top}</span>{/if}
++  </div>
++  {#snippet burndownLine()}
++    {#if burn}
++      <svg
++        class="tl-burndown"
++        id="timeline-burndown"
++        viewBox="0 0 {burn.cover} 1"
++        preserveAspectRatio="none"
++        role="img"
++        aria-label="Open tasks in the projects shown: {burn.open} now"
++        ><title>Open tasks in the projects shown: {burn.open} now, at most {burn.top} in this stretch</title><path
++          d={burn.path}
++        /></svg
++      >
++    {/if}
++  {/snippet}
++
++  {#each all as lane (lane.project.id)}
++    {@const named = shownNames(
++      lane.releases.map((r) => r.time),
++      view.span,
++      view.trackPx,
++    )}
++    <div class="tl-label tl-project-label" style:--project-color={lane.color}>
++      <button
++        class="tl-project-name"
++        id="tl-label-{lane.project.id}"
++        data-project={lane.project.id}
++        title="Open {lane.project.name}'s timeline"
++        onclick={() => openTimeline(lane.project.id)}>{lane.name}</button
++      >
++    </div>
++    <div
++      class="tl-track tl-project"
++      data-lane="project"
++      data-project={lane.project.id}
++      role="group"
++      aria-labelledby="tl-label-{lane.project.id}"
++      style:--rows={lane.rows}
++      style:--project-color={lane.color}
++    >
++      {@render backdrop()}
++      {@render strip(projectEvents)}
++    </div>
++    {#snippet projectEvents()}
++      {#each lane.sprints as s (s.sprint.id)}
++        <button
++          class="tl-bar tl-span tl-sprint"
++          class:planned={s.sprint.state === 'planned'}
++          class:going={s.sprint.state === 'active'}
++          data-sprint={s.sprint.id}
++          style:--t={s.t}
++          style:--e={s.e}
++          style:--row={s.row}
++          title="{lane.name} · {s.text}"
++          aria-label="{lane.name} · {s.text}"
++          tabindex={shown(s.start, s.end) ? 0 : -1}
++          aria-hidden={shown(s.start, s.end) ? undefined : 'true'}
++          onclick={() => openSprint(lane.project.id, s.sprint.id)}
++          ><span class="tl-bar-label">{s.sprint.name}</span></button
++        >
++      {/each}
++      {#each lane.releases as r, i (r.release.id + r.release.at)}
++        <button
++          class="tl-release tl-at"
++          class:planned={r.release.planned}
++          data-release={r.release.name}
++          style:--t={r.t}
++          title="{lane.name} · {r.text}"
++          aria-label="{lane.name} · {r.text}"
++          tabindex={shown(r.time) ? 0 : -1}
++          aria-hidden={shown(r.time) ? undefined : 'true'}
++          onclick={() => openRelease(lane.project.id, lane.sprintOf(r.release.name))}
++          ><span class="tl-diamond"></span>{#if named.has(i)}<span class="tl-release-name">{r.release.name}</span
++            >{/if}</button
++        >
++      {/each}
++    {/snippet}
++  {/each}
++{/snippet}
+diff --git a/dashboard/src/lib/timeline/TimelineFrame.svelte b/dashboard/src/lib/timeline/TimelineFrame.svelte
+new file mode 100644
+index 00000000..fd9d3088
+--- /dev/null
++++ b/dashboard/src/lib/timeline/TimelineFrame.svelte
+@@ -0,0 +1,353 @@
++<script lang="ts" generics="T extends { from: string; to: string }">
++  // A timeline's frame (docs/timeline-design.md §3; a project's, ATM-817, and All projects', ATM-818): the window and
++  // its controls, atm's answer for it, the lanes' grid with its axis, the now line and the future dimmed, and moving
++  // in time. The window is in the address (`?range=year`, or `?from=&to=` once zoomed or panned): the presets pick
++  // one, Ctrl/⌘ + the wheel (or a pinch) zooms around the pointer, a drag or a sideways scroll pans, and the keys do
++  // both (← → pan, + − zoom, Home to now). A line follows the pointer, with its time on the axis. atm is asked for
++  // three windows' worth around the one shown, so a pan within them asks for nothing. The page gives the lanes.
++  //
++  // Fast to move (CR-222): each event's place is worked out once per answer, as hours from the answer's start in a CSS
++  // variable (`--t`, and `--e` where it ends), on a strip per lane as wide as the answer. A pan moves the strips (a
++  // transform), a zoom widens them; nothing per event runs, nor is restyled, while the window moves.
++  import { onDestroy, untrack, type Snippet } from 'svelte';
++  import type { Validators } from '../api/http';
++  import { formatWhen } from '../format';
++  import { latest } from '../latest';
++  import { currentAddress, navigate } from '../navigation';
++  import {
++    bucketFor,
++    panTimeline,
++    RANGE_LABELS,
++    RANGE_NAMES,
++    timelineTicks,
++    timelineWindowOf,
++    towardNow,
++    windowText,
++    withTimelineWindow,
++    zoomTimeline,
++    type Bucket,
++    type RangeName,
++    type TimelineView,
++  } from '../project-timeline';
++  import { dashboard } from '../state.svelte';
++  import type { TimeWindow } from '../time-window';
++
++  /** What a read of the answer gives: nothing new, or the answer */
++  type Read = { unchanged: true } | { unchanged: false; data: T; validators: Validators };
++
++  let {
++    scope,
++    earliest,
++    bucketed,
++    read,
++    isEmpty,
++    lanes: drawLanes,
++    controls,
++    hint,
++  }: {
++    /** What the timeline is of (a project, or All's projects): another asks again; none, nothing is asked */
++    scope: string | null;
++    /** The first time there is anything (All starts there) */
++    earliest: number | null;
++    /** Whether atm sums the tasks per day or week once the window is wide */
++    bucketed: boolean;
++    /** atm's answer for a window (ISO times, whole seconds), conditionally on `since` */
++    read: (from: string, to: string, bucket: Bucket | null, since?: Validators) => Promise<Read>;
++    /** Whether nothing of the answer is in the window shown */
++    isEmpty: (data: T, view: TimelineView<T>) => boolean;
++    /** The lanes: each a label and a track, given the view, the strip to put a lane's events on, and its gridlines */
++    lanes: Snippet<[TimelineView<T>, Snippet<[Snippet]>, Snippet]>;
++    /** More of the toolbar, after the window's dates */
++    controls?: Snippet;
++    /** The line under the lanes */
++    hint: Snippet;
++  } = $props();
++
++  const ZOOM_STEP = 1.5;
++  const DRAG_THRESHOLD = 4;
++  const HOUR = 3_600_000;
++
++  // Now, to the minute: the line moves, and a preset's window with it
++  let clock = $state(Date.now());
++  const ticker = setInterval(() => (clock = Date.now()), 60_000);
++  onDestroy(() => clearInterval(ticker));
++  const now = $derived(clock);
++
++  const addressed = $derived(timelineWindowOf(dashboard.address, now, earliest));
++  // While a drag or the wheel moves it, the window is the page's own; written to the address once it rests
++  let moving = $state<TimeWindow | null>(null);
++  const win = $derived<TimeWindow>(moving ?? addressed);
++  const span = $derived(win.end - win.start);
++  const pos = (t: number) => ((t - win.start) / span) * 100;
++  const nowAt = $derived(pos(now));
++  // The axis's dates; one under the now label is left out, so the two don't overlap
++  const ticks = $derived(timelineTicks(win.start, win.end).filter((t) => Math.abs(pos(t.t) - nowAt) > 4));
++
++  let settle: ReturnType<typeof setTimeout> | undefined;
++  /** Show `next` now; write it to the address (in place: no entry for Back per step) once it rests */
++  function moveTo(next: TimeWindow) {
++    moving = next;
++    clearTimeout(settle);
++    settle = setTimeout(() => {
++      navigate(withTimelineWindow(currentAddress(), next), { replace: true });
++      moving = null;
++    }, 400);
++  }
++  onDestroy(() => clearTimeout(settle));
++  function choose(range: RangeName) {
++    clearTimeout(settle);
++    moving = null;
++    navigate(withTimelineWindow(currentAddress(), range));
++  }
++  const zoomBy = (factor: number, anchor = 0.5) => moveTo(zoomTimeline(win, factor, anchor, now));
++  const panBy = (delta: number) => moveTo(panTimeline(win, delta, now));
++
++  // The data: atm's answer for what the window covers, the window and one more on each side; asked again only when
++  // the window rests outside it, wants another bucket, or is much narrower; and every 30 s while in view (a 304 while
++  // unchanged)
++  let data = $state.raw<T | null>(null);
++  let problem = $state<string | null>(null);
++  let validators: Validators | undefined;
++  let asked = '';
++  const loads = latest();
++  // To the minute, so a window asked again within it is the same request; whole seconds, as atm reads a time
++  const minute = (t: number) => new Date(Math.round(t / 60_000) * 60_000).toISOString().replace('.000Z', 'Z');
++  let cover: { scope: string | null; from: number; to: number; bucket: Bucket | null } | null = null;
++  const request = $derived.by(() => {
++    const w = addressed;
++    const wide = w.end - w.start;
++    const bucket = bucketed ? bucketFor(wide) : null;
++    const c = cover;
++    if (!c || c.scope !== scope || c.bucket !== bucket || w.start < c.from || w.end > c.to || c.to - c.from > 5 * wide)
++      cover = { scope, from: w.start - wide, to: w.end + wide, bucket };
++    return { scope, from: minute(cover!.from), to: minute(cover!.to), bucket: cover!.bucket };
++  });
++  async function load() {
++    const { scope: of, from, to, bucket } = request;
++    if (of === null) return;
++    const key = JSON.stringify([of, from, to, bucket]);
++    if (key !== asked) validators = undefined;
++    asked = key;
++    const ask = loads.ask();
++    try {
++      const result = await read(from, to, bucket, validators);
++      if (!ask.current()) return;
++      problem = null;
++      if (!result.unchanged) [data, validators] = [result.data, result.validators];
++    } catch (e) {
++      if (ask.current()) problem = `The timeline couldn’t be read: ${(e as Error).message}`;
++    } finally {
++      ask.done();
++    }
++  }
++  // Asked again only when the request does: a text, so the same window anew asks nothing
++  const requestKey = $derived(JSON.stringify(request));
++  $effect(() => {
++    void requestKey;
++    untrack(() => void load());
++  });
++  const poll = setInterval(() => document.visibilityState === 'visible' && void load(), 30_000);
++  onDestroy(() => clearInterval(poll));
++
++  // Each event's place, once per answer: hours from the answer's start, as a share of the answer (`--cover` hours).
++  // A lane's events are on a strip as wide as the answer, moved (a transform) and sized against the window shown
++  const base = $derived(data ? Date.parse(data.from) : 0);
++  const hours = (t: number) => ((t - base) / HOUR).toFixed(4);
++  /** How long the answer is */
++  const answered = $derived(data ? Math.max(HOUR, Date.parse(data.to) - base) : HOUR);
++  const coverHours = $derived((answered / HOUR).toFixed(4));
++  const nowHours = $derived(hours(now));
++  const stripWidth = $derived(`${((answered / span) * 100).toFixed(4)}%`);
++  const stripShift = $derived(`translateX(${(((base - win.start) / answered) * 100).toFixed(4)}%)`);
++  /** Whether a span (or a moment) is in the window shown once it rests: the rest is outside, so not walked by Tab */
++  const shown = (start: number, end = start) => end >= addressed.start && start <= addressed.end;
++
++  // The lanes' width, for the names that fit (CR-222: close ones drew their names over each other)
++  let trackPx = $state(0);
++  // One object, read through getters: a lane depends on what of it it reads, so a pan (a new span) redoes only what
++  // reads the span, never every event
++  const view: TimelineView<T> = {
++    get data() {
++      return data;
++    },
++    get now() {
++      return now;
++    },
++    get span() {
++      return span;
++    },
++    get trackPx() {
++      return trackPx;
++    },
++    hours,
++    shown,
++    moveTo,
++  };
++  const empty = $derived(!!data && isEmpty(data, view));
++
++  // Drag the lanes to pan: only after a real drag, so a click on an event still opens it
++  let lanes = $state<HTMLElement>();
++  let axis = $state<HTMLElement>();
++  let drag: { sx: number; win: TimeWindow; id: number; moved: boolean } | null = null;
++  let panning = $state(false);
++  let suppressClick = false;
++  const trackWidth = () => axis?.getBoundingClientRect().width || 1;
++  const ratio = (clientX: number) => {
++    const r = axis!.getBoundingClientRect();
++    return Math.min(1, Math.max(0, (clientX - r.left) / (r.width || 1)));
++  };
++
++  // The line under the pointer (CR-222): where it is over the lanes, and its time
++  let pointer = $state<{ x: number; time: number } | null>(null);
++  function follow(e: PointerEvent) {
++    if (!axis || !lanes) return;
++    const track = axis.getBoundingClientRect();
++    if (e.clientX < track.left || e.clientX > track.right) {
++      pointer = null;
++      return;
++    }
++    const share = (e.clientX - track.left) / (track.width || 1);
++    pointer = { x: e.clientX - lanes.getBoundingClientRect().left, time: win.start + share * span };
++  }
++
++  function onPointerDown(e: PointerEvent) {
++    if (e.button !== 0 || !(e.target as Element).closest('.tl-track, .tl-axis')) return;
++    drag = { sx: e.clientX, win, id: e.pointerId, moved: false };
++  }
++  function onPointerMove(e: PointerEvent) {
++    follow(e);
++    if (!drag || e.pointerId !== drag.id) return;
++    const dx = e.clientX - drag.sx;
++    if (!drag.moved) {
++      if (Math.abs(dx) < DRAG_THRESHOLD) return;
++      drag.moved = true;
++      lanes!.setPointerCapture(e.pointerId);
++      panning = true;
++    }
++    moveTo(panTimeline(drag.win, (-dx / trackWidth()) * (drag.win.end - drag.win.start), now));
++  }
++  function endDrag() {
++    if (drag?.moved) {
++      suppressClick = true;
++      setTimeout(() => (suppressClick = false), 0);
++    }
++    drag = null;
++    panning = false;
++  }
++  function onClickCapture(e: MouseEvent) {
++    if (!suppressClick) return;
++    e.stopPropagation();
++    e.preventDefault();
++  }
++
++  // Ctrl/⌘ + the wheel (and a pinch) zooms around the pointer; a sideways scroll pans; a plain wheel scrolls the page.
++  // Not passive, to keep the page from zooming
++  $effect(() => {
++    const el = lanes;
++    if (!el) return;
++    const onWheel = (e: WheelEvent) => {
++      if (e.ctrlKey || e.metaKey) {
++        e.preventDefault();
++        zoomBy(Math.exp(-e.deltaY * 0.004), ratio(e.clientX));
++      } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
++        e.preventDefault();
++        const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
++        panBy((dx / trackWidth()) * span);
++      }
++    };
++    el.addEventListener('wheel', onWheel, { passive: false });
++    return () => el.removeEventListener('wheel', onWheel);
++  });
++
++  function onKeydown(e: KeyboardEvent) {
++    if (e.ctrlKey || e.metaKey || e.altKey) return;
++    const keys: Record<string, () => void> = {
++      '+': () => zoomBy(ZOOM_STEP),
++      '=': () => zoomBy(ZOOM_STEP),
++      '-': () => zoomBy(1 / ZOOM_STEP),
++      ArrowLeft: () => panBy(-span / 5),
++      ArrowRight: () => panBy(span / 5),
++      Home: () => moveTo(towardNow(win, now)),
++    };
++    if (!keys[e.key]) return;
++    e.preventDefault();
++    keys[e.key]();
++  }
++
++  const range = $derived(moving ? null : addressed.range);
++</script>
++
++{#snippet backdrop()}
++  {#each ticks as tick (tick.t)}<span class="agents-gridline" style:left="{pos(tick.t)}%"></span>{/each}
++{/snippet}
++<!-- A lane's events, on a strip as wide as atm's answer: a pan moves the strip, a zoom widens it -->
++{#snippet strip(events: Snippet)}
++  <div class="tl-strip" style:width={stripWidth} style:transform={stripShift} style:--cover={coverHours}>
++    {@render events()}
++    <span class="tl-future" style:--n={nowHours}></span>
++    <span class="tl-now" style:--n={nowHours}></span>
++  </div>
++{/snippet}
++
++<div class="tl-view" id="timeline">
++  <div class="agents-toolbar tl-toolbar">
++    <span class="agents-range" id="timeline-range">{windowText(win)}</span>
++    {@render controls?.()}
++    <div class="graph-controls agents-controls" id="timeline-controls">
++      <span class="agents-presets" role="group" aria-label="Show">
++        {#each RANGE_NAMES as name (name)}
++          <button
++            class:active={range === name}
++            aria-pressed={range === name}
++            data-range={name}
++            onclick={() => choose(name)}>{RANGE_LABELS[name]}</button
++          >
++        {/each}
++      </span>
++      <button title="Zoom out (-)" aria-label="Zoom out" onclick={() => zoomBy(1 / ZOOM_STEP)}>&minus;</button>
++      <button title="Zoom in (+)" aria-label="Zoom in" onclick={() => zoomBy(ZOOM_STEP)}>+</button>
++      <button title="Back to now (Home)" id="timeline-now" onclick={() => moveTo(towardNow(win, now))}>Now</button>
++    </div>
++  </div>
++  {#if problem}<p class="tl-problem" role="alert">{problem}</p>{/if}
++
++  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
++  <div
++    class="tl-lanes"
++    class:panning
++    bind:this={lanes}
++    tabindex="0"
++    role="region"
++    aria-label="Timeline. Left and right arrows move in time, plus and minus zoom, Home goes back to now; Tab walks the events."
++    aria-busy={!data}
++    onpointerdown={onPointerDown}
++    onpointermove={onPointerMove}
++    onpointerleave={() => (pointer = null)}
++    onpointerup={endDrag}
++    onpointercancel={endDrag}
++    onclickcapture={onClickCapture}
++    onkeydown={onKeydown}
++  >
++    {@render drawLanes(view, strip, backdrop)}
++
++    <div class="tl-label"></div>
++    <div class="tl-axis" bind:this={axis} bind:clientWidth={trackPx}>
++      {#each ticks as tick (tick.t)}
++        <span
++          class="agents-tick"
++          style:left="{pos(tick.t)}%"
++          style:transform="translateX(-{pos(tick.t) < 4 ? 0 : pos(tick.t) > 96 ? 100 : 50}%)">{tick.label}</span
++        >
++      {/each}
++      {#if nowAt >= 0 && nowAt <= 100}<span class="tl-now-label" id="timeline-now-label" style:left="{nowAt}%">now</span
++        >{/if}
++    </div>
++    {#if pointer}
++      <div class="tl-pointer" id="timeline-pointer" style:left="{pointer.x}px" aria-hidden="true">
++        <span class="tl-pointer-time">{formatWhen(pointer.time, now)}</span>
++      </div>
++    {/if}
++  </div>
++  {#if empty}<p class="agents-empty tl-empty" id="timeline-empty">Nothing happened in this window.</p>{/if}
++  <div class="agents-hint">{@render hint()}</div>
++</div>
+diff --git a/dashboard/src/lib/timeline/TimelinePage.svelte b/dashboard/src/lib/timeline/TimelinePage.svelte
+index b3afc258..3aa1e901 100644
+--- a/dashboard/src/lib/timeline/TimelinePage.svelte
++++ b/dashboard/src/lib/timeline/TimelinePage.svelte
+@@ -1,64 +1,36 @@
+ <script lang="ts">
+   // A project's Timeline, Analysis's third sub-tab (docs/timeline-design.md §2–§3, ATM-817): its sprints, releases,
+   // tasks started and done, reviews and inbox over one time axis, newest at the right, a labeled line for now and the
+-  // future dimmed. The window is in the address (`?range=year`, or `?from=&to=` once zoomed or panned): the presets
+-  // pick one, Ctrl/⌘ + the wheel (or a pinch) zooms around the pointer, a drag or a sideways scroll pans, and the keys
+-  // do both (← → pan, + − zoom, Home to now). A line follows the pointer, with its time on the axis. atm answers three
+-  // windows' worth around the one shown (ATM-816), the tasks summed per day or week once it is wide, so a pan within
+-  // them asks for nothing. Each event is a button: its hover text says what, when and which, and a click opens it.
+-  //
+-  // Fast to move (CR-222): each event's place is worked out once per answer, as hours from the answer's start in a CSS
+-  // variable (`--t`, and `--e` where it ends), on a strip per lane as wide as the answer. A pan moves the strips (a
+-  // transform), a zoom widens them; nothing per event runs, nor is restyled, while the window moves.
+-  import { onDestroy, untrack, type Snippet } from 'svelte';
++  // future dimmed. The frame (TimelineFrame) has the window, moving in time and atm's answer; these are the lanes.
++  // Each event is a button: its hover text says what, when and which, and a click opens it.
++  import type { Snippet } from 'svelte';
+   import { reviewPageOf } from '../address';
+-  import type { Validators } from '../api/http';
+   import { loadTimeline } from '../api/timeline';
+-  import { formatWhen } from '../format';
+-  import { latest } from '../latest';
+   import { currentAddress, navigate } from '../navigation';
+   import {
+-    bucketFor,
+     inboxText,
+     isTaskCount,
+     packRows,
+-    panTimeline,
+-    RANGE_LABELS,
+-    RANGE_NAMES,
+     releaseText,
+     reviewText,
+     shownNames,
+     sprintText,
+     taskCountText,
+     taskEventText,
+-    timelineTicks,
+-    timelineWindowOf,
+-    towardNow,
+-    windowText,
+-    withTimelineWindow,
+-    zoomTimeline,
+     type Bucket,
+-    type RangeName,
+     type Timeline,
+     type TimelineTaskCount,
+     type TimelineTaskEvent,
++    type TimelineView,
+   } from '../project-timeline';
+   import { withTask } from '../routes';
+   import { sprintBoardAddress } from '../sprint-param';
+   import { dashboard } from '../state.svelte';
+   import { projectPage } from '../tabs';
+-  import type { TimeWindow } from '../time-window';
+-
+-  const ZOOM_STEP = 1.5;
+-  const DRAG_THRESHOLD = 4;
+-  const HOUR = 3_600_000;
+-  const DAY = 24 * HOUR;
++  import type { Validators } from '../api/http';
++  import TimelineFrame from './TimelineFrame.svelte';
+ 
+-  // Now, to the minute: the line moves, and a preset's window with it
+-  let clock = $state(Date.now());
+-  const ticker = setInterval(() => (clock = Date.now()), 60_000);
+-  onDestroy(() => clearInterval(ticker));
+-  const now = $derived(clock);
++  const DAY = 86_400_000;
+ 
+   /** The project's first task (All starts there) */
+   const earliest = $derived.by(() => {
+@@ -69,113 +41,33 @@
+     }
+     return Number.isFinite(first) ? first : null;
+   });
+-  const addressed = $derived(timelineWindowOf(dashboard.address, now, earliest));
+-  // While a drag or the wheel moves it, the window is the page's own; written to the address once it rests
+-  let moving = $state<TimeWindow | null>(null);
+-  const win = $derived<TimeWindow>(moving ?? addressed);
+-  const span = $derived(win.end - win.start);
+-  const pos = (t: number) => ((t - win.start) / span) * 100;
+-  const nowAt = $derived(pos(now));
+-  // The axis's dates; one under the now label is left out, so the two don't overlap
+-  const ticks = $derived(timelineTicks(win.start, win.end).filter((t) => Math.abs(pos(t.t) - nowAt) > 4));
+ 
+-  let settle: ReturnType<typeof setTimeout> | undefined;
+-  /** Show `next` now; write it to the address (in place: no entry for Back per step) once it rests */
+-  function moveTo(next: TimeWindow) {
+-    moving = next;
+-    clearTimeout(settle);
+-    settle = setTimeout(() => {
+-      navigate(withTimelineWindow(currentAddress(), next), { replace: true });
+-      moving = null;
+-    }, 400);
++  async function read(from: string, to: string, bucket: Bucket | null, since?: Validators) {
++    const result = await loadTimeline(dashboard.projectId!, from, to, bucket, undefined, since);
++    return result.unchanged
++      ? result
++      : { unchanged: false as const, data: result.timeline, validators: result.validators };
+   }
+-  onDestroy(() => clearTimeout(settle));
+-  function choose(range: RangeName) {
+-    clearTimeout(settle);
+-    moving = null;
+-    navigate(withTimelineWindow(currentAddress(), range));
+-  }
+-  const zoomBy = (factor: number, anchor = 0.5) => moveTo(zoomTimeline(win, factor, anchor, now));
+-  const panBy = (delta: number) => moveTo(panTimeline(win, delta, now));
+-
+-  // The data: atm's answer for what the window covers, the window and one more on each side; asked again only when
+-  // the window rests outside it, wants another bucket, or is much narrower; and every 30 s while in view (a 304 while
+-  // unchanged)
+-  let timeline = $state.raw<Timeline | null>(null);
+-  let problem = $state<string | null>(null);
+-  let validators: Validators | undefined;
+-  let asked = '';
+-  const loads = latest();
+-  // To the minute, so a window asked again within it is the same request; whole seconds, as atm reads a time
+-  const minute = (t: number) => new Date(Math.round(t / 60_000) * 60_000).toISOString().replace('.000Z', 'Z');
+-  let cover: { project: string | null; from: number; to: number; bucket: Bucket | null } | null = null;
+-  const request = $derived.by(() => {
+-    const w = addressed;
+-    const wide = w.end - w.start;
+-    const bucket = bucketFor(wide);
+-    const project = dashboard.projectId;
+-    const c = cover;
+-    if (
+-      !c ||
+-      c.project !== project ||
+-      c.bucket !== bucket ||
+-      w.start < c.from ||
+-      w.end > c.to ||
+-      c.to - c.from > 5 * wide
+-    )
+-      cover = { project, from: w.start - wide, to: w.end + wide, bucket };
+-    return { project, from: minute(cover!.from), to: minute(cover!.to), bucket: cover!.bucket };
+-  });
+-  async function load() {
+-    const { project, from, to, bucket } = request;
+-    if (!project) return;
+-    const key = JSON.stringify([project, from, to, bucket]);
+-    if (key !== asked) validators = undefined;
+-    asked = key;
+-    const ask = loads.ask();
+-    try {
+-      const result = await loadTimeline(project, from, to, bucket, undefined, validators);
+-      if (!ask.current()) return;
+-      problem = null;
+-      if (!result.unchanged) [timeline, validators] = [result.timeline, result.validators];
+-    } catch (e) {
+-      if (ask.current()) problem = `The timeline couldn’t be read: ${(e as Error).message}`;
+-    } finally {
+-      ask.done();
+-    }
+-  }
+-  // Asked again only when the request does: a text, so the same window anew asks nothing
+-  const requestKey = $derived(JSON.stringify(request));
+-  $effect(() => {
+-    void requestKey;
+-    untrack(() => void load());
+-  });
+-  const poll = setInterval(() => document.visibilityState === 'visible' && void load(), 30_000);
+-  onDestroy(() => clearInterval(poll));
+ 
+   const at = (iso: string) => Date.parse(iso);
+-  // Each event's place, once per answer: hours from the answer's start, as a share of the answer (`--cover` hours).
+-  // A lane's events are on a strip as wide as the answer, moved (a transform) and sized against the window shown
+-  const base = $derived(timeline ? at(timeline.from) : 0);
+-  const hours = (t: number) => ((t - base) / HOUR).toFixed(4);
+-  /** How long the answer is */
+-  const answered = $derived(timeline ? Math.max(HOUR, at(timeline.to) - base) : HOUR);
+-  const coverHours = $derived((answered / HOUR).toFixed(4));
+-  const nowHours = $derived(hours(now));
+-  const stripWidth = $derived(`${((answered / span) * 100).toFixed(4)}%`);
+-  const stripShift = $derived(`translateX(${(((base - win.start) / answered) * 100).toFixed(4)}%)`);
+-  /** Whether a span (or a moment) is in the window shown once it rests: the rest is outside, so not walked by Tab */
+-  const shown = (start: number, end = start) => end >= addressed.start && start <= addressed.end;
+ 
+-  const sprints = $derived(
+-    packRows(timeline?.sprints ?? [], (s) => [at(s.start), s.end ? at(s.end) : now], 3).map(({ item, row }) => {
+-      const [start, end] = [at(item.start), item.end ? at(item.end) : now];
+-      return { sprint: item, row, start, end, t: hours(start), e: hours(end), text: sprintText(item, now) };
+-    }),
+-  );
+-  const sprintRows = $derived(Math.max(1, ...sprints.map((s) => s.row + 1)));
+-  const reviews = $derived(
+-    packRows(timeline?.reviews ?? [], (r) => [at(r.opened), r.decided ? at(r.decided) : now], 4).map(
++  /** Each lane's events, placed: once per answer (and per minute, for what runs to now), kept, so the lanes and whether
++   * the window is empty share it, and a new window lays out nothing again */
++  let kept: { data: Timeline | null; now: number; lanes: ReturnType<typeof layOut> } | null = null;
++  function laid(view: TimelineView<Timeline>) {
++    const { data, now } = view;
++    if (kept?.data !== data || kept.now !== now) kept = { data, now, lanes: layOut(view) };
++    return kept.lanes;
++  }
++  function layOut(view: TimelineView<Timeline>) {
++    const { data, now, hours } = view;
++    const sprints = packRows(data?.sprints ?? [], (s) => [at(s.start), s.end ? at(s.end) : now], 3).map(
++      ({ item, row }) => {
++        const [start, end] = [at(item.start), item.end ? at(item.end) : now];
++        return { sprint: item, row, start, end, t: hours(start), e: hours(end), text: sprintText(item, now) };
++      },
++    );
++    const reviews = packRows(data?.reviews ?? [], (r) => [at(r.opened), r.decided ? at(r.decided) : now], 4).map(
+       ({ item, row }) => {
+         const [start, end] = [at(item.opened), item.decided ? at(item.decided) : now];
+         const length = Math.max(1, end - start);
+@@ -191,64 +83,59 @@
+           rounds: item.rounds.map((r) => (((at(r) - start) / length) * 100).toFixed(2)),
+         };
+       },
+-    ),
+-  );
+-  const reviewRows = $derived(Math.max(1, ...reviews.map((r) => r.row + 1)));
+-  const taskEvents = $derived(
+-    (timeline?.tasks ?? [])
++    );
++    const taskEvents = (data?.tasks ?? [])
+       .filter((t): t is TimelineTaskEvent => !isTaskCount(t))
+-      .map((event) => ({ event, time: at(event.at), t: hours(at(event.at)), text: taskEventText(event, now) })),
+-  );
+-  const bucketSpan = $derived(timeline?.bucket === 'week' ? 7 * DAY : DAY);
+-  const taskCounts = $derived.by(() => {
+-    const counts = (timeline?.tasks ?? []).filter((t): t is TimelineTaskCount => isTaskCount(t));
++      .map((event) => ({ event, time: at(event.at), t: hours(at(event.at)), text: taskEventText(event, now) }));
++    const bucketSpan = data?.bucket === 'week' ? 7 * DAY : DAY;
++    const counts = (data?.tasks ?? []).filter((t): t is TimelineTaskCount => isTaskCount(t));
+     const most = Math.max(1, ...counts.map((c) => c.started + c.done));
+-    const bucket = timeline?.bucket ?? 'day';
+-    return counts.map((count) => ({
++    const taskCounts = counts.map((count) => ({
+       count,
+       start: at(count.start),
+       t: hours(at(count.start)),
+       e: hours(at(count.start) + bucketSpan),
+       done: count.done / most,
+       started: count.started / most,
+-      text: taskCountText(count, bucket),
++      text: taskCountText(count, data?.bucket ?? 'day'),
+     }));
+-  });
+-  const releases = $derived(
+-    (timeline?.releases ?? []).map((release) => ({
++    const releases = (data?.releases ?? []).map((release) => ({
+       release,
+       time: at(release.at),
+       t: hours(at(release.at)),
+       text: releaseText(release, now),
+-    })),
+-  );
+-  const inbox = $derived(
+-    (timeline?.inbox ?? []).map((item) => ({
++    }));
++    const inbox = (data?.inbox ?? []).map((item) => ({
+       item,
+       time: at(item.at),
+       t: hours(at(item.at)),
+       text: inboxText(item, now),
+-    })),
+-  );
+-  const empty = $derived(
+-    !!timeline &&
+-      !sprints.some((s) => shown(s.start, s.end)) &&
+-      !reviews.some((r) => shown(r.start, r.end)) &&
+-      !taskEvents.some((e) => shown(e.time)) &&
+-      !taskCounts.some((c) => shown(c.start, c.start + bucketSpan)) &&
+-      !releases.some((r) => shown(r.time)) &&
+-      !inbox.some((i) => shown(i.time)),
+-  );
++    }));
++    return {
++      sprints,
++      sprintRows: Math.max(1, ...sprints.map((s) => s.row + 1)),
++      reviews,
++      reviewRows: Math.max(1, ...reviews.map((r) => r.row + 1)),
++      taskEvents,
++      taskCounts,
++      bucketSpan,
++      releases,
++      inbox,
++    };
++  }
+ 
+-  // The lanes' width, for the release names that fit (CR-222: close ones drew their names over each other)
+-  let trackPx = $state(0);
+-  const named = $derived(
+-    shownNames(
+-      releases.map((r) => r.time),
+-      span,
+-      trackPx,
+-    ),
+-  );
++  function isEmpty(_: Timeline, view: TimelineView<Timeline>) {
++    const l = laid(view);
++    const { shown } = view;
++    return (
++      !l.sprints.some((s) => shown(s.start, s.end)) &&
++      !l.reviews.some((r) => shown(r.start, r.end)) &&
++      !l.taskEvents.some((e) => shown(e.time)) &&
++      !l.taskCounts.some((c) => shown(c.start, c.start + l.bucketSpan)) &&
++      !l.releases.some((r) => shown(r.time)) &&
++      !l.inbox.some((i) => shown(i.time))
++    );
++  }
+ 
+   // Clicks open what an event is, in place, as a link in the tab does
+   const go = (address: string) => navigate(address);
+@@ -257,315 +144,157 @@
+     else go(withTask(currentAddress(), key));
+   }
+   const openSprint = (id: string) => go(sprintBoardAddress(currentAddress(), id));
+-  function openRelease(name: string) {
++  function openRelease(timeline: Timeline | null, name: string) {
+     const sprint = timeline?.sprints.find((s) => s.release === name);
+     go(sprint ? sprintBoardAddress(currentAddress(), sprint.id) : projectPage(currentAddress(), 'progress'));
+   }
+   const openReview = (reference: string) =>
+     dashboard.projectId && go(reviewPageOf(currentAddress(), dashboard.projectId, reference));
+   const openInbox = () => go(projectPage(currentAddress(), 'inbox'));
+-  /** A bucket's bar opens its day or week */
+-  const openBucket = (start: number) => moveTo({ start, end: start + bucketSpan });
+-
+-  // Drag the lanes to pan: only after a real drag, so a click on an event still opens it
+-  let lanes = $state<HTMLElement>();
+-  let axis = $state<HTMLElement>();
+-  let drag: { sx: number; win: TimeWindow; id: number; moved: boolean } | null = null;
+-  let panning = $state(false);
+-  let suppressClick = false;
+-  const trackWidth = () => axis?.getBoundingClientRect().width || 1;
+-  const ratio = (clientX: number) => {
+-    const r = axis!.getBoundingClientRect();
+-    return Math.min(1, Math.max(0, (clientX - r.left) / (r.width || 1)));
+-  };
+-
+-  // The line under the pointer (CR-222): where it is over the lanes, and its time
+-  let pointer = $state<{ x: number; time: number } | null>(null);
+-  function follow(e: PointerEvent) {
+-    if (!axis || !lanes) return;
+-    const track = axis.getBoundingClientRect();
+-    if (e.clientX < track.left || e.clientX > track.right) {
+-      pointer = null;
+-      return;
+-    }
+-    const share = (e.clientX - track.left) / (track.width || 1);
+-    pointer = { x: e.clientX - lanes.getBoundingClientRect().left, time: win.start + share * span };
+-  }
+-
+-  function onPointerDown(e: PointerEvent) {
+-    if (e.button !== 0 || !(e.target as Element).closest('.tl-track, .tl-axis')) return;
+-    drag = { sx: e.clientX, win, id: e.pointerId, moved: false };
+-  }
+-  function onPointerMove(e: PointerEvent) {
+-    follow(e);
+-    if (!drag || e.pointerId !== drag.id) return;
+-    const dx = e.clientX - drag.sx;
+-    if (!drag.moved) {
+-      if (Math.abs(dx) < DRAG_THRESHOLD) return;
+-      drag.moved = true;
+-      lanes!.setPointerCapture(e.pointerId);
+-      panning = true;
+-    }
+-    moveTo(panTimeline(drag.win, (-dx / trackWidth()) * (drag.win.end - drag.win.start), now));
+-  }
+-  function endDrag() {
+-    if (drag?.moved) {
+-      suppressClick = true;
+-      setTimeout(() => (suppressClick = false), 0);
+-    }
+-    drag = null;
+-    panning = false;
+-  }
+-  function onClickCapture(e: MouseEvent) {
+-    if (!suppressClick) return;
+-    e.stopPropagation();
+-    e.preventDefault();
+-  }
+-
+-  // Ctrl/⌘ + the wheel (and a pinch) zooms around the pointer; a sideways scroll pans; a plain wheel scrolls the page.
+-  // Not passive, to keep the page from zooming
+-  $effect(() => {
+-    const el = lanes;
+-    if (!el) return;
+-    const onWheel = (e: WheelEvent) => {
+-      if (e.ctrlKey || e.metaKey) {
+-        e.preventDefault();
+-        zoomBy(Math.exp(-e.deltaY * 0.004), ratio(e.clientX));
+-      } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
+-        e.preventDefault();
+-        const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+-        panBy((dx / trackWidth()) * span);
+-      }
+-    };
+-    el.addEventListener('wheel', onWheel, { passive: false });
+-    return () => el.removeEventListener('wheel', onWheel);
+-  });
+-
+-  function onKeydown(e: KeyboardEvent) {
+-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+-    const keys: Record<string, () => void> = {
+-      '+': () => zoomBy(ZOOM_STEP),
+-      '=': () => zoomBy(ZOOM_STEP),
+-      '-': () => zoomBy(1 / ZOOM_STEP),
+-      ArrowLeft: () => panBy(-span / 5),
+-      ArrowRight: () => panBy(span / 5),
+-      Home: () => moveTo(towardNow(win, now)),
+-    };
+-    if (!keys[e.key]) return;
+-    e.preventDefault();
+-    keys[e.key]();
+-  }
+-
+-  const range = $derived(moving ? null : addressed.range);
+ </script>
+ 
+-<div class="tl-view" id="timeline">
+-  <div class="agents-toolbar tl-toolbar">
+-    <span class="agents-range" id="timeline-range">{windowText(win)}</span>
+-    <div class="graph-controls agents-controls" id="timeline-controls">
+-      <span class="agents-presets" role="group" aria-label="Show">
+-        {#each RANGE_NAMES as name (name)}
+-          <button
+-            class:active={range === name}
+-            aria-pressed={range === name}
+-            data-range={name}
+-            onclick={() => choose(name)}>{RANGE_LABELS[name]}</button
+-          >
+-        {/each}
+-      </span>
+-      <button title="Zoom out (-)" aria-label="Zoom out" onclick={() => zoomBy(1 / ZOOM_STEP)}>&minus;</button>
+-      <button title="Zoom in (+)" aria-label="Zoom in" onclick={() => zoomBy(ZOOM_STEP)}>+</button>
+-      <button title="Back to now (Home)" id="timeline-now" onclick={() => moveTo(towardNow(win, now))}>Now</button>
+-    </div>
+-  </div>
+-  {#if problem}<p class="tl-problem" role="alert">{problem}</p>{/if}
+-
+-  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+-  <div
+-    class="tl-lanes"
+-    class:panning
+-    bind:this={lanes}
+-    tabindex="0"
+-    role="region"
+-    aria-label="Timeline. Left and right arrows move in time, plus and minus zoom, Home goes back to now; Tab walks the events."
+-    aria-busy={!timeline}
+-    onpointerdown={onPointerDown}
+-    onpointermove={onPointerMove}
+-    onpointerleave={() => (pointer = null)}
+-    onpointerup={endDrag}
+-    onpointercancel={endDrag}
+-    onclickcapture={onClickCapture}
+-    onkeydown={onKeydown}
+-  >
+-    {#snippet backdrop()}
+-      {#each ticks as tick (tick.t)}<span class="agents-gridline" style:left="{pos(tick.t)}%"></span>{/each}
+-    {/snippet}
+-    <!-- A lane's events, on a strip as wide as atm's answer: a pan moves the strip, a zoom widens it -->
+-    {#snippet strip(events: Snippet)}
+-      <div class="tl-strip" style:width={stripWidth} style:transform={stripShift} style:--cover={coverHours}>
+-        {@render events()}
+-        <span class="tl-future" style:--n={nowHours}></span>
+-        <span class="tl-now" style:--n={nowHours}></span>
+-      </div>
+-    {/snippet}
++<TimelineFrame scope={dashboard.projectId} {earliest} bucketed {read} {isEmpty} {lanes} {hint} />
+ 
+-    <div class="tl-label" id="tl-label-sprints">Sprints</div>
+-    <div class="tl-track" data-lane="sprints" role="group" aria-labelledby="tl-label-sprints" style:--rows={sprintRows}>
+-      {@render backdrop()}
+-      {@render strip(sprintEvents)}
+-    </div>
+-    {#snippet sprintEvents()}
+-      {#each sprints as s (s.sprint.id)}
+-        <button
+-          class="tl-bar tl-span tl-sprint"
+-          class:planned={s.sprint.state === 'planned'}
+-          class:going={s.sprint.state === 'active'}
+-          data-sprint={s.sprint.id}
+-          style:--t={s.t}
+-          style:--e={s.e}
+-          style:--row={s.row}
+-          title={s.text}
+-          aria-label={s.text}
+-          tabindex={shown(s.start, s.end) ? 0 : -1}
+-          aria-hidden={shown(s.start, s.end) ? undefined : 'true'}
+-          onclick={() => openSprint(s.sprint.id)}><span class="tl-bar-label">{s.sprint.name}</span></button
+-        >
+-      {/each}
+-    {/snippet}
++{#snippet hint()}
++  Drag the lanes to move in time &middot; Ctrl/&#8984; + scroll to zoom &middot; a day's or a week's bar opens it
++{/snippet}
+ 
+-    <div class="tl-label" id="tl-label-releases">Releases</div>
+-    <div
+-      class="tl-track"
+-      data-lane="releases"
+-      role="group"
+-      aria-labelledby="tl-label-releases"
+-      bind:clientWidth={trackPx}
+-    >
+-      {@render backdrop()}
+-      {@render strip(releaseEvents)}
+-    </div>
+-    {#snippet releaseEvents()}
+-      {#each releases as r, i (r.release.id + r.release.at)}
+-        <button
+-          class="tl-release tl-at"
+-          class:planned={r.release.planned}
+-          data-release={r.release.name}
+-          style:--t={r.t}
+-          title={r.text}
+-          aria-label={r.text}
+-          tabindex={shown(r.time) ? 0 : -1}
+-          aria-hidden={shown(r.time) ? undefined : 'true'}
+-          onclick={() => openRelease(r.release.name)}
+-          ><span class="tl-diamond"></span>{#if named.has(i)}<span class="tl-release-name">{r.release.name}</span
+-            >{/if}</button
+-        >
+-      {/each}
+-    {/snippet}
+-
+-    <div class="tl-label" id="tl-label-tasks">Tasks</div>
+-    <div class="tl-track tl-tasks" data-lane="tasks" role="group" aria-labelledby="tl-label-tasks">
+-      {@render backdrop()}
+-      {@render strip(taskMarks)}
+-    </div>
+-    {#snippet taskMarks()}
+-      {#each taskEvents as e, i (e.event.key + e.event.kind + i)}
+-        <button
+-          class="tl-dot tl-at tl-task"
+-          data-kind={e.event.kind}
+-          data-key={e.event.key}
+-          style:--t={e.t}
+-          title={e.text}
+-          aria-label={e.text}
+-          tabindex={shown(e.time) ? 0 : -1}
+-          aria-hidden={shown(e.time) ? undefined : 'true'}
+-          onclick={() => openTask(e.event.key)}
+-        ></button>
+-      {/each}
+-      {#each taskCounts as c (c.count.start)}
+-        <button
+-          class="tl-count tl-span"
+-          data-start={c.count.start}
+-          style:--t={c.t}
+-          style:--e={c.e}
+-          style:--done={c.done}
+-          style:--started={c.started}
+-          title={c.text}
+-          aria-label={c.text}
+-          tabindex={shown(c.start, c.start + bucketSpan) ? 0 : -1}
+-          aria-hidden={shown(c.start, c.start + bucketSpan) ? undefined : 'true'}
+-          onclick={() => openBucket(c.start)}
+-          ><span class="tl-count-started"></span><span class="tl-count-done"></span></button
+-        >
+-      {/each}
+-    {/snippet}
++{#snippet lanes(view: TimelineView<Timeline>, strip: Snippet<[Snippet]>, backdrop: Snippet)}
++  {@const l = laid(view)}
++  {@const shown = view.shown}
++  {@const named = shownNames(
++    l.releases.map((r) => r.time),
++    view.span,
++    view.trackPx,
++  )}
++  <div class="tl-label" id="tl-label-sprints">Sprints</div>
++  <div class="tl-track" data-lane="sprints" role="group" aria-labelledby="tl-label-sprints" style:--rows={l.sprintRows}>
++    {@render backdrop()}
++    {@render strip(sprintEvents)}
++  </div>
++  {#snippet sprintEvents()}
++    {#each l.sprints as s (s.sprint.id)}
++      <button
++        class="tl-bar tl-span tl-sprint"
++        class:planned={s.sprint.state === 'planned'}
++        class:going={s.sprint.state === 'active'}
++        data-sprint={s.sprint.id}
++        style:--t={s.t}
++        style:--e={s.e}
++        style:--row={s.row}
++        title={s.text}
++        aria-label={s.text}
++        tabindex={shown(s.start, s.end) ? 0 : -1}
++        aria-hidden={shown(s.start, s.end) ? undefined : 'true'}
++        onclick={() => openSprint(s.sprint.id)}><span class="tl-bar-label">{s.sprint.name}</span></button
++      >
++    {/each}
++  {/snippet}
+ 
+-    <div class="tl-label" id="tl-label-reviews">Reviews</div>
+-    <div class="tl-track" data-lane="reviews" role="group" aria-labelledby="tl-label-reviews" style:--rows={reviewRows}>
+-      {@render backdrop()}
+-      {@render strip(reviewEvents)}
+-    </div>
+-    {#snippet reviewEvents()}
+-      {#each reviews as r (r.review.reference)}
+-        <button
+-          class="tl-bar tl-span tl-review"
+-          data-review={r.review.reference}
+-          data-status={r.review.status}
+-          style:--t={r.t}
+-          style:--e={r.e}
+-          style:--row={r.row}
+-          title={r.text}
+-          aria-label={r.text}
+-          tabindex={shown(r.start, r.end) ? 0 : -1}
+-          aria-hidden={shown(r.start, r.end) ? undefined : 'true'}
+-          onclick={() => openReview(r.review.reference)}
+-        >
+-          {#each r.rounds as round, i (i)}<span class="tl-round" style:left="{round}%"></span>{/each}
+-          <span class="tl-bar-label">{r.review.reference}</span>
+-        </button>
+-      {/each}
+-    {/snippet}
++  <div class="tl-label" id="tl-label-releases">Releases</div>
++  <div class="tl-track" data-lane="releases" role="group" aria-labelledby="tl-label-releases">
++    {@render backdrop()}
++    {@render strip(releaseEvents)}
++  </div>
++  {#snippet releaseEvents()}
++    {#each l.releases as r, i (r.release.id + r.release.at)}
++      <button
++        class="tl-release tl-at"
++        class:planned={r.release.planned}
++        data-release={r.release.name}
++        style:--t={r.t}
++        title={r.text}
++        aria-label={r.text}
++        tabindex={shown(r.time) ? 0 : -1}
++        aria-hidden={shown(r.time) ? undefined : 'true'}
++        onclick={() => openRelease(view.data, r.release.name)}
++        ><span class="tl-diamond"></span>{#if named.has(i)}<span class="tl-release-name">{r.release.name}</span
++          >{/if}</button
++      >
++    {/each}
++  {/snippet}
+ 
+-    <div class="tl-label" id="tl-label-inbox">Inbox</div>
+-    <div class="tl-track" data-lane="inbox" role="group" aria-labelledby="tl-label-inbox">
+-      {@render backdrop()}
+-      {@render strip(inboxEvents)}
+-    </div>
+-    {#snippet inboxEvents()}
+-      {#each inbox as entry, i (entry.item.id + entry.item.kind + i)}
+-        <button
+-          class="tl-dot tl-at tl-inbox"
+-          data-kind={entry.item.kind}
+-          data-item={entry.item.id}
+-          style:--t={entry.t}
+-          title={entry.text}
+-          aria-label={entry.text}
+-          tabindex={shown(entry.time) ? 0 : -1}
+-          aria-hidden={shown(entry.time) ? undefined : 'true'}
+-          onclick={openInbox}
+-        ></button>
+-      {/each}
+-    {/snippet}
++  <div class="tl-label" id="tl-label-tasks">Tasks</div>
++  <div class="tl-track tl-tasks" data-lane="tasks" role="group" aria-labelledby="tl-label-tasks">
++    {@render backdrop()}
++    {@render strip(taskMarks)}
++  </div>
++  {#snippet taskMarks()}
++    {#each l.taskEvents as e, i (e.event.key + e.event.kind + i)}
++      <button
++        class="tl-dot tl-at tl-task"
++        data-kind={e.event.kind}
++        data-key={e.event.key}
++        style:--t={e.t}
++        title={e.text}
++        aria-label={e.text}
++        tabindex={shown(e.time) ? 0 : -1}
++        aria-hidden={shown(e.time) ? undefined : 'true'}
++        onclick={() => openTask(e.event.key)}
++      ></button>
++    {/each}
++    {#each l.taskCounts as c (c.count.start)}
++      <button
++        class="tl-count tl-span"
++        data-start={c.count.start}
++        style:--t={c.t}
++        style:--e={c.e}
++        style:--done={c.done}
++        style:--started={c.started}
++        title={c.text}
++        aria-label={c.text}
++        tabindex={shown(c.start, c.start + l.bucketSpan) ? 0 : -1}
++        aria-hidden={shown(c.start, c.start + l.bucketSpan) ? undefined : 'true'}
++        onclick={() => view.moveTo({ start: c.start, end: c.start + l.bucketSpan })}
++        ><span class="tl-count-started"></span><span class="tl-count-done"></span></button
++      >
++    {/each}
++  {/snippet}
+ 
+-    <div class="tl-label"></div>
+-    <div class="tl-axis" bind:this={axis}>
+-      {#each ticks as tick (tick.t)}
+-        <span
+-          class="agents-tick"
+-          style:left="{pos(tick.t)}%"
+-          style:transform="translateX(-{pos(tick.t) < 4 ? 0 : pos(tick.t) > 96 ? 100 : 50}%)">{tick.label}</span
+-        >
+-      {/each}
+-      {#if nowAt >= 0 && nowAt <= 100}<span class="tl-now-label" id="timeline-now-label" style:left="{nowAt}%">now</span
+-        >{/if}
+-    </div>
+-    {#if pointer}
+-      <div class="tl-pointer" id="timeline-pointer" style:left="{pointer.x}px" aria-hidden="true">
+-        <span class="tl-pointer-time">{formatWhen(pointer.time, now)}</span>
+-      </div>
+-    {/if}
++  <div class="tl-label" id="tl-label-reviews">Reviews</div>
++  <div class="tl-track" data-lane="reviews" role="group" aria-labelledby="tl-label-reviews" style:--rows={l.reviewRows}>
++    {@render backdrop()}
++    {@render strip(reviewEvents)}
+   </div>
+-  {#if empty}<p class="agents-empty tl-empty" id="timeline-empty">Nothing happened in this window.</p>{/if}
+-  <div class="agents-hint">
+-    Drag the lanes to move in time &middot; Ctrl/&#8984; + scroll to zoom &middot; a day's or a week's bar opens it
++  {#snippet reviewEvents()}
++    {#each l.reviews as r (r.review.reference)}
++      <button
++        class="tl-bar tl-span tl-review"
++        data-review={r.review.reference}
++        data-status={r.review.status}
++        style:--t={r.t}
++        style:--e={r.e}
++        style:--row={r.row}
++        title={r.text}
++        aria-label={r.text}
++        tabindex={shown(r.start, r.end) ? 0 : -1}
++        aria-hidden={shown(r.start, r.end) ? undefined : 'true'}
++        onclick={() => openReview(r.review.reference)}
++      >
++        {#each r.rounds as round, i (i)}<span class="tl-round" style:left="{round}%"></span>{/each}
++        <span class="tl-bar-label">{r.review.reference}</span>
++      </button>
++    {/each}
++  {/snippet}
++
++  <div class="tl-label" id="tl-label-inbox">Inbox</div>
++  <div class="tl-track" data-lane="inbox" role="group" aria-labelledby="tl-label-inbox">
++    {@render backdrop()}
++    {@render strip(inboxEvents)}
+   </div>
+-</div>
++  {#snippet inboxEvents()}
++    {#each l.inbox as entry, i (entry.item.id + entry.item.kind + i)}
++      <button
++        class="tl-dot tl-at tl-inbox"
++        data-kind={entry.item.kind}
++        data-item={entry.item.id}
++        style:--t={entry.t}
++        title={entry.text}
++        aria-label={entry.text}
++        tabindex={shown(entry.time) ? 0 : -1}
++        aria-hidden={shown(entry.time) ? undefined : 'true'}
++        onclick={openInbox}
++      ></button>
++    {/each}
++  {/snippet}
++{/snippet}
+diff --git a/dashboard/src/params.ts b/dashboard/src/params.ts
+index cb447ee0..cee3fe76 100644
+--- a/dashboard/src/params.ts
++++ b/dashboard/src/params.ts
+@@ -1,6 +1,6 @@
+ // The route parameters with a fixed set of values (T-429): a project's tab (/projects/<id>/[tab=view]) and the All
+ // projects page's paths but the project cards, which are /projects ([tab=overview]: /board, /progress, /agents,
+-// /reviews, /list).
++// /timeline, /reviews, /list).
+ // SvelteKit takes each as a Standard Schema of the parameter's text. SvelteKit's build loads this module on its own,
+ // so it imports nothing: the lists are lib/tabs.ts VIEWS and lib/address.ts OVERVIEW_PATHS, which
+ // tests/unit/address.test.ts checks them against.
+@@ -18,7 +18,7 @@ export const PROJECT_TABS = [
+   'agents',
+   'timeline',
+ ];
+-export const OVERVIEW_PATHS = ['board', 'list', 'progress', 'agents', 'reviews'];
++export const OVERVIEW_PATHS = ['board', 'list', 'progress', 'agents', 'timeline', 'reviews'];
+ /** A review page's sub-tabs after its path (ATM-697: /projects/<id>/reviews/<CR>/[section=section]); the Overview is
+  * the review's own path (lib/address.ts REVIEW_SECTIONS) */
+ export const REVIEW_SECTION_PATHS = ['diffs', 'comments'];
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index a8a344ac..bfcd3af1 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -30,6 +30,8 @@ const V1_TASKS = /\/api\/v1\/projects\/([^/]+)\/tasks(\?.*)?$/;
+ const V1_STATS = /\/api\/v1\/projects\/([^/]+)\/stats(\?.*)?$/;
+ /** A project's timeline (ATM-816) */
+ const V1_TIMELINE = /\/api\/v1\/projects\/([^/]+)\/timeline(\?.*)?$/;
++/** All projects' timeline (ATM-816, the default workspace's) */
++const ALL_TIMELINE = /\/api\/timeline(\?.*)?$/;
+ /** A project's documents route: a file (`?path=`), or without a path its documents' listing (ATM-766) */
+ const V1_DOCUMENTS = /\/api\/v1\/projects\/([^/]+)\/documents(\?|$)/;
+ const V1_FILES = /\/api\/v1\/projects\/([^/]+)\/files\?/;
+@@ -685,6 +687,26 @@ export class TasksServer {
+     ];
+   }
+ 
++  /**
++   * All projects' timeline for the window `query` asks (GET api/timeline, ATM-816): each listed project's sprints and
++   * releases from atm's own answer for it, named by its key (else its name), as atm serve puts them together; one that
++   * isn't a task file left out
++   */
++  allTimeline(query: URLSearchParams): string {
++    let window = { from: query.get('from') ?? '', to: query.get('to') ?? '' };
++    const projects = this.projectList()
++      .filter((p) => !p.missing)
++      .flatMap((p) => {
++        const body = p.id === this.projectId ? this.body : (this.others.get(p.id)?.body ?? null);
++        if (body === null || !isTaskFile(body)) return [];
++        const own = JSON.parse(asTimeline(body, p.id === this.projectId ? this.archiveBody : null, query));
++        window = { from: own.from, to: own.to };
++        const key = (p.summary as { key?: string } | null)?.key;
++        return [{ id: p.id, name: key || p.name, sprints: own.sprints, releases: own.releases }];
++      });
++    return JSON.stringify({ ...window, projects });
++  }
++
+   /** Workspaces besides `default` (api/v2/workspaces), and the one opened last; their projects aren't served */
+   private workspaceList: string[] = [];
+   private recentWorkspace = 'default';
+@@ -794,6 +816,11 @@ export class TasksServer {
+         body: asTimeline(body, id === this.projectId ? this.archiveBody : null, url.searchParams),
+       });
+     });
++    await this.page.route(ALL_TIMELINE, (route) => {
++      const url = new URL(route.request().url());
++      this.timelineRequests.push(url.searchParams.toString());
++      return route.fulfill({ status: 200, contentType: 'application/json', body: this.allTimeline(url.searchParams) });
++    });
+     const isDefault = (url: string, pattern: RegExp) => decodeURIComponent(pattern.exec(url)![1]) === this.projectId;
+     await this.page.route(ARCHIVE_JSON, (route) => {
+       const mine = isDefault(route.request().url(), ARCHIVE_JSON);
+@@ -1318,6 +1345,12 @@ export class TasksServer {
+         this.timelineRequests.push(query.toString());
+         return { ok: views(asTimeline(body, project === this.projectId ? this.archiveBody : null, query)) };
+       }
++      case 'timeline': {
++        const query = new URLSearchParams();
++        for (const name of ['from', 'to']) if (typeof args[name] === 'string') query.set(name, args[name]);
++        this.timelineRequests.push(query.toString());
++        return { ok: views(this.allTimeline(query)) };
++      }
+       case 'project_reviews':
+         return body ? { ok: this.reviewList ?? { reviews: [], you: 'Ana' } } : unknown;
+       // The documents, as their routes answer them (ATM-809's specs open them in the app)
+diff --git a/dashboard/tests/e2e/overview-agents.spec.ts b/dashboard/tests/e2e/overview-agents.spec.ts
+index 23ead7bd..995cd580 100644
+--- a/dashboard/tests/e2e/overview-agents.spec.ts
++++ b/dashboard/tests/e2e/overview-agents.spec.ts
+@@ -32,8 +32,10 @@ test.describe('Projects Overview: the Agents tab', () => {
+     await page.reload();
+     await expect(page.locator('#item-analysis')).toHaveAttribute('aria-selected', 'true');
+     await expect(page.locator('#overview-tab-agents')).toHaveAttribute('aria-selected', 'true');
+-    // Analysis' sub-tabs: Progress and Agents, round
++    // Analysis' sub-tabs: Progress, Agents and the Timeline (ATM-818), round
+     await page.locator('#overview-tab-agents').press('ArrowRight');
++    await expect(page.locator('#overview-tab-timeline')).toHaveAttribute('aria-selected', 'true');
++    await page.locator('#overview-tab-timeline').press('ArrowRight');
+     await expect(page.locator('#overview-tab-progress')).toHaveAttribute('aria-selected', 'true');
+     // The items: Analysis is the last, then round to Overview, and back; an item opens on its first view
+     await page.locator('#item-analysis').press('ArrowRight');
+diff --git a/dashboard/tests/e2e/serve.mjs b/dashboard/tests/e2e/serve.mjs
+index 50507693..aaa87b58 100644
+--- a/dashboard/tests/e2e/serve.mjs
++++ b/dashboard/tests/e2e/serve.mjs
+@@ -13,7 +13,7 @@ const ASSETS = root + 'dist/assets/';
+ const PAGE = root + 'dist/tasks-dashboard.html';
+ // As atm serve's (atm-api's pages.rs; src/lib/address.ts PAGE_PATH), in a workspace too (/w/<w>/…)
+ const PAGE_PATH =
+-  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|reviews|new)?\/?)?$/;
++  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new)?\/?)?$/;
+ // As atm serve's asset route (atm-api's assets.rs): plain names, known extensions, no symlinks; every
+ // asset readable cross-origin (the sandbox's frames have an opaque origin), a frame document sandboxed
+ const ASSET = /^\/assets\/((?:[A-Za-z0-9_@][A-Za-z0-9._@-]*\/)*[A-Za-z0-9_@][A-Za-z0-9._@-]*\.(js|wasm|html))$/;
+diff --git a/dashboard/tests/e2e/timeline.spec.ts b/dashboard/tests/e2e/timeline.spec.ts
+index 7ef0d63b..ee9fecd1 100644
+--- a/dashboard/tests/e2e/timeline.spec.ts
++++ b/dashboard/tests/e2e/timeline.spec.ts
+@@ -1,5 +1,5 @@
+ import type { Page } from '@playwright/test';
+-import { atmNowFor, expect, openDashboard, test, type TasksData } from './helpers';
++import { atmNowFor, atmSummaryOf, expect, openDashboard, test, type TasksData } from './helpers';
+ 
+ // A project's Timeline (ATM-817, docs/timeline-design.md §3): Analysis's third sub-tab, atm's own answer for each
+ // window (`atm project timeline --json`, the fixture's route)
+@@ -178,6 +178,84 @@ test.describe('the Timeline (ATM-817)', () => {
+   });
+ });
+ 
++// All projects' Timeline (ATM-818): a lane per project with its sprints and releases, their open tasks summed on top,
++// the project filter (ATM-796) choosing them; atm's answer for each project, put together as atm serve does
++const LIFEBOOK: TasksData = {
++  meta: {
++    project: 'Lifebook',
++    key: 'LFB',
++    sprints: [{ id: 'L1', name: 'Pages', state: 'active', start: '2026-11-14T09:00:00Z', due: '2026-11-28' }],
++  },
++  tasks: [
++    { id: 'LFB-1', name: 'Draw', type: 'feature', status: 'todo', sprint: 'L1', created_at: '2026-11-15T09:00:00Z' },
++  ],
++};
++const ALL_NOVEMBER = '/timeline?from=2026-11-01&to=2026-11-30';
++
++test.describe('All projects’ Timeline (ATM-818)', () => {
++  test.beforeEach(({ tasksServer }) => {
++    tasksServer.withAtmSummary().addProject('lfb', LIFEBOOK, 'Lifebook', atmSummaryOf(LIFEBOOK));
++  });
++
++  test('Analysis’s third sub-tab: a lane per project, its sprints and releases only, the open tasks on top', async ({
++    page,
++    tasksServer,
++  }) => {
++    await openDashboard(page, tasksServer, DATA);
++    await page.goto('/progress');
++    await page.locator('#overview-tab-timeline').click();
++    await expect(page).toHaveURL(/\/timeline(\?|$)/);
++    const timeline = page.locator('#overview-panel #timeline');
++    const lanes = timeline.locator('.tl-track[data-lane="project"]');
++    await expect(lanes).toHaveCount(2);
++    await expect(timeline.locator('.tl-project-name')).toHaveText(['Time', 'LFB']);
++    await expect(lanes.nth(0).locator('[data-sprint="S1"]')).toHaveText('First');
++    await expect(lanes.nth(1).locator('[data-sprint="L1"]')).toHaveAttribute('title', /^LFB · Sprint Pages: .+ – now$/);
++    await expect(lanes.nth(0).locator('[data-release="1.0"]')).toBeVisible();
++    // No tasks, reviews or inbox here
++    await expect(timeline.locator('.tl-task, .tl-review, .tl-inbox')).toHaveCount(0);
++    // The two projects' open tasks now: T-2 and LFB-1
++    await expect(timeline.locator('#timeline-burndown')).toHaveAttribute(
++      'aria-label',
++      'Open tasks in the projects shown: 2 now',
++    );
++    expect(tasksServer.timelineRequests.at(-1)).not.toContain('bucket');
++  });
++
++  test('a project’s name opens its own Timeline at the same window', async ({ page, tasksServer }) => {
++    await openDashboard(page, tasksServer, DATA);
++    await page.goto(ALL_NOVEMBER);
++    await page.locator('#timeline .tl-project-name[data-project="lfb"]').click();
++    await expect(page).toHaveURL(/\/projects\/lfb\/timeline\?from=2026-11-01&to=2026-11-30$/);
++    await expect(page.locator('#panel-timeline #timeline [data-sprint="L1"]')).toHaveText('Pages');
++    await expect(page.locator('#panel-timeline #timeline-range')).toHaveText('Nov 1, 2026 – Nov 30, 2026');
++  });
++
++  test('the project filter leaves a project out of the lanes and the open tasks, kept in the address', async ({
++    page,
++    tasksServer,
++  }) => {
++    await openDashboard(page, tasksServer, DATA);
++    await page.goto(ALL_NOVEMBER);
++    const timeline = page.locator('#timeline');
++    await expect(timeline.locator('.tl-track[data-lane="project"]')).toHaveCount(2);
++    await page.locator('#board-projects').click();
++    await page.locator('#board-projects-menu [data-project="lfb"]').click();
++    await page.keyboard.press('Escape');
++    await expect(page).toHaveURL(/[?&]hide=lfb/);
++    await expect(timeline.locator('.tl-track[data-lane="project"]')).toHaveCount(1);
++    await expect(timeline.locator('[data-sprint="L1"]')).toHaveCount(0);
++    await expect(timeline.locator('#timeline-burndown')).toHaveAttribute(
++      'aria-label',
++      'Open tasks in the projects shown: 1 now',
++    );
++    // The window stays as it was
++    await expect(timeline.locator('#timeline-range')).toHaveText('Nov 1, 2026 – Nov 30, 2026');
++    await page.reload();
++    await expect(timeline.locator('.tl-track[data-lane="project"]')).toHaveCount(1);
++  });
++});
++
+ // 5,000 archived tasks over a year (docs/timeline-design.md §4): a year's window, which atm sums per week, so the page
+ // draws a few dozen bars, not thousands of dots; and a month's, a dot each, panned (CR-222: too slow to move)
+ test.describe('the Timeline over a year', { tag: '@timed' }, () => {
+diff --git a/dashboard/tests/unit/AllTimelinePage.component.test.ts b/dashboard/tests/unit/AllTimelinePage.component.test.ts
+new file mode 100644
+index 00000000..ec6a629c
+--- /dev/null
++++ b/dashboard/tests/unit/AllTimelinePage.component.test.ts
+@@ -0,0 +1,214 @@
++import { fireEvent, render, waitFor } from '@testing-library/svelte';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import type { ProjectEntry } from '../../src/lib/load';
++import type { AllTimeline } from '../../src/lib/project-timeline';
++import { dashboard } from '../../src/lib/state.svelte';
++import AllTimelinePage from '../../src/lib/timeline/AllTimelinePage.svelte';
++
++// All projects' Timeline (lib/timeline/AllTimelinePage.svelte, ATM-818, docs/timeline-design.md §3): the client
++// (api/timeline.ts) is a stub here, as are the address and the navigation; the clock is fixed. The frame it shares with
++// a project's (moving in time, asking for three windows) is TimelinePage.component.test.ts's
++
++const NOW = Date.parse('2026-11-20T12:00:00Z');
++const DAY = 86_400_000;
++const where = vi.hoisted(() => ({ address: '/timeline' }));
++const navigate = vi.hoisted(() => vi.fn());
++vi.mock('../../src/lib/navigation', async (actual) => ({
++  ...(await actual()),
++  navigate,
++  currentAddress: () => where.address,
++}));
++const loadAllTimeline = vi.hoisted(() => vi.fn());
++vi.mock('../../src/lib/api/timeline', () => ({ loadAllTimeline }));
++
++const NOVEMBER = '/timeline?from=2026-11-01&to=2026-11-30';
++const sprint = (id: string, start: string, end: string | null, extra = {}) => ({
++  id,
++  name: `Sprint ${id}`,
++  state: end ? 'closed' : 'active',
++  start,
++  end,
++  due: '',
++  release: '',
++  ...extra,
++});
++const TIMELINE: AllTimeline = {
++  from: '2026-11-01T00:00:00Z',
++  to: '2026-11-30T23:59:00Z',
++  projects: [
++    {
++      id: 'p1',
++      name: 'ATM',
++      sprints: [
++        sprint('S1', '2026-11-02T09:00:00Z', '2026-11-09T09:00:00Z', { release: '1.0' }),
++        sprint('S2', '2026-11-10T09:00:00Z', null),
++      ],
++      releases: [{ id: '1.0', name: '1.0', state: 'released', at: '2026-11-09T10:00:00Z', planned: false }],
++    },
++    {
++      id: 'p2',
++      name: 'LFB',
++      sprints: [sprint('L1', '2026-11-05T00:00:00Z', '2026-11-12T00:00:00Z')],
++      releases: [{ id: '2.0', name: '2.0', state: 'planned', at: '2026-11-26T00:00:00Z', planned: true }],
++    },
++    // Left out by the project filter: not given to the page
++    { id: 'p3', name: 'OUT', sprints: [sprint('O1', '2026-11-05T00:00:00Z', null)], releases: [] },
++  ],
++};
++const answer = (timeline: Partial<AllTimeline> = {}) => ({
++  unchanged: false,
++  timeline: { ...TIMELINE, ...timeline },
++  validators: { etag: '"t1"' },
++});
++
++/** Days since 1970, as the summaries' burndowns count them */
++const day = (iso: string) => Math.floor(Date.parse(iso) / DAY);
++/** A listed project, its burndown [day, scope, remaining] each day */
++const entry = (id: string, name: string, burndown: number[][]): ProjectEntry =>
++  ({
++    id,
++    name,
++    path: `/x/${id}`,
++    missing: false,
++    summary: { progress: { done: 0, total: 0, open_releases: [], done_days: [], burndown, forecast: null } },
++  }) as unknown as ProjectEntry;
++const PROJECTS = [
++  entry('p1', 'Agentic Task Manager', [
++    [day('2026-11-02'), 10, 10],
++    [day('2026-11-05'), 10, 10],
++    [day('2026-11-10'), 10, 6],
++  ]),
++  entry('p2', 'Lifebook', [
++    [day('2026-11-05'), 4, 4],
++    [day('2026-11-10'), 4, 4],
++  ]),
++  // Not in atm's answer (it couldn't be read): its lane is empty
++  entry('p4', 'Quiet', []),
++];
++
++function at(address: string) {
++  where.address = address;
++  dashboard.address = address;
++}
++
++describe('AllTimelinePage', () => {
++  beforeEach(() => {
++    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
++    dashboard.projects = PROJECTS;
++    dashboard.loadedAt = NOW;
++    dashboard.projectId = null;
++    at(NOVEMBER);
++    loadAllTimeline.mockReset();
++    loadAllTimeline.mockResolvedValue(answer());
++    navigate.mockClear();
++  });
++  afterEach(() => {
++    dashboard.projects = [];
++    vi.useRealTimers();
++  });
++
++  const drawn = async (container: HTMLElement) =>
++    waitFor(() => expect(container.querySelectorAll('[data-sprint]').length).toBeGreaterThan(0));
++  const lanes = (container: HTMLElement) =>
++    [...container.querySelectorAll<HTMLElement>('.tl-track[data-lane="project"]')].map((l) => l.dataset.project);
++
++  it('asks for the window and one more on each side, never a bucket', async () => {
++    const { container } = render(AllTimelinePage, { projects: PROJECTS });
++    await drawn(container);
++    expect(loadAllTimeline).toHaveBeenCalledWith('2026-10-02T00:00:00Z', '2026-12-31T00:00:00Z', undefined, undefined);
++  });
++
++  it('a lane per project given, in their order, named by its key, in its color; one atm left out is empty', async () => {
++    const { container } = render(AllTimelinePage, { projects: PROJECTS });
++    await drawn(container);
++    expect(lanes(container)).toEqual(['p1', 'p2', 'p4']);
++    const names = [...container.querySelectorAll('.tl-project-name')].map((n) => n.textContent);
++    expect(names).toEqual(['ATM', 'LFB', 'Quiet']);
++    const lane = (id: string) => container.querySelector<HTMLElement>(`.tl-track[data-project="${id}"]`)!;
++    // Each its own color, from the palette
++    const colors = ['p1', 'p2', 'p4'].map((id) => lane(id).style.getPropertyValue('--project-color'));
++    expect(colors.every((c) => c.startsWith('var('))).toBe(true);
++    expect(new Set(colors).size).toBe(3);
++    expect([...lane('p1').querySelectorAll<HTMLElement>('[data-sprint]')].map((s) => s.dataset.sprint)).toEqual([
++      'S1',
++      'S2',
++    ]);
++    expect(lane('p2').querySelector('[data-release="2.0"]')?.classList.contains('planned')).toBe(true);
++    expect(lane('p4').querySelectorAll('button')).toHaveLength(0);
++    // The project filter left p3 out: not drawn though atm answered it
++    expect(container.querySelector('[data-sprint="O1"]')).toBeNull();
++  });
++
++  it('only sprints and releases: no tasks, reviews or inbox lanes', async () => {
++    const { container } = render(AllTimelinePage, { projects: PROJECTS });
++    await drawn(container);
++    const kinds = [...container.querySelectorAll<HTMLElement>('.tl-track')].map((t) => t.dataset.lane);
++    expect(new Set(kinds)).toEqual(new Set(['burndown', 'project']));
++  });
++
++  it('an event’s hover text names its project', async () => {
++    const { container } = render(AllTimelinePage, { projects: PROJECTS });
++    await drawn(container);
++    expect(container.querySelector('[data-sprint="L1"]')?.getAttribute('title')).toMatch(/^LFB · Sprint Sprint L1: /);
++    expect(container.querySelector('[data-release="1.0"]')?.getAttribute('aria-label')).toMatch(
++      /^ATM · Release 1\.0: made /,
++    );
++  });
++
++  it('the open tasks of the projects given, summed, on top: its line and the count now', async () => {
++    const { container } = render(AllTimelinePage, { projects: PROJECTS });
++    await drawn(container);
++    const line = container.querySelector('#timeline-burndown')!;
++    // p1's 10 then 6, with p2's 4 from the 5th: 14, then 10 now
++    expect(line.getAttribute('aria-label')).toBe('Open tasks in the projects shown: 10 now');
++    expect(container.querySelector('.tl-burndown-top')?.textContent).toBe('14');
++    expect(line.querySelector('path')?.getAttribute('d')).toMatch(/^M\S+ \S+( H\S+ V\S+)+$/);
++  });
++
++  it('only the projects given count in it', async () => {
++    const { container } = render(AllTimelinePage, { projects: PROJECTS.slice(1) });
++    await drawn(container);
++    expect(container.querySelector('#timeline-burndown')?.getAttribute('aria-label')).toBe(
++      'Open tasks in the projects shown: 4 now',
++    );
++  });
++
++  it('no line without figures', async () => {
++    const { container } = render(AllTimelinePage, { projects: [entry('p1', 'A', [])] });
++    await drawn(container);
++    expect(container.querySelector('#timeline-burndown')).toBeNull();
++  });
++
++  it('a project’s name opens its own Timeline at the same window', async () => {
++    const { container } = render(AllTimelinePage, { projects: PROJECTS });
++    await drawn(container);
++    await fireEvent.click(container.querySelector('.tl-project-name[data-project="p2"]')!);
++    const [address] = navigate.mock.lastCall as [string];
++    const url = new URL(address, 'http://x');
++    expect(url.pathname).toBe('/projects/p2/timeline');
++    expect(url.searchParams.get('from')).toBe('2026-11-01');
++    expect(url.searchParams.get('to')).toBe('2026-11-30');
++  });
++
++  it('a sprint opens its project’s Board on it; a release, the sprint it closed, else its project’s Progress', async () => {
++    const { container } = render(AllTimelinePage, { projects: PROJECTS });
++    await drawn(container);
++    const opened = () => {
++      const url = new URL((navigate.mock.lastCall as [string])[0], 'http://x');
++      return { path: url.pathname, sprint: url.searchParams.get('sprint') };
++    };
++    await fireEvent.click(container.querySelector('[data-sprint="L1"]')!);
++    expect(opened()).toEqual({ path: '/projects/p2/kanban', sprint: 'L1' });
++    await fireEvent.click(container.querySelector('[data-release="1.0"]')!);
++    expect(opened()).toEqual({ path: '/projects/p1/kanban', sprint: 'S1' });
++    await fireEvent.click(container.querySelector('[data-release="2.0"]')!);
++    expect(opened().path).toBe('/projects/p2/progress');
++  });
++
++  it('says so when no sprint or release is in the window', async () => {
++    at('/timeline?from=2026-06-01&to=2026-06-30');
++    const { container } = render(AllTimelinePage, { projects: PROJECTS });
++    await drawn(container);
++    expect(container.querySelector('#timeline-empty')).not.toBeNull();
++  });
++});
+diff --git a/dashboard/tests/unit/address.test.ts b/dashboard/tests/unit/address.test.ts
+index 0f027538..a1ef1098 100644
+--- a/dashboard/tests/unit/address.test.ts
++++ b/dashboard/tests/unit/address.test.ts
+@@ -199,9 +199,29 @@ describe('the address (T-429)', () => {
+   });
+ 
+   it("knows the dashboard's page paths, which src/routes/ has a page for", () => {
+-    for (const path of ['/', '/projects', '/projects/abc', '/projects/abc/list', '/board', '/progress', '/agents'])
++    for (const path of [
++      '/',
++      '/projects',
++      '/projects/abc',
++      '/projects/abc/list',
++      '/board',
++      '/progress',
++      '/agents',
++      // All projects' Timeline (ATM-818), and a project's
++      '/timeline',
++      '/w/work/timeline/',
++      '/projects/abc/timeline',
++    ])
+       expect(isPagePath(path), path).toBe(true);
+-    for (const path of ['/api/projects', '/p/abc/claims.json', '/assets/x.js', '/projects/a/b/c', '/boards'])
++    for (const path of [
++      '/api/projects',
++      '/p/abc/claims.json',
++      '/assets/x.js',
++      '/projects/a/b/c',
++      '/boards',
++      '/timeline/x',
++      '/api/timeline',
++    ])
+       expect(isPagePath(path), path).toBe(false);
+     // The route matchers' lists are the dashboard's own
+     expect(PROJECT_TABS).toEqual([...VIEWS]);
+diff --git a/dashboard/tests/unit/project-timeline.test.ts b/dashboard/tests/unit/project-timeline.test.ts
+index 957bae37..c8c8e43b 100644
+--- a/dashboard/tests/unit/project-timeline.test.ts
++++ b/dashboard/tests/unit/project-timeline.test.ts
+@@ -1,8 +1,10 @@
+ import { describe, expect, it } from 'vitest';
+ import {
+   bucketFor,
++  burndownPath,
+   inboxText,
+   isTaskCount,
++  keepingWindow,
+   MIN_SPAN,
+   packRows,
+   panTimeline,
+@@ -110,6 +112,50 @@ describe('withTimelineWindow', () => {
+   });
+ });
+ 
++describe('keepingWindow (ATM-818: All’s timeline opens a project’s at its window)', () => {
++  it.each([
++    ['a preset', '/timeline?range=year', `${PAGE}?range=year`],
++    [
++      'a window of times',
++      '/timeline?from=2026-11-01T09:30Z&to=2026-11-03T00:00Z',
++      `${PAGE}?from=2026-11-01T09:30Z&to=2026-11-03T00:00Z`,
++    ],
++    ['the default (none)', '/timeline', PAGE],
++  ])('%s', (_, shown, expected) => {
++    expect(keepingWindow(PAGE, shown)).toBe(expected);
++  });
++
++  it('replaces the window the address had, and keeps the rest of it', () => {
++    expect(keepingWindow(`${PAGE}?range=week&task=ATM-1`, '/timeline?hide=p2')).toBe(`${PAGE}?task=ATM-1`);
++    expect(keepingWindow(`${PAGE}?range=week`, '/timeline?range=all&hide=p2')).toBe(`${PAGE}?range=all`);
++  });
++});
++
++describe('burndownPath (ATM-818)', () => {
++  const base = NOW - 10 * DAY;
++
++  it('none without points', () => {
++    expect(burndownPath([], base, 10)).toBe('');
++  });
++
++  it('one point: where it starts, in hours from the base across and the share of the top left down', () => {
++    expect(burndownPath([{ t: base + 2 * HOUR, remaining: 5 }], base, 10)).toBe('M2.000 0.5000');
++  });
++
++  it('a step per point: each count held until the next', () => {
++    const points = [
++      { t: base, remaining: 10 },
++      { t: base + DAY, remaining: 8 },
++      { t: base + 2 * DAY, remaining: 0 },
++    ];
++    expect(burndownPath(points, base, 10)).toBe('M0.000 0.0000 H24.000 V0.2000 H48.000 V1.0000');
++  });
++
++  it('a top of none counts as one, so nothing divides by zero', () => {
++    expect(burndownPath([{ t: base, remaining: 0 }], base, 0)).toBe('M0.000 1.0000');
++  });
++});
++
+ describe('bucketFor', () => {
+   it.each([
+     [7 * DAY, null],
+diff --git a/dashboard/tests/unit/tabs.test.ts b/dashboard/tests/unit/tabs.test.ts
+index dfd41668..da582bca 100644
+--- a/dashboard/tests/unit/tabs.test.ts
++++ b/dashboard/tests/unit/tabs.test.ts
+@@ -67,13 +67,15 @@ describe('the items’ views', () => {
+   it('All projects has four items, Tasks with the Board and the List; every overview tab is in one', () => {
+     expect(Object.keys(ALL_ITEM_VIEWS)).toEqual(ALL_ITEMS);
+     expect(ALL_ITEM_VIEWS.tasks).toEqual(['board', 'list']);
+-    expect(ALL_ITEM_VIEWS.analysis).toEqual(['progress', 'agents']);
++    // The Timeline (ATM-818) beside Progress and Agents
++    expect(ALL_ITEM_VIEWS.analysis).toEqual(['progress', 'agents', 'timeline']);
+     expect(OVERVIEW_TABS.map(itemOfOverviewTab)).toEqual([
+       'overview',
+       'tasks',
+       'tasks',
+       'analysis',
+       'analysis',
++      'analysis',
+       'reviews',
+     ]);
+   });
+diff --git a/dashboard/tests/unit/timeline-api.test.ts b/dashboard/tests/unit/timeline-api.test.ts
+index 789327f1..3e1191cc 100644
+--- a/dashboard/tests/unit/timeline-api.test.ts
++++ b/dashboard/tests/unit/timeline-api.test.ts
+@@ -1,7 +1,7 @@
+ import { afterEach, describe, expect, it, vi } from 'vitest';
+-import { timelineUrl, type Fetch } from '../../src/lib/api/http';
++import { allTimelineUrl, timelineUrl, type Fetch } from '../../src/lib/api/http';
+ import { callFor } from '../../src/lib/api/ipc';
+-import { loadTimeline } from '../../src/lib/api/timeline';
++import { loadAllTimeline, loadTimeline } from '../../src/lib/api/timeline';
+ import { setApiWorkspace } from '../../src/lib/api/workspace';
+ 
+ // The timeline's client (lib/api/timeline.ts, ATM-817): its route, and its answer read as far as it is one. The
+@@ -98,3 +98,73 @@ describe('loadTimeline', () => {
+     await expect(loadTimeline('p1', FROM, TO, null, answering({ error: 'x' }, 400))).rejects.toThrow('HTTP 400');
+   });
+ });
++
++// All projects' (ATM-818)
++describe('allTimelineUrl', () => {
++  it('the default workspace’s route, or another workspace’s, with the window', () => {
++    expect(allTimelineUrl(FROM, TO)).toBe(
++      '/api/timeline?from=2026-11-01T00%3A00%3A00.000Z&to=2026-11-30T00%3A00%3A00.000Z',
++    );
++    setApiWorkspace('w');
++    expect(allTimelineUrl(FROM, TO)).toMatch(/^\/api\/v2\/workspaces\/w\/timeline\?from=.*&to=/);
++  });
++
++  it('the app’s command for it, in either workspace', () => {
++    expect(callFor(allTimelineUrl(FROM, TO))).toEqual({
++      command: 'timeline',
++      args: { workspace: 'default', from: FROM, to: TO },
++    });
++    setApiWorkspace('w');
++    expect(callFor(allTimelineUrl(FROM, TO))).toEqual({
++      command: 'timeline',
++      args: { workspace: 'w', from: FROM, to: TO },
++    });
++  });
++});
++
++describe('loadAllTimeline', () => {
++  const sprint = { id: 'S1', name: 'First', state: 'closed', start: FROM, end: TO, due: '', release: '1.0' };
++  const release = { id: '1.0', name: '1.0', state: 'released', at: TO, planned: false };
++  const project = { id: 'p1', name: 'ATM', sprints: [sprint], releases: [release] };
++
++  it('each project with its sprints and releases, and the validators', async () => {
++    const fetch = answering({ from: FROM, to: TO, projects: [project] });
++    expect(await loadAllTimeline(FROM, TO, fetch)).toEqual({
++      unchanged: false,
++      timeline: { from: FROM, to: TO, projects: [project] },
++      validators: { etag: '"t1"' },
++    });
++    expect(fetch).toHaveBeenCalledWith(allTimelineUrl(FROM, TO), expect.anything());
++  });
++
++  it('anything unexpected left out: a project without an ID or a name, a sprint or release that isn’t one', async () => {
++    const result = await loadAllTimeline(
++      FROM,
++      TO,
++      answering({
++        projects: [
++          null,
++          { id: 'p2' },
++          { name: 'No ID' },
++          { id: 'p3', name: 'Lists', sprints: [{ name: 'No start' }, sprint], releases: 'none' },
++          project,
++        ],
++      }),
++    );
++    expect(result).toEqual({
++      unchanged: false,
++      timeline: {
++        from: FROM,
++        to: TO,
++        projects: [{ id: 'p3', name: 'Lists', sprints: [sprint], releases: [] }, project],
++      },
++      validators: { etag: '"t1"' },
++    });
++  });
++
++  it('an answer that isn’t an object: no projects; a 304 is unchanged; an error rejects', async () => {
++    expect(await loadAllTimeline(FROM, TO, answering('x'))).toMatchObject({ timeline: { projects: [] } });
++    expect(await loadAllTimeline(FROM, TO, answering(null, 304), { etag: '"t1"' })).toEqual({ unchanged: true });
++    await expect(loadAllTimeline(FROM, TO, answering({ error: 'x' }, 500))).rejects.toThrow('HTTP 500');
++  });
++});
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index eade4fc7..bf0cc3ef 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -332,7 +332,7 @@ text the page reads, never a file it looks up.
+ | Path | The page shows |
+ |---|---|
+ | `/` | the landing page: the overview with two or more projects, the project with one (whose address it then takes) |
+-| `/projects` | the overview's project cards; `/board`, `/progress`, `/agents` and `/reviews` (every project's reviews, ATM-575, narrowed to some projects by `?projects=atm,compmd`, ATM-757) its other tabs; `/list` every project's tasks as a list (the sidebar's Tasks item, ATM-751; its page is ATM-752's) |
++| `/projects` | the overview's project cards; `/board`, `/progress`, `/agents`, `/timeline` (each project's sprints and releases over time, ATM-818: the window as a project's Timeline has it, the projects left out as the Board's `?hide=`) and `/reviews` (every project's reviews, ATM-575, narrowed to some projects by `?projects=atm,compmd`, ATM-757) its other tabs; `/list` every project's tasks as a list (the sidebar's Tasks item, ATM-751; its page is ATM-752's) |
+ | `/projects/<id>` | a project on its Overview (the `project` tab; until ATM-751 its saved tab); `/projects/<id>/<tab>` on a tab (`kanban`, `list`, `graph`, `progress`, `agents`, `project`, `reviews`, and the sidebar's `inbox` and `documents`, ATM-751). The Reviews list's filter and search in the query (ATM-697): `?q=&status=waiting,live&author=&reviewer=&tasks=&branch=` |
+ | `/new` | the app's new tab: a chooser of scope and item (docs/sidebar-overhaul-design.md §3, ATM-755) |
+ | `/projects/<id>/reviews/<CR>` | a review's page (ATM-574; its reference letters, digits, `-` and `.`, at most 64) on its Overview, `…/<CR>/diffs` and `…/<CR>/comments` its other sub-tabs (ATM-697), with `?round=&against=&file=` the view and the file gone to and `?comment=c12` a comment in view (never a `#` anchor: the app's `atm://` links carry none), titled by the project's key, the reference and the title. A click opens it in place; ⌘ or Ctrl, or a middle click, in a new tab (ATM-698). In the browser it is a page of its own, without the dashboard's title bar and view tabs; in the app it is in a tab, under the window's title bar and its tabs (ATM-574) |
