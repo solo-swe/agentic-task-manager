@@ -317,8 +317,8 @@
   {/if}
   {#if dashboard.sidebarOpen || peeking}
     <nav class="app-sidebar" class:peeking id="app-sidebar" aria-label="Tabs" style:width="{width}px">
-      <!-- Its top strip, the title bar's height (T-535): room for macOS's traffic lights, then Back, Forward and the
-           sidebar button; its free space drags the window, as the title bar's does -->
+      <!-- Its top strip, the title bar's height (T-535): room for macOS's traffic lights, then the sidebar button,
+           Back and Forward (Hakan, ATM-833); its free space drags the window, as the title bar's does -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="app-sidebar-top"
@@ -326,8 +326,8 @@
         id="app-sidebar-top"
         onmousedown={onBarMouseDown}
       >
-        <HistoryArrows />
         <SidebarToggle />
+        <HistoryArrows />
       </div>
       <!-- New Tab (and ⌘T, File ▸ New Tab): the chooser of scope and item, a new open tab at the bottom of Open -->
       <button class="app-sidebar-item app-sidebar-new" id="app-sidebar-new" onclick={() => tabs.open()}

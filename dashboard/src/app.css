@@ -37,13 +37,18 @@ body {
 html[data-layout='tab'] #app-main {
   padding-top: var(--tab-content-top);
 }
-/* The window never scrolls sideways (Hakan, ATM-830): a two-finger swipe on something wider than it slid the whole
-   page, its title bar too, left under macOS's window buttons. A wide view scrolls itself (a board, a table) */
+/* The window never scrolls sideways (Hakan, ATM-833): a two-finger swipe on something wider than it slid the whole
+   page, its title bar too, left under macOS's window buttons. A wide view scrolls itself (a board, a table). The body's
+   overflow, not the root's: the body's goes to the window, as a menu's scroll lock (Bits UI: the body's overflow
+   hidden) expects; set on the root, it made the body a scroll box of its own, and the title bar, sticky in it, moved
+   down by the body's padding. The page's content clips itself, so the window has nothing wider to scroll to */
 html[data-layout='tab'] {
-  overflow-x: hidden;
   overscroll-behavior-x: none;
 }
 html[data-layout='tab'] body {
+  overflow-x: clip;
+}
+html[data-layout='tab'] #app-main {
   overflow-x: clip;
 }
 html[data-layout='tab'] .graph-section > .sub-tabs,

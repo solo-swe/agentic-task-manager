@@ -83,9 +83,9 @@
 >
   {#if shell && !shell.system_menu_bar}<AppMenus />{/if}
   <!-- Show the sidebar (T-515; View ▸ Show Sidebar): here while it is closed; open, its own top strip has the button
-       (T-535); Back and Forward left of it (ATM-695), with it -->
-  {#if !sidebarOpen}<HistoryArrows />{/if}
+       (T-535); first, then Back and Forward (ATM-695; Hakan, ATM-833) -->
   {#if dashboard.withSidebar && !sidebarOpen}<SidebarToggle />{/if}
+  {#if !sidebarOpen}<HistoryArrows />{/if}
   {#if dashboard.withSidebar}
     <!-- Tab-focused (ATM-807, docs/tab-focused-layout-design.md §5.2): the tabs are the sidebar's; the bar over the
          page shows the tab's title, and drags the window -->

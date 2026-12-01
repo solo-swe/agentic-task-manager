@@ -1125,7 +1125,8 @@ test.describe('the dashboard in the atm app', () => {
     expect(await page.evaluate(() => history.length)).toBe(depth);
   });
 
-  // ATM-695 (docs/tabs-and-navigation-design.md §4.5): ‹ › left of the sidebar toggle, on the active tab's history
+  // ATM-695 (docs/tabs-and-navigation-design.md §4.5): ‹ › beside the sidebar toggle (after it, ATM-833), on the active
+  // tab's history
   test('the ‹ › arrows step through the tab’s history, disabled at its ends, follow the tab switched to, and list its entries', async ({
     page,
     tasksServer,
@@ -1137,15 +1138,25 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#panel-list')).toBeVisible();
     const at = () => addressOf(page).split('?')[0];
     const base = `/projects/${tasksServer.projectId}`;
-    // Tab-focused, the sidebar is open: they are in its top strip, before its toggle
+    // Tab-focused, the sidebar is open: they are in its top strip, after its toggle (Hakan, ATM-833)
     const strip = page.locator('#app-sidebar-top');
     const backArrow = strip.locator('#app-back');
     const forwardArrow = strip.locator('#app-forward');
     expect(await strip.locator('button').evaluateAll((all) => all.map((b) => b.id))).toEqual([
+      'app-sidebar-toggle',
       'app-back',
       'app-forward',
-      'app-sidebar-toggle',
     ]);
+    // Closed, the same order at the title bar's start
+    await strip.locator('#app-sidebar-toggle').click();
+    expect(
+      await page
+        .locator('#app-titlebar')
+        .locator('#app-sidebar-toggle, #app-back, #app-forward')
+        .evaluateAll((all) => all.map((b) => b.id)),
+    ).toEqual(['app-sidebar-toggle', 'app-back', 'app-forward']);
+    await page.locator('#app-titlebar #app-sidebar-toggle').click();
+    await expect(strip).toBeVisible();
     await expect(backArrow).toBeDisabled();
     await expect(forwardArrow).toBeDisabled();
 
@@ -1201,11 +1212,11 @@ test.describe('the dashboard in the atm app', () => {
     await expect.poll(at).toBe(`${base}/list`);
     await expect(forwardArrow).toBeEnabled();
 
-    // The sidebar closed: they move to the title bar, before its toggle
+    // The sidebar closed: they move to the title bar, after its toggle (ATM-833)
     await page.locator('#app-sidebar-toggle').click();
     const bar = page.locator('#app-titlebar');
     await expect(bar.locator('#app-back + #app-forward')).toHaveCount(1);
-    await expect(bar.locator('.app-history + #app-sidebar-toggle')).toHaveCount(1);
+    await expect(bar.locator('#app-sidebar-toggle + .app-history')).toHaveCount(1);
     await bar.locator('#app-forward').click();
     await expect.poll(at).toBe(`${base}/kanban`);
   });
@@ -1435,6 +1446,32 @@ test.describe('the dashboard in the atm app', () => {
     const width = await page.evaluate(() => document.querySelector('#app-titlebar')!.scrollWidth);
     expect(width).toBeLessThanOrEqual(middle.width);
   });
+
+  // Hakan (ATM-833): the ⋮ button's sheet locked the scroll (Bits UI: the body's overflow), which moved the title bar
+  // down by the body's padding; a menu's lock is the same
+  test(
+    'tab-focused, a sheet or menu opened leaves the title bar at the window’s top, scrolled or not',
+    {
+      tag: '@webkit',
+    },
+    async ({ page, tasksServer }) => {
+      await tasksServer.asApp({ layout: 'tab' });
+      tasksServer.use('standard');
+      await page.goto(`/projects/${tasksServer.projectId}/list`);
+      const bar = page.locator('#app-titlebar');
+      await expect(bar).toBeVisible();
+      for (const scrolled of [0, 200]) {
+        await page.evaluate((y) => window.scrollTo(0, y), scrolled);
+        await page.locator('#app-titlebar-end #settings-btn').click();
+        await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
+        await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('hidden');
+        expect((await bar.boundingBox())!.y, `scrolled ${scrolled}`).toBe(0);
+        await page.keyboard.press('Escape');
+        await expect(page.locator('#settings-overlay')).not.toHaveClass(/open/);
+        expect((await bar.boundingBox())!.y).toBe(0);
+      }
+    },
+  );
 
   // ATM-830 (Hakan, CR-228): tab-focused, the title bar carries the tab's bar and the content starts under it, the same
   // room on every tab: one constant (--tab-content-top)
