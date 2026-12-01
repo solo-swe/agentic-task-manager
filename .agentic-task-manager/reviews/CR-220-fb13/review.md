@@ -2,12 +2,12 @@
 id = "01a230a4-53ab-77aa-86fa-6189f6b3fb13"
 number = 220
 title = "Asked of you: inbox questions in the requester project"
-status = "open"
+status = "approved"
 tasks = ["ATM-814"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T08:06:45Z
-updated = 2026-12-01T08:06:45Z
+updated = 2026-12-01T08:13:20Z
 +++
 
 *Asked of you* in the requester's project (docs/inbox-replies-design.md §4, §8.4 as proposed: its status line and its inbox page).

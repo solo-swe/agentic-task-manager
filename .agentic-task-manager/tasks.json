@@ -22249,13 +22249,13 @@
       "description": "From [the timeline design](docs/timeline-design.md) §4, §6 and §8.2.\n\n`GET …/projects/<id>/timeline` and `GET …/timeline` with `from`, `to`, `bucket` and `ETag`s; the app's `project_timeline` and `timeline`; `atm project timeline [--from --to] [--json]`. Entries in `docs/multi-project-api.md` and the security doc's read routes.\n\n## Tests\nRoute unit tests with a fake atm-lib; CLI scenarios.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a22eab-b809-7030-9eeb-30643a89f10d"
       ],
       "files": [],
       "created_at": "2026-11-30T22:55:35Z",
-      "updated_at": "2026-12-01T08:06:49Z",
+      "updated_at": "2026-12-01T08:27:55Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -22268,7 +22268,24 @@
       ],
       "sprint": "Tab Focused Layout",
       "started_at": "2026-12-01T08:06:49Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "9cfddffde68e1a8df8d1ce185af575c1634fc2ba",
+      "code_reviews": [
+        {
+          "id": "01a230b7-b553-729b-bce4-c3c09c15413c",
+          "ref": "CR-221"
+        }
+      ],
+      "review_requested_at": "2026-12-01T08:27:55Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-01T08:27:55Z",
+          "kind": "review",
+          "text": "CR-221: Timeline: the routes, the app commands and atm project timeline",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a22eab-b809-7030-9eeb-306638931cea",
