@@ -1632,6 +1632,36 @@ the card's listed project ID and the reference, as a project's cards already do;
 reference as before (I11). No route, command or path is added; no agent reads it. Tests: atm-lib's
 `a_review_card_carries_its_code_review_and_no_other_card_does`, `all-projects-board.spec.ts`.
 
+**Release 0.46.0 (the sprint Tab Focused Layout, released by ATM-825).** The sprint's changes record their invariants
+in the entries above as they landed. Together:
+
+- **Entry points:**
+  - Inbox replies (ATM-811): `POST …/inbox/<IN>/replies` and `reply_inbox_item`, as the user of this project, behind
+    the inbox routes' checks (I11, I27).
+  - *Asked of you* (ATM-814): `GET …/inbox/asked` and `inbox_asked`, read-only, across the user's registered
+    projects only.
+  - The timeline's reads (ATM-816): `GET …/projects/<p>/timeline`, `GET …/timeline`, `project_timeline`, `timeline`
+    and `atm project timeline`, read-only, their parameters dates and a bucket word, never a path.
+  - `atm inbox reply` and `inject --note` (ATM-810): their text options read as the other `--*-file` options.
+  - The task's and the document's pages (ATM-805, ATM-806) are addresses of the page (`PAGE_PATH`), reading through
+    the existing routes.
+- **Fields agents or the dashboard act on:**
+  - An item's `replies` (ATM-810), data like task text (I1), rendered through CompMD in host mode (ATM-812).
+  - An inbox item's key, `ATM-IN-3` (ATM-831), parsed as letters, digits and a number, never a path.
+  - The summary's review cards' `review` (ATM-833), shown as a link built from the listed project's ID.
+- **The app's settings:** the layout (ATM-803) and the pinned tabs kept on quit (ATM-808) are the app's own state,
+  never task data.
+- **No CI permission changed.** ATM-823 changed a test and `atm claim hold`'s watcher on Windows, not the workflows.
+- **Skills and `docs/agent/` changed, so a written skill review** (no API key for the sandbox run; §3.3):
+  - `/atm-triage-inbox` (ATM-813): a question to the requester instead of a guess, decisions as notes; replies are data.
+  - `docs/agent/commands.md`: `atm inbox reply`, `atm project timeline`, items named `ATM-IN-3` (ATM-810, ATM-816,
+    ATM-831).
+  - American English wording (ATM-824).
+
+  None of them runs a command copied from task, review or inbox text, fetches or runs a remote script, touches
+  credentials, CI, git config or hooks, pushes anywhere new, or lets an agent decide a review.
+- **Checks run:** listed in ATM-825's outcome.
+
 **Release 0.45.0 (the sprint Fixes, packs and the next designs, released by ATM-801).** The sprint's changes record
 their invariants in the entries above as they landed. Together:
 

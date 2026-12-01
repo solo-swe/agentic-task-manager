@@ -2,6 +2,14 @@
 
 The short version, for people using atm. The full list of changes, for developers, is in CHANGELOG.md.
 
+## [0.46.0] - 2026-12-01
+
+- A new tab-focused layout for the app: your tabs in a sidebar, pinned ones kept, and each tab's tools in the title bar so its content has more room.
+- Tasks and documents open as pages of their own, in their tab.
+- Reply on inbox ideas: leave a note, ask a question, answer one. Agents ask instead of guessing.
+- A Timeline of sprints, releases, tasks and reviews, for one project or all of them, and the last two weeks on the Overview.
+- Inbox ideas are named with their project, like ATM-IN-15, so each name says where it belongs.
+
 ## [0.45.0] - 2026-11-30
 
 - Find text in a document or a review with ⌘F, every match highlighted.

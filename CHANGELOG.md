@@ -4,6 +4,63 @@ All notable changes to atm and its task dashboard. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0, with the Claude Code plugin).
 
+## [0.46.0] - 2026-12-01
+
+The sprint *Tab Focused Layout*: the app's layout setting and its tab-focused layout, the task's and the document's own
+pages, replies on inbox items, a timeline, inbox items named with their project's key, `claim hold` on Windows, and
+American English throughout.
+
+### Added
+- **The layout setting** (ATM-803): Settings ▸ Appearance ▸ Layout in the app, Project-focused or Tab-focused, kept
+  and applied at once. The browser stays project-focused.
+- **The project-focused layout** (ATM-804): each tab shows the web page's header and item tabs, + on All projects.
+  Pinned tabs come first in the strip as their icons (ATM-808).
+- **The tab-focused layout:**
+  - **The sidebar** (ATM-807): New Tab, the Pinned and Open sections, rows dragged within and between them, Pin and
+    Unpin in their right-click menu. Hidden, it is a rail of icons; pointing at it shows it over the page.
+  - **Pinned tabs are kept on quit** (ATM-808); the open ones close, and a window without pinned tabs opens on New Tab.
+  - **Clicks open pages in the tab** (ATM-809): a card opens the task's page, a document link the document's page.
+  - **Each tab's bar is in the app's title bar** (ATM-830): its search, summary, sub-tabs, a review's title and
+    decisions, a document's title (*Doc:*) and actions, a task's header. The tab's content starts right under it, the
+    same room on every tab (`--tab-content-top`). The sidebar's toggle comes before Back and Forward (ATM-833).
+  - A tab is titled by what it shows: a task's key, a document's file name.
+- **The task's page** (ATM-805) at `/projects/<id>/tasks/<key>`, and **the document's page** (ATM-806) at
+  `/projects/<id>/documents/<path>`: the details panel's and the viewer's parts at the page's width.
+- **Replies on inbox items** (ATM-810 to ATM-814): notes, questions and answers on an item.
+  - `atm inbox reply`, `atm inbox inject --note`; `atm inbox show` and `list` show the thread and open questions, and
+    `atm project status` the questions in both projects.
+  - `POST …/inbox/<IN>/replies` and the app's `reply_inbox_item`.
+  - On the Inbox page: the thread, the reply box, *Question for you*, the Waiting on you filter and the badge.
+  - *Asked of you*: the questions other projects ask about items this project left there.
+  - `/atm-triage-inbox` asks the requester with a question instead of guessing, and records its decisions as notes.
+- **The Timeline** (ATM-815 to ATM-819, ATM-827 to ATM-829):
+  - `atm_lib::timeline`: a window's events (sprints, releases, tasks started and done, reviews, the inbox), by day or
+    week. `GET …/projects/<id>/timeline` and `GET …/timeline`, the app's `project_timeline` and `timeline`, and
+    `atm project timeline [--from --to] [--json]`.
+  - A Timeline tab of its own, a project's and All projects': lanes, zoom, pan and a line for now; All projects' a lane
+    per project in its color with the burndown on top and the project filter.
+  - The last two weeks as a strip on a project's Overview and on All projects' Overview (a row per project, with a
+    legend), and an *Open the Timeline* link.
+- **Inbox items named with their project's key** (ATM-831): `ATM-IN-15`. The CLI and the routes take it beside
+  `IN-15`; the stored ID is unchanged.
+- **All projects' in-review cards link their code review** (ATM-833): the summary's review cards carry `review`
+  (`{id, ref, status}`).
+
+### Changed
+- **All projects' List** (ATM-832) draws its tasks as cards, as a project's List does.
+- **American English** (ATM-824) across the UI, atm's output, `docs/agent/`, the docs, code and tests;
+  `american-english.test.ts` checks it.
+- **Document line numbers** (ATM-830) are left out where they would overlap the one above (frontmatter, blank lines).
+
+### Fixed
+- **`atm claim hold` on Windows** (ATM-823): the watcher opens the shell's process once and retries, and the tests wait
+  for the events they check rather than a fixed time.
+- **Analysis' Agents sub-tab** shows the Agents (it showed Progress), a project's and All projects'; the Agents tab no
+  longer stops drawing over duplicate bar keys (ATM-830).
+- **A document reloaded unchanged** isn't drawn again, so its line numbers no longer blink (ATM-830).
+- **The tab-focused window** (ATM-833) never scrolls sideways: a swipe no longer slides the title bar under macOS's
+  window buttons, and a sheet or menu opened leaves the title bar in place.
+
 ## [0.45.0] - 2026-11-30
 
 The sprint *Fixes, packs and the next designs*: the review page's fixes, three more bundled CompMD packs, find in
