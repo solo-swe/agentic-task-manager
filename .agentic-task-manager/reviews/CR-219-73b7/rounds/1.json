@@ -1,0 +1,32 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "3efebbfaa52b324ae9b5d890867ac297c792d23e",
+    "head": "aa35f5b0303e70d8cee96cc62e976b97902012db"
+  },
+  "files": [
+    {
+      "path": "dashboard/tests/unit/skills.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "skills/atm-triage-inbox/SKILL.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "skills/claude-code.json",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-12-01T07:52:24Z"
+}

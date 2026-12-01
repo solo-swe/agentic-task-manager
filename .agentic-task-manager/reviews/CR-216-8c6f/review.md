@@ -2,12 +2,12 @@
 id = "01a2307f-f999-7591-86f1-e4f28be78c6f"
 number = 216
 title = "Pinned tabs kept on quit; open tabs close on quit tab-focused; pinned icons in the strip"
-status = "open"
+status = "approved"
 tasks = ["ATM-808"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T07:27:03Z
-updated = 2026-12-01T07:27:03Z
+updated = 2026-12-01T07:50:07Z
 +++
 
 Pinned tabs kept on quit, and open tabs closing on quit in tab-focused (docs/tab-focused-layout-design.md §5.4, §7, §8.4, §8.5).

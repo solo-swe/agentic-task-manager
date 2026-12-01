@@ -2,12 +2,12 @@
 id = "01a23093-3c06-747b-a595-0baeb0ec2ade"
 number = 218
 title = "Inbox replies on the inbox page: the thread, the reply box, Waiting on you, the badge"
-status = "open"
+status = "approved"
 tasks = ["ATM-812"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T07:48:05Z
-updated = 2026-12-01T07:48:05Z
+updated = 2026-12-01T07:49:20Z
 +++
 
 Replies on the Inbox page (docs/inbox-replies-design.md §4, §6; the route and command from ATM-811).

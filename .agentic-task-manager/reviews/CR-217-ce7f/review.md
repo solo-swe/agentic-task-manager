@@ -2,12 +2,12 @@
 id = "01a23088-ee6e-71b2-9102-6ccc0c1dce7f"
 number = 217
 title = "Tab-focused clicks open the task and document pages in the tab"
-status = "open"
+status = "approved"
 tasks = ["ATM-809"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T07:36:50Z
-updated = 2026-12-01T07:36:50Z
+updated = 2026-12-01T07:49:57Z
 +++
 
 Tab-focused clicks open pages in the tab (docs/tab-focused-layout-design.md §5.2, §8.2: the task's page in place, the browser's way).
