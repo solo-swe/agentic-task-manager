@@ -2,12 +2,12 @@
 id = "01a233c8-00dc-7405-b0ed-c5256961ddb9"
 number = 238
 title = "The project tab's screenshot: green in CI"
-status = "open"
+status = "approved"
 tasks = ["ATM-836"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T22:44:35Z
-updated = 2026-12-01T22:44:35Z
+updated = 2026-12-01T23:25:26Z
 +++
 
 The proof ATM-836's *Done when* asked for: the project tab's screenshot passes in CI, and PR #71's checks are green.

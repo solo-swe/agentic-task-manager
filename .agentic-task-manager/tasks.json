@@ -22351,14 +22351,14 @@
       "description": "`visual.spec.ts`'s *visual: project tab* fails in CI: the Overview drawn 2 px lower than its baseline (46,203 pixels), the same content. It passes locally. Since the Overview's two-week strip (ATM-819), the page is taller than the test's window, so the screenshot scrolls it first, and on CI's slower runners the sticky title bar's scrolled state lands differently.\n\n## Change\nThe test takes the page in a window it fits in, so it never scrolls; its baseline regenerated in Docker.\n\n## Done when\nThe test passes locally and in CI; PR #71's checks are green.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/tests/e2e/visual.spec.ts",
         "dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png"
       ],
       "created_at": "2026-12-01T22:16:22Z",
-      "updated_at": "2026-12-01T23:10:05Z",
+      "updated_at": "2026-12-01T23:25:39Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22401,12 +22401,29 @@
           "kind": "review",
           "text": "CR-238: The project tab's screenshot: green in CI",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-01T23:25:26Z",
+          "kind": "note",
+          "text": "Approved: in CR-238 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-01T23:25:39Z",
+          "kind": "outcome",
+          "text": "CR-237 and CR-238 approved: the project tab screenshot steady, PR #71 green throughout and merged",
+          "by": "claude:c8e6a7cf"
         }
       ],
       "reviews": [
         {
           "from": "2026-12-01T22:17:53Z",
           "to": "2026-12-01T22:20:31Z",
+          "outcome": "approved"
+        },
+        {
+          "from": "2026-12-01T22:44:35Z",
+          "to": "2026-12-01T23:25:26Z",
           "outcome": "approved"
         }
       ],
@@ -22415,8 +22432,9 @@
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
       },
       "review_requested_at": "2026-12-01T22:44:35Z",
-      "review_state": "waiting",
-      "merged_at": "2026-12-01T23:08:58Z"
+      "merged_at": "2026-12-01T23:08:58Z",
+      "completed_at": "2026-12-01T23:25:39Z",
+      "completed_by": "claude:c8e6a7cf"
     }
   ]
 }
