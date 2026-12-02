@@ -22483,7 +22483,7 @@
       "description": "Zoom controls for the document viewer and a document's own page.\n\n## Change\n- ⌘+ / ⌘− / ⌘0 (Ctrl in the webapp on other systems) while a document has focus, and − / percentage / + buttons in the viewer's toolbar; the percentage resets on a click.\n- The document's text scales and reflows to the viewer's width: the page's chrome (toolbar, gutter labels) keeps its size.\n- Steps from 50% to 200%; the level is remembered per viewer (panel or page), in the browser's storage, wrapped so a refused storage still works.\n- Spacing and sizes from the design tokens (`src/tokens.css`), no px literals.\n\n## Tests\nUnit tests for the zoom steps and their limits; a component test for the toolbar; an e2e spec in the viewer and on a document's page (the shortcut, the buttons, the reset, the level kept on reopening).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/documents/DocumentViewer.svelte",
@@ -22491,7 +22491,7 @@
         "dashboard/tests/e2e/"
       ],
       "created_at": "2026-12-02T07:16:55Z",
-      "updated_at": "2026-12-02T08:47:57Z",
+      "updated_at": "2026-12-02T09:02:29Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22510,7 +22510,24 @@
         "IN-21"
       ],
       "started_at": "2026-12-02T08:47:57Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "171de24ce2ff164de1d094b588609ce43460c9df",
+      "code_reviews": [
+        {
+          "id": "01a235fd-b7da-7605-8556-ce9fa7cd205d",
+          "ref": "CR-250"
+        }
+      ],
+      "review_requested_at": "2026-12-02T09:02:29Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-02T09:02:29Z",
+          "kind": "review",
+          "text": "CR-250: Zoom in and out on the document viewer and a document page",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a2359d-107c-7730-baa4-6cfabaf87f8b",
