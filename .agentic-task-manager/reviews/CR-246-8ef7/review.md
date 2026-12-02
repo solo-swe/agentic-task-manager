@@ -7,7 +7,7 @@ tasks = ["ATM-861"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T08:11:42Z
-updated = 2026-12-02T08:11:42Z
+updated = 2026-12-02T16:06:31Z
 +++
 
 `atm task deps` named another project's dependency `<project id>:<UUID> (missing)` though it was there.

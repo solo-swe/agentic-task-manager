@@ -2,12 +2,12 @@
 id = "01a235f0-5e52-779c-b6fe-eddcb746fe10"
 number = 249
 title = "atm task delete, with tombstones the merge driver keeps"
-status = "open"
+status = "approved"
 tasks = ["ATM-862"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T08:47:54Z
-updated = 2026-12-02T08:47:54Z
+updated = 2026-12-02T16:06:18Z
 +++
 
 `atm task delete`: tasks removed for good, staying removed across merges.

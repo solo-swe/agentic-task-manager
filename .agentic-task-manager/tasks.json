@@ -22408,7 +22408,7 @@
       "description": "There's no way to delete a task: a task made by mistake, a duplicate, or one moved to another project's task list (ATM-847 to ATM-856 moved to `solo-swe/corridor` as COR-1 to COR-10) can only be skipped, and stays in the list.\n\n## Change\n- `atm task delete <id>… [--force] [--json] [--dry-run]`: removes the tasks from `tasks.json`, or from `tasks-archive.json` for an archived one, through atm-lib, under the task file's lock.\n- **Refused** (nothing deleted, every reason listed):\n  - a task in progress or claimed;\n  - a task another task depends on (naming them), in this project or a registered one that depends on it by `<project id>:<UUID>`;\n  - without `--force`: a task with history worth keeping (commits, code reviews, a PR, notes beyond its creation), saying which.\n- **Merges stay deleted:** the merge driver must not bring a deleted task back from another branch. Record each deletion as a tombstone (`meta.deleted`: UUID, key, when, by whom) that the driver applies on both sides, and keep the key's number used, so it is never given to a new task.\n- **Who:** a person's decision. The skills don't pre-approve it; an agent runs it only on the user's word in the session, as with `atm sprint delete`.\n- The dashboard shows a deleted task's key, where it is still referenced (an old note, a review), as gone rather than as an error.\n- Docs: `docs/agent/` (the commands topic), the schema's `meta.deleted`, `CHANGELOG.md`.\n\n## Tests\natm-lib unit tests for each case: a todo task deleted, an archived one, several at once, each refusal alone and together, `--force` on history, `--dry-run`. The merge driver: a deletion on one branch against an edit of the same task on the other (stays deleted), a deletion on both, a new task on the other branch that would take the deleted key's number. A CLI scenario in `tests/scripts/scenarios/`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/",
@@ -22420,7 +22420,7 @@
         "CHANGELOG.md"
       ],
       "created_at": "2026-12-02T07:03:31Z",
-      "updated_at": "2026-12-02T08:47:55Z",
+      "updated_at": "2026-12-02T16:06:54Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22446,15 +22446,35 @@
         }
       ],
       "review_requested_at": "2026-12-02T08:47:55Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-02T08:47:55Z",
           "kind": "review",
           "text": "CR-249: atm task delete, with tombstones the merge driver keeps",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-02T16:06:18Z",
+          "kind": "note",
+          "text": "Approved: in CR-249 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-02T16:06:54Z",
+          "kind": "outcome",
+          "text": "Approved in CR-249: atm task delete with tombstones the merge driver keeps. The CHANGELOG entry comes with the release.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-02T08:47:55Z",
+          "to": "2026-12-02T16:06:18Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-02T16:06:54Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a2359d-107c-7730-baa4-6cf89592508c",
