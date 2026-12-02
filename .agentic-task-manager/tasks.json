@@ -2144,7 +2144,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 839,
+    "next_number": 847,
     "review": "async"
   },
   "tasks": [
@@ -22690,6 +22690,303 @@
           "text": "CR-241: Design: multi-user atm workflows",
           "by": "claude:c8e6a7cf"
         }
+      ]
+    },
+    {
+      "id": "01a2353b-14d9-76fc-ad62-95b4d4a6cb50",
+      "name": "Workspace icon, color and order in atm-lib and the CLI",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "workspaces",
+        "ux"
+      ],
+      "description": "From [the workspaces design](docs/workspaces-sidebar-design.md) §4.1 and §8 (ATM-792).\n\n## Change\n- ADR-003's workspace file gains two optional fields: `icon` (one emoji) and `color` (one of the project colors, ATM-795). The schema in `crates/atm-common/schema/` and the generated types follow. A workspace without them stays valid and shows its initial on a neutral color.\n- The workspaces' order is kept and can be changed.\n- atm-lib: edit a workspace's name, icon and color; move a workspace before another.\n- CLI: `atm workspace edit <w> [--name] [--icon] [--color]` and `atm workspace move <w> --before <other>`, in `docs/agent/` where the workspace commands are listed.\n\n## Tests\natm-lib unit tests for each case: a valid and an invalid emoji, an unknown color, clearing a field, moving to the front, moving to the end, moving before itself, an unknown workspace. CLI scenarios in `tests/scripts/scenarios/`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/workspaces.rs",
+        "crates/atm-cli/src/commands/workspace.rs",
+        "crates/atm-common/schema/"
+      ],
+      "created_at": "2026-12-02T05:29:54Z",
+      "updated_at": "2026-12-02T05:29:54Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-02T05:29:54Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "review": "async",
+      "number": 839
+    },
+    {
+      "id": "01a2353b-14d9-76fc-ad62-95b5c130c6e6",
+      "name": "The app's workspace commands",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "workspaces",
+        "ux"
+      ],
+      "description": "From [the workspaces design](docs/workspaces-sidebar-design.md) §8 (ATM-792).\n\n## Change\n- Tauri commands `create_workspace`, `edit_workspace` (name, icon, color, order), `delete_workspace`, `add_workspace_project`, `remove_workspace_project` and `prune_workspace`. Each one is an atm-lib call made as the user, the same call the CLI command makes.\n- `add_workspace_project` takes either a project atm knows or a folder from the system's folder picker. atm-lib checks the folder as `atm db init` does: a real folder, and no symlinked task folder (I6, I12). If the folder has no atm project, the command reports that, and setting one up there is a separate command, called only after the page's confirmation.\n- `build.rs`'s manifest lists the commands, and the TypeScript bindings are regenerated.\n- `docs/security-architecture.md`: I27 changes. The app now writes workspaces, but only when the user acts in the page. Add that row.\n\n## Tests\nEach command's tests check that it writes what the CLI command writes, plus each refusal: an unknown workspace, deleting `default`, a duplicate name, a file instead of a folder, a symlinked task folder.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2353b-14d9-76fc-ad62-95b4d4a6cb50"
+      ],
+      "files": [
+        "app/src-tauri/src/",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-02T05:29:54Z",
+      "updated_at": "2026-12-02T05:29:57Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-02T05:29:54Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "review": "async",
+      "number": 840,
+      "components": [
+        "docs"
+      ]
+    },
+    {
+      "id": "01a2353b-14d9-76fc-ad62-95b6a0fcb448",
+      "name": "The server's workspace write routes",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "workspaces",
+        "ux"
+      ],
+      "description": "From [the workspaces design](docs/workspaces-sidebar-design.md) §8 (ATM-792), for the webapp.\n\n## Change\n- `POST /api/v2/workspaces`, `PATCH /api/v2/workspaces/<w>`, `DELETE /api/v2/workspaces/<w>`, `POST /api/v2/workspaces/<w>/projects` and `DELETE /api/v2/workspaces/<w>/projects/<p>`. Each makes the same atm-lib call the CLI makes.\n- `POST …/projects` takes a project atm already knows, by its ID. It never takes a path.\n- The checks are the ones the review and inbox routes have ([multi-project-api.md](docs/multi-project-api.md) §2.9): the server's own `Origin`, the session token, and a JSON body of at most 1 MB.\n- Docs: list the routes in `docs/multi-project-api.md`. Add a row for them in `docs/security-architecture.md`. Add a note to ADR-003 §5 that names both exceptions to \"the routes stay read-only\" and says a window isn't tied to a workspace (it shows one at a time and switches freely).\n\n## Tests\nRoute unit tests with a fake atm-lib: each status for each class of result, and each refusal (a foreign `Origin`, no token, a body over 1 MB, an unknown workspace or project, a path given as a project).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2353b-14d9-76fc-ad62-95b4d4a6cb50"
+      ],
+      "files": [
+        "crates/atm-api/src/routes/workspaces.rs",
+        "docs/multi-project-api.md",
+        "docs/security-architecture.md",
+        "docs/adr/ADR-003-workspaces.md"
+      ],
+      "created_at": "2026-12-02T05:29:54Z",
+      "updated_at": "2026-12-02T05:29:58Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-02T05:29:54Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "review": "async",
+      "number": 841,
+      "components": [
+        "api",
+        "docs"
+      ]
+    },
+    {
+      "id": "01a2353b-14d9-76fc-ad62-95b7e62e4801",
+      "name": "Tabs per workspace",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "workspaces",
+        "ux"
+      ],
+      "description": "From [the workspaces design](docs/workspaces-sidebar-design.md) §3 and §8 (ATM-792).\n\n## Change\n- `app-tabs.svelte.ts` keys its tab lists by workspace, and switching workspaces shows that workspace's tabs and its active tab. Switching closes nothing.\n- **Pinned tabs belong to the workspace:** two windows on one workspace show the same pins, and pinning in one shows in the other at once.\n- **Open tabs belong to the window.**\n- The kept-windows file (T-518) stores pinned tabs per workspace and each workspace's active tab. A migration puts today's pinned tabs under the window's workspace.\n- A tab of a project that isn't in the workspace (a link followed from another workspace's project) opens in this workspace's tabs, shows the project's own mark, and offers *Add <project> to <workspace>* on right-click.\n\n## Tests\nUnit tests: switching back and forth, two windows sharing pins, pin and unpin in either window, the migration from today's file (empty, one window, several windows), a workspace deleted while its tabs are kept. e2e specs for switching in the tab-focused layout.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/app-tabs.svelte.ts",
+        "app/src-tauri/src/"
+      ],
+      "created_at": "2026-12-02T05:29:54Z",
+      "updated_at": "2026-12-02T05:29:58Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-02T05:29:54Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "review": "async",
+      "number": 842,
+      "components": [
+        "dashboard"
+      ]
+    },
+    {
+      "id": "01a2353b-14d9-76fc-ad62-95b8b2579ca1",
+      "name": "The sidebar's workspace switcher",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "workspaces",
+        "ux"
+      ],
+      "description": "From [the workspaces design](docs/workspaces-sidebar-design.md) §4 (ATM-792), in the tab-focused layout only.\n\n## Change\n- A row of icons at the bottom of the sidebar, one per workspace in the workspaces' order: the emoji, or the initial on the workspace's color. The current one is filled, with its name and project count under the row. Hovering one shows its name and its *waiting on you* count.\n- `+` opens the Workspaces screen on a new workspace (§5.1.1).\n- Workspaces that don't fit go into a `⋯` menu at the row's end.\n- Switching: a click, or a two-finger swipe sideways on the sidebar. No keyboard shortcuts (CR-242).\n- Right-click an icon: *Edit workspace…* (the screen, on it), *Move left / right*, *Delete workspace…* (not for `default`).\n- With one workspace the row shows it and `+`. The hidden sidebar's rail shows the current workspace's icon at its bottom.\n\n## Tests\nComponent tests for one, several and overflowing workspaces, and for an icon versus an initial. e2e specs for switching, right-click and the swipe, tagged `@webkit`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2353b-14d9-76fc-ad62-95b7e62e4801",
+        "01a2353b-14d9-76fc-ad62-95b9d2ecfef3"
+      ],
+      "files": [
+        "dashboard/src/lib/shell/Sidebar.svelte"
+      ],
+      "created_at": "2026-12-02T05:29:54Z",
+      "updated_at": "2026-12-02T05:29:59Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-02T05:29:54Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "review": "async",
+      "number": 843,
+      "components": [
+        "dashboard"
+      ]
+    },
+    {
+      "id": "01a2353b-14d9-76fc-ad62-95b9d2ecfef3",
+      "name": "The Workspaces screen",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "workspaces",
+        "ux"
+      ],
+      "description": "From [the workspaces design](docs/workspaces-sidebar-design.md) §5.1 and §5.1.1 (ATM-792), the same page in the app's two layouts and the webapp.\n\n## Change\n- A route `/workspaces` (`?w=<id>` for the selected workspace), added to `docs/multi-project-api.md` §2.7.\n- On the left, every workspace. Drag to reorder, and the order is the switcher's. *New workspace* at the bottom.\n- On the right, the selected workspace: *Make active* (disabled for the active one), its name, icon and color, its projects (each with Remove on hover, and Show in Finder in the app), *Add project…*, *Remove missing projects*, and *Delete workspace…* (not for `default`).\n- **A new workspace** (§5.1.1): an unsaved draft is selected. The name is focused and required. The icon is the name's initial and the color is the first unused one, until the user picks others. Projects are optional. Nothing is written until *Create*, which also makes the workspace active in this window. *Cancel*, or leaving the screen, drops the draft.\n- **Add project…** is one popover with two ways in. *A project atm knows* works in the app and the webapp. *A folder* works in the app only and uses the system picker. For a folder without atm, it offers to set up a project there, after a confirmation that names the folder.\n- Remove and Delete confirm first, saying that folders and tasks stay. They close the workspace's tabs, and pinned tabs ask first.\n- In the app it uses the app's commands; in the webapp, the server's routes.\n\n## Tests\nComponent tests for each state: no other workspaces, a missing project, the draft (no name, a duplicate name, Cancel), the webapp without folders. e2e specs for create, add, remove and delete.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2353b-14d9-76fc-ad62-95b5c130c6e6",
+        "01a2353b-14d9-76fc-ad62-95b6a0fcb448"
+      ],
+      "files": [
+        "dashboard/src/routes/",
+        "dashboard/src/lib/shell/",
+        "docs/multi-project-api.md"
+      ],
+      "created_at": "2026-12-02T05:29:54Z",
+      "updated_at": "2026-12-02T05:29:59Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-02T05:29:54Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "review": "async",
+      "number": 844,
+      "components": [
+        "dashboard",
+        "api",
+        "docs"
+      ]
+    },
+    {
+      "id": "01a2353b-14d9-76fc-ad62-95ba4ead478f",
+      "name": "Configure Workspaces in the project chooser, Add project in New Tab, and the projects' right-click menu",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "workspaces",
+        "ux"
+      ],
+      "description": "From [the workspaces design](docs/workspaces-sidebar-design.md) §5.2–§5.4 (ATM-792).\n\n## Change\n- `ProjectSelector.svelte` (the title bar's project chooser in project-focused and the webapp) ends with a separator and *Configure Workspaces…*, muted, with a gear icon. It opens the Workspaces screen on the current workspace.\n- New Tab's chooser (`NewTabPage.svelte`) ends its project list with an *Add project…* row that opens the screen's *Add project…* popover.\n- Right-clicking a project (in New Tab's chooser, All projects' cards and lists, or a project tab's row in the sidebar) offers *Add to workspace ▸*, *Move to workspace ▸* (each listing the other workspaces and *New workspace…*) and *Remove from <workspace>…*, with the screen's confirmation.\n\n## Tests\nComponent tests for each entry point. e2e specs in the app layout and the webapp.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2353b-14d9-76fc-ad62-95b9d2ecfef3"
+      ],
+      "files": [
+        "dashboard/src/lib/shell/ProjectSelector.svelte",
+        "dashboard/src/lib/shell/NewTabPage.svelte"
+      ],
+      "created_at": "2026-12-02T05:29:54Z",
+      "updated_at": "2026-12-02T05:30:00Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-02T05:29:54Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "review": "async",
+      "number": 845,
+      "components": [
+        "dashboard"
+      ]
+    },
+    {
+      "id": "01a2353b-14d9-76fc-ad62-95bb276dac27",
+      "name": "The Workspaces menu, and the title bar switcher's icon and color",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "workspaces",
+        "ux"
+      ],
+      "description": "From [the workspaces design](docs/workspaces-sidebar-design.md) §6 and §7 (ATM-792).\n\n## Change\n- A Workspaces menu in the app's menu bar, between Go and Window, in both layouts. It lists each workspace (the current one checked), then Next Workspace and Previous Workspace, New Workspace… (the screen's new workspace), Configure Workspaces… (the screen) and Add Project to Workspace…. No keyboard shortcuts (CR-242). The app builds the menu from `list_workspaces` and rebuilds it when the workspaces change.\n- `WorkspaceSelector.svelte` (the title bar's switcher in project-focused and the webapp) shows each workspace's icon and color.\n\n## Tests\nRust tests for building the menu (one workspace, several, after a rename). Component tests for the selector with and without an icon.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2353b-14d9-76fc-ad62-95b5c130c6e6"
+      ],
+      "files": [
+        "app/src-tauri/src/menu.rs",
+        "dashboard/src/lib/shell/WorkspaceSelector.svelte"
+      ],
+      "created_at": "2026-12-02T05:29:54Z",
+      "updated_at": "2026-12-02T05:30:01Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-02T05:29:54Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "review": "async",
+      "number": 846,
+      "components": [
+        "dashboard"
       ]
     }
   ]
