@@ -1092,7 +1092,7 @@ test.describe('the document viewer: zoom', { tag: '@webkit' }, () => {
       return number && text ? Math.abs(number.top + number.height / 2 - (text.top + text.height / 2)) : 99;
     });
 
-  test('the buttons and keys zoom the text, which reflows; the chrome keeps its size; kept after a reload', async ({
+  test('the buttons and keys zoom the page as a whole, its lines as at 100%; the chrome keeps its size; kept', async ({
     page,
     tasksServer,
   }) => {
@@ -1106,12 +1106,16 @@ test.describe('the document viewer: zoom', { tag: '@webkit' }, () => {
     await page.locator('#doc-zoom-in').click();
     await page.locator('#doc-zoom-in').click();
     await expect(level(page)).toHaveText('150%');
-    // Larger text, more lines in the same width (it reflows rather than overflows); the title as it was
-    await expect.poll(async () => (await sizes(page)).paragraph).toBeGreaterThan(before.paragraph * 1.3);
+    // The paragraph half as large again both ways: the same lines, drawn larger (no reflow, as a print layout
+    // zooms); the title as it was
+    await expect.poll(async () => (await sizes(page)).width / before.width).toBeCloseTo(1.5, 1);
     const after = await sizes(page);
-    expect(Math.abs(after.width - before.width)).toBeLessThan(2);
+    expect(after.paragraph / before.paragraph).toBeCloseTo(1.5, 1);
     expect(after.title).toBe(before.title);
-    await expect.poll(() => offBy(page)).toBeLessThan(4);
+    // The margin's numbers drawn with the page, beside their text
+    await expect.poll(() => offBy(page)).toBeLessThan(6);
+    // Wider than the viewer: it scrolls sideways
+    expect(await page.locator('#doc-body').evaluate((el) => el.scrollWidth > el.clientWidth + 10)).toBe(true);
     // The keys, with the focus in the document
     await page.locator('#doc-body').click();
     await page.keyboard.press('ControlOrMeta+Minus');
@@ -1187,5 +1191,83 @@ test.describe('the document viewer: zoom', { tag: '@webkit' }, () => {
     await follow(page, '/projects/fixture/list?doc=docs/design.md');
     await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
     await expect(viewer(page).locator('#doc-zoom-level')).toHaveText('100%');
+  });
+
+  /** The page's drawn box, and the viewer's room for it (the body inside its padding) */
+  const boxes = (page: Page) =>
+    page.locator('#doc-body').evaluate((body) => {
+      const style = getComputedStyle(body);
+      const paper = body.querySelector('.doc-page')!.getBoundingClientRect();
+      return {
+        page: { width: paper.width, height: paper.height },
+        room: {
+          width: body.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+          height: body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+        },
+      };
+    });
+
+  test('Fit width fills the viewer’s width, Fit page shows the whole page; a level lets go of them', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.setDocument(projectDocument('docs/design.md', TEXT));
+    tasksServer.use(PROJECT);
+    await page.setViewportSize({ width: 1900, height: 900 });
+    await page.goto('/projects/fixture/documents/docs/design.md');
+    await expect(page.locator('#doc-page .compmd')).toHaveAttribute('data-compmd', 'ready');
+    // At 100% the paper keeps its own width, narrower than the viewer
+    const start = await boxes(page);
+    expect(start.page.width).toBeLessThan(start.room.width - 40);
+    await page.locator('#doc-zoom-fit-width').click();
+    await expect(page.locator('#doc-zoom-fit-width')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => (await boxes(page)).page.width).toBeGreaterThan(start.room.width - 12);
+    const fitted = await boxes(page);
+    expect(fitted.page.width).toBeLessThanOrEqual(fitted.room.width + 1);
+    expect(parseInt((await level(page).textContent()) ?? '0', 10)).toBeGreaterThan(100);
+    // The whole page: no taller and no wider than the viewer
+    await page.locator('#doc-zoom-fit-page').click();
+    await expect(page.locator('#doc-zoom-fit-width')).toHaveAttribute('aria-pressed', 'false');
+    await expect
+      .poll(async () => {
+        const b = await boxes(page);
+        return b.page.height <= b.room.height + 1 && b.page.width <= b.room.width + 1;
+      })
+      .toBe(true);
+    // Kept after a reload, and followed as the window changes size
+    await page.reload();
+    await expect(page.locator('#doc-page .compmd')).toHaveAttribute('data-compmd', 'ready');
+    await expect(page.locator('#doc-zoom-fit-page')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#doc-zoom-fit-width').click();
+    await page.setViewportSize({ width: 1500, height: 900 });
+    await expect
+      .poll(async () => {
+        const b = await boxes(page);
+        return Math.abs(b.page.width - b.room.width) < 12;
+      })
+      .toBe(true);
+    // ⌘0: back to 100%, no fit
+    await page.locator('#doc-body').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('ControlOrMeta+0');
+    await expect(level(page)).toHaveText('100%');
+    await expect(page.locator('#doc-zoom-fit-width')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('a page larger than the viewer pans by a drag on the desk around it', async ({ page, tasksServer }) => {
+    tasksServer.setDocument(projectDocument('docs/design.md', TEXT));
+    tasksServer.use(PROJECT);
+    await page.goto('/projects/fixture/documents/docs/design.md');
+    await expect(page.locator('#doc-page .compmd')).toHaveAttribute('data-compmd', 'ready');
+    for (let i = 0; i < 5; i++) await page.locator('#doc-zoom-in').click();
+    await expect(level(page)).toHaveText('200%');
+    const body = page.locator('#doc-body');
+    await expect.poll(() => body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(150);
+    const at = (await body.boundingBox())!;
+    // The desk: the body's own padding above the page
+    await page.mouse.move(at.x + at.width / 2, at.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(at.x + at.width / 2 - 120, at.y + 6, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(() => body.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
   });
 });

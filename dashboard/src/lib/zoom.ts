@@ -1,8 +1,9 @@
 import { getPref, setPref } from './prefs';
 
-// The document viewer's zoom (ATM-864): the document's text, in steps from 50% to 200%, kept per viewer (the window
-// and a document's own page) in the browser's storage. A level that isn't a step (a stored one from elsewhere) moves
-// to the next step either way.
+// The document viewer's zoom (ATM-864): the page as a whole, as a print layout zooms, its text laid out as at 100%, in
+// steps from 50% to 200%, or fitted to the viewer (its width, or the whole page); kept per viewer (the window and a
+// document's own page) in the browser's storage. A level that isn't a step (a fitted one, a stored one from elsewhere)
+// moves to the next step either way.
 
 /** The levels, in percent */
 export const ZOOM_STEPS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200] as const;
@@ -42,6 +43,41 @@ export function storedZoom(viewer: ZoomViewer): number {
 /** Keeps a viewer's zoom (nothing when storage is refused) */
 export function storeZoom(viewer: ZoomViewer, level: number): void {
   setPref('documentZoom', { ...stored(), [viewer]: clampZoom(level) });
+}
+
+/** A zoom that follows the viewer's size: the page's width fills the viewer's, or the whole page shows */
+export type ZoomFit = 'width' | 'page';
+
+interface Size {
+  width: number;
+  height: number;
+}
+
+/**
+ * The level that fits `page` (its size at 100%) in `room` (the viewer's, inside its margins): `width`, its width in the
+ * room's; `page`, the whole page, unless that is under the smallest level (a long document), then its width. Within
+ * the levels, rounded down so it fits; the default when either has no size yet.
+ */
+export function fitZoom(fit: ZoomFit, room: Size, page: Size): number {
+  if (!(page.width > 0 && room.width > 0)) return ZOOM_DEFAULT;
+  const across = (room.width / page.width) * 100;
+  const whole = page.height > 0 && room.height > 0 ? Math.min(across, (room.height / page.height) * 100) : across;
+  const level = fit === 'page' && whole >= ZOOM_MIN ? whole : across;
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.floor(level)));
+}
+
+/** The fit a viewer was left at; none (a level of its own) when there was none, or something else was kept */
+export function storedFit(viewer: ZoomViewer): ZoomFit | null {
+  const fit = (getPref('documentZoomFit', {}) ?? {})[viewer];
+  return fit === 'width' || fit === 'page' ? fit : null;
+}
+
+/** Keeps a viewer's fit, or that it has none */
+export function storeFit(viewer: ZoomViewer, fit: ZoomFit | null): void {
+  const kept = { ...(getPref('documentZoomFit', {}) ?? {}) };
+  if (fit) kept[viewer] = fit;
+  else delete kept[viewer];
+  setPref('documentZoomFit', kept);
 }
 
 /** The zoom a key press asks for: ⌘ or Ctrl with + (or =), − (or -) or 0; else null */

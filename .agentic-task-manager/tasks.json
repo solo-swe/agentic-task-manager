@@ -22552,7 +22552,7 @@
       "description": "In the tab-focused layout, with comments drafted on a review, the submit popover opens and closes right away, so a review can't be submitted there. The project-focused layout and the webapp aren't affected.\n\n## Change\nFind the cause in the review page's submit popover (`dashboard/src/lib/reviews/ReviewPage.svelte`). Suspects: a focus or outside-click handler from the tab shell, or tab parking (`dashboard/src/lib/tab-parked.ts`) treating the popover's opening as leaving the tab. Fix it so the popover stays open until the user submits, cancels, presses Escape or clicks outside it.\n\n## Tests\nAn e2e spec in the tab-focused layout: draft a comment, open the submit popover, check it stays open, submit. Tag it `@webkit` (the app's engine on macOS). A unit test for the cause, where it is in a module.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/ReviewPage.svelte",
@@ -22560,7 +22560,7 @@
         "dashboard/tests/e2e/"
       ],
       "created_at": "2026-12-02T07:16:55Z",
-      "updated_at": "2026-12-02T16:28:49Z",
+      "updated_at": "2026-12-02T16:40:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22588,15 +22588,35 @@
         }
       ],
       "review_requested_at": "2026-12-02T07:49:46Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-02T07:49:46Z",
           "kind": "review",
           "text": "CR-244: Submit review: a refresh no longer empties the summary; the closing not reproduced",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-02T16:34:24Z",
+          "kind": "note",
+          "text": "Approved: in CR-244 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-02T16:40:30Z",
+          "kind": "outcome",
+          "text": "Approved in CR-244 round 2: the Submit and Poke forms are Bits UI popovers drawn out of the title bar; a press below the bar no longer drags the window.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-02T07:49:46Z",
+          "to": "2026-12-02T16:34:24Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-02T16:40:30Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a2359d-107c-7730-baa4-6cf9ada8f6cf",
@@ -22610,7 +22630,7 @@
       "description": "Zoom controls for the document viewer and a document's own page.\n\n## Change\n- ⌘+ / ⌘− / ⌘0 (Ctrl in the webapp on other systems) while a document has focus, and − / percentage / + buttons in the viewer's toolbar; the percentage resets on a click.\n- The document's text scales and reflows to the viewer's width: the page's chrome (toolbar, gutter labels) keeps its size.\n- Steps from 50% to 200%; the level is remembered per viewer (panel or page), in the browser's storage, wrapped so a refused storage still works.\n- Spacing and sizes from the design tokens (`src/tokens.css`), no px literals.\n\n## Tests\nUnit tests for the zoom steps and their limits; a component test for the toolbar; an e2e spec in the viewer and on a document's page (the shortcut, the buttons, the reset, the level kept on reopening).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/documents/DocumentViewer.svelte",
@@ -22618,7 +22638,7 @@
         "dashboard/tests/e2e/"
       ],
       "created_at": "2026-12-02T07:16:55Z",
-      "updated_at": "2026-12-02T09:02:29Z",
+      "updated_at": "2026-12-02T16:40:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22636,7 +22656,7 @@
       "from": [
         "IN-21"
       ],
-      "started_at": "2026-12-02T08:47:57Z",
+      "started_at": "2026-12-02T16:40:30Z",
       "started_by": "claude:c8e6a7cf",
       "commit": "171de24ce2ff164de1d094b588609ce43460c9df",
       "code_reviews": [
@@ -22645,14 +22665,25 @@
           "ref": "CR-250"
         }
       ],
-      "review_requested_at": "2026-12-02T09:02:29Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-02T09:02:29Z",
           "kind": "review",
           "text": "CR-250: Zoom in and out on the document viewer and a document page",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-02T16:36:06Z",
+          "kind": "note",
+          "text": "Approved: in CR-250 (round 1)",
+          "by": "Hakan Serce"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-02T09:02:29Z",
+          "to": "2026-12-02T16:36:06Z",
+          "outcome": "approved"
         }
       ]
     },

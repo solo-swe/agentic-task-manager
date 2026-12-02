@@ -1,16 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The prefs module, faked: what zoom.ts asked to keep, and what it reads back
-const kept = vi.hoisted(() => ({ value: undefined as unknown }));
+// The prefs module, faked: what zoom.ts asked to keep, by key, and what it reads back. `kept.value` is the level's
+const kept = vi.hoisted(() => ({
+  prefs: {} as Record<string, unknown>,
+  get value() {
+    return this.prefs.documentZoom;
+  },
+  set value(v: unknown) {
+    this.prefs.documentZoom = v;
+  },
+}));
 vi.mock('../../src/lib/prefs', () => ({
-  getPref: (_key: string, fallback: unknown) => (kept.value === undefined ? fallback : kept.value),
-  setPref: (_key: string, value: unknown) => {
-    kept.value = value;
+  getPref: (key: string, fallback: unknown) => (kept.prefs[key] === undefined ? fallback : kept.prefs[key]),
+  setPref: (key: string, value: unknown) => {
+    kept.prefs[key] = value;
   },
 }));
 
 import {
   clampZoom,
+  fitZoom,
+  storedFit,
+  storeFit,
   storedZoom,
   storeZoom,
   zoomIn,
@@ -24,7 +35,7 @@ import {
 
 describe('zoom (ATM-864)', () => {
   beforeEach(() => {
-    kept.value = undefined;
+    kept.prefs = {};
   });
 
   it('steps from 50% to 200% through 100%', () => {
@@ -75,6 +86,46 @@ describe('zoom (ATM-864)', () => {
     expect(storedZoom('page')).toBe(100);
     kept.value = { panel: 'big' };
     expect(storedZoom('panel')).toBe(100);
+  });
+
+  // A page 820 wide (the paper's width) and 1000 tall at 100%
+  const PAGE = { width: 820, height: 1000 };
+  it.each([
+    // Fit width: the room's width over the page's, rounded down, within the levels
+    ['width', { width: 1230, height: 600 }, PAGE, 150],
+    ['width', { width: 820, height: 600 }, PAGE, 100],
+    ['width', { width: 1000, height: 600 }, PAGE, 121],
+    ['width', { width: 300, height: 600 }, PAGE, 50],
+    ['width', { width: 4000, height: 600 }, PAGE, 200],
+    // Fit page: the whole page, by the narrower of the two
+    ['page', { width: 1230, height: 1000 }, PAGE, 100],
+    ['page', { width: 600, height: 2000 }, PAGE, 73],
+    ['page', { width: 1640, height: 1500 }, PAGE, 150],
+    // A long document's whole page would be under 50%: its width instead
+    ['page', { width: 1230, height: 600 }, { width: 820, height: 5000 }, 150],
+    // Nothing measured yet: the default
+    ['width', { width: 0, height: 0 }, PAGE, 100],
+    ['page', { width: 900, height: 600 }, { width: 0, height: 0 }, 100],
+    // A page with no height yet: its width
+    ['page', { width: 1230, height: 600 }, { width: 820, height: 0 }, 150],
+  ] as const)('fit %s in %o of %o is %i%%', (fit, room, page, level) => {
+    expect(fitZoom(fit, room, page)).toBe(level);
+  });
+
+  it('keeps each viewer’s fit apart, or none; reads none from anything else', () => {
+    expect(storedFit('panel')).toBeNull();
+    storeFit('panel', 'width');
+    storeFit('page', 'page');
+    expect([storedFit('panel'), storedFit('page')]).toEqual(['width', 'page']);
+    storeFit('panel', null);
+    expect(storedFit('panel')).toBeNull();
+    expect(kept.prefs.documentZoomFit).toEqual({ page: 'page' });
+    kept.prefs.documentZoomFit = { panel: 'zoom' };
+    expect(storedFit('panel')).toBeNull();
+    kept.prefs.documentZoomFit = null;
+    expect(storedFit('page')).toBeNull();
+    storeFit('page', 'width');
+    expect(storedFit('page')).toBe('width');
   });
 
   const key = (key: string, mods: { meta?: boolean; ctrl?: boolean; alt?: boolean } = { meta: true }) => ({

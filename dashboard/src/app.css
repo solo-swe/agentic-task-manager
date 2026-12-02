@@ -2750,6 +2750,37 @@ html[data-layout='tab'] .document-page {
   opacity: 0.4;
   cursor: default;
 }
+/* The fits, after +, each set apart by a line; pressed while the zoom follows it */
+.doc-zoom .doc-zoom-fit {
+  border-left: 1px solid var(--border);
+}
+.doc-zoom .doc-zoom-fit[aria-pressed='true'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+/* The page zoomed (ATM-864): laid out at its width at 100% (the paper's), drawn larger or smaller as a whole, in a
+   frame of the size it is drawn at, centered while narrower than the desk. At 100% neither box takes part */
+.doc-zoom-frame:not(.scaled),
+.doc-zoom-frame:not(.scaled) > .doc-zoom-paper {
+  display: contents;
+}
+.doc-zoom-frame.scaled {
+  margin: 0 auto;
+}
+.doc-zoom-frame.scaled > .doc-zoom-paper {
+  transform-origin: 0 0;
+}
+/* As tall as the desk at 100%, as it is unzoomed (its own min-height is a share of the desk's) */
+.doc-zoom-frame.scaled .doc-page {
+  min-height: var(--doc-page-min);
+}
+/* The desk around a zoomed page pans it */
+.doc-body.pannable {
+  cursor: grab;
+}
+.doc-body.pannable .doc-page {
+  cursor: auto;
+}
 /* The document is a page on a desk, scrolling with a thin scrollbar in the theme's colors. A theme gives the desk
    and the page its own look through these variables (themes/hand-drawn.css: a ruled notebook page). A `.doc-sheet`
    is the same desk and page elsewhere: the diff viewer's rendered side (ATM-574) */
