@@ -37,7 +37,7 @@ function target(onProject = true, withSidebar = true): MenuTarget & { did: strin
     openProject: (id) => did.push(`project ${id}`),
     openWorkspace: (id) => did.push(`workspace ${id}`),
     workspaces: [{ id: 'default' }, { id: 'work' }, { id: 'home' }],
-    openWorkspaces: (at) => did.push(`workspaces ${at}`),
+    openWorkspaces: () => did.push('workspaces'),
     checkAppUpdate: async (_now, force) => void did.push(`update ${force}`),
   };
 }
@@ -103,25 +103,13 @@ describe('the app’s menu on the page (T-512)', () => {
   });
 
   // ATM-846: the Workspaces menu moves through the workspaces in the user's order, around the ends, and opens the
-  // Workspaces screen on a new workspace, on the one shown, or on adding a project to it
+  // Workspaces screen on the one shown
   it('moves to the next and previous workspace and opens the Workspaces screen', () => {
     const t = target();
     const p = page();
-    for (const kind of [
-      'next_workspace',
-      'previous_workspace',
-      'new_workspace',
-      'configure_workspaces',
-      'add_project_to_workspace',
-    ] as const)
+    for (const kind of ['next_workspace', 'previous_workspace', 'configure_workspaces'] as const)
       runMenuAction({ kind }, t, p);
-    expect(t.did).toEqual([
-      'workspace home',
-      'workspace default',
-      'workspaces new',
-      'workspaces configure',
-      'workspaces add',
-    ]);
+    expect(t.did).toEqual(['workspace home', 'workspace default', 'workspaces']);
     // One workspace alone: nowhere to move
     const alone = { ...target(), workspaces: [{ id: 'work' }] };
     runMenuAction({ kind: 'next_workspace' }, alone, p);

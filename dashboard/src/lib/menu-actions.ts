@@ -33,13 +33,10 @@ export interface MenuTarget {
   openWorkspace(id: string): void;
   /** The workspaces, in the user's order (ATM-846: Next and Previous Workspace) */
   readonly workspaces: readonly { id: string }[];
-  /** The Workspaces screen (ATM-844): on a new workspace, on the one shown, or adding a project to it */
-  openWorkspaces(at: WorkspacesAt): void;
+  /** The Workspaces screen (ATM-844), on the workspace shown */
+  openWorkspaces(): void;
   checkAppUpdate(now?: number, force?: boolean): Promise<void>;
 }
-
-/** Where the Workspaces screen opens from the Workspaces menu (ATM-846) */
-export type WorkspacesAt = 'new' | 'configure' | 'add';
 
 /** The workspace `step` places after `current` in `ids` (around the ends); none with fewer than two */
 export function workspaceAfter(ids: readonly string[], current: string, step: 1 | -1): string | null {
@@ -155,14 +152,8 @@ export function runMenuAction(
       if (next) target.openWorkspace(next);
       return;
     }
-    case 'new_workspace':
-      target.openWorkspaces('new');
-      return;
     case 'configure_workspaces':
-      target.openWorkspaces('configure');
-      return;
-    case 'add_project_to_workspace':
-      target.openWorkspaces('add');
+      target.openWorkspaces();
       return;
     case 'github':
       page.open(pluginInfo.repository);

@@ -56,10 +56,8 @@ pub enum MenuAction {
     /// The Workspaces menu (ATM-846): the next workspace in the user's order, and the one before
     NextWorkspace,
     PreviousWorkspace,
-    /// The Workspaces screen (ATM-844): on a new workspace, on the one shown, and on adding a project to it
-    NewWorkspace,
+    /// The Workspaces screen (ATM-844), on the workspace shown: where a workspace is made, changed and given projects
     ConfigureWorkspaces,
-    AddProjectToWorkspace,
     NextTab,
     PreviousTab,
     MoveTabToNewWindow,
@@ -73,7 +71,7 @@ pub enum MenuAction {
 }
 
 /// The actions without an ID, every one of them (the tests check each has an item).
-pub const ACTIONS: [MenuAction; 35] = [
+pub const ACTIONS: [MenuAction; 33] = [
     MenuAction::About,
     MenuAction::CheckForUpdates,
     MenuAction::Settings,
@@ -98,9 +96,7 @@ pub const ACTIONS: [MenuAction; 35] = [
     MenuAction::Overview,
     MenuAction::NextWorkspace,
     MenuAction::PreviousWorkspace,
-    MenuAction::NewWorkspace,
     MenuAction::ConfigureWorkspaces,
-    MenuAction::AddProjectToWorkspace,
     MenuAction::NextTab,
     MenuAction::PreviousTab,
     MenuAction::MoveTabToNewWindow,
@@ -410,30 +406,32 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         );
     }
     menus.push(bar_menu("Go", go));
-    // The Workspaces menu (ATM-846, docs/workspaces-sidebar-design.md §6), in both layouts: each workspace, the one
-    // shown checked; moving between them; the Workspaces screen. No shortcuts yet
-    let mut spaces: Vec<MenuEntry> = places
-        .workspaces
-        .iter()
-        .map(|(id, label)| {
-            toggle(
-                A::Workspace(id.clone()),
-                label,
-                None,
-                state.workspace.as_deref() == Some(id),
-            )
-        })
-        .collect();
-    if !spaces.is_empty() {
-        spaces.push(MenuEntry::Separator);
+    // The Workspaces menu (ATM-846, docs/workspaces-sidebar-design.md §6), in both layouts: Select Workspace, each
+    // workspace with the one shown checked; moving between them; the Workspaces screen, where everything else about
+    // them is done. No shortcuts yet
+    let mut spaces: Vec<MenuEntry> = Vec::new();
+    if !places.workspaces.is_empty() {
+        spaces.push(MenuEntry::Submenu {
+            label: "Select Workspace".into(),
+            entries: places
+                .workspaces
+                .iter()
+                .map(|(id, label)| {
+                    toggle(
+                        A::Workspace(id.clone()),
+                        label,
+                        None,
+                        state.workspace.as_deref() == Some(id),
+                    )
+                })
+                .collect(),
+        });
     }
     spaces.extend([
         item(A::NextWorkspace, "Next Workspace", None),
         item(A::PreviousWorkspace, "Previous Workspace", None),
         MenuEntry::Separator,
-        item(A::NewWorkspace, "New Workspace…", None),
         item(A::ConfigureWorkspaces, "Configure Workspaces…", None),
-        item(A::AddProjectToWorkspace, "Add Project to Workspace…", None),
     ]);
     menus.push(bar_menu("Workspaces", spaces));
     let mut window = vec![
@@ -907,16 +905,37 @@ mod tests {
         );
     }
 
-    /// ATM-846 (docs/workspaces-sidebar-design.md §6): each workspace by its label, the one shown checked; then moving
-    /// between them and the Workspaces screen; no shortcuts. One workspace, several, and none listed
+    /// ATM-846 (docs/workspaces-sidebar-design.md §6): Select Workspace, each workspace by its label with the one shown
+    /// checked; then moving between them and the Workspaces screen, one item; no shortcuts. One workspace, several, and
+    /// none listed (no Select Workspace then)
     #[test]
-    fn the_workspaces_menu_lists_each_workspace_then_its_own_items() {
+    fn the_workspaces_menu_selects_a_workspace_then_has_its_own_items() {
+        /// An item's action, label and check; a submenu's label (no action), then its items
+        type Shown = (Option<MenuAction>, String, Option<bool>);
+        fn shown(entries: &[MenuEntry], out: &mut Vec<Shown>) {
+            for entry in entries {
+                match entry {
+                    MenuEntry::Item {
+                        action,
+                        label,
+                        checked,
+                        accelerator,
+                    } => {
+                        assert_eq!(*accelerator, None, "{label}: no shortcut yet");
+                        out.push((Some(action.clone()), label.clone(), *checked));
+                    }
+                    MenuEntry::Submenu { label, entries } => {
+                        out.push((None, label.clone(), None));
+                        shown(entries, out);
+                    }
+                    _ => {}
+                }
+            }
+        }
         let own = [
             MenuAction::NextWorkspace,
             MenuAction::PreviousWorkspace,
-            MenuAction::NewWorkspace,
             MenuAction::ConfigureWorkspaces,
-            MenuAction::AddProjectToWorkspace,
         ];
         let state = MenuState {
             workspace: Some("work".into()),
@@ -943,44 +962,29 @@ mod tests {
                     .expect("Workspaces");
                 assert_eq!(menus[at - 1].label, "Go", "{platform:?}");
                 assert_eq!(menus[at + 1].label, "Window", "{platform:?}");
-                let entries = &menus[at].entries;
-                let shown: Vec<(MenuAction, String, Option<bool>)> = entries
-                    .iter()
-                    .filter_map(|e| match e {
-                        MenuEntry::Item {
-                            action,
-                            label,
-                            checked,
-                            accelerator,
-                        } => {
-                            assert_eq!(*accelerator, None, "{label}: no shortcut yet");
-                            Some((action.clone(), label.clone(), *checked))
-                        }
-                        _ => None,
-                    })
-                    .collect();
-                let mut wanted: Vec<(MenuAction, String, Option<bool>)> = listed
-                    .iter()
-                    .map(|(id, label)| {
-                        (
-                            MenuAction::Workspace(id.clone()),
-                            label.clone(),
-                            Some(id == "work"),
-                        )
-                    })
-                    .collect();
+                let mut got = Vec::new();
+                shown(&menus[at].entries, &mut got);
+                let mut wanted: Vec<Shown> = Vec::new();
+                if !listed.is_empty() {
+                    wanted.push((None, "Select Workspace".into(), None));
+                }
+                wanted.extend(listed.iter().map(|(id, label)| {
+                    (
+                        Some(MenuAction::Workspace(id.clone())),
+                        label.clone(),
+                        Some(id == "work"),
+                    )
+                }));
                 wanted.extend(
                     own.iter()
                         .zip([
                             "Next Workspace",
                             "Previous Workspace",
-                            "New Workspace…",
                             "Configure Workspaces…",
-                            "Add Project to Workspace…",
                         ])
-                        .map(|(a, l)| (a.clone(), l.to_string(), None)),
+                        .map(|(a, l)| (Some(a.clone()), l.to_string(), None)),
                 );
-                assert_eq!(shown, wanted, "{platform:?}");
+                assert_eq!(got, wanted, "{platform:?}");
             }
         }
     }

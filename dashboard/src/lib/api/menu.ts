@@ -32,9 +32,7 @@ export type MenuAction =
         // The Workspaces menu (ATM-846)
         | 'next_workspace'
         | 'previous_workspace'
-        | 'new_workspace'
         | 'configure_workspaces'
-        | 'add_project_to_workspace'
         | 'next_tab'
         | 'previous_tab'
         | 'move_tab_to_new_window'
