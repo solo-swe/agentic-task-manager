@@ -2,12 +2,12 @@
 id = "01a237b3-c5da-7594-8d61-db6cad894716"
 number = 254
 title = "The Workspaces menu, and each workspace’s mark and name in the title bar switcher"
-status = "open"
+status = "approved"
 tasks = ["ATM-846"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T17:00:58Z
-updated = 2026-12-02T18:55:01Z
+updated = 2026-12-02T20:43:33Z
 +++
 
 Round 2: the Workspaces menu after the review's comment.
