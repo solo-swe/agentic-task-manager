@@ -35,6 +35,8 @@ export interface Prefs {
   boardScope: string;
   /** Where the document viewer is and how big (lib/documents.ts ViewerGeometry), or null for its default */
   documentViewer: { x: number; y: number; w: number; h: number } | null;
+  /** The document viewer's zoom, in percent, by where it shows (ATM-864): `panel` (the window) and `page` */
+  documentZoom: Record<string, number>;
   /** The app's sidebar is shown (T-515) */
   sidebarOpen: boolean;
   /** The app's sidebar's width, in pixels (T-515) */

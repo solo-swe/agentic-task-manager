@@ -2715,6 +2715,41 @@ html[data-layout='tab'] .document-page {
   color: var(--text);
   background: var(--surface2);
 }
+/* The zoom (ATM-864): smaller, the level (a click resets it), larger, as one bordered group */
+.doc-zoom {
+  display: inline-flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.doc-zoom button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.doc-zoom .doc-zoom-level {
+  min-width: 3.5em;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+.doc-zoom button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface2);
+}
+.doc-zoom button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
 /* The document is a page on a desk, scrolling with a thin scrollbar in the theme's colors. A theme gives the desk
    and the page its own look through these variables (themes/hand-drawn.css: a ruled notebook page). A `.doc-sheet`
    is the same desk and page elsewhere: the diff viewer's rendered side (ATM-574) */

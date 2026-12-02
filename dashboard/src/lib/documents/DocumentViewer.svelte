@@ -25,6 +25,17 @@
   import Icon from '../ui/Icon.svelte';
   import FindBar from '../ui/FindBar.svelte';
   import { findAll, markMatches, stepped } from '../find';
+  import {
+    clampZoom,
+    storedZoom,
+    storeZoom,
+    zoomIn,
+    zoomKey,
+    zoomOut,
+    ZOOM_MAX,
+    ZOOM_MIN,
+    type ZoomViewer,
+  } from '../zoom';
 
   // The document viewer (docs/compmd-viewer-design.md §2, §6): a window over the details panel showing a file of the
   // project, as CompMD renders the document atm wraps it in. It moves by its title bar and resizes from its corner,
@@ -324,10 +335,13 @@
       return;
     }
     const style = getComputedStyle(code);
-    const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.6;
+    // The computed sizes are the text's own, before the zoom draws it larger or smaller (ATM-864)
+    const scale = zoom / 100;
+    const lineHeight = (parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.6) * scale;
     // The code is a block (app.css), so its top is its first line's
     const top = code.getBoundingClientRect().top - pageEl.getBoundingClientRect().top;
-    const next = { top, lineHeight, fontSize: parseFloat(style.fontSize) };
+    // The numbers keep their size, unless the lines got too tight for it
+    const next = { top, lineHeight, fontSize: Math.min(parseFloat(style.fontSize), lineHeight / 1.3) };
     if (JSON.stringify(next) !== JSON.stringify(lineLayout)) lineLayout = next;
     scrollToLines();
   }
@@ -495,6 +509,14 @@
       finding = true;
       return;
     }
+    const zoomed = open ? zoomKey(e, zoom) : null;
+    if (zoomed !== null && !(e.target as Element | null)?.closest?.('input, textarea') && zoomFocused()) {
+      // The document's zoom, not the browser's (which would grow the whole dashboard)
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setZoom(zoomed);
+      return;
+    }
     if (!open || e.key !== 'Escape') return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -508,6 +530,20 @@
     }
     // A page isn't closed by Escape: the window's Back only
     if (!page) onback();
+  }
+
+  // Zoom (ATM-864): the document's text from 50% to 200%, by the title bar's buttons or ⌘+ / ⌘− / ⌘0 (Ctrl+ elsewhere)
+  // while the document has focus; kept for the window and for a document's page, each its own
+  const zoomViewer = $derived<ZoomViewer>(page ? 'page' : 'panel');
+  let zoom = $state(untrack(() => storedZoom(page ? 'page' : 'panel')));
+  function setZoom(level: number) {
+    zoom = clampZoom(level);
+    storeZoom(zoomViewer, zoom);
+  }
+  /** The keys are the viewer's while the focus is in it, or nowhere in particular (the page's body) */
+  function zoomFocused(): boolean {
+    const at = document.activeElement;
+    return !at || at === document.body || !!at.closest('#doc-viewer, #doc-page');
   }
 
   const MESSAGES: Record<DocumentError, string> = {
@@ -565,6 +601,32 @@
           <div class="doc-path" id="doc-path">
             {ref.path}{ref.lines ? ` · lines ${ref.lines[0]}–${ref.lines[1]}` : ''}
           </div>
+        </div>
+        <!-- The zoom (ATM-864): smaller, the level (a click resets it), larger -->
+        <div class="doc-zoom" id="doc-zoom" role="group" aria-label="Zoom">
+          <button
+            class="doc-zoom-step"
+            id="doc-zoom-out"
+            aria-label="Zoom out"
+            title="Zoom out"
+            disabled={zoom <= ZOOM_MIN}
+            onclick={() => setZoom(zoomOut(zoom))}><Icon name="minus" size={13} /></button
+          >
+          <button
+            class="doc-zoom-level"
+            id="doc-zoom-level"
+            title="Reset the zoom"
+            aria-label="Zoom {zoom}%, reset"
+            onclick={() => setZoom(100)}>{zoom}%</button
+          >
+          <button
+            class="doc-zoom-step"
+            id="doc-zoom-in"
+            aria-label="Zoom in"
+            title="Zoom in"
+            disabled={zoom >= ZOOM_MAX}
+            onclick={() => setZoom(zoomIn(zoom))}><Icon name="plus" size={13} /></button
+          >
         </div>
         <button class="doc-action" id="doc-copy" title="Copy the path" onclick={copyPath}
           ><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy path'}</button
@@ -668,6 +730,7 @@
           {onopen}
           marked={inLink}
           onplaced={placedOn}
+          {zoom}
           bind:page={pageEl}
         >
           {#snippet overlay()}

@@ -36,8 +36,11 @@
     onover,
     held = null,
     overlay,
+    zoom = 100,
     page = $bindable(),
   }: {
+    /** The text's size, in percent (ATM-864): it scales and reflows to the page's width; the margin keeps its size */
+    zoom?: number;
     /** A row of the margin pressed (its + or its number), as the source lines it numbers (ATM-650): the rows take a +
      * under the pointer only with it */
     onpress?: (lines: [number, number], extend: boolean) => void;
@@ -215,7 +218,7 @@
   {#key path}
     {#each shown as part (part.from)}
       {#if part.type === 'shown'}
-        <div class="doc-part" data-from={part.from} data-to={part.to}>
+        <div class="doc-part" data-from={part.from} data-to={part.to} style:zoom={zoom === 100 ? null : zoom / 100}>
           <CompMd
             {text}
             {path}

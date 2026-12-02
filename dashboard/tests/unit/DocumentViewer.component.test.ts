@@ -94,6 +94,57 @@ describe('DocumentViewer, with a source of its own', () => {
     expect(await screen.findByText(/Ship it today\./)).toBeInTheDocument();
   });
 
+  // ATM-864: − / the level / +, and ⌘+ / ⌘− / ⌘0 while the document has focus; the level scales the text's parts
+  // and is kept for the window and for a page apart
+  it('zooms by its buttons and keys within 50% to 200%, the level kept per viewer', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
+    localStorage.clear();
+    const props = {
+      source: roundSource({ 'docs/plan.md': '# The plan\n\nShip it.' }),
+      ref: { path: 'docs/plan.md' },
+      refresh: { every: null, reloadedAt: 0 },
+      ...handlers(),
+    };
+    const { unmount } = render(DocumentViewer, props);
+    await screen.findByText(/Ship it\./);
+    const level = () => document.querySelector('#doc-zoom-level')!.textContent;
+    const part = () => document.querySelector<HTMLElement>('.doc-part')!;
+    expect(level()).toBe('100%');
+    expect(part().style.zoom).toBe('');
+    await fireEvent.click(document.querySelector('#doc-zoom-in')!);
+    expect(level()).toBe('110%');
+    expect(part().style.zoom).toBe('1.1');
+    await fireEvent.keyDown(document.body, { key: '-', metaKey: true });
+    await fireEvent.keyDown(document.body, { key: '-', ctrlKey: true });
+    expect(level()).toBe('90%');
+    await fireEvent.click(document.querySelector('#doc-zoom-level')!);
+    expect(level()).toBe('100%');
+    for (let i = 0; i < 12; i++) await fireEvent.keyDown(document.body, { key: '+', metaKey: true });
+    expect(level()).toBe('200%');
+    expect(document.querySelector('#doc-zoom-in')).toBeDisabled();
+    // Typing in a field elsewhere keeps the browser's own keys
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    await fireEvent.keyDown(field, { key: '0', metaKey: true });
+    expect(level()).toBe('200%');
+    field.remove();
+    await fireEvent.keyDown(document.body, { key: '0', metaKey: true });
+    expect(level()).toBe('100%');
+    for (let i = 0; i < 12; i++) await fireEvent.click(document.querySelector('#doc-zoom-out')!);
+    expect(level()).toBe('50%');
+    expect(document.querySelector('#doc-zoom-out')).toBeDisabled();
+    unmount();
+    // Opened again: the window's level; a page's is its own
+    const again = render(DocumentViewer, props);
+    await screen.findByText(/Ship it\./);
+    expect(level()).toBe('50%');
+    again.unmount();
+    render(DocumentViewer, { ...props, page: true });
+    await screen.findByText(/Ship it\./);
+    expect(level()).toBe('100%');
+  });
+
   it('a file the source hasn’t says so; with no source, nothing shows', async () => {
     const on = handlers();
     const { unmount } = render(DocumentViewer, {
