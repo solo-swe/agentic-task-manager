@@ -11,7 +11,7 @@ use atm_lib::workspaces::{NewWorkspace, WorkspaceChange};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use specta::Type;
-use tauri::State;
+use tauri::{AppHandle, Runtime, State};
 
 use super::reads::workspace;
 use super::state::{AppError, AppState, Json};
@@ -172,18 +172,37 @@ pub fn prune_in(workspaces: &Workspaces, id: &str) -> Result<Value, AppError> {
     Ok(workspace(workspaces, id)?.prune()?)
 }
 
+/// A change made: the menus list the workspaces and the shown one's projects (ATM-846), so they are made again.
+fn changed<R: Runtime>(
+    app: &AppHandle<R>,
+    made: Result<Value, AppError>,
+) -> Result<Json, AppError> {
+    let value = made?;
+    // Made again where there is one (the app sets it as it starts), on the main thread, where menus are made; the
+    // answer doesn't wait for it
+    if app.menu().is_some() {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || crate::menu::refresh(&handle));
+    }
+    Ok(Json(value))
+}
+
 /// A new workspace, `atm workspace create` and `edit`'s look in one.
 ///
 /// # Errors
 /// As [`create_workspace_in`].
 #[tauri::command]
 #[specta::specta]
-pub async fn create_workspace(
+pub async fn create_workspace<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, AppState>,
     workspace: String,
     look: WorkspaceLook,
 ) -> Result<Json, AppError> {
-    create_workspace_in(&state.workspaces, &workspace, &look).map(Json)
+    changed(
+        &app,
+        create_workspace_in(&state.workspaces, &workspace, &look),
+    )
 }
 
 /// A workspace's name, icon, color or place (`atm workspace edit` and `move`).
@@ -192,12 +211,16 @@ pub async fn create_workspace(
 /// As [`edit_workspace_in`].
 #[tauri::command]
 #[specta::specta]
-pub async fn edit_workspace(
+pub async fn edit_workspace<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, AppState>,
     workspace: String,
     edit: WorkspaceEdit,
 ) -> Result<Json, AppError> {
-    edit_workspace_in(&state.workspaces, &workspace, &edit).map(Json)
+    changed(
+        &app,
+        edit_workspace_in(&state.workspaces, &workspace, &edit),
+    )
 }
 
 /// A workspace deleted (`atm workspace delete`).
@@ -206,11 +229,12 @@ pub async fn edit_workspace(
 /// As [`delete_workspace_in`].
 #[tauri::command]
 #[specta::specta]
-pub async fn delete_workspace(
+pub async fn delete_workspace<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, AppState>,
     workspace: String,
 ) -> Result<Json, AppError> {
-    delete_workspace_in(&state.workspaces, &workspace).map(Json)
+    changed(&app, delete_workspace_in(&state.workspaces, &workspace))
 }
 
 /// A project added to a workspace (`atm workspace add-project`): one atm knows, or a picked folder.
@@ -219,12 +243,13 @@ pub async fn delete_workspace(
 /// As [`add_project_in`].
 #[tauri::command]
 #[specta::specta]
-pub async fn add_workspace_project(
+pub async fn add_workspace_project<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, AppState>,
     workspace: String,
     from: ProjectSource,
 ) -> Result<Json, AppError> {
-    add_project_in(&state.workspaces, &workspace, &from).map(Json)
+    changed(&app, add_project_in(&state.workspaces, &workspace, &from))
 }
 
 /// A project set up in a picked folder that has none, then added (`atm db init` there, then `add-project`): only after
@@ -234,12 +259,16 @@ pub async fn add_workspace_project(
 /// As [`set_up_project_in`].
 #[tauri::command]
 #[specta::specta]
-pub async fn set_up_workspace_project(
+pub async fn set_up_workspace_project<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, AppState>,
     workspace: String,
     path: String,
 ) -> Result<Json, AppError> {
-    set_up_project_in(&state.workspaces, &workspace, &path).map(Json)
+    changed(
+        &app,
+        set_up_project_in(&state.workspaces, &workspace, &path),
+    )
 }
 
 /// A project removed from a workspace (`atm workspace remove-project`).
@@ -248,12 +277,16 @@ pub async fn set_up_workspace_project(
 /// As [`remove_project_in`].
 #[tauri::command]
 #[specta::specta]
-pub async fn remove_workspace_project(
+pub async fn remove_workspace_project<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, AppState>,
     workspace: String,
     project: String,
 ) -> Result<Json, AppError> {
-    remove_project_in(&state.workspaces, &workspace, &project).map(Json)
+    changed(
+        &app,
+        remove_project_in(&state.workspaces, &workspace, &project),
+    )
 }
 
 /// The projects whose folder is gone removed from a workspace (`atm workspace prune`).
@@ -262,9 +295,10 @@ pub async fn remove_workspace_project(
 /// As [`prune_in`].
 #[tauri::command]
 #[specta::specta]
-pub async fn prune_workspace(
+pub async fn prune_workspace<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, AppState>,
     workspace: String,
 ) -> Result<Json, AppError> {
-    prune_in(&state.workspaces, &workspace).map(Json)
+    changed(&app, prune_in(&state.workspaces, &workspace))
 }

@@ -223,6 +223,17 @@ export function itemOf(address: string): Item | null {
   return null;
 }
 
+/** The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): `/workspaces`, `?w=<id>` the workspace
+ * selected, `?new` a new, unsaved workspace, `&add` its Add project… open (ATM-846: the Workspaces menu's items) */
+export function workspacesPage(at: { selected?: string; draft?: boolean; adding?: boolean }): string {
+  const query = new URLSearchParams();
+  if (at.draft) query.set('new', '');
+  else if (at.selected) query.set('w', at.selected);
+  if (at.adding && !at.draft) query.set('add', '');
+  const text = [...query].map(([key, value]) => (value === '' ? key : `${key}=${encodeURIComponent(value)}`)).join('&');
+  return text ? `/workspaces?${text}` : '/workspaces';
+}
+
 /** Whether `address` is the app's new tab (`/new`) */
 export function namesNewTab(address: string): boolean {
   return addressParams(address).has(NEW_TAB);

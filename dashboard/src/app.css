@@ -1276,9 +1276,9 @@ button.menu-trigger:hover,
 .workspace-option {
   display: flex;
   width: 100%;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   border: none;
   border-radius: var(--radius-md);
@@ -1294,6 +1294,11 @@ button.menu-trigger:hover,
 }
 .workspace-option.current .workspace-option-name {
   font-weight: 600;
+}
+/* Its mark first, then its name, taking the room before the count (ATM-846) */
+.workspace-option-name {
+  flex: 1;
+  text-align: left;
 }
 .workspace-option-count {
   color: var(--text-muted);

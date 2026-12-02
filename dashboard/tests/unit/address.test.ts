@@ -26,7 +26,23 @@ import {
   withReviewProjects,
   withWorkspace,
   workspaceOf,
+  workspacesPage,
 } from '../../src/lib/address';
+
+// ATM-846: the Workspaces menu's items open the Workspaces screen (ATM-844) at these addresses
+describe('the Workspaces screen’s address', () => {
+  it.each([
+    [{}, '/workspaces'],
+    [{ selected: 'work' }, '/workspaces?w=work'],
+    [{ selected: 'work', adding: true }, '/workspaces?w=work&add'],
+    [{ draft: true }, '/workspaces?new'],
+    // A draft is a new workspace: none selected, nothing to add to yet
+    [{ draft: true, selected: 'work', adding: true }, '/workspaces?new'],
+    [{ selected: 'a b/c' }, '/workspaces?w=a%20b%2Fc'],
+  ])('%o is %s', (at, address) => {
+    expect(workspacesPage(at)).toBe(address);
+  });
+});
 
 // All reviews' project filter in its address (ATM-757, docs/sidebar-overhaul-design.md §2.5)
 describe('the All reviews project filter in the address', () => {

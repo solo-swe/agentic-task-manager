@@ -8,6 +8,7 @@ import {
   runDrawnAction,
   runMenuAction,
   runSystemItem,
+  workspaceAfter,
   type MenuTarget,
   type PageActions,
   type WindowActions,
@@ -35,6 +36,8 @@ function target(onProject = true, withSidebar = true): MenuTarget & { did: strin
     setIncludeArchived: (on) => did.push(`archived ${on}`),
     openProject: (id) => did.push(`project ${id}`),
     openWorkspace: (id) => did.push(`workspace ${id}`),
+    workspaces: [{ id: 'default' }, { id: 'work' }, { id: 'home' }],
+    openWorkspaces: (at) => did.push(`workspaces ${at}`),
     checkAppUpdate: async (_now, force) => void did.push(`update ${force}`),
   };
 }
@@ -97,6 +100,47 @@ describe('the app’s menu on the page (T-512)', () => {
       `open ${pluginInfo.repository}`,
       `open ${COMPMD_URL}`,
     ]);
+  });
+
+  // ATM-846: the Workspaces menu moves through the workspaces in the user's order, around the ends, and opens the
+  // Workspaces screen on a new workspace, on the one shown, or on adding a project to it
+  it('moves to the next and previous workspace and opens the Workspaces screen', () => {
+    const t = target();
+    const p = page();
+    for (const kind of [
+      'next_workspace',
+      'previous_workspace',
+      'new_workspace',
+      'configure_workspaces',
+      'add_project_to_workspace',
+    ] as const)
+      runMenuAction({ kind }, t, p);
+    expect(t.did).toEqual([
+      'workspace home',
+      'workspace default',
+      'workspaces new',
+      'workspaces configure',
+      'workspaces add',
+    ]);
+    // One workspace alone: nowhere to move
+    const alone = { ...target(), workspaces: [{ id: 'work' }] };
+    runMenuAction({ kind: 'next_workspace' }, alone, p);
+    expect(alone.did).toEqual([]);
+  });
+
+  it.each([
+    [['a', 'b', 'c'], 'a', 1, 'b'],
+    [['a', 'b', 'c'], 'c', 1, 'a'],
+    [['a', 'b', 'c'], 'a', -1, 'c'],
+    [['a', 'b', 'c'], 'b', -1, 'a'],
+    // The one shown isn't listed (gone meanwhile): the first, or the last
+    [['a', 'b', 'c'], 'x', 1, 'a'],
+    [['a', 'b', 'c'], 'x', -1, 'c'],
+    [['a', 'b'], 'a', 1, 'b'],
+    [['a'], 'a', 1, null],
+    [[], 'a', -1, null],
+  ] as const)('after %j at %s, a step of %i is %s', (ids, current, step, next) => {
+    expect(workspaceAfter(ids, current, step)).toBe(next);
   });
 
   it('opens and closes the popups, and copies the page’s link', async () => {

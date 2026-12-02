@@ -1163,12 +1163,16 @@ fn needs_you_reads_the_workspace_and_remembers_what_it_saw() {
     std::fs::remove_dir_all(&home).expect("clean up");
 }
 
-/// T-512: the Go menu's places are the workspaces and the shown workspace's projects, by name
+/// T-512, ATM-846: the menus' places are the workspaces (by their labels: no name or icon here, their IDs) and the
+/// shown workspace's projects, by name
 #[test]
 fn the_go_menus_places_are_the_workspaces_and_the_shown_ones_projects() {
     let home = a_state_with_a_project("places");
     let workspaces = atm_lib::Workspaces::at(&home);
-    let ids = vec!["default".to_owned(), "work".to_owned()];
+    let ids = vec![
+        ("default".to_owned(), "default".to_owned()),
+        ("work".to_owned(), "work".to_owned()),
+    ];
     assert_eq!(
         menu::places_of(&workspaces, Some("work")),
         menu::Places {

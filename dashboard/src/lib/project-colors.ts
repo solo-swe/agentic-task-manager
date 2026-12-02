@@ -11,6 +11,15 @@ export function projectColor(index: number): string {
   return PHASE_PALETTE[((index % PROJECT_COLOR_COUNT) + PROJECT_COLOR_COUNT) % PROJECT_COLOR_COUNT];
 }
 
+/** The workspaces' colors by name, in the palette's order (atm-db's `WORKSPACE_COLORS`, ATM-839) */
+export const WORKSPACE_COLORS = ['green', 'blue', 'purple', 'orange', 'pink', 'cyan', 'yellow', 'red'] as const;
+
+/** A workspace's color, a theme token, by its name; none for a name that isn't one (it shows neutral) */
+export function workspaceColor(name: string | undefined): string | null {
+  const at = WORKSPACE_COLORS.indexOf(name as (typeof WORKSPACE_COLORS)[number]);
+  return at < 0 ? null : projectColor(at);
+}
+
 /** Whether `index` is one of the palette's */
 const isIndex = (index: unknown): index is number =>
   Number.isInteger(index) && (index as number) >= 0 && (index as number) < PROJECT_COLOR_COUNT;

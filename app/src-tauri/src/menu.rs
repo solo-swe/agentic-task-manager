@@ -53,6 +53,13 @@ pub enum MenuAction {
     Project(String),
     /// Open a workspace, by its ID
     Workspace(String),
+    /// The Workspaces menu (ATM-846): the next workspace in the user's order, and the one before
+    NextWorkspace,
+    PreviousWorkspace,
+    /// The Workspaces screen (ATM-844): on a new workspace, on the one shown, and on adding a project to it
+    NewWorkspace,
+    ConfigureWorkspaces,
+    AddProjectToWorkspace,
     NextTab,
     PreviousTab,
     MoveTabToNewWindow,
@@ -66,7 +73,7 @@ pub enum MenuAction {
 }
 
 /// The actions without an ID, every one of them (the tests check each has an item).
-pub const ACTIONS: [MenuAction; 30] = [
+pub const ACTIONS: [MenuAction; 35] = [
     MenuAction::About,
     MenuAction::CheckForUpdates,
     MenuAction::Settings,
@@ -89,6 +96,11 @@ pub const ACTIONS: [MenuAction; 30] = [
     MenuAction::Back,
     MenuAction::Forward,
     MenuAction::Overview,
+    MenuAction::NextWorkspace,
+    MenuAction::PreviousWorkspace,
+    MenuAction::NewWorkspace,
+    MenuAction::ConfigureWorkspaces,
+    MenuAction::AddProjectToWorkspace,
     MenuAction::NextTab,
     MenuAction::PreviousTab,
     MenuAction::MoveTabToNewWindow,
@@ -208,10 +220,11 @@ impl Platform {
     }
 }
 
-/// What the Go menu lists: the workspaces, and the shown workspace's projects (ID, name).
+/// What the menus list: the workspaces, in the user's order (ID, label: its icon and name, ATM-846), for the
+/// Workspaces menu, and the shown workspace's projects (ID, name), for the Go menu.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Places {
-    pub workspaces: Vec<String>,
+    pub workspaces: Vec<(String, String)>,
     pub projects: Vec<(String, String)>,
 }
 
@@ -396,27 +409,33 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
                 .map(|(id, name)| item(A::Project(id.clone()), name, None)),
         );
     }
-    if !places.workspaces.is_empty() {
-        go.extend([
-            MenuEntry::Separator,
-            MenuEntry::Submenu {
-                label: "Workspace".into(),
-                entries: places
-                    .workspaces
-                    .iter()
-                    .map(|id| {
-                        toggle(
-                            A::Workspace(id.clone()),
-                            id,
-                            None,
-                            state.workspace.as_deref() == Some(id),
-                        )
-                    })
-                    .collect(),
-            },
-        ]);
-    }
     menus.push(bar_menu("Go", go));
+    // The Workspaces menu (ATM-846, docs/workspaces-sidebar-design.md §6), in both layouts: each workspace, the one
+    // shown checked; moving between them; the Workspaces screen. No shortcuts yet
+    let mut spaces: Vec<MenuEntry> = places
+        .workspaces
+        .iter()
+        .map(|(id, label)| {
+            toggle(
+                A::Workspace(id.clone()),
+                label,
+                None,
+                state.workspace.as_deref() == Some(id),
+            )
+        })
+        .collect();
+    if !spaces.is_empty() {
+        spaces.push(MenuEntry::Separator);
+    }
+    spaces.extend([
+        item(A::NextWorkspace, "Next Workspace", None),
+        item(A::PreviousWorkspace, "Previous Workspace", None),
+        MenuEntry::Separator,
+        item(A::NewWorkspace, "New Workspace…", None),
+        item(A::ConfigureWorkspaces, "Configure Workspaces…", None),
+        item(A::AddProjectToWorkspace, "Add Project to Workspace…", None),
+    ]);
+    menus.push(bar_menu("Workspaces", spaces));
     let mut window = vec![
         system(SystemItem::Minimize),
         system(SystemItem::Zoom),
@@ -455,15 +474,29 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
     menus
 }
 
-/// The Go menu's places: the workspaces, and the projects of `workspace` (else the one opened last).
+/// A workspace's label in a menu (ATM-846): its icon and name, its ID when it has no name.
+fn workspace_label(entry: &Value) -> Option<(String, String)> {
+    let id = entry["id"].as_str()?;
+    let name = entry["name"]
+        .as_str()
+        .filter(|n| !n.is_empty())
+        .unwrap_or(id);
+    let label = match entry["icon"].as_str().filter(|i| !i.is_empty()) {
+        Some(icon) => format!("{icon} {name}"),
+        None => name.to_owned(),
+    };
+    Some((id.to_owned(), label))
+}
+
+/// The menus' places: the workspaces, and the projects of `workspace` (else the one opened last).
 #[must_use]
 pub fn places_of(workspaces: &atm_lib::Workspaces, workspace: Option<&str>) -> Places {
     let summary = workspaces.summary();
-    let ids: Vec<String> = summary["workspaces"]
+    let ids: Vec<(String, String)> = summary["workspaces"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|w| w["id"].as_str().map(str::to_owned))
+        .filter_map(workspace_label)
         .collect();
     let shown = workspace
         .map(str::to_owned)
@@ -744,9 +777,14 @@ mod tests {
         }
     }
 
+    /// Workspaces as the menus list them: (ID, label)
+    fn spaces(ids: &[&str]) -> Vec<(String, String)> {
+        ids.iter().map(|id| ((*id).into(), (*id).into())).collect()
+    }
+
     fn items(platform: Platform) -> Vec<(MenuAction, Option<String>)> {
         let places = Places {
-            workspaces: vec!["default".into(), "work".into()],
+            workspaces: spaces(&["default", "work"]),
             projects: vec![("abcd1234".into(), "App".into())],
         };
         let mut out = Vec::new();
@@ -847,10 +885,141 @@ mod tests {
     }
 
     #[test]
-    fn the_go_menu_lists_the_projects_and_workspaces() {
+    fn the_go_menu_lists_the_projects_and_the_workspaces_menu_the_workspaces() {
         let items = items(Platform::Mac);
         assert!(items.contains(&(MenuAction::Project("abcd1234".into()), None)));
         assert!(items.contains(&(MenuAction::Workspace("work".into()), None)));
+        let menus = definition(
+            Platform::Mac,
+            &MenuState::default(),
+            &Places {
+                workspaces: spaces(&["work"]),
+                projects: vec![],
+            },
+        );
+        let go = menus.iter().find(|d| d.label == "Go").expect("Go");
+        let mut in_go = Vec::new();
+        every_item(&go.entries, &mut in_go);
+        assert!(
+            !in_go
+                .iter()
+                .any(|(a, _)| matches!(a, MenuAction::Workspace(_)))
+        );
+    }
+
+    /// ATM-846 (docs/workspaces-sidebar-design.md §6): each workspace by its label, the one shown checked; then moving
+    /// between them and the Workspaces screen; no shortcuts. One workspace, several, and none listed
+    #[test]
+    fn the_workspaces_menu_lists_each_workspace_then_its_own_items() {
+        let own = [
+            MenuAction::NextWorkspace,
+            MenuAction::PreviousWorkspace,
+            MenuAction::NewWorkspace,
+            MenuAction::ConfigureWorkspaces,
+            MenuAction::AddProjectToWorkspace,
+        ];
+        let state = MenuState {
+            workspace: Some("work".into()),
+            ..MenuState::default()
+        };
+        for listed in [
+            vec![],
+            vec![("default".to_string(), "default".to_string())],
+            vec![
+                ("default".into(), "default".into()),
+                ("work".into(), "💼 Work".into()),
+                ("home".into(), "Home".into()),
+            ],
+        ] {
+            let places = Places {
+                workspaces: listed.clone(),
+                projects: vec![],
+            };
+            for platform in [Platform::Mac, Platform::Windows, Platform::Linux] {
+                let menus = definition(platform, &state, &places);
+                let at = menus
+                    .iter()
+                    .position(|d| d.label == "Workspaces")
+                    .expect("Workspaces");
+                assert_eq!(menus[at - 1].label, "Go", "{platform:?}");
+                assert_eq!(menus[at + 1].label, "Window", "{platform:?}");
+                let entries = &menus[at].entries;
+                let shown: Vec<(MenuAction, String, Option<bool>)> = entries
+                    .iter()
+                    .filter_map(|e| match e {
+                        MenuEntry::Item {
+                            action,
+                            label,
+                            checked,
+                            accelerator,
+                        } => {
+                            assert_eq!(*accelerator, None, "{label}: no shortcut yet");
+                            Some((action.clone(), label.clone(), *checked))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                let mut wanted: Vec<(MenuAction, String, Option<bool>)> = listed
+                    .iter()
+                    .map(|(id, label)| {
+                        (
+                            MenuAction::Workspace(id.clone()),
+                            label.clone(),
+                            Some(id == "work"),
+                        )
+                    })
+                    .collect();
+                wanted.extend(
+                    own.iter()
+                        .zip([
+                            "Next Workspace",
+                            "Previous Workspace",
+                            "New Workspace…",
+                            "Configure Workspaces…",
+                            "Add Project to Workspace…",
+                        ])
+                        .map(|(a, l)| (a.clone(), l.to_string(), None)),
+                );
+                assert_eq!(shown, wanted, "{platform:?}");
+            }
+        }
+    }
+
+    /// A workspace's label is its icon and name; its ID without a name; no icon, its name alone. In the user's order,
+    /// and again after a rename
+    #[test]
+    fn the_menus_label_each_workspace_by_its_icon_and_name_in_the_users_order() {
+        let home = std::env::temp_dir().join(format!("atm-menu-places-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).expect("a state folder");
+        let workspaces = atm_lib::Workspaces::at(&home);
+        workspaces.create("work").expect("work");
+        workspaces.create("home").expect("home");
+        workspaces
+            .edit("work", Some("Work"), Some("💼"), None)
+            .expect("its look");
+        workspaces
+            .edit("home", Some("Home"), None, None)
+            .expect("its name");
+        workspaces
+            .move_before("home", Some("default"))
+            .expect("moved");
+        let labels = |w: &atm_lib::Workspaces| places_of(w, None).workspaces;
+        assert_eq!(
+            labels(&workspaces),
+            [
+                ("home".to_string(), "Home".to_string()),
+                ("default".into(), "default".into()),
+                ("work".into(), "💼 Work".into()),
+            ]
+        );
+        workspaces.rename("work", "office").expect("renamed");
+        assert!(
+            labels(&workspaces).contains(&("office".into(), "💼 Work".into())),
+            "{:?}",
+            labels(&workspaces)
+        );
+        std::fs::remove_dir_all(&home).expect("clean up");
     }
 
     #[test]
@@ -907,7 +1076,7 @@ mod tests {
             ..MenuState::default()
         };
         let places = Places {
-            workspaces: vec!["default".into(), "work".into()],
+            workspaces: spaces(&["default", "work"]),
             projects: vec![],
         };
         let mut checked = Vec::new();
@@ -960,12 +1129,21 @@ mod tests {
         let none = Places::default();
         assert_eq!(
             labels_of(Platform::Mac, &none),
-            [APP_NAME, "File", "Edit", "View", "Go", "Window", "Help"]
+            [
+                APP_NAME,
+                "File",
+                "Edit",
+                "View",
+                "Go",
+                "Workspaces",
+                "Window",
+                "Help"
+            ]
         );
         for platform in [Platform::Windows, Platform::Linux] {
             assert_eq!(
                 labels_of(platform, &none),
-                ["File", "Edit", "View", "Go", "Window", "Help"],
+                ["File", "Edit", "View", "Go", "Workspaces", "Window", "Help"],
                 "{platform:?}"
             );
         }
@@ -1003,7 +1181,7 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, MenuEntry::Submenu { .. }))
         );
-        // Projects without workspaces: the projects, no Workspace menu
+        // Projects: the projects (the workspaces are the Workspaces menu's)
         let places = Places {
             workspaces: vec![],
             projects: vec![("a".into(), "Alpha".into()), ("b".into(), "Beta".into())],

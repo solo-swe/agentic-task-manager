@@ -85,7 +85,9 @@ import {
   withBoardHidden,
   withWorkspace,
   workspaceOf,
+  workspacesPage,
 } from './address';
+import type { WorkspacesAt } from './menu-actions';
 import type { BoardScope } from './allboard';
 import type { BurndownRange } from './burndown';
 import type { ActivityRange } from './insights';
@@ -864,6 +866,12 @@ export class DashboardState {
       return;
     }
     navigate(withWorkspace(currentAddress(), id));
+  }
+
+  /** The Workspaces screen (ATM-844), from the Workspaces menu (ATM-846): on a new workspace, on the one shown, or
+   * adding a project to it */
+  openWorkspaces(at: WorkspacesAt) {
+    navigate(workspacesPage(at === 'new' ? { draft: true } : { selected: this.workspace, adding: at === 'add' }));
   }
 
   private async fetchAndApply() {

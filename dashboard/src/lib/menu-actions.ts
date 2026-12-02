@@ -31,7 +31,22 @@ export interface MenuTarget {
   setIncludeArchived(on: boolean): void;
   openProject(id: string | null): void;
   openWorkspace(id: string): void;
+  /** The workspaces, in the user's order (ATM-846: Next and Previous Workspace) */
+  readonly workspaces: readonly { id: string }[];
+  /** The Workspaces screen (ATM-844): on a new workspace, on the one shown, or adding a project to it */
+  openWorkspaces(at: WorkspacesAt): void;
   checkAppUpdate(now?: number, force?: boolean): Promise<void>;
+}
+
+/** Where the Workspaces screen opens from the Workspaces menu (ATM-846) */
+export type WorkspacesAt = 'new' | 'configure' | 'add';
+
+/** The workspace `step` places after `current` in `ids` (around the ends); none with fewer than two */
+export function workspaceAfter(ids: readonly string[], current: string, step: 1 | -1): string | null {
+  if (ids.length < 2) return null;
+  const at = ids.indexOf(current);
+  const from = at < 0 ? (step === 1 ? -1 : 0) : at;
+  return ids[(from + step + ids.length) % ids.length];
 }
 
 /** What the page itself does for some actions (the browser's, in the app's webview) */
@@ -132,6 +147,22 @@ export function runMenuAction(
       return;
     case 'workspace':
       target.openWorkspace(action.id);
+      return;
+    case 'next_workspace':
+    case 'previous_workspace': {
+      const ids = target.workspaces.map((w) => w.id);
+      const next = workspaceAfter(ids, target.workspace, action.kind === 'next_workspace' ? 1 : -1);
+      if (next) target.openWorkspace(next);
+      return;
+    }
+    case 'new_workspace':
+      target.openWorkspaces('new');
+      return;
+    case 'configure_workspaces':
+      target.openWorkspaces('configure');
+      return;
+    case 'add_project_to_workspace':
+      target.openWorkspaces('add');
       return;
     case 'github':
       page.open(pluginInfo.repository);

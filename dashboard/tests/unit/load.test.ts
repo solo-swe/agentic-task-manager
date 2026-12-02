@@ -161,6 +161,26 @@ describe('loadWorkspaces', () => {
     expect(await loadWorkspaces(answer({ error: 'not found' }, 404))).toEqual(alone);
     expect(await loadWorkspaces(vi.fn(() => Promise.reject(new Error('offline'))))).toEqual(alone);
   });
+
+  // ATM-846: how each looks (ATM-839), kept as texts; anything else, or an empty one, left out
+  it('keeps each workspace’s name, icon and color when they are texts', async () => {
+    const answer = (body: unknown) => vi.fn(() => Promise.resolve(jsonResponse(body, 200)));
+    const { workspaces } = await loadWorkspaces(
+      answer({
+        workspaces: [
+          { id: 'default', projects: 1 },
+          { id: 'work', projects: 2, name: 'Work', icon: '💼', color: 'blue' },
+          { id: 'odd', projects: 0, name: 7, icon: '', color: { evil: true } },
+        ],
+        recent: 'work',
+      }),
+    );
+    expect(workspaces).toEqual([
+      { id: 'default', projects: 1 },
+      { id: 'work', projects: 2, name: 'Work', icon: '💼', color: 'blue' },
+      { id: 'odd', projects: 0 },
+    ]);
+  });
 });
 
 describe('loadProjects', () => {

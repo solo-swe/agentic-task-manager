@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { PROJECT_COLOR_COUNT, projectColor, projectColors } from '../../src/lib/project-colors';
+import {
+  PROJECT_COLOR_COUNT,
+  WORKSPACE_COLORS,
+  projectColor,
+  projectColors,
+  workspaceColor,
+} from '../../src/lib/project-colors';
 import { idHash } from '../../src/lib/projects';
 import { PHASE_PALETTE } from '../../src/lib/theme';
 
@@ -46,5 +52,13 @@ describe('the projects’ colors', () => {
     expect(projectColor(PROJECT_COLOR_COUNT + 1)).toBe(PHASE_PALETTE[1]);
     expect(projectColor(-1)).toBe(PHASE_PALETTE[PROJECT_COLOR_COUNT - 1]);
     for (let i = 0; i < PROJECT_COLOR_COUNT; i++) expect(projectColor(i)).toMatch(/^var\(--[a-z]+\)$/);
+  });
+
+  // ATM-846: a workspace's color by its name, the palette's in its order (atm-db's WORKSPACE_COLORS)
+  it('a workspace’s color is the palette’s by its name; another name, or none, is none', () => {
+    expect(WORKSPACE_COLORS).toHaveLength(PROJECT_COLOR_COUNT);
+    WORKSPACE_COLORS.forEach((name, i) => expect(workspaceColor(name)).toBe(PHASE_PALETTE[i]));
+    expect(workspaceColor('blue')).toBe('var(--accent)');
+    for (const other of ['teal', 'Blue', '', undefined]) expect(workspaceColor(other)).toBeNull();
   });
 });
