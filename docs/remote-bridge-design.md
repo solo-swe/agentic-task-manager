@@ -8,7 +8,9 @@ become. [Remote projects in the app](remote-projects-design.md) (ATM-822) builds
 A Rust library for an app that talks to something on another machine. The app declares the messages it exchanges
 with its remote side, and the library takes care of the rest:
 
-- **connecting over SSH**, with the user's own SSH setup (keys, the agent, `~/.ssh/config`, known hosts);
+- **connecting over SSH**, by one of two **routes** (§4.4): plain SSH with the user's own setup (keys, the agent,
+  `~/.ssh/config`, known hosts), or **Tailscale**, where the tailnet already knows the machines, vouches for their
+  host keys and approves the login, so there's nothing to set up (Hakan, CR-240);
 - **a small host program** on the remote machine, built by the app from the library's host half: the library
   installs it, keeps it at the right version, and starts it;
 - **one connection per machine** carrying many logical streams (calls, subscriptions, bytes), with flow control;
@@ -93,7 +95,8 @@ Host-initiated streams aren't needed: anything the host wants to say goes on a s
 ### 3.2 The client
 
 ```rust
-let remote = bridge::Client::<AtmBridge>::builder("hakan@build-box")   // as `ssh` takes it: a ~/.ssh/config alias works
+let remote = bridge::Client::<AtmBridge>::builder(Target::ssh("hakan@build-box"))   // as `ssh` takes it: a ~/.ssh/config alias works
+    // or Target::tailscale("build-box"): a machine in the user's tailnet (§4.4)
     .host_program(HostProgram::bundled(dir_with_one_binary_per_target))  // §6.1
     .connect()                              // returns at once; the connection comes up in the background
     .await?;
@@ -182,6 +185,57 @@ first implementations:
 
 Everything goes over the one exec channel (§5), so there's no `ControlMaster` and no `MaxSessions` to run into. The
 one exception is installing (§6.2), which runs `ssh` once more before `serve`.
+
+### 4.4 Routes: plain SSH and Tailscale
+
+[Tailscale SSH](https://tailscale.com/docs/features/tailscale-ssh) lets `tailscaled` on a machine answer SSH from
+the tailnet itself. The tailnet's policy decides who may log in as whom. No key is copied, and no password is asked.
+A rule in *check* mode also asks the user to sign in again in a browser, and then remembers that for a period (12
+hours by default). The tailnet also knows each machine's name and its SSH host keys. So everything §4.1 and §4.2 ask
+the user for, the tailnet already has.
+
+**The abstraction: a route says how a machine is reached; the transport carries the bytes.** Both routes run the
+same `SystemSsh` process and the same wire, so a Tailscale connection is an ordinary SSH exec channel. What differs
+is four things, and a `Route` trait supplies them:
+
+| | `OpenSsh` (§4.1, §4.2) | `Tailscale` |
+|---|---|---|
+| **Finding machines** | none: the user types a destination or a `~/.ssh/config` alias | `tailscale status --json`: the tailnet's machines, each marked online or not and with Tailscale SSH or not, for the app to offer in a list |
+| **Trusting the host key** | pinned on first use, with the fingerprint confirmed by the user; a changed key is a hard stop | the keys the tailnet reports for that machine, written to a known-hosts file the library makes for this connection. No question, because the tailnet vouches for them, and a key the tailnet changes is accepted |
+| **Logging in** | keys and the agent (`BatchMode=yes`) | the tailnet's identity: no key, no prompt |
+| **What `ssh` prints on stderr** | errors, mapped to `AuthFailed`, `HostKeyUnknown`, … | the same, plus the **approval** banner of a check-mode rule (below) |
+
+How the `Tailscale` route builds its command:
+
+```text
+ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<the tailnet's keys for this machine> \
+    [-o ProxyCommand='tailscale nc %h %p'] <user>@<machine's MagicDNS name> '<the fixed start command>'
+```
+
+This is what `tailscale ssh` itself does, so the library doesn't depend on that command's own options. The
+`ProxyCommand` is used only when `tailscaled` runs in userspace networking (no tunnel interface, so the machine's
+tailnet address isn't reachable directly). `tailscale status` reports that mode. The `tailscale` CLI is found on
+`PATH`, or in the macOS app's bundle (`/Applications/Tailscale.app/Contents/MacOS/Tailscale`). Without it, the
+route reports `TailscaleUnavailable`, and plain SSH still works.
+
+**Approval (check mode).** When a rule asks for a fresh sign-in, the server holds the login and prints a banner with
+a URL. `ssh` waits, and `BatchMode` doesn't stop it, because nothing is prompted. The route reads the URL from
+stderr, and the client enters a new state, **`AwaitingApproval { url }`** (§7.1). The app shows it ("Approve the
+connection to build-box in your browser") with a button that opens it. Once the user approves, the login goes on by
+itself, and for the policy's period later connections and reconnects need nothing. If the user doesn't approve, it
+ends when the server gives up, as `AuthFailed` with the reason.
+
+- **A machine on the tailnet that runs its own `sshd`** (Tailscale SSH off) is reached by the `OpenSsh` route at its
+  MagicDNS name: keys, pinning and all. The tailnet's list still offers it, marked that way.
+- **Other networks later** (a ZeroTier, a cloud provider's own SSH such as `gcloud compute ssh`) would be more
+  `Route`s: each finds machines, vouches for keys or not, and builds an `ssh` command. Neither the wire nor the app's
+  code changes.
+- **What atm doesn't do:** it runs no Tailscale library inside the app (`tsnet` is Go), edits no tailnet policy, and
+  asks for no Tailscale credentials. It uses the `tailscale` CLI and the daemon the user already runs.
+
+> [!NOTE]
+> The approval banner's text and the holding behavior are read from Tailscale's docs and from how headscale
+> implements check mode. The Tailscale task (§12) checks them on a real tailnet before relying on them (§10).
 
 ## 5. The wire
 
@@ -286,6 +340,9 @@ stateDiagram-v2
   Connecting --> Installing: exit 65
   Installing --> Connecting: installed
   Connecting --> Connected: HELLO
+  Connecting --> AwaitingApproval: Tailscale check mode
+  AwaitingApproval --> Connecting: approved
+  AwaitingApproval --> Failed: not approved
   Connected --> Reconnecting: link lost
   Reconnecting --> Connecting: after a backoff
   Connecting --> Reconnecting: network error
@@ -296,6 +353,8 @@ stateDiagram-v2
 ```
 
 - `Installing` carries its progress (bytes uploaded), so the app can show it.
+- `AwaitingApproval` carries the URL to open (Tailscale's check mode, §4.4). It never times out on the library's
+  side: the server decides how long it holds the login.
 - `Connected` carries the host's HELLO (OS, CPU, user, host name, versions).
 - `Reconnecting` carries the attempt number and when the next one is. Backoff is 1 s, doubling to 60 s, with jitter.
   A network change the OS reports retries at once.
@@ -320,7 +379,10 @@ further. Its answers are data.
 | Rule | How |
 |---|---|
 | No credentials stored | keys and passphrases stay with `ssh` and the agent (§4.1) |
-| Host keys pinned on first use; a changed key is a hard stop | §4.2 |
+| Host keys pinned on first use; a changed key is a hard stop | §4.2 (the `OpenSsh` route) |
+| Over Tailscale, the tailnet is the trust anchor | the host keys and the login come from the user's own `tailscaled`, which the tailnet's control server authenticates; the library writes those keys only to a per-connection known-hosts file and never into the user's files (§4.4) |
+| Output of `tailscale status` is data | a machine name goes into the `ssh` command only if it matches a host-name pattern (letters, digits, `-`, `.`), as one argument and never through a shell; the rest is shown, never acted on |
+| The approval URL is only shown | `https:` only, with its host on screen. It opens in the user's browser on their click, and atm never fetches it |
 | No command built from untrusted strings | the install and start commands are fixed; only a version and a name that match a strict pattern go in (§6.2) |
 | What's installed is what was released | checksums checked before upload and again on the remote; `--version` run before the rename; a `.part` file until then (§6.2) |
 | The host program can do only what its handler does | the library adds no generic exec, file or network service on the host. atm's handler, designed in ATM-822, is where atm decides (atm-lib's own operations, the same checks as the REST API) |
@@ -334,7 +396,9 @@ further. Its answers are data.
 > answers on one exec channel. Checks: host keys pinned, a changed key stops (test with a fake known-hosts file);
 > install and start commands fixed (a unit test of the command strings and the version pattern); checksum before
 > upload and on the remote (an install test against the `Local` transport); size and stream limits (wire tests); no
-> credentials written (a test that the library writes nothing but its known-hosts file).
+> credentials written (a test that the library writes nothing but its known-hosts files). Over Tailscale: host keys
+> only from the tailnet, machine names checked against a pattern, the approval URL `https:` only and opened only on
+> the user's click (the fake-CLI tests).
 
 ## 9. Where it lives
 
@@ -360,6 +424,14 @@ as the layer rule is checked. Move it to its own repository once the API holds, 
   Debian image with `openssh-server`), on Linux CI only. Covered: an unknown key gives a fingerprint, a confirmed key
   connects, a changed key stops, a password-only account fails with `AuthFailed`, the install over real `ssh`, a
   dropped connection (stopping the container) reconnects. macOS and Windows CI run everything but this.
+- **The Tailscale route**, without a tailnet: a fake `tailscale` CLI that prints recorded `status --json` outputs
+  (machines online and offline, with and without Tailscale SSH, userspace networking, no CLI at all), checking the
+  machine list, the known-hosts file and the `ssh` command built for each. The approval banner is parsed from recorded
+  stderr, including a URL that isn't `https:`, which is refused. The container's sshd, given the fake tailnet's host
+  key, stands in for a Tailscale SSH server for the connection itself.
+- **On a real tailnet, by hand, before the release that ships it:** connect with an accept rule, then with a check
+  rule (approve once, then reconnect with no prompt), and through userspace networking. The result is written into
+  the task. A headscale container could automate this later.
 
 ## 11. Questions for Hakan
 
@@ -375,16 +447,23 @@ as the layer rule is checked. Move it to its own repository once the API holds, 
    in-process Rust SSH server as a dev-dependency?
 7. **For atm (feeds ATM-822):** is the host program atm itself (`atm bridge serve`, a few MB larger, and `existing`
    mode can use a Homebrew atm) or a small `atm-host` built from atm-lib alone?
+8. **Tailscale** (round 2, from your comment): a second route in the first version, through the `tailscale` CLI and
+   system `ssh` (proposed, §4.4)? Should a machine whose rule is in check mode show the approval in the app (proposed),
+   or just fail with "approve it in a terminal"?
 
 ## 12. Implementation tasks (once the questions are settled)
 
 1. **The crate and the wire:** framing, HELLO, streams, flow control, limits, golden vectors; the `Local` transport.
 2. **The host half:** `serve`, the `Handle` trait, preamble and stdout handling, exit codes, pruning versions.
 3. **The client half:** `Client`, calls, subscriptions, bytes, the connection states, reconnecting, `Resubscribed`.
-4. **`SystemSsh`:** the `ssh` command, `BatchMode`, keep-alives, error mapping (auth, unknown and changed keys), the
-   known-hosts file and fingerprint flow.
-5. **Installing:** platform detection, upload, checksums, `.part` and rename, `HostProgram` sources.
-6. **The SSH test job:** the container, the real-SSH tests, Linux CI. This is CI work, so it's its own task.
-7. **Security:** the entry in `docs/security-architecture.md` (§8) and its checks; `cargo deny` approval for any new
-   crate.
-8. **atm's protocol and handler**, and the app's side: from ATM-822's design.
+4. **`SystemSsh` and the `Route` trait, with `OpenSsh`:** the `ssh` command, `BatchMode`, keep-alives, error
+   mapping (auth, unknown and changed keys), the known-hosts file and fingerprint flow.
+5. **The `Tailscale` route** (§4.4): finding the CLI, the machine list from `tailscale status --json`, the tailnet's
+   host keys, the userspace `ProxyCommand`, the approval banner and `AwaitingApproval`; the fake-CLI tests, and the
+   check by hand on a real tailnet.
+6. **Installing:** platform detection, upload, checksums, `.part` and rename, `HostProgram` sources.
+7. **The SSH test job:** the container, the real-SSH tests, Linux CI. This is CI work, so it's its own task.
+8. **Security:** the entry in `docs/security-architecture.md` (§8) and its checks, the Tailscale rows included;
+   `cargo deny` approval for any new crate.
+9. **atm's protocol and handler**, and the app's side (the add-a-machine dialog with the tailnet's list, the approval
+   prompt): from ATM-822's design.
