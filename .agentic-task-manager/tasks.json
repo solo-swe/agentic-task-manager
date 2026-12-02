@@ -1753,24 +1753,27 @@
       {
         "id": "Workspaces and Designs",
         "state": "active",
-        "goal": "Designs for remote projects in the app over SSH, and a library crate for the SSH bridge (IN-19)",
-        "due": "2026-12-06",
+        "goal": "Workspaces in the app (ATM-839 to ATM-846), and the designs for corridor, remote projects and multi-user workflows",
+        "due": "2026-12-04",
         "start": "2026-12-02T00:37:15Z"
       },
       {
         "id": "Corridor",
         "state": "planned",
-        "goal": "The corridor crate: SSH and Tailscale routes, the wire, the host and client halves, installing (docs/corridor-design.md)"
+        "goal": "The corridor crate: SSH and Tailscale routes, the wire, the host and client halves, installing (docs/corridor-design.md)",
+        "due": "2026-12-07"
       },
       {
         "id": "ATM Remote Projects",
         "state": "planned",
-        "goal": "atm on corridor and the remote projects UX: projects from another machine in a workspace (docs/remote-bridge-design.md)"
+        "goal": "atm on corridor and the remote projects UX: projects from another machine in a workspace (docs/remote-bridge-design.md)",
+        "due": "2026-12-10"
       },
       {
         "id": "Multi-user Workflows",
         "state": "planned",
-        "goal": "Several people, each with their own agents, on one project (docs/multi-user-design.md)"
+        "goal": "Several people, each with their own agents, on one project (docs/multi-user-design.md)",
+        "due": "2026-12-13"
       }
     ],
     "releases": [
@@ -2159,7 +2162,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 848,
+    "next_number": 861,
     "review": "async"
   },
   "tasks": [
@@ -21457,7 +21460,7 @@
         "docs/remote-projects-design.md"
       ],
       "created_at": "2026-11-30T23:04:30Z",
-      "updated_at": "2026-11-30T23:04:30Z",
+      "updated_at": "2026-12-02T06:42:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21471,6 +21474,14 @@
       "number": 822,
       "from": [
         "IN-19"
+      ],
+      "notes": [
+        {
+          "at": "2026-12-02T06:42:32Z",
+          "kind": "note",
+          "text": "Builds on docs/remote-bridge-design.md (atm over corridor) and docs/corridor-design.md, approved in CR-240: the use-case mapping, the host program and the protocol are settled there, so this design is the UX (adding a machine, choosing projects, states). Its implementation tasks go to the sprint ATM Remote Projects. Write it as a clean technical doc: no attributions or review references.",
+          "by": "claude:c8e6a7cf"
+        }
       ]
     },
     {
@@ -23053,6 +23064,427 @@
       "review": "none",
       "with": "user",
       "number": 847
+    },
+    {
+      "id": "01a2357e-6ea4-7030-a464-660d8a2a1eb6",
+      "name": "corridor: the repository and its CI",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "corridor"
+      ],
+      "description": "From [corridor's design](docs/corridor-design.md) §9. Work in the `solo-swe/corridor` repository, which the maintainer creates on GitHub (with the user: creating the repository is theirs).\n\n## Change\n- The Cargo project (library crate `corridor`, edition 2024, Apache-2.0), README with the crate's purpose and its security section's heading (filled by the security task), `LICENSE`.\n- CI on Linux, macOS and Windows: build, test, clippy with `-D warnings`, fmt, `cargo deny`, pinned as atm's CI pins (actions by SHA, runner images by version, a read-only token). This is CI work in a new repository: nothing in atm's own CI changes.\n- The toolchain pinned in `rust-toolchain.toml`, as atm's.\n\n## Done when\nCI is green on an empty library on all three platforms.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2357b-dc78-7759-ba53-2f4dc71a508a"
+      ],
+      "files": [],
+      "created_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:43:33Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Corridor",
+          "from": "2026-12-02T06:43:28Z"
+        }
+      ],
+      "sprint": "Corridor",
+      "review": "async",
+      "with": "user",
+      "number": 848
+    },
+    {
+      "id": "01a2357e-6ea4-7030-a464-660e728a6f1c",
+      "name": "corridor: the wire and the Local transport",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "corridor"
+      ],
+      "description": "From [corridor's design](docs/corridor-design.md) §5 and §4 (the `Transport` trait), in `solo-swe/corridor`.\n\n## Change\n- The frame (`len: u32le · kind: u8 · stream: u32le · payload`) and its kinds HELLO, OPEN, MSG, DATA, CREDIT, END, RESET; the preamble `\\xFFCORRIDOR/1\\n` and skipping up to 64 KiB before it.\n- Streams: odd client IDs, increasing; at most 64 open; flow control with a 1 MiB credit window per direction; calls before bytes.\n- Limits: 4 MiB per MSG, 32 KiB per DATA frame.\n- The `Transport` trait (one duplex byte stream to a command) and `Local` (a child process, no SSH).\n\n## Tests\nGolden vectors for every frame kind; each limit at and past it; a sender over its credit is reset; interactive before bulk under load; the preamble after noise, at 64 KiB and past it. In memory, over duplex pipes.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2357e-6ea4-7030-a464-660d8a2a1eb6"
+      ],
+      "files": [],
+      "created_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:43:28Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Corridor",
+          "from": "2026-12-02T06:43:28Z"
+        }
+      ],
+      "sprint": "Corridor",
+      "review": "async",
+      "number": 849
+    },
+    {
+      "id": "01a2357e-6ea4-7030-a464-660fc5d2c188",
+      "name": "corridor: the host half",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "corridor"
+      ],
+      "description": "From [corridor's design](docs/corridor-design.md) §3.3, §3.4 and §6.3–§6.4, in `solo-swe/corridor`.\n\n## Change\n- `corridor::host::run` and the `Handle` trait (call, subscribe, bytes) with `Ctx`, `EventSink`, `ByteSink`, `RemoteError`.\n- `run` is a stdio main loop, never a server: it moves stdout to a private descriptor and points fd 1 at `/dev/null`, writes the preamble and HELLO (wire version, the protocol's `NAME` and `VERSION`, the host's version, OS, CPU, user, home), and returns when stdin ends.\n- Exit codes 0, 64, 65 (missing, the start command's), 70; pruning to the 3 most recently used versions at start.\n\n## Tests\nOver `Local` with a test protocol: each stream kind, a handler error, a print in the handler not reaching the wire, stdin closing mid-stream, pruning with 0, 3 and 5 versions present.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2357e-6ea4-7030-a464-660e728a6f1c"
+      ],
+      "files": [],
+      "created_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:43:28Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Corridor",
+          "from": "2026-12-02T06:43:28Z"
+        }
+      ],
+      "sprint": "Corridor",
+      "review": "async",
+      "number": 850
+    },
+    {
+      "id": "01a2357e-6ea4-7030-a464-66109ac5efc9",
+      "name": "corridor: the client half and reconnecting",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "corridor"
+      ],
+      "description": "From [corridor's design](docs/corridor-design.md) §3.2 and §7, in `solo-swe/corridor`.\n\n## Change\n- `corridor::Client` with its builder (`Target`, `HostProgram`), `call`, `subscribe`, `bytes`, `close`, and `state()` as a `tokio::sync::watch` of Connecting, Installing, AwaitingApproval, Connected, Reconnecting, Offline, Failed.\n- The closed error set (`LinkLost`, `HostKeyUnknown`, `HostKeyChanged`, `AuthFailed`, `TailscaleUnavailable`, `UnsupportedPlatform`, `InstallFailed`, `ProtocolMismatch`, `Remote`, `TooLarge`, `Canceled`).\n- Pipelined start; backoff 1 s doubling to 60 s with jitter; a `PING` every 30 s while idle; calls in flight fail with `LinkLost` and are never resent; subscriptions reopened, each yielding `Resubscribed`; `Failed` never retries on its own.\n\n## Tests\nOver `Local`: each state transition, a host killed mid-call (`LinkLost`) and mid-subscription (`Resubscribed`), a version mismatch, backoff timing with a paused clock.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2357e-6ea4-7030-a464-660fc5d2c188"
+      ],
+      "files": [],
+      "created_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:43:28Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Corridor",
+          "from": "2026-12-02T06:43:28Z"
+        }
+      ],
+      "sprint": "Corridor",
+      "review": "async",
+      "number": 851
+    },
+    {
+      "id": "01a2357e-6ea4-7030-a464-6611a842ee66",
+      "name": "corridor: SystemSsh and the OpenSsh route",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "corridor"
+      ],
+      "description": "From [corridor's design](docs/corridor-design.md) §4.1–§4.4, in `solo-swe/corridor`.\n\n## Change\n- `SystemSsh`: the system's `ssh` as a child process with `-T`, `BatchMode=yes`, keep-alives and `StrictHostKeyChecking=yes`; the fixed start command.\n- The `Route` trait (finding machines, trusting host keys, logging in, reading stderr) and `OpenSsh`: errors mapped from `ssh`'s exit and stderr to `AuthFailed`, `HostKeyUnknown { fingerprint }` (read with `ssh-keyscan`), `HostKeyChanged`; corridor's own known-hosts file as a second `UserKnownHostsFile`, written only after the app confirms; the user's `~/.ssh/known_hosts` never edited.\n\n## Tests\nThe built command for each option; the error mapping from recorded stderr; the known-hosts file written only on confirmation. Real SSH is the SSH test job's task.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2357e-6ea4-7030-a464-66109ac5efc9"
+      ],
+      "files": [],
+      "created_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:43:28Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Corridor",
+          "from": "2026-12-02T06:43:28Z"
+        }
+      ],
+      "sprint": "Corridor",
+      "review": "async",
+      "number": 852
+    },
+    {
+      "id": "01a2357e-6ea4-7030-a464-661226f2931e",
+      "name": "corridor: the Tailscale route",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "corridor"
+      ],
+      "description": "From [corridor's design](docs/corridor-design.md) §4.4, in `solo-swe/corridor`.\n\n## Change\n- Finding the `tailscale` CLI (on `PATH`, or the macOS app's bundle); `TailscaleUnavailable` without it.\n- The machine list from `tailscale status --json` (online, Tailscale SSH or not); machine names checked against a host-name pattern and passed as one argument, never through a shell.\n- The tailnet's host keys in a per-connection known-hosts file; `ProxyCommand` through `tailscale nc` in userspace networking.\n- The check-mode banner read from stderr: `AwaitingApproval { url }`, `https:` URLs only.\n\n## Tests\nA fake `tailscale` CLI printing recorded outputs (online and offline machines, with and without Tailscale SSH, userspace networking, no CLI); the approval banner from recorded stderr, a non-`https:` URL refused; the container sshd given the fake tailnet's host key for the connection itself (once the SSH test job exists).\n\n## By hand\nOn a real tailnet before corridor's first release with this route: an accept rule, a check rule (approve once, reconnect without a prompt), userspace networking. Note the results on the task.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2357e-6ea4-7030-a464-6611a842ee66"
+      ],
+      "files": [],
+      "created_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:43:28Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Corridor",
+          "from": "2026-12-02T06:43:28Z"
+        }
+      ],
+      "sprint": "Corridor",
+      "review": "async",
+      "number": 853
+    },
+    {
+      "id": "01a2357e-6ea4-7030-a464-661360d58912",
+      "name": "corridor: installing the host program",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "corridor"
+      ],
+      "description": "From [corridor's design](docs/corridor-design.md) §6.1–§6.3, in `solo-swe/corridor`.\n\n## Change\n- On exit 65: `uname -sm`, the matching build from `HostProgram` (`bundled`, `release` with `SHA256SUMS`, `existing` with `--corridor-version`).\n- The upload: fixed commands only (the version and app name matching `^[a-z0-9][a-z0-9.-]{0,63}$`), `umask 077`, the binary on stdin to `<app>-<version>.part`, its sha256 checked on the remote, `chmod 700`, `--version` run, then the rename. The folder `$XDG_DATA_HOME/<app>/corridor/`.\n- `Installing` with its progress.\n\n## Tests\nOver `Local` with a temporary home: missing then installed, a wrong checksum refused, a cut upload leaving only a `.part`, a wrong architecture caught by `--version`, a name or version outside the pattern refused before any command, `existing` used when its version matches.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2357e-6ea4-7030-a464-660fc5d2c188",
+        "01a2357e-6ea4-7030-a464-6611a842ee66"
+      ],
+      "files": [],
+      "created_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:43:28Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Corridor",
+          "from": "2026-12-02T06:43:28Z"
+        }
+      ],
+      "sprint": "Corridor",
+      "review": "async",
+      "number": 854
+    },
+    {
+      "id": "01a2357e-6ea4-7030-a464-661432b9eac3",
+      "name": "corridor: the SSH test job in CI",
+      "type": "infra",
+      "priority": "P2",
+      "labels": [
+        "corridor"
+      ],
+      "description": "From [corridor's design](docs/corridor-design.md) §10, in `solo-swe/corridor`'s CI (a CI change, so a task of its own).\n\n## Change\nAn OpenSSH server in a container, its image pinned by digest, on the Linux job only, and the real-SSH tests against it: an unknown key gives a fingerprint, a confirmed key connects, a changed key stops, a password-only account fails with `AuthFailed`, the install over real `ssh`, stopping the container gives `Reconnecting` and starting it again reconnects. macOS and Windows run everything but these.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2357e-6ea4-7030-a464-6611a842ee66",
+        "01a2357e-6ea4-7030-a464-661360d58912"
+      ],
+      "files": [],
+      "created_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:43:28Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Corridor",
+          "from": "2026-12-02T06:43:28Z"
+        }
+      ],
+      "sprint": "Corridor",
+      "review": "async",
+      "number": 855
+    },
+    {
+      "id": "01a2357e-6ea4-7030-a464-66156b153ab9",
+      "name": "corridor: the security section and 0.1.0",
+      "type": "docs",
+      "priority": "P2",
+      "labels": [
+        "corridor"
+      ],
+      "description": "From [corridor's design](docs/corridor-design.md) §8, in `solo-swe/corridor`.\n\n## Change\n- The README's security section: each rule of §8 with the test that checks it.\n- The version to 0.1.0 and a changelog entry. Publishing to crates.io is the maintainer's (with the user, from their own account).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2357e-6ea4-7030-a464-66109ac5efc9",
+        "01a2357e-6ea4-7030-a464-6611a842ee66",
+        "01a2357e-6ea4-7030-a464-661226f2931e",
+        "01a2357e-6ea4-7030-a464-661360d58912",
+        "01a2357e-6ea4-7030-a464-661432b9eac3"
+      ],
+      "files": [],
+      "created_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:43:28Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Corridor",
+          "from": "2026-12-02T06:43:28Z"
+        }
+      ],
+      "sprint": "Corridor",
+      "review": "async",
+      "with": "user",
+      "number": 856
+    },
+    {
+      "id": "01a2357e-6ea4-7030-a464-66166f09ece9",
+      "name": "atm-corridor-protocol: atm's messages over corridor",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote"
+      ],
+      "description": "From [atm over corridor](docs/remote-bridge-design.md) §2 and §6.\n\n## Change\n- `crates/atm-corridor-protocol`, on `atm-common`'s types: `AtmProtocol` implementing `corridor::Protocol` (`NAME` `atm`, `VERSION` 1), and `Call`, `Reply`, `Watch`, `Change` with one variant per row of §6 (projects, search, tasks, stats, timeline, claims, worktrees, logo, documents and files, reviews and their changes, the inbox and its changes, live changes). A reply is the JSON view the matching route answers with.\n- The corridor dependency: by git, pinned to a commit, until corridor 0.1.0 is on crates.io; `cargo deny` approves it.\n\n## Tests\nSerialization round trips for every variant; a test that every row of §6 has its variant.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2357e-6ea4-7030-a464-66109ac5efc9",
+        "01a2357e-6ea4-7030-a464-6611a842ee66"
+      ],
+      "files": [
+        "crates/atm-corridor-protocol/",
+        "Cargo.toml",
+        "deny.toml"
+      ],
+      "created_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:43:28Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "ATM Remote Projects",
+          "from": "2026-12-02T06:43:28Z"
+        }
+      ],
+      "sprint": "ATM Remote Projects",
+      "review": "async",
+      "number": 857
+    },
+    {
+      "id": "01a2357e-6ea4-7030-a464-6617ad1ef2fe",
+      "name": "atm corridor: the host program",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote"
+      ],
+      "description": "From [atm over corridor](docs/remote-bridge-design.md) §3 and §6.\n\n## Change\n- `atm corridor`: a CLI command that calls `corridor::host::run` with atm's `Handler`, a stdio program, never a server.\n- The handler maps each `Call` to the atm-lib function behind the matching REST route or app command, with the same checks (documents' path refusals, the review rules, the inbox's agent rule); changes act as the SSH user, never an agent.\n- Subscriptions from atm-lib's watcher: tasks, reviews, inbox and claims per project, and the machine's project list.\n- `docs/agent/` lists the command as one agents never run.\n\n## Tests\nThe handler with a fake atm-lib behind a trait: each call, each refusal, the recorded author on changes. The CLI suite (`tests/scripts/`): `atm corridor` started as corridor starts it (preamble, HELLO, exit codes).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2357e-6ea4-7030-a464-66166f09ece9",
+        "01a2357e-6ea4-7030-a464-661360d58912"
+      ],
+      "files": [
+        "crates/atm-cli/src/commands/",
+        "crates/atm-lib/src/",
+        "tests/scripts/",
+        "docs/agent/"
+      ],
+      "created_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:43:33Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "ATM Remote Projects",
+          "from": "2026-12-02T06:43:28Z"
+        }
+      ],
+      "sprint": "ATM Remote Projects",
+      "review": "async",
+      "number": 858,
+      "components": [
+        "cli",
+        "docs"
+      ]
+    },
+    {
+      "id": "01a2357e-6ea4-7030-a464-661847b72354",
+      "name": "The app's corridor client for remote projects",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote"
+      ],
+      "description": "From [atm over corridor](docs/remote-bridge-design.md) §1 and §3.3.\n\n## Change\n- One `corridor::Client<AtmProtocol>` per remote machine in the app; the app's commands answer from it when the project is remote, with the same views as for a local project.\n- Remote builds of `atm` from atm's release on first need, checked against `SHA256SUMS` and cached (`HostProgram::release`).\n- The connection's state exposed to the page as an event, for ATM-822's screens.\n\n## Tests\nThrough corridor's `Local` transport on a temporary project: each use case of §6 once, a subscription told of a task change, a reconnect yielding `Resubscribed`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2357e-6ea4-7030-a464-6617ad1ef2fe"
+      ],
+      "files": [
+        "app/src-tauri/src/"
+      ],
+      "created_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:43:28Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "ATM Remote Projects",
+          "from": "2026-12-02T06:43:28Z"
+        }
+      ],
+      "sprint": "ATM Remote Projects",
+      "review": "async",
+      "number": 859
+    },
+    {
+      "id": "01a2357e-6ea4-7030-a464-661914ab01a3",
+      "name": "Security: remote projects over corridor",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "remote"
+      ],
+      "description": "From [atm over corridor](docs/remote-bridge-design.md) §5: the entry *remote projects over corridor* in `docs/security-architecture.md`, with its checks pointing at the handler's tests (refusals, the recorded author) and the strict decoding of replies (malformed and oversized refused); corridor's own checks referenced to its README.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2357e-6ea4-7030-a464-6617ad1ef2fe",
+        "01a2357e-6ea4-7030-a464-661847b72354"
+      ],
+      "files": [
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:43:33Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "ATM Remote Projects",
+          "from": "2026-12-02T06:43:28Z"
+        }
+      ],
+      "sprint": "ATM Remote Projects",
+      "review": "async",
+      "number": 860,
+      "components": [
+        "docs"
+      ]
     }
   ]
 }
