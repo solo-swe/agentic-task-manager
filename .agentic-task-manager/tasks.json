@@ -1751,11 +1751,26 @@
         }
       },
       {
-        "id": "Remote Projects",
+        "id": "Workspaces and Designs",
         "state": "active",
         "goal": "Designs for remote projects in the app over SSH, and a library crate for the SSH bridge (IN-19)",
         "due": "2026-12-06",
         "start": "2026-12-02T00:37:15Z"
+      },
+      {
+        "id": "Corridor",
+        "state": "planned",
+        "goal": "The corridor crate: SSH and Tailscale routes, the wire, the host and client halves, installing (docs/corridor-design.md)"
+      },
+      {
+        "id": "ATM Remote Projects",
+        "state": "planned",
+        "goal": "atm on corridor and the remote projects UX: projects from another machine in a workspace (docs/remote-bridge-design.md)"
+      },
+      {
+        "id": "Multi-user Workflows",
+        "state": "planned",
+        "goal": "Several people, each with their own agents, on one project (docs/multi-user-design.md)"
       }
     ],
     "releases": [
@@ -2144,7 +2159,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 847,
+    "next_number": 848,
     "review": "async"
   },
   "tasks": [
@@ -19097,11 +19112,11 @@
       ],
       "sprint_history": [
         {
-          "sprint": "Remote Projects",
+          "sprint": "Workspaces and Designs",
           "from": "2026-12-02T00:37:09Z"
         }
       ],
-      "sprint": "Remote Projects",
+      "sprint": "Workspaces and Designs",
       "started_at": "2026-12-02T01:19:36Z",
       "started_by": "claude:c8e6a7cf",
       "commit": "da2a7ac6174022920a5ba9f688b073ffef6ef793",
@@ -21372,11 +21387,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Remote Projects",
+          "sprint": "Workspaces and Designs",
           "from": "2026-11-30T23:04:30Z"
         }
       ],
-      "sprint": "Remote Projects",
+      "sprint": "Workspaces and Designs",
       "review": "async",
       "number": 821,
       "from": [
@@ -21447,11 +21462,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Remote Projects",
+          "sprint": "Workspaces and Designs",
           "from": "2026-11-30T23:04:30Z"
         }
       ],
-      "sprint": "Remote Projects",
+      "sprint": "Workspaces and Designs",
       "review": "async",
       "number": 822,
       "from": [
@@ -22616,11 +22631,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Remote Projects",
+          "sprint": "Workspaces and Designs",
           "from": "2026-12-02T00:37:06Z"
         }
       ],
-      "sprint": "Remote Projects",
+      "sprint": "Workspaces and Designs",
       "review": "async",
       "number": 837,
       "started_at": "2026-12-02T00:50:13Z",
@@ -22686,11 +22701,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Remote Projects",
+          "sprint": "Workspaces and Designs",
           "from": "2026-12-02T00:37:06Z"
         }
       ],
-      "sprint": "Remote Projects",
+      "sprint": "Workspaces and Designs",
       "review": "async",
       "number": 838,
       "started_at": "2026-12-02T01:03:00Z",
@@ -22738,11 +22753,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Remote Projects",
+          "sprint": "Workspaces and Designs",
           "from": "2026-12-02T05:29:54Z"
         }
       ],
-      "sprint": "Remote Projects",
+      "sprint": "Workspaces and Designs",
       "review": "async",
       "number": 839
     },
@@ -22772,11 +22787,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Remote Projects",
+          "sprint": "Workspaces and Designs",
           "from": "2026-12-02T05:29:54Z"
         }
       ],
-      "sprint": "Remote Projects",
+      "sprint": "Workspaces and Designs",
       "review": "async",
       "number": 840,
       "components": [
@@ -22811,11 +22826,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Remote Projects",
+          "sprint": "Workspaces and Designs",
           "from": "2026-12-02T05:29:54Z"
         }
       ],
-      "sprint": "Remote Projects",
+      "sprint": "Workspaces and Designs",
       "review": "async",
       "number": 841,
       "components": [
@@ -22847,11 +22862,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Remote Projects",
+          "sprint": "Workspaces and Designs",
           "from": "2026-12-02T05:29:54Z"
         }
       ],
-      "sprint": "Remote Projects",
+      "sprint": "Workspaces and Designs",
       "review": "async",
       "number": 842,
       "components": [
@@ -22884,11 +22899,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Remote Projects",
+          "sprint": "Workspaces and Designs",
           "from": "2026-12-02T05:29:54Z"
         }
       ],
-      "sprint": "Remote Projects",
+      "sprint": "Workspaces and Designs",
       "review": "async",
       "number": 843,
       "components": [
@@ -22923,11 +22938,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Remote Projects",
+          "sprint": "Workspaces and Designs",
           "from": "2026-12-02T05:29:54Z"
         }
       ],
-      "sprint": "Remote Projects",
+      "sprint": "Workspaces and Designs",
       "review": "async",
       "number": 844,
       "components": [
@@ -22962,11 +22977,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Remote Projects",
+          "sprint": "Workspaces and Designs",
           "from": "2026-12-02T05:29:54Z"
         }
       ],
-      "sprint": "Remote Projects",
+      "sprint": "Workspaces and Designs",
       "review": "async",
       "number": 845,
       "components": [
@@ -22999,16 +23014,45 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Remote Projects",
+          "sprint": "Workspaces and Designs",
           "from": "2026-12-02T05:29:54Z"
         }
       ],
-      "sprint": "Remote Projects",
+      "sprint": "Workspaces and Designs",
       "review": "async",
       "number": 846,
       "components": [
         "dashboard"
       ]
+    },
+    {
+      "id": "01a2357b-dc78-7759-ba53-2f4dc71a508a",
+      "name": "Publish a placeholder corridor crate to crates.io",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "corridor"
+      ],
+      "description": "Reserve the name `corridor` on crates.io before the real work starts ([corridor's design](docs/corridor-design.md) §9). Checked free on 2026-12-02.\n\n## Change\n- A minimal library crate **outside this repository** (in the session's scratch folder, or the `solo-swe/corridor` repository once it exists): `Cargo.toml` with `name = \"corridor\"`, `version = \"0.0.0\"`, `edition = \"2024\"`, `license = \"Apache-2.0\"`, a one-line `description` (a Rust library for an app's link to its remote side over SSH; placeholder until 0.1.0), `repository = \"https://github.com/solo-swe/corridor\"`; an empty `src/lib.rs` with a crate doc comment saying it's a placeholder; a short `README.md`; the Apache-2.0 `LICENSE`.\n- `cargo package` and `cargo publish --dry-run` pass.\n- **Publishing is the maintainer's:** with the user, who runs `cargo publish` with their own crates.io account. The agent never handles a crates.io token.\n\n## Done when\n`https://crates.io/crates/corridor` shows 0.0.0 under the maintainer's account. Note the result on the task; nothing in this repository changes.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-02T06:40:39Z",
+      "updated_at": "2026-12-02T06:40:39Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Workspaces and Designs",
+          "from": "2026-12-02T06:40:39Z"
+        }
+      ],
+      "sprint": "Workspaces and Designs",
+      "review": "none",
+      "with": "user",
+      "number": 847
     }
   ]
 }
