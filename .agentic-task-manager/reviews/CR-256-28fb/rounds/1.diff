@@ -1,0 +1,1061 @@
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 961a1c4d..2005cda8 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -1295,6 +1295,19 @@ button.menu-trigger:hover,
+ .workspace-option.current .workspace-option-name {
+   font-weight: 600;
+ }
++/* The sidebar switcher's menus (ATM-843): placed by Bits UI's wrapper, above the sidebar's layers */
++.sidebar-workspace-menu {
++  gap: var(--space-1);
++  min-width: 200px;
++  padding: var(--space-2);
++  position: static;
++  z-index: 200;
++}
++.sidebar-workspace-menu .workspace-option[data-disabled] {
++  color: var(--text-muted);
++  cursor: default;
++  opacity: 0.6;
++}
+ /* The Workspaces screen's right side (ATM-844): a workspace, or a new one. Its head (the mark, the name, the actions),
+    then its projects as cards across the width */
+ .workspace-head {
+diff --git a/dashboard/src/lib/address.ts b/dashboard/src/lib/address.ts
+index ad15950c..863b502c 100644
+--- a/dashboard/src/lib/address.ts
++++ b/dashboard/src/lib/address.ts
+@@ -242,13 +242,20 @@ export function itemOf(address: string): Item | null {
+ }
+ 
+ /** The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): `/workspaces`, `?w=<id>` the workspace
+- * selected, `?draft` a new, unsaved workspace, `&add` its Add project… open (ATM-846: the Workspaces menu's items) */
+-export function workspacesPage(at: { selected?: string; draft?: boolean; adding?: boolean }): string {
++ * selected, `?draft` a new, unsaved workspace, `&add` its Add project… open (ATM-846: the Workspaces menu's items),
++ * `&delete` its deletion asked (ATM-843: the sidebar switcher's Delete workspace…) */
++export function workspacesPage(at: {
++  selected?: string;
++  draft?: boolean;
++  adding?: boolean;
++  deleting?: boolean;
++}): string {
+   const query = new URLSearchParams();
+   // `draft`, not `new`, which is the New Tab page's (a key in the path)
+   if (at.draft) query.set('draft', '');
+   else if (at.selected) query.set('w', at.selected);
+   if (at.adding && !at.draft) query.set('add', '');
++  if (at.deleting && !at.draft) query.set('delete', '');
+   const text = [...query].map(([key, value]) => (value === '' ? key : `${key}=${encodeURIComponent(value)}`)).join('&');
+   return text ? `/workspaces?${text}` : '/workspaces';
+ }
+@@ -258,11 +265,21 @@ export function namesWorkspaces(address: string): boolean {
+   return addressParams(address).has(WORKSPACES);
+ }
+ 
+-/** The Workspaces screen's selection (`?w=`, `?new`, `&add`), as its address names it */
+-export function workspacesOf(address: string): { selected: string | null; draft: boolean; adding: boolean } {
++/** The Workspaces screen's selection (`?w=`, `?draft`, `&add`, `&delete`), as its address names it */
++export function workspacesOf(address: string): {
++  selected: string | null;
++  draft: boolean;
++  adding: boolean;
++  deleting: boolean;
++} {
+   const params = addressParams(address);
+   const draft = params.has('draft');
+-  return { selected: draft ? null : params.get('w') || null, draft, adding: !draft && params.has('add') };
++  return {
++    selected: draft ? null : params.get('w') || null,
++    draft,
++    adding: !draft && params.has('add'),
++    deleting: !draft && params.has('delete'),
++  };
+ }
+ 
+ /** Whether `address` is the app's new tab (`/new`) */
+diff --git a/dashboard/src/lib/shell/Sidebar.svelte b/dashboard/src/lib/shell/Sidebar.svelte
+index da9a045b..a62c214d 100644
+--- a/dashboard/src/lib/shell/Sidebar.svelte
++++ b/dashboard/src/lib/shell/Sidebar.svelte
+@@ -4,8 +4,9 @@
+   // tabs, a line, the Open ones. A row is a tab: its page's icon and title, its project's color at its left edge, the
+   // page's badge, × on hover; a click shows it, a drag moves it within its section or into the other, a right-click has
+   // its menu (Pin or Unpin among it; ui/AppContextMenu). Pinned takes at most half the height, then scrolls itself; Open
+-  // scrolls in the rest. Hidden, it leaves a rail of the tabs' icons (ATM-771): pointing at it shows the sidebar over the
+-  // page. Its edge resizes it, kept in the preferences, as is whether it is shown.
++  // scrolls in the rest. At its bottom, the workspaces' switcher (ATM-843); a two-finger swipe sideways on it switches
++  // too. Hidden, it leaves a rail of the tabs' icons (ATM-771), the workspace's mark at its bottom: pointing at it shows
++  // the sidebar over the page. Its edge resizes it, kept in the preferences, as is whether it is shown.
+   import { onMount } from 'svelte';
+   import { appShell, onBarMouseDown, type AppShell } from '../api/shell';
+   import { appTabs, tabProject, type AppTab } from '../app-tabs.svelte';
+@@ -17,6 +18,9 @@
+   import { tabBadge, tabSections } from '../tab-rows';
+   import { TAB_ID_PREFIX } from '../context-menus';
+   import Icon from '../ui/Icon.svelte';
++  import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
++  import { neighbor, Swipe } from '../workspaces/switcher';
++  import WorkspaceSwitcher from '../workspaces/WorkspaceSwitcher.svelte';
+   import HistoryArrows from './HistoryArrows.svelte';
+   import SidebarToggle from './SidebarToggle.svelte';
+ 
+@@ -71,6 +75,23 @@
+ 
+   // The workspace's tabs, as the window shows them (ATM-842)
+   const sections = $derived(tabSections(appTabs.shown));
++  const currentWorkspace = $derived(
++    dashboard.workspaces.find((w) => w.id === dashboard.workspace) ?? { id: dashboard.workspace, projects: 0 },
++  );
++
++  // A two-finger swipe sideways on the sidebar switches to the next workspace or the one before (ATM-843), once per
++  // swipe, not past either end
++  const swipe = new Swipe();
++  function onwheel(e: WheelEvent) {
++    const step = swipe.push(e.deltaX, e.deltaY, e.timeStamp);
++    if (!step) return;
++    const to = neighbor(
++      dashboard.workspaces.map((w) => w.id),
++      dashboard.workspace,
++      step,
++    );
++    if (to) dashboard.openWorkspace(to);
++  }
+   // Each project's color, as All projects' board gives it (ATM-795): the mark at a row's left edge
+   const colors = $derived(
+     projectColors(
+@@ -314,10 +335,14 @@
+           </ul>
+         {/if}
+       {/each}
++      <!-- The workspace shown, at the rail's bottom (ATM-843) -->
++      <span class="app-sidebar-rail-workspace" id="app-sidebar-rail-workspace" title={workspaceName(currentWorkspace)}
++        ><WorkspaceMark workspace={currentWorkspace} size={22} /></span
++      >
+     </nav>
+   {/if}
+   {#if dashboard.sidebarOpen || peeking}
+-    <nav class="app-sidebar" class:peeking id="app-sidebar" aria-label="Tabs" style:width="{width}px">
++    <nav class="app-sidebar" class:peeking id="app-sidebar" aria-label="Tabs" style:width="{width}px" {onwheel}>
+       <!-- Its top strip, the title bar's height (T-535): room for macOS's traffic lights, then the sidebar button,
+            Back and Forward (Hakan, ATM-833); its free space drags the window, as the title bar's does -->
+       <!-- svelte-ignore a11y_no_static_element_interactions -->
+@@ -340,6 +365,8 @@
+       {@render section(sections.pinned, true, 'Pinned tabs', 'app-sidebar-pinned')}
+       <h2 class="app-sidebar-heading open" id="app-sidebar-open-heading">Open</h2>
+       {@render section(sections.open, false, 'Open tabs', 'app-sidebar-open')}
++      <!-- The workspaces, at its bottom (ATM-843): its padding and the row's own leave the rest for the marks -->
++      <WorkspaceSwitcher width={width - 24} />
+       <!-- The edge: drag it, or focus it and use the arrows, to resize -->
+       <button
+         class="app-sidebar-edge"
+@@ -428,6 +455,13 @@
+   .app-sidebar-rail-item.current {
+     color: var(--accent);
+   }
++  /* The workspace shown, at the rail's bottom (ATM-843) */
++  .app-sidebar-rail-workspace {
++    border-top: 1px solid var(--border);
++    display: inline-flex;
++    margin-top: auto;
++    padding-top: var(--space-3);
++  }
+   /* Its badge on the icon's corner */
+   .app-sidebar-rail-badge {
+     background: var(--accent);
+diff --git a/dashboard/src/lib/ui/Icon.svelte b/dashboard/src/lib/ui/Icon.svelte
+index ab4fdf73..16abb35e 100644
+--- a/dashboard/src/lib/ui/Icon.svelte
++++ b/dashboard/src/lib/ui/Icon.svelte
+@@ -21,6 +21,7 @@
+     Code,
+     Columns2,
+     Copy,
++    Ellipsis,
+     EllipsisVertical,
+     ExternalLink,
+     Eye,
+@@ -86,6 +87,7 @@
+     code: Code,
+     'columns-2': Columns2,
+     copy: Copy,
++    ellipsis: Ellipsis,
+     'ellipsis-vertical': EllipsisVertical,
+     'external-link': ExternalLink,
+     eye: Eye,
+diff --git a/dashboard/src/lib/workspaces/WorkspaceEditor.svelte b/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
+index 1c281963..733662a5 100644
+--- a/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
++++ b/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
+@@ -28,7 +28,16 @@
+   import WorkspaceAddProject from './WorkspaceAddProject.svelte';
+   import WorkspaceLookPicker from './WorkspaceLookPicker.svelte';
+ 
+-  let { workspace, adding = false }: { workspace: WorkspaceEntry; adding?: boolean } = $props();
++  let {
++    workspace,
++    adding = false,
++    askDelete = false,
++  }: {
++    workspace: WorkspaceEntry;
++    adding?: boolean;
++    /** Its deletion asked as it opens (`&delete`: the sidebar switcher's Delete workspace…, ATM-843) */
++    askDelete?: boolean;
++  } = $props();
+ 
+   const id = untrack(() => workspace.id);
+   const active = $derived(id === dashboard.workspace);
+@@ -79,6 +88,9 @@
+   // The confirmations: a project's removal, the workspace's deletion
+   let removing = $state<WorkspaceMember | null>(null);
+   let deleting = $state(false);
++  $effect(() => {
++    if (askDelete && id !== 'default') deleting = true;
++  });
+   /** Its tabs in this window a removal closes (the app's) */
+   const closing = (project?: string) => (inApp ? closingTabs(appTabs.tabs, id, project) : { open: [], pinned: [] });
+   const tabsNote = (project?: string) => {
+diff --git a/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte b/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte
+new file mode 100644
+index 00000000..ac4f029a
+--- /dev/null
++++ b/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte
+@@ -0,0 +1,263 @@
++<script lang="ts">
++  // The sidebar's workspace switcher in the tab-focused layout (ATM-843, docs/workspaces-sidebar-design.md §4): a row of
++  // marks at the sidebar's bottom, one per workspace in their order (its emoji, or its initial on its color), the
++  // current one filled, its name and project count under the row. Pointing at a mark names it and says what waits on
++  // the user there. A click switches to it (the window shows that workspace's tabs, ATM-842); `+` opens the Workspaces
++  // screen on a new one; those that don't fit are in `⋯`. A right-click: Edit workspace…, Move left / right, Delete
++  // workspace… (never `default`). The sidebar's sideways swipe switches too (Sidebar.svelte).
++  import { DropdownMenu } from 'bits-ui';
++  import { workspacesPage } from '../address';
++  import { editWorkspace } from '../api/workspace-changes';
++  import type { WorkspaceEntry } from '../load';
++  import { navigate } from '../navigation';
++  import { needsYou } from '../projects';
++  import { dashboard } from '../state.svelte';
++  import Icon from '../ui/Icon.svelte';
++  import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
++  import { stepOrder } from '../workspace-screen';
++  import { fitting, markTitle, splitRow, waitingIn } from './switcher';
++
++  /** The row's width, in pixels: the sidebar's, less its padding */
++  let { width }: { width: number } = $props();
++
++  const ids = $derived(dashboard.workspaces.map((w) => w.id));
++  const current = $derived(
++    dashboard.workspaces.find((w) => w.id === dashboard.workspace) ?? { id: dashboard.workspace, projects: 0 },
++  );
++  const row = $derived(splitRow(dashboard.workspaces, dashboard.workspace, fitting(ids.length, width)));
++  const plural = (n: number) => `${n} project${n === 1 ? '' : 's'}`;
++
++  // What waits on the user in each workspace: the one shown from its projects as the page has them, the others read
++  // when the pointer comes to the row (another workspace's work isn't lost from view)
++  let others = $state.raw(new Map<string, number>());
++  const waiting = (id: string) =>
++    id === dashboard.workspace ? dashboard.projects.reduce((n, p) => n + needsYou(p), 0) : others.get(id);
++  let reading = false;
++  async function readWaiting() {
++    if (reading) return;
++    reading = true;
++    try {
++      const read = await Promise.all(
++        ids.filter((id) => id !== dashboard.workspace).map(async (id) => [id, await waitingIn(id)] as const),
++      );
++      others = new Map(read);
++    } finally {
++      reading = false;
++    }
++  }
++
++  const switchTo = (id: string) => {
++    if (id !== dashboard.workspace) dashboard.openWorkspace(id);
++  };
++
++  // The right-click menu, at the point clicked
++  let menuOpen = $state(false);
++  let menuFor = $state<WorkspaceEntry | null>(null);
++  let at = $state({ x: 0, y: 0 });
++  const anchor = {
++    getBoundingClientRect: () => DOMRect.fromRect({ x: at.x, y: at.y, width: 0, height: 0 }),
++  };
++  function oncontextmenu(e: MouseEvent, workspace: WorkspaceEntry) {
++    // The window's own menu (ui/AppContextMenu) leaves a click answered here alone
++    e.preventDefault();
++    at = { x: e.clientX, y: e.clientY };
++    menuFor = workspace;
++    menuOpen = true;
++  }
++  /** Its items: Edit workspace… (the screen, on it), Move left / right, Delete workspace… (the screen, asking; never
++   * `default`) */
++  const menuItems = $derived.by(() => {
++    const target = menuFor;
++    if (!target) return [];
++    const index = ids.indexOf(target.id);
++    const items = [
++      {
++        id: 'edit',
++        label: 'Edit workspace…',
++        disabled: false,
++        run: () => navigate(workspacesPage({ selected: target.id })),
++      },
++      { id: 'left', label: 'Move left', disabled: index <= 0, run: () => void move(target.id, -1) },
++      {
++        id: 'right',
++        label: 'Move right',
++        disabled: index < 0 || index >= ids.length - 1,
++        run: () => void move(target.id, 1),
++      },
++    ];
++    if (target.id !== 'default')
++      items.push({
++        id: 'delete',
++        label: 'Delete workspace…',
++        disabled: false,
++        run: () => navigate(workspacesPage({ selected: target.id, deleting: true })),
++      });
++    return items;
++  });
++  let problem = $state<string | null>(null);
++  async function move(id: string, step: 1 | -1) {
++    const order = stepOrder(ids, id, step);
++    if (!order) return;
++    const result = await editWorkspace(id, { order });
++    problem = result.ok ? null : result.message;
++    await dashboard.reloadWorkspaces();
++  }
++</script>
++
++{#snippet mark(workspace: WorkspaceEntry)}
++  {@const isCurrent = workspace.id === dashboard.workspace}
++  <button
++    class="sidebar-workspace"
++    class:current={isCurrent}
++    data-id={workspace.id}
++    aria-current={isCurrent ? 'true' : undefined}
++    aria-label={markTitle(workspaceName(workspace), waiting(workspace.id))}
++    title={markTitle(workspaceName(workspace), waiting(workspace.id))}
++    onclick={() => switchTo(workspace.id)}
++    oncontextmenu={(e) => oncontextmenu(e, workspace)}
++  >
++    <WorkspaceMark {workspace} size={22} />
++    {#if waiting(workspace.id)}<span class="sidebar-workspace-dot" aria-hidden="true"></span>{/if}
++  </button>
++{/snippet}
++
++<div class="sidebar-workspaces" id="sidebar-workspaces">
++  <div class="sidebar-workspace-row" role="toolbar" aria-label="Workspaces" tabindex="-1" onpointerenter={readWaiting}>
++    {#each row.shown as workspace (workspace.id)}
++      {@render mark(workspace)}
++    {/each}
++    {#if row.more.length}
++      <DropdownMenu.Root>
++        <DropdownMenu.Trigger>
++          {#snippet child({ props })}
++            <button
++              {...props}
++              class="sidebar-workspace sidebar-workspace-more"
++              id="sidebar-workspace-more"
++              title="{row.more.length} more"
++              aria-label="{row.more.length} more workspaces"><Icon name="ellipsis" size={16} /></button
++            >
++          {/snippet}
++        </DropdownMenu.Trigger>
++        <DropdownMenu.Portal>
++          <DropdownMenu.Content side="top" align="end" preventScroll={false} aria-label="More workspaces">
++            {#snippet child({ props, wrapperProps })}
++              <div {...wrapperProps}>
++                <div {...props} class="menu sidebar-workspace-menu" id="sidebar-workspace-more-menu">
++                  {#each row.more as workspace (workspace.id)}
++                    <DropdownMenu.Item onSelect={() => switchTo(workspace.id)}>
++                      {#snippet child({ props: entry })}
++                        <div
++                          {...entry}
++                          class="workspace-option"
++                          data-id={workspace.id}
++                          oncontextmenu={(e) => oncontextmenu(e, workspace)}
++                        >
++                          <WorkspaceMark {workspace} size={16} />
++                          <span class="workspace-option-name">{workspaceName(workspace)}</span>
++                          <span class="workspace-option-count">{plural(workspace.projects)}</span>
++                        </div>
++                      {/snippet}
++                    </DropdownMenu.Item>
++                  {/each}
++                </div>
++              </div>
++            {/snippet}
++          </DropdownMenu.Content>
++        </DropdownMenu.Portal>
++      </DropdownMenu.Root>
++    {/if}
++    <button
++      class="sidebar-workspace sidebar-workspace-new"
++      id="sidebar-workspace-new"
++      title="New workspace"
++      aria-label="New workspace"
++      onclick={() => navigate(workspacesPage({ draft: true }))}><Icon name="plus" size={16} /></button
++    >
++  </div>
++  <p class="sidebar-workspace-caption" id="sidebar-workspace-caption">
++    <span class="sidebar-workspace-name">{workspaceName(current)}</span> · {plural(current.projects)}
++  </p>
++  {#if problem}<p class="sidebar-workspace-problem" role="alert">{problem}</p>{/if}
++</div>
++
++<DropdownMenu.Root bind:open={menuOpen}>
++  <DropdownMenu.Portal>
++    <DropdownMenu.Content customAnchor={anchor} side="top" align="start" preventScroll={false} aria-label="Workspace">
++      {#snippet child({ props, wrapperProps })}
++        <div {...wrapperProps}>
++          <div {...props} class="menu sidebar-workspace-menu" id="sidebar-workspace-menu">
++            {#each menuItems as item (item.id)}
++              <DropdownMenu.Item disabled={item.disabled} onSelect={item.run}>
++                {#snippet child({ props: entry })}
++                  <div {...entry} class="workspace-option" data-item={item.id}>{item.label}</div>
++                {/snippet}
++              </DropdownMenu.Item>
++            {/each}
++          </div>
++        </div>
++      {/snippet}
++    </DropdownMenu.Content>
++  </DropdownMenu.Portal>
++</DropdownMenu.Root>
++
++<style>
++  .sidebar-workspaces {
++    border-top: 1px solid var(--border);
++    margin-top: var(--space-3);
++    padding: var(--space-3) var(--space-2) 0;
++  }
++  .sidebar-workspace-row {
++    align-items: center;
++    display: flex;
++    gap: var(--space-2);
++  }
++  .sidebar-workspace {
++    align-items: center;
++    background: none;
++    border: 1px solid transparent;
++    border-radius: var(--radius-md);
++    color: var(--text-muted);
++    cursor: pointer;
++    display: inline-flex;
++    height: 28px;
++    justify-content: center;
++    padding: 0;
++    position: relative;
++    width: 28px;
++  }
++  .sidebar-workspace:hover {
++    background: var(--surface);
++  }
++  /* The current one, filled */
++  .sidebar-workspace.current {
++    background: var(--surface);
++    border-color: var(--border);
++  }
++  .sidebar-workspace-dot {
++    background: var(--accent);
++    border-radius: 50%;
++    height: 6px;
++    position: absolute;
++    right: 1px;
++    top: 1px;
++    width: 6px;
++  }
++  .sidebar-workspace-caption {
++    color: var(--text-muted);
++    font-size: var(--text-xs);
++    margin: var(--space-2) 0 0;
++    overflow: hidden;
++    text-overflow: ellipsis;
++    white-space: nowrap;
++  }
++  .sidebar-workspace-name {
++    color: var(--text);
++    font-weight: 600;
++  }
++  .sidebar-workspace-problem {
++    color: var(--red);
++    font-size: var(--text-xs);
++    margin: var(--space-2) 0 0;
++  }
++</style>
+diff --git a/dashboard/src/lib/workspaces/WorkspacesPage.svelte b/dashboard/src/lib/workspaces/WorkspacesPage.svelte
+index 1f1504dc..31d4e8d5 100644
+--- a/dashboard/src/lib/workspaces/WorkspacesPage.svelte
++++ b/dashboard/src/lib/workspaces/WorkspacesPage.svelte
+@@ -118,7 +118,7 @@
+     {#if at.draft}
+       <WorkspaceDraft />
+     {:else if selected}
+-      {#key selected.id}<WorkspaceEditor workspace={selected} adding={at.adding} />{/key}
++      {#key selected.id}<WorkspaceEditor workspace={selected} adding={at.adding} askDelete={at.deleting} />{/key}
+     {:else}
+       <p class="workspaces-none" id="workspaces-none">There is no workspace {selectedId}.</p>
+     {/if}
+diff --git a/dashboard/src/lib/workspaces/switcher.ts b/dashboard/src/lib/workspaces/switcher.ts
+new file mode 100644
+index 00000000..b6924303
+--- /dev/null
++++ b/dashboard/src/lib/workspaces/switcher.ts
+@@ -0,0 +1,90 @@
++// The sidebar's workspace switcher (ATM-843, docs/workspaces-sidebar-design.md §4): which marks fit the row, a sideways
++// two-finger swipe read from the wheel, the workspace a step away, and each workspace's *waiting on you* count.
++import { browserFetch, type Fetch } from '../api/http';
++import { projectsFrom } from '../load';
++import { needsYou } from '../projects';
++
++/** A mark's width in the row, with its gap */
++export const MARK_STEP = 32;
++
++/** How many of `count` workspaces' marks fit a row `width` pixels wide, beside `+` (and `⋯` when some don't fit): at
++ * least one, the current one, always shows */
++export function fitting(count: number, width: number): number {
++  const room = Math.floor(width / MARK_STEP);
++  // Every one and +
++  if (count + 1 <= room) return count;
++  // Then + and ⋯ take two places
++  return Math.max(1, Math.min(count, room - 2));
++}
++
++/** The marks shown and those in `⋯`: the first that fit, the current one among them (in the last place when it would
++ * be in `⋯`), each in the workspaces' order */
++export function splitRow<T extends { id: string }>(
++  workspaces: readonly T[],
++  current: string,
++  room: number,
++): { shown: T[]; more: T[] } {
++  if (room >= workspaces.length) return { shown: [...workspaces], more: [] };
++  const first = workspaces.slice(0, room);
++  if (room > 0 && !first.some((w) => w.id === current)) {
++    const it = workspaces.find((w) => w.id === current);
++    if (it) first[room - 1] = it;
++  }
++  return { shown: first, more: workspaces.filter((w) => !first.includes(w)) };
++}
++
++/** The workspace `step` places from `current` in `ids`, none past either end (a swipe doesn't wrap round) */
++export function neighbor(ids: readonly string[], current: string, step: 1 | -1): string | null {
++  const at = ids.indexOf(current);
++  const to = at + step;
++  return at < 0 || to < 0 || to >= ids.length ? null : ids[to];
++}
++
++/** How far sideways a swipe goes before it switches, in the wheel's pixels */
++export const SWIPE_DISTANCE = 80;
++/** A pause this long between wheel events ends a swipe: the next one may switch again */
++export const SWIPE_PAUSE_MS = 250;
++
++/** A two-finger swipe sideways, from the wheel events it makes (as Arc reads it): mostly sideways, far enough, once per
++ * swipe. Its answer: 1 to the next workspace (the fingers to the left, the content following them), -1 to the one
++ * before, 0 nothing yet */
++export class Swipe {
++  #x = 0;
++  #last = -Infinity;
++  #done = false;
++
++  push(deltaX: number, deltaY: number, at: number): 1 | -1 | 0 {
++    if (at - this.#last > SWIPE_PAUSE_MS) {
++      this.#x = 0;
++      this.#done = false;
++    }
++    this.#last = at;
++    // Scrolling the tabs up and down isn't a swipe
++    if (Math.abs(deltaX) <= Math.abs(deltaY)) return 0;
++    if (this.#done) return 0;
++    this.#x += deltaX;
++    if (Math.abs(this.#x) < SWIPE_DISTANCE) return 0;
++    this.#done = true;
++    return this.#x > 0 ? 1 : -1;
++  }
++}
++
++/** Workspace `id`'s projects waiting on the user (reviews, questions, work together), all told: its projects' list, as
++ * the page reads it for that workspace; none when it can't be read */
++export async function waitingIn(id: string, fetchFn: Fetch = browserFetch): Promise<number> {
++  const url = id === 'default' ? '/api/projects' : `/api/v2/workspaces/${encodeURIComponent(id)}/projects`;
++  try {
++    const res = await fetchFn(url, { cache: 'no-store' });
++    if (!res.ok) return 0;
++    const data = (await res.json()) as { projects?: unknown } | null;
++    return projectsFrom(data?.projects).reduce((n, p) => n + needsYou(p), 0);
++  } catch {
++    return 0;
++  }
++}
++
++/** What hovering a workspace's mark says: its name, and what waits on the user there */
++export function markTitle(name: string, waiting: number | undefined): string {
++  if (!waiting) return name;
++  return `${name}: ${waiting} waiting on you`;
++}
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 9a81279d..5c083511 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -2069,6 +2069,45 @@ test.describe('the dashboard in the atm app', () => {
+     await expect.poll(() => tasksServer.savedTabs?.workspace).toBe('default');
+   });
+ 
++  test(
++    'tab-focused, the sidebar’s workspace switcher: a click, a sideways swipe, its right-click menu (ATM-843)',
++    { tag: '@webkit' },
++    async ({ page, tasksServer }) => {
++      await tasksServer.asApp({ layout: 'tab' });
++      tasksServer.use('standard');
++      tasksServer.workspaces(['work']);
++      const board = `/projects/${tasksServer.projectId}/kanban`;
++      tasksServer.restoredTabs = { addresses: [board], active: 0, workspace: 'default' };
++      await page.goto('/');
++      const row = page.locator('#sidebar-workspaces');
++      await expect(row.locator('.sidebar-workspace[data-id]')).toHaveCount(2);
++      await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'default');
++      await expect(page.locator('#sidebar-workspace-caption')).toContainText('default ·');
++      // A click: work's tabs (none yet: New Tab there)
++      await row.locator('.sidebar-workspace[data-id="work"]').click();
++      await expect.poll(() => addressOf(page)).toMatch(/^\/w\/work\/new/);
++      await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'work');
++      // A two-finger swipe sideways on the sidebar: back to default, as it was
++      await page.locator('#app-sidebar-open').hover();
++      await page.mouse.wheel(-120, 0);
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
++      await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'default');
++      // Right-click: default has no Delete; work's Delete asks on the screen
++      await row.locator('.sidebar-workspace[data-id="default"]').click({ button: 'right' });
++      const menu = page.locator('#sidebar-workspace-menu');
++      await expect(menu.locator('.workspace-option')).toHaveText(['Edit workspace…', 'Move left', 'Move right']);
++      await expect(page.locator('#app-context-menu')).toHaveCount(0);
++      await page.keyboard.press('Escape');
++      await row.locator('.sidebar-workspace[data-id="work"]').click({ button: 'right' });
++      await menu.locator('[data-item="delete"]').click();
++      await expect.poll(() => addressOf(page)).toMatch(/\/workspaces\?w=work&delete$/);
++      await expect(page.locator('#workspace-delete-dialog-panel')).toContainText('Delete work?');
++      // + opens the screen on a new workspace
++      await page.locator('#sidebar-workspace-new').click();
++      await expect.poll(() => addressOf(page)).toMatch(/\/workspaces\?draft$/);
++    },
++  );
++
+   test('project-focused, a tab kept at New Tab starts at All projects’ Overview, as + opens one (ATM-844)', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/unit/Sidebar.component.test.ts b/dashboard/tests/unit/Sidebar.component.test.ts
+index e3821a65..ee15ec6a 100644
+--- a/dashboard/tests/unit/Sidebar.component.test.ts
++++ b/dashboard/tests/unit/Sidebar.component.test.ts
+@@ -164,6 +164,29 @@ describe('the tab-focused sidebar (ATM-807)', () => {
+     expect(appTabs.tabs.map((t) => t.address)).toEqual(before);
+   });
+ 
++  it('the workspaces’ switcher at its bottom; a sideways swipe on it switches, a scroll up or down doesn’t (ATM-843)', async () => {
++    dashboard.workspaces = [
++      { id: 'default', projects: 2 },
++      { id: 'work', projects: 1 },
++    ];
++    dashboard.workspace = 'default';
++    const open = vi.spyOn(dashboard, 'openWorkspace').mockImplementation(() => {});
++    try {
++      const { container } = render(Sidebar);
++      const sidebar = container.querySelector<HTMLElement>('#app-sidebar')!;
++      // After the tabs, before the edge
++      expect(sidebar.querySelector('#app-sidebar-open ~ #sidebar-workspaces')).not.toBeNull();
++      await fireEvent.wheel(sidebar, { deltaX: 0, deltaY: 400 });
++      expect(open).not.toHaveBeenCalled();
++      // On to the next (the ends and one switch per swipe: switcher.test.ts)
++      await fireEvent.wheel(sidebar, { deltaX: 400, deltaY: 0 });
++      expect(open).toHaveBeenCalledWith('work');
++    } finally {
++      open.mockRestore();
++      dashboard.workspaces = [{ id: 'default', projects: 0 }];
++    }
++  });
++
+   it('the arrows on its edge resize it, kept within bounds', async () => {
+     const { container } = render(Sidebar);
+     const edge = container.querySelector<HTMLElement>('#app-sidebar-edge')!;
+@@ -202,7 +225,12 @@ describe('the hidden sidebar’s rail (ATM-771, ATM-807)', () => {
+     const { container } = render(Sidebar);
+     expect(container.querySelector('#app-sidebar')).toBeNull();
+     expect(railItems(container)).toEqual(['ALP - Code Reviews', 'ALP - Tasks']);
+-    expect(rail(container)!.textContent?.replace(/\d/g, '').trim()).toBe('');
++    const icons = [...rail(container)!.querySelectorAll('.app-sidebar-rail-list')].map((l) => l.textContent);
++    expect(icons.join('').replace(/\d/g, '').trim()).toBe('');
++    // The workspace shown, at its bottom (ATM-843)
++    const workspace = container.querySelector('#app-sidebar-rail-workspace')!;
++    expect(workspace).toHaveAttribute('title', 'default');
++    expect(workspace).toHaveTextContent('D');
+     const reviews = container.querySelector('.app-sidebar-rail-item[title="ALP - Code Reviews"]')!;
+     expect(reviews).toHaveAttribute('aria-label', 'ALP - Code Reviews (2 waiting for you)');
+     expect(reviews).toHaveAttribute('aria-current', 'page');
+diff --git a/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts b/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts
+new file mode 100644
+index 00000000..87a3a600
+--- /dev/null
++++ b/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts
+@@ -0,0 +1,176 @@
++import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import type { WorkspaceEntry } from '../../src/lib/load';
++import { dashboard } from '../../src/lib/state.svelte';
++import { MARK_STEP } from '../../src/lib/workspaces/switcher';
++import WorkspaceSwitcher from '../../src/lib/workspaces/WorkspaceSwitcher.svelte';
++
++// The sidebar's workspace switcher (ATM-843, docs/workspaces-sidebar-design.md §4): the workspaces the dashboard's,
++// switching and the changes a fake's, recording what they were asked
++const navigate = vi.hoisted(() => vi.fn());
++vi.mock('../../src/lib/navigation', async (actual) => ({ ...(await actual()), navigate }));
++const api = vi.hoisted(() => ({ editWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })) }));
++vi.mock('../../src/lib/api/workspace-changes', () => api);
++const waiting = vi.hoisted(() => ({ counts: {} as Record<string, number> }));
++vi.mock('../../src/lib/workspaces/switcher', async (actual) => ({
++  ...(await actual()),
++  waitingIn: vi.fn(async (id: string) => waiting.counts[id] ?? 0),
++}));
++
++const WORK: WorkspaceEntry = { id: 'work', projects: 4, name: 'Work', icon: '💼', color: 'blue' };
++const HOME: WorkspaceEntry = { id: 'home', projects: 1, name: 'Home', color: 'green' };
++/** The switcher, with room for `places` marks */
++const show = (places = 8) => render(WorkspaceSwitcher, { width: places * MARK_STEP });
++const marks = (c: HTMLElement) =>
++  [...c.querySelectorAll<HTMLElement>('.sidebar-workspace[data-id]')].map((m) => m.dataset.id);
++
++describe('WorkspaceSwitcher', () => {
++  beforeEach(() => {
++    dashboard.workspaces = [{ id: 'default', projects: 2 }, WORK, HOME];
++    dashboard.workspace = 'work';
++    dashboard.projects = [];
++    waiting.counts = {};
++    vi.spyOn(dashboard, 'openWorkspace').mockImplementation(() => {});
++    vi.spyOn(dashboard, 'reloadWorkspaces').mockResolvedValue();
++    navigate.mockClear();
++    api.editWorkspace.mockClear();
++  });
++  afterEach(() => {
++    vi.restoreAllMocks();
++    dashboard.workspaces = [{ id: 'default', projects: 0 }];
++    dashboard.workspace = 'default';
++  });
++
++  it('one mark per workspace in order, the current one filled, its name and project count under the row', () => {
++    const { container } = show();
++    expect(marks(container)).toEqual(['default', 'work', 'home']);
++    expect(container.querySelector('.sidebar-workspace.current')).toHaveAttribute('data-id', 'work');
++    expect(container.querySelector('.sidebar-workspace.current')).toHaveAttribute('aria-current', 'true');
++    expect(container.querySelector('#sidebar-workspace-caption')).toHaveTextContent('Work · 4 projects');
++    expect(container.querySelector('#sidebar-workspace-more')).toBeNull();
++    expect(container.querySelector('#sidebar-workspace-new')).not.toBeNull();
++  });
++
++  it('a mark is its emoji, or its name’s initial on its color', () => {
++    const { container } = show();
++    const mark = (id: string) => container.querySelector(`.sidebar-workspace[data-id="${id}"] .workspace-mark`)!;
++    expect(mark('work')).toHaveTextContent('💼');
++    expect(mark('home')).toHaveTextContent('H');
++    expect(mark('home')).toHaveAttribute('data-color', 'green');
++    expect(mark('default')).toHaveTextContent('D');
++  });
++
++  it('with one workspace: it and +', () => {
++    dashboard.workspaces = [{ id: 'default', projects: 1 }];
++    dashboard.workspace = 'default';
++    const { container } = show();
++    expect(marks(container)).toEqual(['default']);
++    expect(container.querySelector('#sidebar-workspace-caption')).toHaveTextContent('default · 1 project');
++    expect(container.querySelector('#sidebar-workspace-new')).not.toBeNull();
++  });
++
++  it('those that don’t fit are in ⋯, the current one kept in the row; one chosen there switches', async () => {
++    dashboard.workspaces = [...dashboard.workspaces, { id: 'lab', projects: 0 }];
++    dashboard.workspace = 'home';
++    // Four places: two marks, ⋯ and +
++    const { container } = show(4);
++    expect(marks(container)).toEqual(['default', 'home']);
++    await fireEvent.pointerDown(container.querySelector('#sidebar-workspace-more')!);
++    const menu = await waitFor(() => {
++      const found = document.querySelector('#sidebar-workspace-more-menu');
++      expect(found).not.toBeNull();
++      return found!;
++    });
++    expect([...menu.querySelectorAll<HTMLElement>('.workspace-option')].map((o) => o.dataset.id)).toEqual([
++      'work',
++      'lab',
++    ]);
++    await fireEvent.click(menu.querySelector('.workspace-option')!);
++    expect(dashboard.openWorkspace).toHaveBeenCalledWith('work');
++  });
++
++  it('a click switches to it; the current one does nothing; + opens the screen on a new workspace', async () => {
++    const { container } = show();
++    await fireEvent.click(container.querySelector('.sidebar-workspace[data-id="home"]')!);
++    expect(dashboard.openWorkspace).toHaveBeenCalledWith('home');
++    await fireEvent.click(container.querySelector('.sidebar-workspace[data-id="work"]')!);
++    expect(dashboard.openWorkspace).toHaveBeenCalledTimes(1);
++    await fireEvent.click(container.querySelector('#sidebar-workspace-new')!);
++    expect(navigate).toHaveBeenCalledWith('/workspaces?draft');
++  });
++
++  it('pointing at the row reads what waits on the user in the others; the current one’s is its projects’', async () => {
++    waiting.counts = { home: 3 };
++    dashboard.projects = [
++      {
++        id: 'a',
++        name: 'A',
++        path: '/a',
++        missing: false,
++        worktrees: [],
++        logo: null,
++        summary: { needs_you: { review: 1, blocked_on_user: 1 } },
++      } as unknown as (typeof dashboard.projects)[number],
++    ];
++    const { container } = show();
++    const mark = (id: string) => container.querySelector(`.sidebar-workspace[data-id="${id}"]`)!;
++    expect(mark('work')).toHaveAttribute('title', 'Work: 2 waiting on you');
++    expect(mark('home')).toHaveAttribute('title', 'Home');
++    await fireEvent.pointerEnter(container.querySelector('.sidebar-workspace-row')!);
++    await waitFor(() => expect(mark('home')).toHaveAttribute('title', 'Home: 3 waiting on you'));
++    expect(mark('default')).toHaveAttribute('title', 'default');
++    expect(mark('home').querySelector('.sidebar-workspace-dot')).not.toBeNull();
++  });
++
++  /** Right-click workspace `id`'s mark: the menu's items */
++  async function rightClick(container: HTMLElement, id: string) {
++    await fireEvent.contextMenu(container.querySelector(`.sidebar-workspace[data-id="${id}"]`)!);
++    return await waitFor(() => {
++      const items = [...document.querySelectorAll<HTMLElement>('#sidebar-workspace-menu .workspace-option')];
++      expect(items.length).toBeGreaterThan(0);
++      return items;
++    });
++  }
++  const labels = (items: HTMLElement[]) =>
++    items.map((i) => `${i.textContent}${i.hasAttribute('data-disabled') ? ' (off)' : ''}`);
++
++  it('right-click: Edit, Move left / right (off at the ends), Delete; default has no Delete', async () => {
++    const { container } = show();
++    expect(labels(await rightClick(container, 'home'))).toEqual([
++      'Edit workspace…',
++      'Move left',
++      'Move right (off)',
++      'Delete workspace…',
++    ]);
++    await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
++    await waitFor(() => expect(document.querySelector('#sidebar-workspace-menu')).toBeNull());
++    expect(labels(await rightClick(container, 'default'))).toEqual([
++      'Edit workspace…',
++      'Move left (off)',
++      'Move right',
++    ]);
++  });
++
++  it('right-click’s items: the screen on it, a move a place along, the screen asking to delete it', async () => {
++    const { container } = show();
++    const choose = async (id: string, item: string) => {
++      const items = await rightClick(container, id);
++      await fireEvent.click(items.find((i) => i.dataset.item === item)!);
++    };
++    await choose('home', 'edit');
++    expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=home');
++    await choose('home', 'left');
++    await waitFor(() => expect(api.editWorkspace).toHaveBeenCalledWith('home', { order: { before: 'work' } }));
++    expect(dashboard.reloadWorkspaces).toHaveBeenCalled();
++    await choose('work', 'delete');
++    expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=work&delete');
++  });
++
++  it('a move refused says why', async () => {
++    api.editWorkspace.mockResolvedValueOnce({ ok: false, message: 'locked' } as never);
++    const { container } = show();
++    const items = await rightClick(container, 'work');
++    await fireEvent.click(items.find((i) => i.dataset.item === 'right')!);
++    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('locked'));
++  });
++});
+diff --git a/dashboard/tests/unit/WorkspacesPage.component.test.ts b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+index 46c6e5a5..1c151cc3 100644
+--- a/dashboard/tests/unit/WorkspacesPage.component.test.ts
++++ b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+@@ -159,6 +159,20 @@ describe('WorkspacesPage', () => {
+     expect(api.deleteWorkspace).not.toHaveBeenCalled();
+   });
+ 
++  it('&delete opens it asking to delete it (the sidebar switcher’s Delete workspace…); never default', async () => {
++    history.replaceState(null, '', '/workspaces?w=work&delete');
++    const { unmount } = show();
++    await waitFor(() =>
++      expect(document.querySelector('#workspace-delete-dialog-panel')).toHaveTextContent('Delete Work?'),
++    );
++    expect(api.deleteWorkspace).not.toHaveBeenCalled();
++    unmount();
++    history.replaceState(null, '', '/workspaces?w=default&delete');
++    show();
++    await waitFor(() => expect(document.querySelector('#workspace-editor')).toHaveAttribute('data-id', 'default'));
++    expect(document.querySelector('#workspace-delete-dialog-panel')).toBeNull();
++  });
++
+   it('deletes the workspace after asking, saying how many projects it lists', async () => {
+     const { container } = show();
+     await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
+diff --git a/dashboard/tests/unit/address.test.ts b/dashboard/tests/unit/address.test.ts
+index 946946b3..9119b900 100644
+--- a/dashboard/tests/unit/address.test.ts
++++ b/dashboard/tests/unit/address.test.ts
+@@ -41,18 +41,22 @@ describe('the Workspaces screen’s address', () => {
+     // A draft is a new workspace: none selected, nothing to add to yet
+     [{ draft: true, selected: 'work', adding: true }, '/workspaces?draft'],
+     [{ selected: 'a b/c' }, '/workspaces?w=a%20b%2Fc'],
++    // ATM-843: the sidebar switcher's Delete workspace… asks on the screen
++    [{ selected: 'work', deleting: true }, '/workspaces?w=work&delete'],
++    [{ draft: true, deleting: true }, '/workspaces?draft'],
+   ])('%o is %s', (at, address) => {
+     expect(workspacesPage(at)).toBe(address);
+   });
+ 
+   // ATM-844: the screen's page, and what it names, read back from its address
+   it.each([
+-    ['/workspaces', { selected: null, draft: false, adding: false }],
+-    ['/workspaces?w=work', { selected: 'work', draft: false, adding: false }],
+-    ['/workspaces?w=work&add', { selected: 'work', draft: false, adding: true }],
+-    ['/workspaces?draft', { selected: null, draft: true, adding: false }],
+-    ['/workspaces?draft&w=work&add', { selected: null, draft: true, adding: false }],
+-    ['/workspaces?w=my.work_2', { selected: 'my.work_2', draft: false, adding: false }],
++    ['/workspaces', { selected: null, draft: false, adding: false, deleting: false }],
++    ['/workspaces?w=work', { selected: 'work', draft: false, adding: false, deleting: false }],
++    ['/workspaces?w=work&add', { selected: 'work', draft: false, adding: true, deleting: false }],
++    ['/workspaces?w=work&delete', { selected: 'work', draft: false, adding: false, deleting: true }],
++    ['/workspaces?draft', { selected: null, draft: true, adding: false, deleting: false }],
++    ['/workspaces?draft&w=work&add', { selected: null, draft: true, adding: false, deleting: false }],
++    ['/workspaces?w=my.work_2', { selected: 'my.work_2', draft: false, adding: false, deleting: false }],
+   ])('%s names %o', (address, named) => {
+     expect(namesWorkspaces(address)).toBe(true);
+     expect(workspacesOf(address)).toEqual(named);
+diff --git a/dashboard/tests/unit/switcher.test.ts b/dashboard/tests/unit/switcher.test.ts
+new file mode 100644
+index 00000000..5cda1180
+--- /dev/null
++++ b/dashboard/tests/unit/switcher.test.ts
+@@ -0,0 +1,109 @@
++import { describe, expect, it, vi } from 'vitest';
++import {
++  fitting,
++  markTitle,
++  MARK_STEP,
++  neighbor,
++  splitRow,
++  Swipe,
++  SWIPE_DISTANCE,
++  SWIPE_PAUSE_MS,
++  waitingIn,
++} from '../../src/lib/workspaces/switcher';
++
++const ws = (...ids: string[]) => ids.map((id) => ({ id }));
++const ids = (list: { id: string }[]) => list.map((w) => w.id);
++
++describe('which marks fit the row (ATM-843)', () => {
++  it.each([
++    // [workspaces, places in the row, marks shown]
++    [1, 8, 1], // one and +
++    [7, 8, 7], // every one and +
++    [8, 8, 6], // + and ⋯ take two places
++    [20, 8, 6],
++    [3, 2, 1], // never fewer than the current one
++    [3, 0, 1],
++  ])('%i workspaces in %i places show %i', (count, places, shown) => {
++    expect(fitting(count, places * MARK_STEP)).toBe(shown);
++  });
++
++  it('the first that fit, in order; the current one always among them, last when it would be in ⋯', () => {
++    const all = ws('a', 'b', 'c', 'd');
++    expect(splitRow(all, 'b', 4)).toEqual({ shown: all, more: [] });
++    expect(ids(splitRow(all, 'b', 2).shown)).toEqual(['a', 'b']);
++    expect(ids(splitRow(all, 'b', 2).more)).toEqual(['c', 'd']);
++    const far = splitRow(all, 'd', 2);
++    expect(ids(far.shown)).toEqual(['a', 'd']);
++    expect(ids(far.more)).toEqual(['b', 'c']);
++  });
++});
++
++describe('a workspace a step away', () => {
++  it('the next or the one before, none past either end or for one not listed', () => {
++    const list = ['default', 'work', 'home'];
++    expect(neighbor(list, 'work', 1)).toBe('home');
++    expect(neighbor(list, 'work', -1)).toBe('default');
++    expect(neighbor(list, 'home', 1)).toBeNull();
++    expect(neighbor(list, 'default', -1)).toBeNull();
++    expect(neighbor(list, 'gone', 1)).toBeNull();
++  });
++});
++
++describe('a two-finger swipe sideways', () => {
++  it('switches once it goes far enough, once per swipe; a pause starts another', () => {
++    const swipe = new Swipe();
++    const step = SWIPE_DISTANCE / 4;
++    expect([1, 2, 3].map((t) => swipe.push(step, 0, t))).toEqual([0, 0, 0]);
++    expect(swipe.push(step, 0, 4)).toBe(1);
++    // The rest of the same swipe does nothing
++    expect(swipe.push(step * 4, 0, 5)).toBe(0);
++    // After a pause, the other way
++    const later = 5 + SWIPE_PAUSE_MS + 1;
++    expect(swipe.push(-SWIPE_DISTANCE, 0, later)).toBe(-1);
++  });
++
++  it('scrolling up and down is no swipe, nor a sideways drift smaller than it', () => {
++    const swipe = new Swipe();
++    expect(swipe.push(0, 200, 1)).toBe(0);
++    expect(swipe.push(SWIPE_DISTANCE, SWIPE_DISTANCE * 2, 2)).toBe(0);
++    expect(swipe.push(SWIPE_DISTANCE - 1, 0, 3)).toBe(0);
++  });
++});
++
++describe('what waits on the user in a workspace', () => {
++  const summary = (review: number, blocked: number) => ({
++    needs_you: { review, blocked_on_user: blocked, together: 0, code_reviews: 0 },
++  });
++  const answer = (body: unknown, ok = true) =>
++    vi.fn(async () => ({ ok, json: async () => body }) as unknown as Response);
++
++  it('its projects’ counts, all told; default’s from api/projects, another’s from its own list', async () => {
++    const fetchFn = answer({
++      projects: [
++        { id: 'a', summary: summary(1, 2) },
++        { id: 'b', summary: summary(0, 1) },
++        { id: 'c', summary: null },
++      ],
++    });
++    expect(await waitingIn('work', fetchFn)).toBe(4);
++    expect(fetchFn).toHaveBeenCalledWith('/api/v2/workspaces/work/projects', { cache: 'no-store' });
++    await waitingIn('default', fetchFn);
++    expect(fetchFn).toHaveBeenLastCalledWith('/api/projects', { cache: 'no-store' });
++  });
++
++  it('none when the list can’t be read', async () => {
++    expect(await waitingIn('work', answer({}, false))).toBe(0);
++    expect(await waitingIn('work', answer(null))).toBe(0);
++    expect(
++      await waitingIn('work', async () => {
++        throw new Error('offline');
++      }),
++    ).toBe(0);
++  });
++
++  it('a mark’s title: its name, and what waits there when anything does', () => {
++    expect(markTitle('Work', 3)).toBe('Work: 3 waiting on you');
++    expect(markTitle('Work', 0)).toBe('Work');
++    expect(markTitle('Work', undefined)).toBe('Work');
++  });
++});
+diff --git a/docs/workspaces-sidebar-design.md b/docs/workspaces-sidebar-design.md
+index f30617a9..391b2abb 100644
+--- a/docs/workspaces-sidebar-design.md
++++ b/docs/workspaces-sidebar-design.md
+@@ -104,6 +104,8 @@ annotation "Click, or swipe sideways with two fingers on the sidebar" target="sw
+ - **Switching:** a click, or a two-finger swipe sideways on the sidebar, as Arc does. No keyboard shortcuts yet
+   (Hakan, CR-242): they can come later.
+ - **Right-click an icon:** *Edit workspace…* (the Workspaces screen, on it), *Move left / right*, *Delete workspace…* (not for `default`).
++  *Delete workspace…* opens the screen on it with its deletion asked (`/workspaces?w=<w>&delete`), so there is one
++  confirmation.
+ - **One workspace only** (most users): the row shows just that one and `+`, so it's discoverable without being in the
+   way. The sidebar's hidden rail shows the current workspace's icon at its bottom.
+ 
