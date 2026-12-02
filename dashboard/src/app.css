@@ -1707,6 +1707,31 @@ button.menu-trigger:hover,
 .project-option-empty {
   padding: var(--space-3) var(--space-4);
 }
+/* Configure Workspaces…, after a line at the end of the project chooser (ATM-845): muted, so it doesn't compete with
+   the projects */
+.project-menu-separator {
+  border-top: 1px solid var(--border);
+}
+.project-configure {
+  align-items: center;
+  background: none;
+  border: none;
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-size: var(--text-sm);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  text-align: left;
+  width: 100%;
+}
+.project-configure:hover,
+.project-configure:focus-visible {
+  background: var(--surface2);
+  color: var(--text);
+}
 .project-option-dot {
   width: 8px;
   height: 8px;

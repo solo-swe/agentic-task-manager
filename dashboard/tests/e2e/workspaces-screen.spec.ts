@@ -146,6 +146,20 @@ test.describe('the Workspaces screen', () => {
     await expect(page.locator('#workspace-editor')).toHaveAttribute('data-id', 'default');
   });
 
+  test('the project chooser’s Configure Workspaces… opens the screen on the workspace shown (ATM-845)', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.workspaces(['work']);
+    await openDashboard(page, tasksServer, 'standard');
+    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+    await page.locator('#project-selector').click();
+    await expect(page.locator('#project-menu > :last-child')).toHaveText('Configure Workspaces…');
+    await page.locator('#project-configure-workspaces').click();
+    await expect.poll(() => addressOf(page)).toBe('/workspaces?w=default');
+    await expect(page.locator('#workspace-editor')).toHaveAttribute('data-id', 'default');
+  });
+
   test('moves a workspace with Alt and the arrows', async ({ page, tasksServer }) => {
     tasksServer.workspaces(['work', 'home']);
     await openDashboard(page, tasksServer, 'standard');

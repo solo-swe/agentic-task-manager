@@ -95,8 +95,9 @@ describe('WorkspaceSwitcher', () => {
     expect(dashboard.openWorkspace).toHaveBeenCalledWith('home');
     await fireEvent.click(container.querySelector('.sidebar-workspace[data-id="work"]')!);
     expect(dashboard.openWorkspace).toHaveBeenCalledTimes(1);
+    // In the workspace shown, so the window stays there
     await fireEvent.click(container.querySelector('#sidebar-workspace-new')!);
-    expect(navigate).toHaveBeenCalledWith('/workspaces?draft');
+    expect(navigate).toHaveBeenCalledWith('/w/work/workspaces?draft');
   });
 
   it('pointing at the row reads what waits on the user in the others; the current one’s is its projects’', async () => {
@@ -158,12 +159,12 @@ describe('WorkspaceSwitcher', () => {
       await fireEvent.click(items.find((i) => i.dataset.item === item)!);
     };
     await choose('home', 'edit');
-    expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=home');
+    expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=home');
     await choose('home', 'left');
     await waitFor(() => expect(api.editWorkspace).toHaveBeenCalledWith('home', { order: { before: 'work' } }));
     expect(dashboard.reloadWorkspaces).toHaveBeenCalled();
     await choose('work', 'delete');
-    expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=work&delete');
+    expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=work&delete');
   });
 
   it('a move refused says why', async () => {

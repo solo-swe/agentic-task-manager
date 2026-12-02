@@ -187,6 +187,18 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     }
   });
 
+  it('a tab of a project the workspace doesn’t list shows the project’s own mark, saying so (ATM-845)', () => {
+    appTabs.open('/projects/lfb/kanban');
+    const { container } = render(Sidebar);
+    const foreign = row(container, '/projects/lfb/kanban').querySelector('.app-sidebar-foreign')!;
+    expect(foreign).toHaveTextContent('LF');
+    expect(foreign).toHaveAttribute('title', 'lfb isn’t in default: right-click to add it');
+    expect(row(container, '/projects/lfb/kanban').querySelector('.app-sidebar-icon')).toBeNull();
+    // The workspace's own: their page's icon
+    expect(row(container, '/projects/a/kanban').querySelector('.app-sidebar-foreign')).toBeNull();
+    expect(row(container, '/projects/a/kanban').querySelector('.app-sidebar-icon')).not.toBeNull();
+  });
+
   it('the arrows on its edge resize it, kept within bounds', async () => {
     const { container } = render(Sidebar);
     const edge = container.querySelector<HTMLElement>('#app-sidebar-edge')!;

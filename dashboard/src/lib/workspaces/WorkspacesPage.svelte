@@ -118,7 +118,12 @@
     {#if at.draft}
       <WorkspaceDraft />
     {:else if selected}
-      {#key selected.id}<WorkspaceEditor workspace={selected} adding={at.adding} askDelete={at.deleting} />{/key}
+      {#key selected.id}<WorkspaceEditor
+          workspace={selected}
+          adding={at.adding}
+          askDelete={at.deleting}
+          askRemove={at.removing}
+        />{/key}
     {:else}
       <p class="workspaces-none" id="workspaces-none">There is no workspace {selectedId}.</p>
     {/if}

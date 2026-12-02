@@ -32,11 +32,14 @@
     workspace,
     adding = false,
     askDelete = false,
+    askRemove = null,
   }: {
     workspace: WorkspaceEntry;
     adding?: boolean;
     /** Its deletion asked as it opens (`&delete`: the sidebar switcher's Delete workspace…, ATM-843) */
     askDelete?: boolean;
+    /** A project's removal asked as its projects are read (`&remove=<id>`: a project's right-click, ATM-845) */
+    askRemove?: string | null;
   } = $props();
 
   const id = untrack(() => workspace.id);
@@ -90,6 +93,15 @@
   let deleting = $state(false);
   $effect(() => {
     if (askDelete && id !== 'default') deleting = true;
+  });
+  // Asked once, when the project is among those read
+  let askedRemove: string | null = null;
+  $effect(() => {
+    const member = askRemove ? own.find((m) => m.id === askRemove) : undefined;
+    if (member && askedRemove !== askRemove) {
+      askedRemove = askRemove;
+      removing = member;
+    }
   });
   /** Its tabs in this window a removal closes (the app's) */
   const closing = (project?: string) => (inApp ? closingTabs(appTabs.tabs, id, project) : { open: [], pinned: [] });

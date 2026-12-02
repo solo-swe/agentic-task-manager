@@ -56,6 +56,23 @@ describe('ProjectSelector', () => {
     expect(container.querySelector('[data-id="a"] .project-option-dot')).not.toBeNull();
   });
 
+  it('ends with Configure Workspaces…, after a line: the Workspaces screen on the workspace shown (ATM-845)', async () => {
+    const open = vi.spyOn(dashboard, 'openWorkspaces').mockImplementation(() => {});
+    try {
+      const { container } = render(ProjectSelector);
+      await fireEvent.click(container.querySelector('#project-selector')!);
+      const configure = container.querySelector('#project-configure-workspaces')!;
+      expect(configure).toHaveTextContent('Configure Workspaces…');
+      expect(configure.previousElementSibling).toHaveAttribute('role', 'separator');
+      expect(configure.parentElement!.lastElementChild).toBe(configure);
+      await fireEvent.click(configure);
+      expect(open).toHaveBeenCalled();
+      expect(container.querySelector('#project-selector')).toHaveAttribute('aria-expanded', 'false');
+    } finally {
+      open.mockRestore();
+    }
+  });
+
   it('typing filters; Enter opens the active project’s address', async () => {
     const { container } = render(ProjectSelector);
     await fireEvent.click(container.querySelector('#project-selector')!);

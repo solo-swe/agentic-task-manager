@@ -82,6 +82,29 @@ describe('what a right-click is on', () => {
     expect(menuTargetAt(link, '/projects/a/list')).toEqual({ kind: 'link', address: '/projects/a/reviews/CR-7' });
   });
 
+  it('a project where it is listed, by its ID; a link inside its card stays the link’s (ATM-845)', () => {
+    const card = on(
+      '<article data-project-menu="atm"><h3 id="name">ATM</h3><a id="link" href="/projects/atm/reviews/CR-1">CR-1</a></article>',
+      '#name',
+    );
+    expect(menuTargetAt(card, '/projects')).toEqual({ kind: 'project', id: 'atm' });
+    expect(menuTargetAt(document.querySelector('#link'), '/projects')).toEqual({
+      kind: 'link',
+      address: '/projects/atm/reviews/CR-1',
+    });
+    // Its chip on a task's card is the project's, not the card's task
+    const chip = on(
+      '<div class="task-card" data-id="ATM-1"><button data-project-menu="atm"><span id="x">ATM</span></button></div>',
+      '#x',
+    );
+    expect(menuTargetAt(chip, '/board')).toEqual({ kind: 'project', id: 'atm' });
+    // WebKit selects the word a right-click lands on: on a project's button that is no selection of the user's; text
+    // selected elsewhere in its card still is
+    expect(menuTargetAt(chip, '/board', 'ATM')).toEqual({ kind: 'project', id: 'atm' });
+    const text = on('<article data-project-menu="atm"><p id="x">Sprint 4</p></article>', '#x');
+    expect(menuTargetAt(text, '/projects', 'Sprint')).toEqual({ kind: 'selection', text: 'Sprint' });
+  });
+
   it('anything else is the page; nothing at all too', () => {
     expect(menuTargetAt(on('<p id="x">hi</p>', '#x'), '/')).toEqual({ kind: 'page' });
     expect(menuTargetAt(null, '/')).toEqual({ kind: 'page' });
@@ -176,6 +199,38 @@ describe('the menus', () => {
     const alone = deps([tab('t1', '/')]);
     expect(menuItems({ kind: 'tab', id: 't1' }, alone.fake).find((i) => i.id === 'close-others')?.disabled).toBe(true);
     expect(menuItems({ kind: 'tab', id: 'gone' }, deps().fake)).toEqual([]);
+  });
+
+  // ATM-845: a project's workspace items (workspaces/project-menu.ts makes them)
+  const withProjectItems = (d = deps()) => {
+    d.fake.projectItems = (id) => [
+      { id: 'add-to', label: `Add ${id} to`, run: () => {}, items: [] },
+      { id: 'remove', label: `Remove ${id}`, run: () => void d.done.push(`remove ${id}`) },
+    ];
+    return d;
+  };
+
+  it('a project: its workspace items; none to offer, the page’s', async () => {
+    const d = withProjectItems();
+    const project: MenuTarget = { kind: 'project', id: 'atm' };
+    expect(menuItems(project, d.fake).map((i) => i.label)).toEqual(['Add atm to', 'Remove atm']);
+    expect(await run(project, 'remove', d)).toEqual(['remove atm']);
+    expect(menuItems(project, deps().fake).map((i) => i.label)).toEqual(['Back', 'Forward', 'Reload']);
+  });
+
+  it('a project’s tab: its workspace items as a group of their own before Close; another page’s tab, none', () => {
+    const d = withProjectItems();
+    expect(menuItems({ kind: 'tab', id: 't1' }, d.fake).map((i) => [i.label, !!i.separated])).toEqual([
+      ['New Tab', false],
+      ['Duplicate', false],
+      ['Move to New Window', false],
+      ['Copy Link', true],
+      ['Add a to', true],
+      ['Remove a', false],
+      ['Close', true],
+      ['Close Other Tabs', false],
+    ]);
+    expect(menuItems({ kind: 'tab', id: 't2' }, d.fake).some((i) => i.id === 'add-to')).toBe(false);
   });
 
   it('elsewhere: Back, Forward, Reload, each disabled at its history’s end', async () => {

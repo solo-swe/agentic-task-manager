@@ -1127,7 +1127,8 @@ test.describe('the dashboard in the atm app', () => {
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(selected);
     await page.keyboard.press('Escape');
 
-    // A tab: its seven items (Pin first, ATM-808); Close Other Tabs leaves it alone
+    // A tab: its seven items (Pin first, ATM-808), its project's workspace items before Close (ATM-845); Close Other
+    // Tabs leaves it alone
     await tabs.nth(1).click({ button: 'right' });
     await expect(items).toHaveText([
       'Pin',
@@ -1135,6 +1136,9 @@ test.describe('the dashboard in the atm app', () => {
       'Duplicate',
       'Move to New Window',
       'Copy Link',
+      /^Add to workspace/,
+      /^Move to workspace/,
+      'Remove from default…',
       'Close',
       'Close Other Tabs',
     ]);
@@ -2107,6 +2111,57 @@ test.describe('the dashboard in the atm app', () => {
       await expect.poll(() => addressOf(page)).toMatch(/\/workspaces\?draft$/);
     },
   );
+
+  test(
+    'a project’s right-click: Add to workspace ▸, Move to ▸, Remove from… (ATM-845)',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await tasksServer.asApp({ layout: 'tab' });
+      tasksServer.use('standard');
+      tasksServer.workspaces(['work']);
+      tasksServer.restoredTabs = { addresses: ['/new'], active: 0, workspace: 'default' };
+      await page.goto('/');
+      const row = page.locator(`#new-tab-scopes [data-project-menu="${tasksServer.projectId}"]`);
+      await row.click({ button: 'right' });
+      const menu = page.locator('#app-context-menu');
+      await expect(menu.locator('.app-context-item')).toHaveText([
+        /Add to workspace/,
+        /Move to workspace/,
+        'Remove from default…',
+      ]);
+      // Add to ▸ work: the app's command, the project from this workspace
+      await menu.locator('[data-item="add-to"]').hover();
+      const sub = page.locator('[data-menu="add-to"]');
+      await expect(sub.locator('.app-context-item')).toHaveText(['work', 'New workspace…']);
+      await sub.locator('[data-item="add-work"]').click();
+      await expect
+        .poll(() => tasksServer.workspaceChanges.map((c) => [c.method, c.path]))
+        .toEqual([['add_workspace_project', `work/${tasksServer.projectId}`]]);
+      await expect(page.locator('#workspace-notice')).toHaveCount(0);
+      // Remove from default…: the Workspaces screen, asking in the project's card
+      await row.click({ button: 'right' });
+      await menu.locator('[data-item="remove"]').click();
+      await expect.poll(() => addressOf(page)).toBe(`/workspaces?w=default&remove=${tasksServer.projectId}`);
+      await expect(
+        page.locator(`#workspace-projects li[data-id="${tasksServer.projectId}"] #workspace-remove-panel`),
+      ).toBeVisible();
+    },
+  );
+
+  test('New Tab’s Add project… opens the Workspaces screen’s, on this workspace (ATM-845)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    tasksServer.workspaces(['work']);
+    await page.goto('/w/work/new');
+    await page.locator('#new-tab-add-project').click();
+    await expect.poll(() => addressOf(page)).toBe('/w/work/workspaces?w=work&add');
+    await expect(page.locator('#workspace-add-panel')).toBeVisible();
+    // The window stays in work
+    await expect(page.locator('#sidebar-workspaces .sidebar-workspace.current')).toHaveAttribute('data-id', 'work');
+  });
 
   test('project-focused, a tab kept at New Tab starts at All projects’ Overview, as + opens one (ATM-844)', async ({
     page,

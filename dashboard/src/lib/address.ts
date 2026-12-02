@@ -243,12 +243,14 @@ export function itemOf(address: string): Item | null {
 
 /** The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): `/workspaces`, `?w=<id>` the workspace
  * selected, `?draft` a new, unsaved workspace, `&add` its Add project… open (ATM-846: the Workspaces menu's items),
- * `&delete` its deletion asked (ATM-843: the sidebar switcher's Delete workspace…) */
+ * `&delete` its deletion asked (ATM-843: the sidebar switcher's Delete workspace…), `&remove=<project>` that project's
+ * removal asked (ATM-845: a project's right-click Remove from…) */
 export function workspacesPage(at: {
   selected?: string;
   draft?: boolean;
   adding?: boolean;
   deleting?: boolean;
+  removing?: string;
 }): string {
   const query = new URLSearchParams();
   // `draft`, not `new`, which is the New Tab page's (a key in the path)
@@ -256,6 +258,7 @@ export function workspacesPage(at: {
   else if (at.selected) query.set('w', at.selected);
   if (at.adding && !at.draft) query.set('add', '');
   if (at.deleting && !at.draft) query.set('delete', '');
+  if (at.removing && !at.draft) query.set('remove', at.removing);
   const text = [...query].map(([key, value]) => (value === '' ? key : `${key}=${encodeURIComponent(value)}`)).join('&');
   return text ? `/workspaces?${text}` : '/workspaces';
 }
@@ -265,12 +268,13 @@ export function namesWorkspaces(address: string): boolean {
   return addressParams(address).has(WORKSPACES);
 }
 
-/** The Workspaces screen's selection (`?w=`, `?draft`, `&add`, `&delete`), as its address names it */
+/** The Workspaces screen's selection (`?w=`, `?draft`, `&add`, `&delete`, `&remove=`), as its address names it */
 export function workspacesOf(address: string): {
   selected: string | null;
   draft: boolean;
   adding: boolean;
   deleting: boolean;
+  removing: string | null;
 } {
   const params = addressParams(address);
   const draft = params.has('draft');
@@ -279,6 +283,7 @@ export function workspacesOf(address: string): {
     draft,
     adding: !draft && params.has('add'),
     deleting: !draft && params.has('delete'),
+    removing: draft ? null : params.get('remove') || null,
   };
 }
 

@@ -229,6 +229,9 @@ export class DashboardState {
   fileProblems = $state<string[]>([]);
   /** atm's suggestion to archive, when tasks.json is over meta.archive's thresholds (T-372) */
   archiveHint = $state<LoadedTasks['archiveHint']>(null);
+  /** Why a workspace change from a project's right-click was refused (ATM-845), until the next one; the status bar
+   * shows it */
+  workspaceNotice = $state<string | null>(null);
   /**
    * tasks-archive.json's tasks (DM-5), loaded only once a view needs history (D-5.2: wantArchive); empty until then,
    * and when there is no archive. A task in both files is shown from tasks.json (DM-5.2).
@@ -874,7 +877,13 @@ export class DashboardState {
 
   /** The Workspaces screen (ATM-844), from the Workspaces menu (ATM-846), on the workspace shown */
   openWorkspaces() {
-    navigate(workspacesPage({ selected: this.workspace }));
+    navigate(this.workspacesScreen({ selected: this.workspace }));
+  }
+
+  /** The Workspaces screen's page `at`, in the workspace shown: following it keeps the window there (tab-focused, a page
+   * of another workspace takes the window to it, ATM-842) */
+  workspacesScreen(at: Parameters<typeof workspacesPage>[0]): string {
+    return withWorkspace(workspacesPage(at), this.workspace);
   }
 
   private async fetchAndApply() {

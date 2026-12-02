@@ -1676,6 +1676,19 @@ export class TasksServer {
       // The Workspaces screen's (ATM-844): a workspace's members, and a removal, applied to the fake as its route is
       case 'workspace_members':
         return { ok: { members: this.membersOf(String(args.workspace ?? '')) } };
+      // A project atm knows added to a workspace (ATM-845: a project's right-click), as its route is
+      case 'add_workspace_project': {
+        const to = String(args.workspace ?? '');
+        const from = (args.from ?? {}) as { kind?: string; workspace?: string; project?: string };
+        this.workspaceChanges.push({ method: command, path: `${to}/${from.project}`, body: from, session: undefined });
+        const [status, answer] = this.changeWorkspaces('POST', to, undefined, {
+          workspace: from.workspace,
+          project: from.project,
+        });
+        return status < 300
+          ? { ok: answer }
+          : { error: { kind: 'not_found', message: 'error' in answer ? answer.error : 'refused' } };
+      }
       case 'remove_workspace_project': {
         const [w, p] = [String(args.workspace ?? ''), String(args.project ?? '')];
         this.workspaceChanges.push({ method: command, path: `${w}/${p}`, body: {}, session: undefined });

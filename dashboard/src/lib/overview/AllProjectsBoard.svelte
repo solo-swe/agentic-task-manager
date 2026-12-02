@@ -83,6 +83,7 @@
                 <button
                   class="board-project-chip"
                   title="Open {item.project.name}"
+                  data-project-menu={item.project.id}
                   onclick={(e) => {
                     e.stopPropagation();
                     dashboard.openProject(item.project.id);

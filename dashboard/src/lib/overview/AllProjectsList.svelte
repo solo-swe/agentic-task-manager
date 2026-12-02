@@ -73,6 +73,7 @@
                 <button
                   class="board-project-chip"
                   title="Open {row.project.name}"
+                  data-project-menu={row.project.id}
                   onclick={() => dashboard.openProject(row.project.id)}
                   ><ProjectLogo project={row.project} size={14} /><span class="board-project-name"
                     >{row.project.name}</span

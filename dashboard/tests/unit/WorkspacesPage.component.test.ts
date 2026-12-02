@@ -159,6 +159,23 @@ describe('WorkspacesPage', () => {
     expect(api.deleteWorkspace).not.toHaveBeenCalled();
   });
 
+  it('&remove=<project> asks to remove that project once its projects are read (a project’s right-click)', async () => {
+    history.replaceState(null, '', '/workspaces?w=work&remove=a');
+    const { container, unmount } = show();
+    await waitFor(() =>
+      expect(container.querySelector('#workspace-projects li[data-id="a"] #workspace-remove-panel')).toHaveTextContent(
+        'Remove Alpha?',
+      ),
+    );
+    expect(api.removeProject).not.toHaveBeenCalled();
+    unmount();
+    // One it doesn't list: nothing asked
+    history.replaceState(null, '', '/workspaces?w=work&remove=zzz');
+    const other = show();
+    await waitFor(() => expect(other.container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
+    expect(document.querySelector('#workspace-remove-panel')).toBeNull();
+  });
+
   it('&delete opens it asking to delete it (the sidebar switcher’s Delete workspace…); never default', async () => {
     history.replaceState(null, '', '/workspaces?w=work&delete');
     const { unmount } = show();

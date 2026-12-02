@@ -6,7 +6,6 @@
   // screen on a new one; those that don't fit are in `⋯`. A right-click: Edit workspace…, Move left / right, Delete
   // workspace… (never `default`). The sidebar's sideways swipe switches too (Sidebar.svelte).
   import { DropdownMenu } from 'bits-ui';
-  import { workspacesPage } from '../address';
   import { editWorkspace } from '../api/workspace-changes';
   import type { WorkspaceEntry } from '../load';
   import { navigate } from '../navigation';
@@ -75,7 +74,7 @@
         id: 'edit',
         label: 'Edit workspace…',
         disabled: false,
-        run: () => navigate(workspacesPage({ selected: target.id })),
+        run: () => navigate(dashboard.workspacesScreen({ selected: target.id })),
       },
       { id: 'left', label: 'Move left', disabled: index <= 0, run: () => void move(target.id, -1) },
       {
@@ -90,7 +89,7 @@
         id: 'delete',
         label: 'Delete workspace…',
         disabled: false,
-        run: () => navigate(workspacesPage({ selected: target.id, deleting: true })),
+        run: () => navigate(dashboard.workspacesScreen({ selected: target.id, deleting: true })),
       });
     return items;
   });
@@ -172,7 +171,7 @@
       id="sidebar-workspace-new"
       title="New workspace"
       aria-label="New workspace"
-      onclick={() => navigate(workspacesPage({ draft: true }))}><Icon name="plus" size={16} /></button
+      onclick={() => navigate(dashboard.workspacesScreen({ draft: true }))}><Icon name="plus" size={16} /></button
     >
   </div>
   <p class="sidebar-workspace-caption" id="sidebar-workspace-caption">

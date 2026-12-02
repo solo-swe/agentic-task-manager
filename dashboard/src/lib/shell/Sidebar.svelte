@@ -13,6 +13,7 @@
   import { tabTitle, type ProjectNaming } from '../places';
   import { getPref, setPref } from '../prefs';
   import { projectColor, projectColors } from '../project-colors';
+  import { monogram } from '../projects';
   import { dashboard } from '../state.svelte';
   import { tabActions } from '../tab-actions';
   import { tabBadge, tabSections } from '../tab-rows';
@@ -106,6 +107,12 @@
     return listed ? { key: listed.summary?.key, name: dashboard.nameOf(id) ?? listed.name } : undefined;
   }
   const shownOf = (tab: AppTab) => tabTitle(tab.address, naming);
+  /** The project a tab shows when the workspace shown doesn't list it (a link followed from another workspace's
+   * project, ATM-845): its row shows the project's own mark, and its right-click offers to add it */
+  function foreignOf(tab: AppTab): string | null {
+    const id = tabProject(tab.address);
+    return id !== null && dashboard.projectsLoaded && !dashboard.projects.some((p) => p.id === id) ? id : null;
+  }
   function colorOf(tab: AppTab): string | undefined {
     const id = tabProject(tab.address);
     const index = id === null ? undefined : colors.get(id);
@@ -250,6 +257,7 @@
       {@const shown = shownOf(tab)}
       {@const badge = tabBadge(tab.address, dashboard.projects)}
       {@const color = colorOf(tab)}
+      {@const foreign = foreignOf(tab)}
       {@const active = tab.id === appTabs.active}
       <div
         class="app-sidebar-tab"
@@ -276,7 +284,15 @@
           onpointerdown={(e) => onrowpointerdown(e, tab)}
         ></button>
         {#if color}<span class="app-sidebar-tab-mark" aria-hidden="true"></span>{/if}
-        <span class="app-sidebar-icon"><Icon name={shown.icon} size={16} /></span>
+        {#if foreign}
+          <span
+            class="app-sidebar-foreign"
+            title="{foreign} isn’t in {workspaceName(currentWorkspace)}: right-click to add it"
+            >{monogram(foreign)}</span
+          >
+        {:else}
+          <span class="app-sidebar-icon"><Icon name={shown.icon} size={16} /></span>
+        {/if}
         <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label">{shown.title}</span>
         {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
         <button
@@ -606,6 +622,20 @@
   }
   .app-sidebar-tab.current .app-sidebar-icon {
     color: var(--accent);
+  }
+  /* A project the workspace doesn't list: its own mark, dashed, in the icon's place (ATM-845) */
+  .app-sidebar-foreign {
+    align-items: center;
+    border: 1px dashed var(--text-muted);
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    display: inline-flex;
+    flex: none;
+    font-size: var(--text-2xs);
+    font-weight: 600;
+    height: 16px;
+    justify-content: center;
+    width: 16px;
   }
   .app-sidebar-name {
     min-width: 0;

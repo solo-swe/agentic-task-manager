@@ -44,19 +44,24 @@ describe('the Workspaces screen’s address', () => {
     // ATM-843: the sidebar switcher's Delete workspace… asks on the screen
     [{ selected: 'work', deleting: true }, '/workspaces?w=work&delete'],
     [{ draft: true, deleting: true }, '/workspaces?draft'],
+    // ATM-845: a project's right-click Remove from… asks on the screen
+    [{ selected: 'work', removing: 'atm' }, '/workspaces?w=work&remove=atm'],
+    [{ draft: true, removing: 'atm' }, '/workspaces?draft'],
   ])('%o is %s', (at, address) => {
     expect(workspacesPage(at)).toBe(address);
   });
 
   // ATM-844: the screen's page, and what it names, read back from its address
+  const none = { selected: null, draft: false, adding: false, deleting: false, removing: null };
   it.each([
-    ['/workspaces', { selected: null, draft: false, adding: false, deleting: false }],
-    ['/workspaces?w=work', { selected: 'work', draft: false, adding: false, deleting: false }],
-    ['/workspaces?w=work&add', { selected: 'work', draft: false, adding: true, deleting: false }],
-    ['/workspaces?w=work&delete', { selected: 'work', draft: false, adding: false, deleting: true }],
-    ['/workspaces?draft', { selected: null, draft: true, adding: false, deleting: false }],
-    ['/workspaces?draft&w=work&add', { selected: null, draft: true, adding: false, deleting: false }],
-    ['/workspaces?w=my.work_2', { selected: 'my.work_2', draft: false, adding: false, deleting: false }],
+    ['/workspaces', none],
+    ['/workspaces?w=work', { ...none, selected: 'work' }],
+    ['/workspaces?w=work&add', { ...none, selected: 'work', adding: true }],
+    ['/workspaces?w=work&delete', { ...none, selected: 'work', deleting: true }],
+    ['/workspaces?w=work&remove=atm', { ...none, selected: 'work', removing: 'atm' }],
+    ['/workspaces?draft', { ...none, draft: true }],
+    ['/workspaces?draft&w=work&add', { ...none, draft: true }],
+    ['/workspaces?w=my.work_2', { ...none, selected: 'my.work_2' }],
   ])('%s names %o', (address, named) => {
     expect(namesWorkspaces(address)).toBe(true);
     expect(workspacesOf(address)).toEqual(named);

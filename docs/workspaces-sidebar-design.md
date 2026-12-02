@@ -248,7 +248,12 @@ Wherever a project is listed (New Tab's chooser, All projects' cards and lists, 
 
 - **Add to workspace ▸** the other workspaces, and *New workspace…*;
 - **Move to workspace ▸** the same, removing it from this one;
-- **Remove from Work…**, with the confirmation of §5.1.
+- **Remove from Work…**, with the confirmation of §5.1: the screen opens on the workspace with that project's removal
+  asked (`/workspaces?w=<w>&remove=<project>`).
+
+These are the app's right-click menu (the browser keeps its own). *New workspace…* opens the screen's new workspace,
+where its projects are picked. A change that is refused says why in the status bar. A project tab's right-click shows
+them as a group of their own, after its tab items.
 
 ### 5.4 *Configure Workspaces…* in the project chooser
 
