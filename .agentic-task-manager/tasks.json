@@ -23673,7 +23673,7 @@
       "description": "In the tab-focused layout, with comments drafted on a review, the submit popover opens and closes right away, so a review can't be submitted there. The project-focused layout and the webapp aren't affected.\n\n## Change\nFind the cause in the review page's submit popover (`dashboard/src/lib/reviews/ReviewPage.svelte`). Suspects: a focus or outside-click handler from the tab shell, or tab parking (`dashboard/src/lib/tab-parked.ts`) treating the popover's opening as leaving the tab. Fix it so the popover stays open until the user submits, cancels, presses Escape or clicks outside it.\n\n## Tests\nAn e2e spec in the tab-focused layout: draft a comment, open the submit popover, check it stays open, submit. Tag it `@webkit` (the app's engine on macOS). A unit test for the cause, where it is in a module.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/ReviewPage.svelte",
@@ -23681,7 +23681,7 @@
         "dashboard/tests/e2e/"
       ],
       "created_at": "2026-12-02T07:16:55Z",
-      "updated_at": "2026-12-02T07:17:01Z",
+      "updated_at": "2026-12-02T07:18:09Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23698,7 +23698,9 @@
       ],
       "from": [
         "IN-20"
-      ]
+      ],
+      "started_at": "2026-12-02T07:18:09Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a2359d-107c-7730-baa4-6cf9ada8f6cf",

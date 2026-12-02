@@ -8,8 +8,8 @@ what atm keeps: machines, remote projects in workspaces, the screens, the states
 
 ## 1. In short
 
-- **A machine** is another computer the app reaches over corridor: an SSH destination, or a machine in the user's
-  tailnet. The app keeps a list of them.
+- **A machine** is another computer the app reaches over corridor, given by its host, user and port; atm finds whether
+  it's plain SSH or a tailnet machine. The app keeps a list of them.
 - **A remote project** is a workspace entry naming a machine and one of its atm projects. *All projects on a machine*
   is one entry that follows that machine's list.
 - **They are added where local projects are**: the Workspaces screen's *Add project…* gains *From another machine…*
@@ -27,16 +27,18 @@ atomically under the folder's lock as the other files are:
 {
   "version": 1,
   "machines": [
-    { "id": "build-box", "name": "Build box", "route": "ssh", "destination": "me@build-box.lan", "added_at": "…" },
-    { "id": "home-server", "name": "Home server", "route": "tailscale", "node": "home-server", "user": "me", "added_at": "…" }
+    { "id": "build-box", "name": "Build box", "host": "build-box.lan", "user": "me", "port": 22, "route": "ssh", "added_at": "…" },
+    { "id": "home-server", "name": "Home server", "host": "home-server", "user": "me", "route": "tailscale", "added_at": "…" }
   ]
 }
 ```
 
 - `id` is the machine's name in atm (letters, digits, `-`, at most 32), unique, chosen when it's added (from the host
   name) and never reused while the machine is listed. It appears in addresses (§5.3).
-- `route` is corridor's: `ssh` with a `destination` as `ssh` takes it (a `~/.ssh/config` alias works), or `tailscale`
-  with the tailnet `node` and the login `user`.
+- `host`, `user` and `port` are what the user typed (§3.2): `user` and `port` only when given, else `ssh`'s own
+  defaults and `~/.ssh/config` apply.
+- `route` is the one atm found for that host when it was added (§3.2), corridor's `ssh` or `tailscale`, kept so later
+  connections don't look again; *Reconnect* in the Workspaces screen (§6) looks again.
 - **No credentials and no host keys here.** Keys stay with `ssh` and the agent; pinned host keys are in corridor's
   known-hosts file, in the same state folder (`corridor/known_hosts`).
 
@@ -90,31 +92,43 @@ Machines already added are listed under it: picking one goes straight to choosin
 
 ### 3.2 Choosing the machine
 
-```wireframe {alt="The Add machine dialog: an SSH tab with a destination field, and a Tailscale tab listing the tailnet's machines"}
+One form, the three things `ssh` needs. The user doesn't choose between SSH and Tailscale: atm finds the route.
+
+```wireframe {alt="The Add machine dialog: host, user and port, with suggestions under the host field"}
 window "Add a machine" device=desktop:
-  tabs:
-    tab "SSH" active
-    tab "Tailscale"
   panel:
-    input placeholder="me@build-box.lan, or a ~/.ssh/config alias" id=dest
-    text "atm uses your ssh setup: keys, the agent, ~/.ssh/config. Passwords aren't supported yet." muted size=small
-  section "Tailscale (the other tab)":
+    input placeholder="Host: a name, an address, a ~/.ssh/config alias or a tailnet machine" id=host
     list:
-      item "home-server · Tailscale SSH · online" chevron
-      item "gpu-vm · Tailscale SSH · online" chevron
-      item "old-laptop · offline"
-      item "nas · its own sshd" chevron
+      item "home-server · tailnet"
+      item "gpu-vm · tailnet"
+      item "build-box · ~/.ssh/config"
+    row:
+      input placeholder="User (optional)"
+      input placeholder="Port (optional)"
+    text "atm uses your ssh setup: keys, the agent, ~/.ssh/config. Passwords aren't supported yet." muted size=small
   footer:
     row justify=end:
       button "Cancel"
       button "Connect" primary id=connect
-annotation "The tailnet's list, from corridor's Tailscale route; without the tailscale CLI the tab says so and offers the SSH tab" target="dest" position=right
+annotation "Suggestions as you type, from your tailnet and ~/.ssh/config, only when they come quickly (below)" target="host" position=right
 annotation "Connects, then shows the machine's projects (§3.4)" target="connect" position=bottom
 ```
 
-- **The machine's name in atm** defaults to the host or node name, editable after it connects.
-- A tailnet machine whose `sshd` is its own (Tailscale SSH off) is offered too, and connects through the SSH route at
-  its MagicDNS name.
+- **Host, user, port.** The host is anything `ssh` takes: a host name, an IP address, a `~/.ssh/config` alias, or a
+  tailnet machine's name, MagicDNS name or `100.x` address. User and port are optional; without them, `ssh`'s defaults
+  and `~/.ssh/config` decide.
+- **atm finds the route.** When the `tailscale` CLI is there and the host is a tailnet machine with Tailscale SSH on,
+  the connection uses corridor's `Tailscale` route (the tailnet vouches for the host key, and check mode's approval
+  works); otherwise it's the plain SSH route. A tailnet machine with its own `sshd` is plain SSH at its MagicDNS
+  name. Nothing to choose, and nothing changes for a host the tailnet doesn't know.
+- **Suggestions are a convenience, not a step.** Under the host field: the tailnet's online machines (one local call to
+  `tailscaled`, `tailscale status --json`) and the `Host` aliases in `~/.ssh/config` (a file read). Each source is
+  asked once when the dialog opens, with a short time limit (about 300 ms); a source that's missing, slow or fails is
+  left out without a word, and the field works the same.
+- **The machine's name in atm** defaults to the host's short name, editable after it connects.
+- **corridor** needs one addition for this: a target built from host, user and port that resolves its route
+  (`Target::host(…)`), beside today's `Target::ssh` and `Target::tailscale`. It's left as an item in corridor's own
+  task list.
 
 ### 3.3 Connecting the first time
 
@@ -278,7 +292,7 @@ annotation "Removes its projects from every workspace and forgets its host key; 
 ## 7. The app underneath
 
 - **atm-lib** reads and writes `machines.json` and the new workspace entries, with the checks of §2 (a machine's ID
-  pattern, a destination or node name that `ssh` takes as one argument, never through a shell).
+  pattern, a host, user and port that `ssh` takes as separate arguments, never through a shell).
 - **The app's commands** (I27, each on the user's action in the page): `list_machines`, `add_machine`, `rename_machine`,
   `remove_machine`, `machine_projects` (its project list), `add_remote_projects`; and the existing project commands
   answer for a remote project through its machine's client (ATM-859). The connection's state reaches the page as an
@@ -302,7 +316,8 @@ design adds:
 | Rule | How |
 |---|---|
 | Machines are added only by the user, in the app | `add_machine` runs on the user's action in the page (I27); nothing a remote sends adds a machine or a project |
-| A destination never reaches a shell | the machine's `destination` or `node` is checked and passed to `ssh` as one argument |
+| A host never reaches a shell | the machine's `host`, `user` and `port` are checked (a host-name or address pattern, a user-name pattern, a port number) and passed to `ssh` as separate arguments |
+| Suggestions are data | the tailnet's machine names and `~/.ssh/config`'s aliases fill a list the user picks from; nothing in them runs |
 | Nothing remote is kept on disk | the last answers are in memory for the session (§5.2); `machines.json` and the workspace entries hold names, IDs and paths only |
 | A remote page can't reach the local machine | links in a remote document open inside that project only; *Show in Finder* and *Open in editor* aren't offered (§5.1) |
 | The webapp gets no new entry point | it lists remote entries as text and connects nowhere (§8) |
@@ -310,8 +325,8 @@ design adds:
 **The entry for `docs/security-architecture.md`**, with the app's machine commands:
 
 > **I-new: machines and remote projects.** The app keeps `machines.json` (no credentials, no host keys) and remote
-> workspace entries, written only on the user's action in the page. Checks: a machine's destination is validated and
-> passed to `ssh` as one argument (unit tests of the command); no remote content is written to disk (a test that a
+> workspace entries, written only on the user's action in the page. Checks: a machine's host, user and port are
+> validated and passed to `ssh` as separate arguments (unit tests of the command); no remote content is written to disk (a test that a
 > session's cache is in memory only); remote document links stay in their project (a component test).
 
 ## 10. Open questions
@@ -332,8 +347,9 @@ For the sprint ATM Remote Projects, after atm over corridor's client (ATM-859):
    schema, ADR-003's note; an older atm skipping the new entries, checked.
 2. **The app's machine commands** (§7), I27's row, and project commands answering for remote projects; the
    connection state as events.
-3. **The Add machine dialog:** SSH and Tailscale tabs, the first connection's steps (host key, approval, setting up),
-   the failures (§3.2, §3.3).
+3. **The Add machine dialog:** host, user and port; finding the route; the suggestions from the tailnet and
+   `~/.ssh/config` within their time limit; the first connection's steps (host key, approval, setting up) and the
+   failures (§3.2, §3.3). Waits on corridor's `Target::host` (in corridor's task list).
 4. **Choosing a machine's projects,** *All projects*, and *From another machine…* and the machine list in *Add
    project…* (§3.1, §3.4).
 5. **Remote projects in the shell:** the `@ machine` marks, the states and the offline page (§5.1, §5.2), *Copy path*.
