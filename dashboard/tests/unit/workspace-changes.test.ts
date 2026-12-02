@@ -11,7 +11,7 @@ vi.mock('../../src/lib/api/http', async (actual) => ({
 }));
 vi.mock('@tauri-apps/api/core', async (actual) => ({ ...(await actual()), invoke: app.invoke }));
 
-const { addFolder, setUpFolder } = await import('../../src/lib/api/workspace-changes');
+const { addFolder, chooseFolder, setUpFolder } = await import('../../src/lib/api/workspace-changes');
 
 describe('a folder added to a workspace', () => {
   beforeEach(() => {
@@ -50,6 +50,33 @@ describe('a folder added to a workspace', () => {
     app.inApp = inApp;
     expect((await addFolder(id, '/code/site')).ok).toBe(false);
     expect((await setUpFolder(id, '/code/site')).ok).toBe(false);
+    expect(app.invoke).not.toHaveBeenCalled();
+  });
+});
+
+describe('a folder chosen in the system’s dialog', () => {
+  beforeEach(() => {
+    app.inApp = true;
+    app.invoke.mockReset();
+  });
+
+  it.each([
+    ['picked', '/code/site', { ok: true, path: '/code/site' }],
+    ['canceled', null, { ok: true, path: null }],
+  ])('%s', async (_, answer, expected) => {
+    app.invoke.mockResolvedValue(answer);
+    expect(await chooseFolder()).toEqual(expected);
+    expect(app.invoke).toHaveBeenCalledWith('choose_folder');
+  });
+
+  it('the app failing: its message', async () => {
+    app.invoke.mockRejectedValue({ kind: 'failed', message: 'not a path on disk' });
+    expect(await chooseFolder()).toEqual({ ok: false, message: 'not a path on disk' });
+  });
+
+  it('in the browser: none, and nothing asked', async () => {
+    app.inApp = false;
+    expect(await chooseFolder()).toEqual({ ok: false, message: 'A folder is added in the atm app.' });
     expect(app.invoke).not.toHaveBeenCalled();
   });
 });

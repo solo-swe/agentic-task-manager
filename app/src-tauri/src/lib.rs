@@ -37,8 +37,8 @@ use commands::{
     set_review_tasks, submit_review_decision, update_review_comment, update_review_draft,
 };
 use commands::{
-    add_workspace_project, create_workspace, delete_workspace, edit_workspace, prune_workspace,
-    remove_workspace_project, set_up_workspace_project,
+    add_workspace_project, choose_folder, create_workspace, delete_workspace, edit_workspace,
+    prune_workspace, remove_workspace_project, set_up_workspace_project,
 };
 use commands::{project_timeline, timeline};
 use external::open_url;
@@ -112,6 +112,7 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
         set_up_workspace_project::<tauri::Wry>,
         remove_workspace_project::<tauri::Wry>,
         prune_workspace::<tauri::Wry>,
+        choose_folder::<tauri::Wry>,
         subscribe_links::<tauri::Wry>,
         check_update,
         install_update,
@@ -275,6 +276,9 @@ fn with_plugins<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
                 .open_js_links_on_click(false)
                 .build(),
         )
+        // The system's folder dialog for Add project (ATM-844), shown by the app's `choose_folder`: the page has no
+        // permission of the plugin's
+        .plugin(tauri_plugin_dialog::init())
 }
 
 /// The app's context (`tauri.conf.json`, the capabilities, the dashboard's files), made once: it can be generated only

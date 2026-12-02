@@ -2,7 +2,8 @@
 //! workspaces, each an atm-lib call made as the user on their action in the page, the call `atm workspace`'s command
 //! of the same work makes. A workspace made, its look and place changed, deleted; a project added (one atm knows, by
 //! its ID in another workspace, or a folder by the path the user gave), set up in a folder with no project yet (after
-//! the page's confirmation), removed; the projects whose folder is gone removed.
+//! the page's confirmation), removed; the projects whose folder is gone removed. And the system's folder dialog, which
+//! only reads the user's pick.
 
 use std::path::Path;
 
@@ -301,4 +302,33 @@ pub async fn prune_workspace<R: Runtime>(
     workspace: String,
 ) -> Result<Json, AppError> {
     changed(&app, prune_in(&state.workspaces, &workspace))
+}
+
+/// The folder the user picks in the system's folder dialog, over the window that asks, for Add project: its path, or
+/// none when they cancel. It only reads the user's choice: the page hands the path to `add_workspace_project`, which
+/// checks it. The dialog plugin is used from Rust only; the page has no permission of its own (I25).
+///
+/// # Errors
+/// A pick that isn't a path on disk.
+#[tauri::command]
+#[specta::specta]
+pub async fn choose_folder<R: Runtime>(
+    window: tauri::WebviewWindow<R>,
+) -> Result<Option<String>, AppError> {
+    use tauri_plugin_dialog::DialogExt;
+    // An async command runs off the main thread, where the dialog's blocking call may wait for the user
+    let picked = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Add a folder")
+        .blocking_pick_folder();
+    picked
+        .map(|folder| {
+            folder
+                .into_path()
+                .map(|path| path.to_string_lossy().into_owned())
+                .map_err(|e| AppError::Failed(e.to_string()))
+        })
+        .transpose()
 }

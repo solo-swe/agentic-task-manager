@@ -1,7 +1,7 @@
 // A place's name, from its address (ATM-686): what a back button says it goes back to ("← Board", "← ATM-12",
 // "← All reviews"). What is open over a page names it first (a task's details, a document), then a review, then the
 // page itself.
-import { addressParams, itemOf, namesNewTab, reviewOf, taskPageOf, type Item } from './address';
+import { addressParams, itemOf, namesNewTab, namesWorkspaces, reviewOf, taskPageOf, type Item } from './address';
 import { ITEM_ICONS } from './tabs';
 
 /** A project's tabs, as their buttons name them (the Kanban is the Board and the graph Dependencies, ATM-751) */
@@ -62,17 +62,19 @@ export function scopeName(id: string | null, project: ProjectNaming | undefined)
 /** A tab's title and icon (ATM-754) */
 export interface TabTitle {
   title: string;
-  icon: (typeof ITEM_ICONS)[Item] | 'plus';
+  icon: (typeof ITEM_ICONS)[Item] | 'plus' | 'layout-grid';
 }
 
 /**
  * The title of a tab showing `address` (docs/sidebar-overhaul-design.md §3, ATM-754): `<scope> - <item>` with the
  * item's icon (`ATM - Tasks`, `All - Code Reviews`). A review or a document open in the tab names itself instead
- * (`ATM - CR-134`, `ATM - sidebar-overhaul-design.md`), keeping the item's icon; `/new` is *New Tab*. The landing
- * page (`/`) is All's Overview. `project` names a project by its ID.
+ * (`ATM - CR-134`, `ATM - sidebar-overhaul-design.md`), keeping the item's icon; `/new` is *New Tab*, and
+ * `/workspaces` *Workspaces* (ATM-844), neither of a project or of All. The landing page (`/`) is All's Overview.
+ * `project` names a project by its ID.
  */
 export function tabTitle(address: string, project: (id: string) => ProjectNaming | undefined): TabTitle {
   if (namesNewTab(address)) return { title: 'New Tab', icon: 'plus' };
+  if (namesWorkspaces(address)) return { title: 'Workspaces', icon: 'layout-grid' };
   const params = addressParams(address);
   const id = params.get('project');
   const scope = scopeName(id, id === null ? undefined : project(id));

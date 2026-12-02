@@ -135,6 +135,16 @@ export async function addFolder(id: string, path: string): Promise<FolderAdded> 
   return { ok: true, setUp: false };
 }
 
+/** The folder the user picks in the system's folder dialog, the app's only: its path, `null` when they cancel */
+export async function chooseFolder(): Promise<{ ok: true; path: string | null } | { ok: false; message: string }> {
+  if (!inApp) return appsOnly();
+  try {
+    return { ok: true, path: (await invoke<string | null>('choose_folder')) ?? null };
+  } catch (e) {
+    return { ok: false, message: (e as { message?: string }).message ?? String(e) };
+  }
+}
+
 /** A project set up in the folder at `path` (`atm db init` there), then added to workspace `id`: the app's only, after
  * the page's confirmation naming the folder */
 export function setUpFolder(id: string, path: string): Promise<ChangeResult> {

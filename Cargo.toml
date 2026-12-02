@@ -84,6 +84,10 @@ tauri-plugin-notification = "=2.8.1"
 # app's `open_url` command, which checks the URL; the page gets no permission of the plugin's; pinned to the newest
 # release at least two weeks old then
 tauri-plugin-opener = "=2.7.3"
+# The system's folder dialog for Add project on the Workspaces screen (ATM-844, approved by Hakan 2026-12-02): shown
+# from Rust only, by the app's `choose_folder`; the page gets no permission of the plugin's; pinned to the newest
+# release at least two weeks old then
+tauri-plugin-dialog = "=2.8.4"
 specta ={ version = "=2.0.0-rc.26", features = ["derive"] }
 tauri-specta = { version = "=2.0.0-rc.26", features = ["derive", "typescript"] }
 specta-typescript = "=0.0.13"

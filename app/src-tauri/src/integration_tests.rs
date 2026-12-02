@@ -819,9 +819,17 @@ fn the_window_opens_links_only_through_open_url() {
     )
     .expect_err("a path");
     assert_eq!(invalid["kind"], json!("invalid"), "{invalid}");
-    // The plugin's own commands: no permission, from the window or anywhere else
+    // The plugins' own commands: no permission, from the window or anywhere else; the dialog's (ATM-844) and the file
+    // system's it brings too, which the page reaches only through `choose_folder`
     for from in std::iter::once("tauri://localhost").chain(ELSEWHERE) {
-        for command in ["plugin:opener|open_url", "plugin:opener|open_path"] {
+        for command in [
+            "plugin:opener|open_url",
+            "plugin:opener|open_path",
+            "plugin:dialog|open",
+            "plugin:dialog|save",
+            "plugin:fs|read_file",
+            "plugin:fs|read_dir",
+        ] {
             let refused = tauri::test::get_ipc_response(
                 &window,
                 request(command, "https://example.invalid/", from),

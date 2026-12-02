@@ -63,6 +63,7 @@ fn main() {
         "set_up_workspace_project",
         "remove_workspace_project",
         "prune_workspace",
+        "choose_folder",
         "subscribe_links",
         "check_update",
         "install_update",

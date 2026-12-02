@@ -1,11 +1,12 @@
 <script lang="ts">
   // Add project… on the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): one menu with two ways in.
-  // A project atm knows (another workspace lists it), in the app and the browser; a folder, by its path, in the app
-  // only: a folder with no project yet is set up only after a confirmation naming it.
+  // A project atm knows (another workspace lists it), in the app and the browser; a folder, in the app only, picked in
+  // the system's folder dialog or by its path: a folder with no project yet is set up only after a confirmation naming
+  // it.
   import { Popover } from 'bits-ui';
   import { untrack } from 'svelte';
   import { inApp } from '../api/http';
-  import { addFolder, addKnownProject, setUpFolder } from '../api/workspace-changes';
+  import { addFolder, addKnownProject, chooseFolder, setUpFolder } from '../api/workspace-changes';
   import Icon from '../ui/Icon.svelte';
   import type { KnownProject } from '../workspace-screen';
 
@@ -34,6 +35,21 @@
 
   async function addKnown(project: KnownProject) {
     await onchanged(await addKnownProject(workspace, project.workspace, project.id));
+  }
+
+  /** A folder picked in the system's dialog, added as a typed one is */
+  async function choose() {
+    if (busy) return;
+    busy = true;
+    const picked = await chooseFolder();
+    busy = false;
+    if (!picked.ok) {
+      problem = picked.message;
+      return;
+    }
+    if (picked.path === null) return;
+    path = picked.path;
+    await addPath();
   }
 
   async function addPath() {
@@ -120,6 +136,12 @@
                 </div>
               </div>
             {:else}
+              <button
+                class="workspace-button"
+                id="workspace-folder-choose"
+                disabled={busy}
+                onclick={() => void choose()}><Icon name="folder" size={14} /> Choose a folder…</button
+              >
               <form
                 class="workspace-folder"
                 onsubmit={(e) => {
@@ -130,13 +152,13 @@
                 <input
                   id="workspace-folder-path"
                   bind:value={path}
-                  placeholder="/path/to/the/folder"
+                  placeholder="Or its path: /path/to/the/folder"
                   aria-label="The folder’s path"
                   spellcheck="false"
                   autocomplete="off"
                 />
                 <button type="submit" class="workspace-button" id="workspace-folder-add" disabled={!path.trim() || busy}
-                  ><Icon name="folder" size={14} /> Add</button
+                  >Add</button
                 >
               </form>
             {/if}
@@ -164,9 +186,13 @@
     margin: 0;
     padding: 0;
   }
+  #workspace-folder-choose {
+    align-self: flex-start;
+  }
   .workspace-folder {
     display: flex;
     gap: var(--space-3);
+    margin-top: var(--space-3);
   }
   .workspace-folder input {
     background: var(--bg);
