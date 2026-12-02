@@ -22,14 +22,21 @@ The app writes neither SSH nor installer code. Its whole contract with the libra
 flowchart LR
   subgraph local["The user's machine"]
     APP["App (atm's Tauri app)"] --> CL["bridge client<br/>(the library)"]
-    CL --> SSH["ssh (OpenSSH)"]
+    CL -- "stdin / stdout pipes" --> SSH["ssh child process<br/>(OpenSSH)"]
   end
   subgraph remote["Remote machine"]
-    SSHD["sshd"] --> HOST["host program<br/>~/.local/share/&lt;app&gt;/bridge/&lt;name&gt;-&lt;version&gt; serve"]
-    HOST --> H["the app's handler<br/>(for atm: atm-lib on the remote projects)"]
+    SSHD["sshd, or tailscaled<br/>(Tailscale SSH)"] -- "the channel's stdin / stdout" --> HOST
+    subgraph HOST["host program: one process per connection, no listening socket"]
+      SERVE["bridge::host::serve<br/>(frames, streams, flow control)"] --> H["the app's Handler"]
+      H --> LIB["atm-lib, linked in"]
+    end
+    LIB --> FILES[(".agentic-task-manager/<br/>and git, on disk")]
   end
-  SSH == "one exec channel: framed streams" ==> SSHD
+  SSH == "one SSH exec channel: framed streams" ==> SSHD
 ```
+
+The host side is **not a server**: no TCP or UDP port, no Unix socket, no daemon. It's a program that `sshd` starts
+for the connection, talking frames on its standard input and output, and exiting when the connection ends (§3.4).
 
 ## 2. The model: herdr mobile
 
@@ -144,6 +151,48 @@ impl bridge::host::Handle<AtmBridge> for Handler {
 
 `serve` handles the preamble, the HELLO, the streams, flow control, the size limits, the exit codes, and pruning old
 versions. The handler sees typed requests, never bytes.
+
+### 3.4 How the host side runs: a stdio program with the app's library linked in
+
+**The transport on the host is the SSH channel's standard input and output.** `sshd` starts the host program for the
+exec channel (`… serve`), and the program reads frames on stdin and writes them on stdout (moved to a private
+descriptor, §5). It opens no port, listens on no socket, starts no daemon, and exits when stdin closes. One connection
+is one process.
+
+**Behind the handler, the app's own code runs in that process.** For atm, `Handler` calls **atm-lib directly**, the
+same functions that answer the REST routes and the app's commands today (Appendix A). There is no second atm on the
+remote to talk to. Watching a project for changes uses atm-lib's file watcher (`notify`) inside the same process.
+
+**The options, and why this one:**
+
+| Host-side API | How a request reaches atm | Remote needs | Verdict |
+|---|---|---|---|
+| **A stdio program linking atm-lib** (proposed) | frames on the SSH channel → `Handler` → atm-lib, in one process | a build of the host program for its OS and CPU | nothing running between connections, nothing listening, one code path for every route |
+| A daemon on a Unix socket, the host program relaying to it (herdr's way) | frames → host program → the daemon's socket → the daemon | a daemon kept running, a socket path, `AF_UNIX` (named pipes on older Windows) | right for herdr, whose server already runs and owns the terminals. atm has no such daemon on a project's machine, and adding one buys nothing here |
+| `atm service` (HTTP on `127.0.0.1`), reached through the host program or `ssh -L` | frames or a forwarded port → HTTP → atm-api → atm-lib | `atm service` installed and running, its session token, `AllowTcpForwarding` for `-L` | two protocols for one request, the browser's Origin and token checks to work around, and a port open on the remote |
+| The `atm` CLI, one `ssh` command per call (`atm task list --json`) | a new exec channel and process for each request | atm installed on the remote | no subscriptions, a process start per call, and sshd's `MaxSessions`: what herdr moved away from |
+
+herdr, read from its docs and those of the projects around it: `herdr server` owns its sessions and answers on a Unix
+socket (`~/.config/herdr/herdr.sock`, newline-delimited JSON). herdr mobile's `herdr-host serve` is the same kind of
+stdio program as proposed here, but it relays to that socket because herdr's state lives in that running server. atm's
+state lives in files that atm-lib reads, so the host program can be atm itself.
+
+**What this means for the remote's operating system.** Nothing in the design needs a socket API. The remote needs:
+
+| Need | Linux | macOS | FreeBSD and others | Windows |
+|---|---|---|---|---|
+| An SSH server that runs exec commands with stdin and stdout | OpenSSH | OpenSSH (Remote Login) | OpenSSH | OpenSSH Server (a Windows feature) |
+| A POSIX `sh` for the fixed start and install commands (§6.2) | yes | yes | yes | no: `cmd` or PowerShell, so a second set of commands |
+| A build of the host program | musl, x86-64 and arm64 | the app's own targets, signed | possible, not built at first | possible |
+| A file watcher for subscriptions | inotify | FSEvents | kqueue | `ReadDirectoryChangesW` |
+
+So the first version supports **Linux and macOS** remotes. Windows remotes need only the second set of start and
+install commands and a build, with no change to the wire or the handler (Q5). The *local* machine can be any of the
+three, since each ships `ssh`.
+
+**For a library user other than atm**, the same holds: the handler can link the app's library (as atm does), relay
+to a local daemon's socket (as herdr would), or run a command. The bridge doesn't care, because its contract ends at
+the `Handle` trait.
 
 ## 4. SSH: the system's `ssh`, behind a transport trait
 
