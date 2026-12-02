@@ -21454,9 +21454,9 @@
         "docs/remote-projects-design.md"
       ],
       "created_at": "2026-11-30T23:04:30Z",
-      "updated_at": "2026-12-02T07:29:00Z",
+      "updated_at": "2026-12-02T07:30:41Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Workspaces and Designs",
@@ -21481,6 +21481,12 @@
           "kind": "review",
           "text": "CR-243: Design: remote projects in the app",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-02T07:30:41Z",
+          "kind": "note",
+          "text": "Approved: in CR-243 (round 3)",
+          "by": "Hakan Serce"
         }
       ],
       "started_at": "2026-12-02T07:14:28Z",
@@ -21493,7 +21499,8 @@
         }
       ],
       "review_requested_at": "2026-12-02T07:17:34Z",
-      "review_state": "waiting"
+      "review_state": "approved",
+      "reviewed_at": "2026-12-02T07:30:41Z"
     },
     {
       "id": "01a22eef-fbfd-761c-92a6-ee36de3db372",

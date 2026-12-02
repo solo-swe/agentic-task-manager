@@ -1,6 +1,6 @@
 # Remote projects in the app (ATM-822)
 
-**Status:** draft, in review. §10 lists the open questions, §11 the implementation tasks. The connection itself (the
+**Status:** accepted. §10 records the decisions, §11 the implementation tasks. The connection itself (the
 library, atm's protocol, its host program, and which atm operation travels as which stream) is settled in
 [atm over corridor](remote-bridge-design.md) and corridor's own
 [design](https://github.com/solo-swe/corridor/blob/main/docs/design.md). This document is what the user sees and
@@ -341,15 +341,14 @@ design adds:
 > validated and passed to `ssh` as separate arguments (unit tests of the command); no remote content is written to disk (a test that a
 > session's cache is in memory only); remote document links stay in their project (a component test).
 
-## 10. Open questions
+## 10. Decisions
 
-1. **Where machines are managed:** in the Workspaces screen under the workspaces (proposed, §6), or in Settings?
-2. **Offline pages:** keep the last answer in memory, dimmed and read-only (proposed, §5.2), or show nothing until the
-   machine is back?
-3. **The CLI:** the `atm machine` group and `atm workspace add-project --machine` (proposed, §8): in the same sprint
-   as the app's screens, or after them?
-4. **The webapp:** remote entries listed as *open it in the app* (proposed, §8), or hidden?
-5. **Addresses:** `/projects/<id>@<machine>/…` (proposed, §5.3)?
+1. **Machines are managed** in the Workspaces screen, under the workspaces (§6).
+2. **Offline pages** keep their last answer in memory, dimmed and read-only (§5.2).
+3. **The CLI** gets the `atm machine` group and `atm workspace add-project --machine`, in the same sprint as the
+   app's screens (§8).
+4. **The webapp** lists remote entries as *open it in the app* (§8).
+5. **Addresses** are `/projects/<id>@<machine>/…` (§5.3).
 
 ## 11. Implementation tasks
 
