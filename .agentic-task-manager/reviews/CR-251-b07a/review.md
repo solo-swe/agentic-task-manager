@@ -2,12 +2,12 @@
 id = "01a23787-f38a-7411-8990-cb29e301b07a"
 number = 251
 title = "The app’s workspace commands: create, edit, delete, add, set up, remove and prune"
-status = "open"
+status = "approved"
 tasks = ["ATM-840"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T16:13:06Z
-updated = 2026-12-02T16:13:06Z
+updated = 2026-12-02T16:16:17Z
 +++
 
 The app's workspace commands: the app's first writes to the user's workspaces, each the atm-lib call `atm workspace`'s command makes.

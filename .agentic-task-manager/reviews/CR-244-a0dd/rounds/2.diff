@@ -1,0 +1,450 @@
+diff --git a/dashboard/src/lib/api/shell.ts b/dashboard/src/lib/api/shell.ts
+index ddc0a531..fc289c57 100644
+--- a/dashboard/src/lib/api/shell.ts
++++ b/dashboard/src/lib/api/shell.ts
+@@ -55,13 +55,19 @@ export const toggleMaximizeWindow = () => windowCommand('toggle_maximize');
+ export const closeWindow = () => windowCommand('close_window');
+ export const startDragging = () => windowCommand('start_dragging');
+ 
+-/** What a mouse-down on a bar does: a drag, or a double click maximizing, unless it is on one of the bar's controls */
++/** What a mouse-down on a bar does: a drag, or a double click maximizing, unless it is on one of the bar's controls or
++ * outside the bar's own band. A popover the bar holds (a review's Submit form, ATM-863) is drawn below it: a press
++ * there is the popover's. On macOS a drag would also take the mouse-up from the page */
+ export function onBarMouseDown(e: MouseEvent): void {
+   if (e.button !== 0) return;
+   const target = e.target as Element | null;
+   const controls =
+     'button, a, input, select, textarea, [role="menuitem"], [role="menubar"], [role="tab"], [data-no-drag]';
+   if (target?.closest(controls)) return;
++  if (e.currentTarget instanceof Element) {
++    const band = e.currentTarget.getBoundingClientRect();
++    if (e.clientY < band.top || e.clientY > band.bottom) return;
++  }
+   e.preventDefault();
+   void (e.detail === 2 ? toggleMaximizeWindow() : startDragging());
+ }
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index f528554d..a79c217a 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { Popover } from 'bits-ui';
+   import { onDestroy, tick, untrack, type Snippet } from 'svelte';
+   import type { ReviewSection } from '../address';
+   import CompMd from '../documents/CompMd.svelte';
+@@ -913,138 +914,171 @@
+         {#if actionable && onpoke}
+           <!-- A poke (ATM-611): a nudge its agent hears and answers, saying where the review stands -->
+           <div class="review-submit-anchor">
+-            <button
+-              class="review-button"
+-              id="review-poke"
+-              aria-expanded={poking}
+-              title="Nudge its agent: it answers, saying where the review stands"
+-              onclick={() => (poking = !poking)}><Icon name="bell" size={15} /> Poke</button
+-            >
+-            {#if poking}
+-              <form
+-                class="review-submit review-poke"
+-                aria-label="Poke"
+-                onsubmit={(e) => {
+-                  e.preventDefault();
+-                  void poke();
+-                }}
+-              >
+-                <textarea
+-                  id="review-poke-body"
+-                  bind:value={pokeText}
+-                  rows="2"
+-                  placeholder="A message (optional)"
+-                  aria-label="Poke message"
+-                  {@attach focusOnShow}></textarea>
+-                {#if pokeRefused}<p class="review-poke-problem" role="alert">{pokeRefused}</p>{/if}
+-                <div class="review-actions">
+-                  <button type="button" class="review-button" onclick={() => (poking = false)}>Cancel</button>
+-                  <button type="submit" class="review-button primary" disabled={busy}>Poke</button>
+-                </div>
+-              </form>
+-            {/if}
++            <Popover.Root bind:open={poking}>
++              <Popover.Trigger>
++                {#snippet child({ props })}
++                  <button
++                    {...props}
++                    class="review-button"
++                    id="review-poke"
++                    title="Nudge its agent: it answers, saying where the review stands"
++                    ><Icon name="bell" size={15} /> Poke</button
++                  >
++                {/snippet}
++              </Popover.Trigger>
++              {@render floatingForm(pokeForm)}
++            </Popover.Root>
+           </div>
+         {/if}
+         {#if actionable}
+           <div class="review-submit-anchor">
+-            {#if !approveBlocked}
+-              <div class="review-split-button">
++            <Popover.Root bind:open={submitting}>
++              {#if !approveBlocked}
++                <div class="review-split-button">
++                  <button
++                    class="review-button primary approve"
++                    id="review-approve"
++                    disabled={busy}
++                    title="Every comment is resolved"
++                    onclick={() => submit('approve')}><Icon name="check" size={15} /> Approve</button
++                  >
++                  <Popover.Trigger>
++                    {#snippet child({ props })}
++                      <button {...props} class="review-button primary approve more" aria-label="Other decisions"
++                        ><Icon name="chevron-down" size={15} /></button
++                      >
++                    {/snippet}
++                  </Popover.Trigger>
++                </div>
++              {:else}
++                <Popover.Trigger>
++                  {#snippet child({ props })}
++                    <button {...props} class="review-button primary review-submit-toggle"
++                      >{sentBack && pendingDrafts ? 'Publish comments' : 'Submit review'}{#if pendingDrafts}<span
++                          class="review-pending"
++                          id="review-pending"
++                          title="Your drafts, sent with your review">{pendingDrafts}</span
++                        >{/if}
++                      <Icon name="chevron-down" size={15} /></button
++                    >
++                  {/snippet}
++                </Popover.Trigger>
++              {/if}
++              {@render floatingForm(submitForm)}
++            </Popover.Root>
++          </div>
++        {/if}
++        {#snippet submitForm(props: Record<string, unknown>)}
++          <section {...props} class="review-submit floating" aria-label="Submit">
++            <h2 class="review-submit-title">Finish your review</h2>
++            {#if pendingLabel}<p class="review-pending-note" id="review-pending-note">
++                <Icon name="pencil" size={13} />
++                {pendingLabel}
++              </p>{/if}
++            <textarea
++              id="review-summary-body"
++              bind:value={summary}
++              rows="4"
++              placeholder={pendingDrafts
++                ? 'A summary of your review (optional)'
++                : 'A summary of your review (needed to comment)'}
++              aria-label="Summary"
++              {@attach focusOnShow}></textarea>
++            <div class="review-actions">
++              <!-- Each decision as atm's rules allow it (ATM-723): a live review isn't sent back, nor one sent back
++                     already (CR-2: more words are published as comments) -->
++              {#if page.can.comment.ok}
+                 <button
+-                  class="review-button primary approve"
+-                  id="review-approve"
++                  class="review-button"
++                  data-decision="comment"
++                  disabled={busy || (!summary.trim() && !pendingDrafts)}
++                  onclick={() => submit('comment')}>{sentBack ? 'Publish comments' : 'Comment'}</button
++                >
++              {/if}
++              {#if page.can.request_changes.ok}
++                <button
++                  class="review-button danger"
++                  data-decision="request_changes"
+                   disabled={busy}
+-                  title="Every comment is resolved"
+-                  onclick={() => submit('approve')}><Icon name="check" size={15} /> Approve</button
++                  onclick={() => submit('request_changes')}>Request changes</button
+                 >
++              {:else if live && page.can.close.ok && onclose}
++                <!-- A live review's reviewer ends it unapproved by closing it; its author ends it with a round -->
+                 <button
+-                  class="review-button primary approve more"
+-                  aria-label="Other decisions"
+-                  aria-expanded={submitting}
+-                  onclick={() => (submitting = !submitting)}><Icon name="chevron-down" size={15} /></button
++                  class="review-button danger"
++                  data-decision="close"
++                  disabled={busy || !summary.trim()}
++                  title="End it without approval; the summary says why"
++                  onclick={() => {
++                    onclose(summary.trim());
++                    submitting = false;
++                  }}>Close review</button
+                 >
+-              </div>
+-            {:else}
+-              <button
+-                class="review-button primary review-submit-toggle"
+-                aria-expanded={submitting}
+-                onclick={() => (submitting = !submitting)}
+-                >{sentBack && pendingDrafts ? 'Publish comments' : 'Submit review'}{#if pendingDrafts}<span
+-                    class="review-pending"
+-                    id="review-pending"
+-                    title="Your drafts, sent with your review">{pendingDrafts}</span
+-                  >{/if}
+-                <Icon name="chevron-down" size={15} /></button
+-              >
+-            {/if}
+-            {#if submitting}
+-              <section class="review-submit" aria-label="Submit">
+-                <h2 class="review-submit-title">Finish your review</h2>
+-                {#if pendingLabel}<p class="review-pending-note" id="review-pending-note">
+-                    <Icon name="pencil" size={13} />
+-                    {pendingLabel}
+-                  </p>{/if}
+-                <textarea
+-                  id="review-summary-body"
+-                  bind:value={summary}
+-                  rows="4"
+-                  placeholder={pendingDrafts
+-                    ? 'A summary of your review (optional)'
+-                    : 'A summary of your review (needed to comment)'}
+-                  aria-label="Summary"
+-                  {@attach focusOnShow}></textarea>
+-                <div class="review-actions">
+-                  <!-- Each decision as atm's rules allow it (ATM-723): a live review isn't sent back, nor one sent back
+-                     already (CR-2: more words are published as comments) -->
+-                  {#if page.can.comment.ok}
+-                    <button
+-                      class="review-button"
+-                      data-decision="comment"
+-                      disabled={busy || (!summary.trim() && !pendingDrafts)}
+-                      onclick={() => submit('comment')}>{sentBack ? 'Publish comments' : 'Comment'}</button
+-                    >
+-                  {/if}
+-                  {#if page.can.request_changes.ok}
+-                    <button
+-                      class="review-button danger"
+-                      data-decision="request_changes"
+-                      disabled={busy}
+-                      onclick={() => submit('request_changes')}>Request changes</button
+-                    >
+-                  {:else if live && page.can.close.ok && onclose}
+-                    <!-- A live review's reviewer ends it unapproved by closing it; its author ends it with a round -->
+-                    <button
+-                      class="review-button danger"
+-                      data-decision="close"
+-                      disabled={busy || !summary.trim()}
+-                      title="End it without approval; the summary says why"
+-                      onclick={() => {
+-                        onclose(summary.trim());
+-                        submitting = false;
+-                      }}>Close review</button
+-                    >
+-                  {/if}
+-                  <!-- Disabled, saying why, while the rules would refuse it (ATM-601): the reason on the wrapper, as a
++              {/if}
++              <!-- Disabled, saying why, while the rules would refuse it (ATM-601): the reason on the wrapper, as a
+                      disabled button shows no tooltip in every engine, and as its description for screen readers -->
+-                  <span class="review-approve-wrap" title={approveBlocked ?? undefined}>
+-                    <button
+-                      class="review-button primary"
+-                      data-decision="approve"
+-                      disabled={busy || !!approveBlocked}
+-                      aria-describedby={approveBlocked ? 'review-approve-why' : undefined}
+-                      onclick={() => submit('approve')}><Icon name="check" size={14} /> Approve</button
+-                    >
+-                  </span>
+-                </div>
+-                {#if approveBlocked}
+-                  <p class="review-approve-why" id="review-approve-why">
+-                    <Icon name="info" size={13} />
+-                    {approveBlocked}
+-                  </p>
+-                {/if}
+-              </section>
++              <span class="review-approve-wrap" title={approveBlocked ?? undefined}>
++                <button
++                  class="review-button primary"
++                  data-decision="approve"
++                  disabled={busy || !!approveBlocked}
++                  aria-describedby={approveBlocked ? 'review-approve-why' : undefined}
++                  onclick={() => submit('approve')}><Icon name="check" size={14} /> Approve</button
++                >
++              </span>
++            </div>
++            {#if approveBlocked}
++              <p class="review-approve-why" id="review-approve-why">
++                <Icon name="info" size={13} />
++                {approveBlocked}
++              </p>
+             {/if}
+-          </div>
+-        {/if}
++          </section>
++        {/snippet}
++        {#snippet pokeForm(props: Record<string, unknown>)}
++          <form
++            {...props}
++            class="review-submit review-poke floating"
++            aria-label="Poke"
++            onsubmit={(e) => {
++              e.preventDefault();
++              void poke();
++            }}
++          >
++            <textarea
++              id="review-poke-body"
++              bind:value={pokeText}
++              rows="2"
++              placeholder="A message (optional)"
++              aria-label="Poke message"
++              {@attach focusOnShow}></textarea>
++            {#if pokeRefused}<p class="review-poke-problem" role="alert">{pokeRefused}</p>{/if}
++            <div class="review-actions">
++              <button type="button" class="review-button" onclick={() => (poking = false)}>Cancel</button>
++              <button type="submit" class="review-button primary" disabled={busy}>Poke</button>
++            </div>
++          </form>
++        {/snippet}
++        <!-- A decision's form, or a poke's (ATM-863): Bits UI's popover, drawn at the page's top level under its button,
++             not inside the bar that holds the button. Tab-focused, that bar is the app's title bar, where the app drew
++             none of it though its button said open. It stays until it is used, canceled, or closed with Escape or a
++             click outside it -->
++        {#snippet floatingForm(form: Snippet<[Record<string, unknown>]>)}
++          <Popover.Portal>
++            <Popover.Content
++              side="bottom"
++              align="end"
++              sideOffset={6}
++              preventScroll={false}
++              trapFocus={false}
++              onOpenAutoFocus={(e) => e.preventDefault()}
++            >
++              {#snippet child({ props, wrapperProps })}
++                <div {...wrapperProps}>{@render form(props)}</div>
++              {/snippet}
++            </Popover.Content>
++          </Popover.Portal>
++        {/snippet}
+       </div>
+     {/snippet}
+     <div class="review-top-row review-bar">
+@@ -1736,6 +1770,14 @@
+     background: var(--surface);
+     box-shadow: 0 12px 36px color-mix(in srgb, var(--overlay) 45%, transparent);
+   }
++  /* Placed by Bits UI's wrapper under its button, over the app's title bar (z-index 50), which the wrapper takes from
++     it (ATM-863) */
++  .review-submit.floating {
++    position: relative;
++    top: auto;
++    right: auto;
++    z-index: 60;
++  }
+   .review-submit-title,
+   .review-card-title {
+     margin: 0;
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 426f9e88..8ec1fe4d 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -677,6 +677,15 @@ test.describe('the dashboard in the atm app', () => {
+     await bar.getByRole('button', { name: 'Other decisions' }).click();
+     const form = page.locator('section.review-submit[aria-label="Submit"]');
+     await expect(form).toBeVisible();
++    // Drawn at the page's top level, not inside the title bar that holds its button: the app drew none of it there
++    await expect(bar.locator('section.review-submit')).toHaveCount(0);
++    // Its free space is the form's, not the bar's: a press on its heading drags no window (on macOS a drag takes the
++    // mouse-up from the page), and the form stays
++    const drags = () => tasksServer.windowCalls.filter((c) => c === 'start_dragging').length;
++    const dragsBefore = drags();
++    await form.locator('.review-submit-title').click();
++    await expect(form).toBeVisible();
++    expect(drags()).toBe(dragsBefore);
+     // Still there a moment later, and its summary box takes typing
+     await page.waitForTimeout(300);
+     await expect(form).toBeVisible();
+@@ -710,6 +719,13 @@ test.describe('the dashboard in the atm app', () => {
+         return !!hit && el.contains(hit);
+       }),
+     ).toBe(true);
++    // Under its button, at its right edge
++    const toggleBox = (await bar.getByRole('button', { name: 'Other decisions' }).boundingBox())!;
++    expect(box.y).toBeGreaterThanOrEqual(toggleBox.y + toggleBox.height);
++    expect(Math.abs(box.x + box.width - (toggleBox.x + toggleBox.width))).toBeLessThanOrEqual(2);
++    // A click outside it closes it
++    await page.mouse.click(box.x - 40, box.y + box.height + 40);
++    await expect(form).toHaveCount(0);
+   });
+ 
+   test('a Submit review form left open is there again on its tab; Settings stays open across a switch', async ({
+diff --git a/dashboard/tests/unit/ReviewPage.component.test.ts b/dashboard/tests/unit/ReviewPage.component.test.ts
+index 4c67af8b..97612cc9 100644
+--- a/dashboard/tests/unit/ReviewPage.component.test.ts
++++ b/dashboard/tests/unit/ReviewPage.component.test.ts
+@@ -790,7 +790,8 @@ describe('ReviewPage: drafts (ATM-612)', () => {
+     await fireEvent.click(tab(/Comments/));
+     expect(tab(/Comments/)).toHaveTextContent('2');
+     await fireEvent.click(screen.getByRole('button', { name: /Submit review/ }));
+-    expect(container.querySelector('#review-pending-note')).toHaveTextContent('2 drafts will be sent with it');
++    // The form is drawn at the page's top level, under its button (ATM-863)
++    expect(document.querySelector('#review-pending-note')).toHaveTextContent('2 drafts will be sent with it');
+   });
+ 
+   it('with drafts, Comment needs no summary: it sends them; Approve is blocked by drafted comments, saying so', async () => {
+@@ -852,7 +853,8 @@ describe('ReviewPage: submit', () => {
+     expect(screen.getByRole('button', { name: 'Comment' })).toBeDisabled();
+     await fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
+     // A decision made closes it
+-    expect(screen.queryByRole('button', { name: 'Request changes' })).toBeNull();
++    expect(toggle).toHaveAttribute('aria-expanded', 'false');
++    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Request changes' })).toBeNull());
+     await fireEvent.click(toggle);
+     await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: ' Two things. ' } });
+     await fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
+@@ -866,6 +868,20 @@ describe('ReviewPage: submit', () => {
+     ]);
+   });
+ 
++  // ATM-863: tab-focused, the bar holding the button is the app's title bar, where the app drew none of a form inside
++  // it. The form is drawn at the page's top level, out of the bar; Escape closes it (a click outside: the e2e spec's)
++  it('the decision’s form is drawn out of the bar its button is in, and closes on Escape', async () => {
++    const { container } = show(open());
++    const toggle = screen.getByRole('button', { name: 'Submit review' });
++    await fireEvent.click(toggle);
++    const form = screen.getByRole('region', { name: 'Submit' });
++    expect(container.querySelector('.review-top')!.contains(form)).toBe(false);
++    await fireEvent.keyDown(screen.getByLabelText('Summary'), { key: 'Escape' });
++    expect(toggle).toHaveAttribute('aria-expanded', 'false');
++    await fireEvent.click(toggle);
++    expect(toggle).toHaveAttribute('aria-expanded', 'true');
++  });
++
+   // ATM-601, ATM-723: atm refusing it, Approve is disabled with atm's words (a refusal without words still says so)
+   it.each([
+     ['its comments are open', OPEN_WHY, OPEN_WHY],
+diff --git a/dashboard/tests/unit/shell.test.ts b/dashboard/tests/unit/shell.test.ts
+index aa725230..027937ea 100644
+--- a/dashboard/tests/unit/shell.test.ts
++++ b/dashboard/tests/unit/shell.test.ts
+@@ -129,6 +129,23 @@ describe('the app’s window (T-511)', () => {
+     await Promise.resolve();
+     expect(asked).toEqual(['start_dragging', 'toggle_maximize']);
+ 
++    // ATM-863: a popover the bar holds is drawn below its band; a press there is the popover's, never a drag
++    asked.length = 0;
++    const popover = document.createElement('section');
++    bar.append(popover);
++    bar.getBoundingClientRect = () => ({ top: 0, bottom: 40, left: 0, right: 800 }) as DOMRect;
++    const pressAt = (clientY: number) => {
++      const e = new MouseEvent('mousedown', { button: 0, detail: 1, clientY, bubbles: true, cancelable: true });
++      popover.dispatchEvent(e);
++      return e.defaultPrevented;
++    };
++    bar.addEventListener('mousedown', onBarMouseDown);
++    expect(pressAt(120)).toBe(false);
++    expect(pressAt(20)).toBe(true);
++    await Promise.resolve();
++    await Promise.resolve();
++    expect(asked).toEqual(['start_dragging']);
++
+     asked.length = 0;
+     await minimizeWindow();
+     await closeWindow();
