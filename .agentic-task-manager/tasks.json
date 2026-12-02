@@ -2156,7 +2156,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 866,
+    "next_number": 867,
     "review": "async"
   },
   "tasks": [
@@ -23777,6 +23777,40 @@
       ],
       "from": [
         "IN-22"
+      ]
+    },
+    {
+      "id": "01a235a7-a970-75b0-9341-c949997df47c",
+      "name": "A reply arriving on a document's review moves the scroll and can lose a comment being written",
+      "type": "bugfix",
+      "priority": "P0",
+      "labels": [
+        "reviews"
+      ],
+      "description": "While reviewing a document, when an agent replies to a comment, the review page jumps to another scroll position, and sometimes a comment that was half written is lost.\n\n## Change\nFind why a refresh of the review page (the poll, or the app's change event, bringing the agent's reply) resets the view: the page or a document's diff being drawn anew (a `{#key}`, a loading state that unmounts it, CompMD re-rendering the document), rather than updated in place. Fix it so a refresh:\n- keeps the scroll position (the same line at the same height, as `detail.spec.ts`'s auto-refresh test does for the details panel);\n- keeps every open composer, edit and reply box with its text and caret, and the Submit review form;\n- shows the new reply where it belongs without moving what the user is reading.\n\nATM-863 (the Submit review form closing at once in the tab-focused layout) may be the same cause: check it there too, and say so on both tasks if it is.\n\n## Tests\ne2e specs on a document's review, in both layouts: scrolled to a comment, a reply arrives (the fixture's page swapped, then a refresh), and the scroll position, a half-written new comment and a half-written reply stay as they were. Tag them `@webkit`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/",
+        "dashboard/tests/e2e/reviews.spec.ts"
+      ],
+      "created_at": "2026-12-02T07:28:30Z",
+      "updated_at": "2026-12-02T07:28:33Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Workspaces and Designs",
+          "from": "2026-12-02T07:28:30Z"
+        }
+      ],
+      "sprint": "Workspaces and Designs",
+      "review": "async",
+      "number": 866,
+      "components": [
+        "dashboard"
       ]
     }
   ]

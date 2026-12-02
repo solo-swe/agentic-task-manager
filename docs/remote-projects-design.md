@@ -304,8 +304,20 @@ annotation "Removes its projects from every workspace and forgets its host key; 
 
 - **The webapp** (`atm serve`) shows its own machine's projects, as now. A workspace entry for a remote project is
   listed as *on build-box: open it in the app*, without its pages: the server doesn't connect to other machines.
-- **The CLI:** `atm workspace projects` lists remote entries with their machine. Adding machines and remote projects is
-  the app's (§10, Q3).
+- **The CLI: an `atm machine` group**, so machines are managed from a terminal as workspaces are (`atm workspace …`),
+  through the same atm-lib calls as the app's commands:
+
+  | Command | Does |
+  |---|---|
+  | `atm machine list [--json]` | the machines, each with its host, route and the workspaces that use it |
+  | `atm machine add <host> [--user U] [--port P] [--name N]` | connects (the route found as in §3.2), asks to confirm an unknown host key's fingerprint on the terminal, sets atm up there if needed, and adds the machine |
+  | `atm machine projects <machine> [--json]` | the machine's atm projects, over the connection |
+  | `atm machine rename <machine> <name>`, `atm machine remove <machine>` | as in the Workspaces screen (§4, §6) |
+  | `atm workspace add-project --machine <machine> (<project id> \| --all) [<workspace>]` | a remote project, or all of the machine's, in a workspace |
+
+  `atm workspace projects` lists remote entries with their machine. Like `atm workspace create`, these are the
+  user's to run: the skills don't pre-approve them, and an agent runs one only on the user's word. A check-mode
+  approval prints its URL for the user to open.
 
 ## 9. Security
 
@@ -334,8 +346,8 @@ design adds:
 1. **Where machines are managed:** in the Workspaces screen under the workspaces (proposed, §6), or in Settings?
 2. **Offline pages:** keep the last answer in memory, dimmed and read-only (proposed, §5.2), or show nothing until the
    machine is back?
-3. **The CLI:** list remote entries only (proposed, §8), or `atm machine add/remove` and `atm workspace add-project
-   --machine` too?
+3. **The CLI:** the `atm machine` group and `atm workspace add-project --machine` (proposed, §8): in the same sprint
+   as the app's screens, or after them?
 4. **The webapp:** remote entries listed as *open it in the app* (proposed, §8), or hidden?
 5. **Addresses:** `/projects/<id>@<machine>/…` (proposed, §5.3)?
 
@@ -356,5 +368,7 @@ For the sprint ATM Remote Projects, after atm over corridor's client (ATM-859):
 6. **Addresses** `/projects/<id>@<machine>/…` in the page and atm-api's `pages.rs` (§5.3).
 7. **Views across projects** merging local and remote answers, and the offline line (§5.4).
 8. **The Workspaces screen's machines** (§6), and removing a machine (§4).
-9. **The webapp and the CLI** listing remote entries (§8).
-10. **Security:** the entry in `docs/security-architecture.md` (§9) and its checks.
+9. **The webapp** listing remote entries (§8).
+10. **The CLI:** the `atm machine` group, `atm workspace add-project --machine`, remote entries in `atm workspace
+    projects`, and `docs/agent/` saying they are the user's to run (§8).
+11. **Security:** the entry in `docs/security-architecture.md` (§9) and its checks.
