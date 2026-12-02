@@ -99,6 +99,7 @@ There are three kinds of stream, and they cover what atm and herdr need:
 | **bytes** | client | one request, then raw data with flow control, end | a large document or an image, a review's diff |
 
 Host-initiated streams aren't needed: anything the host wants to say goes on a subscription the client opened.
+[Appendix A](#appendix-a-atms-use-cases-over-the-bridge) runs every atm use case through these three kinds.
 
 ### 3.2 The client
 
@@ -478,3 +479,83 @@ as the layer rule is checked. Move it to its own repository once the API holds, 
    `cargo deny` approval for any new crate.
 9. **atm's protocol and handler**, and the app's side (the add-a-machine dialog with the tailnet's list, the approval
    prompt): from ATM-822's design.
+
+## Appendix A. atm's use cases over the bridge
+
+Every place the dashboard or the app reads or changes a project today, from the routes in
+[multi-project-api.md](multi-project-api.md) §2 and the app's commands, mapped to the bridge stream that would carry it
+for a project on another machine. The message names are illustrative (`Call::…`, `Watch::…`); ATM-822 designs the
+real ones. On the host, each is answered by the same atm-lib function that answers the route and the app's command
+today, so the rules (who may decide a review, which files may be read) stay in one place.
+
+### A.1 Projects, search, stats and the timeline
+
+| Use case | Today (route · app command) | Stream | Message (illustrative) |
+|---|---|---|---|
+| The remote machine's projects and their summaries (cards, the project chooser) | `GET /api/projects` · `list_projects` | call | `Call::Projects` |
+| Search across projects | `GET /api/search?q=` · `search` | call | `Call::Search { q }` |
+| A project's tasks with what atm derives (Board, List, Dependencies, details) | `GET …/projects/<id>/tasks` · `project_tasks` | call, with the last ETag, answered `NotModified` while unchanged | `Call::Tasks { project, filters, etag }` |
+| The archive's tasks (Progress, Overview) | `…/tasks?archived=true` · `project_tasks` | call | `Call::Tasks { project, archived: true, … }` |
+| Stats, progress and the forecast | `GET …/stats` · `project_stats` | call | `Call::Stats { project, tasks, from, to }` |
+| A project's timeline | `GET …/projects/<p>/timeline` · `project_timeline` | call | `Call::Timeline { project, from, to, bucket }` |
+| The machine's projects on the all-projects timeline | `GET …/timeline` · `timeline` | call | `Call::Timeline { from, to }` |
+| Live claims from every worktree (Agents, the cards' agent marks) | `GET /p/<id>/claims.json` · `claims` | call | `Call::Claims { project }` |
+| A project's git worktrees | `GET /p/<id>/worktrees.json` · `worktrees` | call | `Call::Worktrees { project }` |
+| A project's logo | `GET /p/<id>/logo` · `logo` | bytes | `Call::Logo { project }` |
+
+### A.2 Documents and files
+
+| Use case | Today | Stream | Message (illustrative) |
+|---|---|---|---|
+| The Documents page's list | `GET …/documents` (no path) · `project_documents` | call | `Call::Documents { project, q }` |
+| A document in the viewer (Markdown, code, text; at most 1 MB) | `GET …/documents?path=` · `document` | call (fits one `MSG`) | `Call::Document { project, path }` |
+| A file as a commit or tree has it (a review round's side) | `…/documents?path=&at=` · `document` | call; at a full object ID the client caches it for good, as the browser does | `Call::Document { project, path, at }` |
+| An image (at most 5 MB) | `GET …/files?path=` · `file` | bytes | `Call::File { project, path, at }` |
+
+### A.3 Code reviews
+
+| Use case | Today | Stream | Message (illustrative) |
+|---|---|---|---|
+| The Reviews list | `GET …/reviews?q=&status=…` · `project_reviews` | call | `Call::Reviews { project, query }` |
+| A review's page, one round or the change between two | `GET …/reviews/<CR>?round=&against=` · `project_review` | call; a page over 4 MiB (a huge diff) needs its file patches as bytes, which ATM-822 decides | `Call::Review { project, review, round, against }` |
+| The user's drafts on a review | `GET …/reviews/<CR>/drafts` · `list_review_drafts` | call | `Call::ReviewDrafts { project, review }` |
+| Opening, closing, the tasks it reviews, a decision, a comment, an edit or resolve, a reply, a poke, a draft added, changed or removed | `POST`/`PATCH`/`PUT`/`DELETE …/reviews/…` · `create_review`, `close_review`, `set_review_tasks`, `submit_review_decision`, `add_review_comment`, `update_review_comment`, `reply_to_review_comment`, `poke_review`, `add_review_draft`, `update_review_draft`, `remove_review_draft` | call each, **never resent by the library** after a drop (§7.2) | `Call::ReviewChange { project, review, change }` |
+| A live review's page following the working copy | `subscribe_working_copy` | subscription | `Watch::WorkingCopy { project }` → `Change::WorkingCopy` |
+
+### A.4 The inbox
+
+| Use case | Today | Stream | Message (illustrative) |
+|---|---|---|---|
+| A project's inbox, by state, of the archive | `GET …/inbox?state=&archived=` · `project_inbox` | call, with the ETag | `Call::Inbox { project, state, archived }` |
+| *Asked of you* | `GET …/inbox/asked` · `inbox_asked` | call | `Call::InboxAsked { project }` |
+| An item added, edited, discarded or restored, a reply | `POST`/`PATCH …/inbox…` · `add_inbox_item`, `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item` | call each, never resent | `Call::InboxChange { project, change }` |
+
+### A.5 Live changes
+
+| Use case | Today | Stream | Message (illustrative) |
+|---|---|---|---|
+| A project's tasks, reviews, inbox or claims changed (the page refreshes what it shows) | the app's `subscribe_project`; the browser polls with ETags | subscription | `Watch::Project { project }` → `Change::Tasks { etag }`, `Change::Reviews`, `Change::Inbox`, `Change::Claims` |
+| The machine's list of projects changed (one added, one gone missing) | the app's `subscribe_workspace` | subscription | `Watch::Projects` → `Change::Projects` |
+| After a reconnect | — | the library resubscribes; each stream yields `Resubscribed`, and the page reloads with its ETags (cheap when nothing changed) | — |
+
+### A.6 What stays on the user's machine
+
+| Use case | Why it isn't a bridge call |
+|---|---|
+| Workspaces: which projects, local or remote, a workspace lists, and its look | the workspace file is the user's, on their machine (ADR-003). A remote project is an entry in it naming its machine and route; ATM-822 decides the entry's shape |
+| The app's tabs, windows, settings, the last workspace opened | the app's own state |
+| The dashboard page itself, Help, What's new, About | in the app's bundle |
+| The Projects overview, board and agents across machines | the app merges the answers of each machine's client with the local projects; there is no cross-machine call |
+| Show in Finder, open in an editor | a local action; for a remote project the app offers to copy the path, or opens the editor's remote mode if one is set up (ATM-822) |
+| The server's identity check (`/__atm/whoami`) and the page's version check | replaced by the HELLO, which carries the host program's version (§5, §6.3) |
+
+### A.7 What this shows
+
+- **Every use case is a call, a subscription or a byte stream.** None needs the host to open a stream, and none needs
+  anything beyond what atm-lib already answers.
+- **Changes are calls**, and the library never resends one. After a drop the app reloads, and asks the user about a
+  change whose result it didn't see.
+- **Size:** everything fits the 4 MiB message limit but images (bytes) and an extreme review page, which ATM-822
+  splits.
+- **Agents aren't in this list.** They run on the remote machine with that machine's atm, as they do today. The
+  bridge is how the app shows and acts on their projects, not how they work.
