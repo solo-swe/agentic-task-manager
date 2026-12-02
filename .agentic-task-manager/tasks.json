@@ -22541,14 +22541,14 @@
       "description": "Double-click a rendered diagram (a Mermaid diagram, a wireframe) in the document viewer to open it in an overlay where it can be zoomed and panned.\n\n## Change\n- The overlay (a Bits UI dialog) shows the diagram as CompMD rendered it: wheel and pinch zoom around the pointer, drag to pan, buttons for zoom in, zoom out and fit, Escape or the close button to leave.\n- It opens on a double-click, and from a small *Expand* button shown on hover or focus, so keyboard users reach it too.\n- **CompMD boundary:** CompMD renders the diagram; atm only shows that output larger. If this needs CompMD to render a diagram differently (a larger size, a vector form it doesn't give), stop and ask instead of rendering it in atm.\n\n## Tests\nA component test for opening, zooming, panning, fit and closing; an e2e spec on a document with a Mermaid diagram and a wireframe.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/documents/",
         "dashboard/tests/e2e/"
       ],
       "created_at": "2026-12-02T07:16:55Z",
-      "updated_at": "2026-12-02T07:17:01Z",
+      "updated_at": "2026-12-02T09:03:10Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22565,7 +22565,14 @@
       ],
       "from": [
         "IN-22"
-      ]
+      ],
+      "started_at": "2026-12-02T09:02:32Z",
+      "started_by": "claude:c8e6a7cf",
+      "waiting_on": "user",
+      "questions": [
+        "Diagrams draw in CompMD’s strict cross-origin frames: atm can’t read their SVG, a double-click or wheel inside one never reaches atm, and moving a frame into a dialog reloads it. Showing one larger needs CompMD: (a) an API to render one component again into the overlay and to hear a double-click on a frame, or (b) CompMD says which source lines a frame came from, so atm renders that block again through CompMD. Which, or wait on a CompMD feature?"
+      ],
+      "blocked_at": "2026-12-02T09:03:10Z"
     },
     {
       "id": "01a235a7-a970-75b0-9341-c949997df47c",
