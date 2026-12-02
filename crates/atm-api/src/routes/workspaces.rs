@@ -156,6 +156,22 @@ pub(super) fn get_projects(workspace: &dyn WorkspaceSource, request: &HeaderMap)
     send_conditional(request, &etag(&stamp), body, "application/json", &[])
 }
 
+/// `GET …/<w>/members` (ATM-844): a workspace's projects as its file lists them, `{members: [{id, name, path,
+/// missing, …}]}`, for the Workspaces screen, which lists any workspace's projects. Unlike `…/<w>/projects` it doesn't
+/// open the workspace and reads no project's tasks; tagged by the list, so a poll of it unchanged is a 304.
+pub(super) fn get_members(workspace: &dyn WorkspaceSource, request: &HeaderMap) -> Response {
+    let members = workspace.members();
+    let body = json!({ "members": members });
+    let tag = etag(&json!(["members", &body]));
+    send_conditional(
+        request,
+        &tag,
+        || to_json(&stamped(body)).into_bytes(),
+        "application/json",
+        &[],
+    )
+}
+
 /// `GET …/<w>/search?q=` (`/api/search`): per project, the IDs of the working tasks (not the archive) in which every
 /// word of the query appears, case-insensitively, as the dashboard's own search finds them; the project's name counts
 /// as part of every task's text. `{}` for an empty query.
@@ -278,6 +294,42 @@ mod tests {
                 "{query}"
             );
         }
+    }
+
+    /// ATM-844: a workspace's members, as its file lists them, read without opening it; a 304 until they change; an
+    /// unknown workspace is a 404
+    #[test]
+    fn a_workspaces_members_are_listed_without_opening_it() {
+        let members = vec![
+            json!({"id": "a", "name": "A", "path": "/a", "missing": false}),
+            json!({"id": "b", "name": "B", "path": "/b", "missing": true}),
+        ];
+        let (projects, calls) = fake(json!(["s"]), members.clone(), Map::new()).projects();
+        let got = answer(super::super::serve(
+            &projects,
+            "/api/v2/workspaces/work/members",
+            "",
+            &plain(),
+        ));
+        assert_eq!(got.status, StatusCode::OK);
+        assert_eq!(got.unstamped(), json!({"members": members}));
+        assert_eq!(calls.taken(), [Call::Members("work".into())], "not opened");
+        let tag = got.tag();
+        assert_ne!(tag, "");
+        let again = answer(super::super::serve(
+            &projects,
+            "/api/v2/workspaces/work/members",
+            "",
+            &having(&tag),
+        ));
+        assert_eq!(again.status, StatusCode::NOT_MODIFIED);
+        let none = answer(super::super::serve(
+            &projects,
+            "/api/v2/workspaces/nope/members",
+            "",
+            &plain(),
+        ));
+        assert_eq!(none.status, StatusCode::NOT_FOUND);
     }
 
     // ATM-841: the workspaces' changes

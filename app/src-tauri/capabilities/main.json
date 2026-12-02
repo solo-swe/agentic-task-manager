@@ -7,6 +7,7 @@
     "allow-version",
     "allow-list-workspaces",
     "allow-list-projects",
+    "allow-workspace-members",
     "allow-search",
     "allow-project-tasks",
     "allow-project-stats",

@@ -4,8 +4,8 @@
 
 use super::commands::{
     AppError, Fresh, ReviewFilters, TaskFilters, claims_of, document_of, documents_of, file_of,
-    fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, projects_of, review_of,
-    reviews_of, search_in, stats_of, tasks_of, workspaces_of, worktrees_of,
+    fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, members_of, projects_of,
+    review_of, reviews_of, search_in, stats_of, tasks_of, workspaces_of, worktrees_of,
 };
 use super::*;
 use serde_json::{Value, json};
@@ -250,6 +250,15 @@ fn each_command_answers_what_its_rest_route_does() {
     let listed = projects_of(&workspaces, "work").expect("the projects");
     assert_eq!(listed["projects"][0]["missing"], json!(false), "{listed}");
     assert_eq!(ok(rest(&home, &format!("{v2}/projects"), "")), listed);
+    // A workspace's members (ATM-844): the same answer, and neither opens it
+    let recent = workspaces.recent();
+    let members = members_of(&workspaces, "work").expect("the members");
+    assert_eq!(members["members"][0]["id"], json!("abcd1234"), "{members}");
+    assert_eq!(ok(rest(&home, &format!("{v2}/members"), "")), members);
+    workspaces.opened("default").expect("recent.json");
+    let _ = members_of(&workspaces, "work");
+    let _ = rest(&home, &format!("{v2}/members"), "");
+    assert_eq!(workspaces.recent(), "default", "was {recent}");
     let found = search_in(&workspaces, "work", "needle").expect("the search");
     assert_eq!(found, json!({"abcd1234": ["T-1"]}));
     assert_eq!(ok(rest(&home, &format!("{v2}/search"), "q=needle")), found);
@@ -333,6 +342,7 @@ fn each_command_answers_what_its_rest_route_does() {
 
 /// Each read command, its arguments, and what the plain function behind it answers (for a state folder made by
 /// `a_state_with_a_project`, its commit `head`); `list_projects` last, as it opens `work`
+#[allow(clippy::too_many_lines)] // reason: one entry per read command, the table growing with them
 fn expected_answers(
     workspaces: &atm_lib::Workspaces,
     head: &str,
@@ -349,6 +359,11 @@ fn expected_answers(
         ("version", json!({}), json!(atm_common::VERSION)),
         ("shell", json!({}), json!(windows::shell_of())),
         ("list_workspaces", json!({}), workspaces_of(workspaces)),
+        (
+            "workspace_members",
+            json!({"workspace": "work"}),
+            members_of(workspaces, "work").expect("the members"),
+        ),
         (
             "search",
             json!({"workspace": "work", "q": "needle"}),
@@ -524,6 +539,7 @@ fn the_main_windows_capability_lets_it_call_the_commands() {
             shell,
             list_workspaces,
             list_projects,
+            workspace_members,
             search,
             project_tasks,
             project_stats,

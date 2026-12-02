@@ -18,6 +18,7 @@ fn main() {
         "version",
         "list_workspaces",
         "list_projects",
+        "workspace_members",
         "search",
         "project_tasks",
         "project_stats",

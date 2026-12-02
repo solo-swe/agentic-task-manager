@@ -82,6 +82,8 @@ pub trait WorkspaceSource {
     fn projects(&self) -> ProjectList<'_>;
     /// Per project, the IDs of the tasks in which every word of `query` appears.
     fn search(&self, query: &str) -> Map<String, Value>;
+    /// Its projects as its file lists them, each with `missing` (ATM-844); it isn't opened.
+    fn members(&self) -> Vec<Value>;
     /// Its project `id`, there and readable.
     ///
     /// # Errors
@@ -383,6 +385,10 @@ impl WorkspaceSource for Arc<Workspace> {
 
     fn search(&self, query: &str) -> Map<String, Value> {
         Workspace::search(self, query)
+    }
+
+    fn members(&self) -> Vec<Value> {
+        Workspace::members(self)
     }
 
     fn project(&self, id: &str) -> Result<Box<dyn ProjectSource>> {

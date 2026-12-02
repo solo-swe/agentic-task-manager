@@ -865,6 +865,20 @@ impl Workspace {
         self.registry.entries()
     }
 
+    /// Its projects as its file lists them, each with `missing` (no readable task file there now): `{id, name, path,
+    /// missing, …}`. For the Workspaces screen (ATM-844), which lists any workspace's projects: read without the lock,
+    /// never writing, and not opening it (no `recent.json`), unlike [`Self::listing`]'s readers.
+    #[must_use]
+    pub fn members(&self) -> Vec<Value> {
+        self.entries()
+            .into_iter()
+            .map(|mut entry| {
+                entry["missing"] = json!(atm_db::registry::is_missing(&entry));
+                entry
+            })
+            .collect()
+    }
+
     /// Its file's stamp: it changes when the list does.
     #[must_use]
     pub fn stamp(&self) -> Value {

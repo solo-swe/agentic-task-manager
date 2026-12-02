@@ -12,7 +12,15 @@
 fn is_form(rest: &str) -> bool {
     if matches!(
         rest,
-        "" | "board" | "list" | "progress" | "agents" | "timeline" | "reviews" | "new" | "projects"
+        "" | "board"
+            | "list"
+            | "progress"
+            | "agents"
+            | "timeline"
+            | "reviews"
+            | "new"
+            | "workspaces"
+            | "projects"
     ) {
         return true;
     }
@@ -110,6 +118,10 @@ mod tests {
             // All projects' timeline (ATM-818)
             "/timeline",
             "/w/work/timeline/",
+            // The Workspaces screen (ATM-844)
+            "/workspaces",
+            "/workspaces/",
+            "/w/work/workspaces",
         ] {
             assert!(is_page(page), "{page}");
         }
@@ -142,6 +154,8 @@ mod tests {
             "/list/x",
             "/news",
             "/timeline/x",
+            "/workspaces/work",
+            "/workspace",
             "/projects/abcd1234/tasks/ATM-7/notes",
             "/projects/abcd1234/tasks/ATM 7",
             "/projects//tasks/ATM-7",

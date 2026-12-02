@@ -25,7 +25,9 @@ import {
   withReviewList,
   withReviewProjects,
   withWorkspace,
+  namesWorkspaces,
   workspaceOf,
+  workspacesOf,
   workspacesPage,
 } from '../../src/lib/address';
 
@@ -35,12 +37,34 @@ describe('the Workspaces screen’s address', () => {
     [{}, '/workspaces'],
     [{ selected: 'work' }, '/workspaces?w=work'],
     [{ selected: 'work', adding: true }, '/workspaces?w=work&add'],
-    [{ draft: true }, '/workspaces?new'],
+    [{ draft: true }, '/workspaces?draft'],
     // A draft is a new workspace: none selected, nothing to add to yet
-    [{ draft: true, selected: 'work', adding: true }, '/workspaces?new'],
+    [{ draft: true, selected: 'work', adding: true }, '/workspaces?draft'],
     [{ selected: 'a b/c' }, '/workspaces?w=a%20b%2Fc'],
   ])('%o is %s', (at, address) => {
     expect(workspacesPage(at)).toBe(address);
+  });
+
+  // ATM-844: the screen's page, and what it names, read back from its address
+  it.each([
+    ['/workspaces', { selected: null, draft: false, adding: false }],
+    ['/workspaces?w=work', { selected: 'work', draft: false, adding: false }],
+    ['/workspaces?w=work&add', { selected: 'work', draft: false, adding: true }],
+    ['/workspaces?draft', { selected: null, draft: true, adding: false }],
+    ['/workspaces?draft&w=work&add', { selected: null, draft: true, adding: false }],
+    ['/workspaces?w=my.work_2', { selected: 'my.work_2', draft: false, adding: false }],
+  ])('%s names %o', (address, named) => {
+    expect(namesWorkspaces(address)).toBe(true);
+    expect(workspacesOf(address)).toEqual(named);
+    expect(isPagePath(address.split('?')[0])).toBe(true);
+    // Written back as it was
+    expect(formatAddress(addressParams(address))).toBe(address);
+  });
+
+  it('only /workspaces is the screen', () => {
+    for (const other of ['/', '/new', '/projects', '/workspaces/work', '/w/work/projects/a']) {
+      expect(namesWorkspaces(other)).toBe(false);
+    }
   });
 });
 

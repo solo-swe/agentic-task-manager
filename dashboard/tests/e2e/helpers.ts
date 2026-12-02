@@ -26,6 +26,10 @@ const WORKSPACES = /\/api\/v2\/workspaces(\?.*)?$/;
 /** Two of atm's skills, for the app's agent commands (asApp) */
 const AGENT_SKILLS = ['atm-do-task', 'atm-serve'];
 const WORKSPACE_PROJECTS = /\/api\/v2\/workspaces\/[^/]+\/projects(\?.*)?$/;
+/** A workspace's members (ATM-844) */
+const WORKSPACE_MEMBERS = /\/api\/v2\/workspaces\/([^/?]+)\/members(\?.*)?$/;
+/** The workspaces' changes (ATM-841): the list, a workspace, its projects, one of them */
+const WORKSPACE_CHANGES = /\/api\/v2\/workspaces(?:\/([^/?]+)(?:\/projects(?:\/([^/?]+))?)?)?(\?.*)?$/;
 const V1_TASKS = /\/api\/v1\/projects\/([^/]+)\/tasks(\?.*)?$/;
 const V1_STATS = /\/api\/v1\/projects\/([^/]+)\/stats(\?.*)?$/;
 /** A project's timeline (ATM-816) */
@@ -718,6 +722,85 @@ export class TasksServer {
     return this;
   }
 
+  /** The Workspaces screen's (ATM-844): each workspace's look, and the members of those besides `default` (whose are
+   * the fixture's projects); the changes the page sent, in order */
+  workspaceLooks = new Map<string, { name?: string; icon?: string; color?: string }>();
+  workspaceMembers = new Map<string, { id: string; name: string; path: string; missing: boolean }[]>();
+  workspaceChanges: { method: string; path: string; body: unknown; session: string | undefined }[] = [];
+
+  /** A workspace's members as the fake has them */
+  private membersOf(id: string) {
+    if (id === 'default')
+      return this.projectList().map((p) => ({ id: p.id, name: p.name, path: p.path, missing: !!p.missing }));
+    return this.workspaceMembers.get(id) ?? [];
+  }
+
+  /** The list, each with its look and how many projects it lists */
+  private workspaceSummary() {
+    return ['default', ...this.workspaceList].map((id) => ({
+      id,
+      projects: this.membersOf(id).length,
+      ...(this.workspaceLooks.get(id) ?? {}),
+    }));
+  }
+
+  /** A workspaces' change (ATM-841), applied to the fake as atm-lib would: its answer's status and body */
+  private changeWorkspaces(
+    method: string,
+    w: string | undefined,
+    p: string | undefined,
+    body: Record<string, unknown>,
+  ) {
+    const known = (id: string) => id === 'default' || this.workspaceList.includes(id);
+    const look = (b: Record<string, unknown>) =>
+      Object.fromEntries(
+        (['name', 'icon', 'color'] as const).filter((k) => typeof b[k] === 'string').map((k) => [k, b[k] as string]),
+      );
+    if (method === 'POST' && w === undefined) {
+      const id = String(body.id ?? '');
+      if (known(id)) return [409, { error: `there is a workspace ${id} already` }] as const;
+      this.workspaceList = [...this.workspaceList, id];
+      this.workspaceLooks.set(id, look(body));
+      return [201, { workspace: id, created: true, ...look(body) }] as const;
+    }
+    if (w === undefined || !known(w)) return [404, { error: 'unknown workspace' }] as const;
+    if (method === 'PATCH' && p === undefined) {
+      this.workspaceLooks.set(w, { ...(this.workspaceLooks.get(w) ?? {}), ...look(body) });
+      const order = body.order as { before: string | null } | undefined;
+      if (order) {
+        const ids = ['default', ...this.workspaceList].filter((id) => id !== w);
+        const at = order.before === null ? ids.length : ids.indexOf(order.before);
+        ids.splice(at < 0 ? ids.length : at, 0, w);
+        this.workspaceList = ids.filter((id) => id !== 'default');
+      }
+      return [200, { workspace: w, ...(this.workspaceLooks.get(w) ?? {}) }] as const;
+    }
+    if (method === 'DELETE' && p === undefined) {
+      if (w === 'default') return [400, { error: "default can't be deleted" }] as const;
+      this.workspaceList = this.workspaceList.filter((id) => id !== w);
+      return [200, { workspace: w, deleted: true }] as const;
+    }
+    if (method === 'POST' && p === undefined) {
+      const from = this.membersOf(String(body.workspace ?? '')).find((m) => m.id === body.project);
+      if (!from) return [404, { error: `no project ${String(body.project)}` }] as const;
+      const listed = this.membersOf(w);
+      if (listed.some((m) => m.path === from.path)) return [200, { result: 'unchanged', project: from }] as const;
+      this.workspaceMembers.set(w, [...listed, from]);
+      return [201, { result: 'added', project: from }] as const;
+    }
+    if (method === 'DELETE' && p !== undefined) {
+      const listed = this.membersOf(w);
+      const gone = listed.find((m) => m.id === p);
+      if (!gone) return [404, { error: `no project ${p} in the workspace ${w}` }] as const;
+      this.workspaceMembers.set(
+        w,
+        listed.filter((m) => m !== gone),
+      );
+      return [200, { removed: gone }] as const;
+    }
+    return [405, { error: 'not with this method' }] as const;
+  }
+
   async install() {
     await this.page.route(WORKSPACES, (route) =>
       route.fulfill({
@@ -725,21 +808,48 @@ export class TasksServer {
         contentType: 'application/json',
         body: JSON.stringify({
           generated_at: '2026-01-01T00:00:00Z',
-          workspaces: [
-            { id: 'default', projects: this.projectList().length },
-            ...this.workspaceList.map((id) => ({ id, projects: 0 })),
-          ],
+          workspaces: this.workspaceSummary(),
           recent: this.recentWorkspace,
         }),
       }),
     );
-    // Another workspace's list: none of the fixture's projects are in it
-    await this.page.route(WORKSPACE_PROJECTS, (route) =>
-      route.fulfill({
+    // The Workspaces screen's reads and changes (ATM-844, ATM-841)
+    await this.page.route(WORKSPACE_MEMBERS, (route) => {
+      const id = decodeURIComponent(WORKSPACE_MEMBERS.exec(route.request().url())![1]);
+      return route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', projects: [] }),
-      }),
+        body: JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', members: this.membersOf(id) }),
+      });
+    });
+    await this.page.route(WORKSPACE_CHANGES, (route) => {
+      const request = route.request();
+      if (!['POST', 'PATCH', 'DELETE'].includes(request.method())) return route.fallback();
+      const [, w, p] = WORKSPACE_CHANGES.exec(request.url())!;
+      const body = (request.postDataJSON() ?? {}) as Record<string, unknown>;
+      this.workspaceChanges.push({
+        method: request.method(),
+        path: new URL(request.url()).pathname,
+        body,
+        session: request.headers()['x-atm-session'],
+      });
+      const [status, answer] = this.changeWorkspaces(
+        request.method(),
+        w && decodeURIComponent(w),
+        p && decodeURIComponent(p),
+        body,
+      );
+      return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(answer) });
+    });
+    // Another workspace's list: none of the fixture's projects are in it (a change there is the workspaces' changes')
+    await this.page.route(WORKSPACE_PROJECTS, (route) =>
+      route.request().method() !== 'GET'
+        ? route.fallback()
+        : route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', projects: [] }),
+          }),
     );
     await this.page.route(PROJECTS_JSON, (route) =>
       route.fulfill({
@@ -1333,10 +1443,7 @@ export class TasksServer {
       case 'list_workspaces':
         return {
           ok: {
-            workspaces: [
-              { id: 'default', projects: this.projectList().length },
-              ...this.workspaceList.map((id) => ({ id, projects: 0 })),
-            ],
+            workspaces: this.workspaceSummary(),
             recent: 'default',
           },
         };

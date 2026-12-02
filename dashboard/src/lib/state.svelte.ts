@@ -844,6 +844,11 @@ export class DashboardState {
     this.newVersionReady = false;
   }
 
+  /** The workspaces read again, after the Workspaces screen changed them (ATM-844) */
+  reloadWorkspaces(): Promise<void> {
+    return this.refreshWorkspaces();
+  }
+
   /** The workspaces; on the first load, `/` (no workspace, no page named) opens the last opened one (ADR-003 §5) */
   private async refreshWorkspaces() {
     const { workspaces, recent } = await loadWorkspaces();

@@ -202,7 +202,9 @@ fn listed(meta: &Map<String, Value>) -> bool {
     meta.get("dashboard").and_then(|d| d.get("listed")) != Some(&Value::Bool(false))
 }
 
-fn is_missing(entry: &Value) -> bool {
+/// Whether a project entry's folder has no readable task file now (the listings' `missing`).
+#[must_use]
+pub fn is_missing(entry: &Value) -> bool {
     entry
         .get("path")
         .and_then(Value::as_str)

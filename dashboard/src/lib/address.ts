@@ -34,9 +34,22 @@ const isOverviewPath = (value: unknown): value is OverviewPath => OVERVIEW_PATHS
 
 /** The app's new tab (ATM-755): `/new`, the chooser of scope and item */
 const NEW_TAB = 'new';
+/** The Workspaces screen (ATM-844): `/workspaces` */
+const WORKSPACES = 'workspaces';
 
 /** Parameters in the path, not the query */
-const PATH_KEYS = ['workspace', 'project', 'overview', 'view', 'review', 'section', 'taskpage', 'docpage', NEW_TAB];
+const PATH_KEYS = [
+  'workspace',
+  'project',
+  'overview',
+  'view',
+  'review',
+  'section',
+  'taskpage',
+  'docpage',
+  NEW_TAB,
+  WORKSPACES,
+];
 /** The project tab a review's page is under: /projects/<id>/reviews/<CR> (ATM-574) */
 const REVIEWS = 'reviews';
 /** The path a task's own page is under: /projects/<id>/tasks/<key> (ATM-805, docs/tab-focused-layout-design.md §5.3) */
@@ -109,6 +122,8 @@ export function addressParams(address: string): URLSearchParams {
       params.set('view', first);
     } else if (segments.length === 1 && first === NEW_TAB) {
       params.set(NEW_TAB, '');
+    } else if (segments.length === 1 && first === WORKSPACES) {
+      params.set(WORKSPACES, '');
     }
   }
   for (const [key, value] of new URLSearchParams(query)) {
@@ -153,6 +168,8 @@ export function formatAddress(params: URLSearchParams): string {
     pathView = true;
   } else if (params.has(NEW_TAB)) {
     path = `${prefix}/${NEW_TAB}`;
+  } else if (params.has(WORKSPACES)) {
+    path = `${prefix}/${WORKSPACES}`;
   }
   const parts = [...params]
     .filter(
@@ -162,6 +179,7 @@ export function formatAddress(params: URLSearchParams): string {
           key === 'project' ||
           key === 'overview' ||
           key === NEW_TAB ||
+          key === WORKSPACES ||
           (key === 'view' && pathView) ||
           // A review is a path's alone, on the reviews tab, and so is its sub-tab; a task's page too
           key === 'review' ||
@@ -182,10 +200,10 @@ export function formatAddress(params: URLSearchParams): string {
  * `/`, `/projects`, `/projects/<id>`, `/projects/<id>/<tab>`, `/projects/<id>/reviews/<CR>` (and its sub-tabs,
  * `…/<CR>/diffs` and `…/<CR>/comments`, ATM-697), `/projects/<id>/tasks/<key>` (a task's page, ATM-805),
  * `/projects/<id>/documents/<path>` (a document's page, ATM-806: its segments, never `.` or `..`), `/board`, `/list`,
- * `/progress`, `/agents`, `/timeline` (ATM-818), `/reviews` (ATM-575), `/new` (ATM-751), each also under `/w/<w>` (and
- * `/w/<w>` itself) */
+ * `/progress`, `/agents`, `/timeline` (ATM-818), `/reviews` (ATM-575), `/new` (ATM-751), `/workspaces` (ATM-844),
+ * each also under `/w/<w>` (and `/w/<w>` itself) */
 export const PAGE_PATH =
-  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new)?\/?)?$/;
+  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new|workspaces)?\/?)?$/;
 
 /** The sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-751): each page belongs to one */
 export const ITEMS = ['overview', 'inbox', 'tasks', 'timeline', 'reviews', 'documents', 'analysis'] as const;
@@ -224,14 +242,27 @@ export function itemOf(address: string): Item | null {
 }
 
 /** The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): `/workspaces`, `?w=<id>` the workspace
- * selected, `?new` a new, unsaved workspace, `&add` its Add project… open (ATM-846: the Workspaces menu's items) */
+ * selected, `?draft` a new, unsaved workspace, `&add` its Add project… open (ATM-846: the Workspaces menu's items) */
 export function workspacesPage(at: { selected?: string; draft?: boolean; adding?: boolean }): string {
   const query = new URLSearchParams();
-  if (at.draft) query.set('new', '');
+  // `draft`, not `new`, which is the New Tab page's (a key in the path)
+  if (at.draft) query.set('draft', '');
   else if (at.selected) query.set('w', at.selected);
   if (at.adding && !at.draft) query.set('add', '');
   const text = [...query].map(([key, value]) => (value === '' ? key : `${key}=${encodeURIComponent(value)}`)).join('&');
   return text ? `/workspaces?${text}` : '/workspaces';
+}
+
+/** Whether `address` is the Workspaces screen (`/workspaces`, ATM-844) */
+export function namesWorkspaces(address: string): boolean {
+  return addressParams(address).has(WORKSPACES);
+}
+
+/** The Workspaces screen's selection (`?w=`, `?new`, `&add`), as its address names it */
+export function workspacesOf(address: string): { selected: string | null; draft: boolean; adding: boolean } {
+  const params = addressParams(address);
+  const draft = params.has('draft');
+  return { selected: draft ? null : params.get('w') || null, draft, adding: !draft && params.has('add') };
 }
 
 /** Whether `address` is the app's new tab (`/new`) */

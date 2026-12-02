@@ -236,6 +236,8 @@ fn serve_workspace_read(
             workspaces::get_projects(workspace, request)
         }
         ["search"] => workspaces::get_search(workspace, query),
+        // Its projects as its file lists them (ATM-844): read without opening it
+        ["members"] => workspaces::get_members(workspace, request),
         ["timeline"] => timeline::get_all_timeline(workspace, query, request),
         ["projects", id, ref rest @ ..] if !id.is_empty() => match ProjectRead::named(rest) {
             Some(read) => serve_project_read(workspace, id, read, query, request),

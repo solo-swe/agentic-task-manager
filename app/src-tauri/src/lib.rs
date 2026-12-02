@@ -25,7 +25,7 @@ use commands::{
     AppState, agents_status, claims, connect_agents, document, file, list_projects,
     list_workspaces, logo, project_documents, project_stats, project_tasks, search,
     subscribe_links, subscribe_project, subscribe_working_copy, subscribe_workspace, unsubscribe,
-    version, worktrees,
+    version, workspace_members, worktrees,
 };
 use commands::{
     add_inbox_item, decide_inbox_item, edit_inbox_item, inbox_asked, project_inbox,
@@ -67,6 +67,7 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
         version,
         list_workspaces,
         list_projects,
+        workspace_members,
         search,
         project_tasks,
         project_stats,

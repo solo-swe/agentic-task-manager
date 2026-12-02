@@ -159,6 +159,8 @@ export function callFor(url: string): Call | null {
     if (e === 'search' && f === undefined)
       return { command: 'search', args: { workspace: d, q: query.get('q') ?? '' } };
     if (e === 'timeline' && f === undefined) return { command: 'timeline', args: { workspace: d, ...windowOf(query) } };
+    // A workspace's members, for the Workspaces screen (ATM-844)
+    if (e === 'members' && f === undefined) return { command: 'workspace_members', args: { workspace: d } };
     if (e === 'projects' && f && g) return projectCall(d, f, all.slice(6), query);
     return null;
   }

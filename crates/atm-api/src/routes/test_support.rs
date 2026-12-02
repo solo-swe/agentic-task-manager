@@ -33,6 +33,8 @@ use super::source::{
 pub(super) enum Call {
     Opened(String),
     ListedProjects(String),
+    /// A workspace's members (ATM-844)
+    Members(String),
     Searched(String, String),
     Project(String, String),
     Tasks(Filters),
@@ -381,6 +383,12 @@ impl WorkspaceSource for Bound<FakeWorkspace> {
         self.calls
             .note(Call::Searched(self.id.clone(), query.into()));
         self.fake.search.clone()
+    }
+
+    /// Its listing's projects, as entries
+    fn members(&self) -> Vec<Value> {
+        self.calls.note(Call::Members(self.id.clone()));
+        self.fake.projects.clone()
     }
 
     fn project(&self, id: &str) -> Result<Box<dyn ProjectSource>> {
