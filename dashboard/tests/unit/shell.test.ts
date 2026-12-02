@@ -148,6 +148,23 @@ describe('the app’s window (T-511)', () => {
     await Promise.resolve();
     expect(asked).toEqual(['start_dragging', 'toggle_maximize']);
 
+    // ATM-863: a popover the bar holds is drawn below its band; a press there is the popover's, never a drag
+    asked.length = 0;
+    const popover = document.createElement('section');
+    bar.append(popover);
+    bar.getBoundingClientRect = () => ({ top: 0, bottom: 40, left: 0, right: 800 }) as DOMRect;
+    const pressAt = (clientY: number) => {
+      const e = new MouseEvent('mousedown', { button: 0, detail: 1, clientY, bubbles: true, cancelable: true });
+      popover.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    bar.addEventListener('mousedown', onBarMouseDown);
+    expect(pressAt(120)).toBe(false);
+    expect(pressAt(20)).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(asked).toEqual(['start_dragging']);
+
     asked.length = 0;
     await minimizeWindow();
     await closeWindow();

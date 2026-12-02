@@ -55,13 +55,19 @@ export const toggleMaximizeWindow = () => windowCommand('toggle_maximize');
 export const closeWindow = () => windowCommand('close_window');
 export const startDragging = () => windowCommand('start_dragging');
 
-/** What a mouse-down on a bar does: a drag, or a double click maximizing, unless it is on one of the bar's controls */
+/** What a mouse-down on a bar does: a drag, or a double click maximizing, unless it is on one of the bar's controls or
+ * outside the bar's own band. A popover the bar holds (a review's Submit form, ATM-863) is drawn below it: a press
+ * there is the popover's. On macOS a drag would also take the mouse-up from the page */
 export function onBarMouseDown(e: MouseEvent): void {
   if (e.button !== 0) return;
   const target = e.target as Element | null;
   const controls =
     'button, a, input, select, textarea, [role="menuitem"], [role="menubar"], [role="tab"], [data-no-drag]';
   if (target?.closest(controls)) return;
+  if (e.currentTarget instanceof Element) {
+    const band = e.currentTarget.getBoundingClientRect();
+    if (e.clientY < band.top || e.clientY > band.bottom) return;
+  }
   e.preventDefault();
   void (e.detail === 2 ? toggleMaximizeWindow() : startDragging());
 }

@@ -677,6 +677,15 @@ test.describe('the dashboard in the atm app', () => {
     await bar.getByRole('button', { name: 'Other decisions' }).click();
     const form = page.locator('section.review-submit[aria-label="Submit"]');
     await expect(form).toBeVisible();
+    // Drawn at the page's top level, not inside the title bar that holds its button: the app drew none of it there
+    await expect(bar.locator('section.review-submit')).toHaveCount(0);
+    // Its free space is the form's, not the bar's: a press on its heading drags no window (on macOS a drag takes the
+    // mouse-up from the page), and the form stays
+    const drags = () => tasksServer.windowCalls.filter((c) => c === 'start_dragging').length;
+    const dragsBefore = drags();
+    await form.locator('.review-submit-title').click();
+    await expect(form).toBeVisible();
+    expect(drags()).toBe(dragsBefore);
     // Still there a moment later, and its summary box takes typing
     await page.waitForTimeout(300);
     await expect(form).toBeVisible();
@@ -710,6 +719,13 @@ test.describe('the dashboard in the atm app', () => {
         return !!hit && el.contains(hit);
       }),
     ).toBe(true);
+    // Under its button, at its right edge
+    const toggleBox = (await bar.getByRole('button', { name: 'Other decisions' }).boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(toggleBox.y + toggleBox.height);
+    expect(Math.abs(box.x + box.width - (toggleBox.x + toggleBox.width))).toBeLessThanOrEqual(2);
+    // A click outside it closes it
+    await page.mouse.click(box.x - 40, box.y + box.height + 40);
+    await expect(form).toHaveCount(0);
   });
 
   test('a Submit review form left open is there again on its tab; Settings stays open across a switch', async ({

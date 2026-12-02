@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Popover } from 'bits-ui';
   import { onDestroy, tick, untrack, type Snippet } from 'svelte';
   import type { ReviewSection } from '../address';
   import CompMd from '../documents/CompMd.svelte';
@@ -913,138 +914,171 @@
         {#if actionable && onpoke}
           <!-- A poke (ATM-611): a nudge its agent hears and answers, saying where the review stands -->
           <div class="review-submit-anchor">
-            <button
-              class="review-button"
-              id="review-poke"
-              aria-expanded={poking}
-              title="Nudge its agent: it answers, saying where the review stands"
-              onclick={() => (poking = !poking)}><Icon name="bell" size={15} /> Poke</button
-            >
-            {#if poking}
-              <form
-                class="review-submit review-poke"
-                aria-label="Poke"
-                onsubmit={(e) => {
-                  e.preventDefault();
-                  void poke();
-                }}
-              >
-                <textarea
-                  id="review-poke-body"
-                  bind:value={pokeText}
-                  rows="2"
-                  placeholder="A message (optional)"
-                  aria-label="Poke message"
-                  {@attach focusOnShow}></textarea>
-                {#if pokeRefused}<p class="review-poke-problem" role="alert">{pokeRefused}</p>{/if}
-                <div class="review-actions">
-                  <button type="button" class="review-button" onclick={() => (poking = false)}>Cancel</button>
-                  <button type="submit" class="review-button primary" disabled={busy}>Poke</button>
-                </div>
-              </form>
-            {/if}
+            <Popover.Root bind:open={poking}>
+              <Popover.Trigger>
+                {#snippet child({ props })}
+                  <button
+                    {...props}
+                    class="review-button"
+                    id="review-poke"
+                    title="Nudge its agent: it answers, saying where the review stands"
+                    ><Icon name="bell" size={15} /> Poke</button
+                  >
+                {/snippet}
+              </Popover.Trigger>
+              {@render floatingForm(pokeForm)}
+            </Popover.Root>
           </div>
         {/if}
         {#if actionable}
           <div class="review-submit-anchor">
-            {#if !approveBlocked}
-              <div class="review-split-button">
-                <button
-                  class="review-button primary approve"
-                  id="review-approve"
-                  disabled={busy}
-                  title="Every comment is resolved"
-                  onclick={() => submit('approve')}><Icon name="check" size={15} /> Approve</button
-                >
-                <button
-                  class="review-button primary approve more"
-                  aria-label="Other decisions"
-                  aria-expanded={submitting}
-                  onclick={() => (submitting = !submitting)}><Icon name="chevron-down" size={15} /></button
-                >
-              </div>
-            {:else}
-              <button
-                class="review-button primary review-submit-toggle"
-                aria-expanded={submitting}
-                onclick={() => (submitting = !submitting)}
-                >{sentBack && pendingDrafts ? 'Publish comments' : 'Submit review'}{#if pendingDrafts}<span
-                    class="review-pending"
-                    id="review-pending"
-                    title="Your drafts, sent with your review">{pendingDrafts}</span
-                  >{/if}
-                <Icon name="chevron-down" size={15} /></button
-              >
-            {/if}
-            {#if submitting}
-              <section class="review-submit" aria-label="Submit">
-                <h2 class="review-submit-title">Finish your review</h2>
-                {#if pendingLabel}<p class="review-pending-note" id="review-pending-note">
-                    <Icon name="pencil" size={13} />
-                    {pendingLabel}
-                  </p>{/if}
-                <textarea
-                  id="review-summary-body"
-                  bind:value={summary}
-                  rows="4"
-                  placeholder={pendingDrafts
-                    ? 'A summary of your review (optional)'
-                    : 'A summary of your review (needed to comment)'}
-                  aria-label="Summary"
-                  {@attach focusOnShow}></textarea>
-                <div class="review-actions">
-                  <!-- Each decision as atm's rules allow it (ATM-723): a live review isn't sent back, nor one sent back
-                     already (CR-2: more words are published as comments) -->
-                  {#if page.can.comment.ok}
-                    <button
-                      class="review-button"
-                      data-decision="comment"
-                      disabled={busy || (!summary.trim() && !pendingDrafts)}
-                      onclick={() => submit('comment')}>{sentBack ? 'Publish comments' : 'Comment'}</button
-                    >
-                  {/if}
-                  {#if page.can.request_changes.ok}
-                    <button
-                      class="review-button danger"
-                      data-decision="request_changes"
-                      disabled={busy}
-                      onclick={() => submit('request_changes')}>Request changes</button
-                    >
-                  {:else if live && page.can.close.ok && onclose}
-                    <!-- A live review's reviewer ends it unapproved by closing it; its author ends it with a round -->
-                    <button
-                      class="review-button danger"
-                      data-decision="close"
-                      disabled={busy || !summary.trim()}
-                      title="End it without approval; the summary says why"
-                      onclick={() => {
-                        onclose(summary.trim());
-                        submitting = false;
-                      }}>Close review</button
-                    >
-                  {/if}
-                  <!-- Disabled, saying why, while the rules would refuse it (ATM-601): the reason on the wrapper, as a
-                     disabled button shows no tooltip in every engine, and as its description for screen readers -->
-                  <span class="review-approve-wrap" title={approveBlocked ?? undefined}>
-                    <button
-                      class="review-button primary"
-                      data-decision="approve"
-                      disabled={busy || !!approveBlocked}
-                      aria-describedby={approveBlocked ? 'review-approve-why' : undefined}
-                      onclick={() => submit('approve')}><Icon name="check" size={14} /> Approve</button
-                    >
-                  </span>
+            <Popover.Root bind:open={submitting}>
+              {#if !approveBlocked}
+                <div class="review-split-button">
+                  <button
+                    class="review-button primary approve"
+                    id="review-approve"
+                    disabled={busy}
+                    title="Every comment is resolved"
+                    onclick={() => submit('approve')}><Icon name="check" size={15} /> Approve</button
+                  >
+                  <Popover.Trigger>
+                    {#snippet child({ props })}
+                      <button {...props} class="review-button primary approve more" aria-label="Other decisions"
+                        ><Icon name="chevron-down" size={15} /></button
+                      >
+                    {/snippet}
+                  </Popover.Trigger>
                 </div>
-                {#if approveBlocked}
-                  <p class="review-approve-why" id="review-approve-why">
-                    <Icon name="info" size={13} />
-                    {approveBlocked}
-                  </p>
-                {/if}
-              </section>
-            {/if}
+              {:else}
+                <Popover.Trigger>
+                  {#snippet child({ props })}
+                    <button {...props} class="review-button primary review-submit-toggle"
+                      >{sentBack && pendingDrafts ? 'Publish comments' : 'Submit review'}{#if pendingDrafts}<span
+                          class="review-pending"
+                          id="review-pending"
+                          title="Your drafts, sent with your review">{pendingDrafts}</span
+                        >{/if}
+                      <Icon name="chevron-down" size={15} /></button
+                    >
+                  {/snippet}
+                </Popover.Trigger>
+              {/if}
+              {@render floatingForm(submitForm)}
+            </Popover.Root>
           </div>
         {/if}
+        {#snippet submitForm(props: Record<string, unknown>)}
+          <section {...props} class="review-submit floating" aria-label="Submit">
+            <h2 class="review-submit-title">Finish your review</h2>
+            {#if pendingLabel}<p class="review-pending-note" id="review-pending-note">
+                <Icon name="pencil" size={13} />
+                {pendingLabel}
+              </p>{/if}
+            <textarea
+              id="review-summary-body"
+              bind:value={summary}
+              rows="4"
+              placeholder={pendingDrafts
+                ? 'A summary of your review (optional)'
+                : 'A summary of your review (needed to comment)'}
+              aria-label="Summary"
+              {@attach focusOnShow}></textarea>
+            <div class="review-actions">
+              <!-- Each decision as atm's rules allow it (ATM-723): a live review isn't sent back, nor one sent back
+                     already (CR-2: more words are published as comments) -->
+              {#if page.can.comment.ok}
+                <button
+                  class="review-button"
+                  data-decision="comment"
+                  disabled={busy || (!summary.trim() && !pendingDrafts)}
+                  onclick={() => submit('comment')}>{sentBack ? 'Publish comments' : 'Comment'}</button
+                >
+              {/if}
+              {#if page.can.request_changes.ok}
+                <button
+                  class="review-button danger"
+                  data-decision="request_changes"
+                  disabled={busy}
+                  onclick={() => submit('request_changes')}>Request changes</button
+                >
+              {:else if live && page.can.close.ok && onclose}
+                <!-- A live review's reviewer ends it unapproved by closing it; its author ends it with a round -->
+                <button
+                  class="review-button danger"
+                  data-decision="close"
+                  disabled={busy || !summary.trim()}
+                  title="End it without approval; the summary says why"
+                  onclick={() => {
+                    onclose(summary.trim());
+                    submitting = false;
+                  }}>Close review</button
+                >
+              {/if}
+              <!-- Disabled, saying why, while the rules would refuse it (ATM-601): the reason on the wrapper, as a
+                     disabled button shows no tooltip in every engine, and as its description for screen readers -->
+              <span class="review-approve-wrap" title={approveBlocked ?? undefined}>
+                <button
+                  class="review-button primary"
+                  data-decision="approve"
+                  disabled={busy || !!approveBlocked}
+                  aria-describedby={approveBlocked ? 'review-approve-why' : undefined}
+                  onclick={() => submit('approve')}><Icon name="check" size={14} /> Approve</button
+                >
+              </span>
+            </div>
+            {#if approveBlocked}
+              <p class="review-approve-why" id="review-approve-why">
+                <Icon name="info" size={13} />
+                {approveBlocked}
+              </p>
+            {/if}
+          </section>
+        {/snippet}
+        {#snippet pokeForm(props: Record<string, unknown>)}
+          <form
+            {...props}
+            class="review-submit review-poke floating"
+            aria-label="Poke"
+            onsubmit={(e) => {
+              e.preventDefault();
+              void poke();
+            }}
+          >
+            <textarea
+              id="review-poke-body"
+              bind:value={pokeText}
+              rows="2"
+              placeholder="A message (optional)"
+              aria-label="Poke message"
+              {@attach focusOnShow}></textarea>
+            {#if pokeRefused}<p class="review-poke-problem" role="alert">{pokeRefused}</p>{/if}
+            <div class="review-actions">
+              <button type="button" class="review-button" onclick={() => (poking = false)}>Cancel</button>
+              <button type="submit" class="review-button primary" disabled={busy}>Poke</button>
+            </div>
+          </form>
+        {/snippet}
+        <!-- A decision's form, or a poke's (ATM-863): Bits UI's popover, drawn at the page's top level under its button,
+             not inside the bar that holds the button. Tab-focused, that bar is the app's title bar, where the app drew
+             none of it though its button said open. It stays until it is used, canceled, or closed with Escape or a
+             click outside it -->
+        {#snippet floatingForm(form: Snippet<[Record<string, unknown>]>)}
+          <Popover.Portal>
+            <Popover.Content
+              side="bottom"
+              align="end"
+              sideOffset={6}
+              preventScroll={false}
+              trapFocus={false}
+              onOpenAutoFocus={(e) => e.preventDefault()}
+            >
+              {#snippet child({ props, wrapperProps })}
+                <div {...wrapperProps}>{@render form(props)}</div>
+              {/snippet}
+            </Popover.Content>
+          </Popover.Portal>
+        {/snippet}
       </div>
     {/snippet}
     <div class="review-top-row review-bar">
@@ -1735,6 +1769,14 @@
     border-radius: var(--radius-lg);
     background: var(--surface);
     box-shadow: 0 12px 36px color-mix(in srgb, var(--overlay) 45%, transparent);
+  }
+  /* Placed by Bits UI's wrapper under its button, over the app's title bar (z-index 50), which the wrapper takes from
+     it (ATM-863) */
+  .review-submit.floating {
+    position: relative;
+    top: auto;
+    right: auto;
+    z-index: 60;
   }
   .review-submit-title,
   .review-card-title {
