@@ -1079,9 +1079,9 @@
               }}
             >
               {#if live}<option value="now">Now, as it is being made</option>{/if}
-              {#each rounds as n (n)}<option value={String(n)}
-                  >{n} of {rounds.length}{n === unseen.round ? ' (new)' : ''}</option
-                >{/each}
+              <!-- A new round is offered by the button beside it, not by a longer option: the picker keeps its width, so
+                   the bar never wraps under the reader (ATM-866) -->
+              {#each rounds as n (n)}<option value={String(n)}>{n} of {rounds.length}</option>{/each}
             </select>
           </label>
           {#if unseen.round !== null}<button
@@ -1798,11 +1798,36 @@
     font-size: var(--text-xs);
     font-weight: 600;
   }
+  /* Over the Round picker's top corner, taking no room in the tools either (ATM-866): an agent's new round never makes
+     the bar wrap under the reader */
   .review-new-round {
+    position: absolute;
+    top: 0;
+    left: 0;
+    margin: 0;
+    transform: translateY(-70%);
+    line-height: 1.4;
+    white-space: nowrap;
     cursor: pointer;
+  }
+  /* On a tab, over its top corner, taking no room (ATM-866): appearing while the page is read (an agent's reply), it
+     never makes the bar wrap, which moved the document down under the reader */
+  .review-tabs button {
+    position: relative;
+  }
+  .review-tabs .review-new {
+    position: absolute;
+    top: 0;
+    right: 0;
+    margin: 0;
+    transform: translate(25%, -35%);
+    line-height: 1.4;
+    white-space: nowrap;
+    pointer-events: none;
   }
   /* The Diffs tab's tools */
   .review-tools {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;

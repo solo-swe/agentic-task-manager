@@ -2020,6 +2020,87 @@ test.describe('the diff viewer on a review’s page', () => {
     },
   );
 
+  // ATM-866: reviewing a document, an agent's reply arriving moved the page and could lose what was being written
+  test(
+    'Rendered: an agent’s reply arriving keeps the scroll, a comment being written and a reply being written',
+    WEBKIT_TOO,
+    async ({ page, tasksServer }) => {
+      const chain = (id: string, lines: [number, number], body: string) => ({
+        id,
+        anchor: { round: 3, path: 'docs/plan.md', side: 'new', lines, quote: null },
+        comments: [{ ...comment(`c-${id}`, body) }],
+        placed: lines,
+        drifted: null,
+      });
+      const chains = [chain('t5', [5, 5], 'Why this ending?')];
+      const view_ = { round: 3, against: null, files: [file('docs/plan.md', PATCH_D)] };
+      await openReviews(page, tasksServer);
+      tasksServer.setReview('CR-2', reviewPage({ chains, view: view_ }));
+      await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/plan.md'));
+      const view = diffOf(page, 'docs/plan.md');
+      await expect(view.locator('.diff-line').first()).toBeVisible();
+      await page.getByRole('button', { name: 'Rendered' }).click();
+      const newSide = view.locator('.diff-pane.diff-new');
+      await expect(newSide.locator('[data-chain="t5"]')).toBeVisible();
+      // A reply half written on the chain, and a new comment half written on line 3, its cursor inside it
+      await newSide.locator('[data-chain="t5"]').getByRole('button', { name: 'Reply' }).click();
+      const reply = newSide.getByLabel('Reply to Ana');
+      await reply.fill('Half a reply');
+      await newSide.locator('.doc-gutter-lines [data-line="3"]').hover();
+      await newSide.getByRole('button', { name: 'Comment on line 3' }).click();
+      const box = newSide.locator('.doc-balloon[data-balloon="new"] .diff-composer textarea');
+      await box.fill('Half a comment');
+      await box.press('ArrowLeft');
+      const caret = 'Half a comment'.length - 1;
+      const ending = newSide.locator('.compmd-page p', { hasText: 'New ending.' });
+      const before = (await ending.boundingBox())!.y;
+      // The agent replies on the chain (the page as atm then serves it, asked again)
+      const replied = chain('t5', [5, 5], 'Why this ending?');
+      replied.comments.push({ ...comment('c-t5-2', 'It closes the plan.'), author: 'claude:b' });
+      tasksServer.setReview(
+        'CR-2',
+        reviewPage({
+          review: { ...header(2), updated: '2026-11-19T12:00:00Z' },
+          chains: [replied],
+          view: view_,
+        }),
+      );
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(newSide.locator('[data-chain="t5"]')).toContainText('It closes the plan.');
+      // Nothing moved under the reader (the tabs' "new" badges take no room); both boxes kept their text, the comment
+      // its focus and cursor
+      expect(Math.abs((await ending.boundingBox())!.y - before)).toBeLessThan(2);
+      await expect(reply).toHaveValue('Half a reply');
+      await expect(box).toHaveValue('Half a comment');
+      await expect(box).toBeFocused();
+      expect(await box.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([
+        caret,
+        caret,
+      ]);
+      // Then a new round from the agent: offered, and still nothing moves
+      const withRound = reviewPage({
+        review: { ...header(2), updated: '2026-11-19T12:05:00Z' },
+        chains: [replied],
+        view: view_,
+      });
+      tasksServer.setReview('CR-2', {
+        ...withRound,
+        rounds: [1, 2, 3, 4].map((number) => ({ number, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' })),
+      });
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(page.locator('#review-new-round')).toHaveText('Round 4 new');
+      expect(Math.abs((await ending.boundingBox())!.y - before)).toBeLessThan(2);
+      await expect(box).toHaveValue('Half a comment');
+      // The offer is whole and can be pressed: the element under its middle is itself
+      expect(
+        await page.locator('#review-new-round').evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        }),
+      ).toBe(true);
+    },
+  );
+
   // ATM-692 (Hakan): the numbers in the margin are subtle gray, a changed line's only a little darker (it was bold blue);
   // a row of several lines (a paragraph's two short lines on one visual line) shows its first, not a range
   test('Rendered: line numbers subtle gray, a changed one a little darker; a row of several lines shows its first', async ({
