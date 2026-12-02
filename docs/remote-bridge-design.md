@@ -53,7 +53,7 @@ the CLI), and the mobile app itself (Q4).
 ```mermaid
 flowchart LR
   subgraph local["The user's machine"]
-    APP["atm app (Tauri)<br/>dashboard"] --> CL["corridor::Client&lt;AtmLink&gt;"]
+    APP["atm app (Tauri)<br/>dashboard"] --> CL["corridor::Client&lt;AtmProtocol&gt;"]
     APP --> LLIB["atm-lib<br/>(local projects)"]
     CL -- "stdin / stdout pipes" --> SSH["ssh"]
   end
@@ -71,12 +71,12 @@ flowchart LR
 
 ## 2. atm's protocol
 
-A crate both halves depend on (`atm-link`, on `atm-common`'s types) implements `corridor::Protocol`:
+A crate both halves depend on, `crates/atm-corridor-protocol` (on `atm-common`'s types), implements `corridor::Protocol`:
 
 ```rust
-pub struct AtmLink;
+pub struct AtmProtocol;
 
-impl corridor::Protocol for AtmLink {
+impl corridor::Protocol for AtmProtocol {
     const NAME: &'static str = "atm";
     const VERSION: u32 = 1;      // both sides of an atm release match; bumped when a message changes
     type Call = Call;
@@ -158,7 +158,7 @@ corridor's own rules (host keys, credentials, fixed commands, checksums, frame l
 
 Every place the dashboard or the app reads or changes a project today, from the routes in
 [multi-project-api.md](multi-project-api.md) §2 and the app's commands, mapped to the corridor stream that carries
-it for a project on another machine. Message names are illustrative until the `atm-link` task fixes them. On the host,
+it for a project on another machine. Message names are illustrative until the `atm-corridor-protocol` task fixes them. On the host,
 each is answered by the same atm-lib function that answers the route and the app's command today.
 
 ### 6.1 Projects, search, stats and the timeline
@@ -255,7 +255,7 @@ each is answered by the same atm-lib function that answers the route and the app
 
 Once corridor's first tasks are in (its wire, host and client halves, and `OpenSsh`):
 
-1. **`atm-link`:** the protocol crate, its `Call`, `Reply`, `Watch` and `Change` from §6, on `atm-common`'s types.
+1. **`atm-corridor-protocol`:** the protocol crate, its `Call`, `Reply`, `Watch` and `Change` from §6, on `atm-common`'s types.
 2. **The host program:** `atm corridor`, the handler over atm-lib for every row of §6, the watcher's events as
    subscriptions; its unit tests and the CLI suite's.
 3. **The app's client:** one `corridor::Client` per remote machine, the app's commands answered from a remote project
