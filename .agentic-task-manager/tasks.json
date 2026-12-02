@@ -22482,14 +22482,14 @@
       "description": "While reviewing a document, when an agent replies to a comment, the review page jumps to another scroll position, and sometimes a comment that was half written is lost.\n\n## Change\nFind why a refresh of the review page (the poll, or the app's change event, bringing the agent's reply) resets the view: the page or a document's diff being drawn anew (a `{#key}`, a loading state that unmounts it, CompMD re-rendering the document), rather than updated in place. Fix it so a refresh:\n- keeps the scroll position (the same line at the same height, as `detail.spec.ts`'s auto-refresh test does for the details panel);\n- keeps every open composer, edit and reply box with its text and caret, and the Submit review form;\n- shows the new reply where it belongs without moving what the user is reading.\n\nATM-863 (the Submit review form closing at once in the tab-focused layout) may be the same cause: check it there too, and say so on both tasks if it is.\n\n## Tests\ne2e specs on a document's review, in both layouts: scrolled to a comment, a reply arrives (the fixture's page swapped, then a refresh), and the scroll position, a half-written new comment and a half-written reply stay as they were. Tag them `@webkit`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/",
         "dashboard/tests/e2e/reviews.spec.ts"
       ],
       "created_at": "2026-12-02T07:28:30Z",
-      "updated_at": "2026-12-02T07:49:58Z",
+      "updated_at": "2026-12-02T08:05:29Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22510,10 +22510,25 @@
           "kind": "note",
           "text": "From ATM-863: a refresh moving the review’s updated emptied the Submit summary (fixed there). The form closing at once in tab-focused wasn’t reproduced in the e2e harness: check whether this task’s refresh path explains it.",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-02T08:05:29Z",
+          "kind": "review",
+          "text": "CR-245: A reply arriving no longer moves the document: the bar never wraps on news",
+          "by": "claude:c8e6a7cf"
         }
       ],
       "started_at": "2026-12-02T07:49:58Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "767ff2eea26ebd3a2e3a40f3c2e669a77bd1b4a1",
+      "code_reviews": [
+        {
+          "id": "01a235c9-84a3-7462-a672-46990e4b8a92",
+          "ref": "CR-245"
+        }
+      ],
+      "review_requested_at": "2026-12-02T08:05:29Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a235ab-7bcf-73fc-8f49-14058415bf1c",
