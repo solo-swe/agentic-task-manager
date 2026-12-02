@@ -7,7 +7,7 @@ tasks = ["ATM-821"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T01:02:52Z
-updated = 2026-12-02T06:24:22Z
+updated = 2026-12-02T06:30:07Z
 +++
 
 The design for IN-19's library crate: a remote bridge over SSH, modeled on herdr mobile's `herdr-host`. I read herdr mobile's published docs (README, HOST_PROTOCOL.md); it's GPL-3.0, so we take its ideas, never its code.
