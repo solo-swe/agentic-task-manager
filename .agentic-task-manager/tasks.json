@@ -1758,12 +1758,6 @@
         "start": "2026-12-02T00:37:15Z"
       },
       {
-        "id": "Corridor",
-        "state": "planned",
-        "goal": "The corridor crate: SSH and Tailscale routes, the wire, the host and client halves, installing (docs/corridor-design.md)",
-        "due": "2026-12-07"
-      },
-      {
         "id": "ATM Remote Projects",
         "state": "planned",
         "goal": "atm on corridor and the remote projects UX: projects from another machine in a workspace (docs/remote-bridge-design.md)",
@@ -2162,7 +2156,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 861,
+    "next_number": 862,
     "review": "async"
   },
   "tasks": [
@@ -23091,16 +23085,16 @@
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:53:30Z",
+      "updated_at": "2026-12-02T06:56:53Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
           "sprint": "Corridor",
-          "from": "2026-12-02T06:43:28Z"
+          "from": "2026-12-02T06:43:28Z",
+          "to": "2026-12-02T06:56:53Z"
         }
       ],
-      "sprint": "Corridor",
       "review": "async",
       "with": "user",
       "number": 848,
@@ -23131,16 +23125,16 @@
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:53:30Z",
+      "updated_at": "2026-12-02T06:56:53Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
           "sprint": "Corridor",
-          "from": "2026-12-02T06:43:28Z"
+          "from": "2026-12-02T06:43:28Z",
+          "to": "2026-12-02T06:56:53Z"
         }
       ],
-      "sprint": "Corridor",
       "review": "async",
       "number": 849,
       "skipped_at": "2026-12-02T06:53:30Z",
@@ -23170,16 +23164,16 @@
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:53:30Z",
+      "updated_at": "2026-12-02T06:56:53Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
           "sprint": "Corridor",
-          "from": "2026-12-02T06:43:28Z"
+          "from": "2026-12-02T06:43:28Z",
+          "to": "2026-12-02T06:56:53Z"
         }
       ],
-      "sprint": "Corridor",
       "review": "async",
       "number": 850,
       "skipped_at": "2026-12-02T06:53:30Z",
@@ -23209,16 +23203,16 @@
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:53:31Z",
+      "updated_at": "2026-12-02T06:56:53Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
           "sprint": "Corridor",
-          "from": "2026-12-02T06:43:28Z"
+          "from": "2026-12-02T06:43:28Z",
+          "to": "2026-12-02T06:56:53Z"
         }
       ],
-      "sprint": "Corridor",
       "review": "async",
       "number": 851,
       "skipped_at": "2026-12-02T06:53:31Z",
@@ -23248,16 +23242,16 @@
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:53:31Z",
+      "updated_at": "2026-12-02T06:56:53Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
           "sprint": "Corridor",
-          "from": "2026-12-02T06:43:28Z"
+          "from": "2026-12-02T06:43:28Z",
+          "to": "2026-12-02T06:56:53Z"
         }
       ],
-      "sprint": "Corridor",
       "review": "async",
       "number": 852,
       "skipped_at": "2026-12-02T06:53:31Z",
@@ -23287,16 +23281,16 @@
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:53:31Z",
+      "updated_at": "2026-12-02T06:56:53Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
           "sprint": "Corridor",
-          "from": "2026-12-02T06:43:28Z"
+          "from": "2026-12-02T06:43:28Z",
+          "to": "2026-12-02T06:56:53Z"
         }
       ],
-      "sprint": "Corridor",
       "review": "async",
       "number": 853,
       "skipped_at": "2026-12-02T06:53:31Z",
@@ -23327,16 +23321,16 @@
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:53:31Z",
+      "updated_at": "2026-12-02T06:56:53Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
           "sprint": "Corridor",
-          "from": "2026-12-02T06:43:28Z"
+          "from": "2026-12-02T06:43:28Z",
+          "to": "2026-12-02T06:56:53Z"
         }
       ],
-      "sprint": "Corridor",
       "review": "async",
       "number": 854,
       "skipped_at": "2026-12-02T06:53:31Z",
@@ -23367,16 +23361,16 @@
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:53:32Z",
+      "updated_at": "2026-12-02T06:56:53Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
           "sprint": "Corridor",
-          "from": "2026-12-02T06:43:28Z"
+          "from": "2026-12-02T06:43:28Z",
+          "to": "2026-12-02T06:56:53Z"
         }
       ],
-      "sprint": "Corridor",
       "review": "async",
       "number": 855,
       "skipped_at": "2026-12-02T06:53:32Z",
@@ -23410,16 +23404,16 @@
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:53:32Z",
+      "updated_at": "2026-12-02T06:56:53Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
           "sprint": "Corridor",
-          "from": "2026-12-02T06:43:28Z"
+          "from": "2026-12-02T06:43:28Z",
+          "to": "2026-12-02T06:56:53Z"
         }
       ],
-      "sprint": "Corridor",
       "review": "async",
       "with": "user",
       "number": 856,
@@ -23574,6 +23568,41 @@
       "number": 860,
       "components": [
         "docs"
+      ]
+    },
+    {
+      "id": "01a2358b-4c7b-73a3-be1a-5dc609807a2a",
+      "name": "atm task deps shows another project's dependencies as missing",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "cli"
+      ],
+      "description": "`atm task deps ATM-857` prints `f74be132:01a23587-… (missing)` for its two dependencies on corridor's COR-5 and COR-6, though corridor is a registered project and both tasks exist there. `atm task details ATM-857` shows them correctly (`COR-5 (todo)`), and the loop treats ATM-857 as waiting, so only `task deps` is wrong.\n\n## Cause\n`task_dependencies` (`crates/atm-lib/src/query.rs`) looks a dependency up in this project only. A dependency written `<project id>:<UUID>` (ADR-007 §7, `task.schema.json`'s `dependencies`) isn't resolved through the registered projects, as `task details`' view and the readiness check already do.\n\n## Change\n- `task_dependencies` resolves another project's dependency the way `task details` does: its key (`COR-5`) and status, and `missing` only when the project isn't registered, can't be opened, or has no such task.\n- `waited_on_by` stays this project's tasks.\n- `atm task deps --json` gives the key, as `details --json` does.\n\n## Tests\natm-lib unit tests for each case: a local dependency, another registered project's task (todo, done, archived), an unregistered project, a project that can't be opened, a task the other project doesn't have. A CLI scenario with two registered projects in `tests/scripts/`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/query.rs",
+        "crates/atm-cli/src/commands/task.rs",
+        "tests/scripts/"
+      ],
+      "created_at": "2026-12-02T06:57:31Z",
+      "updated_at": "2026-12-02T06:57:34Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Workspaces and Designs",
+          "from": "2026-12-02T06:57:31Z"
+        }
+      ],
+      "sprint": "Workspaces and Designs",
+      "review": "async",
+      "number": 861,
+      "components": [
+        "cli"
       ]
     }
   ]
