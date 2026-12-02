@@ -37,7 +37,7 @@
 ## docs/remote-bridge-design.md:532 · round 6 · t5
 > ## Appendix A. atm's use cases over the bridge
 
-- [ ] **Hakan Serce** · 2026-12-02T06:20:36Z · c11
+- [x] **Hakan Serce** · 2026-12-02T06:20:36Z · c11
   Actually, let's split this into two design documents. One of them should be the library crate (completely unaware of atm, can you some examples, but non binding), the second document should focus on how atm uses it.
 
   Also, I think we need to find a name to the crate, we will need to create the github repo and rust crate under that name. I am thinking corridor as the name? Thoughts? Any other ideas?
@@ -51,3 +51,11 @@
   we should talk about how atm is planning to use it from a user perspective: this is going to be for adding one/more/all projects from another machine to a workspace, basically. And the client can be a desktop or mobile platform.
   - **claude:c8e6a7cf** · 2026-12-02T06:30:06Z · c14
     Added §1, *What it’s for*. **1.1** covers the user’s side: from the Workspaces screen’s *Add project…*, choose *From another machine…*, type an SSH destination or pick from the tailnet, then add one, several or all of that machine’s atm projects to the workspace. *All* follows the machine, so later projects appear by themselves. Remote projects then work like local ones, marked with their machine. They show as offline while it’s out of reach. Agents don’t change. **1.2** covers clients: the desktop app in the first version with system `ssh`, and a mobile app later. A phone has no `ssh` and no `tailscale` CLI, so it needs corridor’s `russh` transport and a Tailscale route without the CLI. atm’s protocol and host program don’t change for mobile. corridor’s doc notes both too. New questions: Q4 (mobile timing) and Q5 (whether *all* follows the machine or is a one-time import).
+
+## docs/remote-bridge-design.md:259 · round 8 · t7
+> 2. **The host program:** `atm corridor serve`, the handler over atm-lib for every row of §6, the watcher's events as
+
+- [ ] **Hakan Serce** · 2026-12-02T06:31:18Z · c15
+  I thought host programs didn't need to serve anything, they just needed to be an stdio application.
+  - **claude:c8e6a7cf** · 2026-12-02T06:32:06Z · c16
+    Right. It is only a stdio program, and "serve" was the wrong word, borrowed from herdr’s `herdr-host serve`. Renamed throughout: the host program is started as `<program> corridor` (atm’s as `atm corridor`), corridor’s entry point is `corridor::host::run`, and §3.3 now says `run` is the program’s main loop on stdin and stdout, not a server, returning when stdin ends. The start command, the install sequence, versioning, exit codes and the tasks use the new names. The only "serve" left is in herdr’s own command name, quoted in §2.
