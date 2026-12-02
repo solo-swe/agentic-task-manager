@@ -1,0 +1,15 @@
+## docs/remote-projects-design.md:91 · round 1 · t1
+> ### 3.2 Choosing the machine
+
+- [ ] **Hakan Serce** · 2026-12-02T07:23:20Z · c1
+  Do we need to explicitly choose ssh vs tailscale? In herdr mobile for instance, the only questions are host (ip.hostname/tailscale host name), username, port.
+  - **claude:c8e6a7cf** · 2026-12-02T07:25:58Z · c3
+    No: one form now, with host, user and port, as herdr mobile does it (§3.2, new wireframe). The host is anything `ssh` takes: a name, an address, a `~/.ssh/config` alias, or a tailnet machine’s name or 100.x address. atm picks the route. If the `tailscale` CLI is there and the host is a tailnet machine with Tailscale SSH on, it uses the Tailscale route (host key vouched for, check-mode approval). Otherwise it uses plain SSH. `machines.json` keeps host, user, port and the route it found, and *Reconnect* looks the route up again. corridor needs a `Target::host(host, user, port)` that resolves its route. I left that as COR-IN-1 in corridor’s inbox, and task 3 waits on it.
+
+## docs/remote-projects-design.md:93 · round 1 · t2
+> ```wireframe {alt="The Add machine dialog: an SSH tab with a destination field, and a Tailscale tab listing the tailnet's machines"}
+
+- [ ] **Hakan Serce** · 2026-12-02T07:24:24Z · c2
+  Also we do not need to list what is available in tailscale (although it would be amazing if this is doable fast enough), meaning iwithout too much effort.
+  - **claude:c8e6a7cf** · 2026-12-02T07:26:00Z · c4
+    Agreed: listing the tailnet is no longer a step. The host field offers suggestions only as a convenience, and only when they come quickly. The tailnet’s online machines come from one local call to `tailscaled` (`tailscale status --json`, usually tens of milliseconds), and `~/.ssh/config`’s Host aliases from a file read. Each is asked once when the dialog opens, with a limit of about 300 ms. A missing, slow or failing source is left out without a word, and the field works the same. That keeps the effort small: no polling and no tailnet UI.
