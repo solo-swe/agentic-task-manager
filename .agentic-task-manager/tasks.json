@@ -22507,7 +22507,7 @@
       "description": "GitHub reports 4 open Dependabot alerts on `main` (1 critical, 1 high, 2 moderate). Fix each one, or show why it can't be fixed yet.\n\n## The alerts\n| Package | Severity | Advisory | Where | Fixed in |\n|---|---|---|---|---|\n| `cross-spawn` | critical | GHSA-ghv9-86vm-4v8m | `dashboard/pnpm-lock.yaml`, transitive dev | 7.1.0 (6.0.7 on 6.x) |\n| `minimatch` | high | GHSA-cf2h-pxjq-68xw | `dashboard/pnpm-lock.yaml`, transitive dev | 11.0.7 |\n| `minimatch` | moderate | GHSA-c859-jr93-m5j4 | `dashboard/pnpm-lock.yaml`, transitive dev | 11.0.8 |\n| `glib` | moderate | GHSA-wrw7-89jp-8q8g | `Cargo.lock`, through Tauri's GTK stack (Linux) | 0.20.0 |\n\n## Change\n- npm: update the direct dependencies that pull them in, if their new releases carry the fixed versions. Otherwise pin the fixed versions as overrides in `dashboard/pnpm-workspace.yaml`, with a comment naming the advisory, as the existing pins do. Then `pnpm install`, so the lockfile is updated on purpose.\n- `glib`: check whether the Tauri and GTK versions atm uses allow `glib` 0.20 (`cargo tree -i glib`). If they don't, keep the version, write down why (what pulls it in, and whether atm's code reaches the vulnerable API), and put the dismissal reason in the review for Hakan. Dismissing the alert on GitHub is Hakan's call.\n- `cargo deny check` stays green.\n\n## Checks\n`pnpm run check`, the unit tests, the functional e2e suite, and `cargo build` / `cargo test`.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/pnpm-workspace.yaml",
@@ -22515,7 +22515,7 @@
         "Cargo.lock"
       ],
       "created_at": "2026-12-02T00:37:06Z",
-      "updated_at": "2026-12-02T00:37:06Z",
+      "updated_at": "2026-12-02T00:50:13Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22526,7 +22526,9 @@
       ],
       "sprint": "Remote Projects",
       "review": "async",
-      "number": 837
+      "number": 837,
+      "started_at": "2026-12-02T00:50:13Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a2342f-044e-7670-ac47-1bebc6f670b2",

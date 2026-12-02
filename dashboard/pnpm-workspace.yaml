@@ -8,8 +8,11 @@ minimumReleaseAgeExclude:
   - '@compmd/host@0.8.0 || 0.9.0 || 0.10.0 || 0.12.0 || 0.14.0'
 # pnpm's settings for dashboard/ (a single package, not a workspace of several).
 overrides:
-  # GHSA-g3hv-75wg-m249: ESLint and typescript-eslint still ask for 10.x (a development dependency; nothing ships)
-  minimatch: 11.0.1
+  # GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw and GHSA-c859-jr93-m5j4 (ATM-837): ESLint and typescript-eslint still
+  # ask for 10.x (a development dependency; nothing ships)
+  minimatch: 11.0.8
+  # GHSA-ghv9-86vm-4v8m (ATM-837): ESLint asks for 7.0.x (a development dependency; nothing ships)
+  cross-spawn: 7.1.0
 peerDependencyRules:
   allowedVersions:
     # runed (Bits UI's helpers, T-431) names SvelteKit 2 as an optional peer; the dashboard is on SvelteKit 3, and the

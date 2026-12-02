@@ -1763,3 +1763,9 @@ Such a PR adds the threat (with its boundary) and, if it needs one, the invarian
     unsound code anywhere in the tree fails the check. RUSTSEC-2024-0429 is in the ignore list with this reason, as the
     other GTK-only advisories are; it was the only unsound advisory the default had hidden.
   - **The alert on GitHub** is the owner's to dismiss, as "vulnerable code not used".
+  - **Checked again in ATM-837 (2026-12-02):** Tauri 2.12.7 (wry 0.57.1, tao 0.37.2, webkit2gtk 2.0.2, muda 0.20.0)
+    is still on `gtk` 0.18 and `glib` 0.18.5, so nothing changes: the alert stays open for the owner to dismiss.
+- **Dependabot alerts on the dashboard's development dependencies (ATM-837, 2026-12-02):** `cross-spawn` 7.0.6
+  (GHSA-ghv9-86vm-4v8m, critical) and `minimatch` 11.0.1 (GHSA-cf2h-pxjq-68xw, high; GHSA-c859-jr93-m5j4, moderate),
+  both pulled in only by ESLint and typescript-eslint, so they run on developer machines and in CI, never in what
+  ships. Fixed by the overrides in `dashboard/pnpm-workspace.yaml`: `cross-spawn` 7.1.0 and `minimatch` 11.0.8.
