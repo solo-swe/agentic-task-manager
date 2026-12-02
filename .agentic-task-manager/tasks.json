@@ -21445,7 +21445,7 @@
         "crates/atm-common/schema/"
       ],
       "created_at": "2026-12-02T05:29:54Z",
-      "updated_at": "2026-12-02T08:19:22Z",
+      "updated_at": "2026-12-02T08:24:29Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21459,7 +21459,7 @@
       "number": 839,
       "started_at": "2026-12-02T08:11:44Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "7a29f0e5034f008674ce4659f9c5b93e5cd978ef",
+      "commit": "795cd0dac751ea6031af259eb7e98854ab4a646b",
       "code_reviews": [
         {
           "id": "01a235d6-3ccd-7663-b631-f2e69d5ff513",
