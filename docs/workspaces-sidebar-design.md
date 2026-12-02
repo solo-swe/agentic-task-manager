@@ -13,7 +13,7 @@ of the UI: "no new workspace UI", CR-135; IN-11 now asks for one).
 - **A workspace is a space, as in Arc.** In the tab-focused layout each workspace has **its own Pinned and Open tabs**
   and its own New Tab scope. Switching swaps the sidebar's tabs in the same window (§3).
 - **The switcher is a row of icons at the bottom of the sidebar:** one per workspace, its emoji or initial in its
-  color, the current one filled, `+` for a new one (§4).
+  color, the current one filled. `+` opens the Workspaces screen on a new workspace (§4, §5.1.1).
 - **Projects are added and removed in three places** (§5):
   - the **Workspaces screen**: every workspace, the active one chosen there, and the selected one's name, icon, color
     and projects with *Add project…* and Remove. Every layout opens it, the webapp too: *Configure Workspaces…* at the
@@ -74,7 +74,7 @@ window "atm, tab-focused, workspace Work" device=desktop:
       panel:
         text "The page, as today" muted
 annotation "Work's own tabs: Home has others" target="sidebar" position=right
-annotation "Click, ⌃1–9, or swipe sideways with two fingers on the sidebar" target="switcher" position=bottom
+annotation "Click, or swipe sideways with two fingers on the sidebar" target="switcher" position=bottom
 ```
 
 - **Each workspace keeps its own tabs:** Pinned (kept when the app quits) and Open (closed when it quits, as now). The
@@ -97,10 +97,12 @@ annotation "Click, ⌃1–9, or swipe sideways with two fingers on the sidebar" 
 - **One icon per workspace**, in the workspaces' order: its emoji, or its first letter on its color. The current one
   is filled, and its name and project count show under the row. Hovering one shows its name and its *waiting on you*
   count (reviews, questions), so another workspace's work isn't lost from view.
-- **`+`** creates a workspace: a name, an emoji and a color, in a small popover, then the Workspaces screen opens on it (§5.1).
+- **`+`** opens the Workspaces screen on a new workspace (§5.1.1): you name it, choose its look and add its projects
+  there. It's the same form as the screen's *New workspace* and the menu's *New Workspace…*, so there is one way to
+  make a workspace.
 - **More than about 6** (whatever fits the sidebar's width): the rest go into a `⋯` menu at the row's end.
-- **Switching:** a click, `⌃1`–`⌃9` (the Workspaces menu shows them), or a two-finger swipe sideways on the sidebar,
-  as Arc does.
+- **Switching:** a click, or a two-finger swipe sideways on the sidebar, as Arc does. No keyboard shortcuts yet
+  (Hakan, CR-242): they can come later.
 - **Right-click an icon:** *Edit workspace…* (the Workspaces screen, on it), *Move left / right*, *Delete workspace…* (not for `default`).
 - **One workspace only** (most users): the row shows just that one and `+`, so it's discoverable without being in the
   way. The sidebar's hidden rail shows the current workspace's icon at its bottom.
@@ -173,6 +175,45 @@ annotation "A known project, or a folder (the app only)" target="add" position=r
 - **Delete workspace…** asks, says how many projects it lists (they stay in their other workspaces and on disk), and
   closes its tabs. `default` can't be deleted, only renamed in its display name.
 
+#### 5.1.1 A new workspace
+
+The switcher's `+`, the screen's *New workspace* and the menu's *New Workspace…* all open the screen with a new,
+unsaved workspace selected (Hakan asked what `+` opens, CR-242):
+
+```wireframe {alt="The Workspaces screen with a new, unsaved workspace: its name focused, a suggested icon and color, no projects yet"}
+window "Workspaces, a new workspace" device=desktop:
+  row:
+    col 240:
+      section "Workspaces":
+        list:
+          item "💼 Work · 4 projects · active" chevron
+          item "🏠 Home · 2 projects" chevron
+          item "New workspace · not saved" chevron id=draft
+    col fill:
+      header:
+        text "New workspace" bold size=large
+      section "Look":
+        row:
+          input placeholder="Name" id=newname
+          combo "Icon" value="N"
+          combo "Color" value="Green" options="Blue, Green, Orange, Purple, Red, Gray"
+      section "Projects" badge="0":
+        text "No projects yet" muted
+        button "Add project…" id=newadd
+      row:
+        button "Cancel"
+        button "Create" primary id=create
+annotation "The name is focused; the icon is its initial until you pick an emoji, the color the first unused one" target="newname" position=right
+annotation "Disabled until it has a name; creates it and makes it active in this window" target="create" position=top
+```
+
+- **Nothing is written until *Create*.** *Cancel*, or leaving the screen, drops the draft.
+- **The name is required** and unique among the workspaces; the icon and the color are suggested and optional.
+- **Projects are optional too:** a workspace may start empty and get its projects later. Those picked before *Create*
+  are added with it.
+- **After *Create*** the new workspace is active in this window, with an empty sidebar (tab-focused) or the
+  All projects page, and the screen stays open on it.
+
 ### 5.2 New Tab's chooser
 
 The chooser of scope and item (`/new`) lists the workspace's projects. Its last row is **Add project…**, the same
@@ -227,15 +268,14 @@ annotation "Opens the Workspaces screen (§5.1), the same in the app and the web
 
 A new menu in the app's menu bar, between Go and Window:
 
-| Item | Shortcut |
-|---|---|
-| each workspace, the current one checked | `⌃1`–`⌃9` |
-| Next Workspace / Previous Workspace | `⌃→` / `⌃←` |
-| New Workspace… | |
-| Configure Workspaces… (the screen, §5.1) | |
-| Add Project to Workspace… | |
+- each workspace, the current one checked;
+- Next Workspace / Previous Workspace;
+- New Workspace… (§5.1.1);
+- Configure Workspaces… (the screen, §5.1);
+- Add Project to Workspace….
 
-The menu is built by the app from `list_workspaces`, as the Window menu is from its windows.
+No keyboard shortcuts yet (Hakan, CR-242). The menu is built by the app from `list_workspaces`, as the Window menu is
+from its windows.
 
 ## 7. The layouts and the webapp
 
@@ -287,6 +327,11 @@ The menu is built by the app from `list_workspaces`, as the Window menu is from 
 3. **A folder without atm:** *Add project…* offers to set one up there (§5.1).
 4. **Several windows** are supported (T-511): pinned tabs belong to the workspace, open tabs to the window (§3).
 
+## 9a. Decided in round 2 (Hakan, CR-242)
+
+1. **No keyboard shortcuts for workspaces yet** (§4, §6).
+2. **`+` opens the Workspaces screen on a new, unsaved workspace**, the one form for making a workspace (§5.1.1).
+
 ## 10. Implementation tasks
 
 1. **atm-lib and the CLI:** a workspace's `icon` and `color`, its order, `atm workspace edit` and `move`.
@@ -296,9 +341,9 @@ The menu is built by the app from `list_workspaces`, as the Window menu is from 
    (both exceptions to read-only, and a window not tied to a workspace).
 4. **Tabs per workspace:** `app-tabs` keyed by workspace, pinned tabs per workspace shared by windows, open tabs per
    window, the kept-windows file and its migration.
-5. **The sidebar's switcher:** the icon row, the `+` popover, overflow, `⌃1`–`⌃9`, the swipe, right-click; `@webkit`
-   specs.
-6. **The Workspaces screen:** the list, *Make active*, look, projects, *Add project…* (both ways in, setting up a new
-   project from a folder), Remove, prune, Delete; for the app and the webapp.
+5. **The sidebar's switcher:** the icon row, `+` (the screen's new workspace), overflow, the swipe, right-click;
+   `@webkit` specs.
+6. **The Workspaces screen:** the list, a new workspace (§5.1.1), *Make active*, look, projects, *Add project…* (both
+   ways in, setting up a new project from a folder), Remove, prune, Delete; for the app and the webapp.
 7. **The project chooser's *Configure Workspaces…*, New Tab's *Add project…*, and the projects' right-click menu.**
 8. **The Workspaces menu** (Rust, `menu.rs`), and the title bar switcher's icon and color.
