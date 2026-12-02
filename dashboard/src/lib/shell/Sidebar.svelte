@@ -69,7 +69,8 @@
     }
   }
 
-  const sections = $derived(tabSections(appTabs.tabs));
+  // The workspace's tabs, as the window shows them (ATM-842)
+  const sections = $derived(tabSections(appTabs.shown));
   // Each project's color, as All projects' board gives it (ATM-795): the mark at a row's left edge
   const colors = $derived(
     projectColors(

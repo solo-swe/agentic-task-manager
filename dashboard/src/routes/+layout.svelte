@@ -28,7 +28,15 @@
   import { inApp } from '../lib/api/http';
   import { listenForLinks } from '../lib/api/links';
   import { listenForMenu, reportMenuState } from '../lib/api/menu';
-  import { openUrl, reportNeedsYou, restoredTabs, saveTabs } from '../lib/api/shell';
+  import {
+    listenForPins,
+    openUrl,
+    reportNeedsYou,
+    restoredTabs,
+    saveTabs,
+    sharedPins,
+    sharePins,
+  } from '../lib/api/shell';
   import { appTabs } from '../lib/app-tabs.svelte';
   import { sendExternalLink } from '../lib/external-links';
   import { menuStateOf, runMenuAction } from '../lib/menu-actions';
@@ -114,8 +122,15 @@
     if (inApp) {
       // As the app starts, the window's tabs as they were when it last quit (T-518): the active one is shown, and a
       // link the app was started with opens in a new tab of them
-      void restoredTabs().then((restored) => {
-        const back = appTabs.start(addressOf(location), restored);
+      void Promise.all([restoredTabs(), sharedPins()]).then(([restored, pins]) => {
+        appTabs.perWorkspace = dashboard.layout === 'tab';
+        const back = appTabs.start(addressOf(location), restored, pins);
+        // Pinned tabs are the workspace's, shared by the app's windows (ATM-842): a change here is told to the app, one
+        // made in another window comes here
+        appTabs.onPins((workspace, addresses) => void sharePins(workspace, addresses));
+        void listenForPins((workspace, addresses) => appTabs.syncPins(workspace, addresses)).catch((e) =>
+          console.error('Pinned tabs:', e),
+        );
         // Drawn once the router is at the active tab's address (afterNavigate), so the root's page never shows first
         if (back && back !== currentAddress()) {
           startingAt = back;
@@ -147,6 +162,11 @@
   $effect(() => {
     if (inApp && appTabs.tabs.length > 0)
       void saveTabs({ ...appTabs.kept, open_close_on_quit: dashboard.layout === 'tab' });
+  });
+
+  // Tab-focused, the window shows one workspace's tabs at a time (ATM-842); project-focused, all of them
+  $effect(() => {
+    if (inApp) appTabs.perWorkspace = dashboard.layout === 'tab';
   });
 
   // In the atm app, what needs the user: the workspace's count on the app's icon and a notification when it goes up,

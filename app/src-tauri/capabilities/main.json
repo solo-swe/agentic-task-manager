@@ -60,6 +60,9 @@
     "allow-start-dragging",
     "allow-save-tabs",
     "allow-restored-tabs",
+    "allow-pinned-tabs",
+    "allow-set-pinned-tabs",
+    "allow-subscribe-pinned-tabs",
     "allow-reload-window",
     "allow-needs-you",
     "allow-open-url"

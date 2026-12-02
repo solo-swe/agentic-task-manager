@@ -56,7 +56,8 @@ import {
 } from './filters';
 import { dialogOf, withDialog, type DialogId } from './dialogs';
 import { docOf, documentPageAddress, withDoc, type DocumentRef } from './documents';
-import { back, closeTo, currentAddress, entryState, navigate } from './navigation';
+import { back, closeTo, currentAddress, entryState, navigate, rememberScroll, showTab } from './navigation';
+import { appTabs } from './app-tabs.svelte';
 
 /** How many of the document viewer's own history entries lead to this one (0: not the viewer's) */
 function documentDepth(): number {
@@ -852,8 +853,17 @@ export class DashboardState {
   }
 
   /** Show workspace `id` (the switcher): its landing page, a new history entry */
+  /** Show workspace `id`: in the app, tab-focused, its own tabs as the window left them (ATM-842); else this page, in
+   * it */
   openWorkspace(id: string) {
-    if (id !== this.workspace) navigate(withWorkspace(currentAddress(), id));
+    if (id === this.workspace) return;
+    if (inApp && appTabs.perWorkspace) {
+      // The tab left keeps where its page is scrolled, as a tab switch does
+      rememberScroll();
+      if (appTabs.switchTo(id) !== null) showTab();
+      return;
+    }
+    navigate(withWorkspace(currentAddress(), id));
   }
 
   private async fetchAndApply() {

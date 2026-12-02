@@ -1011,6 +1011,13 @@ Three new commands, each on the calling window only (I25), one new file, the app
   **`restored_tabs`** answers the tabs it comes back with, once. **`reload_window`** (ATM-584, the menu's Reload)
   takes no arguments: the calling window comes back with the tabs it last saved (already checked), and loads the
   app's own page (`tasks-dashboard.html` at the window's own origin), never an address the page names.
+- **The pinned tabs are the workspace's** (ATM-842): `windows.json` also keeps each workspace's pinned tabs, and a
+  window names the workspace it shows. **`pinned_tabs`** answers them; **`set_pinned_tabs(workspace, addresses)`**
+  replaces one workspace's, from the calling window: the workspace must be an ID (letters, digits, `.`, `_`, `-`, not
+  starting with `.`, at most 64; else refused), each address is checked as a deep link is and an unchecked one dropped,
+  at most 50; **`subscribe_pinned_tabs(channel)`** tells the calling window's page when another window changes them,
+  never the window that did. They are addresses for the page's router, as tabs are; nothing in a project changes. An
+  older file's pinned tabs move to the workspace each address names, checked the same way.
 - **`needs_you(workspace, badge, notify)`** (T-520; it replaced T-518's `set_badge`): the page says only which
   workspace it shows and whether Settings has the badge and the notifications on. The app reads the counts from that
   workspace's listing (its own summaries) and puts the total on its icon (macOS's Dock, Linux's launcher; on Windows

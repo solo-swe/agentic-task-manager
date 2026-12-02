@@ -1048,6 +1048,8 @@ fn a_windows_page_saves_its_tabs_and_gets_back_those_it_comes_back_with() {
         active: 1,
         pinned: 1,
         open_close_on_quit: true,
+        workspace: None,
+        active_pinned: None,
     };
     app.state::<AppState>()
         .session()
@@ -1081,6 +1083,40 @@ fn a_windows_page_saves_its_tabs_and_gets_back_those_it_comes_back_with() {
         "no tabs said yet"
     );
     assert_eq!(call(main, "restored_tabs", &json!({})), Ok(Value::Null));
+    std::fs::remove_dir_all(&home).expect("clean up");
+}
+
+/// ATM-842: the pinned tabs are the workspace's, the app's windows' alike: one window sets them, every window reads
+/// them; a workspace that isn't one is refused, an address that isn't a page dropped
+#[test]
+fn the_pinned_tabs_are_set_by_one_window_and_read_by_every_one() {
+    let home = scratch("pins");
+    let (_app, windows) = mock_app(
+        &home,
+        tauri::generate_handler![pinned_tabs, set_pinned_tabs],
+        &["main", "window-1"],
+    );
+    let (main, other) = (&windows[0], &windows[1]);
+    assert_eq!(call(other, "pinned_tabs", &json!({})), Ok(json!({})));
+    assert_eq!(
+        call(
+            main,
+            "set_pinned_tabs",
+            &json!({"workspace": "work", "addresses": ["/w/work/board", "https://x.example"]})
+        ),
+        Ok(Value::Null)
+    );
+    assert_eq!(
+        call(other, "pinned_tabs", &json!({})),
+        Ok(json!({"work": ["/w/work/board"]}))
+    );
+    let refused = call(
+        other,
+        "set_pinned_tabs",
+        &json!({"workspace": "../x", "addresses": []}),
+    )
+    .expect_err("not a workspace");
+    assert_eq!(refused["kind"], json!("invalid"), "{refused}");
     std::fs::remove_dir_all(&home).expect("clean up");
 }
 

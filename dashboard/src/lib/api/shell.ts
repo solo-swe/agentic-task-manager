@@ -1,7 +1,7 @@
 // The atm app's window (T-511, docs/app-desktop-ui-design.md §1a): what it has of the platform's own, its title, and
 // a new window at one of the dashboard's pages. Each command acts on the window that calls it
 // (app/src-tauri/src/windows.rs). In the browser none of this applies.
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { linkTarget } from './links';
 
 /** What the window has of the platform's own: the page draws only the rest */
@@ -67,12 +67,56 @@ export function onBarMouseDown(e: MouseEvent): void {
 }
 
 /** A window's tabs as the app keeps them for the next start (T-518): their addresses, in order, and the active one;
- * how many of the first are pinned, and whether the others close when the app quits (tab-focused, ATM-808) */
+ * how many of the first are pinned (an older file's: the app keeps the pinned apart now, ATM-842), and whether the
+ * others close when the app quits (tab-focused, ATM-808). `workspace`: the one the window shows; `active_pinned`: when
+ * a pinned tab is active, its place among that workspace's pinned (ATM-842) */
 export interface KeptTabs {
   addresses: string[];
   active: number;
   pinned?: number;
   open_close_on_quit?: boolean;
+  workspace?: string;
+  active_pinned?: number | null;
+}
+
+/** Each workspace's pinned tabs as the app shares them between its windows (ATM-842); none outside the app or when it
+ * can't say */
+export async function sharedPins(): Promise<Record<string, string[]>> {
+  try {
+    const pins = await invoke<Record<string, string[]>>('pinned_tabs');
+    const checked: Record<string, string[]> = {};
+    for (const [workspace, addresses] of Object.entries(pins ?? {})) {
+      const pages = addresses.map(linkTarget).filter((a): a is string => a !== null);
+      if (pages.length) checked[workspace] = pages;
+    }
+    return checked;
+  } catch (e) {
+    console.error('Asking the app for the pinned tabs failed:', e);
+    return {};
+  }
+}
+
+/** This window's pinned tabs of `workspace` changed: the app keeps them and tells its other windows (ATM-842) */
+export async function sharePins(workspace: string, addresses: string[]): Promise<void> {
+  try {
+    await invoke('set_pinned_tabs', { workspace, addresses });
+  } catch (e) {
+    console.error('Sharing the pinned tabs failed:', e);
+  }
+}
+
+/** Be told when another window changes a workspace's pinned tabs (ATM-842) */
+export async function listenForPins(take: (workspace: string, addresses: string[]) => void): Promise<void> {
+  const channel = new Channel<{ workspace: string; addresses: string[] }>();
+  channel.onmessage = (pins) => {
+    if (pins && typeof pins.workspace === 'string' && Array.isArray(pins.addresses)) {
+      take(
+        pins.workspace,
+        pins.addresses.map(linkTarget).filter((a): a is string => a !== null),
+      );
+    }
+  };
+  await invoke('subscribe_pinned_tabs', { channel });
 }
 
 /** Reload the window (ATM-584): the app loads its page again from the app's own page, never the address the page is
@@ -96,11 +140,14 @@ export async function restoredTabs(): Promise<KeptTabs | null> {
     const checked = kept.addresses.map((a, at) => ({ address: linkTarget(a), pinned: at < (kept.pinned ?? 0) }));
     const shown = checked.filter((t): t is { address: string; pinned: boolean } => t.address !== null);
     const addresses = shown.map((t) => t.address);
-    return addresses.length
+    // A window whose open tabs closed on quit comes back with none: its workspace's pinned ones, or New Tab (ATM-842)
+    return addresses.length || kept.workspace
       ? {
           addresses,
-          active: Math.min(kept.active, addresses.length - 1),
+          active: Math.max(0, Math.min(kept.active, addresses.length - 1)),
           pinned: shown.filter((t) => t.pinned).length,
+          ...(kept.workspace ? { workspace: kept.workspace } : {}),
+          active_pinned: kept.active_pinned ?? null,
         }
       : null;
   } catch (e) {

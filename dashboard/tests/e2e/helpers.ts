@@ -1072,6 +1072,28 @@ export class TasksServer {
     );
   }
 
+  /** Each workspace's pinned tabs as the app shares them between its windows (ATM-842: `pinned_tabs`,
+   * `set_pinned_tabs`), and the page's channel for another window's change */
+  pins: Record<string, string[]> = {};
+  private pinChannel: number | null = null;
+  private pinMessages = 0;
+
+  /** Another window changed `workspace`'s pinned tabs: its message on the page's channel, as the app sends it */
+  async pinsChangedElsewhere(workspace: string, addresses: string[]) {
+    if (this.pinChannel === null) throw new Error('the page has not subscribed to the pinned tabs');
+    if (addresses.length) this.pins[workspace] = addresses;
+    else delete this.pins[workspace];
+    const index = this.pinMessages++;
+    await this.page.evaluate(
+      ([id, message, at]) => {
+        const callbacks = (window as unknown as { __atmCallbacks: Record<number, (m: unknown) => void> })
+          .__atmCallbacks;
+        callbacks[id as number]({ index: at, message });
+      },
+      [this.pinChannel, { workspace, addresses }, index] as const,
+    );
+  }
+
   /** The page's live change subscriptions (T-506), by ID: what each watches and its channel */
   subscriptions = new Map<number, { workspace: string; project: string | null; channel: number }>();
   private nextSubscription = 0;
@@ -1309,9 +1331,20 @@ export class TasksServer {
     const body = project === this.projectId ? this.body : this.others.get(project)?.body;
     switch (command) {
       case 'list_workspaces':
-        return { ok: { workspaces: [{ id: 'default', projects: this.projectList().length }], recent: 'default' } };
+        return {
+          ok: {
+            workspaces: [
+              { id: 'default', projects: this.projectList().length },
+              ...this.workspaceList.map((id) => ({ id, projects: 0 })),
+            ],
+            recent: 'default',
+          },
+        };
+      // Another workspace's list (`workspaces`): none of the fixture's projects are in it
       case 'list_projects':
-        return { ok: { projects: this.projectList() } };
+        return {
+          ok: { projects: (args.workspace ?? 'default') === 'default' ? this.projectList() : [] },
+        };
       case 'search':
         return { ok: this.search(String(args.q ?? '')) };
       case 'project_tasks': {
@@ -1492,6 +1525,18 @@ export class TasksServer {
       }
       case 'save_tabs':
         this.savedTabs = args.tabs as KeptTabs;
+        return { ok: null };
+      // The workspaces' pinned tabs, shared by the app's windows (ATM-842)
+      case 'pinned_tabs':
+        return { ok: this.pins };
+      case 'set_pinned_tabs': {
+        const addresses = args.addresses as string[];
+        if (addresses.length) this.pins[String(args.workspace)] = addresses;
+        else delete this.pins[String(args.workspace)];
+        return { ok: null };
+      }
+      case 'subscribe_pinned_tabs':
+        this.pinChannel = channelId(args.channel);
         return { ok: null };
       // A Reload (ATM-584): as the app, the window's tabs come back and its page loads again from the app's page (here
       // the test server's root, which serves the same page), never from the route it was at

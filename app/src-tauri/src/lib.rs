@@ -17,7 +17,9 @@ pub mod windows;
 use tauri::Manager;
 
 use badge::needs_you;
-use session::{reload_window, restored_tabs, save_tabs};
+use session::{
+    pinned_tabs, reload_window, restored_tabs, save_tabs, set_pinned_tabs, subscribe_pinned_tabs,
+};
 
 use commands::{
     AppState, agents_status, claims, connect_agents, document, file, list_projects,
@@ -114,6 +116,9 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
         start_dragging::<tauri::Wry>,
         save_tabs::<tauri::Wry>,
         restored_tabs::<tauri::Wry>,
+        pinned_tabs,
+        set_pinned_tabs::<tauri::Wry>,
+        subscribe_pinned_tabs::<tauri::Wry>,
         reload_window::<tauri::Wry>,
         needs_you::<tauri::Wry>,
         open_url::<tauri::Wry>,

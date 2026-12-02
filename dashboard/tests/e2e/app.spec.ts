@@ -1962,6 +1962,8 @@ test.describe('the dashboard in the atm app', () => {
         active: 2,
         pinned: 0,
         open_close_on_quit: false,
+        workspace: 'default',
+        active_pinned: null,
       });
     await page.locator('.title-bar-tab').nth(0).locator('[role="tab"]').click();
     await expect.poll(() => tasksServer.savedTabs?.active).toBe(0);
@@ -1986,12 +1988,15 @@ test.describe('the dashboard in the atm app', () => {
     await expect(strip.nth(0).locator('.title-bar-tab-close')).toHaveCount(0);
     await expect(strip.nth(0).locator('[role="tab"]')).toHaveAccessibleName('Standard Project - Tasks');
     expect((await strip.nth(0).boundingBox())!.width).toBeLessThan((await strip.nth(1).boundingBox())!.width / 2);
-    // Kept pinned; project-focused, the open tabs don't close on quit
-    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ pinned: 1, open_close_on_quit: false });
+    // Kept pinned, as its workspace's (ATM-842: the app shares them between windows); the window keeps its open one,
+    // which, project-focused, doesn't close on quit
+    await expect.poll(() => tasksServer.pins).toEqual({ default: [`/projects/${tasksServer.projectId}/list`] });
+    await expect.poll(() => tasksServer.savedTabs?.addresses.map((a) => a.split('?')[0])).toEqual([board]);
+    expect(tasksServer.savedTabs?.open_close_on_quit).toBe(false);
     await strip.nth(0).locator('[role="tab"]').click({ button: 'right' });
     await page.locator('#app-context-menu [data-item="unpin"]').click();
     await expect(page.locator('.title-bar-tab.compact')).toHaveCount(0);
-    await expect.poll(() => tasksServer.savedTabs?.pinned).toBe(0);
+    await expect.poll(() => tasksServer.pins).toEqual({});
   });
 
   test('tabs come back pinned, in either layout; tab-focused tells the app its open tabs close on quit (ATM-808)', async ({
@@ -2002,17 +2007,51 @@ test.describe('the dashboard in the atm app', () => {
     tasksServer.use('standard');
     const board = `/projects/${tasksServer.projectId}/kanban`;
     const reviews = `/projects/${tasksServer.projectId}/reviews`;
-    tasksServer.restoredTabs = { addresses: [board, reviews], active: 1, pinned: 1 };
+    // The workspace's pinned ones are the app's (ATM-842); the window's open one its own
+    tasksServer.pins = { default: [board] };
+    tasksServer.restoredTabs = { addresses: [reviews], active: 0, workspace: 'default' };
     await page.goto('/');
     await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Tasks']);
     await expect(page.locator('#app-sidebar-open .app-sidebar-name')).toHaveText(['Standard Project - Code Reviews']);
-    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ pinned: 1, open_close_on_quit: true });
+    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ addresses: [reviews], open_close_on_quit: true });
     // Project-focused: the strip's first tab, compact; the open ones stay on quit
     await tasksServer.chooseMenu({ kind: 'settings' });
     await page.locator('#settings-sheet #layout-control [data-layout="project"]').click();
     await page.keyboard.press('Escape');
     await expect(page.locator('.title-bar-tab').nth(0)).toHaveClass(/compact/);
-    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ pinned: 1, open_close_on_quit: false });
+    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ addresses: [reviews], open_close_on_quit: false });
+  });
+
+  // ATM-842 (docs/workspaces-sidebar-design.md §3): tab-focused, each workspace has its own tabs: switching shows the
+  // other's as the window left them, closing nothing; a pin made in another window shows here at once
+  test('tab-focused, a workspace switch shows its own tabs and comes back to the first ones as they were; pins are shared', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    tasksServer.workspaces(['work']);
+    const board = `/projects/${tasksServer.projectId}/kanban`;
+    tasksServer.restoredTabs = { addresses: [board], active: 0, workspace: 'default' };
+    await page.goto('/');
+    const open = page.locator('#app-sidebar-open .app-sidebar-name');
+    await expect(open).toHaveText(['Standard Project - Tasks']);
+    // To work: none of default's tabs; New Tab there
+    await page.locator('#workspace-selector').click();
+    await page.locator('#workspace-menu [data-id="work"]').click();
+    await expect.poll(() => addressOf(page)).toMatch(/^\/w\/work\/new/);
+    await expect(open).toHaveCount(1);
+    await expect(open).not.toHaveText(['Standard Project - Tasks']);
+    // Back (Go ▸ the workspace: New Tab has no switcher of its own): default's tab as it was, not closed
+    await tasksServer.chooseMenu({ kind: 'workspace', id: 'default' });
+    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+    await expect(open).toHaveText(['Standard Project - Tasks']);
+    // Another window pins a tab in default: here at once
+    await tasksServer.pinsChangedElsewhere('default', [`/projects/${tasksServer.projectId}/reviews`]);
+    await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Code Reviews']);
+    // The window keeps both workspaces' open tabs, the one shown its workspace's
+    await expect.poll(() => tasksServer.savedTabs?.addresses.length).toBe(2);
+    await expect.poll(() => tasksServer.savedTabs?.workspace).toBe('default');
   });
 
   test('the app starts on its active tab at once: nothing of the root or the hidden tabs loaded or shown first (ATM-776)', async ({
