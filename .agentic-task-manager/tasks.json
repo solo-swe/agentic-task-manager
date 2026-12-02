@@ -1752,9 +1752,10 @@
       },
       {
         "id": "Remote Projects",
-        "state": "planned",
+        "state": "active",
         "goal": "Designs for remote projects in the app over SSH, and a library crate for the SSH bridge (IN-19)",
-        "due": "2026-12-06"
+        "due": "2026-12-06",
+        "start": "2026-12-02T00:37:15Z"
       }
     ],
     "releases": [
@@ -2143,7 +2144,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 837,
+    "next_number": 839,
     "review": "async"
   },
   "tasks": [
@@ -19082,9 +19083,9 @@
         "docs/workspaces-sidebar-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-27T23:58:02Z",
+      "updated_at": "2026-12-02T00:37:09Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:1638838a",
+      "updated_by": "claude:c8e6a7cf",
       "review": "async",
       "with": "user",
       "number": 792,
@@ -19093,7 +19094,14 @@
       ],
       "from": [
         "IN-11"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-02T00:37:09Z"
+        }
+      ],
+      "sprint": "Remote Projects"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53952c2cecf8",
@@ -22486,6 +22494,70 @@
       "merged_at": "2026-12-01T23:08:58Z",
       "completed_at": "2026-12-01T23:25:39Z",
       "completed_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "01a2342f-044e-7670-ac47-1bea596b0fc6",
+      "name": "Fix the 4 open Dependabot alerts on main",
+      "type": "infra",
+      "priority": "P0",
+      "labels": [
+        "security",
+        "deps"
+      ],
+      "description": "GitHub reports 4 open Dependabot alerts on `main` (1 critical, 1 high, 2 moderate). Fix each one, or show why it can't be fixed yet.\n\n## The alerts\n| Package | Severity | Advisory | Where | Fixed in |\n|---|---|---|---|---|\n| `cross-spawn` | critical | GHSA-ghv9-86vm-4v8m | `dashboard/pnpm-lock.yaml`, transitive dev | 7.1.0 (6.0.7 on 6.x) |\n| `minimatch` | high | GHSA-cf2h-pxjq-68xw | `dashboard/pnpm-lock.yaml`, transitive dev | 11.0.7 |\n| `minimatch` | moderate | GHSA-c859-jr93-m5j4 | `dashboard/pnpm-lock.yaml`, transitive dev | 11.0.8 |\n| `glib` | moderate | GHSA-wrw7-89jp-8q8g | `Cargo.lock`, through Tauri's GTK stack (Linux) | 0.20.0 |\n\n## Change\n- npm: update the direct dependencies that pull them in, if their new releases carry the fixed versions. Otherwise pin the fixed versions as overrides in `dashboard/pnpm-workspace.yaml`, with a comment naming the advisory, as the existing pins do. Then `pnpm install`, so the lockfile is updated on purpose.\n- `glib`: check whether the Tauri and GTK versions atm uses allow `glib` 0.20 (`cargo tree -i glib`). If they don't, keep the version, write down why (what pulls it in, and whether atm's code reaches the vulnerable API), and put the dismissal reason in the review for Hakan. Dismissing the alert on GitHub is Hakan's call.\n- `cargo deny check` stays green.\n\n## Checks\n`pnpm run check`, the unit tests, the functional e2e suite, and `cargo build` / `cargo test`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/pnpm-workspace.yaml",
+        "dashboard/pnpm-lock.yaml",
+        "Cargo.lock"
+      ],
+      "created_at": "2026-12-02T00:37:06Z",
+      "updated_at": "2026-12-02T00:37:06Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-02T00:37:06Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "review": "async",
+      "number": 837
+    },
+    {
+      "id": "01a2342f-044e-7670-ac47-1bebc6f670b2",
+      "name": "Design multi-user atm workflows",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "multi-user",
+        "workflows"
+      ],
+      "description": "Today atm assumes one person working with agents on a project. Design how several people, each with their own agents, can work on the same project with atm.\n\n## The design covers\n- **Who's who:** people and their agents in `tasks.json` (`created_by`, claims, reviewers, `--agent`), and how atm tells one person from another (git identity; building on ATM-748's work on who counts as an agent).\n- **Assignment:** tasks assigned to a person, or taken by their agents. What `atm loop next` and the dashboard show *my* work, and what a loop takes for its own person.\n- **Reviews and decisions between people:** asking a specific person to review, a reviewer other than the author, and approvals that only some people may give. The inbox and *Asked of you* (ATM-814) addressed to a person.\n- **Sharing the task file:** several clones and branches changing `tasks.json` at once (the merge driver, claims across machines), and how this relates to remote projects (ATM-822).\n- **The dashboard and the app:** whose work, filters by person, notifications for the right person.\n- **Security:** what one person's agent may do to another person's tasks and reviews. An entry for `docs/security-architecture.md`.\n\nA design doc in `docs/`, with wireframes (the wireframe pack) for the views that change, and questions for Hakan. Then propose the implementation tasks.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/multi-user-design.md"
+      ],
+      "created_at": "2026-12-02T00:37:06Z",
+      "updated_at": "2026-12-02T00:37:06Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-02T00:37:06Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "review": "async",
+      "number": 838
     }
   ]
 }
