@@ -19074,7 +19074,7 @@
       "description": "Designed together with the user (inbox IN-11), on the tab-focused sidebar's design: workspaces like Arc's spaces, switched at the bottom of the sidebar, and a way to add projects to a workspace and remove them (the UI for it).\n\nWrite it as a design doc in `docs/`, with **UI alternatives drawn as wireframes** (the wireframe pack), building on [ADR-003](docs/adr/ADR-003-workspaces.md) (workspaces as atm has them). Then propose the implementation tasks.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a21f71-8b52-7370-aadb-539240cd7925",
         "01a21f71-8b52-7370-aadb-5393c314858b"
@@ -19083,7 +19083,7 @@
         "docs/workspaces-sidebar-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-12-02T02:52:49Z",
+      "updated_at": "2026-12-02T02:55:27Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19130,6 +19130,18 @@
           "kind": "review",
           "text": "CR-242: round 3",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-02T02:55:12Z",
+          "kind": "note",
+          "text": "Approved: in CR-242 (round 3)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-02T02:55:27Z",
+          "kind": "outcome",
+          "text": "Design approved in CR-242 round 3: docs/workspaces-sidebar-design.md, with 8 implementation tasks proposed in §10.",
+          "by": "claude:c8e6a7cf"
         }
       ],
       "reviews": [
@@ -19137,9 +19149,15 @@
           "from": "2026-12-02T01:29:48Z",
           "to": "2026-12-02T02:50:52Z",
           "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-12-02T02:52:49Z",
+          "to": "2026-12-02T02:55:12Z",
+          "outcome": "approved"
         }
       ],
-      "review_state": "waiting"
+      "completed_at": "2026-12-02T02:55:27Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53952c2cecf8",

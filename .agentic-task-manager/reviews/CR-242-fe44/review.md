@@ -2,12 +2,12 @@
 id = "01a2345f-4505-761c-9f73-ea5a9ab5fe44"
 number = 242
 title = "Design: workspaces in the app, as spaces in the sidebar"
-status = "open"
+status = "approved"
 tasks = ["ATM-792"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T01:29:48Z
-updated = 2026-12-02T02:52:48Z
+updated = 2026-12-02T02:55:12Z
 +++
 
 Workspaces in the app, from IN-11 and the choices you made in the session.
