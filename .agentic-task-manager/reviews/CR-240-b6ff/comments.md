@@ -55,7 +55,15 @@
 ## docs/remote-bridge-design.md:259 · round 8 · t7
 > 2. **The host program:** `atm corridor serve`, the handler over atm-lib for every row of §6, the watcher's events as
 
-- [ ] **Hakan Serce** · 2026-12-02T06:31:18Z · c15
+- [x] **Hakan Serce** · 2026-12-02T06:31:18Z · c15
   I thought host programs didn't need to serve anything, they just needed to be an stdio application.
   - **claude:c8e6a7cf** · 2026-12-02T06:32:06Z · c16
     Right. It is only a stdio program, and "serve" was the wrong word, borrowed from herdr’s `herdr-host serve`. Renamed throughout: the host program is started as `<program> corridor` (atm’s as `atm corridor`), corridor’s entry point is `corridor::host::run`, and §3.3 now says `run` is the program’s main loop on stdin and stdout, not a server, returning when stdin ends. The start command, the install sequence, versioning, exit codes and the tasks use the new names. The only "serve" left is in herdr’s own command name, quoted in §2.
+
+## docs/remote-bridge-design.md:258 · round 9 · t8
+> 1. **`atm-link`:** the protocol crate, its `Call`, `Reply`, `Watch` and `Change` from §6, on `atm-common`'s types.
+
+- [ ] **Hakan Serce** · 2026-12-02T06:32:42Z · c17
+  why not atm-corridor-protocol ?
+  - **claude:c8e6a7cf** · 2026-12-02T06:33:06Z · c18
+    Better: it says what it is. Renamed to `atm-corridor-protocol` (`crates/atm-corridor-protocol`), and its type from `AtmLink` to `AtmProtocol`, in §1.3’s diagram, §2, §6 and task 1.
