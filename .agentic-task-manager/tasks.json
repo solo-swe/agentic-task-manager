@@ -19074,7 +19074,7 @@
       "description": "Designed together with the user (inbox IN-11), on the tab-focused sidebar's design: workspaces like Arc's spaces, switched at the bottom of the sidebar, and a way to add projects to a workspace and remove them (the UI for it).\n\nWrite it as a design doc in `docs/`, with **UI alternatives drawn as wireframes** (the wireframe pack), building on [ADR-003](docs/adr/ADR-003-workspaces.md) (workspaces as atm has them). Then propose the implementation tasks.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a21f71-8b52-7370-aadb-539240cd7925",
         "01a21f71-8b52-7370-aadb-5393c314858b"
@@ -19083,7 +19083,7 @@
         "docs/workspaces-sidebar-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-12-02T01:19:36Z",
+      "updated_at": "2026-12-02T01:29:48Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -19103,7 +19103,24 @@
       ],
       "sprint": "Remote Projects",
       "started_at": "2026-12-02T01:19:36Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "236b5a05de1bf747a287e7704ad1706a578d63e4",
+      "code_reviews": [
+        {
+          "id": "01a2345f-4505-761c-9f73-ea5a9ab5fe44",
+          "ref": "CR-242"
+        }
+      ],
+      "review_requested_at": "2026-12-02T01:29:48Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-02T01:29:48Z",
+          "kind": "review",
+          "text": "CR-242: Design: workspaces in the app, as spaces in the sidebar",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53952c2cecf8",
