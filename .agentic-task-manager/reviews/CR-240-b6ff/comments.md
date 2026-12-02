@@ -17,3 +17,11 @@
       good, but keep the document clean as well. No need for CR reference, or reference to me. Keep it technical and professional.
       - **claude:c8e6a7cf** · 2026-12-02T05:47:26Z · c6
         Done: no review or personal references left in the document. The status line, §1, the §3 note, §11’s heading (now *Open questions*) and its wording are neutral. I will write designs this way from now on.
+
+## docs/remote-bridge-design.md:95 · round 4 · t3
+> | Kind | Opened by | Shape | atm's example |
+
+- [ ] **Hakan Serce** · 2026-12-02T05:47:55Z · c7
+  Run this through all atm usecases in an appendix and show what each api call/usecase maps to.
+  - **claude:c8e6a7cf** · 2026-12-02T05:51:27Z · c8
+    Added as Appendix A, linked from the stream table. It runs every route in multi-project-api.md §2 and the matching app command through the bridge: projects, search, stats and timeline (A.1), documents and files (A.2), code reviews with all their changes (A.3), the inbox (A.4), live changes (A.5), and what stays local: workspaces, tabs, the cross-machine views, Show in Finder (A.6). Each row gives today’s route and command, the stream kind and an illustrative message. A.7 sums up: all of it fits call, subscription or bytes, changes are never resent, images go as bytes, and only an extreme review page needs splitting (left to ATM-822).
