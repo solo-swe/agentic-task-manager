@@ -47,7 +47,7 @@
 ## docs/remote-bridge-design.md:1 · round 7 · t6
 > # atm over corridor: the app's link to projects on other machines (ATM-821)
 
-- [ ] **Hakan Serce** · 2026-12-02T06:29:08Z · c13
+- [x] **Hakan Serce** · 2026-12-02T06:29:08Z · c13
   we should talk about how atm is planning to use it from a user perspective: this is going to be for adding one/more/all projects from another machine to a workspace, basically. And the client can be a desktop or mobile platform.
   - **claude:c8e6a7cf** · 2026-12-02T06:30:06Z · c14
     Added §1, *What it’s for*. **1.1** covers the user’s side: from the Workspaces screen’s *Add project…*, choose *From another machine…*, type an SSH destination or pick from the tailnet, then add one, several or all of that machine’s atm projects to the workspace. *All* follows the machine, so later projects appear by themselves. Remote projects then work like local ones, marked with their machine. They show as offline while it’s out of reach. Agents don’t change. **1.2** covers clients: the desktop app in the first version with system `ssh`, and a mobile app later. A phone has no `ssh` and no `tailscale` CLI, so it needs corridor’s `russh` transport and a Tailscale route without the CLI. atm’s protocol and host program don’t change for mobile. corridor’s doc notes both too. New questions: Q4 (mobile timing) and Q5 (whether *all* follows the machine or is a one-time import).
@@ -63,7 +63,7 @@
 ## docs/remote-bridge-design.md:258 · round 9 · t8
 > 1. **`atm-link`:** the protocol crate, its `Call`, `Reply`, `Watch` and `Change` from §6, on `atm-common`'s types.
 
-- [ ] **Hakan Serce** · 2026-12-02T06:32:42Z · c17
+- [x] **Hakan Serce** · 2026-12-02T06:32:42Z · c17
   why not atm-corridor-protocol ?
   - **claude:c8e6a7cf** · 2026-12-02T06:33:06Z · c18
     Better: it says what it is. Renamed to `atm-corridor-protocol` (`crates/atm-corridor-protocol`), and its type from `AtmLink` to `AtmProtocol`, in §1.3’s diagram, §2, §6 and task 1.

@@ -2,12 +2,12 @@
 id = "01a23446-9cdb-7429-92d3-0e27be5eb6ff"
 number = 240
 title = "Design: a remote bridge over SSH, as a library crate"
-status = "open"
+status = "approved"
 tasks = ["ATM-821"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T01:02:52Z
-updated = 2026-12-02T06:33:06Z
+updated = 2026-12-02T06:34:40Z
 +++
 
 The design for IN-19's library crate: a remote bridge over SSH, modeled on herdr mobile's `herdr-host`. I read herdr mobile's published docs (README, HOST_PROTOCOL.md); it's GPL-3.0, so we take its ideas, never its code.
