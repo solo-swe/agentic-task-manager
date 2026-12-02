@@ -352,11 +352,13 @@ old parameters from its hash and moves to the new address.
 ### 2.8 `api/v2/workspaces`: the workspaces (ADR-003, T-456)
 
 ```json
-{"generated_at": "2026-11-08T12:00:00Z", "workspaces": [{"id": "default", "projects": 3}, {"id": "work", "projects": 1}], "recent": "work"}
+{"generated_at": "2026-11-08T12:00:00Z", "workspaces": [{"id": "work", "projects": 1, "name": "Work", "icon": "💼", "color": "blue"}, {"id": "default", "projects": 3}], "recent": "work"}
 ```
 
-- `workspaces`: every workspace in the state folder (§5), `default` first and always there, with how many projects
-  it lists; `recent`: the one opened last (`recent.json`), else `default`.
+- `workspaces`: every workspace in the state folder (§5), `default` always there, in the user's order
+  (`workspaces/.order.json`, set by `atm workspace move`; until then `default` first and the rest sorted), with how
+  many projects it lists and, when set, its `name`, `icon` and `color` (ATM-839, §5.1); `recent`: the one opened last
+  (`recent.json`), else `default`.
 - **Opening a workspace** is reading its `projects` (`api/projects` for `default`): the server records it as the last
   opened, the one write a read makes (a choice of view, never task data; written only when it changes). The
   dashboard's `/` opens it (T-457), and a switcher next to the project selector lists the workspaces when there is
@@ -667,6 +669,12 @@ into the `default` workspace (ADR-003 §1).
 - `seen_at` is the last time atm ran there, updated at most once a day.
 - An unreadable file is renamed to `default.json.damaged-<UTC time, e.g. 20261025T215138Z>` and replaced by an empty
   registry.
+- Every workspace's file (`workspaces/<id>.json`, `default.json` too) may say how it looks (ATM-839): `name` (its
+  name as shown, 1 to 64 characters; the ID stays), `icon` (one emoji) and `color` (`green`, `blue`, `purple`,
+  `orange`, `pink`, `cyan`, `yellow` or `red`, the projects' palette), each only when set (`atm workspace edit`).
+- **`workspaces/.order.json`** is the workspaces' order (`{"version": 1, "order": [ids]}`, `atm workspace move`); its
+  name starts with `.`, so it is never a workspace. A workspace it doesn't list follows those it does; a rename keeps
+  its place, a delete drops it.
 
 ### 5.2 `server.json`, the running server
 

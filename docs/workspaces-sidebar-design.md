@@ -109,9 +109,11 @@ annotation "Click, or swipe sideways with two fingers on the sidebar" target="sw
 
 ### 4.1 What a workspace looks like: name, emoji, color
 
-ADR-003's workspace file gains two optional fields, `icon` (one emoji) and `color` (one of the project colors,
-ATM-795). Without them, a workspace shows its initial on a neutral color, so CLI-made workspaces need nothing. The
-CLI sets them too: `atm workspace edit <w> --icon 💼 --color blue`.
+ADR-003's workspace file gains three optional fields, `name` (its name as shown), `icon` (one emoji) and `color`
+(one of the project colors, ATM-795, by name: green, blue, purple, orange, pink, cyan, yellow, red). Without them, a
+workspace shows its ID and initial on a neutral color, so CLI-made workspaces need nothing. The CLI sets them too:
+`atm workspace edit <w> --name Work --icon 💼 --tint blue` (`--tint`, as atm's `--color` is the terminal's). The
+workspaces' order is `workspaces/.order.json`, set by `atm workspace move <w> --before <other>`.
 
 ## 5. Adding and removing projects
 
@@ -306,7 +308,7 @@ from its windows.
   does: a real folder, no symlinked task folder (I6, I12). Starting a project there needs its own confirmation.
 - **Tabs per workspace:** `app-tabs.svelte.ts` keys its lists by workspace, and the kept-windows file stores pinned
   tabs per workspace (a migration puts today's under the window's workspace).
-- **The CLI:** `atm workspace edit <w> --icon --color` and `atm workspace move <w> --before <other>` (the order).
+- **The CLI:** `atm workspace edit <w> --name --icon --tint` and `atm workspace move <w> --before <other>` (the order).
 
 ## 8a. Alternatives considered (in the session)
 

@@ -10,7 +10,10 @@ use std::sync::{Arc, Mutex};
 use atm_common::home::state_dir;
 use atm_common::time::{format_iso, now};
 use atm_common::{Error, Result};
-use atm_db::registry::{DEFAULT_WORKSPACE, FileRegistry, read_recent, workspace_ids, write_recent};
+use atm_db::registry::{
+    DEFAULT_WORKSPACE, FileRegistry, move_workspace, ordered_workspace_ids, read_recent,
+    write_recent,
+};
 use atm_db::{OnChange, Subscription};
 use serde_json::{Map, Value, json};
 
@@ -53,22 +56,57 @@ impl Workspaces {
         }
     }
 
-    /// Their IDs, `default` first.
+    /// Their IDs, in the user's order (ATM-839): `default` first and the rest sorted, until they are moved.
     #[must_use]
     pub fn ids(&self) -> Vec<String> {
-        workspace_ids(&self.home)
+        ordered_workspace_ids(&self.home)
     }
 
-    /// `{workspaces: [{id, projects: how many}], recent: the one opened last}`.
+    /// `{workspaces: [{id, projects: how many, name?, icon?, color?}], recent: the one opened last}`, in the user's
+    /// order; `name`, `icon` and `color` only when set (ATM-839).
     #[must_use]
     pub fn summary(&self) -> Value {
         let list: Vec<Value> = self
             .ids()
             .iter()
             .filter_map(|id| self.get(id))
-            .map(|w| json!({"id": w.id(), "projects": w.entries().len()}))
+            .map(|w| {
+                let mut entry = json!({"id": w.id(), "projects": w.entries().len()});
+                for (field, value) in w.registry.look() {
+                    entry[field] = value;
+                }
+                entry
+            })
             .collect();
         json!({"workspaces": list, "recent": self.recent()})
+    }
+
+    /// Change how workspace `id` looks (ATM-839): each of `name`, `icon` (one emoji) and `color` (one of
+    /// [`atm_db::registry::WORKSPACE_COLORS`]) given is set, or cleared when empty. `{workspace, name?, icon?, color?}`.
+    ///
+    /// # Errors
+    /// No such workspace, a value that isn't one, the state folder's lock or the file.
+    pub fn edit(
+        &self,
+        id: &str,
+        name: Option<&str>,
+        icon: Option<&str>,
+        color: Option<&str>,
+    ) -> Result<Value> {
+        let look = FileRegistry::workspace(&self.home, id).edit_look(name, icon, color)?;
+        let mut answer = json!({"workspace": id});
+        for (field, value) in look {
+            answer[field] = value;
+        }
+        Ok(answer)
+    }
+
+    /// Move workspace `id` just before `before`, or to the end without one (ATM-839): the order afterwards.
+    ///
+    /// # Errors
+    /// No such workspace, `before` the workspace itself, the state folder's lock or the order's file.
+    pub fn move_before(&self, id: &str, before: Option<&str>) -> Result<Vec<String>> {
+        move_workspace(&self.home, id, before)
     }
 
     /// The registered projects, in any workspace, whose short name (`meta.key`, ADR-007 §2) is `key` in any case, other

@@ -690,6 +690,7 @@ impl FileRegistry {
             return Err(self.unknown());
         }
         std::fs::remove_file(&file).map_err(|e| Error::failed(format!("{}: {e}", file.shown())))?;
+        reorder_after(&self.home, &self.workspace, None)?;
         drop(held);
         Ok(())
     }
@@ -722,6 +723,7 @@ impl FileRegistry {
         }
         std::fs::rename(&file, &target)
             .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))?;
+        reorder_after(&self.home, &self.workspace, Some(new))?;
         drop(held);
         Ok(())
     }
@@ -732,6 +734,194 @@ impl FileRegistry {
             self.workspace
         ))
     }
+
+    /// How the workspace looks (ATM-839, docs/workspaces-sidebar-design.md §4.1): `{name, icon, color}` from its file,
+    /// each only when set. A workspace without them shows its ID and initial on a neutral color.
+    #[must_use]
+    pub fn look(&self) -> Map<String, Value> {
+        let registry = read_json(&self.file()).unwrap_or(Value::Null);
+        LOOK_FIELDS
+            .iter()
+            .filter_map(|field| {
+                registry
+                    .get(*field)
+                    .and_then(Value::as_str)
+                    .map(|v| ((*field).to_string(), json!(v)))
+            })
+            .collect()
+    }
+
+    /// Change how the workspace looks: each of `name`, `icon` and `color` given is set, or cleared when empty; one not
+    /// given stays. Its look afterwards.
+    ///
+    /// # Errors
+    /// No such workspace, a name that isn't one (empty is clearing; over 64 characters, or a control character), an
+    /// icon that isn't one emoji, a color that isn't one of [`WORKSPACE_COLORS`], the state folder's lock or the file.
+    pub fn edit_look(
+        &self,
+        name: Option<&str>,
+        icon: Option<&str>,
+        color: Option<&str>,
+    ) -> Result<Map<String, Value>> {
+        if let Some(name) = name.filter(|n| !n.is_empty()) {
+            check_workspace_name(name)?;
+        }
+        if let Some(icon) = icon.filter(|i| !i.is_empty()) {
+            check_workspace_icon(icon)?;
+        }
+        if let Some(color) = color.filter(|c| !c.is_empty())
+            && !WORKSPACE_COLORS.contains(&color)
+        {
+            return Err(Error::Invalid(format!(
+                "{color:?} isn't a workspace color: one of {}",
+                WORKSPACE_COLORS.join(", ")
+            )));
+        }
+        let held = self.locked()?;
+        if !valid_workspace_id(&self.workspace) || !self.exists() {
+            return Err(self.unknown());
+        }
+        let (mut registry, _damaged) = read_registry(&self.file())?;
+        for (field, value) in [("name", name), ("icon", icon), ("color", color)] {
+            match value {
+                Some("") => {
+                    if let Some(map) = registry.as_object_mut() {
+                        map.remove(field);
+                    }
+                }
+                Some(v) => registry[field] = json!(v),
+                None => {}
+            }
+        }
+        write_registry(&self.file(), &registry)?;
+        drop(held);
+        Ok(self.look())
+    }
+}
+
+/// The fields of a workspace's file that say how it looks (ATM-839).
+const LOOK_FIELDS: [&str; 3] = ["name", "icon", "color"];
+
+/// The colors a workspace can have (ATM-839): the projects' palette (ATM-795), by name, in its order.
+pub const WORKSPACE_COLORS: [&str; 8] = [
+    "green", "blue", "purple", "orange", "pink", "cyan", "yellow", "red",
+];
+
+/// A workspace's display name: not empty, at most 64 characters, no control character.
+fn check_workspace_name(name: &str) -> Result<()> {
+    if name.trim().is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
+        return Err(Error::Invalid(format!(
+            "{name:?} isn't a workspace name: 1 to 64 characters, no control characters"
+        )));
+    }
+    Ok(())
+}
+
+/// One emoji, as the switcher shows it: at most 10 characters (a flag is 2, a family with joiners up to about 8), none
+/// of them a letter, a digit, a space or a control character from ASCII, and at least one outside ASCII.
+fn check_workspace_icon(icon: &str) -> Result<()> {
+    let count = icon.chars().count();
+    let plain = icon
+        .chars()
+        .any(|c| c.is_ascii_alphanumeric() || c.is_whitespace() || c.is_control());
+    if count == 0 || count > 10 || plain || icon.is_ascii() {
+        return Err(Error::Invalid(format!(
+            "{icon:?} isn't one emoji (the workspace's icon)"
+        )));
+    }
+    Ok(())
+}
+
+/// The workspaces' order, a file in their folder (ATM-839): its name starts with `.`, so it is never a workspace, and
+/// the folder's watchers see it change.
+pub const ORDER_FILE: &str = ".order.json";
+
+fn read_order(home: &Path) -> Vec<String> {
+    read_json(&home.join(WORKSPACES_DIR).join(ORDER_FILE))
+        .and_then(|v| v.get("order").cloned())
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|v| v.as_str().map(String::from))
+        .collect()
+}
+
+fn write_order(home: &Path, order: &[String]) -> Result<()> {
+    let folder = home.join(WORKSPACES_DIR);
+    ensure_home(&folder).map_err(|e| Error::failed(format!("{}: {e}", folder.shown())))?;
+    let file = folder.join(ORDER_FILE);
+    write_private_atomic(
+        &file,
+        &(to_json(&json!({"version": 1, "order": order})) + "\n"),
+    )
+    .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
+}
+
+/// The workspaces of the state folder `home` in the user's order (ATM-839): those the order lists, as it lists them,
+/// then the others as [`workspace_ids`] has them (`default` first, the rest sorted). A workspace the order names but
+/// that is gone is left out.
+#[must_use]
+pub fn ordered_workspace_ids(home: &Path) -> Vec<String> {
+    let all = workspace_ids(home);
+    let mut ordered: Vec<String> = read_order(home)
+        .into_iter()
+        .filter(|id| all.contains(id))
+        .collect();
+    ordered.dedup();
+    for id in all {
+        if !ordered.contains(&id) {
+            ordered.push(id);
+        }
+    }
+    ordered
+}
+
+/// Move workspace `id` just before `before`, or to the end without one: the order the switcher and the list show.
+///
+/// # Errors
+/// No such workspace (either), `before` the workspace itself, the state folder's lock or the order's file.
+pub fn move_workspace(home: &Path, id: &str, before: Option<&str>) -> Result<Vec<String>> {
+    let unknown = |w: &str| Error::NotFound(format!("no workspace {w} (see `atm workspace list`)"));
+    if before == Some(id) {
+        return Err(Error::Invalid(format!("{id} can't move before itself")));
+    }
+    ensure_home(home).map_err(|e| Error::failed(format!("{}: {e}", home.shown())))?;
+    let held = lock(home, None)?;
+    let mut order = ordered_workspace_ids(home);
+    let Some(at) = order.iter().position(|w| w == id) else {
+        return Err(unknown(id));
+    };
+    if let Some(before) = before
+        && !order.iter().any(|w| w == before)
+    {
+        return Err(unknown(before));
+    }
+    let moved = order.remove(at);
+    let to = before
+        .and_then(|b| order.iter().position(|w| w == b))
+        .unwrap_or(order.len());
+    order.insert(to, moved);
+    write_order(home, &order)?;
+    drop(held);
+    Ok(order)
+}
+
+/// The order with workspace `id` renamed to `new` (it keeps its place), or dropped (`new` None); untouched when the
+/// order doesn't name it. Called holding the state folder's lock.
+fn reorder_after(home: &Path, id: &str, new: Option<&str>) -> Result<()> {
+    let order = read_order(home);
+    if !order.iter().any(|w| w == id) {
+        return Ok(());
+    }
+    let next: Vec<String> = order
+        .into_iter()
+        .filter_map(|w| match (w == id, new) {
+            (true, Some(new)) => Some(new.to_string()),
+            (true, None) => None,
+            (false, _) => Some(w),
+        })
+        .collect();
+    write_order(home, &next)
 }
 
 /// Be told when the workspaces of the state folder `home` change: one's list of projects, or one made, renamed or

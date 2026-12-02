@@ -21437,7 +21437,7 @@
       "description": "From [the workspaces design](docs/workspaces-sidebar-design.md) §4.1 and §8 (ATM-792).\n\n## Change\n- ADR-003's workspace file gains two optional fields: `icon` (one emoji) and `color` (one of the project colors, ATM-795). The schema in `crates/atm-common/schema/` and the generated types follow. A workspace without them stays valid and shows its initial on a neutral color.\n- The workspaces' order is kept and can be changed.\n- atm-lib: edit a workspace's name, icon and color; move a workspace before another.\n- CLI: `atm workspace edit <w> [--name] [--icon] [--color]` and `atm workspace move <w> --before <other>`, in `docs/agent/` where the workspace commands are listed.\n\n## Tests\natm-lib unit tests for each case: a valid and an invalid emoji, an unknown color, clearing a field, moving to the front, moving to the end, moving before itself, an unknown workspace. CLI scenarios in `tests/scripts/scenarios/`.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/workspaces.rs",
@@ -21445,7 +21445,7 @@
         "crates/atm-common/schema/"
       ],
       "created_at": "2026-12-02T05:29:54Z",
-      "updated_at": "2026-12-02T05:29:54Z",
+      "updated_at": "2026-12-02T08:11:44Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21456,7 +21456,9 @@
       ],
       "sprint": "Workspaces and Designs",
       "review": "async",
-      "number": 839
+      "number": 839,
+      "started_at": "2026-12-02T08:11:44Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a2353b-14d9-76fc-ad62-95b5c130c6e6",
