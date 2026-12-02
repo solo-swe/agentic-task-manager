@@ -1758,7 +1758,7 @@
         "start": "2026-12-02T00:37:15Z"
       },
       {
-        "id": "ATM Remote Projects",
+        "id": "Remote Projects",
         "state": "planned",
         "goal": "atm on corridor and the remote projects UX: projects from another machine in a workspace (docs/remote-bridge-design.md)",
         "due": "2026-12-10"
@@ -1768,6 +1768,12 @@
         "state": "planned",
         "goal": "Several people, each with their own agents, on one project (docs/multi-user-design.md)",
         "due": "2026-12-13"
+      },
+      {
+        "id": "Mobile Apps",
+        "state": "planned",
+        "goal": "Test, polish and publish the Android and iOS apps; remote projects are their core (Termux-based local development is out of scope)",
+        "due": "2026-12-16"
       }
     ],
     "releases": [
@@ -23491,11 +23497,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "ATM Remote Projects",
+          "sprint": "Remote Projects",
           "from": "2026-12-02T06:43:28Z"
         }
       ],
-      "sprint": "ATM Remote Projects",
+      "sprint": "Remote Projects",
       "review": "async",
       "number": 857
     },
@@ -23527,11 +23533,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "ATM Remote Projects",
+          "sprint": "Remote Projects",
           "from": "2026-12-02T06:43:28Z"
         }
       ],
-      "sprint": "ATM Remote Projects",
+      "sprint": "Remote Projects",
       "review": "async",
       "number": 858,
       "components": [
@@ -23563,11 +23569,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "ATM Remote Projects",
+          "sprint": "Remote Projects",
           "from": "2026-12-02T06:43:28Z"
         }
       ],
-      "sprint": "ATM Remote Projects",
+      "sprint": "Remote Projects",
       "review": "async",
       "number": 859
     },
@@ -23596,11 +23602,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "ATM Remote Projects",
+          "sprint": "Remote Projects",
           "from": "2026-12-02T06:43:28Z"
         }
       ],
-      "sprint": "ATM Remote Projects",
+      "sprint": "Remote Projects",
       "review": "async",
       "number": 860,
       "components": [
@@ -23859,11 +23865,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "ATM Remote Projects",
+          "sprint": "Remote Projects",
           "from": "2026-12-02T07:32:40Z"
         }
       ],
-      "sprint": "ATM Remote Projects",
+      "sprint": "Remote Projects",
       "review": "async",
       "number": 867,
       "components": [
@@ -23897,11 +23903,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "ATM Remote Projects",
+          "sprint": "Remote Projects",
           "from": "2026-12-02T07:32:40Z"
         }
       ],
-      "sprint": "ATM Remote Projects",
+      "sprint": "Remote Projects",
       "review": "async",
       "number": 868,
       "components": [
@@ -23933,11 +23939,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "ATM Remote Projects",
+          "sprint": "Remote Projects",
           "from": "2026-12-02T07:32:40Z"
         }
       ],
-      "sprint": "ATM Remote Projects",
+      "sprint": "Remote Projects",
       "review": "async",
       "number": 869,
       "components": [
@@ -23970,11 +23976,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "ATM Remote Projects",
+          "sprint": "Remote Projects",
           "from": "2026-12-02T07:32:40Z"
         }
       ],
-      "sprint": "ATM Remote Projects",
+      "sprint": "Remote Projects",
       "review": "async",
       "number": 870,
       "components": [
@@ -24006,11 +24012,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "ATM Remote Projects",
+          "sprint": "Remote Projects",
           "from": "2026-12-02T07:32:40Z"
         }
       ],
-      "sprint": "ATM Remote Projects",
+      "sprint": "Remote Projects",
       "review": "async",
       "number": 871,
       "components": [
@@ -24043,11 +24049,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "ATM Remote Projects",
+          "sprint": "Remote Projects",
           "from": "2026-12-02T07:32:40Z"
         }
       ],
-      "sprint": "ATM Remote Projects",
+      "sprint": "Remote Projects",
       "review": "async",
       "number": 872,
       "components": [
@@ -24080,11 +24086,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "ATM Remote Projects",
+          "sprint": "Remote Projects",
           "from": "2026-12-02T07:32:40Z"
         }
       ],
-      "sprint": "ATM Remote Projects",
+      "sprint": "Remote Projects",
       "review": "async",
       "number": 873,
       "components": [
@@ -24118,11 +24124,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "ATM Remote Projects",
+          "sprint": "Remote Projects",
           "from": "2026-12-02T07:32:40Z"
         }
       ],
-      "sprint": "ATM Remote Projects",
+      "sprint": "Remote Projects",
       "review": "async",
       "number": 874,
       "components": [
@@ -24154,11 +24160,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "ATM Remote Projects",
+          "sprint": "Remote Projects",
           "from": "2026-12-02T07:32:40Z"
         }
       ],
-      "sprint": "ATM Remote Projects",
+      "sprint": "Remote Projects",
       "review": "async",
       "number": 875,
       "components": [
@@ -24194,11 +24200,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "ATM Remote Projects",
+          "sprint": "Remote Projects",
           "from": "2026-12-02T07:32:40Z"
         }
       ],
-      "sprint": "ATM Remote Projects",
+      "sprint": "Remote Projects",
       "review": "async",
       "number": 876,
       "components": [
@@ -24232,11 +24238,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "ATM Remote Projects",
+          "sprint": "Remote Projects",
           "from": "2026-12-02T07:32:40Z"
         }
       ],
-      "sprint": "ATM Remote Projects",
+      "sprint": "Remote Projects",
       "review": "async",
       "number": 877,
       "components": [
