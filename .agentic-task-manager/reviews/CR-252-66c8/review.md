@@ -2,12 +2,12 @@
 id = "01a237a1-5dde-74be-ac39-f29fdd1566c8"
 number = 252
 title = "Document zoom as a print layout: the page scaled whole, Fit width, Fit page and pan"
-status = "open"
+status = "approved"
 tasks = ["ATM-864"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T16:40:51Z
-updated = 2026-12-02T16:40:51Z
+updated = 2026-12-02T16:47:41Z
 +++
 
 The document zoom as a print layout zooms: the page as a whole, with Fit width, Fit page and pan (CR-250's comment and the plan in its reply).

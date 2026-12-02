@@ -1,0 +1,1290 @@
+diff --git a/app/src-tauri/src/commands/workspaces.rs b/app/src-tauri/src/commands/workspaces.rs
+index d193d1cd..a410a518 100644
+--- a/app/src-tauri/src/commands/workspaces.rs
++++ b/app/src-tauri/src/commands/workspaces.rs
+@@ -7,7 +7,7 @@
+ use std::path::Path;
+ 
+ use atm_lib::Workspaces;
+-use atm_lib::workspaces::folder;
++use atm_lib::workspaces::{NewWorkspace, WorkspaceChange};
+ use serde::Deserialize;
+ use serde_json::{Value, json};
+ use specta::Type;
+@@ -29,12 +29,6 @@ pub struct WorkspaceLook {
+     pub color: Option<String>,
+ }
+ 
+-impl WorkspaceLook {
+-    fn is_empty(&self) -> bool {
+-        self.name.is_none() && self.icon.is_none() && self.color.is_none()
+-    }
+-}
+-
+ /// Where a workspace moves to (`atm workspace move`): just before `before`, or to the end without one.
+ #[derive(Debug, Clone, Default, Deserialize, Type)]
+ #[serde(default, deny_unknown_fields)]
+@@ -86,35 +80,12 @@ pub fn create_workspace_in(
+     id: &str,
+     look: &WorkspaceLook,
+ ) -> Result<Value, AppError> {
+-    if !workspaces.create(id)? {
+-        return Err(AppError::Conflict(format!(
+-            "there is a workspace {id} already"
+-        )));
+-    }
+-    let mut answer = json!({"workspace": id, "created": true});
+-    if !look.is_empty() {
+-        match workspaces.edit(
+-            id,
+-            look.name.as_deref(),
+-            look.icon.as_deref(),
+-            look.color.as_deref(),
+-        ) {
+-            Ok(set) => answer = merged(answer, &set),
+-            Err(error) => {
+-                let _ = workspaces.delete(id);
+-                return Err(error.into());
+-            }
+-        }
+-    }
+-    Ok(answer)
+-}
+-
+-/// `answer` with `more`'s fields.
+-fn merged(mut answer: Value, more: &Value) -> Value {
+-    if let (Some(to), Some(from)) = (answer.as_object_mut(), more.as_object()) {
+-        to.extend(from.iter().map(|(k, v)| (k.clone(), v.clone())));
+-    }
+-    answer
++    Ok(workspaces.create_with(&NewWorkspace {
++        id: id.to_string(),
++        name: look.name.clone(),
++        icon: look.icon.clone(),
++        color: look.color.clone(),
++    })?)
+ }
+ 
+ /// Change workspace `id`'s look, its place, or both: `{workspace, name?, icon?, color?, order?: the order after}`.
+@@ -127,31 +98,20 @@ pub fn edit_workspace_in(
+     id: &str,
+     edit: &WorkspaceEdit,
+ ) -> Result<Value, AppError> {
+-    workspace(workspaces, id)?;
+-    let look = WorkspaceLook {
+-        name: edit.name.clone(),
+-        icon: edit.icon.clone(),
+-        color: edit.color.clone(),
+-    };
+-    if look.is_empty() && edit.order.is_none() {
+-        return Err(AppError::Invalid(
+-            "say what to change: its name, icon, color or order".into(),
+-        ));
+-    }
+-    let mut answer = json!({"workspace": id});
+-    if !look.is_empty() {
+-        let set = workspaces.edit(
+-            id,
+-            look.name.as_deref(),
+-            look.icon.as_deref(),
+-            look.color.as_deref(),
+-        )?;
+-        answer = merged(answer, &set);
+-    }
+-    if let Some(order) = &edit.order {
+-        answer["order"] = json!(workspaces.move_before(id, order.before.as_deref())?);
+-    }
+-    Ok(answer)
++    Ok(workspaces.change(
++        id,
++        &WorkspaceChange {
++            name: edit.name.clone(),
++            icon: edit.icon.clone(),
++            color: edit.color.clone(),
++            order: edit
++                .order
++                .as_ref()
++                .map(|o| atm_lib::workspaces::WorkspaceOrder {
++                    before: o.before.clone(),
++                }),
++        },
++    )?)
+ }
+ 
+ /// Delete workspace `id`; its projects stay on disk and in the other workspaces: `{workspace, deleted}`.
+@@ -201,11 +161,7 @@ pub fn remove_project_in(
+     id: &str,
+     project: &str,
+ ) -> Result<Value, AppError> {
+-    let found = workspace(workspaces, id)?;
+-    let entry = found
+-        .find(project)
+-        .ok_or_else(|| AppError::NotFound(format!("no project {project} in the workspace {id}")))?;
+-    Ok(found.remove_project(project, &folder(&entry))?)
++    Ok(workspaces.remove_listed_project(id, project)?)
+ }
+ 
+ /// Remove from workspace `id` the projects whose folder is gone (`atm workspace prune`): `{removed, damaged}`.
+diff --git a/crates/atm-api/src/lib.rs b/crates/atm-api/src/lib.rs
+index 0020957a..f5a5b591 100644
+--- a/crates/atm-api/src/lib.rs
++++ b/crates/atm-api/src/lib.rs
+@@ -181,9 +181,11 @@ async fn serve_checked_review_change(
+     };
+     tokio::task::spawn_blocking(move || {
+         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+-            // An inbox change (ATM-761) behind the same checks, to its own routes
++            // An inbox change (ATM-761), or a workspaces' change (ATM-841), behind the same checks, to its own routes
+             if routes::is_inbox_path(&path) {
+                 routes::serve_inbox_change(&served.projects, &method, &path, body)
++            } else if routes::is_workspaces_path(&path) {
++                routes::serve_workspace_change(&served.projects, &method, &path, body)
+             } else {
+                 routes::serve_review_change(&served.projects, &method, &path, body)
+             }
+@@ -284,13 +286,14 @@ async fn serve_request(State(served): State<Arc<Served>>, request: Request) -> R
+     let method = request.method().clone();
+     let changes_reviews = changes_something(&method)
+         && (routes::is_reviews_path(request.uri().path())
+-            || routes::is_inbox_path(request.uri().path()));
++            || routes::is_inbox_path(request.uri().path())
++            || routes::is_workspaces_path(request.uri().path()));
+     if method != Method::GET && method != Method::HEAD && !changes_reviews {
+         // OPTIONS among them: no CORS preflight is ever answered, so no other site can send the session header; and
+-        // every path but a project's reviews and its inbox (ATM-761) is read-only
++        // every path but a project's reviews, its inbox (ATM-761) and the workspaces (ATM-841) is read-only
+         return send_error(
+             StatusCode::METHOD_NOT_ALLOWED,
+-            "only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews and the inbox",
++            "only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox and the workspaces",
+         );
+     }
+     let host = request
+diff --git a/crates/atm-api/src/routes.rs b/crates/atm-api/src/routes.rs
+index 40529ad0..feb59b04 100644
+--- a/crates/atm-api/src/routes.rs
++++ b/crates/atm-api/src/routes.rs
+@@ -5,8 +5,8 @@
+ //! - [`tasks`]: a project's tasks with what atm derives for them (`…/<w>/projects/<p>/tasks`);
+ //! - [`claims`]: its claims and worktrees; [`logo`]: its logo;
+ //! - [`documents`]: its files for the document viewer (`documents?path=`, `files?path=`);
+-//! - [`reviews`]: its code reviews (POST, PATCH, PUT; ATM-572) and [`inbox`]: its inbox (ATM-761), the only routes
+-//!   that change anything, behind the same checks.
++//! - [`reviews`]: its code reviews (POST, PATCH, PUT; ATM-572), [`inbox`]: its inbox (ATM-761), and the workspaces'
++//!   changes in [`workspaces`] (ATM-841), the only routes that change anything, behind the same checks.
+ //!
+ //! The v1 routes (`/api/projects`, `/api/search`, `/api/v1/projects/<p>/…`, `/p/<p>/…`) are the same for the `default`
+ //! workspace. Each through atm-lib, on a snapshot of the project opened for the request; each read with an `ETag`, so
+@@ -41,6 +41,7 @@ use super::{send, send_error};
+ pub use inbox::{is_inbox_path, serve_inbox_change};
+ pub use reviews::{is_reviews_path, serve_review_change};
+ use source::{AtmLib, Source, WorkspaceSource};
++pub use workspaces::{is_workspaces_path, serve_workspace_change};
+ 
+ /// A project's own image (a logo, an image the document viewer shows), which could be an SVG with a script: shown as
+ /// an image, never run.
+diff --git a/crates/atm-api/src/routes/inbox.rs b/crates/atm-api/src/routes/inbox.rs
+index be9bf7ae..3dfef533 100644
+--- a/crates/atm-api/src/routes/inbox.rs
++++ b/crates/atm-api/src/routes/inbox.rs
+@@ -125,8 +125,8 @@ fn route<'a>(
+     })
+ }
+ 
+-/// The body, when it is an object: a list would fill a request's fields in order
+-fn object(body: Value) -> atm_common::Result<Value> {
++/// The body, when it is an object: a list would fill a request's fields in order (the workspaces' changes too)
++pub(super) fn object(body: Value) -> atm_common::Result<Value> {
+     if body.is_object() {
+         Ok(body)
+     } else {
+diff --git a/crates/atm-api/src/routes/source.rs b/crates/atm-api/src/routes/source.rs
+index 914ed47e..b45fd097 100644
+--- a/crates/atm-api/src/routes/source.rs
++++ b/crates/atm-api/src/routes/source.rs
+@@ -17,7 +17,9 @@ use atm_lib::review_requests::{
+ use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
+ use atm_lib::stats::StatsQuery;
+ use atm_lib::timeline::{Bucket, Window};
+-use atm_lib::workspaces::{Member, Workspace, Workspaces, file_stamp};
++use atm_lib::workspaces::{
++    KnownProject, Member, NewWorkspace, Workspace, WorkspaceChange, Workspaces, file_stamp,
++};
+ use serde_json::{Map, Value};
+ 
+ /// The workspaces of the state folder.
+@@ -30,6 +32,38 @@ pub trait Source: Send + Sync {
+     fn default_workspace(&self) -> Box<dyn WorkspaceSource>;
+     /// Record `id` as the workspace opened last; a record that can't be written isn't the read's failure.
+     fn opened(&self, id: &str);
++    /// The workspaces' changes (ATM-841).
++    fn changes(&self) -> &dyn WorkspaceChanges;
++}
++
++/// The workspaces' changes (ATM-841, docs/workspaces-sidebar-design.md §8), each one atm-lib call as the user at the
++/// machine, the one the app's command and `atm workspace` make.
++pub trait WorkspaceChanges {
++    /// A workspace made, with its look: `{workspace, created, name?, icon?, color?}`.
++    ///
++    /// # Errors
++    /// An ID that isn't one, one taken (`Conflict`), a look that isn't one, the state folder.
++    fn create_workspace(&self, new: &NewWorkspace) -> Result<Value>;
++    /// A workspace's look, place or both: `{workspace, name?, icon?, color?, order?}`.
++    ///
++    /// # Errors
++    /// No such workspace, nothing to change, a look that isn't one, a move before itself, the state folder.
++    fn change_workspace(&self, id: &str, change: &WorkspaceChange) -> Result<Value>;
++    /// A workspace deleted; its projects stay.
++    ///
++    /// # Errors
++    /// No such workspace, `default`, the state folder.
++    fn delete_workspace(&self, id: &str) -> Result<()>;
++    /// A project atm knows, by its ID in another workspace, added: `{result, project, damaged}`.
++    ///
++    /// # Errors
++    /// No such workspace or project, a path for a project, the state folder.
++    fn add_known_project(&self, id: &str, known: &KnownProject) -> Result<Value>;
++    /// A project, by its ID, removed from a workspace only: `{removed, damaged}`.
++    ///
++    /// # Errors
++    /// No such workspace or project, the state folder.
++    fn remove_project(&self, id: &str, project: &str) -> Result<Value>;
+ }
+ 
+ /// A workspace's projects as the dashboard lists them: what the list depends on, and the list, made only when asked.
+@@ -302,6 +336,36 @@ impl Source for AtmLib {
+     fn opened(&self, id: &str) {
+         let _ = self.0.opened(id);
+     }
++
++    fn changes(&self) -> &dyn WorkspaceChanges {
++        self
++    }
++}
++
++impl WorkspaceChanges for AtmLib {
++    fn create_workspace(&self, new: &NewWorkspace) -> Result<Value> {
++        self.0.create_with(new)
++    }
++
++    fn change_workspace(&self, id: &str, change: &WorkspaceChange) -> Result<Value> {
++        self.0.change(id, change)
++    }
++
++    fn delete_workspace(&self, id: &str) -> Result<()> {
++        if self.0.get(id).is_none() {
++            return Err(Error::NotFound("unknown workspace".into()));
++        }
++        self.0.delete(id)
++    }
++
++    fn add_known_project(&self, id: &str, known: &KnownProject) -> Result<Value> {
++        self.0
++            .add_known_project(id, &known.workspace, &known.project)
++    }
++
++    fn remove_project(&self, id: &str, project: &str) -> Result<Value> {
++        self.0.remove_listed_project(id, project)
++    }
+ }
+ 
+ impl WorkspaceSource for Arc<Workspace> {
+diff --git a/crates/atm-api/src/routes/test_support.rs b/crates/atm-api/src/routes/test_support.rs
+index 67ab88ef..63a902ba 100644
+--- a/crates/atm-api/src/routes/test_support.rs
++++ b/crates/atm-api/src/routes/test_support.rs
+@@ -16,13 +16,15 @@ use atm_lib::review_requests::{
+ use atm_lib::reviews::{CommentId, ReviewHeader, ReviewId, ReviewRef, Status};
+ use atm_lib::stats::StatsQuery;
+ use atm_lib::timeline::{Bucket, Window};
++use atm_lib::workspaces::{KnownProject, NewWorkspace, WorkspaceChange};
+ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+ use axum::response::Response;
+ use serde_json::{Map, Value, json};
+ 
+ use super::Projects;
+ use super::source::{
+-    InboxChanges, ProjectList, ProjectSource, ReviewChanges, Source, WorkspaceSource,
++    InboxChanges, ProjectList, ProjectSource, ReviewChanges, Source, WorkspaceChanges,
++    WorkspaceSource,
+ };
+ 
+ /// One call a route made of atm-lib.
+@@ -71,6 +73,12 @@ pub(super) enum Call {
+     EditItem(String, ItemEdit),
+     DecideItem(String, ItemDecision),
+     ReplyToItem(String, ItemReply),
++    /// The workspaces' changes (ATM-841)
++    CreateWorkspace(NewWorkspace),
++    ChangeWorkspace(String, WorkspaceChange),
++    DeleteWorkspace(String),
++    AddKnownProject(String, KnownProject),
++    RemoveProject(String, String),
+ }
+ 
+ impl PartialEq for Call {
+@@ -228,6 +236,10 @@ pub(super) struct Fake {
+     pub summary: Value,
+     pub workspaces: Vec<(String, FakeWorkspace)>,
+     pub calls: Calls,
++    /// What every workspaces' change answers instead of its own answer (ATM-841): atm-lib's refusal
++    pub refuse: Option<Error>,
++    /// A project added is one that was there already (`unchanged`), not `added`
++    pub already_there: bool,
+ }
+ 
+ impl Fake {
+@@ -247,9 +259,16 @@ impl Fake {
+                 ("work".into(), workspace("work")),
+             ],
+             calls: Calls::default(),
++            refuse: None,
++            already_there: false,
+         }
+     }
+ 
++    /// `answer`, unless the fake refuses every change
++    fn or_refused<T>(&self, answer: T) -> Result<T> {
++        self.refuse.clone().map_or(Ok(answer), Err)
++    }
++
+     /// The server's routes on this fake; and its calls, to look at.
+     pub fn projects(self) -> (Projects, Calls) {
+         let calls = self.calls.clone();
+@@ -300,6 +319,47 @@ impl Source for Fake {
+     fn opened(&self, id: &str) {
+         self.calls.note(Call::Opened(id.into()));
+     }
++
++    fn changes(&self) -> &dyn WorkspaceChanges {
++        self
++    }
++}
++
++impl WorkspaceChanges for Fake {
++    fn create_workspace(&self, new: &NewWorkspace) -> Result<Value> {
++        self.calls.note(Call::CreateWorkspace(new.clone()));
++        self.or_refused(json!({"workspace": new.id, "created": true}))
++    }
++
++    fn change_workspace(&self, id: &str, change: &WorkspaceChange) -> Result<Value> {
++        self.calls
++            .note(Call::ChangeWorkspace(id.into(), change.clone()));
++        self.or_refused(json!({"workspace": id, "name": "Changed"}))
++    }
++
++    fn delete_workspace(&self, id: &str) -> Result<()> {
++        self.calls.note(Call::DeleteWorkspace(id.into()));
++        self.or_refused(())
++    }
++
++    fn add_known_project(&self, id: &str, known: &KnownProject) -> Result<Value> {
++        self.calls
++            .note(Call::AddKnownProject(id.into(), known.clone()));
++        let result = if self.already_there {
++            "unchanged"
++        } else {
++            "added"
++        };
++        self.or_refused(
++            json!({"result": result, "project": {"id": known.project}, "damaged": null}),
++        )
++    }
++
++    fn remove_project(&self, id: &str, project: &str) -> Result<Value> {
++        self.calls
++            .note(Call::RemoveProject(id.into(), project.into()));
++        self.or_refused(json!({"removed": {"id": project}, "damaged": null}))
++    }
+ }
+ 
+ impl WorkspaceSource for Bound<FakeWorkspace> {
+diff --git a/crates/atm-api/src/routes/workspaces.rs b/crates/atm-api/src/routes/workspaces.rs
+index 801b7100..5ed7c7b6 100644
+--- a/crates/atm-api/src/routes/workspaces.rs
++++ b/crates/atm-api/src/routes/workspaces.rs
+@@ -1,15 +1,146 @@
+ //! The workspaces, a workspace's projects with their summaries, and search across them (docs/multi-project-api.md
+-//! §2.4, §2.8, §3).
++//! §2.4, §2.8, §3); and the workspaces' changes, for the webapp (ATM-841, docs/workspaces-sidebar-design.md §8), each
++//! one atm-lib call as the user at the machine, the one the app's command and `atm workspace` make. `serve_request` has
++//! checked a change first, as a review or inbox change: the Host, the server's own Origin, the session token, a JSON
++//! body of at most 1 MB (I11).
++//!
++//! | Method | Resource | Body | Does |
++//! |---|---|---|---|
++//! | POST | `/api/v2/workspaces` | `{id, name?, icon?, color?}` | a workspace made |
++//! | PATCH | `…/<w>` | `{name?, icon?, color?, order?: {before?}}` | its look, its place, or both |
++//! | DELETE | `…/<w>` | `{}` | it deleted; its projects stay |
++//! | POST | `…/<w>/projects` | `{workspace, project}` | a project atm knows joins it, by its ID in that workspace |
++//! | DELETE | `…/<w>/projects/<p>` | `{}` | a project leaves it; its folder and tasks stay |
++//!
++//! A project joins by its ID only, never by a path: a folder is the app's alone (its picker).
+ 
+ use atm_common::py::to_json;
+-use axum::http::HeaderMap;
++use atm_lib::review_requests::request_from;
++use atm_lib::workspaces::{KnownProject, NewWorkspace, WorkspaceChange};
++use axum::http::{HeaderMap, Method, StatusCode};
+ use axum::response::Response;
+-use serde_json::json;
++use serde_json::{Value, json};
+ 
++use super::inbox::object;
+ use super::query::parameter;
+ use super::source::{ProjectList, WorkspaceSource};
+-use super::{Projects, etag, ok_json, stamped};
+-use crate::send_conditional;
++use super::{Projects, error_response, etag, ok_json, stamped};
++use crate::{send, send_conditional, send_error};
++
++/// Whether `path` is one of the workspaces' change routes' resources (the table above), where a POST, PATCH or DELETE
++/// may change something.
++#[must_use]
++pub fn is_workspaces_path(path: &str) -> bool {
++    let parts: Vec<&str> = path.split('/').collect();
++    matches!(
++        parts.as_slice(),
++        ["", "api", "v2", "workspaces"]
++            | ["", "api", "v2", "workspaces", _]
++            | ["", "api", "v2", "workspaces", _, "projects"]
++            | ["", "api", "v2", "workspaces", _, "projects", _]
++    )
++}
++
++/// One of the change routes of the table above.
++enum Route<'a> {
++    Create,
++    Change(&'a str),
++    Delete(&'a str),
++    AddProject(&'a str),
++    RemoveProject(&'a str, &'a str),
++}
++
++/// The route for `method` on `resource` (past `workspaces`): a resource no route has is 404, one the method isn't for
++/// 405.
++fn route<'a>(
++    method: &Method,
++    resource: &[&'a str],
++) -> Result<Route<'a>, (StatusCode, &'static str)> {
++    Ok(match (method.as_str(), resource) {
++        ("POST", []) => Route::Create,
++        ("PATCH", [w]) => Route::Change(w),
++        ("DELETE", [w]) => Route::Delete(w),
++        ("POST", [w, "projects"]) => Route::AddProject(w),
++        ("DELETE", [w, "projects", p]) => Route::RemoveProject(w, p),
++        (_, [] | [_] | [_, "projects"] | [_, "projects", _]) => {
++            return Err((StatusCode::METHOD_NOT_ALLOWED, "not with this method"));
++        }
++        _ => return Err((StatusCode::NOT_FOUND, "not found")),
++    })
++}
++
++/// The answer to a change: `status` with what atm-lib answered, stamped; or its refusal.
++fn answer(status: StatusCode, result: atm_common::Result<Value>) -> Response {
++    match result {
++        Ok(value) => send(
++            status,
++            to_json(&stamped(value)).into_bytes(),
++            "application/json",
++            None,
++            &[],
++        ),
++        Err(e) => error_response(&e),
++    }
++}
++
++/// A workspaces' change, to its route by method and resource.
++#[must_use]
++pub fn serve_workspace_change(
++    projects: &Projects,
++    method: &Method,
++    path: &str,
++    body: Value,
++) -> Response {
++    let resource: Vec<&str> = match path.strip_prefix("/api/v2/workspaces") {
++        Some("") => Vec::new(),
++        Some(rest) => match rest.strip_prefix('/') {
++            Some(rest) => rest.split('/').collect(),
++            None => return send_error(StatusCode::NOT_FOUND, "not found"),
++        },
++        None => return send_error(StatusCode::NOT_FOUND, "not found"),
++    };
++    if resource.iter().any(|part| part.is_empty()) {
++        return send_error(StatusCode::NOT_FOUND, "not found");
++    }
++    let route = match route(method, &resource) {
++        Ok(route) => route,
++        Err((status, why)) => return send_error(status, why),
++    };
++    let changes = projects.source.changes();
++    let body = object(body);
++    match route {
++        Route::Create => answer(
++            StatusCode::CREATED,
++            body.and_then(request_from::<NewWorkspace>)
++                .and_then(|new| changes.create_workspace(&new)),
++        ),
++        Route::Change(w) => answer(
++            StatusCode::OK,
++            body.and_then(request_from::<WorkspaceChange>)
++                .and_then(|change| changes.change_workspace(w, &change)),
++        ),
++        Route::Delete(w) => answer(
++            StatusCode::OK,
++            body.and_then(|_| changes.delete_workspace(w))
++                .map(|()| json!({"workspace": w, "deleted": true})),
++        ),
++        Route::AddProject(w) => {
++            let added = body
++                .and_then(request_from::<KnownProject>)
++                .and_then(|known| changes.add_known_project(w, &known));
++            // Made when it joined; already there, as it was
++            let status = match &added {
++                Ok(value) if value["result"] == "added" => StatusCode::CREATED,
++                _ => StatusCode::OK,
++            };
++            answer(status, added)
++        }
++        Route::RemoveProject(w, p) => answer(
++            StatusCode::OK,
++            body.and_then(|_| changes.remove_project(w, p)),
++        ),
++    }
++}
+ 
+ /// `GET /api/v2/workspaces`: the workspaces, with how many projects each lists, and the one opened last.
+ pub(super) fn get_workspaces(projects: &Projects) -> Response {
+@@ -42,7 +173,7 @@ mod tests {
+     use serde_json::{Map, Value};
+ 
+     use super::super::test_support::{
+-        Call, Fake, FakeProject, FakeWorkspace, answer, having, plain,
++        Answer, Call, Fake, FakeProject, FakeWorkspace, answer, having, plain, refusals,
+     };
+     use super::*;
+ 
+@@ -149,6 +280,250 @@ mod tests {
+         }
+     }
+ 
++    // ATM-841: the workspaces' changes
++
++    use atm_lib::workspaces::WorkspaceOrder;
++
++    fn change(fake: Fake, method: &str, path: &str, body: Value) -> (Answer, Vec<Call>) {
++        let (projects, calls) = fake.projects();
++        let method = Method::from_bytes(method.as_bytes()).expect("a method");
++        let answered = answer(serve_workspace_change(&projects, &method, path, body));
++        (answered, calls.taken())
++    }
++
++    fn known(workspace: &str, project: &str) -> KnownProject {
++        KnownProject {
++            workspace: workspace.into(),
++            project: project.into(),
++        }
++    }
++
++    #[test]
++    fn each_change_asks_atm_lib_once_with_its_body_and_answers_its_status_and_body() {
++        let new = NewWorkspace {
++            id: "home".into(),
++            name: Some("Home".into()),
++            icon: Some("🏠".into()),
++            color: None,
++        };
++        let moved = WorkspaceChange {
++            color: Some(String::new()),
++            order: Some(WorkspaceOrder {
++                before: Some("default".into()),
++            }),
++            ..WorkspaceChange::default()
++        };
++        for (method, path, body, status, answered, call) in [
++            (
++                "POST",
++                "/api/v2/workspaces",
++                json!({"id": "home", "name": "Home", "icon": "🏠"}),
++                StatusCode::CREATED,
++                json!({"workspace": "home", "created": true}),
++                Call::CreateWorkspace(new),
++            ),
++            (
++                "PATCH",
++                "/api/v2/workspaces/work",
++                json!({"color": "", "order": {"before": "default"}}),
++                StatusCode::OK,
++                json!({"workspace": "work", "name": "Changed"}),
++                Call::ChangeWorkspace("work".into(), moved),
++            ),
++            (
++                "DELETE",
++                "/api/v2/workspaces/work",
++                json!({}),
++                StatusCode::OK,
++                json!({"workspace": "work", "deleted": true}),
++                Call::DeleteWorkspace("work".into()),
++            ),
++            (
++                "POST",
++                "/api/v2/workspaces/work/projects",
++                json!({"workspace": "default", "project": "p1"}),
++                StatusCode::CREATED,
++                json!({"result": "added", "project": {"id": "p1"}, "damaged": null}),
++                Call::AddKnownProject("work".into(), known("default", "p1")),
++            ),
++            (
++                "DELETE",
++                "/api/v2/workspaces/work/projects/p1",
++                json!({}),
++                StatusCode::OK,
++                json!({"removed": {"id": "p1"}, "damaged": null}),
++                Call::RemoveProject("work".into(), "p1".into()),
++            ),
++        ] {
++            let (got, calls) = change(Fake::with(FakeProject::default()), method, path, body);
++            assert_eq!(got.status, status, "{method} {path}");
++            assert_eq!(got.unstamped(), answered, "{method} {path}");
++            assert!(got.json()["generated_at"].is_string(), "{method} {path}");
++            assert_eq!(got.header("cache-control"), "no-store");
++            assert_eq!(calls, [call], "{method} {path}");
++        }
++    }
++
++    #[test]
++    fn a_project_already_in_the_workspace_is_a_200_not_a_201() {
++        let mut fake = Fake::with(FakeProject::default());
++        fake.already_there = true;
++        let (got, _) = change(
++            fake,
++            "POST",
++            "/api/v2/workspaces/work/projects",
++            json!({"workspace": "default", "project": "p1"}),
++        );
++        assert_eq!(got.status, StatusCode::OK);
++        assert_eq!(got.unstamped()["result"], json!("unchanged"));
++    }
++
++    #[test]
++    fn each_refusal_of_atm_libs_is_its_status_for_every_change() {
++        for (refusal, status) in refusals() {
++            for (method, path, body) in [
++                ("POST", "/api/v2/workspaces", json!({"id": "home"})),
++                ("PATCH", "/api/v2/workspaces/work", json!({"name": "W"})),
++                ("DELETE", "/api/v2/workspaces/work", json!({})),
++                (
++                    "POST",
++                    "/api/v2/workspaces/work/projects",
++                    json!({"workspace": "default", "project": "p1"}),
++                ),
++                ("DELETE", "/api/v2/workspaces/work/projects/p1", json!({})),
++            ] {
++                let mut fake = Fake::with(FakeProject::default());
++                fake.refuse = Some(refusal.clone());
++                let (got, calls) = change(fake, method, path, body);
++                assert_eq!(got.status, status, "{method} {path}: {refusal}");
++                assert_eq!(got.json()["error"], json!(refusal.to_string()));
++                assert_eq!(calls.len(), 1, "{method} {path}");
++            }
++        }
++    }
++
++    #[test]
++    fn a_body_that_isnt_the_request_is_a_400_and_atm_lib_isnt_asked() {
++        for (method, path, body) in [
++            // A list, which would fill a request's fields in order
++            ("POST", "/api/v2/workspaces", json!(["home"])),
++            ("DELETE", "/api/v2/workspaces/work", json!([])),
++            // No ID, an unknown field
++            ("POST", "/api/v2/workspaces", json!({"name": "Home"})),
++            (
++                "POST",
++                "/api/v2/workspaces",
++                json!({"id": "home", "path": "/tmp"}),
++            ),
++            (
++                "PATCH",
++                "/api/v2/workspaces/work",
++                json!({"order": {"after": "default"}}),
++            ),
++            // A path for a project: never taken
++            (
++                "POST",
++                "/api/v2/workspaces/work/projects",
++                json!({"path": "/Users/ana/app"}),
++            ),
++            (
++                "POST",
++                "/api/v2/workspaces/work/projects",
++                json!({"workspace": "default", "project": "p1", "path": "/x"}),
++            ),
++            (
++                "POST",
++                "/api/v2/workspaces/work/projects",
++                json!({"project": "p1"}),
++            ),
++        ] {
++            let (got, calls) = change(
++                Fake::with(FakeProject::default()),
++                method,
++                path,
++                body.clone(),
++            );
++            assert_eq!(
++                got.status,
++                StatusCode::BAD_REQUEST,
++                "{method} {path} {body}"
++            );
++            assert_eq!(calls, [], "{method} {path} {body}");
++        }
++    }
++
++    #[test]
++    fn a_method_a_resource_hasnt_is_a_405_and_a_resource_there_isnt_a_404() {
++        for (method, path, status) in [
++            ("PUT", "/api/v2/workspaces", StatusCode::METHOD_NOT_ALLOWED),
++            (
++                "DELETE",
++                "/api/v2/workspaces",
++                StatusCode::METHOD_NOT_ALLOWED,
++            ),
++            (
++                "POST",
++                "/api/v2/workspaces/work",
++                StatusCode::METHOD_NOT_ALLOWED,
++            ),
++            (
++                "PUT",
++                "/api/v2/workspaces/work",
++                StatusCode::METHOD_NOT_ALLOWED,
++            ),
++            (
++                "PATCH",
++                "/api/v2/workspaces/work/projects",
++                StatusCode::METHOD_NOT_ALLOWED,
++            ),
++            (
++                "POST",
++                "/api/v2/workspaces/work/projects/p1",
++                StatusCode::METHOD_NOT_ALLOWED,
++            ),
++            (
++                "POST",
++                "/api/v2/workspaces/work/search",
++                StatusCode::NOT_FOUND,
++            ),
++            (
++                "POST",
++                "/api/v2/workspaces//projects",
++                StatusCode::NOT_FOUND,
++            ),
++            (
++                "DELETE",
++                "/api/v2/workspaces/work/projects/",
++                StatusCode::NOT_FOUND,
++            ),
++            ("POST", "/api/v2/workspacesx", StatusCode::NOT_FOUND),
++            ("POST", "/api/v1/workspaces", StatusCode::NOT_FOUND),
++        ] {
++            let (got, calls) = change(Fake::with(FakeProject::default()), method, path, json!({}));
++            assert_eq!(got.status, status, "{method} {path}");
++            assert_eq!(calls, [], "{method} {path}");
++        }
++    }
++
++    #[test]
++    fn only_the_workspaces_resources_are_their_change_paths() {
++        for (path, theirs) in [
++            ("/api/v2/workspaces", true),
++            ("/api/v2/workspaces/work", true),
++            ("/api/v2/workspaces/work/projects", true),
++            ("/api/v2/workspaces/work/projects/p1", true),
++            // A project's own resources are their routes'
++            ("/api/v2/workspaces/work/projects/p1/inbox", false),
++            ("/api/v2/workspaces/work/projects/p1/reviews", false),
++            ("/api/v2/workspaces/work/projects/p1/tasks", false),
++            ("/api/v2/workspaces/work/search", false),
++            ("/api/projects", false),
++            ("/api/v2", false),
++        ] {
++            assert_eq!(is_workspaces_path(path), theirs, "{path}");
++        }
++    }
++
+     #[test]
+     fn a_search_that_finds_nothing_is_an_empty_object() {
+         let (projects, _) = fake(Value::Null, Vec::new(), Map::new()).projects();
+diff --git a/crates/atm-lib/src/workspaces.rs b/crates/atm-lib/src/workspaces.rs
+index bc458d6c..fa59d231 100644
+--- a/crates/atm-lib/src/workspaces.rs
++++ b/crates/atm-lib/src/workspaces.rs
+@@ -15,6 +15,7 @@ use atm_db::registry::{
+     write_recent,
+ };
+ use atm_db::{OnChange, Subscription};
++use serde::Deserialize;
+ use serde_json::{Map, Value, json};
+ 
+ use crate::Project;
+@@ -115,12 +116,90 @@ impl Workspaces {
+             .ok_or_else(|| Error::NotFound("unknown workspace".into()))
+     }
+ 
++    /// Make a workspace with its look (the app's `create_workspace`, the server's POST; ATM-840, ATM-841):
++    /// `{workspace, created: true, name?, icon?, color?}`. A look atm refuses leaves no workspace behind.
++    ///
++    /// # Errors
++    /// An ID that isn't one, one taken (`Conflict`), a look that isn't one, the state folder's lock or the file.
++    pub fn create_with(&self, new: &NewWorkspace) -> Result<Value> {
++        let id = new.id.as_str();
++        if !self.create(id)? {
++            return Err(Error::Conflict(format!(
++                "there is a workspace {id} already"
++            )));
++        }
++        let mut answer = json!({"workspace": id, "created": true});
++        if new.name.is_some() || new.icon.is_some() || new.color.is_some() {
++            match self.edit(
++                id,
++                new.name.as_deref(),
++                new.icon.as_deref(),
++                new.color.as_deref(),
++            ) {
++                Ok(set) => merge_into(&mut answer, &set),
++                Err(error) => {
++                    let _ = self.delete(id);
++                    return Err(error);
++                }
++            }
++        }
++        Ok(answer)
++    }
++
++    /// Change workspace `id`'s look, its place, or both (the app's `edit_workspace`, the server's PATCH):
++    /// `{workspace, name?, icon?, color?, order?: the order after the move}`.
++    ///
++    /// # Errors
++    /// No such workspace, nothing to change, a look that isn't one, `before` the workspace itself or none, the state
++    /// folder's lock or the files.
++    pub fn change(&self, id: &str, change: &WorkspaceChange) -> Result<Value> {
++        self.existing(id)?;
++        let looks = change.name.is_some() || change.icon.is_some() || change.color.is_some();
++        if !looks && change.order.is_none() {
++            return Err(Error::Invalid(
++                "say what to change: its name, icon, color or order".into(),
++            ));
++        }
++        let mut answer = json!({"workspace": id});
++        if looks {
++            let set = self.edit(
++                id,
++                change.name.as_deref(),
++                change.icon.as_deref(),
++                change.color.as_deref(),
++            )?;
++            merge_into(&mut answer, &set);
++        }
++        if let Some(order) = &change.order {
++            answer["order"] = json!(self.move_before(id, order.before.as_deref())?);
++        }
++        Ok(answer)
++    }
++
++    /// Remove project `project`, by its ID, from workspace `id` only; its folder and tasks stay: `{removed, damaged}`.
++    ///
++    /// # Errors
++    /// No such workspace or project, the state folder's lock or the file.
++    pub fn remove_listed_project(&self, id: &str, project: &str) -> Result<Value> {
++        let found = self.existing(id)?;
++        let entry = found.find(project).ok_or_else(|| {
++            Error::NotFound(format!("no project {project} in the workspace {id}"))
++        })?;
++        found.remove_project(project, &folder(&entry))
++    }
++
+     /// Add to workspace `id` the project `project` of workspace `from` (ATM-840): a project atm knows, named by its ID
+     /// there, never by a path. `{result, project, damaged}`, as [`Workspace::add_project`].
+     ///
+     /// # Errors
+-    /// No such workspace or project, the project's folder no longer a project, the state folder's lock or the file.
++    /// No such workspace or project, a path for a project, the project's folder no longer a project, the state
++    /// folder's lock or the file.
+     pub fn add_known_project(&self, id: &str, from: &str, project: &str) -> Result<Value> {
++        if project.contains(['/', '\\']) || project.starts_with('~') {
++            return Err(Error::Invalid(format!(
++                "{project}: a project is named by its ID, never by a path"
++            )));
++        }
+         let to = self.existing(id)?;
+         let entry = self.existing(from)?.find(project).ok_or_else(|| {
+             Error::NotFound(format!("no project {project} in the workspace {from}"))
+@@ -639,6 +718,63 @@ impl Member {
+     }
+ }
+ 
++/// A new workspace (the server's POST body; the app's `create_workspace`): its ID and, when given, its look.
++#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
++#[serde(deny_unknown_fields)]
++pub struct NewWorkspace {
++    /// Its ID, a file name.
++    pub id: String,
++    /// The name it shows.
++    #[serde(default)]
++    pub name: Option<String>,
++    /// One emoji.
++    #[serde(default)]
++    pub icon: Option<String>,
++    /// One of the project colors.
++    #[serde(default)]
++    pub color: Option<String>,
++}
++
++/// A workspace's change (the server's PATCH body; the app's `edit_workspace`): each of its look given is set, an
++/// empty one cleared; `order` moves it.
++#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
++#[serde(default, deny_unknown_fields)]
++pub struct WorkspaceChange {
++    /// The name it shows.
++    pub name: Option<String>,
++    /// One emoji.
++    pub icon: Option<String>,
++    /// One of the project colors.
++    pub color: Option<String>,
++    /// Where it moves to.
++    pub order: Option<WorkspaceOrder>,
++}
++
++/// Where a workspace moves to: just before `before`, or to the end without one.
++#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
++#[serde(default, deny_unknown_fields)]
++pub struct WorkspaceOrder {
++    /// The workspace it goes before.
++    pub before: Option<String>,
++}
++
++/// A project atm knows, joining a workspace (the server's POST body): its ID in the workspace that lists it.
++#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
++#[serde(deny_unknown_fields)]
++pub struct KnownProject {
++    /// The workspace that lists it.
++    pub workspace: String,
++    /// Its ID there.
++    pub project: String,
++}
++
++/// `more`'s fields into `answer`.
++fn merge_into(answer: &mut Value, more: &Value) {
++    if let (Some(to), Some(from)) = (answer.as_object_mut(), more.as_object()) {
++        to.extend(from.iter().map(|(k, v)| (k.clone(), v.clone())));
++    }
++}
++
+ /// The project's root for a folder the user picked (ATM-840): it must be an absolute path to a folder, and its task
+ /// folder neither a symlink nor leading outside the project (I6), as `atm db init` checks where it runs.
+ fn project_folder(folder: &Path) -> Result<PathBuf> {
+@@ -1214,11 +1350,20 @@ mod tests {
+             .unwrap();
+         assert_ne!(again["result"], json!("added"), "{again}");
+         assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
++        // A path for a project is never taken (ATM-841)
++        for path in ["/Users/ana/app", "../app", "~/app", "C:\\app"] {
++            assert!(
++                matches!(
++                    workspaces.add_known_project("work", "default", path),
++                    Err(Error::Invalid(_))
++                ),
++                "{path}"
++            );
++        }
+         for (to, from, project) in [
+             ("nope", "default", "app-id"),
+             ("work", "nope", "app-id"),
+             ("work", "default", "nope"),
+-            ("work", "default", "../app"),
+         ] {
+             assert!(
+                 matches!(
+@@ -1231,6 +1376,75 @@ mod tests {
+         std::fs::remove_dir_all(&home).unwrap();
+     }
+ 
++    /// ATM-840, ATM-841: a workspace made with its look (none left behind when the look is refused, a taken ID a
++    /// conflict), changed in look and place (nothing to change, an unknown one, refused), a listed project removed by
++    /// its ID
++    #[test]
++    fn a_workspace_is_made_with_its_look_changed_and_loses_a_project_by_its_id() {
++        let home = state("look");
++        let workspaces = Workspaces::at(&home);
++        let new = |id: &str, color: Option<&str>| NewWorkspace {
++            id: id.into(),
++            name: Some("Home".into()),
++            icon: Some("🏠".into()),
++            color: color.map(String::from),
++        };
++        assert_eq!(
++            workspaces.create_with(&new("home", Some("green"))).unwrap(),
++            json!({"workspace": "home", "created": true, "name": "Home", "icon": "🏠", "color": "green"})
++        );
++        assert!(matches!(
++            workspaces.create_with(&new("home", None)),
++            Err(Error::Conflict(_))
++        ));
++        assert!(workspaces.create_with(&new("odd", Some("teal"))).is_err());
++        assert!(workspaces.get("odd").is_none(), "no workspace left behind");
++        // Its look and place
++        let moved = workspaces
++            .change(
++                "home",
++                &WorkspaceChange {
++                    color: Some(String::new()),
++                    order: Some(WorkspaceOrder {
++                        before: Some("default".into()),
++                    }),
++                    ..WorkspaceChange::default()
++                },
++            )
++            .unwrap();
++        assert_eq!(moved["order"], json!(["home", "default"]), "{moved}");
++        assert_eq!(moved.get("color"), None, "{moved}");
++        for (id, change) in [
++            ("home", WorkspaceChange::default()),
++            (
++                "nope",
++                WorkspaceChange {
++                    name: Some("N".into()),
++                    ..WorkspaceChange::default()
++                },
++            ),
++        ] {
++            assert!(workspaces.change(id, &change).is_err(), "{id}");
++        }
++        // A listed project removed by its ID; an unknown one, or an unknown workspace, refused
++        let app = a_project(&home, "app");
++        workspaces.add_folder("home", &app).unwrap();
++        assert_eq!(ids_in(&workspaces.get("home").unwrap()), vec!["app-id"]);
++        let removed = workspaces.remove_listed_project("home", "app-id").unwrap();
++        assert_eq!(removed["removed"]["id"], json!("app-id"));
++        assert_eq!(
++            ids_in(&workspaces.get("home").unwrap()),
++            Vec::<String>::new()
++        );
++        for (w, p) in [("home", "app-id"), ("nope", "app-id")] {
++            assert!(matches!(
++                workspaces.remove_listed_project(w, p),
++                Err(Error::NotFound(_))
++            ));
++        }
++        std::fs::remove_dir_all(&home).unwrap();
++    }
++
+     /// ATM-840: a folder the user picked joins with its project; one without a project says so and is added only once
+     /// set up there, named after its folder, in `default` too; a folder already set up is only added
+     #[test]
+diff --git a/docs/adr/ADR-003-workspaces.md b/docs/adr/ADR-003-workspaces.md
+index 19608ad1..91e76c2c 100644
+--- a/docs/adr/ADR-003-workspaces.md
++++ b/docs/adr/ADR-003-workspaces.md
+@@ -165,6 +165,21 @@ flowchart TB
+ - **The routes stay read-only.** Opening a workspace in the dashboard records it as the last opened: that's state the
+   client writes, a choice of view rather than a change to tasks. It is the one exception, and the security review
+   covers it.
++
++  > [!NOTE]
++  > **Two exceptions now** (ATM-841, docs/workspaces-sidebar-design.md §8):
++  > 1. **The last opened**, as above: a choice of view.
++  > 2. **The workspaces' own changes**, for the webapp's Workspaces screen, each the atm-lib call `atm workspace`
++  >    makes, as the user: `POST /api/v2/workspaces`, `PATCH` and `DELETE /api/v2/workspaces/<w>`,
++  >    `POST /api/v2/workspaces/<w>/projects` (a project atm knows, by its ID; never a path) and
++  >    `DELETE /api/v2/workspaces/<w>/projects/<p>`. They take the checks the review and inbox routes take: the
++  >    server's own `Origin`, the session token, and a JSON body of at most 1 MB.
++  >
++  > Task data still changes through no workspace route. The app's commands write the same through the same calls
++  > (ATM-840).
++  >
++  > **A window isn't tied to a workspace:** it shows one at a time and switches freely, rather than one window per
++  > workspace as written below.
+ - **The v1 routes and `/p/<p>/…` stay, meaning the `default` workspace**, until the dashboard has moved.
+ - **Addresses:** `/w/<w>/projects/<p>/<tab>`, `/w/<w>/board`, … `/` goes to the last opened workspace. An address
+   without `/w/<w>` (every link made so far) means `default`. A workspace switcher sits next to the project switcher
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index 46035124..2d407787 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -385,6 +385,22 @@ old parameters from its hash and moves to the new address.
+     project is only added.
+   - `remove_workspace_project(workspace, project)`: answers `{removed, damaged}`.
+   - `prune_workspace(workspace)`: answers `{removed, damaged}`.
++- **The server writes workspaces too** (ATM-841), for the webapp, through the same atm-lib calls, as the user. Each
++  takes the checks of §2.9's changes: the server's own `Origin`, the session token in `X-Atm-Session`, and a JSON body
++  of at most 1 MB (a DELETE's is `{}`), read with `deny_unknown_fields`. Each answer is stamped:
++
++  | Method | Route | Body | Answer |
++  |---|---|---|---|
++  | POST | `/api/v2/workspaces` | `{id, name?, icon?, color?}` | `201 {workspace, created: true, name?, icon?, color?}`; a taken ID is `409` |
++  | PATCH | `/api/v2/workspaces/<w>` | `{name?, icon?, color?, order?: {before?}}` | `200 {workspace, name?, icon?, color?, order?}` |
++  | DELETE | `/api/v2/workspaces/<w>` | `{}` | `200 {workspace, deleted: true}`; never `default` |
++  | POST | `/api/v2/workspaces/<w>/projects` | `{workspace, project}` | `201 {result: "added", project, damaged}`, or `200` when it was there |
++  | DELETE | `/api/v2/workspaces/<w>/projects/<p>` | `{}` | `200 {removed, damaged}` |
++
++  - **No path:** a project joins by its ID in a workspace that lists it, never by a path; a folder is the app's alone.
++    The webapp has no route to set a project up, nor to prune.
++  - **Refusals:** an unknown workspace or project is `404`, a body that isn't the request `400`, a method a resource
++    doesn't take `405`.
+ 
+ ### 2.9 A project's code reviews (ATM-572, ATM-574)
+ 
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index d111e568..106e7186 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -83,7 +83,7 @@ with the task that adds it.
+ | #   | Invariant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Enforced by                                                                                                                                             |
+ | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+ | I10 | **Loopback only, matching Host**: the server binds 127.0.0.1 and refuses any other Host header (DNS rebinding)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `serve.test.mjs` "a request for another Host is refused"                                                                                                |
+-| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, from atm's own page** (the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, `POST …/inbox/<IN>/replies` `{kind, body, answers?}` (ATM-811: as this project's user, never as another project), v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the bundled packs (Mermaid; wireframe, card and columns, ATM-791):`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
++| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, and the user's workspaces, from atm's own page** (the workspaces, ATM-841: `POST /api/v2/workspaces` `{id, name?, icon?, color?}`, `PATCH` and `DELETE …/workspaces/<w>`, `POST …/<w>/projects` `{workspace, project}`, a project atm knows by its ID, never a path, and `DELETE …/<w>/projects/<p>`; each the atm-lib call `atm workspace` makes, behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`; no route sets a project up or names a folder; no task data changes; the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, `POST …/inbox/<IN>/replies` `{kind, body, answers?}` (ATM-811: as this project's user, never as another project), v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the bundled packs (Mermaid; wireframe, card and columns, ATM-791):`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "workspaces (ATM-841)…" (each route; refused without the token, with another, from another origin, as a form, too large, as a path for a project; no preflight answered; `default` never deleted), atm-api's `routes::workspaces` tests; `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
+ | I12 | **Only the registered projects' data is served**; never git's or atm's own folders, in any case (`.GIT`, and Windows' `.git.`), a logo neither, nor one through a symbolic link, and a logo that can't be read is a 404; a file at a revision is named by a full object ID only (ATM-671): their task data, read from regular files only, never through a symlink (a task folder with a linked file is refused whole, checked on every request), and, for the document viewer, files of their working copy under the checks of I11, never a hidden, ignored or key file, nothing outside the project (a git submodule's checkout is inside it; a file in it is ignored by the submodule's own rules)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `serve.test.mjs` "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "a project's files for the document viewer…" |
+ | I13 | **Every response has `nosniff` and CORP same-origin, but `/assets/`'s, which are `nosniff`, CORP cross-origin and readable from anywhere, each one, a refusal too (I11, ATM-672); a response that can't be built is a bare 500 with them, never a 200 without; the page has the strict CSP** (own scripts by hash, and the CompMD runtime from the asset folder only, `http://<the page's host>/assets/compmd/`, which may compile WebAssembly, `'wasm-unsafe-eval'`; never `'self'`, `'unsafe-eval'` or inline scripts; frames only CompMD's sandbox frames from the same folder, `frame-src`; `connect-src 'self'`, `frame-ancestors 'none'`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `serve.test.mjs` "security headers"; `dashboard/tests/e2e/security.spec.ts`; `security-headers.test.ts`                                                 |
+ 
+@@ -1669,6 +1669,27 @@ the CLI's atm-lib call leaves on a twin state folder) and `the_workspace_command
+ `a_known_project_joins_another_workspace_by_its_id`, `a_picked_folder_joins_or_says_it_has_no_project_until_set_up`,
+ `a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused`.
+ 
++**The server's workspace routes (ATM-841, docs/workspaces-sidebar-design.md §8): the webapp writes the user's
++workspaces.** Five new entry points, the second exception to ADR-003 §5's "the routes stay read-only" (its note names
++both):
++
++- **The routes:** `POST /api/v2/workspaces`, `PATCH` and `DELETE /api/v2/workspaces/<w>`,
++  `POST /api/v2/workspaces/<w>/projects` and `DELETE /api/v2/workspaces/<w>/projects/<p>`.
++- **The checks** are the review and inbox routes', exactly (I11): the Host (I10), the server's own `Origin`, this start's
++  session token, a JSON body of at most 1 MB (a DELETE's `{}`), no CORS preflight answered. Each body must be an object,
++  read with `deny_unknown_fields`.
++- **What they write:** each is the atm-lib call the app's command (ATM-840) and `atm workspace` make (`create_with`,
++  `change`, `delete`, `add_known_project`, `remove_listed_project`), as the user. Only the state folder's workspace
++  files are written, under its lock. No task data changes.
++- **No path, ever:** a project joins by its ID in a workspace that lists it; atm-lib reads its folder from that
++  workspace's file. An ID with a `/`, a `\` or a leading `~` is refused before anything is read. The webapp can't set a
++  project up or name a folder; that is the app's alone, through its picker and the page's confirmation.
++
++Tests: `serve.test.mjs` "workspaces (ATM-841)…" covers each route on a real server, and each refusal (no token, another
++token, another origin, a form, too large, a path for a project, an unknown workspace, a method a resource doesn't take,
++OPTIONS). atm-api's `routes::workspaces` tests cover each route on a fake atm-lib: its call, status and body; each
++refusal's status; a body that isn't the request, refused before atm-lib is asked; the change paths.
++
+ **Release 0.46.0 (the sprint Tab Focused Layout, released by ATM-825).** The sprint's changes record their invariants
+ in the entries above as they landed. Together:
+ 
+diff --git a/tests/scripts/serve.test.mjs b/tests/scripts/serve.test.mjs
+index a855d5ec..d40de6f7 100644
+--- a/tests/scripts/serve.test.mjs
++++ b/tests/scripts/serve.test.mjs
+@@ -1185,11 +1185,12 @@ describe('serve', () => {
+     assert.deepEqual(await get('/tasks.json'), [404, 'not found']);
+     assert.deepEqual(await get('/tasks-dashboard.html'), [404, 'not found']);
+     assert.deepEqual(await get('/p/'), [404, 'not found']);
+-    // Every path but a project's reviews is read-only (ATM-572): a POST, PUT or DELETE anywhere else is refused
++    // Every path but a project's reviews, its inbox and the workspaces is read-only (ATM-572, ATM-761, ATM-841): a
++    // POST, PUT or DELETE anywhere else is refused
+     for (const method of ['POST', 'PUT', 'DELETE'])
+       assert.deepEqual(await get('/api/projects', { method }), [
+         405,
+-        'only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews and the inbox',
++        'only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox and the workspaces',
+       ]);
+     atm(['service', 'stop'], root);
+   });
+@@ -1538,6 +1539,93 @@ describe('serve', () => {
+     atm(['service', 'stop'], root);
+   });
+ 
++  test('workspaces (ATM-841): made, changed, a known project added and removed, deleted; only from atm’s own page with its token, as JSON', async () => {
++    const atmHome = home();
++    const atm = atmIn(atmHome);
++    const root = project({ meta: { id: 'abcd1234', project: 'Serve' }, tasks: [] });
++    const port = ports();
++    assert.equal(atm(['service', '--port', String(port)], root).code, 0);
++    const origin = `http://localhost:${port}`;
++    const page = await (await fetch(`${origin}/projects/abcd1234/list`)).text();
++    const token = /<meta name="atm-session" content="([0-9a-f]{64})">/.exec(page)?.[1];
++    assert.ok(token, 'the page has the session token');
++    const workspaces = `${origin}/api/v2/workspaces`;
++    const send = (method, url, body, headers = {}) =>
++      fetch(url, {
++        method,
++        headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Atm-Session': token, ...headers },
++        body: JSON.stringify(body),
++      });
++    const listed = () => JSON.parse(atm(['workspace', 'list', '--json'], root).stdout).workspaces;
++    const projectsOf = (w) =>
++      JSON.parse(atm(['workspace', 'projects', w, '--json'], root).stdout).projects.map((p) => p.id);
++
++    // Made with its look, as `atm workspace create` and `edit` would
++    let r = await send('POST', workspaces, { id: 'home', name: 'Home', icon: '🏠', color: 'green' });
++    assert.equal(r.status, 201, await r.clone().text());
++    assert.deepEqual(
++      listed().find((w) => w.id === 'home'),
++      { id: 'home', projects: 0, name: 'Home', icon: '🏠', color: 'green' },
++    );
++    // Taken: a conflict; a look atm refuses: nothing left behind
++    assert.equal((await send('POST', workspaces, { id: 'home' })).status, 409);
++    assert.equal((await send('POST', workspaces, { id: 'odd', color: 'teal' })).status, 400);
++    assert.equal(
++      listed().some((w) => w.id === 'odd'),
++      false,
++    );
++    // Its look and place
++    r = await send('PATCH', `${workspaces}/home`, { color: '', order: { before: 'default' } });
++    assert.equal(r.status, 200, await r.clone().text());
++    assert.deepEqual((await r.json()).order, ['home', 'default']);
++    assert.equal(listed()[0].color, undefined);
++    // A project atm knows, by its ID in default; again, as it was; a path is never taken
++    r = await send('POST', `${workspaces}/home/projects`, { workspace: 'default', project: 'abcd1234' });
++    assert.equal(r.status, 201, await r.clone().text());
++    assert.deepEqual(projectsOf('home'), ['abcd1234']);
++    assert.equal(
++      (await send('POST', `${workspaces}/home/projects`, { workspace: 'default', project: 'abcd1234' })).status,
++      200,
++    );
++    assert.equal((await send('POST', `${workspaces}/home/projects`, { path: root })).status, 400);
++    assert.equal(
++      (await send('POST', `${workspaces}/home/projects`, { workspace: 'default', project: root })).status,
++      400,
++    );
++    // Removed from home only
++    r = await send('DELETE', `${workspaces}/home/projects/abcd1234`, {});
++    assert.equal(r.status, 200, await r.clone().text());
++    assert.deepEqual(projectsOf('home'), []);
++    assert.deepEqual(projectsOf('default'), ['abcd1234']);
++    assert.equal((await send('DELETE', `${workspaces}/home/projects/abcd1234`, {})).status, 404);
++
++    // Without the token, from another site, as a form, too large: refused, nothing written
++    const look = { name: 'Not this' };
++    for (const [headers, status] of [
++      [{ 'X-Atm-Session': '' }, 403],
++      [{ 'X-Atm-Session': 'f'.repeat(64) }, 403],
++      [{ Origin: 'https://evil.example' }, 403],
++      [{ 'Content-Type': 'application/x-www-form-urlencoded' }, 415],
++    ])
++      assert.equal((await send('PATCH', `${workspaces}/home`, look, headers)).status, status, JSON.stringify(headers));
++    assert.equal((await send('PATCH', `${workspaces}/home`, { name: 'x'.repeat(1_100_000) })).status, 413);
++    assert.equal(listed()[0].name, 'Home', 'nothing refused was written');
++    // No preflight; a method a resource doesn't take; an unknown workspace
++    assert.equal((await fetch(workspaces, { method: 'OPTIONS' })).status, 405);
++    assert.equal((await send('PUT', `${workspaces}/home`, look)).status, 405);
++    assert.equal((await send('PATCH', `${workspaces}/nope`, look)).status, 404);
++
++    // Deleted; default never
++    assert.equal((await send('DELETE', `${workspaces}/default`, {})).status >= 400, true);
++    r = await send('DELETE', `${workspaces}/home`, {});
++    assert.equal(r.status, 200, await r.clone().text());
++    assert.deepEqual(
++      listed().map((w) => w.id),
++      ['default'],
++    );
++    atm(['service', 'stop'], root);
++  });
++
+   test('asked of you (ATM-814): another registered project’s question on what this one left there; read only, with an ETag', async () => {
+     const atmHome = home();
+     const atm = atmIn(atmHome);
