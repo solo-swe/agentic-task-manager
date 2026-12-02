@@ -1,7 +1,7 @@
 # Workspaces in the app (ATM-792)
 
 **Status:** draft, designed with Hakan (inbox IN-11). The choices in §1 are his, made in the session on 2026-12-02.
-§9 lists what's still open; §10 the tasks it would become.
+§9 lists what round 1 decided; §10 the tasks it would become.
 
 Builds on [ADR-003](adr/ADR-003-workspaces.md) (workspaces as atm has them: named lists of projects in the state
 folder, `default` always there), the [tab-focused layout](tab-focused-layout-design.md) (ATM-790: the sidebar of
@@ -15,13 +15,15 @@ of the UI: "no new workspace UI", CR-135; IN-11 now asks for one).
 - **The switcher is a row of icons at the bottom of the sidebar:** one per workspace, its emoji or initial in its
   color, the current one filled, `+` for a new one (§4).
 - **Projects are added and removed in three places** (§5):
-  - the **workspace's page**: its name, icon and color, its projects with Remove, and *Add project…*;
+  - the **Workspaces screen**: every workspace, the active one chosen there, and the selected one's name, icon, color
+    and projects with *Add project…* and Remove. Every layout opens it, the webapp too: *Configure Workspaces…* at the
+    end of the project chooser (Hakan, CR-242);
   - **New Tab's chooser**: an *Add project…* row at the end of its projects;
   - **right-clicking a project** wherever one is listed: *Add to workspace ▸*, *Move to workspace ▸*, *Remove from
     this workspace…*.
-- **A Workspaces menu** in the app's menu bar, in both layouts: switch, new, the workspace's page (§6).
-- **Project-focused stays as the webapp is:** the title bar's switcher, plus the menu. Only tab-focused gets the
-  sidebar's switcher (§7).
+- **A Workspaces menu** in the app's menu bar, in both layouts: switch, new, the Workspaces screen (§6).
+- **Project-focused works as the webapp does:** the title bar's switcher, and *Configure Workspaces…* in the project
+  chooser; the app adds the menu. Only tab-focused gets the sidebar's switcher (§7).
 
 ## 2. Today
 
@@ -79,9 +81,11 @@ annotation "Click, ⌃1–9, or swipe sideways with two fingers on the sidebar" 
   app's kept-windows file (T-518) holds the pinned tabs per workspace, and remembers which tab was active in each.
 - **Switching** shows the other workspace's tabs and its active tab. It closes nothing: Work's open tabs are still
   there when you come back, until the app quits.
-- **A window shows one workspace at a time.** Two windows can show two workspaces, or the same one. The same one
-  shares its pinned tabs, as a browser profile's windows do, but each window has its own open tabs. This replaces
-  ADR-003 §5's "one window per workspace" with "a workspace per window, switchable"; an ADR-011 records it.
+- **A window shows one workspace at a time, and switches freely.** ADR-003 §5 says "one window per workspace", which
+  reads as if a window were tied to a workspace; it isn't, and a note in ADR-003 says so (Hakan, CR-242).
+- **Several windows** (File ▸ New Window, Move Tab to New Window; T-511): each shows any workspace. **Pinned tabs
+  belong to the workspace**, so two windows on one workspace show the same pins, and a pin in one appears in the
+  other. **Open tabs belong to the window.**
 - **New Tab, All projects and search** cover the current workspace's projects, as now.
 - **A tab of a project not in the workspace** (a link followed from another workspace's project) opens in this
   workspace's tabs. Its row shows the project's own mark, and its right-click offers *Add ATM to Work*.
@@ -93,11 +97,11 @@ annotation "Click, ⌃1–9, or swipe sideways with two fingers on the sidebar" 
 - **One icon per workspace**, in the workspaces' order: its emoji, or its first letter on its color. The current one
   is filled, and its name and project count show under the row. Hovering one shows its name and its *waiting on you*
   count (reviews, questions), so another workspace's work isn't lost from view.
-- **`+`** creates a workspace: a name, an emoji and a color, in a small popover, then its page opens (§5.1).
+- **`+`** creates a workspace: a name, an emoji and a color, in a small popover, then the Workspaces screen opens on it (§5.1).
 - **More than about 6** (whatever fits the sidebar's width): the rest go into a `⋯` menu at the row's end.
 - **Switching:** a click, `⌃1`–`⌃9` (the Workspaces menu shows them), or a two-finger swipe sideways on the sidebar,
   as Arc does.
-- **Right-click an icon:** *Edit workspace…* (its page), *Move left / right*, *Delete workspace…* (not for `default`).
+- **Right-click an icon:** *Edit workspace…* (the Workspaces screen, on it), *Move left / right*, *Delete workspace…* (not for `default`).
 - **One workspace only** (most users): the row shows just that one and `+`, so it's discoverable without being in the
   way. The sidebar's hidden rail shows the current workspace's icon at its bottom.
 
@@ -109,40 +113,60 @@ CLI sets them too: `atm workspace edit <w> --icon 💼 --color blue`.
 
 ## 5. Adding and removing projects
 
-### 5.1 The workspace's page
+### 5.1 The Workspaces screen
 
-A page like any other, opened from the switcher's right-click, the `+` popover, or the Workspaces menu
-(`/w/<w>/settings`):
+One page for every workspace (`/workspaces`, `?w=<id>` for the one selected), the same in the app's two layouts and
+the webapp (Hakan, CR-242). It opens from:
+- *Configure Workspaces…*, the last item of the project chooser, in a muted color after a separator (project-focused,
+  the webapp; §5.4);
+- the sidebar switcher's `+` and right-click (tab-focused);
+- the Workspaces menu (the app).
 
-```wireframe {alt="The workspace's page: name, icon and color, its projects with Remove, and Add project"}
-window "Workspace: Work" device=desktop:
-  header:
-    text "Workspace" bold size=large
-  section "Look":
-    row:
-      input placeholder="Work" id=name
-      combo "Icon" value="💼"
-      combo "Color" value="Blue" options="Blue, Green, Orange, Purple, Red, Gray"
-  section "Projects" badge="4":
-    list:
-      item "ATM · Agentic Task Manager · ~/workplace/agentic-task-manager"
-      item "CMD · CompMD · ~/workplace/compmd"
-      item "WEB · Website · ~/sites/web"
-      item "OLD · Old prototype · ~/archive/proto · missing" id=missing
-    row:
-      button "Add project…" primary id=add
-      button "Remove missing projects"
-  section "Danger":
-    button "Delete workspace…"
-annotation "Each row: Remove on hover, and Show in Finder" target="missing" position=right
-annotation "A folder picker, or a project from another workspace" target="add" position=right
+```wireframe {alt="The Workspaces screen: every workspace on the left, the selected one's look and projects on the right"}
+window "Workspaces" device=desktop:
+  row:
+    col 240:
+      section "Workspaces":
+        list id=spaces:
+          item "💼 Work · 4 projects · active" chevron
+          item "🏠 Home · 2 projects" chevron
+          item "🧪 Experiments · 5 projects" chevron
+        button "New workspace" icon="plus"
+    col fill:
+      header:
+        row justify=between:
+          text "💼 Work" bold size=large
+          button "Make active" disabled id=active
+      section "Look":
+        row:
+          input placeholder="Work" id=name
+          combo "Icon" value="💼"
+          combo "Color" value="Blue" options="Blue, Green, Orange, Purple, Red, Gray"
+      section "Projects" badge="4":
+        list:
+          item "ATM · Agentic Task Manager · ~/workplace/agentic-task-manager"
+          item "CMD · CompMD · ~/workplace/compmd"
+          item "WEB · Website · ~/sites/web"
+          item "OLD · Old prototype · ~/archive/proto · missing" id=missing
+        row:
+          button "Add project…" primary id=add
+          button "Remove missing projects"
+      section "Danger":
+        button "Delete workspace…"
+annotation "Drag to reorder; the order is the switcher's" target="spaces" position=bottom
+annotation "Switches this window (or tab) to it; disabled for the active one" target="active" position=right
+annotation "Each row: Remove on hover, and Show in Finder (the app)" target="missing" position=right
+annotation "A known project, or a folder (the app only)" target="add" position=right
 ```
 
+- **The active workspace** is the one this window (or browser tab) shows. *Make active* switches to it, as the
+  switcher does; the server or app records it as the last opened, as now.
 - **Add project…** offers two ways in, in one popover:
-  - **from another workspace:** the projects atm already knows, listed with their logos, any of them added with a
-    click;
-  - **a folder:** the system's folder picker (the app only). atm finds the project in that folder, or offers to start
-    one (`atm db init`'s work, after a confirmation that names the folder).
+  - **a project atm knows** (in another workspace), listed with its logo, added with a click: the app and the
+    webapp;
+  - **a folder:** the system's folder picker, the app only (a browser can't hand a folder's path to a page). atm finds
+    the project in that folder, or, for a folder without atm, **offers to set one up there** (`atm db init`'s work,
+    after a confirmation that names the folder; Hakan, CR-242).
 - **Remove** takes the project out of this workspace only. Its folder and its tasks are untouched, which the
   confirmation says. Its tabs in this workspace close; Pinned ones ask first.
 - **Remove missing projects** is `atm workspace prune`.
@@ -169,7 +193,7 @@ window "New Tab" device=desktop:
         item "Tasks"
         item "Inbox"
         item "Code Reviews"
-annotation "Opens the same popover as the workspace's page" target="addrow" position=right
+annotation "Opens the same popover as the Workspaces screen" target="addrow" position=right
 ```
 
 ### 5.3 Right-clicking a project
@@ -180,6 +204,25 @@ Wherever a project is listed (New Tab's chooser, All projects' cards and lists, 
 - **Move to workspace ▸** the same, removing it from this one;
 - **Remove from Work…**, with the confirmation of §5.1.
 
+### 5.4 *Configure Workspaces…* in the project chooser
+
+The project chooser (`ProjectSelector.svelte`, in the title bar of project-focused and the webapp) ends with a
+separator and **Configure Workspaces…**, in a muted color with a gear icon, so it's there without competing with the
+projects. It opens the Workspaces screen with the current workspace selected.
+
+```wireframe {alt="The project chooser's menu, ending with a muted Configure Workspaces item"}
+window "Project chooser" device=desktop:
+  panel:
+    list:
+      item "All projects"
+      item "ATM · Agentic Task Manager"
+      item "CMD · CompMD"
+      item "WEB · Website"
+    separator
+    text "⚙ Configure Workspaces…" muted id=configure
+annotation "Opens the Workspaces screen (§5.1), the same in the app and the webapp" target="configure" position=right
+```
+
 ## 6. The Workspaces menu (both layouts)
 
 A new menu in the app's menu bar, between Go and Window:
@@ -189,7 +232,7 @@ A new menu in the app's menu bar, between Go and Window:
 | each workspace, the current one checked | `⌃1`–`⌃9` |
 | Next Workspace / Previous Workspace | `⌃→` / `⌃←` |
 | New Workspace… | |
-| Edit Workspace… (its page) | |
+| Configure Workspaces… (the screen, §5.1) | |
 | Add Project to Workspace… | |
 
 The menu is built by the app from `list_workspaces`, as the Window menu is from its windows.
@@ -198,14 +241,14 @@ The menu is built by the app from `list_workspaces`, as the Window menu is from 
 
 | | Switcher | Workspaces menu | Adding and removing projects |
 |---|---|---|---|
-| **Tab-focused** | the icons at the sidebar's bottom (§4) | yes | the page, New Tab, right-click |
-| **Project-focused** | the title bar's switcher, as the webapp | yes | the page (from the menu), right-click on All projects |
-| **Webapp** | the title bar's switcher, as now | — (no menu bar) | §9, Q2 |
+| **Tab-focused** | the icons at the sidebar's bottom (§4) | yes | the screen, New Tab, right-click |
+| **Project-focused** | the title bar's switcher, as the webapp | yes | the screen (*Configure Workspaces…*), right-click on All projects |
+| **Webapp** | the title bar's switcher, as now | — (no menu bar) | the screen (*Configure Workspaces…*): known projects only, no folders; right-click on All projects |
 
-- **Project-focused has no tab list of its own per workspace**: switching opens the workspace's last page, as the
-  webapp does now.
-- **The title bar's switcher** (`WorkspaceSelector.svelte`) gains the workspace's icon and color, and *New workspace…*
-  and *Edit workspace…* at its menu's end (in the app).
+- **Project-focused and the webapp work the same** (Hakan, CR-242). Neither has tabs per workspace: switching opens the
+  workspace's last page, as the webapp does now.
+- **The title bar's switcher** (`WorkspaceSelector.svelte`) gains the workspace's icon and color, for quick switching;
+  configuring goes through the project chooser's *Configure Workspaces…*.
 
 ## 8. What changes underneath
 
@@ -213,6 +256,12 @@ The menu is built by the app from `list_workspaces`, as the Window menu is from 
   `create_workspace`, `edit_workspace` (name, icon, color, order), `delete_workspace`, `add_workspace_project`,
   `remove_workspace_project`, `prune_workspace`. **I27 changes:** the app's commands write workspaces, on the user's
   action in the page only. The security architecture gets that row, and `build.rs`'s manifest lists the commands.
+- **The server's write routes** for the webapp, the same atm-lib calls: `POST /api/v2/workspaces`,
+  `PATCH /api/v2/workspaces/<w>`, `DELETE /api/v2/workspaces/<w>`, `POST /api/v2/workspaces/<w>/projects` (a project
+  atm knows, by its ID in another workspace; never a path), `DELETE /api/v2/workspaces/<w>/projects/<p>`. They take
+  the checks the review and inbox routes take (multi-project-api.md §2.9): the server's own `Origin`, the session
+  token, JSON of at most 1 MB. ADR-003 §5's "the routes stay read-only" gets these as its second exception, and the
+  security doc a row for them.
 - **Folders:** *a folder* from the picker is the only path the page hands the app. atm-lib checks it as `atm db init`
   does: a real folder, no symlinked task folder (I6, I12). Starting a project there needs its own confirmation.
 - **Tabs per workspace:** `app-tabs.svelte.ts` keys its lists by workspace, and the kept-windows file stores pinned
@@ -229,28 +278,27 @@ The menu is built by the app from `list_workspaces`, as the Window menu is from 
   others, *New workspace…* and *Manage…*. Rejected for the sidebar: it hides the other workspaces and their
   *waiting on you* counts. It stays as the title bar's switcher in project-focused and the webapp (§7).
 
-## 9. Open questions
+## 9. Decided in round 1 (Hakan, CR-242)
 
-1. **ADR-011:** "a workspace per window, switchable", with windows sharing a workspace's pinned tabs (§3). Do you want
-   it as an ADR, or as a note in ADR-003?
-2. **The webapp:** should it get the workspace page too? It can't pick folders, but it could add a project atm already
-   knows and remove one, through new write routes (POST/DELETE, as the user, like the reviews' writes). Or should the
-   webapp stay read-only for workspaces?
-3. **Starting a project from a folder** (*Add project…* on a folder without atm): offer `atm db init` there, or only
-   add folders that already are atm projects?
-4. **Two windows on one workspace:** share pinned tabs live (a pin in one shows in the other, proposed), or keep each
-   window's pins its own?
+1. **A window isn't tied to a workspace:** it shows one at a time and switches freely. A note in ADR-003, no new ADR
+   (§3).
+2. **One Workspaces screen for every layout**, opened from *Configure Workspaces…* at the end of the project chooser
+   in project-focused and the webapp; the webapp adds known projects only (§5.1, §5.4, §8).
+3. **A folder without atm:** *Add project…* offers to set one up there (§5.1).
+4. **Several windows** are supported (T-511): pinned tabs belong to the workspace, open tabs to the window (§3).
 
 ## 10. Implementation tasks
 
 1. **atm-lib and the CLI:** a workspace's `icon` and `color`, its order, `atm workspace edit` and `move`.
 2. **The app's workspace commands** (§8), each an atm-lib call as the user; I27's row in the security doc; their
    tests (each writes what the CLI's command writes).
-3. **Tabs per workspace:** `app-tabs` keyed by workspace, the kept-windows file and its migration, switching in a
-   window, ADR-011.
-4. **The sidebar's switcher:** the icon row, the `+` popover, overflow, `⌃1`–`⌃9`, the swipe, right-click; `@webkit`
+3. **The server's workspace write routes** (§8), their checks and tests, the security doc's row, and ADR-003's note
+   (both exceptions to read-only, and a window not tied to a workspace).
+4. **Tabs per workspace:** `app-tabs` keyed by workspace, pinned tabs per workspace shared by windows, open tabs per
+   window, the kept-windows file and its migration.
+5. **The sidebar's switcher:** the icon row, the `+` popover, overflow, `⌃1`–`⌃9`, the swipe, right-click; `@webkit`
    specs.
-5. **The workspace's page:** look, projects, *Add project…* (both ways in), Remove, prune, Delete.
-6. **New Tab's *Add project…* and the projects' right-click menu.**
-7. **The Workspaces menu** (Rust, `menu.rs`), and the title bar switcher's icon, color and new items.
-8. **The webapp**, if §9 Q2 says so.
+6. **The Workspaces screen:** the list, *Make active*, look, projects, *Add project…* (both ways in, setting up a new
+   project from a folder), Remove, prune, Delete; for the app and the webapp.
+7. **The project chooser's *Configure Workspaces…*, New Tab's *Add project…*, and the projects' right-click menu.**
+8. **The Workspaces menu** (Rust, `menu.rs`), and the title bar switcher's icon and color.
