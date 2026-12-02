@@ -7,7 +7,7 @@ tasks = ["ATM-822"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T07:17:34Z
-updated = 2026-12-02T07:26:01Z
+updated = 2026-12-02T07:29:02Z
 +++
 
 The UX for remote projects, on top of atm over corridor (CR-240): machines, remote projects in workspaces, the screens and the states.

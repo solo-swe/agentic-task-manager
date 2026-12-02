@@ -13,3 +13,11 @@
   Also we do not need to list what is available in tailscale (although it would be amazing if this is doable fast enough), meaning iwithout too much effort.
   - **claude:c8e6a7cf** · 2026-12-02T07:26:00Z · c4
     Agreed: listing the tailnet is no longer a step. The host field offers suggestions only as a convenience, and only when they come quickly. The tailnet’s online machines come from one local call to `tailscaled` (`tailscale status --json`, usually tens of milliseconds), and `~/.ssh/config`’s Host aliases from a file read. Each is asked once when the dialog opens, with a limit of about 300 ms. A missing, slow or failing source is left out without a word, and the field works the same. That keeps the effort small: no polling and no tailnet UI.
+
+## docs/remote-projects-design.md:307 · round 2 · t3
+> - **The CLI:** `atm workspace projects` lists remote entries with their machine. Adding machines and remote projects is
+
+- [ ] **Hakan Serce** · 2026-12-02T07:26:53Z · c5
+  will we also have "atm machine" group of commands?
+  - **claude:c8e6a7cf** · 2026-12-02T07:29:02Z · c6
+    Yes, proposed now in §8: `atm machine list`, `add <host> [--user] [--port] [--name]` (connects, finds the route, confirms an unknown host key on the terminal, sets atm up), `projects <machine>`, `rename` and `remove`, plus `atm workspace add-project --machine <machine> (<id> | --all)`. They use the same atm-lib calls as the app’s commands. Like `atm workspace create`, they are the user’s to run: no skill pre-approves them. A check-mode approval prints its URL. It is task 10 in §11. Q3 now only asks whether it lands with the app’s screens or after them.
