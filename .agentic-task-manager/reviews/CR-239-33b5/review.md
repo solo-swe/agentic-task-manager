@@ -2,12 +2,12 @@
 id = "01a23443-47b0-721a-8d5f-dafe20e933b5"
 number = 239
 title = "The Dependabot alerts: npm fixed, glib still waits on Tauri"
-status = "open"
+status = "approved"
 tasks = ["ATM-837"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T00:59:14Z
-updated = 2026-12-02T00:59:14Z
+updated = 2026-12-02T01:17:48Z
 +++
 
 The 4 open Dependabot alerts on `main`. Three are fixed, and one stays open because no upgrade exists yet.
