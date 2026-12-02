@@ -165,6 +165,21 @@ flowchart TB
 - **The routes stay read-only.** Opening a workspace in the dashboard records it as the last opened: that's state the
   client writes, a choice of view rather than a change to tasks. It is the one exception, and the security review
   covers it.
+
+  > [!NOTE]
+  > **Two exceptions now** (ATM-841, docs/workspaces-sidebar-design.md §8):
+  > 1. **The last opened**, as above: a choice of view.
+  > 2. **The workspaces' own changes**, for the webapp's Workspaces screen, each the atm-lib call `atm workspace`
+  >    makes, as the user: `POST /api/v2/workspaces`, `PATCH` and `DELETE /api/v2/workspaces/<w>`,
+  >    `POST /api/v2/workspaces/<w>/projects` (a project atm knows, by its ID; never a path) and
+  >    `DELETE /api/v2/workspaces/<w>/projects/<p>`. They take the checks the review and inbox routes take: the
+  >    server's own `Origin`, the session token, and a JSON body of at most 1 MB.
+  >
+  > Task data still changes through no workspace route. The app's commands write the same through the same calls
+  > (ATM-840).
+  >
+  > **A window isn't tied to a workspace:** it shows one at a time and switches freely, rather than one window per
+  > workspace as written below.
 - **The v1 routes and `/p/<p>/…` stay, meaning the `default` workspace**, until the dashboard has moved.
 - **Addresses:** `/w/<w>/projects/<p>/<tab>`, `/w/<w>/board`, … `/` goes to the last opened workspace. An address
   without `/w/<w>` (every link made so far) means `default`. A workspace switcher sits next to the project switcher

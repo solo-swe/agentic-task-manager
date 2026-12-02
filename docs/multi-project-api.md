@@ -385,6 +385,22 @@ old parameters from its hash and moves to the new address.
     project is only added.
   - `remove_workspace_project(workspace, project)`: answers `{removed, damaged}`.
   - `prune_workspace(workspace)`: answers `{removed, damaged}`.
+- **The server writes workspaces too** (ATM-841), for the webapp, through the same atm-lib calls, as the user. Each
+  takes the checks of §2.9's changes: the server's own `Origin`, the session token in `X-Atm-Session`, and a JSON body
+  of at most 1 MB (a DELETE's is `{}`), read with `deny_unknown_fields`. Each answer is stamped:
+
+  | Method | Route | Body | Answer |
+  |---|---|---|---|
+  | POST | `/api/v2/workspaces` | `{id, name?, icon?, color?}` | `201 {workspace, created: true, name?, icon?, color?}`; a taken ID is `409` |
+  | PATCH | `/api/v2/workspaces/<w>` | `{name?, icon?, color?, order?: {before?}}` | `200 {workspace, name?, icon?, color?, order?}` |
+  | DELETE | `/api/v2/workspaces/<w>` | `{}` | `200 {workspace, deleted: true}`; never `default` |
+  | POST | `/api/v2/workspaces/<w>/projects` | `{workspace, project}` | `201 {result: "added", project, damaged}`, or `200` when it was there |
+  | DELETE | `/api/v2/workspaces/<w>/projects/<p>` | `{}` | `200 {removed, damaged}` |
+
+  - **No path:** a project joins by its ID in a workspace that lists it, never by a path; a folder is the app's alone.
+    The webapp has no route to set a project up, nor to prune.
+  - **Refusals:** an unknown workspace or project is `404`, a body that isn't the request `400`, a method a resource
+    doesn't take `405`.
 
 ### 2.9 A project's code reviews (ATM-572, ATM-574)
 

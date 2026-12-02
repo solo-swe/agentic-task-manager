@@ -17,7 +17,9 @@ use atm_lib::review_requests::{
 use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
 use atm_lib::stats::StatsQuery;
 use atm_lib::timeline::{Bucket, Window};
-use atm_lib::workspaces::{Member, Workspace, Workspaces, file_stamp};
+use atm_lib::workspaces::{
+    KnownProject, Member, NewWorkspace, Workspace, WorkspaceChange, Workspaces, file_stamp,
+};
 use serde_json::{Map, Value};
 
 /// The workspaces of the state folder.
@@ -30,6 +32,38 @@ pub trait Source: Send + Sync {
     fn default_workspace(&self) -> Box<dyn WorkspaceSource>;
     /// Record `id` as the workspace opened last; a record that can't be written isn't the read's failure.
     fn opened(&self, id: &str);
+    /// The workspaces' changes (ATM-841).
+    fn changes(&self) -> &dyn WorkspaceChanges;
+}
+
+/// The workspaces' changes (ATM-841, docs/workspaces-sidebar-design.md §8), each one atm-lib call as the user at the
+/// machine, the one the app's command and `atm workspace` make.
+pub trait WorkspaceChanges {
+    /// A workspace made, with its look: `{workspace, created, name?, icon?, color?}`.
+    ///
+    /// # Errors
+    /// An ID that isn't one, one taken (`Conflict`), a look that isn't one, the state folder.
+    fn create_workspace(&self, new: &NewWorkspace) -> Result<Value>;
+    /// A workspace's look, place or both: `{workspace, name?, icon?, color?, order?}`.
+    ///
+    /// # Errors
+    /// No such workspace, nothing to change, a look that isn't one, a move before itself, the state folder.
+    fn change_workspace(&self, id: &str, change: &WorkspaceChange) -> Result<Value>;
+    /// A workspace deleted; its projects stay.
+    ///
+    /// # Errors
+    /// No such workspace, `default`, the state folder.
+    fn delete_workspace(&self, id: &str) -> Result<()>;
+    /// A project atm knows, by its ID in another workspace, added: `{result, project, damaged}`.
+    ///
+    /// # Errors
+    /// No such workspace or project, a path for a project, the state folder.
+    fn add_known_project(&self, id: &str, known: &KnownProject) -> Result<Value>;
+    /// A project, by its ID, removed from a workspace only: `{removed, damaged}`.
+    ///
+    /// # Errors
+    /// No such workspace or project, the state folder.
+    fn remove_project(&self, id: &str, project: &str) -> Result<Value>;
 }
 
 /// A workspace's projects as the dashboard lists them: what the list depends on, and the list, made only when asked.
@@ -301,6 +335,36 @@ impl Source for AtmLib {
 
     fn opened(&self, id: &str) {
         let _ = self.0.opened(id);
+    }
+
+    fn changes(&self) -> &dyn WorkspaceChanges {
+        self
+    }
+}
+
+impl WorkspaceChanges for AtmLib {
+    fn create_workspace(&self, new: &NewWorkspace) -> Result<Value> {
+        self.0.create_with(new)
+    }
+
+    fn change_workspace(&self, id: &str, change: &WorkspaceChange) -> Result<Value> {
+        self.0.change(id, change)
+    }
+
+    fn delete_workspace(&self, id: &str) -> Result<()> {
+        if self.0.get(id).is_none() {
+            return Err(Error::NotFound("unknown workspace".into()));
+        }
+        self.0.delete(id)
+    }
+
+    fn add_known_project(&self, id: &str, known: &KnownProject) -> Result<Value> {
+        self.0
+            .add_known_project(id, &known.workspace, &known.project)
+    }
+
+    fn remove_project(&self, id: &str, project: &str) -> Result<Value> {
+        self.0.remove_listed_project(id, project)
     }
 }
 

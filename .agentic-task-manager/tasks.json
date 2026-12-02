@@ -21585,7 +21585,7 @@
       "description": "From [the workspaces design](docs/workspaces-sidebar-design.md) §8 (ATM-792), for the webapp.\n\n## Change\n- `POST /api/v2/workspaces`, `PATCH /api/v2/workspaces/<w>`, `DELETE /api/v2/workspaces/<w>`, `POST /api/v2/workspaces/<w>/projects` and `DELETE /api/v2/workspaces/<w>/projects/<p>`. Each makes the same atm-lib call the CLI makes.\n- `POST …/projects` takes a project atm already knows, by its ID. It never takes a path.\n- The checks are the ones the review and inbox routes have ([multi-project-api.md](docs/multi-project-api.md) §2.9): the server's own `Origin`, the session token, and a JSON body of at most 1 MB.\n- Docs: list the routes in `docs/multi-project-api.md`. Add a row for them in `docs/security-architecture.md`. Add a note to ADR-003 §5 that names both exceptions to \"the routes stay read-only\" and says a window isn't tied to a workspace (it shows one at a time and switches freely).\n\n## Tests\nRoute unit tests with a fake atm-lib: each status for each class of result, and each refusal (a foreign `Origin`, no token, a body over 1 MB, an unknown workspace or project, a path given as a project).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2353b-14d9-76fc-ad62-95b4d4a6cb50"
       ],
@@ -21596,7 +21596,7 @@
         "docs/adr/ADR-003-workspaces.md"
       ],
       "created_at": "2026-12-02T05:29:54Z",
-      "updated_at": "2026-12-02T05:29:58Z",
+      "updated_at": "2026-12-02T16:40:56Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21611,7 +21611,9 @@
       "components": [
         "api",
         "docs"
-      ]
+      ],
+      "started_at": "2026-12-02T16:40:56Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a2353b-14d9-76fc-ad62-95b7e62e4801",
@@ -22638,9 +22640,9 @@
         "dashboard/tests/e2e/"
       ],
       "created_at": "2026-12-02T07:16:55Z",
-      "updated_at": "2026-12-02T16:40:52Z",
+      "updated_at": "2026-12-02T16:47:41Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Workspaces and Designs",
@@ -22687,6 +22689,12 @@
           "kind": "review",
           "text": "CR-252: Document zoom as a print layout: the page scaled whole, Fit width, Fit page and pan",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-02T16:47:41Z",
+          "kind": "note",
+          "text": "Approved: in CR-252 (round 1)",
+          "by": "Hakan Serce"
         }
       ],
       "reviews": [
@@ -22697,7 +22705,8 @@
         }
       ],
       "review_requested_at": "2026-12-02T16:40:52Z",
-      "review_state": "waiting"
+      "review_state": "approved",
+      "reviewed_at": "2026-12-02T16:47:41Z"
     },
     {
       "id": "01a2359d-107c-7730-baa4-6cfabaf87f8b",

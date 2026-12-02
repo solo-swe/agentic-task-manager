@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use atm_lib::Workspaces;
-use atm_lib::workspaces::folder;
+use atm_lib::workspaces::{NewWorkspace, WorkspaceChange};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use specta::Type;
@@ -27,12 +27,6 @@ pub struct WorkspaceLook {
     pub icon: Option<String>,
     /// One of the project colors.
     pub color: Option<String>,
-}
-
-impl WorkspaceLook {
-    fn is_empty(&self) -> bool {
-        self.name.is_none() && self.icon.is_none() && self.color.is_none()
-    }
 }
 
 /// Where a workspace moves to (`atm workspace move`): just before `before`, or to the end without one.
@@ -86,35 +80,12 @@ pub fn create_workspace_in(
     id: &str,
     look: &WorkspaceLook,
 ) -> Result<Value, AppError> {
-    if !workspaces.create(id)? {
-        return Err(AppError::Conflict(format!(
-            "there is a workspace {id} already"
-        )));
-    }
-    let mut answer = json!({"workspace": id, "created": true});
-    if !look.is_empty() {
-        match workspaces.edit(
-            id,
-            look.name.as_deref(),
-            look.icon.as_deref(),
-            look.color.as_deref(),
-        ) {
-            Ok(set) => answer = merged(answer, &set),
-            Err(error) => {
-                let _ = workspaces.delete(id);
-                return Err(error.into());
-            }
-        }
-    }
-    Ok(answer)
-}
-
-/// `answer` with `more`'s fields.
-fn merged(mut answer: Value, more: &Value) -> Value {
-    if let (Some(to), Some(from)) = (answer.as_object_mut(), more.as_object()) {
-        to.extend(from.iter().map(|(k, v)| (k.clone(), v.clone())));
-    }
-    answer
+    Ok(workspaces.create_with(&NewWorkspace {
+        id: id.to_string(),
+        name: look.name.clone(),
+        icon: look.icon.clone(),
+        color: look.color.clone(),
+    })?)
 }
 
 /// Change workspace `id`'s look, its place, or both: `{workspace, name?, icon?, color?, order?: the order after}`.
@@ -127,31 +98,20 @@ pub fn edit_workspace_in(
     id: &str,
     edit: &WorkspaceEdit,
 ) -> Result<Value, AppError> {
-    workspace(workspaces, id)?;
-    let look = WorkspaceLook {
-        name: edit.name.clone(),
-        icon: edit.icon.clone(),
-        color: edit.color.clone(),
-    };
-    if look.is_empty() && edit.order.is_none() {
-        return Err(AppError::Invalid(
-            "say what to change: its name, icon, color or order".into(),
-        ));
-    }
-    let mut answer = json!({"workspace": id});
-    if !look.is_empty() {
-        let set = workspaces.edit(
-            id,
-            look.name.as_deref(),
-            look.icon.as_deref(),
-            look.color.as_deref(),
-        )?;
-        answer = merged(answer, &set);
-    }
-    if let Some(order) = &edit.order {
-        answer["order"] = json!(workspaces.move_before(id, order.before.as_deref())?);
-    }
-    Ok(answer)
+    Ok(workspaces.change(
+        id,
+        &WorkspaceChange {
+            name: edit.name.clone(),
+            icon: edit.icon.clone(),
+            color: edit.color.clone(),
+            order: edit
+                .order
+                .as_ref()
+                .map(|o| atm_lib::workspaces::WorkspaceOrder {
+                    before: o.before.clone(),
+                }),
+        },
+    )?)
 }
 
 /// Delete workspace `id`; its projects stay on disk and in the other workspaces: `{workspace, deleted}`.
@@ -201,11 +161,7 @@ pub fn remove_project_in(
     id: &str,
     project: &str,
 ) -> Result<Value, AppError> {
-    let found = workspace(workspaces, id)?;
-    let entry = found
-        .find(project)
-        .ok_or_else(|| AppError::NotFound(format!("no project {project} in the workspace {id}")))?;
-    Ok(found.remove_project(project, &folder(&entry))?)
+    Ok(workspaces.remove_listed_project(id, project)?)
 }
 
 /// Remove from workspace `id` the projects whose folder is gone (`atm workspace prune`): `{removed, damaged}`.

@@ -5,8 +5,8 @@
 //! - [`tasks`]: a project's tasks with what atm derives for them (`…/<w>/projects/<p>/tasks`);
 //! - [`claims`]: its claims and worktrees; [`logo`]: its logo;
 //! - [`documents`]: its files for the document viewer (`documents?path=`, `files?path=`);
-//! - [`reviews`]: its code reviews (POST, PATCH, PUT; ATM-572) and [`inbox`]: its inbox (ATM-761), the only routes
-//!   that change anything, behind the same checks.
+//! - [`reviews`]: its code reviews (POST, PATCH, PUT; ATM-572), [`inbox`]: its inbox (ATM-761), and the workspaces'
+//!   changes in [`workspaces`] (ATM-841), the only routes that change anything, behind the same checks.
 //!
 //! The v1 routes (`/api/projects`, `/api/search`, `/api/v1/projects/<p>/…`, `/p/<p>/…`) are the same for the `default`
 //! workspace. Each through atm-lib, on a snapshot of the project opened for the request; each read with an `ETag`, so
@@ -41,6 +41,7 @@ use super::{send, send_error};
 pub use inbox::{is_inbox_path, serve_inbox_change};
 pub use reviews::{is_reviews_path, serve_review_change};
 use source::{AtmLib, Source, WorkspaceSource};
+pub use workspaces::{is_workspaces_path, serve_workspace_change};
 
 /// A project's own image (a logo, an image the document viewer shows), which could be an SVG with a script: shown as
 /// an image, never run.

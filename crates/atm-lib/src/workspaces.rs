@@ -15,6 +15,7 @@ use atm_db::registry::{
     write_recent,
 };
 use atm_db::{OnChange, Subscription};
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::Project;
@@ -115,12 +116,90 @@ impl Workspaces {
             .ok_or_else(|| Error::NotFound("unknown workspace".into()))
     }
 
+    /// Make a workspace with its look (the app's `create_workspace`, the server's POST; ATM-840, ATM-841):
+    /// `{workspace, created: true, name?, icon?, color?}`. A look atm refuses leaves no workspace behind.
+    ///
+    /// # Errors
+    /// An ID that isn't one, one taken (`Conflict`), a look that isn't one, the state folder's lock or the file.
+    pub fn create_with(&self, new: &NewWorkspace) -> Result<Value> {
+        let id = new.id.as_str();
+        if !self.create(id)? {
+            return Err(Error::Conflict(format!(
+                "there is a workspace {id} already"
+            )));
+        }
+        let mut answer = json!({"workspace": id, "created": true});
+        if new.name.is_some() || new.icon.is_some() || new.color.is_some() {
+            match self.edit(
+                id,
+                new.name.as_deref(),
+                new.icon.as_deref(),
+                new.color.as_deref(),
+            ) {
+                Ok(set) => merge_into(&mut answer, &set),
+                Err(error) => {
+                    let _ = self.delete(id);
+                    return Err(error);
+                }
+            }
+        }
+        Ok(answer)
+    }
+
+    /// Change workspace `id`'s look, its place, or both (the app's `edit_workspace`, the server's PATCH):
+    /// `{workspace, name?, icon?, color?, order?: the order after the move}`.
+    ///
+    /// # Errors
+    /// No such workspace, nothing to change, a look that isn't one, `before` the workspace itself or none, the state
+    /// folder's lock or the files.
+    pub fn change(&self, id: &str, change: &WorkspaceChange) -> Result<Value> {
+        self.existing(id)?;
+        let looks = change.name.is_some() || change.icon.is_some() || change.color.is_some();
+        if !looks && change.order.is_none() {
+            return Err(Error::Invalid(
+                "say what to change: its name, icon, color or order".into(),
+            ));
+        }
+        let mut answer = json!({"workspace": id});
+        if looks {
+            let set = self.edit(
+                id,
+                change.name.as_deref(),
+                change.icon.as_deref(),
+                change.color.as_deref(),
+            )?;
+            merge_into(&mut answer, &set);
+        }
+        if let Some(order) = &change.order {
+            answer["order"] = json!(self.move_before(id, order.before.as_deref())?);
+        }
+        Ok(answer)
+    }
+
+    /// Remove project `project`, by its ID, from workspace `id` only; its folder and tasks stay: `{removed, damaged}`.
+    ///
+    /// # Errors
+    /// No such workspace or project, the state folder's lock or the file.
+    pub fn remove_listed_project(&self, id: &str, project: &str) -> Result<Value> {
+        let found = self.existing(id)?;
+        let entry = found.find(project).ok_or_else(|| {
+            Error::NotFound(format!("no project {project} in the workspace {id}"))
+        })?;
+        found.remove_project(project, &folder(&entry))
+    }
+
     /// Add to workspace `id` the project `project` of workspace `from` (ATM-840): a project atm knows, named by its ID
     /// there, never by a path. `{result, project, damaged}`, as [`Workspace::add_project`].
     ///
     /// # Errors
-    /// No such workspace or project, the project's folder no longer a project, the state folder's lock or the file.
+    /// No such workspace or project, a path for a project, the project's folder no longer a project, the state
+    /// folder's lock or the file.
     pub fn add_known_project(&self, id: &str, from: &str, project: &str) -> Result<Value> {
+        if project.contains(['/', '\\']) || project.starts_with('~') {
+            return Err(Error::Invalid(format!(
+                "{project}: a project is named by its ID, never by a path"
+            )));
+        }
         let to = self.existing(id)?;
         let entry = self.existing(from)?.find(project).ok_or_else(|| {
             Error::NotFound(format!("no project {project} in the workspace {from}"))
@@ -636,6 +715,63 @@ impl Member {
     /// As [`crate::reviews::subscribe_working_copy`].
     pub fn subscribe_working_copy(&self, on_change: OnChange) -> Result<Subscription> {
         crate::reviews::subscribe_working_copy(&self.project()?, on_change)
+    }
+}
+
+/// A new workspace (the server's POST body; the app's `create_workspace`): its ID and, when given, its look.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewWorkspace {
+    /// Its ID, a file name.
+    pub id: String,
+    /// The name it shows.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// One emoji.
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// One of the project colors.
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+/// A workspace's change (the server's PATCH body; the app's `edit_workspace`): each of its look given is set, an
+/// empty one cleared; `order` moves it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WorkspaceChange {
+    /// The name it shows.
+    pub name: Option<String>,
+    /// One emoji.
+    pub icon: Option<String>,
+    /// One of the project colors.
+    pub color: Option<String>,
+    /// Where it moves to.
+    pub order: Option<WorkspaceOrder>,
+}
+
+/// Where a workspace moves to: just before `before`, or to the end without one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WorkspaceOrder {
+    /// The workspace it goes before.
+    pub before: Option<String>,
+}
+
+/// A project atm knows, joining a workspace (the server's POST body): its ID in the workspace that lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnownProject {
+    /// The workspace that lists it.
+    pub workspace: String,
+    /// Its ID there.
+    pub project: String,
+}
+
+/// `more`'s fields into `answer`.
+fn merge_into(answer: &mut Value, more: &Value) {
+    if let (Some(to), Some(from)) = (answer.as_object_mut(), more.as_object()) {
+        to.extend(from.iter().map(|(k, v)| (k.clone(), v.clone())));
     }
 }
 
@@ -1214,11 +1350,20 @@ mod tests {
             .unwrap();
         assert_ne!(again["result"], json!("added"), "{again}");
         assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
+        // A path for a project is never taken (ATM-841)
+        for path in ["/Users/ana/app", "../app", "~/app", "C:\\app"] {
+            assert!(
+                matches!(
+                    workspaces.add_known_project("work", "default", path),
+                    Err(Error::Invalid(_))
+                ),
+                "{path}"
+            );
+        }
         for (to, from, project) in [
             ("nope", "default", "app-id"),
             ("work", "nope", "app-id"),
             ("work", "default", "nope"),
-            ("work", "default", "../app"),
         ] {
             assert!(
                 matches!(
@@ -1227,6 +1372,75 @@ mod tests {
                 ),
                 "{to} {from} {project}"
             );
+        }
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// ATM-840, ATM-841: a workspace made with its look (none left behind when the look is refused, a taken ID a
+    /// conflict), changed in look and place (nothing to change, an unknown one, refused), a listed project removed by
+    /// its ID
+    #[test]
+    fn a_workspace_is_made_with_its_look_changed_and_loses_a_project_by_its_id() {
+        let home = state("look");
+        let workspaces = Workspaces::at(&home);
+        let new = |id: &str, color: Option<&str>| NewWorkspace {
+            id: id.into(),
+            name: Some("Home".into()),
+            icon: Some("🏠".into()),
+            color: color.map(String::from),
+        };
+        assert_eq!(
+            workspaces.create_with(&new("home", Some("green"))).unwrap(),
+            json!({"workspace": "home", "created": true, "name": "Home", "icon": "🏠", "color": "green"})
+        );
+        assert!(matches!(
+            workspaces.create_with(&new("home", None)),
+            Err(Error::Conflict(_))
+        ));
+        assert!(workspaces.create_with(&new("odd", Some("teal"))).is_err());
+        assert!(workspaces.get("odd").is_none(), "no workspace left behind");
+        // Its look and place
+        let moved = workspaces
+            .change(
+                "home",
+                &WorkspaceChange {
+                    color: Some(String::new()),
+                    order: Some(WorkspaceOrder {
+                        before: Some("default".into()),
+                    }),
+                    ..WorkspaceChange::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(moved["order"], json!(["home", "default"]), "{moved}");
+        assert_eq!(moved.get("color"), None, "{moved}");
+        for (id, change) in [
+            ("home", WorkspaceChange::default()),
+            (
+                "nope",
+                WorkspaceChange {
+                    name: Some("N".into()),
+                    ..WorkspaceChange::default()
+                },
+            ),
+        ] {
+            assert!(workspaces.change(id, &change).is_err(), "{id}");
+        }
+        // A listed project removed by its ID; an unknown one, or an unknown workspace, refused
+        let app = a_project(&home, "app");
+        workspaces.add_folder("home", &app).unwrap();
+        assert_eq!(ids_in(&workspaces.get("home").unwrap()), vec!["app-id"]);
+        let removed = workspaces.remove_listed_project("home", "app-id").unwrap();
+        assert_eq!(removed["removed"]["id"], json!("app-id"));
+        assert_eq!(
+            ids_in(&workspaces.get("home").unwrap()),
+            Vec::<String>::new()
+        );
+        for (w, p) in [("home", "app-id"), ("nope", "app-id")] {
+            assert!(matches!(
+                workspaces.remove_listed_project(w, p),
+                Err(Error::NotFound(_))
+            ));
         }
         std::fs::remove_dir_all(&home).unwrap();
     }
