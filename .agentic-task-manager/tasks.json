@@ -22578,13 +22578,13 @@
       "description": "Today atm assumes one person working with agents on a project. Design how several people, each with their own agents, can work on the same project with atm.\n\n## The design covers\n- **Who's who:** people and their agents in `tasks.json` (`created_by`, claims, reviewers, `--agent`), and how atm tells one person from another (git identity; building on ATM-748's work on who counts as an agent).\n- **Assignment:** tasks assigned to a person, or taken by their agents. What `atm loop next` and the dashboard show *my* work, and what a loop takes for its own person.\n- **Reviews and decisions between people:** asking a specific person to review, a reviewer other than the author, and approvals that only some people may give. The inbox and *Asked of you* (ATM-814) addressed to a person.\n- **Sharing the task file:** several clones and branches changing `tasks.json` at once (the merge driver, claims across machines), and how this relates to remote projects (ATM-822).\n- **The dashboard and the app:** whose work, filters by person, notifications for the right person.\n- **Security:** what one person's agent may do to another person's tasks and reviews. An entry for `docs/security-architecture.md`.\n\nA design doc in `docs/`, with wireframes (the wireframe pack) for the views that change, and questions for Hakan. Then propose the implementation tasks.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "docs/multi-user-design.md"
       ],
       "created_at": "2026-12-02T00:37:06Z",
-      "updated_at": "2026-12-02T00:37:06Z",
+      "updated_at": "2026-12-02T01:03:00Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22595,7 +22595,9 @@
       ],
       "sprint": "Remote Projects",
       "review": "async",
-      "number": 838
+      "number": 838,
+      "started_at": "2026-12-02T01:03:00Z",
+      "started_by": "claude:c8e6a7cf"
     }
   ]
 }
