@@ -23699,7 +23699,7 @@
       "description": "In the tab-focused layout, with comments drafted on a review, the submit popover opens and closes right away, so a review can't be submitted there. The project-focused layout and the webapp aren't affected.\n\n## Change\nFind the cause in the review page's submit popover (`dashboard/src/lib/reviews/ReviewPage.svelte`). Suspects: a focus or outside-click handler from the tab shell, or tab parking (`dashboard/src/lib/tab-parked.ts`) treating the popover's opening as leaving the tab. Fix it so the popover stays open until the user submits, cancels, presses Escape or clicks outside it.\n\n## Tests\nAn e2e spec in the tab-focused layout: draft a comment, open the submit popover, check it stays open, submit. Tag it `@webkit` (the app's engine on macOS). A unit test for the cause, where it is in a module.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/ReviewPage.svelte",
@@ -23707,7 +23707,7 @@
         "dashboard/tests/e2e/"
       ],
       "created_at": "2026-12-02T07:16:55Z",
-      "updated_at": "2026-12-02T07:18:09Z",
+      "updated_at": "2026-12-02T07:49:46Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23726,7 +23726,24 @@
         "IN-20"
       ],
       "started_at": "2026-12-02T07:18:09Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "87214d04bdc197d60e17bd093a44de7c1e3be6fb",
+      "code_reviews": [
+        {
+          "id": "01a235bb-2298-7186-8263-46d2f02aa0dd",
+          "ref": "CR-244"
+        }
+      ],
+      "review_requested_at": "2026-12-02T07:49:46Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-02T07:49:46Z",
+          "kind": "review",
+          "text": "CR-244: Submit review: a refresh no longer empties the summary; the closing not reproduced",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a2359d-107c-7730-baa4-6cf9ada8f6cf",
@@ -23823,7 +23840,7 @@
         "dashboard/tests/e2e/reviews.spec.ts"
       ],
       "created_at": "2026-12-02T07:28:30Z",
-      "updated_at": "2026-12-02T07:28:33Z",
+      "updated_at": "2026-12-02T07:49:47Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23837,6 +23854,14 @@
       "number": 866,
       "components": [
         "dashboard"
+      ],
+      "notes": [
+        {
+          "at": "2026-12-02T07:49:47Z",
+          "kind": "note",
+          "text": "From ATM-863: a refresh moving the review’s updated emptied the Submit summary (fixed there). The form closing at once in tab-focused wasn’t reproduced in the e2e harness: check whether this task’s refresh path explains it.",
+          "by": "claude:c8e6a7cf"
+        }
       ]
     },
     {
