@@ -21509,7 +21509,7 @@
       "description": "From [the workspaces design](docs/workspaces-sidebar-design.md) §8 (ATM-792).\n\n## Change\n- Tauri commands `create_workspace`, `edit_workspace` (name, icon, color, order), `delete_workspace`, `add_workspace_project`, `remove_workspace_project` and `prune_workspace`. Each one is an atm-lib call made as the user, the same call the CLI command makes.\n- `add_workspace_project` takes either a project atm knows or a folder from the system's folder picker. atm-lib checks the folder as `atm db init` does: a real folder, and no symlinked task folder (I6, I12). If the folder has no atm project, the command reports that, and setting one up there is a separate command, called only after the page's confirmation.\n- `build.rs`'s manifest lists the commands, and the TypeScript bindings are regenerated.\n- `docs/security-architecture.md`: I27 changes. The app now writes workspaces, but only when the user acts in the page. Add that row.\n\n## Tests\nEach command's tests check that it writes what the CLI command writes, plus each refusal: an unknown workspace, deleting `default`, a duplicate name, a file instead of a folder, a symlinked task folder.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2353b-14d9-76fc-ad62-95b4d4a6cb50"
       ],
@@ -21518,7 +21518,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-02T05:29:54Z",
-      "updated_at": "2026-12-02T05:29:57Z",
+      "updated_at": "2026-12-02T16:00:11Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21532,7 +21532,9 @@
       "number": 840,
       "components": [
         "docs"
-      ]
+      ],
+      "started_at": "2026-12-02T16:00:11Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a2353b-14d9-76fc-ad62-95b6a0fcb448",
@@ -21586,14 +21588,14 @@
       "description": "From [the workspaces design](docs/workspaces-sidebar-design.md) §3 and §8 (ATM-792).\n\n## Change\n- `app-tabs.svelte.ts` keys its tab lists by workspace, and switching workspaces shows that workspace's tabs and its active tab. Switching closes nothing.\n- **Pinned tabs belong to the workspace:** two windows on one workspace show the same pins, and pinning in one shows in the other at once.\n- **Open tabs belong to the window.**\n- The kept-windows file (T-518) stores pinned tabs per workspace and each workspace's active tab. A migration puts today's pinned tabs under the window's workspace.\n- A tab of a project that isn't in the workspace (a link followed from another workspace's project) opens in this workspace's tabs, shows the project's own mark, and offers *Add <project> to <workspace>* on right-click.\n\n## Tests\nUnit tests: switching back and forth, two windows sharing pins, pin and unpin in either window, the migration from today's file (empty, one window, several windows), a workspace deleted while its tabs are kept. e2e specs for switching in the tab-focused layout.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/app-tabs.svelte.ts",
         "app/src-tauri/src/"
       ],
       "created_at": "2026-12-02T05:29:54Z",
-      "updated_at": "2026-12-02T08:38:49Z",
+      "updated_at": "2026-12-02T16:03:51Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21618,15 +21620,35 @@
         }
       ],
       "review_requested_at": "2026-12-02T08:38:49Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-02T08:38:49Z",
           "kind": "review",
           "text": "CR-248: Tabs per workspace: open tabs per window, pinned tabs per workspace shared by the windows",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-02T16:03:27Z",
+          "kind": "note",
+          "text": "Approved: in CR-248 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-02T16:03:51Z",
+          "kind": "outcome",
+          "text": "Approved in CR-248: open tabs per window, pinned tabs per workspace shared by the windows.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-02T08:38:49Z",
+          "to": "2026-12-02T16:03:27Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-02T16:03:51Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a2353b-14d9-76fc-ad62-95b8b2579ca1",

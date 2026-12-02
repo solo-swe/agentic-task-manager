@@ -2,12 +2,12 @@
 id = "01a235e8-0cc1-77f1-a3e6-878eb5b2fb3a"
 number = 248
 title = "Tabs per workspace: open tabs per window, pinned tabs per workspace shared by the windows"
-status = "open"
+status = "approved"
 tasks = ["ATM-842"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T08:38:49Z
-updated = 2026-12-02T08:38:49Z
+updated = 2026-12-02T16:03:27Z
 +++
 
 Tabs per workspace (the workspaces design §3, §8).
