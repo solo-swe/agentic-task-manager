@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-02T16:07:47Z · c1
+- [x] **Hakan Serce** · 2026-12-02T16:07:47Z · c1
   what about the ui issue reported. the popup doesn't even keep open
   - **claude:c8e6a7cf** · 2026-12-02T16:14:42Z · c2
     Still on it. I can't make it close outside the real app: in the e2e harness (Chromium and WebKit, tab-focused, the app's commands mocked) the form opens, stays, is drawn and takes clicks. I added a hit test to the spec, and it passes. So the cause is something only the real window has. Four details would point me at it: (1) Is it the **Submit review** button (with drafts), the **chevron beside Approve**, or both? (2) Does it close **when you let go of the mouse**, or on its own a moment later? (3) Is this a build of `dev/0.47.0`, or the installed 0.46.0? (4) Is the sidebar open or closed, and is the window the first one or another? Meanwhile my lead is the title bar's mouse-down. The form is drawn inside the bar, and a mouse-down there on anything that isn't a control starts a native window drag. On macOS that drag takes the mouse-up from the page.

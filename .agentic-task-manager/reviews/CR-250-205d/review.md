@@ -2,12 +2,12 @@
 id = "01a235fd-b7da-7605-8556-ce9fa7cd205d"
 number = 250
 title = "Zoom in and out on the document viewer and a document page"
-status = "open"
+status = "approved"
 tasks = ["ATM-864"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T09:02:29Z
-updated = 2026-12-02T16:11:31Z
+updated = 2026-12-02T16:36:06Z
 +++
 
 Zoom on the document viewer and a document's page: 50% to 200%.

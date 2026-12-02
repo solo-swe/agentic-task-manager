@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-02T16:11:20Z · c1
+- [x] **Hakan Serce** · 2026-12-02T16:11:20Z · c1
   This request is not for font size increase/decrease. This is more like MS Words zoom in print layout, zoom in to the page, we could even consider things like fit to width, fit page in addition to zoom/pan.
 
   Font scaling for the zoom might work in a different layout where we don't show page rectangle. We don't have that yet, though.

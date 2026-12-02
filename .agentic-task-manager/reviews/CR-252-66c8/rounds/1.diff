@@ -1,0 +1,838 @@
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 8f464083..6e183c3b 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -2750,6 +2750,37 @@ html[data-layout='tab'] .document-page {
+   opacity: 0.4;
+   cursor: default;
+ }
++/* The fits, after +, each set apart by a line; pressed while the zoom follows it */
++.doc-zoom .doc-zoom-fit {
++  border-left: 1px solid var(--border);
++}
++.doc-zoom .doc-zoom-fit[aria-pressed='true'] {
++  color: var(--accent);
++  background: color-mix(in srgb, var(--accent) 12%, transparent);
++}
++/* The page zoomed (ATM-864): laid out at its width at 100% (the paper's), drawn larger or smaller as a whole, in a
++   frame of the size it is drawn at, centered while narrower than the desk. At 100% neither box takes part */
++.doc-zoom-frame:not(.scaled),
++.doc-zoom-frame:not(.scaled) > .doc-zoom-paper {
++  display: contents;
++}
++.doc-zoom-frame.scaled {
++  margin: 0 auto;
++}
++.doc-zoom-frame.scaled > .doc-zoom-paper {
++  transform-origin: 0 0;
++}
++/* As tall as the desk at 100%, as it is unzoomed (its own min-height is a share of the desk's) */
++.doc-zoom-frame.scaled .doc-page {
++  min-height: var(--doc-page-min);
++}
++/* The desk around a zoomed page pans it */
++.doc-body.pannable {
++  cursor: grab;
++}
++.doc-body.pannable .doc-page {
++  cursor: auto;
++}
+ /* The document is a page on a desk, scrolling with a thin scrollbar in the theme's colors. A theme gives the desk
+    and the page its own look through these variables (themes/hand-drawn.css: a ruled notebook page). A `.doc-sheet`
+    is the same desk and page elsewhere: the diff viewer's rendered side (ATM-574) */
+diff --git a/dashboard/src/lib/documents/DocumentPage.svelte b/dashboard/src/lib/documents/DocumentPage.svelte
+index 65681171..3f6566ce 100644
+--- a/dashboard/src/lib/documents/DocumentPage.svelte
++++ b/dashboard/src/lib/documents/DocumentPage.svelte
+@@ -39,7 +39,8 @@
+     zoom = 100,
+     page = $bindable(),
+   }: {
+-    /** The text's size, in percent (ATM-864): it scales and reflows to the page's width; the margin keeps its size */
++    /** The size its host draws the page at, in percent (ATM-864: a transform, the page laid out as at 100%): what is
++     * measured on the screen is divided by it, so the margin and the marks stay in the page's own coordinates */
+     zoom?: number;
+     /** A row of the margin pressed (its + or its number), as the source lines it numbers (ATM-650): the rows take a +
+      * under the pointer only with it */
+@@ -98,10 +99,21 @@
+    * changes size: a part above another grown (a fold opened) moves the parts below it, which CompMD doesn't see, as
+    * their own pages didn't change; their numbers and marks stayed behind */
+   let measured: Record<number, { lines: DrawnLine[]; from: HTMLElement }> = {};
++  /** The screen's pixels per page pixel: CompMD and the page's boxes are measured on the screen */
++  const scale = $derived(zoom / 100);
+   function measure(part: PagePart, lines: DrawnLine[], from: HTMLElement) {
+-    measured = { ...measured, [part.from]: { lines, from } };
+-    place(part, lines, from);
++    // In the page's own pixels, whatever the zoom was when CompMD measured them
++    const s = scale;
++    const own = s === 1 ? lines : lines.map((l) => ({ line: l.line, rects: l.rects.map((r) => unscaled(r, s)) }));
++    measured = { ...measured, [part.from]: { lines: own, from } };
++    place(part, own, from);
+   }
++  const unscaled = (r: DrawnLine['rects'][number], s: number) => ({
++    x: r.x / s,
++    y: r.y / s,
++    width: r.width / s,
++    height: r.height / s,
++  });
+   $effect(() => {
+     const el = page;
+     if (!el || typeof ResizeObserver === 'undefined') return;
+@@ -123,8 +135,10 @@
+     const box = el.getBoundingClientRect();
+     const at = from.getBoundingClientRect();
+     const style = getComputedStyle(from);
+-    const dx = at.left - box.left + from.clientLeft + parseFloat(style.paddingLeft || '0');
+-    const dy = at.top - box.top + from.clientTop + parseFloat(style.paddingTop || '0');
++    // The boxes are the screen's, the borders and paddings the page's own
++    const s = scale;
++    const dx = (at.left - box.left) / s + from.clientLeft + parseFloat(style.paddingLeft || '0');
++    const dy = (at.top - box.top) / s + from.clientTop + parseFloat(style.paddingTop || '0');
+     const round = (n: number) => Math.round(n * 10) / 10;
+     const moved = lines.map((l) => ({
+       line: l.line,
+@@ -141,7 +155,7 @@
+       part.to,
+       whole
+         ? { top: 0, bottom: el.clientHeight }
+-        : { top: at.top - box.top, bottom: at.bottom - box.top, first: part.from },
++        : { top: (at.top - box.top) / s, bottom: (at.bottom - box.top) / s, first: part.from },
+     ).map((r) => ({ ...r, top: round(r.top), height: round(r.height) }));
+     const was = placed[part.from];
+     if (JSON.stringify(was) === JSON.stringify({ drawn: moved, rows: next })) return;
+@@ -155,7 +169,7 @@
+   function rowAt(e: MouseEvent): GutterRow | null {
+     const el = page;
+     if (!el) return null;
+-    const y = e.clientY - el.getBoundingClientRect().top;
++    const y = (e.clientY - el.getBoundingClientRect().top) / scale;
+     return rows.find((r) => r.drawn && y >= r.top && y < r.top + r.height) ?? null;
+   }
+   function move(e: MouseEvent) {
+@@ -218,7 +232,7 @@
+   {#key path}
+     {#each shown as part (part.from)}
+       {#if part.type === 'shown'}
+-        <div class="doc-part" data-from={part.from} data-to={part.to} style:zoom={zoom === 100 ? null : zoom / 100}>
++        <div class="doc-part" data-from={part.from} data-to={part.to}>
+           <CompMd
+             {text}
+             {path}
+diff --git a/dashboard/src/lib/documents/DocumentViewer.svelte b/dashboard/src/lib/documents/DocumentViewer.svelte
+index d53f2134..a2441914 100644
+--- a/dashboard/src/lib/documents/DocumentViewer.svelte
++++ b/dashboard/src/lib/documents/DocumentViewer.svelte
+@@ -27,6 +27,9 @@
+   import { findAll, markMatches, stepped } from '../find';
+   import {
+     clampZoom,
++    fitZoom,
++    storedFit,
++    storeFit,
+     storedZoom,
+     storeZoom,
+     zoomIn,
+@@ -34,6 +37,7 @@
+     zoomOut,
+     ZOOM_MAX,
+     ZOOM_MIN,
++    type ZoomFit,
+     type ZoomViewer,
+   } from '../zoom';
+ 
+@@ -213,7 +217,8 @@
+     const key = `${ref.path}:${ref.lines.join('-')}`;
+     if (key === scrolledTo) return;
+     scrolledTo = key;
+-    pageEl.closest('.doc-body')?.scrollTo({ top: Math.max(0, pageEl.offsetTop + markedRows[0].top - 48) });
++    const body = pageEl.closest('.doc-body');
++    body?.scrollTo({ top: Math.max(0, pageTopIn(body) + markedRows[0].top * (zoom / 100) - 48) });
+   }
+   /** The file and lines last scrolled to, so a refresh doesn't scroll again */
+   let scrolledTo = '';
+@@ -335,13 +340,11 @@
+       return;
+     }
+     const style = getComputedStyle(code);
+-    // The computed sizes are the text's own, before the zoom draws it larger or smaller (ATM-864)
+-    const scale = zoom / 100;
+-    const lineHeight = (parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.6) * scale;
+-    // The code is a block (app.css), so its top is its first line's
+-    const top = code.getBoundingClientRect().top - pageEl.getBoundingClientRect().top;
+-    // The numbers keep their size, unless the lines got too tight for it
+-    const next = { top, lineHeight, fontSize: Math.min(parseFloat(style.fontSize), lineHeight / 1.3) };
++    const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.6;
++    // The code is a block (app.css), so its top is its first line's; in the page's own pixels (the boxes are the
++    // screen's, the page drawn at its zoom, ATM-864)
++    const top = (code.getBoundingClientRect().top - pageEl.getBoundingClientRect().top) / (zoom / 100);
++    const next = { top, lineHeight, fontSize: parseFloat(style.fontSize) };
+     if (JSON.stringify(next) !== JSON.stringify(lineLayout)) lineLayout = next;
+     scrollToLines();
+   }
+@@ -354,7 +357,7 @@
+     scrolledTo = key;
+     const body = pageEl.closest('.doc-body');
+     if (!body) return;
+-    const target = pageEl.offsetTop + lineLayout.top + (ref.lines[0] - 1) * lineLayout.lineHeight;
++    const target = pageTopIn(body) + (lineLayout.top + (ref.lines[0] - 1) * lineLayout.lineHeight) * (zoom / 100);
+     body.scrollTo({ top: Math.max(0, target - 48) });
+   }
+ 
+@@ -532,13 +535,92 @@
+     if (!page) onback();
+   }
+ 
+-  // Zoom (ATM-864): the document's text from 50% to 200%, by the title bar's buttons or ⌘+ / ⌘− / ⌘0 (Ctrl+ elsewhere)
+-  // while the document has focus; kept for the window and for a document's page, each its own
++  // Zoom (ATM-864): the page as a whole, as a print layout zooms, its text laid out as at 100% (a transform), from 50%
++  // to 200% by the title bar's buttons or ⌘+ / ⌘− / ⌘0 (Ctrl+ elsewhere) while the document has focus, or fitted to the
++  // viewer: its width, or the whole page. Larger than the viewer, the page scrolls both ways (pan), and a drag on the
++  // desk around it pans too. Kept for the window and for a document's page, each its own
+   const zoomViewer = $derived<ZoomViewer>(page ? 'page' : 'panel');
+-  let zoom = $state(untrack(() => storedZoom(page ? 'page' : 'panel')));
++  let ownZoom = $state(untrack(() => storedZoom(page ? 'page' : 'panel')));
++  let fit = $state<ZoomFit | null>(untrack(() => storedFit(page ? 'page' : 'panel')));
++  /** The viewer's room for the page (the body inside its margins), and the page's size at 100% */
++  let room = $state({ width: 0, height: 0 });
++  let natural = $state({ width: 0, height: 0 });
++  const zoom = $derived(fit ? fitZoom(fit, room, natural) : ownZoom);
++  /** Drawn at another size than its own: the page is scaled, in a frame of the size it is drawn at */
++  const scaled = $derived(zoom !== 100 && natural.width > 0);
+   function setZoom(level: number) {
+-    zoom = clampZoom(level);
+-    storeZoom(zoomViewer, zoom);
++    ownZoom = clampZoom(level);
++    fit = null;
++    storeZoom(zoomViewer, ownZoom);
++    storeFit(zoomViewer, null);
++  }
++  function setFit(next: ZoomFit) {
++    fit = fit === next ? null : next;
++    if (!fit) ownZoom = clampZoom(zoom);
++    storeFit(zoomViewer, fit);
++    storeZoom(zoomViewer, ownZoom);
++  }
++  let bodyEl = $state<HTMLElement>();
++  /** The room: the body's box inside its padding, as it resizes */
++  $effect(() => {
++    const el = bodyEl;
++    if (!el || typeof ResizeObserver === 'undefined') return;
++    const measure = () => {
++      const style = getComputedStyle(el);
++      const pad = (a: string, b: string) =>
++        parseFloat(style.getPropertyValue(a)) + parseFloat(style.getPropertyValue(b));
++      const next = {
++        width: Math.max(0, el.clientWidth - pad('padding-left', 'padding-right')),
++        height: Math.max(0, el.clientHeight - pad('padding-top', 'padding-bottom')),
++      };
++      if (next.width !== room.width || next.height !== room.height) room = next;
++    };
++    measure();
++    const observer = new ResizeObserver(measure);
++    observer.observe(el);
++    return () => observer.disconnect();
++  });
++  /** The page at 100%: as wide as the room, up to the paper's own width; as tall as it lays out (a transform doesn't
++   * change that) */
++  $effect(() => {
++    const el = pageEl;
++    if (!el || typeof ResizeObserver === 'undefined') return;
++    const measure = () => {
++      const max = parseFloat(getComputedStyle(el).maxWidth);
++      const width = Number.isFinite(max) ? Math.min(max, room.width) : room.width;
++      const next = { width, height: el.offsetHeight };
++      if (next.width !== natural.width || next.height !== natural.height) natural = next;
++    };
++    measure();
++    const observer = new ResizeObserver(measure);
++    observer.observe(el);
++    return () => observer.disconnect();
++  });
++  /** Where the page's top is in the body's scrolled content, in the screen's pixels */
++  function pageTopIn(body: Element): number {
++    return pageEl ? pageEl.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop : 0;
++  }
++  // A drag on the desk around the page pans it
++  let panning: { x: number; y: number; left: number; top: number } | null = null;
++  function startPan(e: PointerEvent) {
++    const body = bodyEl;
++    if (!body || e.button !== 0 || (e.target as Element | null)?.closest('.doc-page, .doc-toc, .doc-find, button, a')) {
++      return;
++    }
++    if (body.scrollWidth <= body.clientWidth && body.scrollHeight <= body.clientHeight) return;
++    panning = { x: e.clientX, y: e.clientY, left: body.scrollLeft, top: body.scrollTop };
++    body.setPointerCapture?.(e.pointerId);
++    e.preventDefault();
++  }
++  function pan(e: PointerEvent) {
++    if (!panning || !bodyEl) return;
++    bodyEl.scrollLeft = panning.left - (e.clientX - panning.x);
++    bodyEl.scrollTop = panning.top - (e.clientY - panning.y);
++  }
++  function endPan(e: PointerEvent) {
++    if (!panning) return;
++    panning = null;
++    bodyEl?.releasePointerCapture?.(e.pointerId);
+   }
+   /** The keys are the viewer's while the focus is in it, or nowhere in particular (the page's body) */
+   function zoomFocused(): boolean {
+@@ -602,7 +684,8 @@
+             {ref.path}{ref.lines ? ` · lines ${ref.lines[0]}–${ref.lines[1]}` : ''}
+           </div>
+         </div>
+-        <!-- The zoom (ATM-864): smaller, the level (a click resets it), larger -->
++        <!-- The zoom (ATM-864): smaller, the level (a click resets it), larger; then fitted: the page's width, the whole
++             page (pressed again, the level stays where the fit had it) -->
+         <div class="doc-zoom" id="doc-zoom" role="group" aria-label="Zoom">
+           <button
+             class="doc-zoom-step"
+@@ -627,6 +710,22 @@
+             disabled={zoom >= ZOOM_MAX}
+             onclick={() => setZoom(zoomIn(zoom))}><Icon name="plus" size={13} /></button
+           >
++          <button
++            class="doc-zoom-step doc-zoom-fit"
++            id="doc-zoom-fit-width"
++            aria-label="Fit width"
++            title="Fit the page's width"
++            aria-pressed={fit === 'width'}
++            onclick={() => setFit('width')}><Icon name="move-horizontal" size={13} /></button
++          >
++          <button
++            class="doc-zoom-step doc-zoom-fit"
++            id="doc-zoom-fit-page"
++            aria-label="Fit page"
++            title="Fit the whole page (a long document: its width)"
++            aria-pressed={fit === 'page'}
++            onclick={() => setFit('page')}><Icon name="scan" size={13} /></button
++          >
+         </div>
+         <button class="doc-action" id="doc-copy" title="Copy the path" onclick={copyPath}
+           ><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy path'}</button
+@@ -658,12 +757,18 @@
+          text fragment's mark) -->
+     <div
+       class="doc-body"
++      class:pannable={scaled}
+       id="doc-body"
++      bind:this={bodyEl}
+       onscroll={(e) => {
+         scrolled = compactAt(e.currentTarget.scrollTop);
+         followSection();
+       }}
+       onclick={clearTextFragment}
++      onpointerdown={startPan}
++      onpointermove={pan}
++      onpointerup={endPan}
++      onpointercancel={endPan}
+     >
+       {#if finding}
+         <!-- The find bar (ATM-794): at the body's top right as it scrolls, over the document, taking no room in it -->
+@@ -720,53 +825,70 @@
+       {#if doc}
+         <!-- The document's page (ATM-645: DocumentPage, the same as a review's rendered Markdown), with the viewer's
+              own marks over it: a code file's line numbers and the lines a link names; a Markdown document's link marks
+-             on their text (its line numbers are the page's own) -->
+-        <DocumentPage
+-          text={doc.document}
+-          path={doc.path}
+-          kind={doc.kind}
+-          lines={doc.lines}
+-          {localImage}
+-          {onopen}
+-          marked={inLink}
+-          onplaced={placedOn}
+-          {zoom}
+-          bind:page={pageEl}
++             on their text (its line numbers are the page's own). Zoomed (ATM-864), the page is laid out at its width at
++             100% and drawn larger or smaller as a whole, in a frame of the size it is drawn at, so the body scrolls it;
++             at 100% the frame and the paper take no part in the layout -->
++        <div
++          class="doc-zoom-frame"
++          class:scaled
++          id="doc-zoom-frame"
++          style:width={scaled ? `${(natural.width * zoom) / 100}px` : null}
++          style:height={scaled ? `${(natural.height * zoom) / 100}px` : null}
+         >
+-          {#snippet overlay()}
+-            {#if lineLayout && doc}
+-              <!-- The code's line numbers and the lines the link names: the viewer's own, beside CompMD's block -->
+-              <div
+-                class="doc-gutter"
+-                id="doc-gutter"
+-                aria-hidden="true"
+-                style:top="{lineLayout.top}px"
+-                style:line-height="{lineLayout.lineHeight}px"
+-                style:font-size="{lineLayout.fontSize}px"
+-              >
+-                {#each lineNumbers as line (line)}<div class:marked={isMarked(line)}>{line}</div>{/each}
+-              </div>
+-              {#if ref?.lines}
+-                <div
+-                  class="doc-line-mark"
+-                  id="doc-line-mark"
+-                  style:top="{lineLayout.top + (ref.lines[0] - 1) * lineLayout.lineHeight}px"
+-                  style:height="{(Math.min(ref.lines[1], doc.lines) - ref.lines[0] + 1) * lineLayout.lineHeight}px"
+-                ></div>
+-              {/if}
+-            {/if}
+-            {#each markedRects as rect, i (i)}
+-              <div
+-                class="doc-line-mark doc-text-mark"
+-                id={i === 0 ? 'doc-line-mark' : undefined}
+-                style:left="{rect.x}px"
+-                style:top="{rect.y}px"
+-                style:width="{rect.width}px"
+-                style:height="{rect.height}px"
+-              ></div>
+-            {/each}
+-          {/snippet}
+-        </DocumentPage>
++          <div
++            class="doc-zoom-paper"
++            style:width={scaled ? `${natural.width}px` : null}
++            style:transform={scaled ? `scale(${zoom / 100})` : null}
++            style:--doc-page-min={scaled ? `${Math.max(0, room.height - 4)}px` : null}
++          >
++            <DocumentPage
++              text={doc.document}
++              path={doc.path}
++              kind={doc.kind}
++              lines={doc.lines}
++              {localImage}
++              {onopen}
++              marked={inLink}
++              onplaced={placedOn}
++              {zoom}
++              bind:page={pageEl}
++            >
++              {#snippet overlay()}
++                {#if lineLayout && doc}
++                  <!-- The code's line numbers and the lines the link names: the viewer's own, beside CompMD's block -->
++                  <div
++                    class="doc-gutter"
++                    id="doc-gutter"
++                    aria-hidden="true"
++                    style:top="{lineLayout.top}px"
++                    style:line-height="{lineLayout.lineHeight}px"
++                    style:font-size="{lineLayout.fontSize}px"
++                  >
++                    {#each lineNumbers as line (line)}<div class:marked={isMarked(line)}>{line}</div>{/each}
++                  </div>
++                  {#if ref?.lines}
++                    <div
++                      class="doc-line-mark"
++                      id="doc-line-mark"
++                      style:top="{lineLayout.top + (ref.lines[0] - 1) * lineLayout.lineHeight}px"
++                      style:height="{(Math.min(ref.lines[1], doc.lines) - ref.lines[0] + 1) * lineLayout.lineHeight}px"
++                    ></div>
++                  {/if}
++                {/if}
++                {#each markedRects as rect, i (i)}
++                  <div
++                    class="doc-line-mark doc-text-mark"
++                    id={i === 0 ? 'doc-line-mark' : undefined}
++                    style:left="{rect.x}px"
++                    style:top="{rect.y}px"
++                    style:width="{rect.width}px"
++                    style:height="{rect.height}px"
++                  ></div>
++                {/each}
++              {/snippet}
++            </DocumentPage>
++          </div>
++        </div>
+       {:else if error}
+         <div class="doc-fallback" id="doc-fallback" data-error={error.kind}>
+           <strong>{MESSAGES[error.kind]}</strong>
+diff --git a/dashboard/src/lib/prefs.ts b/dashboard/src/lib/prefs.ts
+index d84b46d8..f73764ca 100644
+--- a/dashboard/src/lib/prefs.ts
++++ b/dashboard/src/lib/prefs.ts
+@@ -37,6 +37,8 @@ export interface Prefs {
+   documentViewer: { x: number; y: number; w: number; h: number } | null;
+   /** The document viewer's zoom, in percent, by where it shows (ATM-864): `panel` (the window) and `page` */
+   documentZoom: Record<string, number>;
++  /** The document viewer's fitted zoom, by where it shows (ATM-864): 'width' or 'page'; none, its own level */
++  documentZoomFit: Record<string, string>;
+   /** The app's sidebar is shown (T-515) */
+   sidebarOpen: boolean;
+   /** The app's sidebar's width, in pixels (T-515) */
+diff --git a/dashboard/src/lib/ui/Icon.svelte b/dashboard/src/lib/ui/Icon.svelte
+index f6b608ef..ab4fdf73 100644
+--- a/dashboard/src/lib/ui/Icon.svelte
++++ b/dashboard/src/lib/ui/Icon.svelte
+@@ -40,6 +40,7 @@
+     Minus,
+     Monitor,
+     Moon,
++    MoveHorizontal,
+     Network,
+     PanelLeft,
+     Palette,
+@@ -54,6 +55,7 @@
+     RotateCcw,
+     RotateCcwClock,
+     Rows2,
++    Scan,
+     Search,
+     Send,
+     SlidersHorizontal,
+@@ -104,6 +106,7 @@
+     minus: Minus,
+     monitor: Monitor,
+     moon: Moon,
++    'move-horizontal': MoveHorizontal,
+     network: Network,
+     'panel-left': PanelLeft,
+     palette: Palette,
+@@ -117,6 +120,7 @@
+     reply: Reply,
+     'rotate-ccw': RotateCcw,
+     'rows-2': Rows2,
++    scan: Scan,
+     search: Search,
+     send: Send,
+     'sliders-horizontal': SlidersHorizontal,
+diff --git a/dashboard/src/lib/zoom.ts b/dashboard/src/lib/zoom.ts
+index c097e70f..1dc39b9f 100644
+--- a/dashboard/src/lib/zoom.ts
++++ b/dashboard/src/lib/zoom.ts
+@@ -1,8 +1,9 @@
+ import { getPref, setPref } from './prefs';
+ 
+-// The document viewer's zoom (ATM-864): the document's text, in steps from 50% to 200%, kept per viewer (the window
+-// and a document's own page) in the browser's storage. A level that isn't a step (a stored one from elsewhere) moves
+-// to the next step either way.
++// The document viewer's zoom (ATM-864): the page as a whole, as a print layout zooms, its text laid out as at 100%, in
++// steps from 50% to 200%, or fitted to the viewer (its width, or the whole page); kept per viewer (the window and a
++// document's own page) in the browser's storage. A level that isn't a step (a fitted one, a stored one from elsewhere)
++// moves to the next step either way.
+ 
+ /** The levels, in percent */
+ export const ZOOM_STEPS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200] as const;
+@@ -44,6 +45,41 @@ export function storeZoom(viewer: ZoomViewer, level: number): void {
+   setPref('documentZoom', { ...stored(), [viewer]: clampZoom(level) });
+ }
+ 
++/** A zoom that follows the viewer's size: the page's width fills the viewer's, or the whole page shows */
++export type ZoomFit = 'width' | 'page';
++
++interface Size {
++  width: number;
++  height: number;
++}
++
++/**
++ * The level that fits `page` (its size at 100%) in `room` (the viewer's, inside its margins): `width`, its width in the
++ * room's; `page`, the whole page, unless that is under the smallest level (a long document), then its width. Within
++ * the levels, rounded down so it fits; the default when either has no size yet.
++ */
++export function fitZoom(fit: ZoomFit, room: Size, page: Size): number {
++  if (!(page.width > 0 && room.width > 0)) return ZOOM_DEFAULT;
++  const across = (room.width / page.width) * 100;
++  const whole = page.height > 0 && room.height > 0 ? Math.min(across, (room.height / page.height) * 100) : across;
++  const level = fit === 'page' && whole >= ZOOM_MIN ? whole : across;
++  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.floor(level)));
++}
++
++/** The fit a viewer was left at; none (a level of its own) when there was none, or something else was kept */
++export function storedFit(viewer: ZoomViewer): ZoomFit | null {
++  const fit = (getPref('documentZoomFit', {}) ?? {})[viewer];
++  return fit === 'width' || fit === 'page' ? fit : null;
++}
++
++/** Keeps a viewer's fit, or that it has none */
++export function storeFit(viewer: ZoomViewer, fit: ZoomFit | null): void {
++  const kept = { ...(getPref('documentZoomFit', {}) ?? {}) };
++  if (fit) kept[viewer] = fit;
++  else delete kept[viewer];
++  setPref('documentZoomFit', kept);
++}
++
+ /** The zoom a key press asks for: ⌘ or Ctrl with + (or =), − (or -) or 0; else null */
+ export function zoomKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey'>, level: number) {
+   if (!(e.metaKey || e.ctrlKey) || e.altKey) return null;
+diff --git a/dashboard/tests/e2e/documents.spec.ts b/dashboard/tests/e2e/documents.spec.ts
+index a896748e..f5c1a2cc 100644
+--- a/dashboard/tests/e2e/documents.spec.ts
++++ b/dashboard/tests/e2e/documents.spec.ts
+@@ -1092,7 +1092,7 @@ test.describe('the document viewer: zoom', { tag: '@webkit' }, () => {
+       return number && text ? Math.abs(number.top + number.height / 2 - (text.top + text.height / 2)) : 99;
+     });
+ 
+-  test('the buttons and keys zoom the text, which reflows; the chrome keeps its size; kept after a reload', async ({
++  test('the buttons and keys zoom the page as a whole, its lines as at 100%; the chrome keeps its size; kept', async ({
+     page,
+     tasksServer,
+   }) => {
+@@ -1106,12 +1106,16 @@ test.describe('the document viewer: zoom', { tag: '@webkit' }, () => {
+     await page.locator('#doc-zoom-in').click();
+     await page.locator('#doc-zoom-in').click();
+     await expect(level(page)).toHaveText('150%');
+-    // Larger text, more lines in the same width (it reflows rather than overflows); the title as it was
+-    await expect.poll(async () => (await sizes(page)).paragraph).toBeGreaterThan(before.paragraph * 1.3);
++    // The paragraph half as large again both ways: the same lines, drawn larger (no reflow, as a print layout
++    // zooms); the title as it was
++    await expect.poll(async () => (await sizes(page)).width / before.width).toBeCloseTo(1.5, 1);
+     const after = await sizes(page);
+-    expect(Math.abs(after.width - before.width)).toBeLessThan(2);
++    expect(after.paragraph / before.paragraph).toBeCloseTo(1.5, 1);
+     expect(after.title).toBe(before.title);
+-    await expect.poll(() => offBy(page)).toBeLessThan(4);
++    // The margin's numbers drawn with the page, beside their text
++    await expect.poll(() => offBy(page)).toBeLessThan(6);
++    // Wider than the viewer: it scrolls sideways
++    expect(await page.locator('#doc-body').evaluate((el) => el.scrollWidth > el.clientWidth + 10)).toBe(true);
+     // The keys, with the focus in the document
+     await page.locator('#doc-body').click();
+     await page.keyboard.press('ControlOrMeta+Minus');
+@@ -1188,4 +1192,82 @@ test.describe('the document viewer: zoom', { tag: '@webkit' }, () => {
+     await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+     await expect(viewer(page).locator('#doc-zoom-level')).toHaveText('100%');
+   });
++
++  /** The page's drawn box, and the viewer's room for it (the body inside its padding) */
++  const boxes = (page: Page) =>
++    page.locator('#doc-body').evaluate((body) => {
++      const style = getComputedStyle(body);
++      const paper = body.querySelector('.doc-page')!.getBoundingClientRect();
++      return {
++        page: { width: paper.width, height: paper.height },
++        room: {
++          width: body.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
++          height: body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
++        },
++      };
++    });
++
++  test('Fit width fills the viewer’s width, Fit page shows the whole page; a level lets go of them', async ({
++    page,
++    tasksServer,
++  }) => {
++    tasksServer.setDocument(projectDocument('docs/design.md', TEXT));
++    tasksServer.use(PROJECT);
++    await page.setViewportSize({ width: 1900, height: 900 });
++    await page.goto('/projects/fixture/documents/docs/design.md');
++    await expect(page.locator('#doc-page .compmd')).toHaveAttribute('data-compmd', 'ready');
++    // At 100% the paper keeps its own width, narrower than the viewer
++    const start = await boxes(page);
++    expect(start.page.width).toBeLessThan(start.room.width - 40);
++    await page.locator('#doc-zoom-fit-width').click();
++    await expect(page.locator('#doc-zoom-fit-width')).toHaveAttribute('aria-pressed', 'true');
++    await expect.poll(async () => (await boxes(page)).page.width).toBeGreaterThan(start.room.width - 12);
++    const fitted = await boxes(page);
++    expect(fitted.page.width).toBeLessThanOrEqual(fitted.room.width + 1);
++    expect(parseInt((await level(page).textContent()) ?? '0', 10)).toBeGreaterThan(100);
++    // The whole page: no taller and no wider than the viewer
++    await page.locator('#doc-zoom-fit-page').click();
++    await expect(page.locator('#doc-zoom-fit-width')).toHaveAttribute('aria-pressed', 'false');
++    await expect
++      .poll(async () => {
++        const b = await boxes(page);
++        return b.page.height <= b.room.height + 1 && b.page.width <= b.room.width + 1;
++      })
++      .toBe(true);
++    // Kept after a reload, and followed as the window changes size
++    await page.reload();
++    await expect(page.locator('#doc-page .compmd')).toHaveAttribute('data-compmd', 'ready');
++    await expect(page.locator('#doc-zoom-fit-page')).toHaveAttribute('aria-pressed', 'true');
++    await page.locator('#doc-zoom-fit-width').click();
++    await page.setViewportSize({ width: 1500, height: 900 });
++    await expect
++      .poll(async () => {
++        const b = await boxes(page);
++        return Math.abs(b.page.width - b.room.width) < 12;
++      })
++      .toBe(true);
++    // ⌘0: back to 100%, no fit
++    await page.locator('#doc-body').click({ position: { x: 5, y: 5 } });
++    await page.keyboard.press('ControlOrMeta+0');
++    await expect(level(page)).toHaveText('100%');
++    await expect(page.locator('#doc-zoom-fit-width')).toHaveAttribute('aria-pressed', 'false');
++  });
++
++  test('a page larger than the viewer pans by a drag on the desk around it', async ({ page, tasksServer }) => {
++    tasksServer.setDocument(projectDocument('docs/design.md', TEXT));
++    tasksServer.use(PROJECT);
++    await page.goto('/projects/fixture/documents/docs/design.md');
++    await expect(page.locator('#doc-page .compmd')).toHaveAttribute('data-compmd', 'ready');
++    for (let i = 0; i < 5; i++) await page.locator('#doc-zoom-in').click();
++    await expect(level(page)).toHaveText('200%');
++    const body = page.locator('#doc-body');
++    await expect.poll(() => body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(150);
++    const at = (await body.boundingBox())!;
++    // The desk: the body's own padding above the page
++    await page.mouse.move(at.x + at.width / 2, at.y + 6);
++    await page.mouse.down();
++    await page.mouse.move(at.x + at.width / 2 - 120, at.y + 6, { steps: 4 });
++    await page.mouse.up();
++    await expect.poll(() => body.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
++  });
+ });
+diff --git a/dashboard/tests/unit/DocumentViewer.component.test.ts b/dashboard/tests/unit/DocumentViewer.component.test.ts
+index 12f42605..873113d5 100644
+--- a/dashboard/tests/unit/DocumentViewer.component.test.ts
++++ b/dashboard/tests/unit/DocumentViewer.component.test.ts
+@@ -94,8 +94,8 @@ describe('DocumentViewer, with a source of its own', () => {
+     expect(await screen.findByText(/Ship it today\./)).toBeInTheDocument();
+   });
+ 
+-  // ATM-864: − / the level / +, and ⌘+ / ⌘− / ⌘0 while the document has focus; the level scales the text's parts
+-  // and is kept for the window and for a page apart
++  // ATM-864: − / the level / +, and ⌘+ / ⌘− / ⌘0 while the document has focus; kept for the window and for a page
++  // apart. The page drawn at the level is the e2e spec's (jsdom lays nothing out)
+   it('zooms by its buttons and keys within 50% to 200%, the level kept per viewer', async () => {
+     vi.spyOn(console, 'error').mockImplementation(() => {});
+     loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
+@@ -109,12 +109,9 @@ describe('DocumentViewer, with a source of its own', () => {
+     const { unmount } = render(DocumentViewer, props);
+     await screen.findByText(/Ship it\./);
+     const level = () => document.querySelector('#doc-zoom-level')!.textContent;
+-    const part = () => document.querySelector<HTMLElement>('.doc-part')!;
+     expect(level()).toBe('100%');
+-    expect(part().style.zoom).toBe('');
+     await fireEvent.click(document.querySelector('#doc-zoom-in')!);
+     expect(level()).toBe('110%');
+-    expect(part().style.zoom).toBe('1.1');
+     await fireEvent.keyDown(document.body, { key: '-', metaKey: true });
+     await fireEvent.keyDown(document.body, { key: '-', ctrlKey: true });
+     expect(level()).toBe('90%');
+@@ -145,6 +142,44 @@ describe('DocumentViewer, with a source of its own', () => {
+     expect(level()).toBe('100%');
+   });
+ 
++  // ATM-864: Fit width and Fit page follow the viewer until a level is chosen; pressed again, a fit lets go and the
++  // level stays; kept per viewer
++  it('fits the width or the page until a level is chosen, the fit kept per viewer', async () => {
++    vi.spyOn(console, 'error').mockImplementation(() => {});
++    loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
++    localStorage.clear();
++    const props = {
++      source: roundSource({ 'docs/plan.md': '# The plan\n\nShip it.' }),
++      ref: { path: 'docs/plan.md' },
++      refresh: { every: null, reloadedAt: 0 },
++      ...handlers(),
++    };
++    const { unmount } = render(DocumentViewer, props);
++    await screen.findByText(/Ship it\./);
++    const width = () => document.querySelector('#doc-zoom-fit-width')!;
++    const whole = () => document.querySelector('#doc-zoom-fit-page')!;
++    expect([width().getAttribute('aria-pressed'), whole().getAttribute('aria-pressed')]).toEqual(['false', 'false']);
++    await fireEvent.click(width());
++    expect(width()).toHaveAttribute('aria-pressed', 'true');
++    // The other fit takes over; a level chosen lets go of either
++    await fireEvent.click(whole());
++    expect([width().getAttribute('aria-pressed'), whole().getAttribute('aria-pressed')]).toEqual(['false', 'true']);
++    unmount();
++    // Opened again: the window's fit; a page's is its own
++    const again = render(DocumentViewer, props);
++    await screen.findByText(/Ship it\./);
++    expect(whole()).toHaveAttribute('aria-pressed', 'true');
++    await fireEvent.click(document.querySelector('#doc-zoom-in')!);
++    expect(whole()).toHaveAttribute('aria-pressed', 'false');
++    await fireEvent.click(width());
++    await fireEvent.click(width());
++    expect(width()).toHaveAttribute('aria-pressed', 'false');
++    again.unmount();
++    render(DocumentViewer, { ...props, page: true });
++    await screen.findByText(/Ship it\./);
++    expect([width().getAttribute('aria-pressed'), whole().getAttribute('aria-pressed')]).toEqual(['false', 'false']);
++  });
++
+   it('a file the source hasn’t says so; with no source, nothing shows', async () => {
+     const on = handlers();
+     const { unmount } = render(DocumentViewer, {
+diff --git a/dashboard/tests/unit/zoom.test.ts b/dashboard/tests/unit/zoom.test.ts
+index 8e903ec4..a9b7be27 100644
+--- a/dashboard/tests/unit/zoom.test.ts
++++ b/dashboard/tests/unit/zoom.test.ts
+@@ -1,16 +1,27 @@
+ import { beforeEach, describe, expect, it, vi } from 'vitest';
+ 
+-// The prefs module, faked: what zoom.ts asked to keep, and what it reads back
+-const kept = vi.hoisted(() => ({ value: undefined as unknown }));
++// The prefs module, faked: what zoom.ts asked to keep, by key, and what it reads back. `kept.value` is the level's
++const kept = vi.hoisted(() => ({
++  prefs: {} as Record<string, unknown>,
++  get value() {
++    return this.prefs.documentZoom;
++  },
++  set value(v: unknown) {
++    this.prefs.documentZoom = v;
++  },
++}));
+ vi.mock('../../src/lib/prefs', () => ({
+-  getPref: (_key: string, fallback: unknown) => (kept.value === undefined ? fallback : kept.value),
+-  setPref: (_key: string, value: unknown) => {
+-    kept.value = value;
++  getPref: (key: string, fallback: unknown) => (kept.prefs[key] === undefined ? fallback : kept.prefs[key]),
++  setPref: (key: string, value: unknown) => {
++    kept.prefs[key] = value;
+   },
+ }));
+ 
+ import {
+   clampZoom,
++  fitZoom,
++  storedFit,
++  storeFit,
+   storedZoom,
+   storeZoom,
+   zoomIn,
+@@ -24,7 +35,7 @@ import {
+ 
+ describe('zoom (ATM-864)', () => {
+   beforeEach(() => {
+-    kept.value = undefined;
++    kept.prefs = {};
+   });
+ 
+   it('steps from 50% to 200% through 100%', () => {
+@@ -77,6 +88,46 @@ describe('zoom (ATM-864)', () => {
+     expect(storedZoom('panel')).toBe(100);
+   });
+ 
++  // A page 820 wide (the paper's width) and 1000 tall at 100%
++  const PAGE = { width: 820, height: 1000 };
++  it.each([
++    // Fit width: the room's width over the page's, rounded down, within the levels
++    ['width', { width: 1230, height: 600 }, PAGE, 150],
++    ['width', { width: 820, height: 600 }, PAGE, 100],
++    ['width', { width: 1000, height: 600 }, PAGE, 121],
++    ['width', { width: 300, height: 600 }, PAGE, 50],
++    ['width', { width: 4000, height: 600 }, PAGE, 200],
++    // Fit page: the whole page, by the narrower of the two
++    ['page', { width: 1230, height: 1000 }, PAGE, 100],
++    ['page', { width: 600, height: 2000 }, PAGE, 73],
++    ['page', { width: 1640, height: 1500 }, PAGE, 150],
++    // A long document's whole page would be under 50%: its width instead
++    ['page', { width: 1230, height: 600 }, { width: 820, height: 5000 }, 150],
++    // Nothing measured yet: the default
++    ['width', { width: 0, height: 0 }, PAGE, 100],
++    ['page', { width: 900, height: 600 }, { width: 0, height: 0 }, 100],
++    // A page with no height yet: its width
++    ['page', { width: 1230, height: 600 }, { width: 820, height: 0 }, 150],
++  ] as const)('fit %s in %o of %o is %i%%', (fit, room, page, level) => {
++    expect(fitZoom(fit, room, page)).toBe(level);
++  });
++
++  it('keeps each viewer’s fit apart, or none; reads none from anything else', () => {
++    expect(storedFit('panel')).toBeNull();
++    storeFit('panel', 'width');
++    storeFit('page', 'page');
++    expect([storedFit('panel'), storedFit('page')]).toEqual(['width', 'page']);
++    storeFit('panel', null);
++    expect(storedFit('panel')).toBeNull();
++    expect(kept.prefs.documentZoomFit).toEqual({ page: 'page' });
++    kept.prefs.documentZoomFit = { panel: 'zoom' };
++    expect(storedFit('panel')).toBeNull();
++    kept.prefs.documentZoomFit = null;
++    expect(storedFit('page')).toBeNull();
++    storeFit('page', 'width');
++    expect(storedFit('page')).toBe('width');
++  });
++
+   const key = (key: string, mods: { meta?: boolean; ctrl?: boolean; alt?: boolean } = { meta: true }) => ({
+     key,
+     metaKey: !!mods.meta,

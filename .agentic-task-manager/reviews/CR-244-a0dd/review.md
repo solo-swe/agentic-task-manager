@@ -2,12 +2,12 @@
 id = "01a235bb-2298-7186-8263-46d2f02aa0dd"
 number = 244
 title = "Submit review: a refresh no longer empties the summary; the closing not reproduced"
-status = "open"
+status = "approved"
 tasks = ["ATM-863"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T07:49:46Z
-updated = 2026-12-02T16:29:05Z
+updated = 2026-12-02T16:34:24Z
 +++
 
 Round 2: the Submit review form (and Poke's) is drawn out of the title bar, as a Bits UI popover.
