@@ -21363,10 +21363,11 @@
       "status": "in_review",
       "dependencies": [],
       "files": [
-        "docs/remote-bridge-design.md"
+        "docs/remote-bridge-design.md",
+        "docs/corridor-design.md"
       ],
       "created_at": "2026-11-30T23:04:30Z",
-      "updated_at": "2026-12-02T05:56:26Z",
+      "updated_at": "2026-12-02T06:24:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 21,
+  "next": 23,
   "items": [
     {
       "id": "IN-1",
@@ -258,6 +258,22 @@
       "created_at": "2026-12-02T02:50:30Z",
       "created_by": "Hakan Serce",
       "updated_at": "2026-12-02T02:50:30Z"
+    },
+    {
+      "id": "IN-21",
+      "text": "zoom in/out capability into the document viewer pages",
+      "state": "created",
+      "created_at": "2026-12-02T05:57:29Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-02T05:57:29Z"
+    },
+    {
+      "id": "IN-22",
+      "text": "in document viewer, when there is a diagram like mermaid or wireframe, I want to be able to double click and open it in a zoomed view with zoom/pan controls",
+      "state": "created",
+      "created_at": "2026-12-02T05:58:31Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-02T05:58:31Z"
     }
   ]
 }
