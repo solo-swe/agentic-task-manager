@@ -2753,6 +2753,69 @@ test.describe('the diff viewer on a review’s page', () => {
       .toMatchObject({ method: 'POST', path: '/CR-2/decisions', body: { decision: 'comment' } });
   });
 
+  // ATM-863 (inbox IN-20): tab-focused, with drafts written, Submit review opened its form and it closed at once
+  test('tab-focused, with drafts, Submit review in the title bar opens its form and it stays open @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    const draft = {
+      id: 'd1',
+      at: '2026-11-19T10:00:00Z',
+      body: 'Later, maybe.',
+      kind: 'comment',
+      path: 'src/a.rs',
+      lines: [2, 2],
+      side: 'new',
+      quote: 'line 2',
+      round: 3,
+      placed: [2, 2],
+      drifted: null,
+    };
+    await openReviews(page, tasksServer);
+    tasksServer.setReview('CR-2', reviewPage({ drafts: [draft] }));
+    await page.goto(reviewPath(tasksServer, '/CR-2'));
+    await expect(page.locator('#review-pending')).toHaveText('1');
+    const toggle = page.locator('#app-titlebar .review-submit-toggle');
+    await toggle.click();
+    const form = page.locator('section.review-submit[aria-label="Submit"]');
+    await expect(form).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(form).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await page.locator('#review-summary-body').fill('Two notes.');
+    // An agent's reply arrives: the form, its summary and the draft count stay
+    const commentsTab = page.getByRole('tab', { name: /^Comments/ });
+    const before = await commentsTab.getAttribute('aria-label');
+    const replied = reviewPage({ drafts: [draft] });
+    tasksServer.setReview('CR-2', {
+      ...replied,
+      review: { ...replied.review, updated: '2026-11-19T11:00:00Z' },
+      chains: [
+        ...replied.chains,
+        {
+          id: 't9',
+          anchor: { round: 3, path: 'src/a.rs', side: 'new', lines: [30, 30], quote: 'line 30' },
+          comments: [{ ...comment('c9', 'Done, see round 4'), author: 'claude:a' }],
+          placed: [30, 30],
+          drifted: null,
+        },
+      ],
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(commentsTab).not.toHaveAttribute('aria-label', before ?? '');
+    await expect(form).toBeVisible();
+    await expect(page.locator('#review-summary-body')).toHaveValue('Two notes.');
+    await page.locator('[data-decision="comment"]').click();
+    await expect
+      .poll(() => tasksServer.reviewChanges.at(-1))
+      .toMatchObject({
+        method: 'submit_review_decision',
+        path: 'CR-2',
+        body: { decision: { decision: 'comment', body: 'Two notes.' } },
+      });
+  });
+
   test('a press on a line number picks it, Shift-press extends the pick; Escape drops it', async ({
     page,
     tasksServer,

@@ -641,6 +641,77 @@ test.describe('the dashboard in the atm app', () => {
     }
   });
 
+  // ATM-863 (inbox IN-20): tab-focused, the Submit review form opened from the title bar closed again at once
+  test('tab-focused, the Submit review form opened from the title bar stays open until it is used @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    const header = {
+      id: 'r2',
+      reference: 'CR-2',
+      number: 2,
+      title: 'Trim the names',
+      status: 'waiting',
+      tasks: [],
+      author: 'claude:a',
+      reviewers: [],
+      created: '2026-11-17T10:00:00Z',
+      updated: '2026-11-17T10:00:00Z',
+    };
+    tasksServer
+      .setReviews({ reviews: [{ review: header, branch: null, chains: 0, open: 0, needs_you: true }], you: 'Ana' })
+      .setReview('CR-2', {
+        review: header,
+        summary: '',
+        branch: null,
+        rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
+        chains: [],
+        view: { round: 1, against: null, files: [] },
+        needs_you: true,
+        you: 'Ana',
+      });
+    await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2`);
+    const bar = page.locator('#app-titlebar');
+    await bar.getByRole('button', { name: 'Other decisions' }).click();
+    const form = page.locator('section.review-submit[aria-label="Submit"]');
+    await expect(form).toBeVisible();
+    // Still there a moment later, and its summary box takes typing
+    await page.waitForTimeout(300);
+    await expect(form).toBeVisible();
+    await page.locator('#review-summary-body').fill('Looks good');
+    await expect(page.locator('#review-summary-body')).toHaveValue('Looks good');
+    await expect(form).toBeVisible();
+    // An agent's reply arrives meanwhile (the page as atm then serves it, asked again): the form and its text stay
+    tasksServer.setReview('CR-2', {
+      review: { ...header, updated: '2026-11-17T11:00:00Z' },
+      summary: '',
+      branch: null,
+      rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
+      chains: [],
+      view: { round: 1, against: null, files: [] },
+      needs_you: true,
+      you: 'Ana',
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.waitForTimeout(500);
+    await expect(form).toBeVisible();
+    await expect(page.locator('#review-summary-body')).toHaveValue('Looks good');
+    // Visible to the eye: inside the window, under the bar, not clipped away
+    const box = (await form.boundingBox())!;
+    const barBox = (await bar.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(barBox.y);
+    expect(box.height).toBeGreaterThan(80);
+    expect(
+      await form.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !!hit && el.contains(hit);
+      }),
+    ).toBe(true);
+  });
+
   test('a Submit review form left open is there again on its tab; Settings stays open across a switch', async ({
     page,
     tasksServer,

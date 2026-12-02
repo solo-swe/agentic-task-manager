@@ -963,6 +963,14 @@ describe('ReviewPage: submit', () => {
     // The same review, asked for again: a new object, nothing changed
     await rerender({ page: open() });
     expect(screen.getByLabelText('Summary')).toHaveValue('Half written');
+    // ATM-863: someone else's change moves `updated` (an agent's reply): what is being written stays
+    const replied = open();
+    replied.review = { ...replied.review, updated: '2026-11-17T10:30:00Z' };
+    await rerender({ page: replied });
+    expect(screen.getByLabelText('Summary')).toHaveValue('Half written');
+    // The user's own decision sent, then seen back: it starts empty
+    await fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
     const decided = open();
     decided.review = { ...decided.review, updated: '2026-11-17T11:00:00Z' };
     await rerender({ page: decided });

@@ -2162,7 +2162,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 878,
+    "next_number": 879,
     "review": "async"
   },
   "tasks": [
@@ -24245,6 +24245,41 @@
       "sprint": "Remote Projects",
       "review": "async",
       "number": 877,
+      "components": [
+        "docs"
+      ]
+    },
+    {
+      "id": "01a235b4-9810-7100-baad-fe72d6ed7df6",
+      "name": "Design the mobile apps (Android and iOS)",
+      "type": "docs",
+      "priority": "P0",
+      "labels": [
+        "mobile",
+        "remote"
+      ],
+      "description": "Designed together with the user: atm on Android and iOS, built with Tauri 2's mobile targets, where **remote projects are the core** (a phone has no projects of its own; Termux-based local development is out of scope).\n\nWrite it as a design doc in `docs/` with wireframes (the wireframe pack, `device=phone` and `device=tablet`), building on [remote projects](docs/remote-projects-design.md) (§1.2 there: clients) and [atm over corridor](docs/remote-bridge-design.md), and on corridor's design in `solo-swe/corridor`.\n\n## The design covers\n- **What the apps are for** on a phone and a tablet: following agents' work, deciding reviews, answering questions and the inbox, reading documents; what stays desktop-only.\n- **Connecting from a phone:** corridor's in-library SSH transport (`russh`) and keys kept in the platform's keychain (generating one, showing its public key to copy), the Tailscale route without the `tailscale` CLI (machines typed by name, host keys pinned on first use), and what corridor needs for it (items for corridor's task list).\n- **Machines and workspaces on the phone:** adding a machine, choosing its projects, and whether a desktop's machines and workspaces can be brought over.\n- **The layout:** navigation for a small screen (projects, a project's tabs, a review, a document), touch and gestures, the states of §5.2 of the remote projects design.\n- **Background and notifications:** what a phone allows (connections end when the app is in the background), and how *waiting on you* reaches the user.\n- **Testing:** simulators and devices in CI, the e2e suite on a phone-sized viewport, a real-device check before each release.\n- **Publishing:** the App Store and Google Play: accounts, signing, review guidelines, privacy declarations, the release workflow beside the desktop's.\n- **Security:** a key on the phone, a lost phone, what the apps store.\n\nPropose the implementation tasks once it's approved; they go to the sprint Mobile Apps, and corridor's to corridor's task list.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/mobile-apps-design.md"
+      ],
+      "created_at": "2026-12-02T07:42:37Z",
+      "updated_at": "2026-12-02T07:44:45Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Mobile Apps",
+          "from": "2026-12-02T07:42:37Z"
+        }
+      ],
+      "sprint": "Mobile Apps",
+      "review": "async",
+      "with": "user",
+      "number": 878,
       "components": [
         "docs"
       ]

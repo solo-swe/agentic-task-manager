@@ -775,8 +775,11 @@
   // Submit: a summary and a decision
   let submitting = $state(false);
   let summary = $state('');
+  /** A decision of the user's sent and not yet seen back: only then does the summary box start empty */
+  let decided = false;
   function submit(decision: 'approve' | 'request_changes' | 'comment') {
     if (decision === 'approve' && approveBlocked) return;
+    decided = true;
     onsubmit(decision, summary.trim());
     submitting = false;
   }
@@ -801,12 +804,14 @@
     if (submitting || poking || summary || pokeText) park(shownOn, parkedAs, { submitting, summary, poking, pokeText });
   });
 
-  // A decision made (the review's `updated` moves): the summary box starts empty; a refresh that changed nothing else
-  // keeps what is being written
+  // The user's decision made (sent, then the review's `updated` moves): the summary box starts empty. Anything else that
+  // moves it (an agent's reply, a new round) keeps what is being written (ATM-863)
   let updatedAt = untrack(() => review.updated);
   $effect(() => {
     if (review.updated === updatedAt) return;
     updatedAt = review.updated;
+    if (!decided) return;
+    decided = false;
     summary = '';
   });
 
