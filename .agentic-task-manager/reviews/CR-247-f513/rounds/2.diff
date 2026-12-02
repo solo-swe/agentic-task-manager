@@ -1,0 +1,43 @@
+diff --git a/tests/scripts/scenarios/projects.json b/tests/scripts/scenarios/projects.json
+index 35e270f4..2b0d99cb 100644
+--- a/tests/scripts/scenarios/projects.json
++++ b/tests/scripts/scenarios/projects.json
+@@ -382,7 +382,11 @@
+     "setup": {
+       "commands": [
+         ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace create work"],
+-        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --name Work --icon 💼 --tint blue > edited.txt"]
++        [
++          "sh",
++          "-c",
++          "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --name Work --icon 💼 --tint blue > edited.txt"
++        ]
+       ]
+     },
+     "args": ["workspace", "list"],
+@@ -390,7 +394,13 @@
+       "stdout": "default  0 projects  (opened last)\nwork     0 projects  💼 \"Work\" blue\n",
+       "files": {
+         "edited.txt": "work: 💼 \"Work\", blue\n",
+-        ".atm-home/workspaces/work.json": { "version": 1, "projects": [], "name": "Work", "icon": "💼", "color": "blue" }
++        ".atm-home/workspaces/work.json": {
++          "version": 1,
++          "projects": [],
++          "name": "Work",
++          "icon": "💼",
++          "color": "blue"
++        }
+       }
+     }
+   },
+@@ -420,7 +430,9 @@
+     "args": ["workspace", "edit", "work", "--tint", "teal"],
+     "expect": {
+       "exit": 2,
+-      "stderrIncludes": ["\"teal\" isn't a workspace color: one of green, blue, purple, orange, pink, cyan, yellow, red"],
++      "stderrIncludes": [
++        "\"teal\" isn't a workspace color: one of green, blue, purple, orange, pink, cyan, yellow, red"
++      ],
+       "files": {
+         "icon.txt": "atm: \"W\" isn't one emoji (the workspace's icon)\n",
+         "nothing.txt": "atm: say what to change: --name, --icon or --tint (an empty value clears one)\n",

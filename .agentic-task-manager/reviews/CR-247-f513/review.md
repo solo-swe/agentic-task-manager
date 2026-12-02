@@ -7,7 +7,7 @@ tasks = ["ATM-839"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T08:19:22Z
-updated = 2026-12-02T08:19:22Z
+updated = 2026-12-02T08:24:33Z
 +++
 
 A workspace's look and the workspaces' order, in atm-db, atm-lib and the CLI (the workspaces design §4.1, §8).

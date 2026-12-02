@@ -1,0 +1,17 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "range",
+    "base": "7a29f0e5034f008674ce4659f9c5b93e5cd978ef",
+    "head": "795cd0dac751ea6031af259eb7e98854ab4a646b"
+  },
+  "files": [
+    {
+      "path": "tests/scripts/scenarios/projects.json",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-12-02T08:24:33Z"
+}
