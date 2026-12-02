@@ -104,6 +104,8 @@ annotation "Click, or swipe sideways with two fingers on the sidebar" target="sw
 - **Switching:** a click, or a two-finger swipe sideways on the sidebar, as Arc does. No keyboard shortcuts yet
   (Hakan, CR-242): they can come later.
 - **Right-click an icon:** *Edit workspace…* (the Workspaces screen, on it), *Move left / right*, *Delete workspace…* (not for `default`).
+  *Delete workspace…* opens the screen on it with its deletion asked (`/workspaces?w=<w>&delete`), so there is one
+  confirmation.
 - **One workspace only** (most users): the row shows just that one and `+`, so it's discoverable without being in the
   way. The sidebar's hidden rail shows the current workspace's icon at its bottom.
 

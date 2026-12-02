@@ -41,18 +41,22 @@ describe('the Workspaces screen’s address', () => {
     // A draft is a new workspace: none selected, nothing to add to yet
     [{ draft: true, selected: 'work', adding: true }, '/workspaces?draft'],
     [{ selected: 'a b/c' }, '/workspaces?w=a%20b%2Fc'],
+    // ATM-843: the sidebar switcher's Delete workspace… asks on the screen
+    [{ selected: 'work', deleting: true }, '/workspaces?w=work&delete'],
+    [{ draft: true, deleting: true }, '/workspaces?draft'],
   ])('%o is %s', (at, address) => {
     expect(workspacesPage(at)).toBe(address);
   });
 
   // ATM-844: the screen's page, and what it names, read back from its address
   it.each([
-    ['/workspaces', { selected: null, draft: false, adding: false }],
-    ['/workspaces?w=work', { selected: 'work', draft: false, adding: false }],
-    ['/workspaces?w=work&add', { selected: 'work', draft: false, adding: true }],
-    ['/workspaces?draft', { selected: null, draft: true, adding: false }],
-    ['/workspaces?draft&w=work&add', { selected: null, draft: true, adding: false }],
-    ['/workspaces?w=my.work_2', { selected: 'my.work_2', draft: false, adding: false }],
+    ['/workspaces', { selected: null, draft: false, adding: false, deleting: false }],
+    ['/workspaces?w=work', { selected: 'work', draft: false, adding: false, deleting: false }],
+    ['/workspaces?w=work&add', { selected: 'work', draft: false, adding: true, deleting: false }],
+    ['/workspaces?w=work&delete', { selected: 'work', draft: false, adding: false, deleting: true }],
+    ['/workspaces?draft', { selected: null, draft: true, adding: false, deleting: false }],
+    ['/workspaces?draft&w=work&add', { selected: null, draft: true, adding: false, deleting: false }],
+    ['/workspaces?w=my.work_2', { selected: 'my.work_2', draft: false, adding: false, deleting: false }],
   ])('%s names %o', (address, named) => {
     expect(namesWorkspaces(address)).toBe(true);
     expect(workspacesOf(address)).toEqual(named);

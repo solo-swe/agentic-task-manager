@@ -164,6 +164,29 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     expect(appTabs.tabs.map((t) => t.address)).toEqual(before);
   });
 
+  it('the workspaces’ switcher at its bottom; a sideways swipe on it switches, a scroll up or down doesn’t (ATM-843)', async () => {
+    dashboard.workspaces = [
+      { id: 'default', projects: 2 },
+      { id: 'work', projects: 1 },
+    ];
+    dashboard.workspace = 'default';
+    const open = vi.spyOn(dashboard, 'openWorkspace').mockImplementation(() => {});
+    try {
+      const { container } = render(Sidebar);
+      const sidebar = container.querySelector<HTMLElement>('#app-sidebar')!;
+      // After the tabs, before the edge
+      expect(sidebar.querySelector('#app-sidebar-open ~ #sidebar-workspaces')).not.toBeNull();
+      await fireEvent.wheel(sidebar, { deltaX: 0, deltaY: 400 });
+      expect(open).not.toHaveBeenCalled();
+      // On to the next (the ends and one switch per swipe: switcher.test.ts)
+      await fireEvent.wheel(sidebar, { deltaX: 400, deltaY: 0 });
+      expect(open).toHaveBeenCalledWith('work');
+    } finally {
+      open.mockRestore();
+      dashboard.workspaces = [{ id: 'default', projects: 0 }];
+    }
+  });
+
   it('the arrows on its edge resize it, kept within bounds', async () => {
     const { container } = render(Sidebar);
     const edge = container.querySelector<HTMLElement>('#app-sidebar-edge')!;
@@ -202,7 +225,12 @@ describe('the hidden sidebar’s rail (ATM-771, ATM-807)', () => {
     const { container } = render(Sidebar);
     expect(container.querySelector('#app-sidebar')).toBeNull();
     expect(railItems(container)).toEqual(['ALP - Code Reviews', 'ALP - Tasks']);
-    expect(rail(container)!.textContent?.replace(/\d/g, '').trim()).toBe('');
+    const icons = [...rail(container)!.querySelectorAll('.app-sidebar-rail-list')].map((l) => l.textContent);
+    expect(icons.join('').replace(/\d/g, '').trim()).toBe('');
+    // The workspace shown, at its bottom (ATM-843)
+    const workspace = container.querySelector('#app-sidebar-rail-workspace')!;
+    expect(workspace).toHaveAttribute('title', 'default');
+    expect(workspace).toHaveTextContent('D');
     const reviews = container.querySelector('.app-sidebar-rail-item[title="ALP - Code Reviews"]')!;
     expect(reviews).toHaveAttribute('aria-label', 'ALP - Code Reviews (2 waiting for you)');
     expect(reviews).toHaveAttribute('aria-current', 'page');

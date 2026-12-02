@@ -4,8 +4,9 @@
   // tabs, a line, the Open ones. A row is a tab: its page's icon and title, its project's color at its left edge, the
   // page's badge, × on hover; a click shows it, a drag moves it within its section or into the other, a right-click has
   // its menu (Pin or Unpin among it; ui/AppContextMenu). Pinned takes at most half the height, then scrolls itself; Open
-  // scrolls in the rest. Hidden, it leaves a rail of the tabs' icons (ATM-771): pointing at it shows the sidebar over the
-  // page. Its edge resizes it, kept in the preferences, as is whether it is shown.
+  // scrolls in the rest. At its bottom, the workspaces' switcher (ATM-843); a two-finger swipe sideways on it switches
+  // too. Hidden, it leaves a rail of the tabs' icons (ATM-771), the workspace's mark at its bottom: pointing at it shows
+  // the sidebar over the page. Its edge resizes it, kept in the preferences, as is whether it is shown.
   import { onMount } from 'svelte';
   import { appShell, onBarMouseDown, type AppShell } from '../api/shell';
   import { appTabs, tabProject, type AppTab } from '../app-tabs.svelte';
@@ -17,6 +18,9 @@
   import { tabBadge, tabSections } from '../tab-rows';
   import { TAB_ID_PREFIX } from '../context-menus';
   import Icon from '../ui/Icon.svelte';
+  import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
+  import { neighbor, Swipe } from '../workspaces/switcher';
+  import WorkspaceSwitcher from '../workspaces/WorkspaceSwitcher.svelte';
   import HistoryArrows from './HistoryArrows.svelte';
   import SidebarToggle from './SidebarToggle.svelte';
 
@@ -71,6 +75,23 @@
 
   // The workspace's tabs, as the window shows them (ATM-842)
   const sections = $derived(tabSections(appTabs.shown));
+  const currentWorkspace = $derived(
+    dashboard.workspaces.find((w) => w.id === dashboard.workspace) ?? { id: dashboard.workspace, projects: 0 },
+  );
+
+  // A two-finger swipe sideways on the sidebar switches to the next workspace or the one before (ATM-843), once per
+  // swipe, not past either end
+  const swipe = new Swipe();
+  function onwheel(e: WheelEvent) {
+    const step = swipe.push(e.deltaX, e.deltaY, e.timeStamp);
+    if (!step) return;
+    const to = neighbor(
+      dashboard.workspaces.map((w) => w.id),
+      dashboard.workspace,
+      step,
+    );
+    if (to) dashboard.openWorkspace(to);
+  }
   // Each project's color, as All projects' board gives it (ATM-795): the mark at a row's left edge
   const colors = $derived(
     projectColors(
@@ -314,10 +335,14 @@
           </ul>
         {/if}
       {/each}
+      <!-- The workspace shown, at the rail's bottom (ATM-843) -->
+      <span class="app-sidebar-rail-workspace" id="app-sidebar-rail-workspace" title={workspaceName(currentWorkspace)}
+        ><WorkspaceMark workspace={currentWorkspace} size={22} /></span
+      >
     </nav>
   {/if}
   {#if dashboard.sidebarOpen || peeking}
-    <nav class="app-sidebar" class:peeking id="app-sidebar" aria-label="Tabs" style:width="{width}px">
+    <nav class="app-sidebar" class:peeking id="app-sidebar" aria-label="Tabs" style:width="{width}px" {onwheel}>
       <!-- Its top strip, the title bar's height (T-535): room for macOS's traffic lights, then the sidebar button,
            Back and Forward (Hakan, ATM-833); its free space drags the window, as the title bar's does -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -340,6 +365,8 @@
       {@render section(sections.pinned, true, 'Pinned tabs', 'app-sidebar-pinned')}
       <h2 class="app-sidebar-heading open" id="app-sidebar-open-heading">Open</h2>
       {@render section(sections.open, false, 'Open tabs', 'app-sidebar-open')}
+      <!-- The workspaces, at its bottom (ATM-843): its padding and the row's own leave the rest for the marks -->
+      <WorkspaceSwitcher width={width - 24} />
       <!-- The edge: drag it, or focus it and use the arrows, to resize -->
       <button
         class="app-sidebar-edge"
@@ -427,6 +454,13 @@
   }
   .app-sidebar-rail-item.current {
     color: var(--accent);
+  }
+  /* The workspace shown, at the rail's bottom (ATM-843) */
+  .app-sidebar-rail-workspace {
+    border-top: 1px solid var(--border);
+    display: inline-flex;
+    margin-top: auto;
+    padding-top: var(--space-3);
   }
   /* Its badge on the icon's corner */
   .app-sidebar-rail-badge {

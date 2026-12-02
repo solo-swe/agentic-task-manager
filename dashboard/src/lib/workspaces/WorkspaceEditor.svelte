@@ -28,7 +28,16 @@
   import WorkspaceAddProject from './WorkspaceAddProject.svelte';
   import WorkspaceLookPicker from './WorkspaceLookPicker.svelte';
 
-  let { workspace, adding = false }: { workspace: WorkspaceEntry; adding?: boolean } = $props();
+  let {
+    workspace,
+    adding = false,
+    askDelete = false,
+  }: {
+    workspace: WorkspaceEntry;
+    adding?: boolean;
+    /** Its deletion asked as it opens (`&delete`: the sidebar switcher's Delete workspace…, ATM-843) */
+    askDelete?: boolean;
+  } = $props();
 
   const id = untrack(() => workspace.id);
   const active = $derived(id === dashboard.workspace);
@@ -79,6 +88,9 @@
   // The confirmations: a project's removal, the workspace's deletion
   let removing = $state<WorkspaceMember | null>(null);
   let deleting = $state(false);
+  $effect(() => {
+    if (askDelete && id !== 'default') deleting = true;
+  });
   /** Its tabs in this window a removal closes (the app's) */
   const closing = (project?: string) => (inApp ? closingTabs(appTabs.tabs, id, project) : { open: [], pinned: [] });
   const tabsNote = (project?: string) => {

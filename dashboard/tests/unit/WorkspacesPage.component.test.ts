@@ -159,6 +159,20 @@ describe('WorkspacesPage', () => {
     expect(api.deleteWorkspace).not.toHaveBeenCalled();
   });
 
+  it('&delete opens it asking to delete it (the sidebar switcher’s Delete workspace…); never default', async () => {
+    history.replaceState(null, '', '/workspaces?w=work&delete');
+    const { unmount } = show();
+    await waitFor(() =>
+      expect(document.querySelector('#workspace-delete-dialog-panel')).toHaveTextContent('Delete Work?'),
+    );
+    expect(api.deleteWorkspace).not.toHaveBeenCalled();
+    unmount();
+    history.replaceState(null, '', '/workspaces?w=default&delete');
+    show();
+    await waitFor(() => expect(document.querySelector('#workspace-editor')).toHaveAttribute('data-id', 'default'));
+    expect(document.querySelector('#workspace-delete-dialog-panel')).toBeNull();
+  });
+
   it('deletes the workspace after asking, saying how many projects it lists', async () => {
     const { container } = show();
     await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));

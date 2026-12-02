@@ -2069,6 +2069,45 @@ test.describe('the dashboard in the atm app', () => {
     await expect.poll(() => tasksServer.savedTabs?.workspace).toBe('default');
   });
 
+  test(
+    'tab-focused, the sidebar’s workspace switcher: a click, a sideways swipe, its right-click menu (ATM-843)',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await tasksServer.asApp({ layout: 'tab' });
+      tasksServer.use('standard');
+      tasksServer.workspaces(['work']);
+      const board = `/projects/${tasksServer.projectId}/kanban`;
+      tasksServer.restoredTabs = { addresses: [board], active: 0, workspace: 'default' };
+      await page.goto('/');
+      const row = page.locator('#sidebar-workspaces');
+      await expect(row.locator('.sidebar-workspace[data-id]')).toHaveCount(2);
+      await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'default');
+      await expect(page.locator('#sidebar-workspace-caption')).toContainText('default ·');
+      // A click: work's tabs (none yet: New Tab there)
+      await row.locator('.sidebar-workspace[data-id="work"]').click();
+      await expect.poll(() => addressOf(page)).toMatch(/^\/w\/work\/new/);
+      await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'work');
+      // A two-finger swipe sideways on the sidebar: back to default, as it was
+      await page.locator('#app-sidebar-open').hover();
+      await page.mouse.wheel(-120, 0);
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+      await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'default');
+      // Right-click: default has no Delete; work's Delete asks on the screen
+      await row.locator('.sidebar-workspace[data-id="default"]').click({ button: 'right' });
+      const menu = page.locator('#sidebar-workspace-menu');
+      await expect(menu.locator('.workspace-option')).toHaveText(['Edit workspace…', 'Move left', 'Move right']);
+      await expect(page.locator('#app-context-menu')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await row.locator('.sidebar-workspace[data-id="work"]').click({ button: 'right' });
+      await menu.locator('[data-item="delete"]').click();
+      await expect.poll(() => addressOf(page)).toMatch(/\/workspaces\?w=work&delete$/);
+      await expect(page.locator('#workspace-delete-dialog-panel')).toContainText('Delete work?');
+      // + opens the screen on a new workspace
+      await page.locator('#sidebar-workspace-new').click();
+      await expect.poll(() => addressOf(page)).toMatch(/\/workspaces\?draft$/);
+    },
+  );
+
   test('project-focused, a tab kept at New Tab starts at All projects’ Overview, as + opens one (ATM-844)', async ({
     page,
     tasksServer,
