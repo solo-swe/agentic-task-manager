@@ -60,7 +60,7 @@ flowchart LR
   subgraph remote["Remote machine"]
     SSHD["sshd, or tailscaled"] -- "the channel's stdin / stdout" --> HOST
     subgraph HOST["atm host program, one process per connection"]
-      SERVE["corridor::host::serve"] --> H["atm's Handler"]
+      SERVE["corridor::host::run"] --> H["atm's Handler"]
       H --> RLIB["atm-lib, linked in"]
     end
     RLIB --> FILES[(".agentic-task-manager/<br/>and git, on disk")]
@@ -108,13 +108,13 @@ local projects today.
 
 ### 3.2 atm itself, or a small atm-host
 
-| | `atm corridor serve`, atm's own binary | `atm-host`, a binary from atm-lib alone |
+| | `atm corridor`, atm's own binary | `atm-host`, a binary from atm-lib alone |
 |---|---|---|
 | Size of what's uploaded | atm's binary (the dashboard is embedded in it, several MB) | atm-lib without the dashboard, the CLI or the server: smaller |
 | A remote that already has atm (Homebrew, a release) | corridor's `existing` mode uses it when its version matches: nothing to upload | always uploaded |
 | Builds in the release | none new: atm is already built for Linux and macOS | one more binary per target |
 
-Proposed: **`atm corridor serve`**, so a machine with the same atm installed needs nothing, and the release builds no
+Proposed: **`atm corridor`**, so a machine with the same atm installed needs nothing, and the release builds no
 new binary (Q1).
 
 ### 3.3 Builds and where the app gets them
@@ -236,13 +236,13 @@ each is answered by the same atm-lib function that answers the route and the app
   it maps each answer to (data, nothing, each refusal), and that changes carry the user's identity.
 - **Through corridor's `Local` transport:** the app's client and atm's host program over pipes, on a temporary project:
   each use case of §6 once, a subscription told of a task change, a reconnect yielding `Resubscribed`.
-- **The CLI suite:** `atm corridor serve` started as corridor starts it (preamble, HELLO, exit codes), in
+- **The CLI suite:** `atm corridor` started as corridor starts it (preamble, HELLO, exit codes), in
   `tests/scripts/`.
 - corridor's own SSH and Tailscale tests are in its repository.
 
 ## 8. Open questions
 
-1. **The host program:** `atm corridor serve` in atm's own binary (proposed, §3.2), or a smaller `atm-host`?
+1. **The host program:** `atm corridor` in atm's own binary (proposed, §3.2), or a smaller `atm-host`?
 2. **Where the app gets remote builds:** downloaded from atm's release on first need (proposed, §3.3), or bundled in
    the app?
 3. **A review page over 4 MiB:** its file patches as a byte stream, or one call per file?
@@ -256,7 +256,7 @@ each is answered by the same atm-lib function that answers the route and the app
 Once corridor's first tasks are in (its wire, host and client halves, and `OpenSsh`):
 
 1. **`atm-link`:** the protocol crate, its `Call`, `Reply`, `Watch` and `Change` from §6, on `atm-common`'s types.
-2. **The host program:** `atm corridor serve`, the handler over atm-lib for every row of §6, the watcher's events as
+2. **The host program:** `atm corridor`, the handler over atm-lib for every row of §6, the watcher's events as
    subscriptions; its unit tests and the CLI suite's.
 3. **The app's client:** one `corridor::Client` per remote machine, the app's commands answered from a remote project
    when the project is one, the connection state for the UI; the `Local` transport's integration tests.

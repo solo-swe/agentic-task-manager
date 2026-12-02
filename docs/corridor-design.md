@@ -28,7 +28,7 @@ flowchart LR
   subgraph remote["Remote machine"]
     SSHD["sshd, or tailscaled<br/>(Tailscale SSH)"] -- "the channel's stdin / stdout" --> HOST
     subgraph HOST["host program: one process per connection, no listening socket"]
-      SERVE["corridor::host::serve<br/>(frames, streams, flow control)"] --> H["the app's Handler"]
+      SERVE["corridor::host::run<br/>(frames, streams, flow control)"] --> H["the app's Handler"]
     end
     H --> APPCODE["the app's own code:<br/>a library linked in, a daemon's socket, or a command"]
   end
@@ -61,7 +61,7 @@ herdr mobile is GPL-3.0 and corridor is to be Apache-2.0. **corridor takes the i
 > [!NOTE]
 > **What corridor provides, and what is an example.** The code in this section is a sketch of the proposed API.
 > Everything under `corridor::` is the **library's**: the `Protocol` and `Handle` traits, `Client`, `Target`,
-> `HostProgram`, `host::serve`, `Ctx`, `EventSink`, `ByteSink`, `RemoteError` and the connection states. Everything
+> `HostProgram`, `host::run`, `Ctx`, `EventSink`, `ByteSink`, `RemoteError` and the connection states. Everything
 > else is **an example of what an app writes**, for an imaginary notes app: `NotesLink`, the `Call`, `Reply`, `Watch`
 > and `Change` enums, and `Handler`. The examples bind nothing.
 
@@ -131,12 +131,12 @@ remote.close().await;
 
 ### 3.3 The host
 
-The app builds its host program from corridor's host half. `corridor::host::serve` and the `Handle` trait are the
+The app builds its host program from corridor's host half. `corridor::host::run` and the `Handle` trait are the
 library's; `Handler` and its bodies are the app's:
 
 ```rust
 fn main() -> std::process::ExitCode {
-    corridor::host::serve::<NotesLink, _>(Handler::new())   // reads frames on stdin, writes on a private fd, exits when stdin ends
+    corridor::host::run::<NotesLink, _>(Handler::new())   // reads frames on stdin, writes on a private fd, exits when stdin ends
 }
 
 impl corridor::host::Handle<NotesLink> for Handler {
@@ -146,13 +146,14 @@ impl corridor::host::Handle<NotesLink> for Handler {
 }
 ```
 
-`serve` handles the preamble, the HELLO, the streams, flow control, the size limits, the exit codes, and pruning old
-versions. The handler sees typed requests, never bytes.
+`run` is the program's main loop on stdin and stdout, not a server: it handles the preamble, the HELLO, the streams,
+flow control, the size limits, the exit codes, and pruning old versions, and returns when stdin ends. The handler sees
+typed requests, never bytes.
 
 ### 3.4 How the host side runs: a stdio program
 
 **The transport on the host is the SSH channel's standard input and output.** `sshd` starts the host program for the
-exec channel (`… serve`), and the program reads frames on stdin and writes them on stdout (moved to a private
+exec channel (`<program> corridor`), and the program reads frames on stdin and writes them on stdout (moved to a private
 descriptor, §5). It opens no port, listens on no socket, starts no daemon, and exits when stdin closes. One connection
 is one process.
 
@@ -187,7 +188,7 @@ three, since each ships `ssh`.
 
 ```text
 ssh -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=yes \
-    <target> 'exec "$HOME/.local/share/<app>/corridor/<app>-<version>" serve || exit $?'
+    <target> 'exec "$HOME/.local/share/<app>/corridor/<app>-<version>" corridor || exit $?'
 ```
 
 | | System `ssh` (proposed) | A Rust SSH crate (`russh`) |
@@ -232,7 +233,7 @@ implementations:
 ### 4.3 One process, one channel
 
 Everything goes over the one exec channel (§5), so there's no `ControlMaster` and no `MaxSessions` to run into. The
-one exception is installing (§6.2), which runs `ssh` once more before `serve`.
+one exception is installing (§6.2), which runs `ssh` once more before the host program starts.
 
 ### 4.4 Routes: plain SSH and Tailscale
 
@@ -342,13 +343,13 @@ the one for the remote's `uname -sm`:
 sequenceDiagram
   participant C as Client
   participant R as Remote (ssh)
-  C->>R: exec "$HOME/.local/share/notes/corridor/notes-1.4.0" serve
+  C->>R: exec "$HOME/.local/share/notes/corridor/notes-1.4.0" corridor
   R-->>C: exit 65 (missing)
   C->>R: ssh: uname -sm
   R-->>C: Linux aarch64
   C->>R: ssh: umask 077, mkdir -p, cat > notes-1.4.0.part   (the binary on stdin)
   C->>R: ssh: check sha256, chmod 700, run --version, mv into place
-  C->>R: exec … serve
+  C->>R: exec … corridor
   R-->>C: \xFFCORRIDOR/1 + HELLO
 ```
 
@@ -369,14 +370,14 @@ sequenceDiagram
 ### 6.3 Versioned
 
 - **One file per version** (`<app>-<version>`), so two copies of the app at different versions on one machine each
-  find their own. `serve` deletes all but the 3 most recently used at start.
+  find their own. `run` deletes all but the 3 most recently used at start.
 - **Both sides of a release match:** the client starts exactly its own version. The HELLO still checks the wire
   version and the app's `NAME` and `VERSION`, so `existing` mode (and bugs) fail with `ProtocolMismatch`, never with a
   garbled message.
 
 ### 6.4 Started, and stopped
 
-`serve` lives exactly as long as its channel: when stdin ends, it exits. It opens no port, starts nothing that stays,
+The host program lives exactly as long as its channel: when stdin ends, it exits. It opens no port, starts nothing that stays,
 and never asks for root. Exit codes: 0 when the client ends, 64 for bad usage, 65 when missing (the start command's
 own), 70 for a protocol failure (the reason on stderr, which the client logs).
 
@@ -499,7 +500,7 @@ In `solo-swe/corridor`, tracked in atm's task list with the label `corridor` unt
 
 1. **The repository:** Cargo project, license, README, CI on three platforms, `cargo deny`.
 2. **The wire:** framing, HELLO, streams, flow control, limits, golden vectors; the `Local` transport.
-3. **The host half:** `serve`, the `Handle` trait, preamble and stdout handling, exit codes, pruning versions.
+3. **The host half:** `run`, the `Handle` trait, preamble and stdout handling, exit codes, pruning versions.
 4. **The client half:** `Client`, calls, subscriptions, bytes, the connection states, reconnecting, `Resubscribed`.
 5. **`SystemSsh` and the `Route` trait, with `OpenSsh`:** the `ssh` command, `BatchMode`, keep-alives, error
    mapping (auth, unknown and changed keys), the known-hosts file and fingerprint flow.
