@@ -19083,9 +19083,9 @@
         "docs/workspaces-sidebar-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-12-02T02:50:52Z",
+      "updated_at": "2026-12-02T02:52:49Z",
       "created_by": "claude:1638838a",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:c8e6a7cf",
       "review": "async",
       "with": "user",
       "number": 792,
@@ -19104,15 +19104,14 @@
       "sprint": "Remote Projects",
       "started_at": "2026-12-02T01:19:36Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "c4a1180a9ef8eec1052d7640abe2465fb5636c4e",
+      "commit": "da2a7ac6174022920a5ba9f688b073ffef6ef793",
       "code_reviews": [
         {
           "id": "01a2345f-4505-761c-9f73-ea5a9ab5fe44",
           "ref": "CR-242"
         }
       ],
-      "review_requested_at": "2026-12-02T01:29:48Z",
-      "review_state": "changes_requested",
+      "review_requested_at": "2026-12-02T02:52:49Z",
       "notes": [
         {
           "at": "2026-12-02T01:29:48Z",
@@ -19125,9 +19124,22 @@
           "kind": "rejection",
           "text": "CR-242 round 2: 2 open comments",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-02T02:52:49Z",
+          "kind": "review",
+          "text": "CR-242: round 3",
+          "by": "claude:c8e6a7cf"
         }
       ],
-      "reviewed_at": "2026-12-02T02:50:52Z"
+      "reviews": [
+        {
+          "from": "2026-12-02T01:29:48Z",
+          "to": "2026-12-02T02:50:52Z",
+          "outcome": "changes_requested"
+        }
+      ],
+      "review_state": "waiting"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53952c2cecf8",

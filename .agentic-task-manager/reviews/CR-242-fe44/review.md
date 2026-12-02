@@ -7,7 +7,7 @@ tasks = ["ATM-792"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T01:29:48Z
-updated = 2026-12-02T01:37:02Z
+updated = 2026-12-02T02:52:48Z
 +++
 
 Workspaces in the app, from IN-11 and the choices you made in the session.
