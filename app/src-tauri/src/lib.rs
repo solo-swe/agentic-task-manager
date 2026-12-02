@@ -36,6 +36,10 @@ use commands::{
     poke_review, project_review, project_reviews, remove_review_draft, reply_to_review_comment,
     set_review_tasks, submit_review_decision, update_review_comment, update_review_draft,
 };
+use commands::{
+    add_workspace_project, create_workspace, delete_workspace, edit_workspace, prune_workspace,
+    remove_workspace_project, set_up_workspace_project,
+};
 use commands::{project_timeline, timeline};
 use external::open_url;
 use menu::{menu, menu_state, subscribe_menu};
@@ -100,6 +104,13 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
         inbox_asked,
         project_timeline,
         timeline,
+        create_workspace,
+        edit_workspace,
+        delete_workspace,
+        add_workspace_project,
+        set_up_workspace_project,
+        remove_workspace_project,
+        prune_workspace,
         subscribe_links::<tauri::Wry>,
         check_update,
         install_update,

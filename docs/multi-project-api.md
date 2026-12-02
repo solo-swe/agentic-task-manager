@@ -371,6 +371,20 @@ old parameters from its hash and moves to the new address.
   `project_review`, and `subscribe_workspace`, `subscribe_project` and `unsubscribe` for live changes
   (docs/guides/tauri.md); `subscribe_working_copy` (ATM-607) for a live review's page: told when a file of the work
   changes (not in `.git/` or the task folder, not one git ignores), so the page asks again then, not every 2 s.
+- **The app writes workspaces** (ATM-840), each the atm-lib call `atm workspace`'s command makes, as the user:
+  - `create_workspace(workspace, look)`: `look` is `{name?, icon?, color?}`. It answers
+    `{workspace, created: true, name?, icon?, color?}`; a taken ID is `conflict`.
+  - `edit_workspace(workspace, edit)`: `edit` is `{name?, icon?, color?, order?: {before?}}`, and an empty value clears
+    a field. It answers `{workspace, name?, icon?, color?, order?}`, with `order` the workspaces' order after the move.
+  - `delete_workspace(workspace)`: answers `{workspace, deleted: true}`. `default` can't be deleted.
+  - `add_workspace_project(workspace, from)`: `from` is `{kind: "known", workspace, project}` (a project atm knows, by
+    its ID there) or `{kind: "folder", path}` (an absolute path from the system's picker). It answers
+    `{result, project, damaged}`, or `{result: "no_project", folder}` for a folder with no project yet.
+  - `set_up_workspace_project(workspace, path)`: `atm db init`'s work in that folder (the project named after it),
+    then added to the workspace and `default`. It answers `{result, project, damaged, set_up}`; a folder that has a
+    project is only added.
+  - `remove_workspace_project(workspace, project)`: answers `{removed, damaged}`.
+  - `prune_workspace(workspace)`: answers `{removed, damaged}`.
 
 ### 2.9 A project's code reviews (ATM-572, ATM-574)
 
