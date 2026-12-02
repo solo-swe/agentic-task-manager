@@ -174,6 +174,54 @@ fn a_project_removed_from_the_workspaces_or_gone_is_unregistered_on_the_next_use
     );
 }
 
+/// ATM-861: `atm task deps` names another project's task by its key, with its status there; `missing` only when its
+/// project isn't registered, is gone, or hasn't the task. Each case on the one scene, in turn
+#[test]
+fn task_deps_shows_another_projects_task_by_its_key_and_status() {
+    let scene = Scene::new("deps");
+    let reference = scene.reference();
+    let waits_for =
+        |a: &Project| crate::query::task_dependencies(a, POST).unwrap()["waits_for"][0].clone();
+    // Registered, in progress there: its key, status and name, and the reference written
+    let a = scene.a();
+    assert_eq!(
+        waits_for(&a),
+        json!({"id": "ATM-1", "status": "in_progress", "name": "the API", "reference": reference})
+    );
+    // Done there
+    scene.write_b("done");
+    assert_eq!(waits_for(&a)["status"], json!("done"));
+    // Archived there: its status, archived
+    let document = json!({
+        "meta": {"id": scene.id, "project": "atm", "format": 2, "key": "ATM", "next_number": 2},
+        "tasks": [],
+    });
+    let archive = json!({"tasks": [{"id": API, "number": 1, "key_final": true, "name": "the API", "status": "done"}]});
+    let folder = scene.b.join(TASK_DIR);
+    std::fs::write(folder.join("tasks.json"), document.to_string()).unwrap();
+    std::fs::write(folder.join("tasks-archive.json"), archive.to_string()).unwrap();
+    assert_eq!(
+        waits_for(&a),
+        json!({"id": "ATM-1", "status": "done, archived", "name": "the API", "reference": reference})
+    );
+    // The project hasn't the task
+    scene.write_b("todo");
+    std::fs::remove_file(folder.join("tasks-archive.json")).unwrap();
+    let other = format!("{}:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8c99", scene.id);
+    let mut lookup = Lookup::default();
+    assert_eq!(
+        crate::query::foreign_dependency(&other, &lookup.view(&other)),
+        json!({"id": other, "status": "missing", "name": "", "reference": other})
+    );
+    // Not registered, then registered but its folder gone
+    scene.register(false);
+    let missing = json!({"id": reference, "status": "missing", "name": "", "reference": reference});
+    assert_eq!(waits_for(&a), missing);
+    scene.register(true);
+    std::fs::remove_dir_all(&scene.b).unwrap();
+    assert_eq!(waits_for(&a), missing);
+}
+
 /// ATM-773: an inbox item's task in another registered project, read back as that project has it now, with its name
 #[test]
 fn an_inbox_item_s_task_in_another_project_is_read_as_that_project_has_it() {

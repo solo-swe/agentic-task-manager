@@ -589,6 +589,9 @@ pub fn task_dependencies(project: &Project, task_id: &str) -> Result<Value> {
         ))
     };
     let mut waits_for = Vec::new();
+    // Another project's task (`<project id>:<UUID>`, ADR-007 §7), as the task's view shows it: by its key, with its
+    // status there; `missing` only when its project isn't registered or hasn't it (ATM-861)
+    let mut lookup = crate::foreign::Lookup::default();
     for d in task
         .get("dependencies")
         .and_then(Value::as_array)
@@ -596,6 +599,10 @@ pub fn task_dependencies(project: &Project, task_id: &str) -> Result<Value> {
         .flatten()
         .filter_map(Value::as_str)
     {
+        if atm_common::rules::is_foreign_reference(d) {
+            waits_for.push(foreign_dependency(d, &lookup.view(d)));
+            continue;
+        }
         let entry = match live(d).filter(|t| !t.is_empty()) {
             Some(t) => {
                 json!({"id": d, "status": t.get("status").cloned().unwrap_or(Value::Null), "name": name(t)})
@@ -621,6 +628,28 @@ pub fn task_dependencies(project: &Project, task_id: &str) -> Result<Value> {
         }
     }
     Ok(json!({"id": task_id, "waits_for": waits_for, "waited_on_by": waited_on_by}))
+}
+
+/// One `waits_for` entry for another project's task, from its [`crate::foreign::Lookup::view`]: `id` its key there
+/// (the reference itself when it has none, or can't be found), `status` as that project has it (`…, archived` for an
+/// archived one; `missing` when it can't be found), `name`, and `reference`, the `<project id>:<UUID>` written.
+pub(crate) fn foreign_dependency(reference: &str, view: &Value) -> Value {
+    if view["found"] != json!(true) {
+        return json!({"id": reference, "status": "missing", "name": "", "reference": reference});
+    }
+    let id = view["key"].as_str().unwrap_or(reference);
+    let status = atm_common::py::py_str_opt(view.get("status"));
+    let status = if view["archived"] == json!(true) {
+        format!("{status}, archived")
+    } else {
+        status
+    };
+    json!({
+        "id": id,
+        "status": status,
+        "name": view.get("name").cloned().unwrap_or_else(|| json!("")),
+        "reference": reference,
+    })
 }
 
 #[cfg(test)]
