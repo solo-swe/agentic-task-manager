@@ -2,12 +2,12 @@
 id = "01a237a9-afc4-753d-a939-e95467469142"
 number = 253
 title = "The server’s workspace write routes: create, change, delete, add a known project, remove"
-status = "open"
+status = "approved"
 tasks = ["ATM-841"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T16:49:57Z
-updated = 2026-12-02T16:49:57Z
+updated = 2026-12-02T16:54:38Z
 +++
 
 The server's workspace write routes, for the webapp's Workspaces screen: the same atm-lib calls the app's commands make.

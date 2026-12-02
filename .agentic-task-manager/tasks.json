@@ -21585,7 +21585,7 @@
       "description": "From [the workspaces design](docs/workspaces-sidebar-design.md) §8 (ATM-792), for the webapp.\n\n## Change\n- `POST /api/v2/workspaces`, `PATCH /api/v2/workspaces/<w>`, `DELETE /api/v2/workspaces/<w>`, `POST /api/v2/workspaces/<w>/projects` and `DELETE /api/v2/workspaces/<w>/projects/<p>`. Each makes the same atm-lib call the CLI makes.\n- `POST …/projects` takes a project atm already knows, by its ID. It never takes a path.\n- The checks are the ones the review and inbox routes have ([multi-project-api.md](docs/multi-project-api.md) §2.9): the server's own `Origin`, the session token, and a JSON body of at most 1 MB.\n- Docs: list the routes in `docs/multi-project-api.md`. Add a row for them in `docs/security-architecture.md`. Add a note to ADR-003 §5 that names both exceptions to \"the routes stay read-only\" and says a window isn't tied to a workspace (it shows one at a time and switches freely).\n\n## Tests\nRoute unit tests with a fake atm-lib: each status for each class of result, and each refusal (a foreign `Origin`, no token, a body over 1 MB, an unknown workspace or project, a path given as a project).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a2353b-14d9-76fc-ad62-95b4d4a6cb50"
       ],
@@ -21596,9 +21596,9 @@
         "docs/adr/ADR-003-workspaces.md"
       ],
       "created_at": "2026-12-02T05:29:54Z",
-      "updated_at": "2026-12-02T16:54:38Z",
+      "updated_at": "2026-12-02T17:00:59Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
           "sprint": "Workspaces and Designs",
@@ -21622,7 +21622,6 @@
         }
       ],
       "review_requested_at": "2026-12-02T16:49:57Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-02T16:49:57Z",
@@ -21635,9 +21634,23 @@
           "kind": "note",
           "text": "Approved: in CR-253 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-02T17:00:59Z",
+          "kind": "outcome",
+          "text": "Approved in CR-253: five workspace write routes behind the review routes’ checks, through the atm-lib calls the app makes.",
+          "by": "claude:c8e6a7cf"
         }
       ],
-      "reviewed_at": "2026-12-02T16:54:38Z"
+      "reviews": [
+        {
+          "from": "2026-12-02T16:49:57Z",
+          "to": "2026-12-02T16:54:38Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-02T17:00:59Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a2353b-14d9-76fc-ad62-95b7e62e4801",
@@ -21773,7 +21786,7 @@
         "docs/multi-project-api.md"
       ],
       "created_at": "2026-12-02T05:29:54Z",
-      "updated_at": "2026-12-02T16:16:52Z",
+      "updated_at": "2026-12-02T17:00:58Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21795,6 +21808,12 @@
           "at": "2026-12-02T16:16:52Z",
           "kind": "note",
           "text": "From ATM-840: the commands take the folder path the picker gives. A native picker needs `tauri-plugin-dialog`, a new dependency still to be approved by Hakan (asked in CR-251, no answer yet). Ask before adding it; run it from Rust only, with the page getting no permission of the plugin’s.",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-02T17:00:58Z",
+          "kind": "note",
+          "text": "From ATM-846: the Workspaces menu opens this screen at `/workspaces?new` (a new workspace), `/workspaces?w=<id>` (Configure) and `/workspaces?w=<id>&add` (Add project… open), from `address.ts`’s `workspacesPage`. The route must read these. `ui/WorkspaceMark.svelte` draws a workspace’s mark.",
           "by": "claude:c8e6a7cf"
         }
       ]
@@ -21849,7 +21868,7 @@
       "description": "From [the workspaces design](docs/workspaces-sidebar-design.md) §6 and §7 (ATM-792).\n\n## Change\n- A Workspaces menu in the app's menu bar, between Go and Window, in both layouts. It lists each workspace (the current one checked), then Next Workspace and Previous Workspace, New Workspace… (the screen's new workspace), Configure Workspaces… (the screen) and Add Project to Workspace…. No keyboard shortcuts (CR-242). The app builds the menu from `list_workspaces` and rebuilds it when the workspaces change.\n- `WorkspaceSelector.svelte` (the title bar's switcher in project-focused and the webapp) shows each workspace's icon and color.\n\n## Tests\nRust tests for building the menu (one workspace, several, after a rename). Component tests for the selector with and without an icon.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a2353b-14d9-76fc-ad62-95b5c130c6e6"
       ],
@@ -21858,7 +21877,7 @@
         "dashboard/src/lib/shell/WorkspaceSelector.svelte"
       ],
       "created_at": "2026-12-02T05:29:54Z",
-      "updated_at": "2026-12-02T16:50:00Z",
+      "updated_at": "2026-12-02T17:00:58Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21874,7 +21893,24 @@
         "dashboard"
       ],
       "started_at": "2026-12-02T16:50:00Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "14fa9d19d686328d86dcb156bae07c50f64c1eea",
+      "code_reviews": [
+        {
+          "id": "01a237b3-c5da-7594-8d61-db6cad894716",
+          "ref": "CR-254"
+        }
+      ],
+      "review_requested_at": "2026-12-02T17:00:58Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-02T17:00:58Z",
+          "kind": "review",
+          "text": "CR-254: The Workspaces menu, and each workspace’s mark and name in the title bar switcher",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a2357b-dc78-7759-ba53-2f4dc71a508a",
