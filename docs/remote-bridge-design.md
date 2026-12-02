@@ -1,6 +1,6 @@
 # A remote bridge over SSH, as a library crate (ATM-821)
 
-**Status:** draft, for review with Hakan (inbox IN-19). §11 lists the questions to settle; §12 the tasks it would
+**Status:** draft, in review. §11 lists the questions to settle; §12 the tasks it would
 become. [Remote projects in the app](remote-projects-design.md) (ATM-822) builds on it.
 
 ## 1. In short
@@ -10,7 +10,7 @@ with its remote side, and the library takes care of the rest:
 
 - **connecting over SSH**, by one of two **routes** (§4.4): plain SSH with the user's own setup (keys, the agent,
   `~/.ssh/config`, known hosts), or **Tailscale**, where the tailnet already knows the machines, vouches for their
-  host keys and approves the login, so there's nothing to set up (Hakan, CR-240);
+  host keys and approves the login, so there's nothing to set up;
 - **a small host program** on the remote machine, built by the app from the library's host half: the library
   installs it, keeps it at the right version, and starts it;
 - **one connection per machine** carrying many logical streams (calls, subscriptions, bytes), with flow control;
@@ -52,7 +52,7 @@ herdr mobile is GPL-3.0 and atm is Apache-2.0. **We take the ideas from its docs
 ## 3. The crate's API
 
 > [!NOTE]
-> **What the library provides, and what is an example** (Hakan, CR-240). The code in this section is a sketch of the
+> **What the library provides, and what is an example.** The code in this section is a sketch of the
 > proposed API. Everything under `bridge::` is the **library's**: the `Protocol` and `Handle` traits, `Client`,
 > `Target`, `HostProgram`, `host::serve`, `Ctx`, `EventSink`, `ByteSink`, `RemoteError` and the connection states.
 > Everything else is **an example of what an app writes**, shown here for atm: `AtmBridge`, the `Call`, `Reply`,
@@ -444,21 +444,21 @@ as the layer rule is checked. Move it to its own repository once the API holds, 
   rule (approve once, then reconnect with no prompt), and through userspace networking. The result is written into
   the task. A headscale container could automate this later.
 
-## 11. Questions for Hakan
+## 11. Open questions
 
 1. **SSH:** the system's `ssh` (proposed, §4), or a Rust SSH library from the start?
 2. **Installing:** uploaded by the client (proposed, §6.2), or downloaded by the remote as herdr does? And where the
    client gets the host binaries: bundled in the app, or downloaded from the release on first need?
-3. **Where it lives and its name:** `crates/ssh-bridge` here first, then its own repository (proposed, §9)? Another
-   name you prefer?
+3. **Where it lives and its name:** `crates/ssh-bridge` here first, then its own repository (proposed, §9)? And under
+   which name?
 4. **Password and 2FA hosts:** out of the first version (keys and the agent only), or wire `SSH_ASKPASS` to an app
    prompt now?
 5. **Windows remotes:** out of the first version? (Windows as the *local* machine works, since it ships `ssh`.)
-6. **The test sshd:** a container in Linux CI (proposed, §10). Is a new pinned image all right, or would you prefer an
-   in-process Rust SSH server as a dev-dependency?
+6. **The test sshd:** a container in Linux CI (proposed, §10). A new pinned image, or an in-process Rust
+   SSH server as a dev-dependency?
 7. **For atm (feeds ATM-822):** is the host program atm itself (`atm bridge serve`, a few MB larger, and `existing`
    mode can use a Homebrew atm) or a small `atm-host` built from atm-lib alone?
-8. **Tailscale** (round 2, from your comment): a second route in the first version, through the `tailscale` CLI and
+8. **Tailscale:** a second route in the first version, through the `tailscale` CLI and
    system `ssh` (proposed, §4.4)? Should a machine whose rule is in check mode show the approval in the app (proposed),
    or just fail with "approve it in a terminal"?
 
