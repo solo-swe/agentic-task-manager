@@ -25,6 +25,11 @@
       "type": "integer",
       "description": "The number the next new task gets (format 2; ADR-007 §1)"
     },
+    "deleted": {
+      "type": "array",
+      "description": "Tasks deleted with atm task delete (ATM-862): the merge driver keeps them deleted on every branch, and their numbers stay used",
+      "items": { "$ref": "#/$defs/DeletedTask" }
+    },
     "description": { "type": "string", "description": "One line about the project" },
     "created": { "type": "string" },
     "repository": { "type": "string", "description": "The repository's web address, for commit and PR links" },
@@ -56,6 +61,17 @@
     "review": { "type": "string", "description": "The project's default review mode: blocker, async, batch or none" }
   },
   "$defs": {
+    "DeletedTask": {
+      "type": "object",
+      "description": "A task's tombstone (ATM-862)",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "description": "The deleted task's ID (its UUID)" },
+        "key": { "type": "string", "description": "Its key when it was deleted" },
+        "at": { "type": "string", "description": "When it was deleted" },
+        "by": { "type": "string", "description": "Who deleted it" }
+      }
+    },
     "StatusEntry": {
       "type": "object",
       "required": ["id", "kind"],

@@ -47,6 +47,10 @@ it, is still taken and ignored.)
 ## Defining work
 
 - `atm task add` (`--json-file F` for many) and `atm task edit <id>`: a task's definition (never its status)
+- `atm task delete <id>… [--force]`: tasks removed for good (one made by mistake, a duplicate, one moved to another
+  project), each leaving a tombstone so a merge never brings it back and its number is never reused. Refused for a
+  task in progress or claimed, one another task waits for, and, without `--force`, one with commits, reviews, a PR or
+  notes. **Only on the user's word**: no skill pre-approves it; to drop a task you won't do, skip it instead
 - `atm sprint list|add|edit|rename|start|close|delete|move|backlog`: sprints (planned, started and closed with the
   user); `atm sprint rename <old> <new>` renames one in any state, and its tasks (archived ones too) follow
 - `atm release …`, `atm component …`: releases, and the project's parts by file globs; `atm release rename <old>
