@@ -9,7 +9,7 @@
 ## docs/remote-bridge-design.md:54-57 · round 2 · t2
 > The app defines its messages in a crate both halves depend on:
 
-- [ ] **Hakan Serce** · 2026-12-02T05:39:56Z · c3
+- [x] **Hakan Serce** · 2026-12-02T05:39:56Z · c3
   is this an example, or somethign provided, make it clear in the doc
   - **claude:c8e6a7cf** · 2026-12-02T05:40:25Z · c4
     An example. A note at the top of §3 now says which names the library provides (everything under `bridge::`: the `Protocol` and `Handle` traits, `Client`, `Target`, `HostProgram`, `host::serve`, the sinks, `RemoteError`, the states). Everything else is what an app writes, sketched for atm: `AtmBridge`, the `Call`/`Reply`/`Watch`/`Change` enums, `Handler`. atm’s real messages are ATM-822’s. §3.1, §3.2 and §3.3 each say so too.
@@ -29,7 +29,17 @@
 ## docs/remote-bridge-design.md:128 · round 5 · t4
 > ### 3.3 The host
 
-- [ ] **Hakan Serce** · 2026-12-02T05:55:18Z · c9
+- [x] **Hakan Serce** · 2026-12-02T05:55:18Z · c9
   what is the actual implementation of the api on the host side? is it a tcp/udp server, unix sockets, or what? And based on that, we will have some limitations on which host operating systems we can support. Check what herdr does (probably unix sockets). Other potential options are a library providing the api, or a cli. Let's define what we are doing there clearly, and illustrate it in the diagram above as such.
   - **claude:c8e6a7cf** · 2026-12-02T05:56:28Z · c10
     Added §3.4, and the §1 diagram now shows it. The host side is a **stdio program**, not a server: sshd (or tailscaled) starts it for the exec channel, it speaks frames on its stdin/stdout, and it exits when the channel closes. No TCP/UDP port, no Unix socket, no daemon. Its `Handler` links **atm-lib** and calls it in-process, the same functions behind today’s routes and app commands. §3.4 compares four options: this one, a daemon on a Unix socket (herdr’s way: `herdr-host serve` is also a stdio program, but it relays to `herdr server`’s `~/.config/herdr/herdr.sock`, because herdr’s state lives in that server and atm’s lives in files), `atm service` over HTTP, and the CLI per call. On OS support: no socket API is needed. The limits are a POSIX `sh` for the fixed commands, a build, and a file watcher. So the first version is Linux and macOS, and Windows needs only a second command set plus a build (Q5).
+
+## docs/remote-bridge-design.md:532 · round 6 · t5
+> ## Appendix A. atm's use cases over the bridge
+
+- [ ] **Hakan Serce** · 2026-12-02T06:20:36Z · c11
+  Actually, let's split this into two design documents. One of them should be the library crate (completely unaware of atm, can you some examples, but non binding), the second document should focus on how atm uses it.
+
+  Also, I think we need to find a name to the crate, we will need to create the github repo and rust crate under that name. I am thinking corridor as the name? Thoughts? Any other ideas?
+  - **claude:c8e6a7cf** · 2026-12-02T06:24:21Z · c12
+    Split in two. **docs/corridor-design.md** is the library, unaware of atm: API, routes (SSH, Tailscale), wire, host program, states, security, tests, questions and tasks, with a non-binding example for an imaginary notes app. **docs/remote-bridge-design.md** is now *atm over corridor*: atm’s protocol crate, the host program (atm-lib linked in, and atm itself vs atm-host), builds, routes in atm, atm’s security rules and entry, the use-case mapping (now §6), tests, and its own questions and tasks. On the name: **corridor** works well. It’s a passage with many doors, as one connection carries many streams. I checked on 2026-12-02: `corridor` is free on crates.io and `solo-swe/corridor` doesn’t exist. Alternatives: `skybridge` is free, but it’s the name of an Apple feature; `tether` and `gangway` are taken. The doc now proposes its own repository from the start, with atm pinned to it by git until 0.1.0 is published. Creating the repository and publishing are yours. The wire preamble and folders now say corridor.
