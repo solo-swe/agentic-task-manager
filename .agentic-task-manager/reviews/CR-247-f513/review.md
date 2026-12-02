@@ -2,12 +2,12 @@
 id = "01a235d6-3ccd-7663-b631-f2e69d5ff513"
 number = 247
 title = "Workspace name, icon, color and order: atm-db, atm-lib and atm workspace edit/move"
-status = "open"
+status = "approved"
 tasks = ["ATM-839"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T08:19:22Z
-updated = 2026-12-02T08:24:33Z
+updated = 2026-12-02T15:59:58Z
 +++
 
 A workspace's look and the workspaces' order, in atm-db, atm-lib and the CLI (the workspaces design §4.1, §8).
