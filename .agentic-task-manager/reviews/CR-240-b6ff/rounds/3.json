@@ -1,0 +1,15 @@
+{
+  "number": 3,
+  "kind": {
+    "kind": "files"
+  },
+  "files": [
+    {
+      "path": "docs/remote-bridge-design.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-12-02T05:40:26Z"
+}
