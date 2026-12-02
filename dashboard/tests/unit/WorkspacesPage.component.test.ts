@@ -142,6 +142,23 @@ describe('WorkspacesPage', () => {
     expect(api.removeProject).toHaveBeenCalledWith('work', 'a');
   });
 
+  it('asks in the project’s card, not over the page: Cancel has the focus, Escape is Cancel', async () => {
+    const { container } = show();
+    await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove Alpha from Work' }));
+    const asking = container.querySelector('#workspace-projects li[data-id="a"] #workspace-remove-panel')!;
+    expect(asking).not.toBeNull();
+    expect(document.querySelector('.detail-overlay')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: 'Escape' });
+    expect(document.querySelector('#workspace-remove-panel')).toBeNull();
+    await fireEvent.click(container.querySelector('#workspace-delete')!);
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(document.querySelector('#workspace-delete-dialog-panel')).toBeNull();
+    expect(api.removeProject).not.toHaveBeenCalled();
+    expect(api.deleteWorkspace).not.toHaveBeenCalled();
+  });
+
   it('deletes the workspace after asking, saying how many projects it lists', async () => {
     const { container } = show();
     await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));

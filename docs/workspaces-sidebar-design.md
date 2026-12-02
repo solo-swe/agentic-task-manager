@@ -170,9 +170,10 @@ annotation "A known project, or a folder (the app only)" target="add" position=r
     webapp;
   - **a folder:** the system's folder picker, the app only (a browser can't hand a folder's path to a page). atm finds
     the project in that folder, or, for a folder without atm, **offers to set one up there** (`atm db init`'s work,
-    after a confirmation that names the folder; Hakan, CR-242).
+    after a confirmation that names the folder).
 - **Remove** takes the project out of this workspace only. Its folder and its tasks are untouched, which the
-  confirmation says. Its tabs in this workspace close; Pinned ones ask first.
+  confirmation says. Its tabs in this workspace close; Pinned ones ask first. Remove and Delete ask in place, in the
+  project's card and under the workspace's head, not in a dialog over the page.
 - **Remove missing projects** is `atm workspace prune`.
 - **Delete workspace…** asks, says how many projects it lists (they stay in their other workspaces and on disk), and
   closes its tabs. `default` can't be deleted, only renamed in its display name.

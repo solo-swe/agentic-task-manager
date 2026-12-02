@@ -19,7 +19,7 @@
   import '../themes/sticky-notes.css';
   import '../themes/hand-drawn.css';
   import '../themes/doc-styles.css';
-  import { onMount, type Snippet } from 'svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
   import { afterNavigate, beforeNavigate, goto, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import App from '../App.svelte';
@@ -124,7 +124,9 @@
       // link the app was started with opens in a new tab of them
       void Promise.all([restoredTabs(), sharedPins()]).then(([restored, pins]) => {
         appTabs.perWorkspace = dashboard.layout === 'tab';
-        const back = appTabs.start(addressOf(location), restored, pins);
+        const restoredAt = appTabs.start(addressOf(location), restored, pins);
+        // Project-focused, a tab kept at New Tab (from the tab-focused layout) starts at All projects' Overview (ATM-844)
+        const back = appTabs.leaveNewTabs() ?? restoredAt;
         // Pinned tabs are the workspace's, shared by the app's windows (ATM-842): a change here is told to the app, one
         // made in another window comes here
         appTabs.onPins((workspace, addresses) => void sharePins(workspace, addresses));
@@ -166,7 +168,11 @@
 
   // Tab-focused, the window shows one workspace's tabs at a time (ATM-842); project-focused, all of them
   $effect(() => {
-    if (inApp) appTabs.perWorkspace = dashboard.layout === 'tab';
+    if (!inApp) return;
+    appTabs.perWorkspace = dashboard.layout === 'tab';
+    // Changed to project-focused: a tab at New Tab goes to All projects' Overview, as + opens there (ATM-844)
+    const moved = untrack(() => appTabs.leaveNewTabs());
+    if (moved) navigate(moved, { replace: true });
   });
 
   // In the atm app, what needs the user: the workspace's count on the app's icon and a notification when it goes up,

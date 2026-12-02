@@ -1580,6 +1580,21 @@ button.menu-trigger:hover,
 .workspace-button.danger.quiet:hover {
   border-color: var(--red);
 }
+/* Remove and Delete asked in place (ATM-844): under the project's card, under the workspace's head */
+.workspace-confirm {
+  background: var(--surface2);
+  border: 1px solid var(--red);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  margin-top: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+}
+.workspace-confirm p {
+  margin: 0;
+}
+.workspace-confirm .workspace-actions {
+  margin-top: var(--space-3);
+}
 .workspace-problem {
   color: var(--red);
   font-size: var(--text-sm);

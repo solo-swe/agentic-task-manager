@@ -21,7 +21,6 @@
   import { navigate } from '../navigation';
   import { dashboard } from '../state.svelte';
   import { tabActions } from '../tab-actions';
-  import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
   import { workspaceName } from '../ui/WorkspaceMark.svelte';
   import { closingTabs, knownElsewhere } from '../workspace-screen';
@@ -177,6 +176,17 @@
       {/if}
     </div>
   </header>
+  {#if deleting}
+    {@render confirmation({
+      id: 'workspace-delete-dialog-panel',
+      label: `Delete ${workspaceName(workspace)}?`,
+      text: `It lists ${plural(own.length, 'project')}. They stay in their folders, with their tasks, and in the other workspaces that list them.${tabsNote()}`,
+      action: 'Delete',
+      confirmId: 'workspace-delete-confirm',
+      cancel: () => (deleting = false),
+      confirm: () => void destroy(),
+    })}
+  {/if}
   {#if problem}<p class="workspace-problem" role="alert">{problem}</p>{/if}
 
   <section class="workspace-section" aria-label="Projects">
@@ -211,6 +221,17 @@
               >
             </div>
             <span class="workspace-project-path" title={member.path}>{member.path}</span>
+            {#if removing?.id === member.id}
+              {@render confirmation({
+                id: 'workspace-remove-panel',
+                label: `Remove ${member.name}?`,
+                text: `${member.name} leaves ${workspaceName(workspace)} only. Its folder and its tasks stay, and so do the other workspaces that list it.${tabsNote(member.id)}`,
+                action: 'Remove',
+                confirmId: 'workspace-remove-confirm',
+                cancel: () => (removing = null),
+                confirm: () => void remove(member),
+              })}
+            {/if}
           </li>
         {/each}
       </ul>
@@ -220,41 +241,34 @@
   </section>
 </article>
 
-<Dialog
-  portal
-  id="workspace-remove"
-  title="Remove {removing?.name ?? ''}?"
-  open={!!removing}
-  onclose={() => (removing = null)}
->
-  {#if removing}
-    {@const member = removing}
-    <p>
-      {member.name} leaves {workspaceName(workspace)} only. Its folder and its tasks stay, and so do the other workspaces
-      that list it.{tabsNote(member.id)}
-    </p>
+{#snippet confirmation(ask: {
+  id: string;
+  label: string;
+  text: string;
+  action: string;
+  confirmId: string;
+  cancel: () => void;
+  confirm: () => void;
+})}
+  <!-- Asked in place, where the change is made, not over the page: Cancel has the focus, Escape is Cancel -->
+  {@const escape = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      ask.cancel();
+    }
+  }}
+  <div class="workspace-confirm" id={ask.id} role="group" aria-label={ask.label}>
+    <p><strong>{ask.label}</strong> {ask.text}</p>
     <div class="workspace-actions">
-      <button class="workspace-button" onclick={() => (removing = null)}>Cancel</button>
-      <button class="workspace-button danger" id="workspace-remove-confirm" onclick={() => void remove(member)}
-        >Remove</button
+      <button
+        class="workspace-button"
+        {@attach (b: HTMLButtonElement) => b.focus()}
+        onkeydown={escape}
+        onclick={ask.cancel}>Cancel</button
+      >
+      <button class="workspace-button danger" id={ask.confirmId} onkeydown={escape} onclick={ask.confirm}
+        >{ask.action}</button
       >
     </div>
-  {/if}
-</Dialog>
-
-<Dialog
-  portal
-  id="workspace-delete-dialog"
-  title="Delete {workspaceName(workspace)}?"
-  open={deleting}
-  onclose={() => (deleting = false)}
->
-  <p>
-    It lists {plural(own.length, 'project')}. They stay in their folders, with their tasks, and in the other workspaces
-    that list them.{tabsNote()}
-  </p>
-  <div class="workspace-actions">
-    <button class="workspace-button" onclick={() => (deleting = false)}>Cancel</button>
-    <button class="workspace-button danger" id="workspace-delete-confirm" onclick={() => void destroy()}>Delete</button>
   </div>
-</Dialog>
+{/snippet}

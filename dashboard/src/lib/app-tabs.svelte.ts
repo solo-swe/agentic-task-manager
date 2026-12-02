@@ -7,14 +7,16 @@
 // the tab-focused layout the window shows one workspace's tabs at a time (`perWorkspace`), and switching shows the
 // other's, as it left them, closing nothing. **Pinned tabs belong to the workspace:** the app shares them between its
 // windows (`onPins` reports a change, `syncPins` takes one from another window). **Open tabs belong to the window.**
-import { addressParams, withWorkspace, workspaceOf } from './address';
+import { addressParams, namesNewTab, withWorkspace, workspaceOf } from './address';
 import type { KeptTabs } from './api/shell';
 import type { HistoryEntry, TabHistory } from './navigation';
 
 /** The workspace an address without `/w/<w>` is in */
 const DEFAULT_WORKSPACE = 'default';
-/** Where a tab opened for a workspace with none shown starts: New Tab, in that workspace (ATM-842) */
+/** Where a tab opened for a workspace with none shown starts, in that workspace (ATM-842): New Tab, tab-focused; All
+ * projects' Overview, project-focused, as + opens there (ATM-844) */
 const NEW_TAB = '/new';
+const ALL_PROJECTS = '/projects';
 
 /** The pinned tabs as the app shares them between its windows (ATM-842): each workspace's addresses, in order */
 export type Pins = Record<string, string[]>;
@@ -122,7 +124,7 @@ export class AppTabs implements TabHistory {
       this.#rememberPins();
       if (!chosen) {
         // Nothing in the workspace shown: New Tab there
-        return this.append(withWorkspace(NEW_TAB, this.workspace));
+        return this.append(withWorkspace(this.#blank, this.workspace));
       }
       this.active = chosen.id;
       this.#save();
@@ -293,7 +295,7 @@ export class AppTabs implements TabHistory {
     this.workspace = id;
     const shown = this.shown;
     const tab = shown.find((t) => t.id === this.#activeIn[id]) ?? shown[0];
-    return tab ? this.select(tab.id) : this.append(withWorkspace(NEW_TAB, id));
+    return tab ? this.select(tab.id) : this.append(withWorkspace(this.#blank, id));
   }
 
   /** The tab `step` places after the active one (−1 before), round the end, among those shown: its address, to go to */
@@ -325,7 +327,7 @@ export class AppTabs implements TabHistory {
       return undefined;
     }
     const shown = this.shown;
-    if (shown.length === 0) return this.append(withWorkspace(NEW_TAB, this.workspace));
+    if (shown.length === 0) return this.append(withWorkspace(this.#blank, this.workspace));
     return this.select(shown[Math.min(Math.max(at, 0), shown.length - 1)].id);
   }
 
@@ -406,6 +408,29 @@ export class AppTabs implements TabHistory {
     this.tabs = [...pinnedOthers, ...kept, ...(shownGone ? [shownGone] : []), ...others.filter((t) => !t.pinned)];
     this.#reported[id] = JSON.stringify(addresses);
     this.#save();
+  }
+
+  /** Where a tab with nothing chosen yet starts in this layout */
+  get #blank(): string {
+    return this.perWorkspace ? NEW_TAB : ALL_PROJECTS;
+  }
+
+  /** Project-focused, New Tab's chooser is the tab-focused layout's (ATM-844): each tab at it (kept from that layout, or
+   * left there when the layout changed) goes to All projects' Overview in its workspace, as + opens there. The active
+   * one's new address, to go to; none when it didn't move */
+  leaveNewTabs(): string | null {
+    if (this.perWorkspace) return null;
+    let moved = false;
+    for (const tab of this.tabs) {
+      if (!namesNewTab(tab.address)) continue;
+      const address = withWorkspace(ALL_PROJECTS, tabWorkspace(tab));
+      tab.address = address;
+      tab.history.entries[tab.history.at] = { ...tab.history.entries[tab.history.at], address };
+      moved ||= tab.id === this.active;
+    }
+    if (moved) this.#moved();
+    else this.#save();
+    return moved ? this.current!.address : null;
   }
 
   /** Tab `tab` is now shown: its workspace is the window's */

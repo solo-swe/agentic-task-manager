@@ -1673,6 +1673,17 @@ export class TasksServer {
         const svg = this.logos.get(project);
         return svg ? { ok: { content_type: 'image/svg+xml', data: [...Buffer.from(svg)] } } : { ok: null };
       }
+      // The Workspaces screen's (ATM-844): a workspace's members, and a removal, applied to the fake as its route is
+      case 'workspace_members':
+        return { ok: { members: this.membersOf(String(args.workspace ?? '')) } };
+      case 'remove_workspace_project': {
+        const [w, p] = [String(args.workspace ?? ''), String(args.project ?? '')];
+        this.workspaceChanges.push({ method: command, path: `${w}/${p}`, body: {}, session: undefined });
+        const [status, answer] = this.changeWorkspaces('DELETE', w, p, {});
+        return status < 300
+          ? { ok: answer }
+          : { error: { kind: 'not_found', message: 'error' in answer ? answer.error : 'refused' } };
+      }
       default:
         return { error: { kind: 'not_found', message: `no command ${command}` } };
     }

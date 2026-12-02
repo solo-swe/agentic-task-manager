@@ -1534,24 +1534,23 @@ test.describe('the dashboard in the atm app', () => {
     expect(width).toBeLessThanOrEqual(middle.width);
   });
 
-  // Hakan (ATM-835): the New Tab page scrolled, with no status bar
-  for (const layout of ['tab', 'project'] as const) {
-    test(`${layout}-focused, the New Tab page fits the window, with the status bar at its bottom`, async ({
-      page,
-      tasksServer,
-    }) => {
-      await tasksServer.asApp({ layout });
-      tasksServer.use('standard');
-      await page.goto('/new');
-      await expect(page.locator('#new-tab-scopes')).toBeVisible();
-      const bar = page.locator('#status-bar');
-      await expect(bar).toBeVisible();
-      const { height } = page.viewportSize()!;
-      const box = (await bar.boundingBox())!;
-      expect(Math.round(box.y + box.height)).toBe(height);
-      expect(await page.evaluate(() => document.scrollingElement!.scrollHeight)).toBeLessThanOrEqual(height);
-    });
-  }
+  // Hakan (ATM-835): the New Tab page scrolled, with no status bar. The tab-focused layout's page: project-focused, a
+  // tab at it goes to All projects' Overview (ATM-844)
+  test('tab-focused, the New Tab page fits the window, with the status bar at its bottom', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    await page.goto('/new');
+    await expect(page.locator('#new-tab-scopes')).toBeVisible();
+    const bar = page.locator('#status-bar');
+    await expect(bar).toBeVisible();
+    const { height } = page.viewportSize()!;
+    const box = (await bar.boundingBox())!;
+    expect(Math.round(box.y + box.height)).toBe(height);
+    expect(await page.evaluate(() => document.scrollingElement!.scrollHeight)).toBeLessThanOrEqual(height);
+  });
 
   // Hakan (ATM-833): the ⋮ button's sheet locked the scroll (Bits UI: the body's overflow), which moved the title bar
   // down by the body's padding; a menu's lock is the same
@@ -2068,6 +2067,23 @@ test.describe('the dashboard in the atm app', () => {
     // The window keeps both workspaces' open tabs, the one shown its workspace's
     await expect.poll(() => tasksServer.savedTabs?.addresses.length).toBe(2);
     await expect.poll(() => tasksServer.savedTabs?.workspace).toBe('default');
+  });
+
+  test('project-focused, a tab kept at New Tab starts at All projects’ Overview, as + opens one (ATM-844)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'project' });
+    tasksServer.use('standard');
+    // As the tab-focused layout leaves the window after a quit: one tab, at New Tab
+    tasksServer.restoredTabs = { addresses: ['/new'], active: 0 };
+    await page.goto('/');
+    await expect.poll(() => addressOf(page)).toBe('/projects');
+    await expect(page.locator('#new-tab')).toHaveCount(0);
+    // + opens the same page
+    await page.getByRole('button', { name: 'New Tab' }).click();
+    await expect.poll(() => addressOf(page)).toBe('/projects');
+    await expect.poll(() => tasksServer.savedTabs?.addresses).toEqual(['/projects', '/projects']);
   });
 
   test('the app starts on its active tab at once: nothing of the root or the hidden tabs loaded or shown first (ATM-776)', async ({

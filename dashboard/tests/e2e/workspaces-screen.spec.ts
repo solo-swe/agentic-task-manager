@@ -1,6 +1,6 @@
 // The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1) in the browser: create, add, remove and
 // delete, each through the server's routes (ATM-841) with the page's session token, the fake server playing atm-lib.
-import { addressOf, expect, openDashboard, test } from './helpers';
+import { addressOf, expect, follow, openDashboard, test } from './helpers';
 
 test.describe('the Workspaces screen', () => {
   test('creates a workspace with its look and a project picked, and shows it in this window', async ({
@@ -37,29 +37,61 @@ test.describe('the Workspaces screen', () => {
     await expect(page.locator('#workspace-projects li')).toHaveCount(1);
   });
 
-  test('adds a project atm knows to a workspace, then removes it after asking', async ({ page, tasksServer }) => {
-    tasksServer.workspaces(['work']);
-    await openDashboard(page, tasksServer, 'standard');
-    await page.goto('/workspaces?w=work&add');
-    await expect(page.locator('#workspace-add-panel')).toBeVisible();
-    await expect(page.locator('#workspace-folder-app')).toHaveText('A folder is added in the atm app.');
-    await page.locator('.workspace-known-project').first().click();
-    await expect(page.locator('#workspace-projects li')).toHaveCount(1);
-    await expect(page.locator('#workspace-known-none')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#workspace-project-count')).toHaveText('1');
-    // Remove, on hover: asked first, saying its folder and tasks stay
-    const listed = page.locator('#workspace-projects li').first();
-    await listed.hover();
-    await listed.locator('.workspace-remove').click();
-    await expect(page.locator('#workspace-remove-panel')).toContainText('Its folder and its tasks stay');
-    await page.locator('#workspace-remove-confirm').click();
-    await expect(page.locator('#workspace-projects li')).toHaveCount(0);
-    expect(tasksServer.workspaceChanges.map((c) => [c.method, c.path])).toEqual([
-      ['POST', '/api/v2/workspaces/work/projects'],
-      ['DELETE', `/api/v2/workspaces/work/projects/${tasksServer.projectId}`],
-    ]);
-  });
+  test(
+    'adds a project atm knows to a workspace, then removes it after asking',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      tasksServer.workspaces(['work']);
+      await openDashboard(page, tasksServer, 'standard');
+      await page.goto('/workspaces?w=work&add');
+      await expect(page.locator('#workspace-add-panel')).toBeVisible();
+      await expect(page.locator('#workspace-folder-app')).toHaveText('A folder is added in the atm app.');
+      await page.locator('.workspace-known-project').first().click();
+      await expect(page.locator('#workspace-projects li')).toHaveCount(1);
+      await expect(page.locator('#workspace-known-none')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#workspace-project-count')).toHaveText('1');
+      // Remove, on hover: asked first, saying its folder and tasks stay
+      const listed = page.locator('#workspace-projects li').first();
+      await listed.hover();
+      await listed.locator('.workspace-remove').click();
+      await expect(page.locator('#workspace-remove-panel')).toBeVisible();
+      await expect(page.locator('#workspace-remove-panel')).toContainText('Its folder and its tasks stay');
+      await page.locator('#workspace-remove-confirm').click();
+      await expect(page.locator('#workspace-projects li')).toHaveCount(0);
+      expect(tasksServer.workspaceChanges.map((c) => [c.method, c.path])).toEqual([
+        ['POST', '/api/v2/workspaces/work/projects'],
+        ['DELETE', `/api/v2/workspaces/work/projects/${tasksServer.projectId}`],
+      ]);
+    },
+  );
+
+  for (const layout of ['project', 'tab'] as const) {
+    test(
+      `in the app, ${layout}-focused, removes a project after asking`,
+      { tag: '@webkit' },
+      async ({ page, tasksServer }) => {
+        tasksServer.workspaces(['work']);
+        tasksServer.workspaceMembers.set('work', [
+          { id: tasksServer.projectId, name: 'Fixture', path: '/p/fixture', missing: false },
+        ]);
+        await tasksServer.asApp({ layout });
+        await openDashboard(page, tasksServer, 'standard');
+        await follow(page, '/workspaces?w=work');
+        const listed = page.locator('#workspace-projects li').first();
+        await listed.hover();
+        await listed.locator('.workspace-remove').click();
+        await expect(page.locator('#workspace-remove-panel')).toBeVisible();
+        await expect(page.locator('#workspace-remove-panel')).toContainText('Its folder and its tasks stay');
+        await page.locator('#workspace-remove-confirm').click();
+        await expect(page.locator('#workspace-projects li')).toHaveCount(0);
+        await expect(page.locator('#workspace-remove-overlay')).toBeHidden();
+        expect(tasksServer.workspaceChanges.map((c) => [c.method, c.path])).toEqual([
+          ['remove_workspace_project', `work/${tasksServer.projectId}`],
+        ]);
+      },
+    );
+  }
 
   test(
     'changes a workspace’s look, and deletes it after asking; default can’t be',
