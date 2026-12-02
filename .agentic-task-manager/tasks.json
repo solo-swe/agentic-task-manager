@@ -21304,13 +21304,13 @@
       "description": "From inbox IN-19 (Hakan): a library crate that hides what a remote connection over SSH takes, so its users only define the messages they pass back and forth.\n\nThe model is herdr's: herdr-mobile reaches herdr-core on another machine over SSH, managing several SSH channels, and installs a small component there (herdr-host) that bridges between them. The library abstracts that out: connecting over SSH (the user's keys and agent, known hosts), the channels, installing or updating the small bridge program on the remote host and checking its version, and the typed messages in both directions, so a user of the crate gets neither SSH nor the bridge's installation to deal with.\n\n## The design covers\n- The crate's API: how a user declares its messages (requests and answers, events), connects, and handles a dropped connection and reconnects.\n- The bridge program: what it is, how it's built for the remote's platform, installed, versioned and started; what it may do on the remote host.\n- SSH: the library (a Rust crate) or the system's `ssh`, keys and the agent, known hosts, several channels.\n- Security: the trust in the remote host and in the installed program, what the bridge can reach, no credentials stored by atm. An entry for `docs/security-architecture.md`.\n- Where it lives (a crate in this workspace, or its own repository for other apps), its tests (a local SSH server in the test suite).\n\nRead how herdr does it from its own published code or docs; if they can't be found, ask Hakan with a question on the task rather than guess. Never run a script fetched from them.\n\nA design doc in `docs/`, with alternatives where there's a real choice and questions for Hakan; then propose the implementation tasks.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "docs/remote-bridge-design.md"
       ],
       "created_at": "2026-11-30T23:04:30Z",
-      "updated_at": "2026-12-02T00:59:22Z",
+      "updated_at": "2026-12-02T01:02:52Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21326,7 +21326,24 @@
         "IN-19"
       ],
       "started_at": "2026-12-02T00:59:22Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "3d74b6a6ea4cb76c0fbf5e7bf714aa5ad79ff848",
+      "code_reviews": [
+        {
+          "id": "01a23446-9cdb-7429-92d3-0e27be5eb6ff",
+          "ref": "CR-240"
+        }
+      ],
+      "review_requested_at": "2026-12-02T01:02:52Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-02T01:02:52Z",
+          "kind": "review",
+          "text": "CR-240: Design: a remote bridge over SSH, as a library crate",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a22eb3-e1a0-7315-85b2-a61809ddbcb0",
