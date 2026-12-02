@@ -1,0 +1,308 @@
+diff --git a/app/src-tauri/src/menu.rs b/app/src-tauri/src/menu.rs
+index 483f6b5c..f5e520bd 100644
+--- a/app/src-tauri/src/menu.rs
++++ b/app/src-tauri/src/menu.rs
+@@ -56,10 +56,8 @@ pub enum MenuAction {
+     /// The Workspaces menu (ATM-846): the next workspace in the user's order, and the one before
+     NextWorkspace,
+     PreviousWorkspace,
+-    /// The Workspaces screen (ATM-844): on a new workspace, on the one shown, and on adding a project to it
+-    NewWorkspace,
++    /// The Workspaces screen (ATM-844), on the workspace shown: where a workspace is made, changed and given projects
+     ConfigureWorkspaces,
+-    AddProjectToWorkspace,
+     NextTab,
+     PreviousTab,
+     MoveTabToNewWindow,
+@@ -73,7 +71,7 @@ pub enum MenuAction {
+ }
+ 
+ /// The actions without an ID, every one of them (the tests check each has an item).
+-pub const ACTIONS: [MenuAction; 35] = [
++pub const ACTIONS: [MenuAction; 33] = [
+     MenuAction::About,
+     MenuAction::CheckForUpdates,
+     MenuAction::Settings,
+@@ -98,9 +96,7 @@ pub const ACTIONS: [MenuAction; 35] = [
+     MenuAction::Overview,
+     MenuAction::NextWorkspace,
+     MenuAction::PreviousWorkspace,
+-    MenuAction::NewWorkspace,
+     MenuAction::ConfigureWorkspaces,
+-    MenuAction::AddProjectToWorkspace,
+     MenuAction::NextTab,
+     MenuAction::PreviousTab,
+     MenuAction::MoveTabToNewWindow,
+@@ -410,30 +406,32 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
+         );
+     }
+     menus.push(bar_menu("Go", go));
+-    // The Workspaces menu (ATM-846, docs/workspaces-sidebar-design.md §6), in both layouts: each workspace, the one
+-    // shown checked; moving between them; the Workspaces screen. No shortcuts yet
+-    let mut spaces: Vec<MenuEntry> = places
+-        .workspaces
+-        .iter()
+-        .map(|(id, label)| {
+-            toggle(
+-                A::Workspace(id.clone()),
+-                label,
+-                None,
+-                state.workspace.as_deref() == Some(id),
+-            )
+-        })
+-        .collect();
+-    if !spaces.is_empty() {
+-        spaces.push(MenuEntry::Separator);
++    // The Workspaces menu (ATM-846, docs/workspaces-sidebar-design.md §6), in both layouts: Select Workspace, each
++    // workspace with the one shown checked; moving between them; the Workspaces screen, where everything else about
++    // them is done. No shortcuts yet
++    let mut spaces: Vec<MenuEntry> = Vec::new();
++    if !places.workspaces.is_empty() {
++        spaces.push(MenuEntry::Submenu {
++            label: "Select Workspace".into(),
++            entries: places
++                .workspaces
++                .iter()
++                .map(|(id, label)| {
++                    toggle(
++                        A::Workspace(id.clone()),
++                        label,
++                        None,
++                        state.workspace.as_deref() == Some(id),
++                    )
++                })
++                .collect(),
++        });
+     }
+     spaces.extend([
+         item(A::NextWorkspace, "Next Workspace", None),
+         item(A::PreviousWorkspace, "Previous Workspace", None),
+         MenuEntry::Separator,
+-        item(A::NewWorkspace, "New Workspace…", None),
+         item(A::ConfigureWorkspaces, "Configure Workspaces…", None),
+-        item(A::AddProjectToWorkspace, "Add Project to Workspace…", None),
+     ]);
+     menus.push(bar_menu("Workspaces", spaces));
+     let mut window = vec![
+@@ -907,16 +905,37 @@ mod tests {
+         );
+     }
+ 
+-    /// ATM-846 (docs/workspaces-sidebar-design.md §6): each workspace by its label, the one shown checked; then moving
+-    /// between them and the Workspaces screen; no shortcuts. One workspace, several, and none listed
++    /// ATM-846 (docs/workspaces-sidebar-design.md §6): Select Workspace, each workspace by its label with the one shown
++    /// checked; then moving between them and the Workspaces screen, one item; no shortcuts. One workspace, several, and
++    /// none listed (no Select Workspace then)
+     #[test]
+-    fn the_workspaces_menu_lists_each_workspace_then_its_own_items() {
++    fn the_workspaces_menu_selects_a_workspace_then_has_its_own_items() {
++        /// An item's action, label and check; a submenu's label (no action), then its items
++        type Shown = (Option<MenuAction>, String, Option<bool>);
++        fn shown(entries: &[MenuEntry], out: &mut Vec<Shown>) {
++            for entry in entries {
++                match entry {
++                    MenuEntry::Item {
++                        action,
++                        label,
++                        checked,
++                        accelerator,
++                    } => {
++                        assert_eq!(*accelerator, None, "{label}: no shortcut yet");
++                        out.push((Some(action.clone()), label.clone(), *checked));
++                    }
++                    MenuEntry::Submenu { label, entries } => {
++                        out.push((None, label.clone(), None));
++                        shown(entries, out);
++                    }
++                    _ => {}
++                }
++            }
++        }
+         let own = [
+             MenuAction::NextWorkspace,
+             MenuAction::PreviousWorkspace,
+-            MenuAction::NewWorkspace,
+             MenuAction::ConfigureWorkspaces,
+-            MenuAction::AddProjectToWorkspace,
+         ];
+         let state = MenuState {
+             workspace: Some("work".into()),
+@@ -943,44 +962,29 @@ mod tests {
+                     .expect("Workspaces");
+                 assert_eq!(menus[at - 1].label, "Go", "{platform:?}");
+                 assert_eq!(menus[at + 1].label, "Window", "{platform:?}");
+-                let entries = &menus[at].entries;
+-                let shown: Vec<(MenuAction, String, Option<bool>)> = entries
+-                    .iter()
+-                    .filter_map(|e| match e {
+-                        MenuEntry::Item {
+-                            action,
+-                            label,
+-                            checked,
+-                            accelerator,
+-                        } => {
+-                            assert_eq!(*accelerator, None, "{label}: no shortcut yet");
+-                            Some((action.clone(), label.clone(), *checked))
+-                        }
+-                        _ => None,
+-                    })
+-                    .collect();
+-                let mut wanted: Vec<(MenuAction, String, Option<bool>)> = listed
+-                    .iter()
+-                    .map(|(id, label)| {
+-                        (
+-                            MenuAction::Workspace(id.clone()),
+-                            label.clone(),
+-                            Some(id == "work"),
+-                        )
+-                    })
+-                    .collect();
++                let mut got = Vec::new();
++                shown(&menus[at].entries, &mut got);
++                let mut wanted: Vec<Shown> = Vec::new();
++                if !listed.is_empty() {
++                    wanted.push((None, "Select Workspace".into(), None));
++                }
++                wanted.extend(listed.iter().map(|(id, label)| {
++                    (
++                        Some(MenuAction::Workspace(id.clone())),
++                        label.clone(),
++                        Some(id == "work"),
++                    )
++                }));
+                 wanted.extend(
+                     own.iter()
+                         .zip([
+                             "Next Workspace",
+                             "Previous Workspace",
+-                            "New Workspace…",
+                             "Configure Workspaces…",
+-                            "Add Project to Workspace…",
+                         ])
+-                        .map(|(a, l)| (a.clone(), l.to_string(), None)),
++                        .map(|(a, l)| (Some(a.clone()), l.to_string(), None)),
+                 );
+-                assert_eq!(shown, wanted, "{platform:?}");
++                assert_eq!(got, wanted, "{platform:?}");
+             }
+         }
+     }
+diff --git a/dashboard/src/lib/api/menu.ts b/dashboard/src/lib/api/menu.ts
+index 329e97d4..85177afc 100644
+--- a/dashboard/src/lib/api/menu.ts
++++ b/dashboard/src/lib/api/menu.ts
+@@ -32,9 +32,7 @@ export type MenuAction =
+         // The Workspaces menu (ATM-846)
+         | 'next_workspace'
+         | 'previous_workspace'
+-        | 'new_workspace'
+         | 'configure_workspaces'
+-        | 'add_project_to_workspace'
+         | 'next_tab'
+         | 'previous_tab'
+         | 'move_tab_to_new_window'
+diff --git a/dashboard/src/lib/menu-actions.ts b/dashboard/src/lib/menu-actions.ts
+index eaff276c..61e9bb44 100644
+--- a/dashboard/src/lib/menu-actions.ts
++++ b/dashboard/src/lib/menu-actions.ts
+@@ -33,14 +33,11 @@ export interface MenuTarget {
+   openWorkspace(id: string): void;
+   /** The workspaces, in the user's order (ATM-846: Next and Previous Workspace) */
+   readonly workspaces: readonly { id: string }[];
+-  /** The Workspaces screen (ATM-844): on a new workspace, on the one shown, or adding a project to it */
+-  openWorkspaces(at: WorkspacesAt): void;
++  /** The Workspaces screen (ATM-844), on the workspace shown */
++  openWorkspaces(): void;
+   checkAppUpdate(now?: number, force?: boolean): Promise<void>;
+ }
+ 
+-/** Where the Workspaces screen opens from the Workspaces menu (ATM-846) */
+-export type WorkspacesAt = 'new' | 'configure' | 'add';
+-
+ /** The workspace `step` places after `current` in `ids` (around the ends); none with fewer than two */
+ export function workspaceAfter(ids: readonly string[], current: string, step: 1 | -1): string | null {
+   if (ids.length < 2) return null;
+@@ -155,14 +152,8 @@ export function runMenuAction(
+       if (next) target.openWorkspace(next);
+       return;
+     }
+-    case 'new_workspace':
+-      target.openWorkspaces('new');
+-      return;
+     case 'configure_workspaces':
+-      target.openWorkspaces('configure');
+-      return;
+-    case 'add_project_to_workspace':
+-      target.openWorkspaces('add');
++      target.openWorkspaces();
+       return;
+     case 'github':
+       page.open(pluginInfo.repository);
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index 8def7218..912749a0 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -87,7 +87,6 @@ import {
+   workspaceOf,
+   workspacesPage,
+ } from './address';
+-import type { WorkspacesAt } from './menu-actions';
+ import type { BoardScope } from './allboard';
+ import type { BurndownRange } from './burndown';
+ import type { ActivityRange } from './insights';
+@@ -868,10 +867,9 @@ export class DashboardState {
+     navigate(withWorkspace(currentAddress(), id));
+   }
+ 
+-  /** The Workspaces screen (ATM-844), from the Workspaces menu (ATM-846): on a new workspace, on the one shown, or
+-   * adding a project to it */
+-  openWorkspaces(at: WorkspacesAt) {
+-    navigate(workspacesPage(at === 'new' ? { draft: true } : { selected: this.workspace, adding: at === 'add' }));
++  /** The Workspaces screen (ATM-844), from the Workspaces menu (ATM-846), on the workspace shown */
++  openWorkspaces() {
++    navigate(workspacesPage({ selected: this.workspace }));
+   }
+ 
+   private async fetchAndApply() {
+diff --git a/dashboard/tests/unit/menu-actions.test.ts b/dashboard/tests/unit/menu-actions.test.ts
+index 141ac001..44e1d385 100644
+--- a/dashboard/tests/unit/menu-actions.test.ts
++++ b/dashboard/tests/unit/menu-actions.test.ts
+@@ -37,7 +37,7 @@ function target(onProject = true, withSidebar = true): MenuTarget & { did: strin
+     openProject: (id) => did.push(`project ${id}`),
+     openWorkspace: (id) => did.push(`workspace ${id}`),
+     workspaces: [{ id: 'default' }, { id: 'work' }, { id: 'home' }],
+-    openWorkspaces: (at) => did.push(`workspaces ${at}`),
++    openWorkspaces: () => did.push('workspaces'),
+     checkAppUpdate: async (_now, force) => void did.push(`update ${force}`),
+   };
+ }
+@@ -103,25 +103,13 @@ describe('the app’s menu on the page (T-512)', () => {
+   });
+ 
+   // ATM-846: the Workspaces menu moves through the workspaces in the user's order, around the ends, and opens the
+-  // Workspaces screen on a new workspace, on the one shown, or on adding a project to it
++  // Workspaces screen on the one shown
+   it('moves to the next and previous workspace and opens the Workspaces screen', () => {
+     const t = target();
+     const p = page();
+-    for (const kind of [
+-      'next_workspace',
+-      'previous_workspace',
+-      'new_workspace',
+-      'configure_workspaces',
+-      'add_project_to_workspace',
+-    ] as const)
++    for (const kind of ['next_workspace', 'previous_workspace', 'configure_workspaces'] as const)
+       runMenuAction({ kind }, t, p);
+-    expect(t.did).toEqual([
+-      'workspace home',
+-      'workspace default',
+-      'workspaces new',
+-      'workspaces configure',
+-      'workspaces add',
+-    ]);
++    expect(t.did).toEqual(['workspace home', 'workspace default', 'workspaces']);
+     // One workspace alone: nowhere to move
+     const alone = { ...target(), workspaces: [{ id: 'work' }] };
+     runMenuAction({ kind: 'next_workspace' }, alone, p);

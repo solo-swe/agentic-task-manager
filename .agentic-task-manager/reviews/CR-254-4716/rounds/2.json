@@ -1,0 +1,41 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "commits",
+    "base": "14fa9d19d686328d86dcb156bae07c50f64c1eea",
+    "head": "1c56fabbf01a353493e58ffb75f9ea2aed4b7350",
+    "commits": [
+      "6dba7f50c2f923118c9daa2189b3cca75dd666c2",
+      "1c56fabbf01a353493e58ffb75f9ea2aed4b7350"
+    ]
+  },
+  "files": [
+    {
+      "path": "app/src-tauri/src/menu.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/api/menu.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/menu-actions.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/state.svelte.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/menu-actions.test.ts",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-12-02T18:55:01Z"
+}

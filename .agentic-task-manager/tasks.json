@@ -21913,7 +21913,7 @@
         "dashboard/src/lib/shell/WorkspaceSelector.svelte"
       ],
       "created_at": "2026-12-02T05:29:54Z",
-      "updated_at": "2026-12-02T17:00:58Z",
+      "updated_at": "2026-12-02T18:54:50Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21930,7 +21930,7 @@
       ],
       "started_at": "2026-12-02T16:50:00Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "14fa9d19d686328d86dcb156bae07c50f64c1eea",
+      "commit": "1c56fabbf01a353493e58ffb75f9ea2aed4b7350",
       "code_reviews": [
         {
           "id": "01a237b3-c5da-7594-8d61-db6cad894716",
