@@ -7,7 +7,7 @@ tasks = ["ATM-864"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T09:02:29Z
-updated = 2026-12-02T09:02:29Z
+updated = 2026-12-02T16:11:31Z
 +++
 
 Zoom on the document viewer and a document's page: 50% to 200%.

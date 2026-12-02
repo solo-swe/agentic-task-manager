@@ -2,12 +2,12 @@
 id = "01a235cf-392b-7253-ae09-f586d14f8ef7"
 number = 246
 title = "atm task deps names another project’s task by its key and status"
-status = "open"
+status = "approved"
 tasks = ["ATM-861"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T08:11:42Z
-updated = 2026-12-02T16:06:31Z
+updated = 2026-12-02T16:12:39Z
 +++
 
 `atm task deps` named another project's dependency `<project id>:<UUID> (missing)` though it was there.

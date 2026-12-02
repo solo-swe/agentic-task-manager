@@ -2,12 +2,12 @@
 id = "01a235c9-84a3-7462-a672-46990e4b8a92"
 number = 245
 title = "A reply arriving no longer moves the document: the bar never wraps on news"
-status = "open"
+status = "approved"
 tasks = ["ATM-866"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T08:05:28Z
-updated = 2026-12-02T08:05:28Z
+updated = 2026-12-02T16:11:39Z
 +++
 
 Reviewing a document, an agent's reply moved the page and could lose what was being written.

@@ -7,7 +7,7 @@ tasks = ["ATM-863"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T07:49:46Z
-updated = 2026-12-02T07:49:46Z
+updated = 2026-12-02T16:07:47Z
 +++
 
 The Submit review form in the tab-focused layout (inbox IN-20).

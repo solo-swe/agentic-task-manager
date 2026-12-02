@@ -1,0 +1,1414 @@
+diff --git a/app/src-tauri/build.rs b/app/src-tauri/build.rs
+index 64f59df0..63737bd0 100644
+--- a/app/src-tauri/build.rs
++++ b/app/src-tauri/build.rs
+@@ -55,6 +55,13 @@ fn main() {
+         "inbox_asked",
+         "project_timeline",
+         "timeline",
++        "create_workspace",
++        "edit_workspace",
++        "delete_workspace",
++        "add_workspace_project",
++        "set_up_workspace_project",
++        "remove_workspace_project",
++        "prune_workspace",
+         "subscribe_links",
+         "check_update",
+         "install_update",
+diff --git a/app/src-tauri/capabilities/main.json b/app/src-tauri/capabilities/main.json
+index de4fb100..43d8e6c3 100644
+--- a/app/src-tauri/capabilities/main.json
++++ b/app/src-tauri/capabilities/main.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "../gen/schemas/desktop-schema.json",
+   "identifier": "main",
+-  "description": "The app's windows (main, and window-<n> it opens, T-511): the app's own commands, the reads (and their subscriptions), connecting agents, installing an update and writing to a project's reviews (as the user, ATM-572) and its inbox (as the user, ATM-761) on the user's action, the window's own shell, title and a new window at one of the dashboard's pages, its tabs kept for the next start (and a Reload of its page) and what needs the user (the app's badge and notifications, which the app sends itself) and an external link in the user's browser (open-url, which checks it), nothing else (no core or plugin APIs: the updater only through the app's two commands, the opener only through open-url)",
++  "description": "The app's windows (main, and window-<n> it opens, T-511): the app's own commands, the reads (and their subscriptions), connecting agents, installing an update and writing to a project's reviews (as the user, ATM-572) and its inbox (as the user, ATM-761) and the user's workspaces (ATM-840) on the user's action, the window's own shell, title and a new window at one of the dashboard's pages, its tabs kept for the next start (and a Reload of its page) and what needs the user (the app's badge and notifications, which the app sends itself) and an external link in the user's browser (open-url, which checks it), nothing else (no core or plugin APIs: the updater only through the app's two commands, the opener only through open-url)",
+   "windows": ["main", "window-*"],
+   "permissions": [
+     "allow-version",
+@@ -44,6 +44,13 @@
+     "allow-inbox-asked",
+     "allow-project-timeline",
+     "allow-timeline",
++    "allow-create-workspace",
++    "allow-edit-workspace",
++    "allow-delete-workspace",
++    "allow-add-workspace-project",
++    "allow-set-up-workspace-project",
++    "allow-remove-workspace-project",
++    "allow-prune-workspace",
+     "allow-subscribe-links",
+     "allow-check-update",
+     "allow-install-update",
+diff --git a/app/src-tauri/src/commands.rs b/app/src-tauri/src/commands.rs
+index 8647c1f0..d27116bf 100644
+--- a/app/src-tauri/src/commands.rs
++++ b/app/src-tauri/src/commands.rs
+@@ -6,8 +6,8 @@
+ //!
+ //! By area (ATM-711): [`state`] (what the commands share, their errors and filters), [`reads`] (the workspaces,
+ //! projects, tasks, documents and files), [`reviews`] (the review and draft commands), [`inbox`] (the inbox's,
+-//! ATM-761) and [`windows`] (the subscriptions, the links and the agents' skills). Each is re-exported here, so every
+-//! command keeps its path.
++//! ATM-761), [`workspaces`] (the workspaces' writes, ATM-840) and [`windows`] (the subscriptions, the links and the
++//! agents' skills). Each is re-exported here, so every command keeps its path.
+ 
+ mod inbox;
+ mod reads;
+@@ -15,6 +15,7 @@ mod reviews;
+ mod state;
+ mod timeline;
+ mod windows;
++mod workspaces;
+ 
+ pub use inbox::*;
+ pub use reads::*;
+@@ -22,6 +23,7 @@ pub use reviews::*;
+ pub use state::*;
+ pub use timeline::*;
+ pub use windows::*;
++pub use workspaces::*;
+ 
+ #[cfg(test)]
+ mod tests;
+diff --git a/app/src-tauri/src/commands/workspaces.rs b/app/src-tauri/src/commands/workspaces.rs
+new file mode 100644
+index 00000000..d193d1cd
+--- /dev/null
++++ b/app/src-tauri/src/commands/workspaces.rs
+@@ -0,0 +1,314 @@
++//! The workspaces' commands (docs/workspaces-sidebar-design.md §8, ATM-840): the app's first writes to the user's
++//! workspaces, each an atm-lib call made as the user on their action in the page, the call `atm workspace`'s command
++//! of the same work makes. A workspace made, its look and place changed, deleted; a project added (one atm knows, by
++//! its ID in another workspace, or a folder from the system's picker), set up in a folder with no project yet (after
++//! the page's confirmation), removed; the projects whose folder is gone removed.
++
++use std::path::Path;
++
++use atm_lib::Workspaces;
++use atm_lib::workspaces::folder;
++use serde::Deserialize;
++use serde_json::{Value, json};
++use specta::Type;
++use tauri::State;
++
++use super::reads::workspace;
++use super::state::{AppError, AppState, Json};
++
++/// How a workspace looks (`atm workspace edit`'s `--name`, `--icon`, `--tint`): each given is set, an empty one cleared,
++/// one not given kept.
++#[derive(Debug, Clone, Default, Deserialize, Type)]
++#[serde(default, deny_unknown_fields)]
++pub struct WorkspaceLook {
++    /// The name it shows.
++    pub name: Option<String>,
++    /// One emoji.
++    pub icon: Option<String>,
++    /// One of the project colors.
++    pub color: Option<String>,
++}
++
++impl WorkspaceLook {
++    fn is_empty(&self) -> bool {
++        self.name.is_none() && self.icon.is_none() && self.color.is_none()
++    }
++}
++
++/// Where a workspace moves to (`atm workspace move`): just before `before`, or to the end without one.
++#[derive(Debug, Clone, Default, Deserialize, Type)]
++#[serde(default, deny_unknown_fields)]
++pub struct WorkspaceOrder {
++    /// The workspace it goes before; the end when none.
++    pub before: Option<String>,
++}
++
++/// A workspace's change: its look, its place in the order, or both.
++#[derive(Debug, Clone, Default, Deserialize, Type)]
++#[serde(default, deny_unknown_fields)]
++pub struct WorkspaceEdit {
++    /// The name it shows.
++    pub name: Option<String>,
++    /// One emoji.
++    pub icon: Option<String>,
++    /// One of the project colors.
++    pub color: Option<String>,
++    /// Where it moves to.
++    pub order: Option<WorkspaceOrder>,
++}
++
++/// The project a workspace gains: one atm knows, by its ID in another workspace, or the folder the system's picker
++/// gave (the only path the page hands the app).
++#[derive(Debug, Clone, Deserialize, Type)]
++#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
++pub enum ProjectSource {
++    /// A project of another workspace.
++    Known {
++        /// The workspace it is in.
++        workspace: String,
++        /// Its ID there.
++        project: String,
++    },
++    /// A folder the user picked.
++    Folder {
++        /// Its absolute path.
++        path: String,
++    },
++}
++
++/// Make workspace `id`, with `look`, and no projects: `{workspace, created, name?, icon?, color?}`. Nothing is left
++/// behind when the look is refused.
++///
++/// # Errors
++/// An ID that isn't one, one taken (`Conflict`), a look that isn't one, the state folder's lock or the file.
++pub fn create_workspace_in(
++    workspaces: &Workspaces,
++    id: &str,
++    look: &WorkspaceLook,
++) -> Result<Value, AppError> {
++    if !workspaces.create(id)? {
++        return Err(AppError::Conflict(format!(
++            "there is a workspace {id} already"
++        )));
++    }
++    let mut answer = json!({"workspace": id, "created": true});
++    if !look.is_empty() {
++        match workspaces.edit(
++            id,
++            look.name.as_deref(),
++            look.icon.as_deref(),
++            look.color.as_deref(),
++        ) {
++            Ok(set) => answer = merged(answer, &set),
++            Err(error) => {
++                let _ = workspaces.delete(id);
++                return Err(error.into());
++            }
++        }
++    }
++    Ok(answer)
++}
++
++/// `answer` with `more`'s fields.
++fn merged(mut answer: Value, more: &Value) -> Value {
++    if let (Some(to), Some(from)) = (answer.as_object_mut(), more.as_object()) {
++        to.extend(from.iter().map(|(k, v)| (k.clone(), v.clone())));
++    }
++    answer
++}
++
++/// Change workspace `id`'s look, its place, or both: `{workspace, name?, icon?, color?, order?: the order after}`.
++///
++/// # Errors
++/// No such workspace, nothing to change, a look that isn't one, `before` the workspace itself or none, the state
++/// folder's lock or the files.
++pub fn edit_workspace_in(
++    workspaces: &Workspaces,
++    id: &str,
++    edit: &WorkspaceEdit,
++) -> Result<Value, AppError> {
++    workspace(workspaces, id)?;
++    let look = WorkspaceLook {
++        name: edit.name.clone(),
++        icon: edit.icon.clone(),
++        color: edit.color.clone(),
++    };
++    if look.is_empty() && edit.order.is_none() {
++        return Err(AppError::Invalid(
++            "say what to change: its name, icon, color or order".into(),
++        ));
++    }
++    let mut answer = json!({"workspace": id});
++    if !look.is_empty() {
++        let set = workspaces.edit(
++            id,
++            look.name.as_deref(),
++            look.icon.as_deref(),
++            look.color.as_deref(),
++        )?;
++        answer = merged(answer, &set);
++    }
++    if let Some(order) = &edit.order {
++        answer["order"] = json!(workspaces.move_before(id, order.before.as_deref())?);
++    }
++    Ok(answer)
++}
++
++/// Delete workspace `id`; its projects stay on disk and in the other workspaces: `{workspace, deleted}`.
++///
++/// # Errors
++/// `default`, no such workspace, the state folder's lock or the file.
++pub fn delete_workspace_in(workspaces: &Workspaces, id: &str) -> Result<Value, AppError> {
++    workspace(workspaces, id)?;
++    workspaces.delete(id)?;
++    Ok(json!({"workspace": id, "deleted": true}))
++}
++
++/// Add to workspace `id` the project `from` names: `{result, project, damaged}`, or for a folder with no project yet
++/// `{result: "no_project", folder}`.
++///
++/// # Errors
++/// No such workspace or project; a path that isn't an absolute one to a folder, or whose task folder is a symlink (I6);
++/// a project that opted out of the dashboard; the state folder's lock or the file.
++pub fn add_project_in(
++    workspaces: &Workspaces,
++    id: &str,
++    from: &ProjectSource,
++) -> Result<Value, AppError> {
++    Ok(match from {
++        ProjectSource::Known { workspace, project } => {
++            workspaces.add_known_project(id, workspace, project)?
++        }
++        ProjectSource::Folder { path } => workspaces.add_folder(id, Path::new(path))?,
++    })
++}
++
++/// Set up a project in the folder `path` (`atm db init`'s work, named after the folder) and add it to workspace `id`
++/// and `default`; a folder with a project already is only added: `{result, project, damaged, set_up}`.
++///
++/// # Errors
++/// As [`add_project_in`] for a folder, and what setting it up refuses.
++pub fn set_up_project_in(workspaces: &Workspaces, id: &str, path: &str) -> Result<Value, AppError> {
++    Ok(workspaces.set_up_folder(id, Path::new(path))?)
++}
++
++/// Remove project `project` (its ID) from workspace `id` only; its folder and tasks stay: `{removed, damaged}`.
++///
++/// # Errors
++/// No such workspace or project, the state folder's lock or the file.
++pub fn remove_project_in(
++    workspaces: &Workspaces,
++    id: &str,
++    project: &str,
++) -> Result<Value, AppError> {
++    let found = workspace(workspaces, id)?;
++    let entry = found
++        .find(project)
++        .ok_or_else(|| AppError::NotFound(format!("no project {project} in the workspace {id}")))?;
++    Ok(found.remove_project(project, &folder(&entry))?)
++}
++
++/// Remove from workspace `id` the projects whose folder is gone (`atm workspace prune`): `{removed, damaged}`.
++///
++/// # Errors
++/// No such workspace, the state folder's lock or the file.
++pub fn prune_in(workspaces: &Workspaces, id: &str) -> Result<Value, AppError> {
++    Ok(workspace(workspaces, id)?.prune()?)
++}
++
++/// A new workspace, `atm workspace create` and `edit`'s look in one.
++///
++/// # Errors
++/// As [`create_workspace_in`].
++#[tauri::command]
++#[specta::specta]
++pub async fn create_workspace(
++    state: State<'_, AppState>,
++    workspace: String,
++    look: WorkspaceLook,
++) -> Result<Json, AppError> {
++    create_workspace_in(&state.workspaces, &workspace, &look).map(Json)
++}
++
++/// A workspace's name, icon, color or place (`atm workspace edit` and `move`).
++///
++/// # Errors
++/// As [`edit_workspace_in`].
++#[tauri::command]
++#[specta::specta]
++pub async fn edit_workspace(
++    state: State<'_, AppState>,
++    workspace: String,
++    edit: WorkspaceEdit,
++) -> Result<Json, AppError> {
++    edit_workspace_in(&state.workspaces, &workspace, &edit).map(Json)
++}
++
++/// A workspace deleted (`atm workspace delete`).
++///
++/// # Errors
++/// As [`delete_workspace_in`].
++#[tauri::command]
++#[specta::specta]
++pub async fn delete_workspace(
++    state: State<'_, AppState>,
++    workspace: String,
++) -> Result<Json, AppError> {
++    delete_workspace_in(&state.workspaces, &workspace).map(Json)
++}
++
++/// A project added to a workspace (`atm workspace add-project`): one atm knows, or a picked folder.
++///
++/// # Errors
++/// As [`add_project_in`].
++#[tauri::command]
++#[specta::specta]
++pub async fn add_workspace_project(
++    state: State<'_, AppState>,
++    workspace: String,
++    from: ProjectSource,
++) -> Result<Json, AppError> {
++    add_project_in(&state.workspaces, &workspace, &from).map(Json)
++}
++
++/// A project set up in a picked folder that has none, then added (`atm db init` there, then `add-project`): only after
++/// the page's confirmation, which names the folder.
++///
++/// # Errors
++/// As [`set_up_project_in`].
++#[tauri::command]
++#[specta::specta]
++pub async fn set_up_workspace_project(
++    state: State<'_, AppState>,
++    workspace: String,
++    path: String,
++) -> Result<Json, AppError> {
++    set_up_project_in(&state.workspaces, &workspace, &path).map(Json)
++}
++
++/// A project removed from a workspace (`atm workspace remove-project`).
++///
++/// # Errors
++/// As [`remove_project_in`].
++#[tauri::command]
++#[specta::specta]
++pub async fn remove_workspace_project(
++    state: State<'_, AppState>,
++    workspace: String,
++    project: String,
++) -> Result<Json, AppError> {
++    remove_project_in(&state.workspaces, &workspace, &project).map(Json)
++}
++
++/// The projects whose folder is gone removed from a workspace (`atm workspace prune`).
++///
++/// # Errors
++/// As [`prune_in`].
++#[tauri::command]
++#[specta::specta]
++pub async fn prune_workspace(
++    state: State<'_, AppState>,
++    workspace: String,
++) -> Result<Json, AppError> {
++    prune_in(&state.workspaces, &workspace).map(Json)
++}
+diff --git a/app/src-tauri/src/integration_tests.rs b/app/src-tauri/src/integration_tests.rs
+index 6fd614af..9f53c167 100644
+--- a/app/src-tauri/src/integration_tests.rs
++++ b/app/src-tauri/src/integration_tests.rs
+@@ -1563,3 +1563,448 @@ fn the_timeline_commands_answer_what_their_routes_do_and_only_from_the_apps_page
+     }
+     std::fs::remove_dir_all(&home).expect("clean up");
+ }
++
++/// The workspaces' files in a state folder, by name, without the times an entry was added and seen
++fn workspace_files(home: &Path) -> std::collections::BTreeMap<String, Value> {
++    let mut files = std::collections::BTreeMap::new();
++    for entry in std::fs::read_dir(home.join("workspaces"))
++        .expect("the workspaces folder")
++        .flatten()
++    {
++        let name = entry.file_name().to_string_lossy().into_owned();
++        let Some(mut data) = std::fs::read_to_string(entry.path())
++            .ok()
++            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
++        else {
++            continue;
++        };
++        for project in data["projects"].as_array_mut().into_iter().flatten() {
++            if let Some(project) = project.as_object_mut() {
++                project.remove("added_at");
++                project.remove("seen_at");
++            }
++        }
++        files.insert(name, data);
++    }
++    files
++}
++
++/// ATM-840: each workspace command writes what `atm workspace`'s command writes: the same atm-lib call, made here on a
++/// twin of the state folder, leaves the same files after every step
++#[test]
++#[cfg_attr(
++    windows,
++    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
++)]
++fn the_workspace_commands_write_what_atm_workspace_writes() {
++    let home = a_state_with_a_project("ws-flow");
++    let twin = scratch("ws-twin");
++    std::fs::create_dir_all(twin.join("workspaces")).expect("the twin's workspaces");
++    for name in ["default.json", "work.json"] {
++        std::fs::copy(
++            home.join("workspaces").join(name),
++            twin.join("workspaces").join(name),
++        )
++        .expect("a workspace");
++    }
++    let cli = atm_lib::Workspaces::at(&twin);
++    let (_app, windows) = mock_app(
++        &home,
++        tauri::generate_handler![
++            create_workspace,
++            edit_workspace,
++            delete_workspace,
++            add_workspace_project,
++            remove_workspace_project,
++            prune_workspace
++        ],
++        &["main"],
++    );
++    let window = &windows[0];
++    let project = home.join("project");
++    let gone = home.join("gone");
++    std::fs::create_dir_all(gone.join(".agentic-task-manager")).expect("a project to lose");
++    std::fs::write(
++        gone.join(".agentic-task-manager/tasks.json"),
++        json!({"meta": {"id": "gone0000", "project": "Gone"}, "tasks": []}).to_string(),
++    )
++    .expect("its tasks");
++    for (i, (command, args, by_cli)) in cli_steps(&cli, &project, &gone).iter().enumerate() {
++        // The folder of the project to lose goes before the prune, for both
++        if *command == "prune_workspace" {
++            std::fs::remove_dir_all(&gone).expect("its folder gone");
++        }
++        let answer = call(window, command, args).unwrap_or_else(|e| panic!("{command}: {e}"));
++        by_cli();
++        assert_eq!(
++            workspace_files(&home),
++            workspace_files(&twin),
++            "step {i}, {command}: {answer}"
++        );
++    }
++    assert_eq!(
++        workspaces_of(&atm_lib::Workspaces::at(&home)),
++        workspaces_of(&cli)
++    );
++    std::fs::remove_dir_all(&home).expect("clean up");
++    std::fs::remove_dir_all(&twin).expect("clean up");
++}
++
++/// A command, its arguments, and what `atm workspace`'s command calls in atm-lib for the same
++type Step<'a> = (&'a str, Value, Box<dyn Fn() + 'a>);
++
++/// The steps of [`the_workspace_commands_write_what_atm_workspace_writes`], `cli` the twin's workspaces: every command,
++/// a project added both ways and removed, and one lost before the prune
++fn cli_steps<'a>(cli: &'a atm_lib::Workspaces, project: &'a Path, gone: &'a Path) -> Vec<Step<'a>> {
++    vec![
++        (
++            "create_workspace",
++            json!({"workspace": "home", "look": {"name": "Home", "icon": "🏠", "color": "green"}}),
++            Box::new(|| {
++                assert!(cli.create("home").expect("made"));
++                cli.edit("home", Some("Home"), Some("🏠"), Some("green"))
++                    .expect("its look");
++            }),
++        ),
++        (
++            "edit_workspace",
++            json!({"workspace": "home", "edit": {"color": "", "order": {"before": "default"}}}),
++            Box::new(|| {
++                cli.edit("home", None, None, Some(""))
++                    .expect("its color cleared");
++                cli.move_before("home", Some("default")).expect("moved");
++            }),
++        ),
++        (
++            "edit_workspace",
++            json!({"workspace": "home", "edit": {"order": {"before": null}}}),
++            Box::new(|| {
++                cli.move_before("home", None).expect("moved to the end");
++            }),
++        ),
++        (
++            "add_workspace_project",
++            json!({"workspace": "home", "from": {"kind": "known", "workspace": "work", "project": "abcd1234"}}),
++            Box::new(|| {
++                cli.add_known_project("home", "work", "abcd1234")
++                    .expect("added");
++            }),
++        ),
++        (
++            "remove_workspace_project",
++            json!({"workspace": "home", "project": "abcd1234"}),
++            Box::new(|| {
++                let home = cli.get("home").expect("home");
++                let entry = home.find("abcd1234").expect("listed");
++                home.remove_project("abcd1234", &atm_lib::workspaces::folder(&entry))
++                    .expect("removed");
++            }),
++        ),
++        (
++            "add_workspace_project",
++            json!({"workspace": "home", "from": {"kind": "folder", "path": project.to_string_lossy()}}),
++            Box::new(move || {
++                cli.add_folder("home", project).expect("added");
++            }),
++        ),
++        (
++            "add_workspace_project",
++            json!({"workspace": "home", "from": {"kind": "folder", "path": gone.to_string_lossy()}}),
++            Box::new(move || {
++                cli.add_folder("home", gone).expect("added");
++            }),
++        ),
++        (
++            "prune_workspace",
++            json!({"workspace": "home"}),
++            Box::new(|| {
++                cli.get("home").expect("home").prune().expect("pruned");
++            }),
++        ),
++        (
++            "delete_workspace",
++            json!({"workspace": "home"}),
++            Box::new(|| {
++                cli.delete("home").expect("deleted");
++            }),
++        ),
++    ]
++}
++
++/// The mock app with the workspace commands, on `home`, and its main window
++fn workspace_app(
++    home: &Path,
++) -> (
++    tauri::App<tauri::test::MockRuntime>,
++    tauri::WebviewWindow<tauri::test::MockRuntime>,
++) {
++    let (app, mut windows) = mock_app(
++        home,
++        tauri::generate_handler![
++            create_workspace,
++            edit_workspace,
++            delete_workspace,
++            add_workspace_project,
++            set_up_workspace_project,
++            remove_workspace_project,
++            prune_workspace
++        ],
++        &["main"],
++    );
++    (app, windows.remove(0))
++}
++
++/// A picked folder for `add_workspace_project`
++fn folder_source(path: &Path) -> Value {
++    json!({"kind": "folder", "path": path.to_string_lossy()})
++}
++
++/// ATM-840: what the workspace commands refuse, writing nothing: an unknown workspace, `default` deleted, a taken ID, a
++/// look that isn't one (no workspace left behind), nothing to change, a file or a relative path for a folder, a
++/// symlinked task folder (I6), a project not in the workspace, a source that is neither kind
++#[test]
++#[cfg_attr(
++    windows,
++    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
++)]
++fn the_workspace_commands_refuse_and_write_nothing() {
++    let home = a_state_with_a_project("ws-refused");
++    let (_app, window) = workspace_app(&home);
++    call(
++        &window,
++        "create_workspace",
++        &json!({"workspace": "home", "look": {}}),
++    )
++    .expect("made");
++    let before = workspace_files(&home);
++    let file = home.join("file.txt");
++    std::fs::write(&file, "text").expect("a file");
++    for (command, args, kind) in workspace_refusals(&home, &file) {
++        let refused = call(&window, command, &args).expect_err(command);
++        assert_eq!(refused["kind"], json!(kind), "{command} {args}: {refused}");
++    }
++    // A source that is neither: refused by Tauri before the command runs
++    let unknown = call(
++        &window,
++        "add_workspace_project",
++        &json!({"workspace": "home", "from": {"kind": "path", "path": "/"}}),
++    )
++    .expect_err("a kind there isn't");
++    assert!(
++        unknown
++            .as_str()
++            .is_some_and(|m| m.contains("unknown variant")),
++        "{unknown}"
++    );
++    // `default` stays; atm-lib says why
++    let kept = call(
++        &window,
++        "delete_workspace",
++        &json!({"workspace": "default"}),
++    )
++    .expect_err("default");
++    assert!(
++        kept["message"]
++            .as_str()
++            .is_some_and(|m| m.contains("default")),
++        "{kept}"
++    );
++    assert_eq!(
++        workspace_files(&home),
++        before,
++        "nothing written by a refusal"
++    );
++    std::fs::remove_dir_all(&home).expect("clean up");
++}
++
++/// The refusals of [`the_workspace_commands_refuse_and_write_nothing`]: command, arguments, the error's kind. `file` is
++/// a file; it makes a folder whose task folder is a symlink in `home`.
++fn workspace_refusals(home: &Path, file: &Path) -> Vec<(&'static str, Value, &'static str)> {
++    let mut refusals = vec![
++        (
++            "create_workspace",
++            json!({"workspace": "work", "look": {}}),
++            "conflict",
++        ),
++        (
++            "create_workspace",
++            json!({"workspace": "../x", "look": {}}),
++            "invalid",
++        ),
++        (
++            "create_workspace",
++            json!({"workspace": "odd", "look": {"icon": "xy"}}),
++            "invalid",
++        ),
++        (
++            "create_workspace",
++            json!({"workspace": "odd", "look": {"color": "teal"}}),
++            "invalid",
++        ),
++        (
++            "edit_workspace",
++            json!({"workspace": "nope", "edit": {"name": "N"}}),
++            "not_found",
++        ),
++        (
++            "edit_workspace",
++            json!({"workspace": "home", "edit": {}}),
++            "invalid",
++        ),
++        (
++            "edit_workspace",
++            json!({"workspace": "home", "edit": {"order": {"before": "home"}}}),
++            "invalid",
++        ),
++        (
++            "delete_workspace",
++            json!({"workspace": "nope"}),
++            "not_found",
++        ),
++        (
++            "remove_workspace_project",
++            json!({"workspace": "home", "project": "abcd1234"}),
++            "not_found",
++        ),
++        (
++            "remove_workspace_project",
++            json!({"workspace": "nope", "project": "abcd1234"}),
++            "not_found",
++        ),
++        ("prune_workspace", json!({"workspace": "nope"}), "not_found"),
++        (
++            "add_workspace_project",
++            json!({"workspace": "nope", "from": folder_source(&home.join("project"))}),
++            "not_found",
++        ),
++        (
++            "add_workspace_project",
++            json!({"workspace": "home", "from": {"kind": "known", "workspace": "work", "project": "ffff0000"}}),
++            "not_found",
++        ),
++        (
++            "add_workspace_project",
++            json!({"workspace": "home", "from": folder_source(file)}),
++            "invalid",
++        ),
++        (
++            "add_workspace_project",
++            json!({"workspace": "home", "from": folder_source(Path::new("project"))}),
++            "invalid",
++        ),
++        (
++            "set_up_workspace_project",
++            json!({"workspace": "home", "path": file.to_string_lossy()}),
++            "invalid",
++        ),
++    ];
++    #[cfg(unix)]
++    {
++        let linked = home.join("linked");
++        std::fs::create_dir_all(&linked).expect("a folder");
++        std::os::unix::fs::symlink(
++            home.join("project/.agentic-task-manager"),
++            linked.join(".agentic-task-manager"),
++        )
++        .expect("a symlinked task folder");
++        refusals.push((
++            "add_workspace_project",
++            json!({"workspace": "home", "from": folder_source(&linked)}),
++            "failed",
++        ));
++        refusals.push((
++            "set_up_workspace_project",
++            json!({"workspace": "home", "path": linked.to_string_lossy()}),
++            "failed",
++        ));
++    }
++    refusals
++}
++
++/// ATM-840: what the workspace commands answer: a workspace made with its look, edited and moved; a folder with no
++/// project says so, writing nothing, until it is set up there; a page from anywhere else can't call them
++#[test]
++#[cfg_attr(
++    windows,
++    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
++)]
++fn the_workspace_commands_answer_and_only_from_the_apps_page() {
++    let home = a_state_with_a_project("ws-answers");
++    let (_app, window) = workspace_app(&home);
++    let window = &window;
++    let folder = folder_source;
++    let made = call(
++        window,
++        "create_workspace",
++        &json!({"workspace": "home", "look": {"icon": "🏠"}}),
++    )
++    .expect("made");
++    assert_eq!(
++        made,
++        json!({"workspace": "home", "created": true, "icon": "🏠"})
++    );
++    let edited = call(
++        window,
++        "edit_workspace",
++        &json!({"workspace": "home", "edit": {"name": "Home", "order": {"before": "default"}}}),
++    )
++    .expect("edited");
++    assert_eq!(edited["name"], json!("Home"), "{edited}");
++    assert_eq!(edited["order"], json!(["home", "default", "work"]));
++    // A folder with no project: said so, nothing written; set up there, it is added
++    let plain = home.join("plain");
++    std::fs::create_dir_all(&plain).expect("a folder");
++    let none = call(
++        window,
++        "add_workspace_project",
++        &json!({"workspace": "home", "from": folder(&plain)}),
++    )
++    .expect("an answer");
++    assert_eq!(none["result"], json!("no_project"), "{none}");
++    assert!(!plain.join(".agentic-task-manager").exists());
++    let set_up = call(
++        window,
++        "set_up_workspace_project",
++        &json!({"workspace": "home", "path": plain.to_string_lossy()}),
++    )
++    .expect("set up");
++    assert_eq!(
++        (&set_up["result"], &set_up["set_up"]),
++        (&json!("added"), &json!(true)),
++        "{set_up}"
++    );
++    assert!(plain.join(".agentic-task-manager/tasks.json").is_file());
++    // From anywhere but the app's own page: none answers
++    for (command, args) in [
++        ("create_workspace", json!({"workspace": "x", "look": {}})),
++        (
++            "edit_workspace",
++            json!({"workspace": "home", "edit": {"name": "X"}}),
++        ),
++        ("delete_workspace", json!({"workspace": "home"})),
++        (
++            "add_workspace_project",
++            json!({"workspace": "home", "from": folder(&plain)}),
++        ),
++        (
++            "set_up_workspace_project",
++            json!({"workspace": "home", "path": plain.to_string_lossy()}),
++        ),
++        (
++            "remove_workspace_project",
++            json!({"workspace": "home", "project": "x"}),
++        ),
++        ("prune_workspace", json!({"workspace": "home"})),
++    ] {
++        for elsewhere in ELSEWHERE {
++            assert!(
++                tauri::test::get_ipc_response(window, ipc_request(command, &args, elsewhere))
++                    .is_err(),
++                "{command} answered a page from {elsewhere}"
++            );
++        }
++    }
++    assert!(atm_lib::Workspaces::at(&home).get("home").is_some());
++    assert!(atm_lib::Workspaces::at(&home).get("x").is_none());
++    std::fs::remove_dir_all(&home).expect("clean up");
++}
+diff --git a/app/src-tauri/src/lib.rs b/app/src-tauri/src/lib.rs
+index 86943dbd..f254dfcf 100644
+--- a/app/src-tauri/src/lib.rs
++++ b/app/src-tauri/src/lib.rs
+@@ -36,6 +36,10 @@ use commands::{
+     poke_review, project_review, project_reviews, remove_review_draft, reply_to_review_comment,
+     set_review_tasks, submit_review_decision, update_review_comment, update_review_draft,
+ };
++use commands::{
++    add_workspace_project, create_workspace, delete_workspace, edit_workspace, prune_workspace,
++    remove_workspace_project, set_up_workspace_project,
++};
+ use commands::{project_timeline, timeline};
+ use external::open_url;
+ use menu::{menu, menu_state, subscribe_menu};
+@@ -100,6 +104,13 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
+         inbox_asked,
+         project_timeline,
+         timeline,
++        create_workspace,
++        edit_workspace,
++        delete_workspace,
++        add_workspace_project,
++        set_up_workspace_project,
++        remove_workspace_project,
++        prune_workspace,
+         subscribe_links::<tauri::Wry>,
+         check_update,
+         install_update,
+diff --git a/crates/atm-cli/src/commands/db.rs b/crates/atm-cli/src/commands/db.rs
+index 7f03b5a2..ae763a6c 100644
+--- a/crates/atm-cli/src/commands/db.rs
++++ b/crates/atm-cli/src/commands/db.rs
+@@ -7,9 +7,8 @@ use atm_common::py::py_str;
+ use atm_common::{Error, Result};
+ use atm_lib::Project;
+ use atm_lib::archive::{ArchiveRequest, archive_finished, unarchive_tasks};
+-use atm_lib::code::ensure_repository;
+ use atm_lib::maintenance::{StoreMaintenance, merge_versions};
+-use atm_lib::settings::{ensure_project_id, init_meta};
++use atm_lib::settings::{ProjectSetUp, set_up_project};
+ use clap::Subcommand;
+ use serde_json::{Value, json};
+ 
+@@ -226,51 +225,55 @@ fn init(ctx: Context, cwd: &Path, meta_file: Option<&str>) -> Result<()> {
+         println!("[dry-run] would give tasks.json a meta.id and register the merge driver");
+         return Ok(());
+     }
+-    let mut project = Project::open(cwd)?;
+-    // What the meta file did, for `--json` too (ATM-679, audit C11): none without one
+-    let mut meta = Value::Null;
+-    if let Some(meta_file) = meta_file.filter(|m| !m.is_empty()) {
+-        let text = crate::option_file::read_option_file(cwd, "meta-file", meta_file)?;
+-        let new = serde_json::from_str::<Value>(&text).ok();
+-        let Some(Value::Object(new)) = new else {
+-            return Err(Error::Invalid(format!(
+-                "{meta_file} must hold a JSON object: the meta keys to set"
+-            )));
+-        };
+-        let (created, keys) = init_meta(&mut project, &new)?;
+-        meta = json!({ "created": created, "keys": keys });
+-        // The task data as it is now
+-        project = Project::open(cwd)?;
+-        if !ctx.json {
+-            let keys = if keys.is_empty() {
+-                "-".to_string()
+-            } else {
+-                keys.join(", ")
++    let new = match meta_file.filter(|m| !m.is_empty()) {
++        Some(meta_file) => {
++            let text = crate::option_file::read_option_file(cwd, "meta-file", meta_file)?;
++            let Some(Value::Object(new)) = serde_json::from_str::<Value>(&text).ok() else {
++                return Err(Error::Invalid(format!(
++                    "{meta_file} must hold a JSON object: the meta keys to set"
++                )));
+             };
+-            let start = if created {
+-                "Created tasks.json; meta: "
+-            } else {
+-                "Updated tasks.json meta: "
+-            };
+-            println!("{start}{keys}");
++            Some(new)
+         }
+-    }
+-    let project_id = ensure_project_id(&mut project)?;
+-    let vcs = project.vcs();
+-    let repository = ensure_repository(&mut project, vcs.as_ref())?;
++        None => None,
++    };
++    let ProjectSetUp {
++        meta,
++        project_id,
++        repository,
++        git,
++        gitattributes_added,
++    } = set_up_project(cwd, new.as_ref())?;
+     // The dashboard lists every project atm runs in
+-    project.join_default_workspace()?;
+-    let setup = maintenance(cwd)?.set_up()?;
++    Project::open(cwd)?.join_default_workspace()?;
+     if ctx.json {
++        // What the meta file did, for `--json` too (ATM-679, audit C11): none without one
++        let meta = meta.map_or(
++            Value::Null,
++            |(created, keys)| json!({ "created": created, "keys": keys }),
++        );
+         print_json(&json!({
+             "meta": meta,
+             "project_id": project_id,
+             "repository": repository,
+-            "git": setup.git,
+-            "gitattributes_added": setup.gitattributes_added,
++            "git": git,
++            "gitattributes_added": gitattributes_added,
+         }));
+         return Ok(());
+     }
++    if let Some((created, keys)) = meta {
++        let keys = if keys.is_empty() {
++            "-".to_string()
++        } else {
++            keys.join(", ")
++        };
++        let start = if created {
++            "Created tasks.json; meta: "
++        } else {
++            "Updated tasks.json meta: "
++        };
++        println!("{start}{keys}");
++    }
+     if let Some(id) = project_id {
+         println!(
+             "Gave this project an id ({id}) in tasks.json meta, for the dashboard's saved view."
+@@ -281,13 +284,13 @@ fn init(ctx: Context, cwd: &Path, meta_file: Option<&str>) -> Result<()> {
+             "Recorded the repository address ({repository}), for commit and PR links on the dashboard."
+         );
+     }
+-    if !setup.git {
++    if !git {
+         println!("Not in a git repository: there is no merge driver to set up.");
+         return Ok(());
+     }
+     println!(
+         "Registered the tasks.json merge driver (git config merge.atm){}",
+-        if setup.gitattributes_added {
++        if gitattributes_added {
+             " and added .agentic-task-manager/.gitattributes (staged)."
+         } else {
+             "; .gitattributes already set."
+diff --git a/crates/atm-lib/src/settings.rs b/crates/atm-lib/src/settings.rs
+index ef574ba2..45ea231c 100644
+--- a/crates/atm-lib/src/settings.rs
++++ b/crates/atm-lib/src/settings.rs
+@@ -180,6 +180,55 @@ pub fn ensure_project_id(project: &mut Project) -> Result<Option<String>> {
+     })
+ }
+ 
++/// What [`set_up_project`] did.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct ProjectSetUp {
++    /// The meta keys given: whether that made the task data, and the keys set (sorted); none when none were given.
++    pub meta: Option<(bool, Vec<String>)>,
++    /// The `meta.id` it gave the project, if it had none.
++    pub project_id: Option<String>,
++    /// The repository's web address it recorded, if it found one.
++    pub repository: Option<String>,
++    /// Whether the project is in a git repository.
++    pub git: bool,
++    /// Whether `.gitattributes` gained the merge driver's line (staged).
++    pub gitattributes_added: bool,
++}
++
++/// `atm db init`'s work in the project at or above `cwd` (the CLI's, and the app's for a folder the user picked,
++/// ATM-840): `meta`'s keys merged in as [`init_meta`] does (making the task data when there is none), a `meta.id`, the
++/// repository's address, and atm's merge driver registered in git. Joining a workspace is the caller's.
++///
++/// # Errors
++/// What [`init_meta`] refuses, a task folder that is a symlink or leads outside the project (I6), a project whose store
++/// has no task files to maintain, a store or git error.
++pub fn set_up_project(cwd: &Path, meta: Option<&Map<String, Value>>) -> Result<ProjectSetUp> {
++    let mut project = Project::open(cwd)?;
++    let meta = match meta {
++        Some(new) => {
++            let done = init_meta(&mut project, new)?;
++            // The task data as it is now
++            project = Project::open(cwd)?;
++            Some(done)
++        }
++        None => None,
++    };
++    let project_id = ensure_project_id(&mut project)?;
++    let vcs = project.vcs();
++    let repository = crate::code::ensure_repository(&mut project, vcs.as_ref())?;
++    let setup = project
++        .store_maintenance()
++        .ok_or_else(|| Error::Invalid("this project's store has no task files to maintain".into()))?
++        .set_up()?;
++    Ok(ProjectSetUp {
++        meta,
++        project_id,
++        repository,
++        git: setup.git,
++        gitattributes_added: setup.gitattributes_added,
++    })
++}
++
+ /// `atm project workflow`: the project's workflow with its defaults, or none when none is set.
+ ///
+ /// # Errors
+diff --git a/crates/atm-lib/src/workspaces.rs b/crates/atm-lib/src/workspaces.rs
+index 199ca479..bc458d6c 100644
+--- a/crates/atm-lib/src/workspaces.rs
++++ b/crates/atm-lib/src/workspaces.rs
+@@ -109,6 +109,70 @@ impl Workspaces {
+         move_workspace(&self.home, id, before)
+     }
+ 
++    /// Workspace `id`, or `NotFound` (the app's and the routes' answer for one that isn't there).
++    fn existing(&self, id: &str) -> Result<Arc<Workspace>> {
++        self.get(id)
++            .ok_or_else(|| Error::NotFound("unknown workspace".into()))
++    }
++
++    /// Add to workspace `id` the project `project` of workspace `from` (ATM-840): a project atm knows, named by its ID
++    /// there, never by a path. `{result, project, damaged}`, as [`Workspace::add_project`].
++    ///
++    /// # Errors
++    /// No such workspace or project, the project's folder no longer a project, the state folder's lock or the file.
++    pub fn add_known_project(&self, id: &str, from: &str, project: &str) -> Result<Value> {
++        let to = self.existing(id)?;
++        let entry = self.existing(from)?.find(project).ok_or_else(|| {
++            Error::NotFound(format!("no project {project} in the workspace {from}"))
++        })?;
++        let path = folder(&entry);
++        to.add_project(Some(&path.to_string_lossy()), &path)
++    }
++
++    /// Add to workspace `id` the project in `folder`, a folder the user picked in the app (ATM-840), checked as
++    /// `atm db init` checks where it runs: an absolute path to a folder, its task folder neither a symlink nor leading
++    /// outside the project (I6). A folder with no project yet answers `{result: "no_project", folder: the project's
++    /// root}`, for the page to offer [`Self::set_up_folder`]; else `{result, project, damaged}`.
++    ///
++    /// # Errors
++    /// No such workspace, not an absolute path to a folder, a symlinked task folder, a project that opted out of the
++    /// dashboard, the state folder's lock or the file.
++    pub fn add_folder(&self, id: &str, folder: &Path) -> Result<Value> {
++        let to = self.existing(id)?;
++        let root = project_folder(folder)?;
++        if !has_task_file(&root) {
++            return Ok(json!({"result": "no_project", "folder": root.to_string_lossy()}));
++        }
++        to.add_project(Some(&folder.to_string_lossy()), folder)
++    }
++
++    /// Set up a project in `folder` (`atm db init`'s work, the project named after its folder) and add it to workspace
++    /// `id` and to `default`, which every project atm meets joins (ATM-840): only after the page's confirmation, which
++    /// names the folder. A folder with a project already is only added. `{result, project, damaged, set_up: whether it
++    /// was set up here}`.
++    ///
++    /// # Errors
++    /// As [`Self::add_folder`], and what setting it up refuses (a store or git error).
++    pub fn set_up_folder(&self, id: &str, folder: &Path) -> Result<Value> {
++        let to = self.existing(id)?;
++        let root = project_folder(folder)?;
++        let set_up = !has_task_file(&root);
++        if set_up {
++            let name = root
++                .file_name()
++                .map(|n| n.to_string_lossy().into_owned())
++                .unwrap_or_default();
++            let mut meta = Map::new();
++            meta.insert("project".into(), json!(name));
++            crate::settings::set_up_project(&root, Some(&meta))?;
++            self.default_workspace()
++                .add_project(Some(&root.to_string_lossy()), &root)?;
++        }
++        let mut added = to.add_project(Some(&root.to_string_lossy()), &root)?;
++        added["set_up"] = json!(set_up);
++        Ok(added)
++    }
++
+     /// The registered projects, in any workspace, whose short name (`meta.key`, ADR-007 §2) is `key` in any case, other
+     /// than the one in `except`: `(workspace, project's name)`, for `atm project key set`'s warning. A project that
+     /// can't be read is left out.
+@@ -575,6 +639,24 @@ impl Member {
+     }
+ }
+ 
++/// The project's root for a folder the user picked (ATM-840): it must be an absolute path to a folder, and its task
++/// folder neither a symlink nor leading outside the project (I6), as `atm db init` checks where it runs.
++fn project_folder(folder: &Path) -> Result<PathBuf> {
++    if !folder.is_absolute() || !folder.is_dir() {
++        return Err(Error::Invalid(format!(
++            "{}: not a folder",
++            folder.to_string_lossy()
++        )));
++    }
++    Ok(atm_db::jsongit::paths::find_paths(folder)?.root)
++}
++
++/// Whether the project at `root` has its task file, there or in its main worktree.
++fn has_task_file(root: &Path) -> bool {
++    let tasks = |r: &Path| r.join(atm_common::TASK_DIR).join(atm_common::TASKS_FILE);
++    tasks(root).is_file() || tasks(&atm_db::jsongit::paths::main_worktree(root)).is_file()
++}
++
+ /// A project entry's folder.
+ #[must_use]
+ pub fn folder(entry: &Value) -> PathBuf {
+@@ -1089,6 +1171,179 @@ mod tests {
+         std::fs::remove_dir_all(&home).unwrap();
+     }
+ 
++    /// A folder with a project in it, `{meta: {id, project}}` and no tasks, not in git.
++    fn a_project(home: &Path, name: &str) -> PathBuf {
++        let folder = home.join(name);
++        let file = folder.join(atm_common::TASK_DIR).join("tasks.json");
++        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
++        std::fs::write(
++            &file,
++            json!({"meta": {"id": format!("{name}-id"), "project": name}, "tasks": []}).to_string(),
++        )
++        .unwrap();
++        folder
++    }
++
++    fn ids_in(workspace: &Workspace) -> Vec<String> {
++        workspace
++            .entries()
++            .iter()
++            .filter_map(|e| e["id"].as_str().map(String::from))
++            .collect()
++    }
++
++    /// ATM-840: a project atm knows joins another workspace by its ID there; an unknown workspace or project is refused
++    #[test]
++    fn a_known_project_joins_another_workspace_by_its_id() {
++        let home = state("known");
++        let workspaces = Workspaces::at(&home);
++        let app = a_project(&home, "app");
++        workspaces
++            .default_workspace()
++            .add_project(Some(&app.to_string_lossy()), &home)
++            .unwrap();
++        workspaces.create("work").unwrap();
++        let added = workspaces
++            .add_known_project("work", "default", "app-id")
++            .unwrap();
++        assert_eq!(added["result"], json!("added"), "{added}");
++        assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
++        // Again: already there
++        let again = workspaces
++            .add_known_project("work", "default", "app-id")
++            .unwrap();
++        assert_ne!(again["result"], json!("added"), "{again}");
++        assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
++        for (to, from, project) in [
++            ("nope", "default", "app-id"),
++            ("work", "nope", "app-id"),
++            ("work", "default", "nope"),
++            ("work", "default", "../app"),
++        ] {
++            assert!(
++                matches!(
++                    workspaces.add_known_project(to, from, project),
++                    Err(Error::NotFound(_))
++                ),
++                "{to} {from} {project}"
++            );
++        }
++        std::fs::remove_dir_all(&home).unwrap();
++    }
++
++    /// ATM-840: a folder the user picked joins with its project; one without a project says so and is added only once
++    /// set up there, named after its folder, in `default` too; a folder already set up is only added
++    #[test]
++    fn a_picked_folder_joins_or_says_it_has_no_project_until_set_up() {
++        let home = state("folder");
++        let workspaces = Workspaces::at(&home);
++        workspaces.create("work").unwrap();
++        let app = a_project(&home, "app");
++        let added = workspaces.add_folder("work", &app).unwrap();
++        assert_eq!(added["result"], json!("added"), "{added}");
++        // A folder in the project: its project
++        std::fs::create_dir_all(app.join("src")).unwrap();
++        assert_ne!(
++            workspaces.add_folder("work", &app.join("src")).unwrap()["result"],
++            json!("no_project")
++        );
++        assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
++        // No project: said so, nothing written
++        let plain = home.join("plain");
++        std::fs::create_dir_all(&plain).unwrap();
++        let none = workspaces.add_folder("work", &plain).unwrap();
++        assert_eq!(
++            none,
++            json!({"result": "no_project", "folder": plain.to_string_lossy()})
++        );
++        assert!(!plain.join(atm_common::TASK_DIR).exists());
++        assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
++        // Set up there: a project named after the folder, with keys, in the workspace and in default
++        let set = workspaces.set_up_folder("work", &plain).unwrap();
++        assert_eq!(
++            (&set["result"], &set["set_up"]),
++            (&json!("added"), &json!(true)),
++            "{set}"
++        );
++        let data: Value = serde_json::from_str(
++            &std::fs::read_to_string(plain.join(atm_common::TASK_DIR).join("tasks.json")).unwrap(),
++        )
++        .unwrap();
++        assert_eq!(data["meta"]["project"], json!("plain"));
++        assert!(data["meta"]["id"].as_str().is_some_and(|id| !id.is_empty()));
++        assert_eq!(data["meta"]["key"], json!("PLAIN"), "{data}");
++        let id = data["meta"]["id"].as_str().unwrap().to_string();
++        assert!(ids_in(&workspaces.get("work").unwrap()).contains(&id));
++        assert!(ids_in(&workspaces.default_workspace()).contains(&id));
++        // A folder with a project: only added, its data untouched
++        let before =
++            std::fs::read_to_string(app.join(atm_common::TASK_DIR).join("tasks.json")).unwrap();
++        let again = workspaces.set_up_folder("work", &app).unwrap();
++        assert_eq!(again["set_up"], json!(false), "{again}");
++        assert_eq!(
++            std::fs::read_to_string(app.join(atm_common::TASK_DIR).join("tasks.json")).unwrap(),
++            before
++        );
++        std::fs::remove_dir_all(&home).unwrap();
++    }
++
++    /// ATM-840: what a picked folder can't be, refused before anything is written: a relative path, a file, a folder
++    /// that isn't there, a symlinked task folder (I6), an unknown workspace
++    #[test]
++    fn a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused() {
++        let home = state("refused");
++        let workspaces = Workspaces::at(&home);
++        workspaces.create("work").unwrap();
++        let file = home.join("file.txt");
++        std::fs::write(&file, "text").unwrap();
++        let app = a_project(&home, "app");
++        for folder in [
++            PathBuf::from("relative/app"),
++            file.clone(),
++            home.join("gone"),
++        ] {
++            for result in [
++                workspaces.add_folder("work", &folder),
++                workspaces.set_up_folder("work", &folder),
++            ] {
++                assert!(
++                    matches!(result, Err(Error::Invalid(_))),
++                    "{folder:?}: {result:?}"
++                );
++            }
++        }
++        #[cfg(unix)]
++        {
++            let linked = home.join("linked");
++            std::fs::create_dir_all(&linked).unwrap();
++            std::os::unix::fs::symlink(
++                app.join(atm_common::TASK_DIR),
++                linked.join(atm_common::TASK_DIR),
++            )
++            .unwrap();
++            for result in [
++                workspaces.add_folder("work", &linked),
++                workspaces.set_up_folder("work", &linked),
++            ] {
++                let message = format!("{result:?}");
++                assert!(result.is_err() && message.contains("symlink"), "{message}");
++            }
++        }
++        assert!(matches!(
++            workspaces.add_folder("nope", &app),
++            Err(Error::NotFound(_))
++        ));
++        assert!(matches!(
++            workspaces.set_up_folder("nope", &app),
++            Err(Error::NotFound(_))
++        ));
++        assert_eq!(
++            ids_in(&workspaces.get("work").unwrap()),
++            Vec::<String>::new()
++        );
++        std::fs::remove_dir_all(&home).unwrap();
++    }
++
+     #[test]
+     fn task_data_is_too_large_to_show_only_past_the_limit() {
+         for (stamp, expected) in [
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index a494185c..46035124 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -371,6 +371,20 @@ old parameters from its hash and moves to the new address.
+   `project_review`, and `subscribe_workspace`, `subscribe_project` and `unsubscribe` for live changes
+   (docs/guides/tauri.md); `subscribe_working_copy` (ATM-607) for a live review's page: told when a file of the work
+   changes (not in `.git/` or the task folder, not one git ignores), so the page asks again then, not every 2 s.
++- **The app writes workspaces** (ATM-840), each the atm-lib call `atm workspace`'s command makes, as the user:
++  - `create_workspace(workspace, look)`: `look` is `{name?, icon?, color?}`. It answers
++    `{workspace, created: true, name?, icon?, color?}`; a taken ID is `conflict`.
++  - `edit_workspace(workspace, edit)`: `edit` is `{name?, icon?, color?, order?: {before?}}`, and an empty value clears
++    a field. It answers `{workspace, name?, icon?, color?, order?}`, with `order` the workspaces' order after the move.
++  - `delete_workspace(workspace)`: answers `{workspace, deleted: true}`. `default` can't be deleted.
++  - `add_workspace_project(workspace, from)`: `from` is `{kind: "known", workspace, project}` (a project atm knows, by
++    its ID there) or `{kind: "folder", path}` (an absolute path from the system's picker). It answers
++    `{result, project, damaged}`, or `{result: "no_project", folder}` for a folder with no project yet.
++  - `set_up_workspace_project(workspace, path)`: `atm db init`'s work in that folder (the project named after it),
++    then added to the workspace and `default`. It answers `{result, project, damaged, set_up}`; a folder that has a
++    project is only added.
++  - `remove_workspace_project(workspace, project)`: answers `{removed, damaged}`.
++  - `prune_workspace(workspace)`: answers `{removed, damaged}`.
+ 
+ ### 2.9 A project's code reviews (ATM-572, ATM-574)
+ 
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 5cca28e5..d111e568 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -111,7 +111,7 @@ with the task that adds it.
+ | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+ | I25 | **Only the window's own page calls the app, and only its commands**: the main window's capability allows exactly the commands in `build.rs`'s manifest, one permission each, no core or plugin API and no remote URL; a page from anywhere else, CompMD's sandbox frames included, is refused. Tauri counts every scheme the app registers as local, so the capability alone covers `compmd:` and `atm:` too: the app's invoke handler (`navigation::guarded`) answers only a call whose `Origin` is the app's page (ATM-677). Every webview loads only the app's page, CompMD's frames, atm's files and `about:` (`navigation::plugin`'s navigation guard, ATM-677). The capability covers `main` and the windows the app opens, `window-<n>` (T-511), and no other label. A command about a window (`set_title`, the subscriptions, `unsubscribe`, `subscribe_links`) acts on the window that calls it, never on one it names; `open_window` takes only one of the dashboard's pages, checked as a deep link is (I28), as do `save_tabs` and the windows' file the app reads at the start (T-518); `open_url` opens outside the app only an `https:` or `http:` URL with a host or a `mailto:` one, and the opener plugin's own commands are refused (T-551)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `app/src-tauri/src/lib.rs` `the_capability_allows_exactly_the_apps_commands`, `the_main_windows_capability_lets_it_call_the_commands`, `a_window_the_app_opens_has_the_main_windows_capability_and_no_other`, `the_window_opens_links_only_through_open_url`, `a_call_from_compmds_frames_is_refused_though_the_capability_covers_it`; `navigation.rs`'s tests (the origins); `external.rs`'s tests (the URL check); `windows.rs`'s tests (`open_window`'s check); `session.rs`'s (the file and the tabs checked); `commands.rs`'s (a window ends only its own subscriptions)                                                                                                                                                                         |
+ | I26 | **The window's page has the server's strict CSP** (I13): `default-src 'none'`, scripts only the bundle's hashes and two folders, by path, with `'wasm-unsafe-eval'`: atm's CompMD build on the app's `atm:` scheme (`atm://localhost/assets/compmd/`) and CompMD's frames (`compmd://localhost/frames/`), each also in its `http://….localhost` form for Windows; never `blob:`, `data:` or `'self'`; frames only CompMD's origin; images only the app's own or `data:` (the app's logos come as `data:`, T-457); connections only to Tauri's IPC and the same two folders; `frame-ancestors 'none'`; `freezePrototype`, no global Tauri object. Tauri doesn't modify `style-src` (`dangerousDisableAssetCspModification: ["style-src"]`): its nonce made `'unsafe-inline'` ignored, the same allowance the server's policy makes. Debug builds use `devCsp`, the same policy plus only the CLI's live-reload socket (`ws://127.0.0.1:1430/__tauri_cli`). **Two schemes are entry points** (ADR-006, T-524), which any page in the webview can request: **`compmd:`**, CompMD's plugin (`tauri-plugin-compmd`, crates.io, pinned), serving the bundle the dashboard's build wrote and the app's `build.rs` embedded (the frames under their hash, the packs by their place) by CompMD's serving contract (`compmd-host`'s `respond`: `GET` only, a `404` with why for anything else, the manifest included, every file sandboxed); and **`atm:`**, the app's own (`app/src-tauri/src/assets.rs`), serving only `compmd.js` and its `.wasm` from the dashboard's CompMD build (no HTML, no file reached through a symlink), by exact path of plain segments, `GET` and `HEAD` only, every refusal a `404` or `405` with its reason, logged, with `atm serve`'s headers for those files (I11: readable cross-origin, `nosniff`). A pack's module loads in a frame by its place, checked against the `sha384` the bundle's manifest pins; the page never fetches one. `atm:` is also the deep links' scheme (T-459), but no asset address opens a page. Neither is IPC: a page or frame on them can't call the app's commands (I25) | `the_windows_csp_is_strict` (devCsp in step); `the_pages_compmd_files_come_from_atms_scheme_as_atm_serve_sends_them` (`atm:` against `tests/scripts/compmd-host-headers.json`'s page rows, whose bundle rows `serve.test.mjs` checks `atm serve`'s `respond` against); `assets.rs`'s tests (refusals, no deep link); `the_main_windows_capability_lets_it_call_the_commands` (refused from `compmd:` and `atm:` in both forms); `the_page_is_served_with_a_policy_it_works_under`; `compmd.test.ts` (the sandbox's options, the modules' hashes); the e2e `cspGuard` on `app.spec.ts`, and its diagram drawn from the plugin's origin |
+-| I27 | **The app's reads are atm serve's**: each command answers what its REST route does, through the same atm-lib call with the same checks (I11, I12), the reviews' reads among them (`project_reviews`, `project_review`, `document` with `at`; ATM-574), and the documents' listing (`project_documents`, ATM-765); the commands write nothing but the last opened workspace (`list_projects`, as its route), on the user's click only the skills (`connect_agents`, through `atm agents install`'s code: a harness atm knows, nothing replaced that atm didn't write), and, on the user's action in the page only, a project's reviews (ATM-572: `create_review`, `close_review`, `set_review_tasks`, `submit_review_decision`, `add_review_comment`, `update_review_comment`, `reply_to_review_comment`, each its REST route's atm-lib call, as the user) and its inbox (ATM-761: `project_inbox` reads it; `add_inbox_item`, `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item` (ATM-811), each its REST route's atm-lib call, as the user; no command injects); CompMD's frames, which show the comments, still call nothing (I25)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `each_command_answers_what_its_rest_route_does`; `the_main_windows_capability_lets_it_call_the_commands` (the review commands reach atm-lib and refuse a page from anywhere else); `the_inbox_commands_answer_what_the_page_reads_and_only_from_the_apps_page` (ATM-761); `app.spec.ts` "Connect your agents" (opening the dialog only reads); atm-lib's `agents.rs` tests                                                                                                                                                                                                                                                                                                                                                   |
++| I27 | **The app's reads are atm serve's**: each command answers what its REST route does, through the same atm-lib call with the same checks (I11, I12), the reviews' reads among them (`project_reviews`, `project_review`, `document` with `at`; ATM-574), and the documents' listing (`project_documents`, ATM-765); the commands write nothing but the last opened workspace (`list_projects`, as its route), on the user's click only the skills (`connect_agents`, through `atm agents install`'s code: a harness atm knows, nothing replaced that atm didn't write), and, on the user's action in the page only, a project's reviews (ATM-572: `create_review`, `close_review`, `set_review_tasks`, `submit_review_decision`, `add_review_comment`, `update_review_comment`, `reply_to_review_comment`, each its REST route's atm-lib call, as the user) and its inbox (ATM-761: `project_inbox` reads it; `add_inbox_item`, `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item` (ATM-811), each its REST route's atm-lib call, as the user; no command injects) and the user's workspaces (ATM-840: `create_workspace`, `edit_workspace`, `delete_workspace`, `add_workspace_project`, `set_up_workspace_project`, `remove_workspace_project`, `prune_workspace`, each the atm-lib call `atm workspace`'s command makes, as the user; a project atm knows named by its ID, a picked folder checked as `atm db init` checks where it runs, I6; a project set up in a folder only after the page's confirmation); CompMD's frames, which show the comments, still call nothing (I25)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `each_command_answers_what_its_rest_route_does`; `the_main_windows_capability_lets_it_call_the_commands` (the review commands reach atm-lib and refuse a page from anywhere else); `the_inbox_commands_answer_what_the_page_reads_and_only_from_the_apps_page` (ATM-761); `the_workspace_commands_write_what_atm_workspace_writes` and `the_workspace_commands_answer_refuse_and_only_from_the_apps_page` (ATM-840); `app.spec.ts` "Connect your agents" (opening the dialog only reads); atm-lib's `agents.rs` tests                                                                                                                                                                                                                                                                                                                                                   |
+ | I28 | **A deep link is an address, never a request**: an `atm://` link becomes a dashboard address only when its path is one of the dashboard's pages, without `.`/`..`, empty segments, a fragment or other characters (4 KB at most), and the page navigates to it only if it is one of its pages; nothing is fetched, read or run because of a link                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `app/src-tauri/src/links.rs`'s tests; `tests/unit/links.test.ts`; `app.spec.ts` "deep links"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+ | I29 | **The app users run is the reviewed build, with one `atm` on PATH**: the DMG is built on a `v*` tag in the release workflow's `app-macos` job (read-only token, the dashboard built from the lockfile first), signed and notarized (the app and its bundled CLI by Tauri's bundler, the DMG by `notarize-dmg.sh`, stapled), its checksum in `SHA256SUMS`; an update the app installs (T-483) is the same job's build, its archive signed with the updater key and checked against the key built into the app, on the user's click only; the cask links the app's own CLI, and its caveats say to uninstall the formula first (a cask can declare conflicts only with casks); it installs nothing into agent harnesses                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `release.yml` (`ci-workflow.test.ts`'s checks of every workflow); `packaging.test.mjs` "the Homebrew cask…"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+ 
+@@ -1639,6 +1639,36 @@ the card's listed project ID and the reference, as a project's cards already do;
+ reference as before (I11). No route, command or path is added; no agent reads it. Tests: atm-lib's
+ `a_review_card_carries_its_code_review_and_no_other_card_does`, `all-projects-board.spec.ts`.
+ 
++**The app's workspace commands (ATM-840, docs/workspaces-sidebar-design.md §8): the app writes the user's
++workspaces.** Seven commands, in the main window's capability only and refused from any other page (I25, I27), each
++the atm-lib call `atm workspace`'s command of the same work makes, as the user, on their action in the page:
++`create_workspace(workspace, look)` (an ID checked as a file name; a taken one is `Conflict`; a look atm-lib refuses
++leaves no workspace behind), `edit_workspace(workspace, edit)` (name, icon, color, order: one emoji, one of the
++project colors, `before` an existing workspace), `delete_workspace` (never `default`), `add_workspace_project`,
++`set_up_workspace_project`, `remove_workspace_project` (a project listed in that workspace, by its ID) and
++`prune_workspace`. Their arguments are read with `deny_unknown_fields`. What changes is the state folder's workspace
++files, under its lock, and for one command a project's folder:
++
++- **A project atm knows** is named by its ID in a workspace that lists it, never by a path; atm-lib reads the path from
++  that workspace's file.
++- **A folder** (the system's picker in the page; the only path the page hands the app) must be an absolute path to a
++  folder. It is checked as `atm db init` checks where it runs: `find_paths`' checks, so a task folder that is a symlink,
++  or leads outside the project, or a symlinked file in it, is refused (I6). A folder with no project is answered
++  `no_project`, and nothing is written.
++- **`set_up_workspace_project(workspace, path)`** is `atm db init`'s work in that folder (atm-lib's `set_up_project`,
++  which the CLI's `init` now calls too). It writes `tasks.json` named after the folder, a `meta.id` and the repository's
++  web address, and in a git repository atm's merge driver in the repository's own config and a staged `.gitattributes`.
++  Then the project joins the workspace and `default`. It is called only after the page's confirmation that names the
++  folder (ATM-844). A folder that has a project is only added, its task data untouched.
++- **No folder picker yet:** the picker is the Workspaces screen's (ATM-844), and a native one needs a dialog plugin,
++  which is a new dependency to approve.
++
++Tests: the app's `the_workspace_commands_write_what_atm_workspace_writes` (each command leaves the workspace files that
++the CLI's atm-lib call leaves on a twin state folder) and `the_workspace_commands_answer_refuse_and_only_from_the_apps_page`
++(each refusal writes nothing; a symlinked task folder; a folder without a project; no other page answered); atm-lib's
++`a_known_project_joins_another_workspace_by_its_id`, `a_picked_folder_joins_or_says_it_has_no_project_until_set_up`,
++`a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused`.
++
+ **Release 0.46.0 (the sprint Tab Focused Layout, released by ATM-825).** The sprint's changes record their invariants
+ in the entries above as they landed. Together:
+ 
