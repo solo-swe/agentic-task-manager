@@ -1,11 +1,44 @@
 # atm over corridor: the app's link to projects on other machines (ATM-821)
 
 **Status:** draft, in review. §8 lists the open questions, §9 the implementation tasks. The library itself is
-designed in [corridor](corridor-design.md). This document covers what atm builds on it: its protocol, its host
-program, and how every atm use case maps onto corridor's streams. The app's screens for remote projects (adding a
+designed in [corridor](corridor-design.md). This document covers what atm builds on it: what it gives the user, its
+protocol, its host program, and how every atm use case maps onto corridor's streams. The app's screens for remote projects (adding a
 machine, a remote project's place in a workspace) are ATM-822's.
 
-## 1. In short
+## 1. What it's for
+
+### 1.1 For the user: projects from another machine, in a workspace
+
+A user's projects aren't all on the machine in front of them: a build box, a home server, a cloud VM where agents
+run. corridor lets atm **add projects from another machine to a workspace**, where they work like local ones.
+
+1. **Add a machine.** From the Workspaces screen's *Add project…*, a new way in: *From another machine…*. The user
+   types an SSH destination (or a `~/.ssh/config` alias), or picks a machine from their tailnet's list. The first
+   time, they confirm its host key, or approve the login in the browser if their tailnet asks.
+2. **Choose its projects.** atm lists the atm projects on that machine (its registered projects, with their names,
+   keys and summaries). The user adds **one**, **several**, or **all of them**. *All* is one entry that follows the
+   machine: a project registered there later appears in the workspace by itself.
+3. **Work with them.** Remote projects sit beside local ones in the workspace, marked with their machine's name: their
+   boards, tasks, documents, reviews and inbox, live, with the same actions (deciding a review, answering an inbox
+   question). The Projects overview, the board and the agents' view cover local and remote projects together.
+4. **When the machine is out of reach** (asleep, offline, a network change), its projects stay listed, shown as
+   offline with when atm tries again, and come back by themselves.
+
+Agents don't change: they run on the remote machine with that machine's atm, as today. atm on the user's machine shows
+and acts on their projects. The screens for these steps are ATM-822's.
+
+### 1.2 Clients: desktop now, mobile later
+
+| Client | Transport (corridor) | Tailscale | Status |
+|---|---|---|---|
+| **The desktop app** (macOS, Linux, Windows) | `SystemSsh`: the system's `ssh` with the user's setup | the `Tailscale` route: the tailnet's machine list, its host keys, approval | the first version |
+| **A mobile app** (iOS, Android; Tauri 2 builds for both) | a Rust SSH library (`russh`) behind corridor's `Transport` trait: a phone has no `ssh` binary and no `~/.ssh` | the Tailscale app gives the network; there is no `tailscale` CLI on a phone, so machines are typed by name, host keys are pinned on first use, and Tailscale SSH's approval works through the same banner | later: needs corridor's in-library transport and a key kept in the platform's keychain |
+
+Nothing in atm's protocol or host program depends on the client's platform: a mobile app sends the same calls to the
+same host program. What a mobile client needs is corridor's (a second transport, and the `Tailscale` route without
+the CLI), and the mobile app itself (Q4).
+
+### 1.3 How it works, in short
 
 - **atm's app** opens one `corridor::Client` per remote machine, and shows that machine's projects beside the local
   ones.
@@ -213,6 +246,10 @@ each is answered by the same atm-lib function that answers the route and the app
 2. **Where the app gets remote builds:** downloaded from atm's release on first need (proposed, §3.3), or bundled in
    the app?
 3. **A review page over 4 MiB:** its file patches as a byte stream, or one call per file?
+4. **Mobile:** desktop first, with corridor's API and atm's protocol kept free of desktop assumptions (proposed,
+   §1.2)? Or should corridor's `russh` transport come in its first version, so a mobile client can follow soon?
+5. **"All projects" of a machine:** one workspace entry that follows the machine (proposed, §1.1), or a one-time
+   import of the projects it has now?
 
 ## 9. Implementation tasks
 

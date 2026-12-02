@@ -208,7 +208,8 @@ implementations:
 - `SystemSsh`, as above;
 - `Local`, which runs the host program as a child process with no SSH, for tests and for the developer's own machine.
 
-`russh` can be added later as a third, without touching the wire or the API.
+`russh` can be added later as a third, without touching the wire or the API. It's what a mobile client needs (no
+`ssh` binary, keys in the platform's keychain), so the API keeps no assumption that `ssh` or `~/.ssh` exists (Q1).
 
 ### 4.1 Authentication
 
@@ -272,6 +273,9 @@ that opens it. Once the user approves, the login goes on by itself, and for the 
 reconnects need nothing. If the user doesn't approve, it ends when the server gives up, as `AuthFailed` with the
 reason.
 
+- **Without the `tailscale` CLI** (a phone, where the Tailscale app gives the network but no CLI): the route has no
+  machine list and no tailnet host keys. Machines are typed by their MagicDNS name, host keys are pinned on first use
+  as with `OpenSsh`, and login and approval work the same, over an in-library transport (`russh`, §4).
 - **A machine on the tailnet that runs its own `sshd`** (Tailscale SSH off) is reached by the `OpenSsh` route at its
   MagicDNS name: keys, pinning and all. The tailnet's list still offers it, marked that way.
 - **Other networks later** (a ZeroTier, a cloud provider's own SSH such as `gcloud compute ssh`) would be more
