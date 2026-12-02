@@ -51,9 +51,17 @@ herdr mobile is GPL-3.0 and atm is Apache-2.0. **We take the ideas from its docs
 
 ## 3. The crate's API
 
+> [!NOTE]
+> **What the library provides, and what is an example** (Hakan, CR-240). The code in this section is a sketch of the
+> proposed API. Everything under `bridge::` is the **library's**: the `Protocol` and `Handle` traits, `Client`,
+> `Target`, `HostProgram`, `host::serve`, `Ctx`, `EventSink`, `ByteSink`, `RemoteError` and the connection states.
+> Everything else is **an example of what an app writes**, shown here for atm: `AtmBridge`, the `Call`, `Reply`,
+> `Watch` and `Change` enums, and `Handler`. atm's real messages are designed in ATM-822, not here.
+
 ### 3.1 The protocol: one type the client and the host share
 
-The app defines its messages in a crate both halves depend on:
+The library provides the `bridge::Protocol` trait. Each app implements it once, in a crate both halves depend on.
+For example, atm's (an illustration, its real messages are ATM-822's):
 
 ```rust
 use serde::{Deserialize, Serialize};
@@ -94,6 +102,8 @@ Host-initiated streams aren't needed: anything the host wants to say goes on a s
 
 ### 3.2 The client
 
+`bridge::Client` is the library's. The app calls it with its own protocol type, here atm's example from §3.1:
+
 ```rust
 let remote = bridge::Client::<AtmBridge>::builder(Target::ssh("hakan@build-box"))   // as `ssh` takes it: a ~/.ssh/config alias works
     // or Target::tailscale("build-box"): a machine in the user's tailnet (§4.4)
@@ -116,7 +126,8 @@ remote.close().await;
 
 ### 3.3 The host
 
-The app builds its host program from the library's host half:
+The app builds its host program from the library's host half. `bridge::host::serve` and the `Handle` trait are the
+library's. `Handler` and its bodies are the app's, here sketched for atm:
 
 ```rust
 fn main() -> std::process::ExitCode {
