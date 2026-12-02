@@ -1,7 +1,7 @@
 # atm over corridor: the app's link to projects on other machines (ATM-821)
 
 **Status:** draft, in review. §8 lists the open questions, §9 the implementation tasks. The library itself is
-designed in [corridor](corridor-design.md). This document covers what atm builds on it: what it gives the user, its
+designed in [corridor's repository](https://github.com/solo-swe/corridor/blob/main/docs/design.md). This document covers what atm builds on it: what it gives the user, its
 protocol, its host program, and how every atm use case maps onto corridor's streams. The app's screens for remote projects (adding a
 machine, a remote project's place in a workspace) are ATM-822's.
 
@@ -137,7 +137,7 @@ corridor uploads it to the remote, where it lives in `~/.local/share/atm/corrido
 
 **The threat model:** the remote machine is trusted as far as the user's SSH login to it, and its answers are data.
 corridor's own rules (host keys, credentials, fixed commands, checksums, frame limits) are in
-[corridor §8](corridor-design.md#8-security). atm's on top:
+[corridor's design §8](https://github.com/solo-swe/corridor/blob/main/docs/design.md#8-security). atm's on top:
 
 | Rule | How |
 |---|---|
@@ -253,7 +253,8 @@ each is answered by the same atm-lib function that answers the route and the app
 
 ## 9. Implementation tasks
 
-Once corridor's first tasks are in (its wire, host and client halves, and `OpenSsh`):
+Once corridor's first tasks are in (its wire, host and client halves, `OpenSsh` and installing: COR-3 to COR-6 and
+COR-8, in corridor's own task list):
 
 1. **`atm-corridor-protocol`:** the protocol crate, its `Call`, `Reply`, `Watch` and `Change` from §6, on `atm-common`'s types.
 2. **The host program:** `atm corridor`, the handler over atm-lib for every row of §6, the watcher's events as

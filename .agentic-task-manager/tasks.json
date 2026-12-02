@@ -23047,11 +23047,11 @@
       "description": "Reserve the name `corridor` on crates.io before the real work starts ([corridor's design](docs/corridor-design.md) §9). Checked free on 2026-12-02.\n\n## Change\n- A minimal library crate **outside this repository** (in the session's scratch folder, or the `solo-swe/corridor` repository once it exists): `Cargo.toml` with `name = \"corridor\"`, `version = \"0.0.0\"`, `edition = \"2024\"`, `license = \"Apache-2.0\"`, a one-line `description` (a Rust library for an app's link to its remote side over SSH; placeholder until 0.1.0), `repository = \"https://github.com/solo-swe/corridor\"`; an empty `src/lib.rs` with a crate doc comment saying it's a placeholder; a short `README.md`; the Apache-2.0 `LICENSE`.\n- `cargo package` and `cargo publish --dry-run` pass.\n- **Publishing is the maintainer's:** with the user, who runs `cargo publish` with their own crates.io account. The agent never handles a crates.io token.\n\n## Done when\n`https://crates.io/crates/corridor` shows 0.0.0 under the maintainer's account. Note the result on the task; nothing in this repository changes.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-02T06:40:39Z",
-      "updated_at": "2026-12-02T06:40:39Z",
+      "updated_at": "2026-12-02T06:53:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23063,7 +23063,16 @@
       "sprint": "Workspaces and Designs",
       "review": "none",
       "with": "user",
-      "number": 847
+      "number": 847,
+      "skipped_at": "2026-12-02T06:53:30Z",
+      "notes": [
+        {
+          "at": "2026-12-02T06:53:30Z",
+          "kind": "note",
+          "text": "Skipped: Moved to corridor’s own task list: COR-1 in solo-swe/corridor",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a2357e-6ea4-7030-a464-660d8a2a1eb6",
@@ -23076,13 +23085,13 @@
       "description": "From [corridor's design](docs/corridor-design.md) §9. Work in the `solo-swe/corridor` repository, which the maintainer creates on GitHub (with the user: creating the repository is theirs).\n\n## Change\n- The Cargo project (library crate `corridor`, edition 2024, Apache-2.0), README with the crate's purpose and its security section's heading (filled by the security task), `LICENSE`.\n- CI on Linux, macOS and Windows: build, test, clippy with `-D warnings`, fmt, `cargo deny`, pinned as atm's CI pins (actions by SHA, runner images by version, a read-only token). This is CI work in a new repository: nothing in atm's own CI changes.\n- The toolchain pinned in `rust-toolchain.toml`, as atm's.\n\n## Done when\nCI is green on an empty library on all three platforms.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a2357b-dc78-7759-ba53-2f4dc71a508a"
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:43:33Z",
+      "updated_at": "2026-12-02T06:53:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23094,7 +23103,16 @@
       "sprint": "Corridor",
       "review": "async",
       "with": "user",
-      "number": 848
+      "number": 848,
+      "skipped_at": "2026-12-02T06:53:30Z",
+      "notes": [
+        {
+          "at": "2026-12-02T06:53:30Z",
+          "kind": "note",
+          "text": "Skipped: Moved to corridor’s own task list: the repository and scaffold are done, its CI is COR-2 in solo-swe/corridor",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a2357e-6ea4-7030-a464-660e728a6f1c",
@@ -23107,13 +23125,13 @@
       "description": "From [corridor's design](docs/corridor-design.md) §5 and §4 (the `Transport` trait), in `solo-swe/corridor`.\n\n## Change\n- The frame (`len: u32le · kind: u8 · stream: u32le · payload`) and its kinds HELLO, OPEN, MSG, DATA, CREDIT, END, RESET; the preamble `\\xFFCORRIDOR/1\\n` and skipping up to 64 KiB before it.\n- Streams: odd client IDs, increasing; at most 64 open; flow control with a 1 MiB credit window per direction; calls before bytes.\n- Limits: 4 MiB per MSG, 32 KiB per DATA frame.\n- The `Transport` trait (one duplex byte stream to a command) and `Local` (a child process, no SSH).\n\n## Tests\nGolden vectors for every frame kind; each limit at and past it; a sender over its credit is reset; interactive before bulk under load; the preamble after noise, at 64 KiB and past it. In memory, over duplex pipes.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a2357e-6ea4-7030-a464-660d8a2a1eb6"
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:53:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23124,7 +23142,16 @@
       ],
       "sprint": "Corridor",
       "review": "async",
-      "number": 849
+      "number": 849,
+      "skipped_at": "2026-12-02T06:53:30Z",
+      "notes": [
+        {
+          "at": "2026-12-02T06:53:30Z",
+          "kind": "note",
+          "text": "Skipped: Moved to corridor’s own task list: COR-3 in solo-swe/corridor",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a2357e-6ea4-7030-a464-660fc5d2c188",
@@ -23137,13 +23164,13 @@
       "description": "From [corridor's design](docs/corridor-design.md) §3.3, §3.4 and §6.3–§6.4, in `solo-swe/corridor`.\n\n## Change\n- `corridor::host::run` and the `Handle` trait (call, subscribe, bytes) with `Ctx`, `EventSink`, `ByteSink`, `RemoteError`.\n- `run` is a stdio main loop, never a server: it moves stdout to a private descriptor and points fd 1 at `/dev/null`, writes the preamble and HELLO (wire version, the protocol's `NAME` and `VERSION`, the host's version, OS, CPU, user, home), and returns when stdin ends.\n- Exit codes 0, 64, 65 (missing, the start command's), 70; pruning to the 3 most recently used versions at start.\n\n## Tests\nOver `Local` with a test protocol: each stream kind, a handler error, a print in the handler not reaching the wire, stdin closing mid-stream, pruning with 0, 3 and 5 versions present.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a2357e-6ea4-7030-a464-660e728a6f1c"
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:53:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23154,7 +23181,16 @@
       ],
       "sprint": "Corridor",
       "review": "async",
-      "number": 850
+      "number": 850,
+      "skipped_at": "2026-12-02T06:53:30Z",
+      "notes": [
+        {
+          "at": "2026-12-02T06:53:30Z",
+          "kind": "note",
+          "text": "Skipped: Moved to corridor’s own task list: COR-4 in solo-swe/corridor",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a2357e-6ea4-7030-a464-66109ac5efc9",
@@ -23167,13 +23203,13 @@
       "description": "From [corridor's design](docs/corridor-design.md) §3.2 and §7, in `solo-swe/corridor`.\n\n## Change\n- `corridor::Client` with its builder (`Target`, `HostProgram`), `call`, `subscribe`, `bytes`, `close`, and `state()` as a `tokio::sync::watch` of Connecting, Installing, AwaitingApproval, Connected, Reconnecting, Offline, Failed.\n- The closed error set (`LinkLost`, `HostKeyUnknown`, `HostKeyChanged`, `AuthFailed`, `TailscaleUnavailable`, `UnsupportedPlatform`, `InstallFailed`, `ProtocolMismatch`, `Remote`, `TooLarge`, `Canceled`).\n- Pipelined start; backoff 1 s doubling to 60 s with jitter; a `PING` every 30 s while idle; calls in flight fail with `LinkLost` and are never resent; subscriptions reopened, each yielding `Resubscribed`; `Failed` never retries on its own.\n\n## Tests\nOver `Local`: each state transition, a host killed mid-call (`LinkLost`) and mid-subscription (`Resubscribed`), a version mismatch, backoff timing with a paused clock.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a2357e-6ea4-7030-a464-660fc5d2c188"
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:53:31Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23184,7 +23220,16 @@
       ],
       "sprint": "Corridor",
       "review": "async",
-      "number": 851
+      "number": 851,
+      "skipped_at": "2026-12-02T06:53:31Z",
+      "notes": [
+        {
+          "at": "2026-12-02T06:53:31Z",
+          "kind": "note",
+          "text": "Skipped: Moved to corridor’s own task list: COR-5 in solo-swe/corridor",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a2357e-6ea4-7030-a464-6611a842ee66",
@@ -23197,13 +23242,13 @@
       "description": "From [corridor's design](docs/corridor-design.md) §4.1–§4.4, in `solo-swe/corridor`.\n\n## Change\n- `SystemSsh`: the system's `ssh` as a child process with `-T`, `BatchMode=yes`, keep-alives and `StrictHostKeyChecking=yes`; the fixed start command.\n- The `Route` trait (finding machines, trusting host keys, logging in, reading stderr) and `OpenSsh`: errors mapped from `ssh`'s exit and stderr to `AuthFailed`, `HostKeyUnknown { fingerprint }` (read with `ssh-keyscan`), `HostKeyChanged`; corridor's own known-hosts file as a second `UserKnownHostsFile`, written only after the app confirms; the user's `~/.ssh/known_hosts` never edited.\n\n## Tests\nThe built command for each option; the error mapping from recorded stderr; the known-hosts file written only on confirmation. Real SSH is the SSH test job's task.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a2357e-6ea4-7030-a464-66109ac5efc9"
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:53:31Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23214,7 +23259,16 @@
       ],
       "sprint": "Corridor",
       "review": "async",
-      "number": 852
+      "number": 852,
+      "skipped_at": "2026-12-02T06:53:31Z",
+      "notes": [
+        {
+          "at": "2026-12-02T06:53:31Z",
+          "kind": "note",
+          "text": "Skipped: Moved to corridor’s own task list: COR-6 in solo-swe/corridor",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a2357e-6ea4-7030-a464-661226f2931e",
@@ -23227,13 +23281,13 @@
       "description": "From [corridor's design](docs/corridor-design.md) §4.4, in `solo-swe/corridor`.\n\n## Change\n- Finding the `tailscale` CLI (on `PATH`, or the macOS app's bundle); `TailscaleUnavailable` without it.\n- The machine list from `tailscale status --json` (online, Tailscale SSH or not); machine names checked against a host-name pattern and passed as one argument, never through a shell.\n- The tailnet's host keys in a per-connection known-hosts file; `ProxyCommand` through `tailscale nc` in userspace networking.\n- The check-mode banner read from stderr: `AwaitingApproval { url }`, `https:` URLs only.\n\n## Tests\nA fake `tailscale` CLI printing recorded outputs (online and offline machines, with and without Tailscale SSH, userspace networking, no CLI); the approval banner from recorded stderr, a non-`https:` URL refused; the container sshd given the fake tailnet's host key for the connection itself (once the SSH test job exists).\n\n## By hand\nOn a real tailnet before corridor's first release with this route: an accept rule, a check rule (approve once, reconnect without a prompt), userspace networking. Note the results on the task.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a2357e-6ea4-7030-a464-6611a842ee66"
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:53:31Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23244,7 +23298,16 @@
       ],
       "sprint": "Corridor",
       "review": "async",
-      "number": 853
+      "number": 853,
+      "skipped_at": "2026-12-02T06:53:31Z",
+      "notes": [
+        {
+          "at": "2026-12-02T06:53:31Z",
+          "kind": "note",
+          "text": "Skipped: Moved to corridor’s own task list: COR-7 in solo-swe/corridor",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a2357e-6ea4-7030-a464-661360d58912",
@@ -23257,14 +23320,14 @@
       "description": "From [corridor's design](docs/corridor-design.md) §6.1–§6.3, in `solo-swe/corridor`.\n\n## Change\n- On exit 65: `uname -sm`, the matching build from `HostProgram` (`bundled`, `release` with `SHA256SUMS`, `existing` with `--corridor-version`).\n- The upload: fixed commands only (the version and app name matching `^[a-z0-9][a-z0-9.-]{0,63}$`), `umask 077`, the binary on stdin to `<app>-<version>.part`, its sha256 checked on the remote, `chmod 700`, `--version` run, then the rename. The folder `$XDG_DATA_HOME/<app>/corridor/`.\n- `Installing` with its progress.\n\n## Tests\nOver `Local` with a temporary home: missing then installed, a wrong checksum refused, a cut upload leaving only a `.part`, a wrong architecture caught by `--version`, a name or version outside the pattern refused before any command, `existing` used when its version matches.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a2357e-6ea4-7030-a464-660fc5d2c188",
         "01a2357e-6ea4-7030-a464-6611a842ee66"
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:53:31Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23275,7 +23338,16 @@
       ],
       "sprint": "Corridor",
       "review": "async",
-      "number": 854
+      "number": 854,
+      "skipped_at": "2026-12-02T06:53:31Z",
+      "notes": [
+        {
+          "at": "2026-12-02T06:53:31Z",
+          "kind": "note",
+          "text": "Skipped: Moved to corridor’s own task list: COR-8 in solo-swe/corridor",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a2357e-6ea4-7030-a464-661432b9eac3",
@@ -23288,14 +23360,14 @@
       "description": "From [corridor's design](docs/corridor-design.md) §10, in `solo-swe/corridor`'s CI (a CI change, so a task of its own).\n\n## Change\nAn OpenSSH server in a container, its image pinned by digest, on the Linux job only, and the real-SSH tests against it: an unknown key gives a fingerprint, a confirmed key connects, a changed key stops, a password-only account fails with `AuthFailed`, the install over real `ssh`, stopping the container gives `Reconnecting` and starting it again reconnects. macOS and Windows run everything but these.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a2357e-6ea4-7030-a464-6611a842ee66",
         "01a2357e-6ea4-7030-a464-661360d58912"
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:53:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23306,7 +23378,16 @@
       ],
       "sprint": "Corridor",
       "review": "async",
-      "number": 855
+      "number": 855,
+      "skipped_at": "2026-12-02T06:53:32Z",
+      "notes": [
+        {
+          "at": "2026-12-02T06:53:32Z",
+          "kind": "note",
+          "text": "Skipped: Moved to corridor’s own task list: COR-9 in solo-swe/corridor",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a2357e-6ea4-7030-a464-66156b153ab9",
@@ -23319,7 +23400,7 @@
       "description": "From [corridor's design](docs/corridor-design.md) §8, in `solo-swe/corridor`.\n\n## Change\n- The README's security section: each rule of §8 with the test that checks it.\n- The version to 0.1.0 and a changelog entry. Publishing to crates.io is the maintainer's (with the user, from their own account).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a2357e-6ea4-7030-a464-66109ac5efc9",
         "01a2357e-6ea4-7030-a464-6611a842ee66",
@@ -23329,7 +23410,7 @@
       ],
       "files": [],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:53:32Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23341,7 +23422,16 @@
       "sprint": "Corridor",
       "review": "async",
       "with": "user",
-      "number": 856
+      "number": 856,
+      "skipped_at": "2026-12-02T06:53:32Z",
+      "notes": [
+        {
+          "at": "2026-12-02T06:53:32Z",
+          "kind": "note",
+          "text": "Skipped: Moved to corridor’s own task list: COR-10 in solo-swe/corridor",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a2357e-6ea4-7030-a464-66166f09ece9",
@@ -23356,8 +23446,8 @@
       "use_cases": [],
       "status": "todo",
       "dependencies": [
-        "01a2357e-6ea4-7030-a464-66109ac5efc9",
-        "01a2357e-6ea4-7030-a464-6611a842ee66"
+        "f74be132:01a23587-2d96-73e1-9956-ae9ca920b0d4",
+        "f74be132:01a23587-2d96-73e1-9956-ae9d7df338bf"
       ],
       "files": [
         "crates/atm-corridor-protocol/",
@@ -23365,7 +23455,7 @@
         "deny.toml"
       ],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-02T06:53:18Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23392,7 +23482,7 @@
       "status": "todo",
       "dependencies": [
         "01a2357e-6ea4-7030-a464-66166f09ece9",
-        "01a2357e-6ea4-7030-a464-661360d58912"
+        "f74be132:01a23587-2d96-73e1-9956-ae9f8282d4bc"
       ],
       "files": [
         "crates/atm-cli/src/commands/",
@@ -23401,7 +23491,7 @@
         "docs/agent/"
       ],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:43:33Z",
+      "updated_at": "2026-12-02T06:53:18Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
