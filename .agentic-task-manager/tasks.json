@@ -2156,7 +2156,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 867,
+    "next_number": 878,
     "review": "async"
   },
   "tasks": [
@@ -21446,7 +21446,7 @@
       "description": "From inbox IN-19 (Hakan): in the atm app, add projects to a workspace and remove them, and some of those projects can be on another machine, reached over SSH, through the bridge crate (its design comes first).\n\nOn the web nothing changes: each `atm serve` serves the projects on its own host.\n\n## The design covers\n- Adding and removing projects in a workspace in the app (local and remote), building on [ADR-003](docs/adr/ADR-003-workspaces.md) and the sidebar's workspaces (ATM-792).\n- A remote project: how it's added (host, user, path), what runs on the remote host (atm itself, or the bridge talking to it), and which of atm's operations go over the connection (the tasks, changes as they happen, documents, reviews).\n- The connection's states in the UI (connecting, offline, the bridge being installed or updated), and a project that's offline.\n- Security: what the remote side may ask of the app and the other way round, alongside the bridge's design. An entry for `docs/security-architecture.md`.\n\nA design doc in `docs/`, with wireframes (the wireframe pack) for adding a remote project and its states, and questions for Hakan; then propose the implementation tasks.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a22eb3-e1a0-7315-85b2-a617c579bafa"
       ],
@@ -21454,9 +21454,9 @@
         "docs/remote-projects-design.md"
       ],
       "created_at": "2026-11-30T23:04:30Z",
-      "updated_at": "2026-12-02T07:30:41Z",
+      "updated_at": "2026-12-02T07:32:52Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
           "sprint": "Workspaces and Designs",
@@ -21487,11 +21487,17 @@
           "kind": "note",
           "text": "Approved: in CR-243 (round 3)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-02T07:32:52Z",
+          "kind": "outcome",
+          "text": "Design approved in CR-243 round 3: docs/remote-projects-design.md. Its 11 tasks are ATM-867 to ATM-877 in ATM Remote Projects; corridor’s Target::host is COR-IN-1.",
+          "by": "claude:c8e6a7cf"
         }
       ],
       "started_at": "2026-12-02T07:14:28Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "7d4a46d3bed85c6aa227094b99837ac63754c252",
+      "commit": "9d8373f2a68e13aace4ae10981117822df68a624",
       "code_reviews": [
         {
           "id": "01a2359d-a9d4-709d-b5af-f7c849f3e81c",
@@ -21499,8 +21505,15 @@
         }
       ],
       "review_requested_at": "2026-12-02T07:17:34Z",
-      "review_state": "approved",
-      "reviewed_at": "2026-12-02T07:30:41Z"
+      "reviews": [
+        {
+          "from": "2026-12-02T07:17:34Z",
+          "to": "2026-12-02T07:30:41Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-02T07:32:52Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a22eef-fbfd-761c-92a6-ee36de3db372",
@@ -23818,6 +23831,416 @@
       "number": 866,
       "components": [
         "dashboard"
+      ]
+    },
+    {
+      "id": "01a235ab-7bcf-73fc-8f49-14058415bf1c",
+      "name": "Machines and remote workspace entries in atm-lib",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "workspaces"
+      ],
+      "description": "From [the remote projects design](docs/remote-projects-design.md) §2.\n\n## Change\n- `machines.json` in atm's state folder: `id` (letters, digits, `-`, at most 32, unique), `name`, `host`, optional `user` and `port`, the `route` found (`ssh` or `tailscale`), `added_at`; written atomically under the folder's lock. No credentials, no host keys.\n- A workspace's `projects` gain two entry kinds: one remote project (`machine`, `id`, `name`, `path`, keyed by machine and path) and all of a machine's (`machine`, `all: true`).\n- atm-lib operations to list, add, rename and remove machines and remote entries; removing a machine removes its entries from every workspace.\n- The schemas, multi-project-api.md §5 and a note in ADR-003.\n\n## Tests\nUnit tests for each check (an ID outside the pattern, a duplicate, a host, user or port that isn't one), each entry kind, removing a machine with entries in several workspaces. An older atm's reading of a file with the new entries skips them (checked against the current reader before the change).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/",
+        "crates/atm-common/schema/",
+        "docs/multi-project-api.md",
+        "docs/adr/ADR-003-workspaces.md"
+      ],
+      "created_at": "2026-12-02T07:32:40Z",
+      "updated_at": "2026-12-02T07:32:43Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "ATM Remote Projects",
+          "from": "2026-12-02T07:32:40Z"
+        }
+      ],
+      "sprint": "ATM Remote Projects",
+      "review": "async",
+      "number": 867,
+      "components": [
+        "api",
+        "docs"
+      ]
+    },
+    {
+      "id": "01a235ab-7bcf-73fc-8f49-14065d6104bd",
+      "name": "The app's machine commands, and project commands answering for remote projects",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote"
+      ],
+      "description": "From [the remote projects design](docs/remote-projects-design.md) §7.\n\n## Change\n- Tauri commands `list_machines`, `add_machine`, `rename_machine`, `remove_machine`, `machine_projects`, `add_remote_projects`, each an atm-lib call on the user's action (I27's row in `docs/security-architecture.md`); `build.rs`'s manifest and the bindings.\n- The project commands (`project_tasks`, `document`, reviews, inbox, …) answer for a remote project through its machine's corridor client (ATM-859), with the same views.\n- The connection's state as an event per machine.\n\n## Tests\nEach command with a fake atm-lib and a fake client: each answer and refusal; a remote project's command routed to its machine.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a235ab-7bcf-73fc-8f49-14058415bf1c",
+        "01a2357e-6ea4-7030-a464-661847b72354"
+      ],
+      "files": [
+        "app/src-tauri/src/",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-02T07:32:40Z",
+      "updated_at": "2026-12-02T07:32:44Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "ATM Remote Projects",
+          "from": "2026-12-02T07:32:40Z"
+        }
+      ],
+      "sprint": "ATM Remote Projects",
+      "review": "async",
+      "number": 868,
+      "components": [
+        "docs"
+      ]
+    },
+    {
+      "id": "01a235ab-7bcf-73fc-8f49-1407b1ae9c01",
+      "name": "The Add machine dialog",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "ux"
+      ],
+      "description": "From [the remote projects design](docs/remote-projects-design.md) §3.2 and §3.3.\n\n## Change\n- Host, user (optional) and port (optional); suggestions under the host field from the tailnet and `~/.ssh/config`, each asked once with a limit of about 300 ms, left out silently when missing or slow.\n- The route found by corridor's `Target::host` (corridor's COR-IN-1), never chosen by the user.\n- The first connection's steps in place: confirming an unknown host key's fingerprint, the approval page for Tailscale's check mode, setting atm up with its progress; each failure with what to do.\n- Bits UI dialog, design tokens.\n\n## Tests\nComponent tests for each step and failure with a stubbed app API; suggestions arriving late or never.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a235ab-7bcf-73fc-8f49-14065d6104bd"
+      ],
+      "files": [
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-02T07:32:40Z",
+      "updated_at": "2026-12-02T07:32:44Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "ATM Remote Projects",
+          "from": "2026-12-02T07:32:40Z"
+        }
+      ],
+      "sprint": "ATM Remote Projects",
+      "review": "async",
+      "number": 869,
+      "components": [
+        "dashboard"
+      ]
+    },
+    {
+      "id": "01a235ab-7bcf-73fc-8f49-1408d9b34020",
+      "name": "Choosing a machine's projects, and From another machine in Add project",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "ux"
+      ],
+      "description": "From [the remote projects design](docs/remote-projects-design.md) §3.1 and §3.4.\n\n## Change\n- *Add project…* (the Workspaces screen's popover, ATM-844) gains *From another machine…* and the list of machines already added, in the app only.\n- Choosing projects: *All projects on <machine>, now and later*, or a checklist of its projects (one already in the workspace shown checked and disabled); a machine with none says how atm registers one there.\n\n## Tests\nComponent tests: all, some, none to choose, one already there; the webapp without the entry.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a235ab-7bcf-73fc-8f49-1407b1ae9c01",
+        "01a2353b-14d9-76fc-ad62-95b9d2ecfef3"
+      ],
+      "files": [
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-02T07:32:40Z",
+      "updated_at": "2026-12-02T07:32:45Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "ATM Remote Projects",
+          "from": "2026-12-02T07:32:40Z"
+        }
+      ],
+      "sprint": "ATM Remote Projects",
+      "review": "async",
+      "number": 870,
+      "components": [
+        "dashboard"
+      ]
+    },
+    {
+      "id": "01a235ab-7bcf-73fc-8f49-140962f608c8",
+      "name": "Remote projects in the shell: marks, states and the offline page",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "ux"
+      ],
+      "description": "From [the remote projects design](docs/remote-projects-design.md) §5.1 and §5.2.\n\n## Change\n- `ATM @ build-box` with the machine's icon wherever a project's name shows (tabs, the project chooser, cards, lanes, search).\n- The states: a quiet *Connecting…* line, the approval banner, *offline · retrying in N s* with *Retry now*, the failure page; the last answer kept in memory only, dimmed and read-only; a change in flight that may not have been made says so and reloads.\n- *Show in Finder* and *Open in editor* become *Copy path on <machine>*; a link to a file outside the project doesn't open.\n\n## Tests\nComponent tests for each state; an e2e spec with the app API stubbed for a remote project.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a235ab-7bcf-73fc-8f49-14065d6104bd"
+      ],
+      "files": [
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-02T07:32:40Z",
+      "updated_at": "2026-12-02T07:32:45Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "ATM Remote Projects",
+          "from": "2026-12-02T07:32:40Z"
+        }
+      ],
+      "sprint": "ATM Remote Projects",
+      "review": "async",
+      "number": 871,
+      "components": [
+        "dashboard"
+      ]
+    },
+    {
+      "id": "01a235ab-7bcf-73fc-8f49-140a2d9cafc7",
+      "name": "Addresses for remote projects",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "remote"
+      ],
+      "description": "From [the remote projects design](docs/remote-projects-design.md) §5.3: `/projects/<id>@<machine>/…` read and written by `dashboard/src/lib/address.ts` (`PAGE_PATH`), and accepted by atm-api's `pages.rs`; multi-project-api.md §2.7 updated. A link to a machine that isn't listed opens a page saying so, with *Add a machine*.\n\n## Tests\nUnit tests of reading and writing the addresses (with and without a workspace prefix, a machine ID outside the pattern refused); `pages.rs` tests; an e2e spec following such a link.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a235ab-7bcf-73fc-8f49-140962f608c8"
+      ],
+      "files": [
+        "dashboard/src/lib/address.ts",
+        "crates/atm-api/src/pages.rs",
+        "docs/multi-project-api.md"
+      ],
+      "created_at": "2026-12-02T07:32:40Z",
+      "updated_at": "2026-12-02T07:32:46Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "ATM Remote Projects",
+          "from": "2026-12-02T07:32:40Z"
+        }
+      ],
+      "sprint": "ATM Remote Projects",
+      "review": "async",
+      "number": 872,
+      "components": [
+        "dashboard",
+        "api",
+        "docs"
+      ]
+    },
+    {
+      "id": "01a235ab-7bcf-73fc-8f49-140bd8abaf00",
+      "name": "Views across projects with remote ones",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "remote"
+      ],
+      "description": "From [the remote projects design](docs/remote-projects-design.md) §5.4: the Projects overview, the Board, Agents, Progress, the timeline and search merge each machine's answers with the local projects; an offline machine's projects are left out with a line saying so.\n\n## Tests\nComponent and e2e tests with one local and two remote projects, one machine offline.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a235ab-7bcf-73fc-8f49-140962f608c8"
+      ],
+      "files": [
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-02T07:32:40Z",
+      "updated_at": "2026-12-02T07:32:46Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "ATM Remote Projects",
+          "from": "2026-12-02T07:32:40Z"
+        }
+      ],
+      "sprint": "ATM Remote Projects",
+      "review": "async",
+      "number": 873,
+      "components": [
+        "dashboard"
+      ]
+    },
+    {
+      "id": "01a235ab-7bcf-73fc-8f49-140c44a7e25d",
+      "name": "The Workspaces screen's machines, and removing a machine",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "remote",
+        "workspaces",
+        "ux"
+      ],
+      "description": "From [the remote projects design](docs/remote-projects-design.md) §4 and §6: a *Machines* section under the workspaces on the Workspaces screen (ATM-844), each machine's connection (route, atm version, platform), *Reconnect* (which finds the route again), *Rename*, the workspaces using it, and *Remove machine…* with its confirmation (its entries leave every workspace, its host key is forgotten, and it says how to delete atm's files on the machine).\n\n## Tests\nComponent tests for each part; removing a machine used in two workspaces.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a235ab-7bcf-73fc-8f49-14065d6104bd",
+        "01a2353b-14d9-76fc-ad62-95b9d2ecfef3"
+      ],
+      "files": [
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-02T07:32:40Z",
+      "updated_at": "2026-12-02T07:32:47Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "ATM Remote Projects",
+          "from": "2026-12-02T07:32:40Z"
+        }
+      ],
+      "sprint": "ATM Remote Projects",
+      "review": "async",
+      "number": 874,
+      "components": [
+        "dashboard"
+      ]
+    },
+    {
+      "id": "01a235ab-7bcf-73fc-8f49-140dd248ca1e",
+      "name": "The webapp lists remote entries",
+      "type": "feature",
+      "priority": "P3",
+      "labels": [
+        "remote"
+      ],
+      "description": "From [the remote projects design](docs/remote-projects-design.md) §8: `atm serve` lists a workspace's remote entries as *on <machine>: open it in the app*, without their pages, and connects nowhere. The workspace routes' answers carry the entry's machine.\n\n## Tests\nRoute tests with a workspace holding remote entries; an e2e spec in the webapp.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a235ab-7bcf-73fc-8f49-14058415bf1c"
+      ],
+      "files": [
+        "crates/atm-api/src/routes/workspaces.rs",
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-02T07:32:40Z",
+      "updated_at": "2026-12-02T07:32:48Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "ATM Remote Projects",
+          "from": "2026-12-02T07:32:40Z"
+        }
+      ],
+      "sprint": "ATM Remote Projects",
+      "review": "async",
+      "number": 875,
+      "components": [
+        "dashboard",
+        "api"
+      ]
+    },
+    {
+      "id": "01a235ab-7bcf-73fc-8f49-140ee2133b18",
+      "name": "The atm machine commands",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "remote",
+        "cli"
+      ],
+      "description": "From [the remote projects design](docs/remote-projects-design.md) §8.\n\n## Change\n- `atm machine list [--json]`, `atm machine add <host> [--user] [--port] [--name]` (connects, finds the route, confirms an unknown host key's fingerprint on the terminal, sets atm up, prints a check-mode approval URL), `atm machine projects <machine>`, `atm machine rename`, `atm machine remove`.\n- `atm workspace add-project --machine <machine> (<id> | --all) [<workspace>]`; `atm workspace projects` lists remote entries with their machine.\n- The same atm-lib calls as the app's commands. `docs/agent/` lists them as the user's to run (no skill pre-approves them).\n\n## Tests\nCLI scenarios for list, rename, remove and the workspace commands (with a fake connection for add and projects); unit tests of the argument checks.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a235ab-7bcf-73fc-8f49-14058415bf1c",
+        "01a2357e-6ea4-7030-a464-661847b72354"
+      ],
+      "files": [
+        "crates/atm-cli/src/commands/",
+        "docs/agent/",
+        "tests/scripts/"
+      ],
+      "created_at": "2026-12-02T07:32:40Z",
+      "updated_at": "2026-12-02T07:32:48Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "ATM Remote Projects",
+          "from": "2026-12-02T07:32:40Z"
+        }
+      ],
+      "sprint": "ATM Remote Projects",
+      "review": "async",
+      "number": 876,
+      "components": [
+        "cli",
+        "docs"
+      ]
+    },
+    {
+      "id": "01a235ab-7bcf-73fc-8f49-140f487234dd",
+      "name": "Security: machines and remote projects",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "remote"
+      ],
+      "description": "From [the remote projects design](docs/remote-projects-design.md) §9: the entry *machines and remote projects* in `docs/security-architecture.md`, with its checks: host, user and port validated and passed to `ssh` as separate arguments; nothing remote written to disk; remote document links staying in their project; suggestions as data.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a235ab-7bcf-73fc-8f49-14065d6104bd",
+        "01a235ab-7bcf-73fc-8f49-140962f608c8",
+        "01a235ab-7bcf-73fc-8f49-140ee2133b18"
+      ],
+      "files": [
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-02T07:32:40Z",
+      "updated_at": "2026-12-02T07:32:49Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "ATM Remote Projects",
+          "from": "2026-12-02T07:32:40Z"
+        }
+      ],
+      "sprint": "ATM Remote Projects",
+      "review": "async",
+      "number": 877,
+      "components": [
+        "docs"
       ]
     }
   ]

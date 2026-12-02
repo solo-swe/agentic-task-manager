@@ -2,12 +2,12 @@
 id = "01a2359d-a9d4-709d-b5af-f7c849f3e81c"
 number = 243
 title = "Design: remote projects in the app"
-status = "open"
+status = "approved"
 tasks = ["ATM-822"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T07:17:34Z
-updated = 2026-12-02T07:29:02Z
+updated = 2026-12-02T07:30:41Z
 +++
 
 The UX for remote projects, on top of atm over corridor (CR-240): machines, remote projects in workspaces, the screens and the states.
