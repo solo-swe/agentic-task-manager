@@ -7,51 +7,41 @@ tasks = ["ATM-844"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T17:19:56Z
-updated = 2026-12-02T17:19:56Z
+updated = 2026-12-02T18:49:36Z
 +++
 
-The Workspaces screen (docs/workspaces-sidebar-design.md §5.1, §5.1.1): every workspace, the same page in the app's two layouts and the webapp.
+Round 2: the screen reworked after the review's four points.
 
 ## What changed
-- **The page** at `/workspaces`. `?w=<id>` selects a workspace (else the one shown), `&add` opens its Add project…, and `?draft` starts a new one. It is wired where `/new` is: the server's pages (`pages.rs`), the app's deep links (`links.rs`), the dashboard's address and routes, `App.svelte`, and the e2e server. The flag is `draft`, not `new`, which is the New Tab page's path key; the Workspaces menu's addresses (ATM-846) use it too.
-- **Left:** every workspace in the user's order, by its mark and name, with its project count and "active" on the one shown. Drag one, or Alt+↑/↓, to move it. New workspace sits at the bottom.
-- **Right, a workspace** (`WorkspaceEditor.svelte`):
-  - **Make active** (disabled for the active one). In project-focused and the webapp the screen stays, now in that workspace (`/w/<w>/workspaces?w=<w>`). Tab-focused, the window switches to that workspace's tabs, as the switcher does.
-  - **Its look:** name, icon and color, each saved as it changes.
-  - **Its projects:** a missing one is marked. Remove appears on hover or focus.
-  - **Add project…:** the projects other workspaces list that this one doesn't (not missing), each added by its ID there.
-  - **Remove missing projects:** in the app; the webapp shows it disabled, as there is no server route.
-  - **Delete workspace…:** not for `default`.
-  - **Confirmations:** Remove and Delete ask first, saying folders and tasks stay, and how many projects a workspace lists. Each also says how many of its open and pinned tabs in this window will close; on Confirm they close.
-- **Right, a new workspace** (`WorkspaceDraft.svelte`):
-  - The name is focused and required. It must be unique by the ID it makes or another workspace's name; the ID is the name in lowercase, other characters made `-`.
-  - The icon is empty, so the mark shows the initial. The color follows the first unused one until you pick.
-  - Projects to add are optional.
-  - **Create** makes it, adds those picked, and makes it active. **Cancel** drops it; nothing is written before Create.
-- **A new read for the screen:** `GET /api/v2/workspaces/<w>/members` and the app's `workspace_members`.
-  - They return a workspace's entries (ID, name, folder, missing) through atm-lib's new `Workspace::members`.
-  - Unlike `…/<w>/projects` they don't mark the workspace opened, and they read no task data beyond whether the task file is there.
-  - `atm-db`'s `is_missing` is now public for it.
-- **Client:** `api/workspace-changes.ts` sends the changes, through the app's commands or the server's routes with the session token, and reads the members. `workspace-screen.ts` holds the rules: IDs, draft problems, colors, drop order, known projects, tabs closing.
-- **Docs:** `multi-project-api.md` (§2.7's page, §2.8's members read); `security-architecture.md` (I11's v2 reads, I27, and an entry).
-
-## Tests
-- **Unit:**
-  - `workspace-screen.test.ts`: IDs, draft problems, the first unused color, drop and step order, known projects, the tabs a removal closes.
-  - `address.test.ts`: the screen's address read back and written.
-- **Component** (`WorkspacesPage.component.test.ts`, 13):
-  - the list, the active one, Make active, the look's saves;
-  - removing and deleting after asking, `default` without Delete;
-  - adding a known project; the webapp's disabled prune and no folder way;
-  - Alt+arrows; an unknown workspace;
-  - the draft: focused, no name, a duplicate name, the suggested color, Create with a project, Cancel.
-- **Rust:** the members route (listed, not opened, 304, 404); the app's command answering the route's and moving no `recent.json`; `pages.rs` and `links.rs` take `/workspaces`.
-- **e2e** (`workspaces-screen.spec.ts`): create with a project, add then remove, change the look then delete, move with Alt+↑. The e2e harness now plays the workspaces' writes and members.
-- **Checks:** clippy, the crates' tests, the CLI suite, the check, 2596 unit tests and the full functional e2e (733) pass.
+- **The look, in place:**
+  - The form fields are gone.
+  - The head shows the workspace's mark, large, and its name as the title.
+  - A click on the mark opens its colors (None and the eight) and its icons (its initial and 24 emoji). One click picks one, saved at once; the menu stays open for the other.
+  - The pen beside the title edits the name in place. Enter or leaving the box saves it, and Escape leaves it as it was.
+  - A new workspace looks the same: its name in the title's place, focused, and its mark picked the same way. Create and Cancel sit where Make active and Delete are.
+- **Delete:**
+  - Its dialog and Remove's are now drawn at the end of the page's body (`Dialog`'s new `portal`), as the review popup was in ATM-863. Before, they were drawn inside the main area.
+  - I couldn't reproduce the failure here: the old e2e passed in Chromium. So the delete test now also runs in WebKit (`@webkit`), and a new test deletes the workspace the window shows, with a project in it.
+  - The Delete button no longer shares its ID with the dialog's elements.
+- **The space:**
+  - The list runs down the left of the whole main area, with a border, each workspace's mark and name over its count.
+  - The workspace takes the rest of the width: a head band, then its projects as cards across it, each with its name, its folder, "missing" when gone, and Remove on hover.
+  - Make active shows only when the window doesn't show the workspace; otherwise the head says "Active in this window".
+  - The new workspace's projects are cards too, picked by a click.
+- **Add project:**
+  - It is now one menu under the button: projects atm knows, then **a folder**.
+  - In the app, you type the folder's path and press Add. A folder with a project joins. A folder with none asks first, naming it ("… has no atm project yet. Set one up there?"), and Set up runs `atm db init`'s work there and adds it.
+  - The webapp says a folder is added in the app; the server has no route that takes a path, by design (security doc, ATM-841).
+  - When every known project is in already, the menu says so, and the folder way is still there.
 
 ## Not here
-- **A folder as a project:** the commands and the server are ready (ATM-840), but the app has no native folder picker. That needs `tauri-plugin-dialog`, a new dependency (asked in CR-251). On your yes, Add project… gets "A folder…" in the app, with the set-up confirmation.
-- **Show in Finder:** the app opens only web and mail links today (`open_url`). Showing a folder needs the opener's reveal, a new permission to decide on.
+- **A native folder picker** (a Choose… button) needs `tauri-plugin-dialog`, a new dependency. On your yes it goes next to the path box, and hands the same command the same path.
 
-## To check
-- How the screen looks in each layout. In tab-focused, Make active and Create switch to the workspace's tabs, so the screen stays in the old workspace's tab. Is that right, or should the screen follow?
+## Tests
+- **Component:**
+  - `WorkspacesPage.component.test.ts`: rename in place (Enter, Escape, no change), picking the color and icons from the mark, the active one's badge, Add's "every project is in" and the empty workspace.
+  - The draft's mark and its picked look.
+  - New `WorkspaceAddProject.component.test.ts`: a folder by its path in the app, set up only after the confirmation, and a refusal.
+- **Unit:** new `workspace-changes.test.ts`: the folder's commands, their answers, and that the browser or a `..` ID sends nothing.
+- **e2e:** `workspaces-screen.spec.ts` updated, with the delete test in WebKit too and the new test of deleting the shown workspace.
+- **Checks:** the check, 2615 unit tests, and the full functional e2e with WebKit (675) pass.

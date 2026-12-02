@@ -7,7 +7,7 @@ tasks = ["ATM-846"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T17:00:58Z
-updated = 2026-12-02T17:00:58Z
+updated = 2026-12-02T18:37:49Z
 +++
 
 The Workspaces menu in the app's menu bar, and each workspace's mark and name in the title bar's switcher (docs/workspaces-sidebar-design.md §6, §7).
