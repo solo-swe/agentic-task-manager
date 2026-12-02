@@ -1,0 +1,71 @@
+{
+  "number": 4,
+  "kind": {
+    "kind": "commits",
+    "base": "22dabdd5899994f9ad8d99c2f2d9779b0c55b04f",
+    "head": "7d6736d906b0dce3fe9c8dd9ddb0a72b2cba4651",
+    "commits": [
+      "4aa3bb1016e33fba5143ccc200b36547cbf5406b",
+      "7d6736d906b0dce3fe9c8dd9ddb0a72b2cba4651"
+    ]
+  },
+  "files": [
+    {
+      "path": "dashboard/src/app.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/app-tabs.svelte.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/ui/Dialog.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/workspaces/WorkspaceEditor.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/routes/+layout.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/app.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/helpers.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/workspaces-screen.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/WorkspacesPage.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/app-tabs.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/workspaces-sidebar-design.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-12-02T22:15:53Z"
+}

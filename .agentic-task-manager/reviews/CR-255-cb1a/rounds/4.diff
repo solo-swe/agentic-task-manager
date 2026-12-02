@@ -1,0 +1,566 @@
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 1aa773ab..961a1c4d 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -1580,6 +1580,21 @@ button.menu-trigger:hover,
+ .workspace-button.danger.quiet:hover {
+   border-color: var(--red);
+ }
++/* Remove and Delete asked in place (ATM-844): under the project's card, under the workspace's head */
++.workspace-confirm {
++  background: var(--surface2);
++  border: 1px solid var(--red);
++  border-radius: var(--radius-md);
++  font-size: var(--text-sm);
++  margin-top: var(--space-3);
++  padding: var(--space-4) var(--space-5);
++}
++.workspace-confirm p {
++  margin: 0;
++}
++.workspace-confirm .workspace-actions {
++  margin-top: var(--space-3);
++}
+ .workspace-problem {
+   color: var(--red);
+   font-size: var(--text-sm);
+diff --git a/dashboard/src/lib/app-tabs.svelte.ts b/dashboard/src/lib/app-tabs.svelte.ts
+index 3cf2fad8..6443ce40 100644
+--- a/dashboard/src/lib/app-tabs.svelte.ts
++++ b/dashboard/src/lib/app-tabs.svelte.ts
+@@ -7,14 +7,16 @@
+ // the tab-focused layout the window shows one workspace's tabs at a time (`perWorkspace`), and switching shows the
+ // other's, as it left them, closing nothing. **Pinned tabs belong to the workspace:** the app shares them between its
+ // windows (`onPins` reports a change, `syncPins` takes one from another window). **Open tabs belong to the window.**
+-import { addressParams, withWorkspace, workspaceOf } from './address';
++import { addressParams, namesNewTab, withWorkspace, workspaceOf } from './address';
+ import type { KeptTabs } from './api/shell';
+ import type { HistoryEntry, TabHistory } from './navigation';
+ 
+ /** The workspace an address without `/w/<w>` is in */
+ const DEFAULT_WORKSPACE = 'default';
+-/** Where a tab opened for a workspace with none shown starts: New Tab, in that workspace (ATM-842) */
++/** Where a tab opened for a workspace with none shown starts, in that workspace (ATM-842): New Tab, tab-focused; All
++ * projects' Overview, project-focused, as + opens there (ATM-844) */
+ const NEW_TAB = '/new';
++const ALL_PROJECTS = '/projects';
+ 
+ /** The pinned tabs as the app shares them between its windows (ATM-842): each workspace's addresses, in order */
+ export type Pins = Record<string, string[]>;
+@@ -122,7 +124,7 @@ export class AppTabs implements TabHistory {
+       this.#rememberPins();
+       if (!chosen) {
+         // Nothing in the workspace shown: New Tab there
+-        return this.append(withWorkspace(NEW_TAB, this.workspace));
++        return this.append(withWorkspace(this.#blank, this.workspace));
+       }
+       this.active = chosen.id;
+       this.#save();
+@@ -293,7 +295,7 @@ export class AppTabs implements TabHistory {
+     this.workspace = id;
+     const shown = this.shown;
+     const tab = shown.find((t) => t.id === this.#activeIn[id]) ?? shown[0];
+-    return tab ? this.select(tab.id) : this.append(withWorkspace(NEW_TAB, id));
++    return tab ? this.select(tab.id) : this.append(withWorkspace(this.#blank, id));
+   }
+ 
+   /** The tab `step` places after the active one (−1 before), round the end, among those shown: its address, to go to */
+@@ -325,7 +327,7 @@ export class AppTabs implements TabHistory {
+       return undefined;
+     }
+     const shown = this.shown;
+-    if (shown.length === 0) return this.append(withWorkspace(NEW_TAB, this.workspace));
++    if (shown.length === 0) return this.append(withWorkspace(this.#blank, this.workspace));
+     return this.select(shown[Math.min(Math.max(at, 0), shown.length - 1)].id);
+   }
+ 
+@@ -408,6 +410,29 @@ export class AppTabs implements TabHistory {
+     this.#save();
+   }
+ 
++  /** Where a tab with nothing chosen yet starts in this layout */
++  get #blank(): string {
++    return this.perWorkspace ? NEW_TAB : ALL_PROJECTS;
++  }
++
++  /** Project-focused, New Tab's chooser is the tab-focused layout's (ATM-844): each tab at it (kept from that layout, or
++   * left there when the layout changed) goes to All projects' Overview in its workspace, as + opens there. The active
++   * one's new address, to go to; none when it didn't move */
++  leaveNewTabs(): string | null {
++    if (this.perWorkspace) return null;
++    let moved = false;
++    for (const tab of this.tabs) {
++      if (!namesNewTab(tab.address)) continue;
++      const address = withWorkspace(ALL_PROJECTS, tabWorkspace(tab));
++      tab.address = address;
++      tab.history.entries[tab.history.at] = { ...tab.history.entries[tab.history.at], address };
++      moved ||= tab.id === this.active;
++    }
++    if (moved) this.#moved();
++    else this.#save();
++    return moved ? this.current!.address : null;
++  }
++
+   /** Tab `tab` is now shown: its workspace is the window's */
+   #show(tab: AppTab) {
+     this.active = tab.id;
+diff --git a/dashboard/src/lib/ui/Dialog.svelte b/dashboard/src/lib/ui/Dialog.svelte
+index 545dacd2..cc9db07f 100644
+--- a/dashboard/src/lib/ui/Dialog.svelte
++++ b/dashboard/src/lib/ui/Dialog.svelte
+@@ -21,14 +21,9 @@
+      * scrolled, the title compacts, as the dashboard's title bar does.
+      */
+     scrollItem?: string;
+-    /**
+-     * Drawn at the end of the page's body rather than where it is written: for a dialog of a page in the main area
+-     * (the Workspaces screen's, ATM-844), so nothing around that page can hide or clip it
+-     */
+-    portal?: boolean;
+   }
+ 
+-  let { id, title, open, onclose, children, scrollItem, portal = false }: Props = $props();
++  let { id, title, open, onclose, children, scrollItem }: Props = $props();
+ 
+   let closeButton = $state<HTMLButtonElement>();
+   /** The content has scrolled: the title compacts */
+@@ -36,14 +31,6 @@
+ </script>
+ 
+ <Dialog.Root {open} onOpenChange={(next) => !next && onclose()}>
+-  {#if portal}
+-    <Dialog.Portal>{@render overlay()}</Dialog.Portal>
+-  {:else}
+-    {@render overlay()}
+-  {/if}
+-</Dialog.Root>
+-
+-{#snippet overlay()}
+   <Dialog.Overlay forceMount>
+     {#snippet child({ props })}
+       <div {...props} class="detail-overlay" class:open id="{id}-overlay">
+@@ -80,4 +67,4 @@
+       </div>
+     {/snippet}
+   </Dialog.Overlay>
+-{/snippet}
++</Dialog.Root>
+diff --git a/dashboard/src/lib/workspaces/WorkspaceEditor.svelte b/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
+index 3afa9dcf..1c281963 100644
+--- a/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
++++ b/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
+@@ -21,7 +21,6 @@
+   import { navigate } from '../navigation';
+   import { dashboard } from '../state.svelte';
+   import { tabActions } from '../tab-actions';
+-  import Dialog from '../ui/Dialog.svelte';
+   import Icon from '../ui/Icon.svelte';
+   import { workspaceName } from '../ui/WorkspaceMark.svelte';
+   import { closingTabs, knownElsewhere } from '../workspace-screen';
+@@ -177,6 +176,17 @@
+       {/if}
+     </div>
+   </header>
++  {#if deleting}
++    {@render confirmation({
++      id: 'workspace-delete-dialog-panel',
++      label: `Delete ${workspaceName(workspace)}?`,
++      text: `It lists ${plural(own.length, 'project')}. They stay in their folders, with their tasks, and in the other workspaces that list them.${tabsNote()}`,
++      action: 'Delete',
++      confirmId: 'workspace-delete-confirm',
++      cancel: () => (deleting = false),
++      confirm: () => void destroy(),
++    })}
++  {/if}
+   {#if problem}<p class="workspace-problem" role="alert">{problem}</p>{/if}
+ 
+   <section class="workspace-section" aria-label="Projects">
+@@ -211,6 +221,17 @@
+               >
+             </div>
+             <span class="workspace-project-path" title={member.path}>{member.path}</span>
++            {#if removing?.id === member.id}
++              {@render confirmation({
++                id: 'workspace-remove-panel',
++                label: `Remove ${member.name}?`,
++                text: `${member.name} leaves ${workspaceName(workspace)} only. Its folder and its tasks stay, and so do the other workspaces that list it.${tabsNote(member.id)}`,
++                action: 'Remove',
++                confirmId: 'workspace-remove-confirm',
++                cancel: () => (removing = null),
++                confirm: () => void remove(member),
++              })}
++            {/if}
+           </li>
+         {/each}
+       </ul>
+@@ -220,41 +241,34 @@
+   </section>
+ </article>
+ 
+-<Dialog
+-  portal
+-  id="workspace-remove"
+-  title="Remove {removing?.name ?? ''}?"
+-  open={!!removing}
+-  onclose={() => (removing = null)}
+->
+-  {#if removing}
+-    {@const member = removing}
+-    <p>
+-      {member.name} leaves {workspaceName(workspace)} only. Its folder and its tasks stay, and so do the other workspaces
+-      that list it.{tabsNote(member.id)}
+-    </p>
++{#snippet confirmation(ask: {
++  id: string;
++  label: string;
++  text: string;
++  action: string;
++  confirmId: string;
++  cancel: () => void;
++  confirm: () => void;
++})}
++  <!-- Asked in place, where the change is made, not over the page: Cancel has the focus, Escape is Cancel -->
++  {@const escape = (e: KeyboardEvent) => {
++    if (e.key === 'Escape') {
++      e.preventDefault();
++      ask.cancel();
++    }
++  }}
++  <div class="workspace-confirm" id={ask.id} role="group" aria-label={ask.label}>
++    <p><strong>{ask.label}</strong> {ask.text}</p>
+     <div class="workspace-actions">
+-      <button class="workspace-button" onclick={() => (removing = null)}>Cancel</button>
+-      <button class="workspace-button danger" id="workspace-remove-confirm" onclick={() => void remove(member)}
+-        >Remove</button
++      <button
++        class="workspace-button"
++        {@attach (b: HTMLButtonElement) => b.focus()}
++        onkeydown={escape}
++        onclick={ask.cancel}>Cancel</button
++      >
++      <button class="workspace-button danger" id={ask.confirmId} onkeydown={escape} onclick={ask.confirm}
++        >{ask.action}</button
+       >
+     </div>
+-  {/if}
+-</Dialog>
+-
+-<Dialog
+-  portal
+-  id="workspace-delete-dialog"
+-  title="Delete {workspaceName(workspace)}?"
+-  open={deleting}
+-  onclose={() => (deleting = false)}
+->
+-  <p>
+-    It lists {plural(own.length, 'project')}. They stay in their folders, with their tasks, and in the other workspaces
+-    that list them.{tabsNote()}
+-  </p>
+-  <div class="workspace-actions">
+-    <button class="workspace-button" onclick={() => (deleting = false)}>Cancel</button>
+-    <button class="workspace-button danger" id="workspace-delete-confirm" onclick={() => void destroy()}>Delete</button>
+   </div>
+-</Dialog>
++{/snippet}
+diff --git a/dashboard/src/routes/+layout.svelte b/dashboard/src/routes/+layout.svelte
+index 24ca980e..9f577018 100644
+--- a/dashboard/src/routes/+layout.svelte
++++ b/dashboard/src/routes/+layout.svelte
+@@ -19,7 +19,7 @@
+   import '../themes/sticky-notes.css';
+   import '../themes/hand-drawn.css';
+   import '../themes/doc-styles.css';
+-  import { onMount, type Snippet } from 'svelte';
++  import { onMount, untrack, type Snippet } from 'svelte';
+   import { afterNavigate, beforeNavigate, goto, replaceState } from '$app/navigation';
+   import { page } from '$app/state';
+   import App from '../App.svelte';
+@@ -124,7 +124,9 @@
+       // link the app was started with opens in a new tab of them
+       void Promise.all([restoredTabs(), sharedPins()]).then(([restored, pins]) => {
+         appTabs.perWorkspace = dashboard.layout === 'tab';
+-        const back = appTabs.start(addressOf(location), restored, pins);
++        const restoredAt = appTabs.start(addressOf(location), restored, pins);
++        // Project-focused, a tab kept at New Tab (from the tab-focused layout) starts at All projects' Overview (ATM-844)
++        const back = appTabs.leaveNewTabs() ?? restoredAt;
+         // Pinned tabs are the workspace's, shared by the app's windows (ATM-842): a change here is told to the app, one
+         // made in another window comes here
+         appTabs.onPins((workspace, addresses) => void sharePins(workspace, addresses));
+@@ -166,7 +168,11 @@
+ 
+   // Tab-focused, the window shows one workspace's tabs at a time (ATM-842); project-focused, all of them
+   $effect(() => {
+-    if (inApp) appTabs.perWorkspace = dashboard.layout === 'tab';
++    if (!inApp) return;
++    appTabs.perWorkspace = dashboard.layout === 'tab';
++    // Changed to project-focused: a tab at New Tab goes to All projects' Overview, as + opens there (ATM-844)
++    const moved = untrack(() => appTabs.leaveNewTabs());
++    if (moved) navigate(moved, { replace: true });
+   });
+ 
+   // In the atm app, what needs the user: the workspace's count on the app's icon and a notification when it goes up,
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 9ac5be65..9a81279d 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -1534,24 +1534,23 @@ test.describe('the dashboard in the atm app', () => {
+     expect(width).toBeLessThanOrEqual(middle.width);
+   });
+ 
+-  // Hakan (ATM-835): the New Tab page scrolled, with no status bar
+-  for (const layout of ['tab', 'project'] as const) {
+-    test(`${layout}-focused, the New Tab page fits the window, with the status bar at its bottom`, async ({
+-      page,
+-      tasksServer,
+-    }) => {
+-      await tasksServer.asApp({ layout });
+-      tasksServer.use('standard');
+-      await page.goto('/new');
+-      await expect(page.locator('#new-tab-scopes')).toBeVisible();
+-      const bar = page.locator('#status-bar');
+-      await expect(bar).toBeVisible();
+-      const { height } = page.viewportSize()!;
+-      const box = (await bar.boundingBox())!;
+-      expect(Math.round(box.y + box.height)).toBe(height);
+-      expect(await page.evaluate(() => document.scrollingElement!.scrollHeight)).toBeLessThanOrEqual(height);
+-    });
+-  }
++  // Hakan (ATM-835): the New Tab page scrolled, with no status bar. The tab-focused layout's page: project-focused, a
++  // tab at it goes to All projects' Overview (ATM-844)
++  test('tab-focused, the New Tab page fits the window, with the status bar at its bottom', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'tab' });
++    tasksServer.use('standard');
++    await page.goto('/new');
++    await expect(page.locator('#new-tab-scopes')).toBeVisible();
++    const bar = page.locator('#status-bar');
++    await expect(bar).toBeVisible();
++    const { height } = page.viewportSize()!;
++    const box = (await bar.boundingBox())!;
++    expect(Math.round(box.y + box.height)).toBe(height);
++    expect(await page.evaluate(() => document.scrollingElement!.scrollHeight)).toBeLessThanOrEqual(height);
++  });
+ 
+   // Hakan (ATM-833): the ⋮ button's sheet locked the scroll (Bits UI: the body's overflow), which moved the title bar
+   // down by the body's padding; a menu's lock is the same
+@@ -2070,6 +2069,23 @@ test.describe('the dashboard in the atm app', () => {
+     await expect.poll(() => tasksServer.savedTabs?.workspace).toBe('default');
+   });
+ 
++  test('project-focused, a tab kept at New Tab starts at All projects’ Overview, as + opens one (ATM-844)', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'project' });
++    tasksServer.use('standard');
++    // As the tab-focused layout leaves the window after a quit: one tab, at New Tab
++    tasksServer.restoredTabs = { addresses: ['/new'], active: 0 };
++    await page.goto('/');
++    await expect.poll(() => addressOf(page)).toBe('/projects');
++    await expect(page.locator('#new-tab')).toHaveCount(0);
++    // + opens the same page
++    await page.getByRole('button', { name: 'New Tab' }).click();
++    await expect.poll(() => addressOf(page)).toBe('/projects');
++    await expect.poll(() => tasksServer.savedTabs?.addresses).toEqual(['/projects', '/projects']);
++  });
++
+   test('the app starts on its active tab at once: nothing of the root or the hidden tabs loaded or shown first (ATM-776)', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 174429bb..aeeaccb9 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1673,6 +1673,17 @@ export class TasksServer {
+         const svg = this.logos.get(project);
+         return svg ? { ok: { content_type: 'image/svg+xml', data: [...Buffer.from(svg)] } } : { ok: null };
+       }
++      // The Workspaces screen's (ATM-844): a workspace's members, and a removal, applied to the fake as its route is
++      case 'workspace_members':
++        return { ok: { members: this.membersOf(String(args.workspace ?? '')) } };
++      case 'remove_workspace_project': {
++        const [w, p] = [String(args.workspace ?? ''), String(args.project ?? '')];
++        this.workspaceChanges.push({ method: command, path: `${w}/${p}`, body: {}, session: undefined });
++        const [status, answer] = this.changeWorkspaces('DELETE', w, p, {});
++        return status < 300
++          ? { ok: answer }
++          : { error: { kind: 'not_found', message: 'error' in answer ? answer.error : 'refused' } };
++      }
+       default:
+         return { error: { kind: 'not_found', message: `no command ${command}` } };
+     }
+diff --git a/dashboard/tests/e2e/workspaces-screen.spec.ts b/dashboard/tests/e2e/workspaces-screen.spec.ts
+index 86d95cfc..4902d0e6 100644
+--- a/dashboard/tests/e2e/workspaces-screen.spec.ts
++++ b/dashboard/tests/e2e/workspaces-screen.spec.ts
+@@ -1,6 +1,6 @@
+ // The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1) in the browser: create, add, remove and
+ // delete, each through the server's routes (ATM-841) with the page's session token, the fake server playing atm-lib.
+-import { addressOf, expect, openDashboard, test } from './helpers';
++import { addressOf, expect, follow, openDashboard, test } from './helpers';
+ 
+ test.describe('the Workspaces screen', () => {
+   test('creates a workspace with its look and a project picked, and shows it in this window', async ({
+@@ -37,29 +37,61 @@ test.describe('the Workspaces screen', () => {
+     await expect(page.locator('#workspace-projects li')).toHaveCount(1);
+   });
+ 
+-  test('adds a project atm knows to a workspace, then removes it after asking', async ({ page, tasksServer }) => {
+-    tasksServer.workspaces(['work']);
+-    await openDashboard(page, tasksServer, 'standard');
+-    await page.goto('/workspaces?w=work&add');
+-    await expect(page.locator('#workspace-add-panel')).toBeVisible();
+-    await expect(page.locator('#workspace-folder-app')).toHaveText('A folder is added in the atm app.');
+-    await page.locator('.workspace-known-project').first().click();
+-    await expect(page.locator('#workspace-projects li')).toHaveCount(1);
+-    await expect(page.locator('#workspace-known-none')).toBeVisible();
+-    await page.keyboard.press('Escape');
+-    await expect(page.locator('#workspace-project-count')).toHaveText('1');
+-    // Remove, on hover: asked first, saying its folder and tasks stay
+-    const listed = page.locator('#workspace-projects li').first();
+-    await listed.hover();
+-    await listed.locator('.workspace-remove').click();
+-    await expect(page.locator('#workspace-remove-panel')).toContainText('Its folder and its tasks stay');
+-    await page.locator('#workspace-remove-confirm').click();
+-    await expect(page.locator('#workspace-projects li')).toHaveCount(0);
+-    expect(tasksServer.workspaceChanges.map((c) => [c.method, c.path])).toEqual([
+-      ['POST', '/api/v2/workspaces/work/projects'],
+-      ['DELETE', `/api/v2/workspaces/work/projects/${tasksServer.projectId}`],
+-    ]);
+-  });
++  test(
++    'adds a project atm knows to a workspace, then removes it after asking',
++    { tag: '@webkit' },
++    async ({ page, tasksServer }) => {
++      tasksServer.workspaces(['work']);
++      await openDashboard(page, tasksServer, 'standard');
++      await page.goto('/workspaces?w=work&add');
++      await expect(page.locator('#workspace-add-panel')).toBeVisible();
++      await expect(page.locator('#workspace-folder-app')).toHaveText('A folder is added in the atm app.');
++      await page.locator('.workspace-known-project').first().click();
++      await expect(page.locator('#workspace-projects li')).toHaveCount(1);
++      await expect(page.locator('#workspace-known-none')).toBeVisible();
++      await page.keyboard.press('Escape');
++      await expect(page.locator('#workspace-project-count')).toHaveText('1');
++      // Remove, on hover: asked first, saying its folder and tasks stay
++      const listed = page.locator('#workspace-projects li').first();
++      await listed.hover();
++      await listed.locator('.workspace-remove').click();
++      await expect(page.locator('#workspace-remove-panel')).toBeVisible();
++      await expect(page.locator('#workspace-remove-panel')).toContainText('Its folder and its tasks stay');
++      await page.locator('#workspace-remove-confirm').click();
++      await expect(page.locator('#workspace-projects li')).toHaveCount(0);
++      expect(tasksServer.workspaceChanges.map((c) => [c.method, c.path])).toEqual([
++        ['POST', '/api/v2/workspaces/work/projects'],
++        ['DELETE', `/api/v2/workspaces/work/projects/${tasksServer.projectId}`],
++      ]);
++    },
++  );
++
++  for (const layout of ['project', 'tab'] as const) {
++    test(
++      `in the app, ${layout}-focused, removes a project after asking`,
++      { tag: '@webkit' },
++      async ({ page, tasksServer }) => {
++        tasksServer.workspaces(['work']);
++        tasksServer.workspaceMembers.set('work', [
++          { id: tasksServer.projectId, name: 'Fixture', path: '/p/fixture', missing: false },
++        ]);
++        await tasksServer.asApp({ layout });
++        await openDashboard(page, tasksServer, 'standard');
++        await follow(page, '/workspaces?w=work');
++        const listed = page.locator('#workspace-projects li').first();
++        await listed.hover();
++        await listed.locator('.workspace-remove').click();
++        await expect(page.locator('#workspace-remove-panel')).toBeVisible();
++        await expect(page.locator('#workspace-remove-panel')).toContainText('Its folder and its tasks stay');
++        await page.locator('#workspace-remove-confirm').click();
++        await expect(page.locator('#workspace-projects li')).toHaveCount(0);
++        await expect(page.locator('#workspace-remove-overlay')).toBeHidden();
++        expect(tasksServer.workspaceChanges.map((c) => [c.method, c.path])).toEqual([
++          ['remove_workspace_project', `work/${tasksServer.projectId}`],
++        ]);
++      },
++    );
++  }
+ 
+   test(
+     'changes a workspace’s look, and deletes it after asking; default can’t be',
+diff --git a/dashboard/tests/unit/WorkspacesPage.component.test.ts b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+index 8461af98..46c6e5a5 100644
+--- a/dashboard/tests/unit/WorkspacesPage.component.test.ts
++++ b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+@@ -142,6 +142,23 @@ describe('WorkspacesPage', () => {
+     expect(api.removeProject).toHaveBeenCalledWith('work', 'a');
+   });
+ 
++  it('asks in the project’s card, not over the page: Cancel has the focus, Escape is Cancel', async () => {
++    const { container } = show();
++    await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
++    await fireEvent.click(screen.getByRole('button', { name: 'Remove Alpha from Work' }));
++    const asking = container.querySelector('#workspace-projects li[data-id="a"] #workspace-remove-panel')!;
++    expect(asking).not.toBeNull();
++    expect(document.querySelector('.detail-overlay')).toBeNull();
++    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
++    await fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: 'Escape' });
++    expect(document.querySelector('#workspace-remove-panel')).toBeNull();
++    await fireEvent.click(container.querySelector('#workspace-delete')!);
++    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
++    expect(document.querySelector('#workspace-delete-dialog-panel')).toBeNull();
++    expect(api.removeProject).not.toHaveBeenCalled();
++    expect(api.deleteWorkspace).not.toHaveBeenCalled();
++  });
++
+   it('deletes the workspace after asking, saying how many projects it lists', async () => {
+     const { container } = show();
+     await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
+diff --git a/dashboard/tests/unit/app-tabs.test.ts b/dashboard/tests/unit/app-tabs.test.ts
+index 9379b551..5ab9feec 100644
+--- a/dashboard/tests/unit/app-tabs.test.ts
++++ b/dashboard/tests/unit/app-tabs.test.ts
+@@ -392,6 +392,26 @@ describe('tabs per workspace (ATM-842)', () => {
+     );
+   });
+ 
++  it('project-focused, tabs at New Tab go to All projects’ Overview in their workspace; tab-focused they stay', () => {
++    const tabs = new AppTabs();
++    tabs.perWorkspace = true;
++    tabs.start('/', { addresses: ['/new', '/board', '/w/work/new'], active: 0, workspace: 'default' }, null);
++    expect(tabs.leaveNewTabs()).toBeNull();
++    expect(addresses(tabs)).toEqual(['/new', '/board', '/w/work/new']);
++    tabs.perWorkspace = false;
++    // The active one moved: its address, to go to, its history's entry too (Back doesn't return to New Tab)
++    expect(tabs.leaveNewTabs()).toBe('/projects');
++    expect(addresses(tabs)).toEqual(['/projects', '/board', '/w/work/projects']);
++    expect(tabs.entry()?.address).toBe('/projects');
++    // Nothing at New Tab, or the active one elsewhere: nothing to go to
++    expect(tabs.leaveNewTabs()).toBeNull();
++    tabs.select(tabs.tabs[1].id);
++    tabs.push({ address: '/new', state: {} });
++    tabs.select(tabs.tabs[0].id);
++    expect(tabs.leaveNewTabs()).toBeNull();
++    expect(addresses(tabs)[1]).toBe('/projects');
++  });
++
+   it('a place in the sidebar’s section counts the workspace’s tabs only', () => {
+     const tabs = window_();
+     tabs.switchTo('work');
+diff --git a/docs/workspaces-sidebar-design.md b/docs/workspaces-sidebar-design.md
+index 5049a7da..f30617a9 100644
+--- a/docs/workspaces-sidebar-design.md
++++ b/docs/workspaces-sidebar-design.md
+@@ -170,9 +170,10 @@ annotation "A known project, or a folder (the app only)" target="add" position=r
+     webapp;
+   - **a folder:** the system's folder picker, the app only (a browser can't hand a folder's path to a page). atm finds
+     the project in that folder, or, for a folder without atm, **offers to set one up there** (`atm db init`'s work,
+-    after a confirmation that names the folder; Hakan, CR-242).
++    after a confirmation that names the folder).
+ - **Remove** takes the project out of this workspace only. Its folder and its tasks are untouched, which the
+-  confirmation says. Its tabs in this workspace close; Pinned ones ask first.
++  confirmation says. Its tabs in this workspace close; Pinned ones ask first. Remove and Delete ask in place, in the
++  project's card and under the workspace's head, not in a dialog over the page.
+ - **Remove missing projects** is `atm workspace prune`.
+ - **Delete workspace…** asks, says how many projects it lists (they stay in their other workspaces and on disk), and
+   closes its tabs. `default` can't be deleted, only renamed in its display name.
