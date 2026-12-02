@@ -1,0 +1,142 @@
+diff --git a/crates/atm-lib/src/foreign/tests.rs b/crates/atm-lib/src/foreign/tests.rs
+index b7dc80ed..4fe6c022 100644
+--- a/crates/atm-lib/src/foreign/tests.rs
++++ b/crates/atm-lib/src/foreign/tests.rs
+@@ -174,6 +174,54 @@ fn a_project_removed_from_the_workspaces_or_gone_is_unregistered_on_the_next_use
+     );
+ }
+ 
++/// ATM-861: `atm task deps` names another project's task by its key, with its status there; `missing` only when its
++/// project isn't registered, is gone, or hasn't the task. Each case on the one scene, in turn
++#[test]
++fn task_deps_shows_another_projects_task_by_its_key_and_status() {
++    let scene = Scene::new("deps");
++    let reference = scene.reference();
++    let waits_for =
++        |a: &Project| crate::query::task_dependencies(a, POST).unwrap()["waits_for"][0].clone();
++    // Registered, in progress there: its key, status and name, and the reference written
++    let a = scene.a();
++    assert_eq!(
++        waits_for(&a),
++        json!({"id": "ATM-1", "status": "in_progress", "name": "the API", "reference": reference})
++    );
++    // Done there
++    scene.write_b("done");
++    assert_eq!(waits_for(&a)["status"], json!("done"));
++    // Archived there: its status, archived
++    let document = json!({
++        "meta": {"id": scene.id, "project": "atm", "format": 2, "key": "ATM", "next_number": 2},
++        "tasks": [],
++    });
++    let archive = json!({"tasks": [{"id": API, "number": 1, "key_final": true, "name": "the API", "status": "done"}]});
++    let folder = scene.b.join(TASK_DIR);
++    std::fs::write(folder.join("tasks.json"), document.to_string()).unwrap();
++    std::fs::write(folder.join("tasks-archive.json"), archive.to_string()).unwrap();
++    assert_eq!(
++        waits_for(&a),
++        json!({"id": "ATM-1", "status": "done, archived", "name": "the API", "reference": reference})
++    );
++    // The project hasn't the task
++    scene.write_b("todo");
++    std::fs::remove_file(folder.join("tasks-archive.json")).unwrap();
++    let other = format!("{}:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8c99", scene.id);
++    let mut lookup = Lookup::default();
++    assert_eq!(
++        crate::query::foreign_dependency(&other, &lookup.view(&other)),
++        json!({"id": other, "status": "missing", "name": "", "reference": other})
++    );
++    // Not registered, then registered but its folder gone
++    scene.register(false);
++    let missing = json!({"id": reference, "status": "missing", "name": "", "reference": reference});
++    assert_eq!(waits_for(&a), missing);
++    scene.register(true);
++    std::fs::remove_dir_all(&scene.b).unwrap();
++    assert_eq!(waits_for(&a), missing);
++}
++
+ /// ATM-773: an inbox item's task in another registered project, read back as that project has it now, with its name
+ #[test]
+ fn an_inbox_item_s_task_in_another_project_is_read_as_that_project_has_it() {
+diff --git a/crates/atm-lib/src/query.rs b/crates/atm-lib/src/query.rs
+index 374c3f42..8e795071 100644
+--- a/crates/atm-lib/src/query.rs
++++ b/crates/atm-lib/src/query.rs
+@@ -589,6 +589,9 @@ pub fn task_dependencies(project: &Project, task_id: &str) -> Result<Value> {
+         ))
+     };
+     let mut waits_for = Vec::new();
++    // Another project's task (`<project id>:<UUID>`, ADR-007 §7), as the task's view shows it: by its key, with its
++    // status there; `missing` only when its project isn't registered or hasn't it (ATM-861)
++    let mut lookup = crate::foreign::Lookup::default();
+     for d in task
+         .get("dependencies")
+         .and_then(Value::as_array)
+@@ -596,6 +599,10 @@ pub fn task_dependencies(project: &Project, task_id: &str) -> Result<Value> {
+         .flatten()
+         .filter_map(Value::as_str)
+     {
++        if atm_common::rules::is_foreign_reference(d) {
++            waits_for.push(foreign_dependency(d, &lookup.view(d)));
++            continue;
++        }
+         let entry = match live(d).filter(|t| !t.is_empty()) {
+             Some(t) => {
+                 json!({"id": d, "status": t.get("status").cloned().unwrap_or(Value::Null), "name": name(t)})
+@@ -623,5 +630,27 @@ pub fn task_dependencies(project: &Project, task_id: &str) -> Result<Value> {
+     Ok(json!({"id": task_id, "waits_for": waits_for, "waited_on_by": waited_on_by}))
+ }
+ 
++/// One `waits_for` entry for another project's task, from its [`crate::foreign::Lookup::view`]: `id` its key there
++/// (the reference itself when it has none, or can't be found), `status` as that project has it (`…, archived` for an
++/// archived one; `missing` when it can't be found), `name`, and `reference`, the `<project id>:<UUID>` written.
++pub(crate) fn foreign_dependency(reference: &str, view: &Value) -> Value {
++    if view["found"] != json!(true) {
++        return json!({"id": reference, "status": "missing", "name": "", "reference": reference});
++    }
++    let id = view["key"].as_str().unwrap_or(reference);
++    let status = atm_common::py::py_str_opt(view.get("status"));
++    let status = if view["archived"] == json!(true) {
++        format!("{status}, archived")
++    } else {
++        status
++    };
++    json!({
++        "id": id,
++        "status": status,
++        "name": view.get("name").cloned().unwrap_or_else(|| json!("")),
++        "reference": reference,
++    })
++}
++
+ #[cfg(test)]
+ mod tests;
+diff --git a/tests/scripts/keys.test.mjs b/tests/scripts/keys.test.mjs
+index 85a5fe79..e44fc6ec 100644
+--- a/tests/scripts/keys.test.mjs
++++ b/tests/scripts/keys.test.mjs
+@@ -302,16 +302,23 @@ test('a dependency on another registered project’s task, by its key: waits unt
+     assert.equal(edit.code, 0, edit.stderr);
+     const apiUuid = read(atm, FILE).tasks[0].id;
+     assert.deepEqual(read(blog, FILE).tasks[0].dependencies, [`aaaa1111:${apiUuid}`], 'the project’s ID and the UUID');
+-    // It waits for ATM-1, shown by its key
++    // It waits for ATM-1, shown by its key, in its details and in its dependencies (ATM-861)
+     assert.match(run(blog, ['task', 'details', 'LFB-1']).stdout, /depends on {2}ATM-1 \(todo\)/);
++    assert.match(run(blog, ['task', 'deps', 'LFB-1']).stdout, /LFB-1 waits for: ATM-1 \(todo\)/);
++    const deps = JSON.parse(run(blog, ['task', 'deps', 'LFB-1', '--json']).stdout);
++    assert.deepEqual(deps.waits_for, [
++      { id: 'ATM-1', status: 'todo', name: 'the API', reference: `aaaa1111:${apiUuid}` },
++    ]);
+     assert.equal(run(blog, ['loop', 'next']).code, 3, 'nothing ready: LFB-1 waits for ATM-1');
+     // Done there: ready here
+     assert.equal(run(atm, ['task', 'state', 'ATM-1', 'in_progress']).code, 0);
+     assert.equal(run(atm, ['task', 'state', 'ATM-1', 'done']).code, 0);
++    assert.match(run(blog, ['task', 'deps', 'LFB-1']).stdout, /waits for: ATM-1 \(done\)/);
+     assert.match(run(blog, ['loop', 'next']).stdout, /LFB-1 a post about it/);
+-    // The other project gone: it counts as not done, and doctor says why
++    // The other project gone: it counts as not done, `task deps` says missing, and doctor says why
+     removeDir(atm);
+     assert.equal(run(blog, ['loop', 'next']).code, 3);
++    assert.match(run(blog, ['task', 'deps', 'LFB-1']).stdout, new RegExp(`aaaa1111:${apiUuid} \\(missing\\)`));
+     assert.match(run(blog, ['doctor']).stdout, /another project's task that can't be found/);
+     // A key no registered project has
+     const none = run(blog, ['task', 'edit', 'LFB-1', '--add-dep', 'FIG-1']);

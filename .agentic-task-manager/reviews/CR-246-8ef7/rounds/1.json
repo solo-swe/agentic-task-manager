@@ -1,0 +1,27 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "ccb02014ad45d31add4974f8520b5d87916bc03f",
+    "head": "9cc67bf94938be51680b2c4317cb4ee2f883191d"
+  },
+  "files": [
+    {
+      "path": "crates/atm-lib/src/foreign/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/query.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/keys.test.mjs",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-12-02T08:11:42Z"
+}
