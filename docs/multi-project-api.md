@@ -384,7 +384,7 @@ old parameters from its hash and moves to the new address.
     a field. It answers `{workspace, name?, icon?, color?, order?}`, with `order` the workspaces' order after the move.
   - `delete_workspace(workspace)`: answers `{workspace, deleted: true}`. `default` can't be deleted.
   - `add_workspace_project(workspace, from)`: `from` is `{kind: "known", workspace, project}` (a project atm knows, by
-    its ID there) or `{kind: "folder", path}` (an absolute path from the system's picker). It answers
+    its ID there) or `{kind: "folder", path}` (an absolute path the user gave). It answers
     `{result, project, damaged}`, or `{result: "no_project", folder}` for a folder with no project yet.
   - `set_up_workspace_project(workspace, path)`: `atm db init`'s work in that folder (the project named after it),
     then added to the workspace and `default`. It answers `{result, project, damaged, set_up}`; a folder that has a

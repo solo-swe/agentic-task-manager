@@ -17,6 +17,8 @@ const api = vi.hoisted(() => ({
   addKnownProject: vi.fn(async () => ({ ok: true as const, body: {} })),
   removeProject: vi.fn(async () => ({ ok: true as const, body: {} })),
   pruneWorkspace: vi.fn(async () => ({ ok: false as const, message: 'the app’s' })),
+  addFolder: vi.fn(async () => ({ ok: false as const, message: 'A folder is added in the atm app.' })),
+  setUpFolder: vi.fn(async () => ({ ok: false as const, message: 'A folder is added in the atm app.' })),
 }));
 vi.mock('../../src/lib/api/workspace-changes', () => api);
 
@@ -68,16 +70,17 @@ describe('WorkspacesPage', () => {
     await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
     expect(container.querySelector('#workspace-projects li.missing')).toHaveTextContent('missing');
     expect(container.querySelector('#workspace-prune')).toBeDisabled();
-    expect(container.textContent).not.toMatch(/folder…/i);
+    expect(container.querySelector('.workspace-sub')).toHaveTextContent('2 projects, 1 missing');
     await fireEvent.click(rows(container)[0]);
     expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=default', { replace: true });
   });
 
-  it('the shown workspace can’t be made active again, nor default deleted', async () => {
+  it('the shown workspace says so, with no Make active; default has no Delete', async () => {
     history.replaceState(null, '', '/workspaces');
     const { container } = show();
     expect(container.querySelector('#workspace-editor')).toHaveAttribute('data-id', 'default');
-    expect(container.querySelector('#workspace-make-active')).toBeDisabled();
+    expect(container.querySelector('.workspace-active-badge')).toHaveTextContent('Active in this window');
+    expect(container.querySelector('#workspace-make-active')).toBeNull();
     expect(container.querySelector('#workspace-delete')).toBeNull();
   });
 
@@ -87,17 +90,43 @@ describe('WorkspacesPage', () => {
     expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=work');
   });
 
-  it('changes its look as each field changes', async () => {
+  it('renames it in place: the pen, then Enter saves; Escape leaves it as it was', async () => {
     const { container } = show();
-    const nameBox = container.querySelector<HTMLInputElement>('#workspace-name')!;
+    await fireEvent.click(container.querySelector('#workspace-rename')!);
+    let nameBox = container.querySelector<HTMLInputElement>('#workspace-name')!;
+    expect(document.activeElement).toBe(nameBox);
+    expect(nameBox.value).toBe('Work');
+    await fireEvent.input(nameBox, { target: { value: 'Nope' } });
+    await fireEvent.keyDown(nameBox, { key: 'Escape' });
+    expect(container.querySelector('#workspace-name')).toBeNull();
+    await fireEvent.click(container.querySelector('#workspace-rename')!);
+    nameBox = container.querySelector<HTMLInputElement>('#workspace-name')!;
     await fireEvent.input(nameBox, { target: { value: ' Office ' } });
-    await fireEvent.change(nameBox);
-    const color = container.querySelector<HTMLSelectElement>('#workspace-color')!;
-    color.value = '';
-    await fireEvent.change(color);
+    await fireEvent.keyDown(nameBox, { key: 'Enter' });
+    expect(api.editWorkspace.mock.calls).toEqual([['work', { name: 'Office' }]]);
+    // The same name again isn't a change
+    await fireEvent.click(container.querySelector('#workspace-rename')!);
+    await fireEvent.blur(container.querySelector('#workspace-name')!);
+    expect(api.editWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it('picks its color and icon by a click on its mark, then on one', async () => {
+    const { container } = show();
+    await fireEvent.click(container.querySelector('#workspace-look-trigger')!);
+    const menu = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('#workspace-look-menu');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(menu.querySelector('.workspace-swatch[data-color="blue"]')).toHaveAttribute('aria-pressed', 'true');
+    expect(menu.querySelector('.workspace-icon-choice[data-icon="💼"]')).toHaveAttribute('aria-pressed', 'true');
+    await fireEvent.click(menu.querySelector('.workspace-swatch[data-color=""]')!);
+    await fireEvent.click(menu.querySelector('.workspace-icon-choice[data-icon="🚀"]')!);
+    await fireEvent.click(menu.querySelector('.workspace-icon-choice[data-icon=""]')!);
     expect(api.editWorkspace.mock.calls).toEqual([
-      ['work', { name: 'Office' }],
       ['work', { color: '' }],
+      ['work', { icon: '🚀' }],
+      ['work', { icon: '' }],
     ]);
   });
 
@@ -117,7 +146,9 @@ describe('WorkspacesPage', () => {
     const { container } = show();
     await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
     await fireEvent.click(container.querySelector('#workspace-delete')!);
-    expect(document.querySelector('#workspace-delete-panel')).toHaveTextContent('It lists 2 projects. They stay');
+    expect(document.querySelector('#workspace-delete-dialog-panel')).toHaveTextContent(
+      'It lists 2 projects. They stay',
+    );
     await fireEvent.click(document.querySelector('#workspace-delete-confirm')!);
     await waitFor(() => expect(api.deleteWorkspace).toHaveBeenCalledWith('work'));
     // Not the one shown: the screen goes on, on the one shown
@@ -126,12 +157,35 @@ describe('WorkspacesPage', () => {
 
   it('adds a project atm knows from another workspace; not one it has, nor a missing one', async () => {
     history.replaceState(null, '', '/workspaces?w=work&add');
-    const { container } = show();
-    await waitFor(() => expect(container.querySelectorAll('.workspace-known-project')).toHaveLength(1));
-    const offered = container.querySelector<HTMLElement>('.workspace-known-project')!;
+    show();
+    await waitFor(() => expect(document.querySelectorAll('.workspace-known-project')).toHaveLength(1));
+    const offered = document.querySelector<HTMLElement>('.workspace-known-project')!;
     expect(offered).toHaveTextContent('Beta');
+    // The browser adds no folder: the app does
+    expect(document.querySelector('#workspace-folder-app')).toHaveTextContent('A folder is added in the atm app.');
+    expect(document.querySelector('#workspace-folder-path')).toBeNull();
     await fireEvent.click(offered);
-    expect(api.addKnownProject).toHaveBeenCalledWith('work', 'default', 'b');
+    await waitFor(() => expect(api.addKnownProject).toHaveBeenCalledWith('work', 'default', 'b'));
+  });
+
+  it('Add project says when every project atm knows is in it already', async () => {
+    api.members.default = [member('a', 'Alpha')];
+    history.replaceState(null, '', '/workspaces?w=work&add');
+    show();
+    await waitFor(() =>
+      expect(document.querySelector('#workspace-known-none')).toHaveTextContent(
+        'Every project atm knows is in this workspace.',
+      ),
+    );
+  });
+
+  it('a workspace with no projects says how to add one', async () => {
+    api.members.work = [];
+    const { container } = show();
+    await waitFor(() =>
+      expect(container.querySelector('.workspace-empty')).toHaveTextContent('No projects yet. Add one atm knows'),
+    );
+    expect(container.querySelector('#workspace-prune')).toBeNull();
   });
 
   it('moves a workspace with Alt and the arrows', async () => {
@@ -168,13 +222,16 @@ describe('WorkspacesPage: a new workspace', () => {
     history.replaceState(null, '', '/');
   });
 
-  it('is unsaved, its name focused and required, its color the first unused', async () => {
+  it('is unsaved, its name focused and required, its mark its initial on the first unused color', async () => {
     const { container } = show();
     expect(container.querySelector('#workspace-draft-row')).toHaveTextContent('New workspace');
     expect(document.activeElement).toBe(container.querySelector('#workspace-draft-name'));
     expect(container.querySelector('#workspace-draft-create')).toBeDisabled();
-    expect(container.querySelector<HTMLSelectElement>('#workspace-draft-color')!.value).toBe('blue');
+    const mark = () => container.querySelector('#workspace-draft-look-trigger .workspace-mark')!;
+    expect(mark()).toHaveAttribute('data-color', 'blue');
     expect(container.querySelector('#workspaces-new')).toBeDisabled();
+    await fireEvent.input(container.querySelector('#workspace-draft-name')!, { target: { value: 'home' } });
+    expect(mark()).toHaveTextContent('H');
   });
 
   it('a name taken already is refused, saying so', async () => {
@@ -189,14 +246,20 @@ describe('WorkspacesPage: a new workspace', () => {
   it('Create makes it with its look and the projects picked, then shows it in this window', async () => {
     const { container } = show();
     await fireEvent.input(container.querySelector('#workspace-draft-name')!, { target: { value: 'Side projects' } });
-    await fireEvent.input(container.querySelector('#workspace-draft-icon')!, { target: { value: '🧪' } });
-    await waitFor(() => expect(container.querySelectorAll('.workspace-pick input')).toHaveLength(1));
-    await fireEvent.click(container.querySelector('.workspace-pick input')!);
+    await fireEvent.click(container.querySelector('#workspace-draft-look-trigger')!);
+    await waitFor(() => expect(document.querySelector('#workspace-draft-look-menu')).not.toBeNull());
+    await fireEvent.click(document.querySelector('#workspace-draft-look-menu [data-icon="🧪"]')!);
+    await fireEvent.click(document.querySelector('#workspace-draft-look-menu [data-color="pink"]')!);
+    await waitFor(() => expect(container.querySelectorAll('.workspace-pick')).toHaveLength(1));
+    const card = container.querySelector('.workspace-pick')!;
+    await fireEvent.click(card);
+    expect(card).toHaveAttribute('aria-pressed', 'true');
+    expect(container.querySelector('.workspace-sub')).toHaveTextContent('1 project picked');
     await fireEvent.click(container.querySelector('#workspace-draft-create')!);
     await waitFor(() => expect(navigate).toHaveBeenLastCalledWith('/w/side-projects/workspaces?w=side-projects'));
     expect(api.createWorkspace).toHaveBeenCalledWith('side-projects', {
       name: 'Side projects',
-      color: 'blue',
+      color: 'pink',
       icon: '🧪',
     });
     expect(api.addKnownProject).toHaveBeenCalledWith('side-projects', 'default', 'a');

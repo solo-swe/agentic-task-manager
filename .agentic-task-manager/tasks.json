@@ -21775,7 +21775,7 @@
       "description": "From [the workspaces design](docs/workspaces-sidebar-design.md) §5.1 and §5.1.1 (ATM-792), the same page in the app's two layouts and the webapp.\n\n## Change\n- A route `/workspaces` (`?w=<id>` for the selected workspace), added to `docs/multi-project-api.md` §2.7.\n- On the left, every workspace. Drag to reorder, and the order is the switcher's. *New workspace* at the bottom.\n- On the right, the selected workspace: *Make active* (disabled for the active one), its name, icon and color, its projects (each with Remove on hover, and Show in Finder in the app), *Add project…*, *Remove missing projects*, and *Delete workspace…* (not for `default`).\n- **A new workspace** (§5.1.1): an unsaved draft is selected. The name is focused and required. The icon is the name's initial and the color is the first unused one, until the user picks others. Projects are optional. Nothing is written until *Create*, which also makes the workspace active in this window. *Cancel*, or leaving the screen, drops the draft.\n- **Add project…** is one popover with two ways in. *A project atm knows* works in the app and the webapp. *A folder* works in the app only and uses the system picker. For a folder without atm, it offers to set up a project there, after a confirmation that names the folder.\n- Remove and Delete confirm first, saying that folders and tasks stay. They close the workspace's tabs, and pinned tabs ask first.\n- In the app it uses the app's commands; in the webapp, the server's routes.\n\n## Tests\nComponent tests for each state: no other workspaces, a missing project, the draft (no name, a duplicate name, Cancel), the webapp without folders. e2e specs for create, add, remove and delete.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "in_progress",
       "dependencies": [
         "01a2353b-14d9-76fc-ad62-95b5c130c6e6",
         "01a2353b-14d9-76fc-ad62-95b6a0fcb448"
@@ -21786,7 +21786,7 @@
         "docs/multi-project-api.md"
       ],
       "created_at": "2026-12-02T05:29:54Z",
-      "updated_at": "2026-12-02T17:19:56Z",
+      "updated_at": "2026-12-02T18:35:24Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21821,9 +21821,15 @@
           "kind": "review",
           "text": "CR-255: The Workspaces screen: every workspace, its look and projects, a new one; a members read",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-02T18:35:19Z",
+          "kind": "rejection",
+          "text": "CR-255 round 1: 1 open comment",
+          "by": "Hakan Serce"
         }
       ],
-      "started_at": "2026-12-02T17:01:01Z",
+      "started_at": "2026-12-02T18:35:24Z",
       "started_by": "claude:c8e6a7cf",
       "commit": "131860950d76ed6215b07259842e5b8fb2f8a4ba",
       "code_reviews": [
@@ -21832,8 +21838,13 @@
           "ref": "CR-255"
         }
       ],
-      "review_requested_at": "2026-12-02T17:19:56Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-02T17:19:56Z",
+          "to": "2026-12-02T18:35:19Z",
+          "outcome": "changes_requested"
+        }
+      ]
     },
     {
       "id": "01a2353b-14d9-76fc-ad62-95ba4ead478f",

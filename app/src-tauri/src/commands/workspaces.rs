@@ -1,7 +1,7 @@
 //! The workspaces' commands (docs/workspaces-sidebar-design.md §8, ATM-840): the app's first writes to the user's
 //! workspaces, each an atm-lib call made as the user on their action in the page, the call `atm workspace`'s command
 //! of the same work makes. A workspace made, its look and place changed, deleted; a project added (one atm knows, by
-//! its ID in another workspace, or a folder from the system's picker), set up in a folder with no project yet (after
+//! its ID in another workspace, or a folder by the path the user gave), set up in a folder with no project yet (after
 //! the page's confirmation), removed; the projects whose folder is gone removed.
 
 use std::path::Path;
@@ -51,8 +51,8 @@ pub struct WorkspaceEdit {
     pub order: Option<WorkspaceOrder>,
 }
 
-/// The project a workspace gains: one atm knows, by its ID in another workspace, or the folder the system's picker
-/// gave (the only path the page hands the app).
+/// The project a workspace gains: one atm knows, by its ID in another workspace, or a folder by the path the user gave
+/// (the only path the page hands the app).
 #[derive(Debug, Clone, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProjectSource {

@@ -82,12 +82,14 @@
             onclick={() => select(workspace.id)}
             onkeydown={(e) => onkeydown(e, workspace.id)}
           >
-            <WorkspaceMark {workspace} size={20} />
-            <span class="workspace-row-name">{workspaceName(workspace)}</span>
-            <span class="workspace-row-meta">
-              {plural(workspace.projects)}{#if workspace.id === dashboard.workspace}<span class="workspace-active"
-                  >active</span
-                >{/if}
+            <WorkspaceMark {workspace} size={26} />
+            <span class="workspace-row-text">
+              <span class="workspace-row-name">{workspaceName(workspace)}</span>
+              <span class="workspace-row-meta">
+                {plural(workspace.projects)}{#if workspace.id === dashboard.workspace}<span class="workspace-active"
+                    >active</span
+                  >{/if}
+              </span>
             </span>
           </button>
         </li>
@@ -95,8 +97,10 @@
       {#if at.draft}
         <li class="selected draft" id="workspace-draft-row">
           <span class="workspace-row"
-            ><span class="workspace-row-name">New workspace</span>
-            <span class="workspace-row-meta">not saved</span></span
+            ><span class="workspace-row-text"
+              ><span class="workspace-row-name">New workspace</span>
+              <span class="workspace-row-meta">not saved</span></span
+            ></span
           >
         </li>
       {/if}
@@ -107,7 +111,7 @@
       disabled={at.draft}
       onclick={() => navigate(workspacesPage({ draft: true }))}><Icon name="plus" size={14} /> New workspace</button
     >
-    <p class="workspaces-hint">Drag a workspace to move it: the switcher shows them in this order.</p>
+    <p class="workspaces-hint">Drag a workspace, or Alt+↑/↓, to move it: the switcher shows them in this order.</p>
   </nav>
   <section class="workspaces-detail" aria-label="Workspace">
     {#if problem}<p class="workspaces-problem" role="alert">{problem}</p>{/if}
@@ -122,25 +126,35 @@
 </div>
 
 <style>
+  /* The whole main area: the list down its left side, the workspace taking the rest */
   .workspaces-page {
     display: grid;
-    gap: var(--space-8);
-    grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
-    margin: 0 auto;
-    max-width: 1100px;
-    padding: var(--space-8);
+    flex: 1;
+    grid-template-columns: 300px minmax(0, 1fr);
+    min-height: 0;
   }
   @media (max-width: 720px) {
     .workspaces-page {
       grid-template-columns: 1fr;
     }
   }
+  .workspaces-side {
+    background: color-mix(in srgb, var(--surface) 60%, transparent);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-7) var(--space-5);
+  }
+  .workspaces-detail {
+    min-width: 0;
+    padding: var(--space-8) var(--space-9);
+  }
   .workspaces-heading {
-    font-size: var(--text-sm);
-    margin: 0 0 var(--space-4);
     color: var(--text-muted);
-    text-transform: uppercase;
+    font-size: var(--text-xs);
     letter-spacing: 0.04em;
+    margin: 0 var(--space-4) var(--space-4);
+    text-transform: uppercase;
   }
   .workspaces-list {
     display: flex;
@@ -154,9 +168,11 @@
     border: 1px solid transparent;
     border-radius: var(--radius-md);
   }
-  .workspaces-list li.selected {
+  .workspaces-list li:hover {
     background: var(--surface2);
-    border-color: var(--border);
+  }
+  .workspaces-list li.selected {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
   }
   .workspaces-list li.dragging {
     opacity: 0.5;
@@ -172,15 +188,19 @@
     cursor: pointer;
     display: flex;
     font: inherit;
-    gap: var(--space-3);
+    gap: var(--space-4);
     padding: var(--space-3) var(--space-4);
     text-align: left;
     width: 100%;
   }
-  .workspace-row-name {
+  .workspace-row-text {
+    display: flex;
     flex: 1;
-    font-weight: 600;
+    flex-direction: column;
     min-width: 0;
+  }
+  .workspace-row-name {
+    font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -214,7 +234,8 @@
   .workspaces-hint {
     color: var(--text-muted);
     font-size: var(--text-xs);
-    margin: var(--space-4) 0 0;
+    margin: auto var(--space-4) 0;
+    padding-top: var(--space-6);
   }
   .workspaces-problem {
     color: var(--red);

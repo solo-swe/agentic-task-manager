@@ -1651,8 +1651,8 @@ files, under its lock, and for one command a project's folder:
 
 - **A project atm knows** is named by its ID in a workspace that lists it, never by a path; atm-lib reads the path from
   that workspace's file.
-- **A folder** (the system's picker in the page; the only path the page hands the app) must be an absolute path to a
-  folder. It is checked as `atm db init` checks where it runs: `find_paths`' checks, so a task folder that is a symlink,
+- **A folder** (the path the user types in the Workspaces screen's Add project, ATM-844; the only path the page hands
+  the app) must be an absolute path to a folder. It is checked as `atm db init` checks where it runs: `find_paths`' checks, so a task folder that is a symlink,
   or leads outside the project, or a symlinked file in it, is refused (I6). A folder with no project is answered
   `no_project`, and nothing is written.
 - **`set_up_workspace_project(workspace, path)`** is `atm db init`'s work in that folder (atm-lib's `set_up_project`,
@@ -1660,8 +1660,8 @@ files, under its lock, and for one command a project's folder:
   web address, and in a git repository atm's merge driver in the repository's own config and a staged `.gitattributes`.
   Then the project joins the workspace and `default`. It is called only after the page's confirmation that names the
   folder (ATM-844). A folder that has a project is only added, its task data untouched.
-- **No folder picker yet:** the picker is the Workspaces screen's (ATM-844), and a native one needs a dialog plugin,
-  which is a new dependency to approve.
+- **No folder picker yet:** the folder is typed. A native picker needs a dialog plugin, a new dependency to approve;
+  it would hand the same command the same kind of path, so these checks stay as they are.
 
 Tests: the app's `the_workspace_commands_write_what_atm_workspace_writes` (each command leaves the workspace files that
 the CLI's atm-lib call leaves on a twin state folder) and `the_workspace_commands_answer_refuse_and_only_from_the_apps_page`
@@ -1683,7 +1683,7 @@ both):
   files are written, under its lock. No task data changes.
 - **No path, ever:** a project joins by its ID in a workspace that lists it; atm-lib reads its folder from that
   workspace's file. An ID with a `/`, a `\` or a leading `~` is refused before anything is read. The webapp can't set a
-  project up or name a folder; that is the app's alone, through its picker and the page's confirmation.
+  project up or name a folder; that is the app's alone, by the folder's path and the page's confirmation.
 
 Tests: `serve.test.mjs` "workspaces (ATM-841)…" covers each route on a real server, and each refusal (no token, another
 token, another origin, a form, too large, a path for a project, an unknown workspace, a method a resource doesn't take,

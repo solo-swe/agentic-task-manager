@@ -16,8 +16,11 @@ test.describe('the Workspaces screen', () => {
     await name.fill('Work');
     await expect(page.locator('#workspace-draft-problem')).toHaveText('There is a workspace called Work already.');
     await name.fill('Side projects');
-    await page.locator('#workspace-draft-icon').fill('🧪');
-    await page.locator('.workspace-pick input').first().check();
+    // Its icon by a click on its mark, then on one
+    await page.locator('#workspace-draft-look-trigger').click();
+    await page.locator('#workspace-draft-look-menu [data-icon="🧪"]').click();
+    await page.keyboard.press('Escape');
+    await page.locator('.workspace-pick').first().click();
     await page.locator('#workspace-draft-create').click();
     await expect.poll(() => addressOf(page)).toBe('/w/side-projects/workspaces?w=side-projects');
     const sent = tasksServer.workspaceChanges.map((c) => [c.method, c.path, c.body]);
@@ -39,8 +42,11 @@ test.describe('the Workspaces screen', () => {
     await openDashboard(page, tasksServer, 'standard');
     await page.goto('/workspaces?w=work&add');
     await expect(page.locator('#workspace-add-panel')).toBeVisible();
+    await expect(page.locator('#workspace-folder-app')).toHaveText('A folder is added in the atm app.');
     await page.locator('.workspace-known-project').first().click();
     await expect(page.locator('#workspace-projects li')).toHaveCount(1);
+    await expect(page.locator('#workspace-known-none')).toBeVisible();
+    await page.keyboard.press('Escape');
     await expect(page.locator('#workspace-project-count')).toHaveText('1');
     // Remove, on hover: asked first, saying its folder and tasks stay
     const listed = page.locator('#workspace-projects li').first();
@@ -55,26 +61,57 @@ test.describe('the Workspaces screen', () => {
     ]);
   });
 
-  test('changes a workspace’s look, and deletes it after asking; default can’t be', async ({ page, tasksServer }) => {
+  test(
+    'changes a workspace’s look, and deletes it after asking; default can’t be',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      tasksServer.workspaces(['work']);
+      await openDashboard(page, tasksServer, 'standard');
+      await page.goto('/workspaces?w=work');
+      // The name in place (the pen), the color by a click on the mark
+      await page.locator('#workspace-rename').click();
+      await page.locator('#workspace-name').fill('Office');
+      await page.locator('#workspace-name').press('Enter');
+      await expect(page.locator('.workspace-title-name')).toHaveText('Office');
+      await page.locator('#workspace-look-trigger').click();
+      await page.locator('#workspace-look-menu .workspace-swatch[data-color="green"]').click();
+      await expect(page.locator('#workspace-look-trigger .workspace-mark')).toHaveAttribute('data-color', 'green');
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.workspace-row[data-id="work"] .workspace-row-name')).toHaveText('Office');
+      await page.locator('#workspace-delete').click();
+      await expect(page.locator('#workspace-delete-dialog-panel')).toBeVisible();
+      await expect(page.locator('#workspace-delete-dialog-panel')).toContainText('It lists 0 projects.');
+      await page.locator('#workspace-delete-confirm').click();
+      await expect(page.locator('.workspace-row[data-id="work"]')).toHaveCount(0);
+      expect(tasksServer.workspaceChanges.map((c) => [c.method, c.path, c.body])).toEqual([
+        ['PATCH', '/api/v2/workspaces/work', { name: 'Office' }],
+        ['PATCH', '/api/v2/workspaces/work', { color: 'green' }],
+        ['DELETE', '/api/v2/workspaces/work', {}],
+      ]);
+      // The screen stays, on the one shown; default has no Delete
+      await expect.poll(() => addressOf(page)).toBe('/workspaces?w=default');
+      await expect(page.locator('#workspace-delete')).toHaveCount(0);
+    },
+  );
+
+  test('deletes the workspace this window shows, with its projects: the window goes to default', async ({
+    page,
+    tasksServer,
+  }) => {
     tasksServer.workspaces(['work']);
-    await openDashboard(page, tasksServer, 'standard');
-    await page.goto('/workspaces?w=work');
-    await page.locator('#workspace-name').fill('Office');
-    await page.locator('#workspace-name').press('Enter');
-    await page.locator('#workspace-color').selectOption('green');
-    await expect(page.locator('.workspace-row[data-id="work"] .workspace-row-name')).toHaveText('Office');
-    await page.locator('#workspace-delete').click();
-    await expect(page.locator('#workspace-delete-panel')).toContainText('It lists 0 projects.');
-    await page.locator('#workspace-delete-confirm').click();
-    await expect(page.locator('.workspace-row[data-id="work"]')).toHaveCount(0);
-    expect(tasksServer.workspaceChanges.map((c) => [c.method, c.path, c.body])).toEqual([
-      ['PATCH', '/api/v2/workspaces/work', { name: 'Office' }],
-      ['PATCH', '/api/v2/workspaces/work', { color: 'green' }],
-      ['DELETE', '/api/v2/workspaces/work', {}],
+    tasksServer.workspaceMembers.set('work', [
+      { id: tasksServer.projectId, name: 'Fixture', path: '/p/fixture', missing: false },
     ]);
-    // The screen stays, on the one shown; default has no Delete
+    await openDashboard(page, tasksServer, 'standard');
+    await page.goto('/w/work/workspaces?w=work');
+    await expect(page.locator('.workspace-active-badge')).toBeVisible();
+    await page.locator('#workspace-delete').click();
+    await expect(page.locator('#workspace-delete-dialog-panel')).toContainText('It lists 1 project. They stay');
+    await page.locator('#workspace-delete-confirm').click();
+    // default's addresses have no /w/
     await expect.poll(() => addressOf(page)).toBe('/workspaces?w=default');
-    await expect(page.locator('#workspace-delete')).toHaveCount(0);
+    await expect(page.locator('.workspace-row[data-id="work"]')).toHaveCount(0);
+    await expect(page.locator('#workspace-editor')).toHaveAttribute('data-id', 'default');
   });
 
   test('moves a workspace with Alt and the arrows', async ({ page, tasksServer }) => {

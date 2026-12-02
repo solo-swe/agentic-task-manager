@@ -1,6 +1,6 @@
 // The workspaces' changes from the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §8): in the app its
 // commands (ATM-840), in the browser the server's routes (ATM-841), from atm's own page with its session token, as
-// JSON. Each acts as the user, only ever on the user's action. A folder is the app's alone (its picker, and setting up
+// JSON. Each acts as the user, only ever on the user's action. A folder is the app's alone (by its path, and setting up
 // a project there); the webapp adds projects atm knows, by their ID.
 import { invoke } from '@tauri-apps/api/core';
 import { browserFetch, inApp } from './http';
@@ -61,7 +61,10 @@ async function send(change: Change): Promise<ChangeResult> {
 }
 
 const at = (id: string) => `/${encodeURIComponent(id)}`;
-const refused = (): ChangeResult => ({ ok: false, message: 'A workspace or project ID can’t be empty, . or ..' });
+const refused = (): { ok: false; message: string } => ({
+  ok: false,
+  message: 'A workspace or project ID can’t be empty, . or ..',
+});
 
 /** A workspace made, with its look */
 export function createWorkspace(id: string, look: WorkspaceLook): Promise<ChangeResult> {
@@ -105,6 +108,44 @@ export function addKnownProject(id: string, from: string, project: string): Prom
     method: 'POST',
     resource: `${at(id)}/projects`,
     body: { workspace: from, project },
+  });
+}
+
+/** What adding a folder came to: added (or there already), or a folder with no project yet, which can be set up */
+export type FolderAdded =
+  { ok: true; setUp: false } | { ok: true; setUp: true; folder: string } | { ok: false; message: string };
+
+const appsOnly = (): { ok: false; message: string } => ({ ok: false, message: 'A folder is added in the atm app.' });
+
+/** The folder at `path` (absolute) added to workspace `id`, the app's only: its project, or, for a folder with no
+ * project yet, `setUp` with the folder, for the page to ask before setting one up there */
+export async function addFolder(id: string, path: string): Promise<FolderAdded> {
+  if (!inApp) return appsOnly();
+  if (dotted(id)) return refused();
+  const result = await send({
+    command: 'add_workspace_project',
+    args: { workspace: id, from: { kind: 'folder', path } },
+    method: 'POST',
+    resource: '',
+    body: {},
+  });
+  if (!result.ok) return result;
+  if (result.body.result === 'no_project')
+    return { ok: true, setUp: true, folder: typeof result.body.folder === 'string' ? result.body.folder : path };
+  return { ok: true, setUp: false };
+}
+
+/** A project set up in the folder at `path` (`atm db init` there), then added to workspace `id`: the app's only, after
+ * the page's confirmation naming the folder */
+export function setUpFolder(id: string, path: string): Promise<ChangeResult> {
+  if (!inApp) return Promise.resolve(appsOnly());
+  if (dotted(id)) return Promise.resolve(refused());
+  return send({
+    command: 'set_up_workspace_project',
+    args: { workspace: id, path },
+    method: 'POST',
+    resource: '',
+    body: {},
   });
 }
 

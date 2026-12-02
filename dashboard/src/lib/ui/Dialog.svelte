@@ -21,9 +21,14 @@
      * scrolled, the title compacts, as the dashboard's title bar does.
      */
     scrollItem?: string;
+    /**
+     * Drawn at the end of the page's body rather than where it is written: for a dialog of a page in the main area
+     * (the Workspaces screen's, ATM-844), so nothing around that page can hide or clip it
+     */
+    portal?: boolean;
   }
 
-  let { id, title, open, onclose, children, scrollItem }: Props = $props();
+  let { id, title, open, onclose, children, scrollItem, portal = false }: Props = $props();
 
   let closeButton = $state<HTMLButtonElement>();
   /** The content has scrolled: the title compacts */
@@ -31,6 +36,14 @@
 </script>
 
 <Dialog.Root {open} onOpenChange={(next) => !next && onclose()}>
+  {#if portal}
+    <Dialog.Portal>{@render overlay()}</Dialog.Portal>
+  {:else}
+    {@render overlay()}
+  {/if}
+</Dialog.Root>
+
+{#snippet overlay()}
   <Dialog.Overlay forceMount>
     {#snippet child({ props })}
       <div {...props} class="detail-overlay" class:open id="{id}-overlay">
@@ -67,4 +80,4 @@
       </div>
     {/snippet}
   </Dialog.Overlay>
-</Dialog.Root>
+{/snippet}
