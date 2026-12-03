@@ -2,12 +2,12 @@
 id = "01a239a2-47cb-73c4-b53c-79d080ec4305"
 number = 259
 title = "Release 0.47.0"
-status = "open"
+status = "approved"
 tasks = ["ATM-880"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-03T02:01:06Z
-updated = 2026-12-03T02:01:06Z
+updated = 2026-12-03T02:02:18Z
 +++
 
 Release 0.47.0, the sprint *Workspaces and Designs*, as AGENTS.md's *Versions* section describes.
