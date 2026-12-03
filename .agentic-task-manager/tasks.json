@@ -1752,10 +1752,53 @@
       },
       {
         "id": "Workspaces and Designs",
-        "state": "active",
+        "state": "closed",
         "goal": "Workspaces in the app (ATM-839 to ATM-846), and the designs for corridor, remote projects and multi-user workflows",
         "due": "2026-12-04",
-        "start": "2026-12-02T00:37:15Z"
+        "start": "2026-12-02T00:37:15Z",
+        "end": "2026-12-03T06:35:43Z",
+        "report": {
+          "done": [
+            "01a21f71-8b52-7370-aadb-5394f1f1c189",
+            "01a22eb3-e1a0-7315-85b2-a617c579bafa",
+            "01a22eb3-e1a0-7315-85b2-a61809ddbcb0",
+            "01a2342f-044e-7670-ac47-1bea596b0fc6",
+            "01a2353b-14d9-76fc-ad62-95b4d4a6cb50",
+            "01a2353b-14d9-76fc-ad62-95b5c130c6e6",
+            "01a2353b-14d9-76fc-ad62-95b6a0fcb448",
+            "01a2353b-14d9-76fc-ad62-95b7e62e4801",
+            "01a2353b-14d9-76fc-ad62-95b8b2579ca1",
+            "01a2353b-14d9-76fc-ad62-95b9d2ecfef3",
+            "01a2353b-14d9-76fc-ad62-95ba4ead478f",
+            "01a2353b-14d9-76fc-ad62-95bb276dac27",
+            "01a2358b-4c7b-73a3-be1a-5dc609807a2a",
+            "01a23590-cc8e-7061-999d-3e61d303c610",
+            "01a2359d-107c-7730-baa4-6cf89592508c",
+            "01a2359d-107c-7730-baa4-6cf9ada8f6cf",
+            "01a235a7-a970-75b0-9341-c949997df47c",
+            "01a23975-ae45-742d-9b9e-2a78c5ffdea7",
+            "01a23975-ae45-742d-9b9e-2a790aacbbd0"
+          ],
+          "carried": [],
+          "added": [
+            "01a2353b-14d9-76fc-ad62-95b4d4a6cb50",
+            "01a2353b-14d9-76fc-ad62-95b5c130c6e6",
+            "01a2353b-14d9-76fc-ad62-95b6a0fcb448",
+            "01a2353b-14d9-76fc-ad62-95b7e62e4801",
+            "01a2353b-14d9-76fc-ad62-95b8b2579ca1",
+            "01a2353b-14d9-76fc-ad62-95b9d2ecfef3",
+            "01a2353b-14d9-76fc-ad62-95ba4ead478f",
+            "01a2353b-14d9-76fc-ad62-95bb276dac27",
+            "01a2357b-dc78-7759-ba53-2f4dc71a508a",
+            "01a2358b-4c7b-73a3-be1a-5dc609807a2a",
+            "01a23590-cc8e-7061-999d-3e61d303c610",
+            "01a2359d-107c-7730-baa4-6cf89592508c",
+            "01a2359d-107c-7730-baa4-6cf9ada8f6cf",
+            "01a235a7-a970-75b0-9341-c949997df47c",
+            "01a23975-ae45-742d-9b9e-2a78c5ffdea7",
+            "01a23975-ae45-742d-9b9e-2a790aacbbd0"
+          ]
+        }
       },
       {
         "id": "Remote Projects",
