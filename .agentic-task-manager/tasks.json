@@ -2162,7 +2162,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 881,
+    "next_number": 883,
     "review": "async"
   },
   "tasks": [
@@ -23523,13 +23523,13 @@
       "description": "The in-app Help ([docs/help.md](docs/help.md)) described workspaces only as `atm workspace` commands (*Your projects*), and the app's two layouts not at all: its *sidebar and tabs* section still described the scope selector the layouts replaced. Bring it up to date in the Help's plain, user-facing style.\n\n## Change\n- **Workspaces** (ATM-839 to ATM-846; [the design](docs/workspaces-sidebar-design.md)):\n  - what a workspace is, and that `default` is always there;\n  - switching in each layout, and in the webapp;\n  - each workspace's own tabs;\n  - the Workspaces screen and where it opens from;\n  - a project's right-click items, and New Tab's *Add project…*;\n  - the `atm workspace` commands.\n- **Layouts and tabs in the app** (Hakan; [the layout design](docs/tab-focused-layout-design.md)), in place of *The sidebar and tabs*:\n  - the setting;\n  - project-focused: the strip, the chevron, the item tabs, + and Pin;\n  - tab-focused: New Tab, Pinned and Open, the title bar, pages for tasks and documents, the rail;\n  - what both share: tab titles, each tab's history, and the tabs per workspace.\n\n## Tests\nThe Help dialog's tests (its links go to headings that exist), `american-english.test.ts` and the Help's e2e spec.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [
         "docs/help.md"
       ],
       "created_at": "2026-12-03T01:12:23Z",
-      "updated_at": "2026-12-03T01:16:52Z",
+      "updated_at": "2026-12-03T01:17:29Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23545,7 +23545,44 @@
         "docs"
       ],
       "started_at": "2026-12-03T01:12:29Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "48f47a1347a94775daae0985c86c35b9a8011a94",
+      "code_reviews": [
+        {
+          "id": "01a23979-f88f-7135-b801-70c2854d33c3",
+          "ref": "CR-258"
+        }
+      ],
+      "review_requested_at": "2026-12-03T01:17:04Z",
+      "notes": [
+        {
+          "at": "2026-12-03T01:17:04Z",
+          "kind": "review",
+          "text": "CR-258: Help: workspaces and the app’s layouts",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-03T01:17:19Z",
+          "kind": "note",
+          "text": "Approved: in CR-258 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-03T01:17:29Z",
+          "kind": "outcome",
+          "text": "Approved in CR-258: the Help covers workspaces and the two layouts.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-03T01:17:04Z",
+          "to": "2026-12-03T01:17:19Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-03T01:17:29Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23975-ae45-742d-9b9e-2a790aacbbd0",
@@ -23600,6 +23637,57 @@
         "dashboard",
         "docs"
       ]
+    },
+    {
+      "id": "01a2397a-375d-71c8-ae49-3e0be0cc2361",
+      "name": "Overhaul the Help page: sections, images and more content",
+      "type": "docs",
+      "priority": "P2",
+      "labels": [
+        "docs",
+        "ux"
+      ],
+      "description": "The in-app Help ([docs/help.md](docs/help.md), shown by `HelpDialog.svelte`) is one long page of text with a row of jump links. Asked by Hakan: it needs images, real sections and more content.\n\n## To design first\n- **Structure:** topics a reader can navigate, rather than one scroll. Examples: getting started, projects and workspaces, the layouts and tabs, the views, tasks and their details, code reviews, documents, agents and the skills, the command line. Decide between a table of contents beside the text and pages of their own (e.g. `?help=<topic>`).\n- **Images:** screenshots or diagrams of the main places (the layouts, the board, a review, the Workspaces screen), in light and dark. Say where they come from, so they stay current: the visual specs' captures, or images made for the Help. How they get into the single-file build, and their size budget (`pnpm run size`).\n- **Content:** what is missing today (code reviews in depth, the Inbox, the Timeline, Analysis, Settings, the keyboard shortcuts, the app's menus), and the tone: what a user does, not how atm works.\n- Search within the Help, and links from the UI to the right section (a `?` beside a control).\n\nWrite this as a short design (`docs/help-overhaul-design.md`) for Hakan's review, then split the build into tasks.\n\n## Tests\nThe design's review; then the tasks it becomes carry their own (the Help's links and anchors, images loading, the size guardrail).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/help.md",
+        "dashboard/src/lib/dialogs/HelpDialog.svelte",
+        "docs/help-overhaul-design.md"
+      ],
+      "created_at": "2026-12-03T01:17:20Z",
+      "updated_at": "2026-12-03T01:17:21Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "number": 881,
+      "components": [
+        "docs"
+      ]
+    },
+    {
+      "id": "01a2397a-375d-71c8-ae49-3e0cee4b4980",
+      "name": "Out-of-the-box experience: a guided tour for first-time users",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "onboarding"
+      ],
+      "description": "Asked by Hakan: improve what a user meets the first time they open atm (the app, or the dashboard in a browser), with a guided tour.\n\n## To design first\n- **The first run:**\n  - what a user sees with no projects, one project, or many;\n  - in the app, the layout choice and Connect your agents;\n  - how the first project gets in (a folder in the app; `atm db init`, or an agent's skill, from the command line).\n- **The tour:**\n  - a few steps that point at the real UI: the project chooser or New Tab, the board, a task's details, what needs you, code reviews, the Workspaces menu, Help;\n  - skippable, resumable, and offered again from Help;\n  - a different path for each layout, and for the webapp.\n- **Where it is kept:**\n  - that it was seen, per user, with the app's settings;\n  - a new version can point at what's new without replaying the tour.\n- **Accessibility:** focus moves to each step, Escape ends it, and it works with reduced motion.\n- **Whether a library is needed:** none is added without Hakan's approval. Bits UI's popovers may be enough.\n\nWrite this as a short design (`docs/oobe-design.md`) with wireframes, for Hakan's review, then split the build into tasks.\n\n## Tests\nThe design's review. The tasks it becomes carry component and e2e tests for each step, skipping, resuming and the seen flag, in both layouts and the webapp.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/oobe-design.md"
+      ],
+      "created_at": "2026-12-03T01:17:20Z",
+      "updated_at": "2026-12-03T01:17:20Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "number": 882
     }
   ]
 }
