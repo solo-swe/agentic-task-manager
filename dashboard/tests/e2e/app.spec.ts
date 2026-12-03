@@ -728,6 +728,85 @@ test.describe('the dashboard in the atm app', () => {
     await expect(form).toHaveCount(0);
   });
 
+  // ATM-886 (inbox IN-27): the review opened with nothing open (Approve and its ▾), then a comment drafted on it: Approve
+  // is refused while it would be open, and Submit review takes the ▾'s place. Its form didn't open from there
+  test('tab-focused, a draft written on the page turns Approve into Submit review, whose form opens @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    const header = {
+      id: 'r2',
+      reference: 'CR-2',
+      number: 2,
+      title: 'Trim the names',
+      status: 'waiting',
+      tasks: [],
+      author: 'claude:a',
+      reviewers: [],
+      created: '2026-11-17T10:00:00Z',
+      updated: '2026-11-17T10:00:00Z',
+    };
+    const reviewAt = (more: Record<string, unknown>) => ({
+      review: header,
+      summary: '',
+      branch: null,
+      rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
+      chains: [],
+      view: { round: 1, against: null, files: [] },
+      needs_you: true,
+      you: 'Ana',
+      ...more,
+    });
+    tasksServer
+      .setReviews({ reviews: [{ review: header, branch: null, chains: 0, open: 0, needs_you: true }], you: 'Ana' })
+      .setReview('CR-2', reviewAt({ drafts: [] }));
+    await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2`);
+    const bar = page.locator('#app-titlebar');
+    await expect(bar.locator('#review-approve')).toBeVisible();
+    // A comment drafted (the page as atm then serves it): Approve refused while the draft would be open
+    const draft = {
+      id: 'd1',
+      at: '2026-11-17T10:30:00Z',
+      body: 'Later, maybe.',
+      kind: 'comment',
+      path: null,
+      lines: null,
+      side: 'new',
+      quote: null,
+      round: 1,
+      placed: null,
+      drifted: null,
+    };
+    tasksServer.setReview(
+      'CR-2',
+      reviewAt({
+        drafts: [draft],
+        can: { approve: { ok: false, why: 'CR-2 can’t be approved while comments would be open: your draft' } },
+      }),
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const toggle = bar.locator('.review-submit-toggle');
+    await expect(toggle).toBeVisible();
+    await expect(bar.locator('#review-approve')).toHaveCount(0);
+    await toggle.click();
+    const form = page.locator('section.review-submit[aria-label="Submit"]');
+    await expect(form).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(form).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await page.locator('#review-summary-body').fill('Two notes.');
+    await form.locator('[data-decision="request_changes"]').click();
+    await expect
+      .poll(() => tasksServer.reviewChanges.at(-1))
+      .toMatchObject({
+        method: 'submit_review_decision',
+        path: 'CR-2',
+        body: { decision: { decision: 'request_changes', body: 'Two notes.' } },
+      });
+  });
+
   test('a Submit review form left open is there again on its tab; Settings stays open across a switch', async ({
     page,
     tasksServer,

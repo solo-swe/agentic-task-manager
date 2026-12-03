@@ -22644,14 +22644,14 @@
       "description": "From ATM-IN-27 (Hakan): the review Submit popup sometimes doesn't show again, mostly in the app's tab-focused layout. It seems to fail when you first add comments yourself and then try *Request changes*, and to start working once an agent has replied.\n\nATM-863 (CR-244) made Submit and Poke Bits UI popovers drawn outside the title bar; that review never reproduced the closing itself.\n\n## Change\nFind the root cause first, then fix it. Suspects:\n- **Drafts:** comments written first are drafts (ATM-612), which change what the Submit form holds.\n- **A redraw:** an agent's reply redraws the page, which may reset the popover's state.\n- **Request changes:** its required reason and focus may behave differently from Approve.\n\nThe outcome note names the cause.\n\n## Tests\nAn e2e spec tagged `@webkit` in the app's tab-focused layout that reproduces the sequence (draft comments, then Request changes) and fails before the fix. A unit test of the cause, where it is in a module.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/ReviewPage.svelte",
         "dashboard/tests/e2e/reviews.spec.ts"
       ],
       "created_at": "2026-12-03T08:45:45Z",
-      "updated_at": "2026-12-03T08:45:45Z",
+      "updated_at": "2026-12-03T08:47:10Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22668,7 +22668,9 @@
       "number": 886,
       "from": [
         "IN-27"
-      ]
+      ],
+      "started_at": "2026-12-03T08:47:10Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23b14-c289-7711-bcdd-8ac571714242",

@@ -932,40 +932,45 @@
         {/if}
         {#if actionable}
           <div class="review-submit-anchor">
-            <Popover.Root bind:open={submitting}>
-              {#if !approveBlocked}
-                <div class="review-split-button">
-                  <button
-                    class="review-button primary approve"
-                    id="review-approve"
-                    disabled={busy}
-                    title="Every comment is resolved"
-                    onclick={() => submit('approve')}><Icon name="check" size={15} /> Approve</button
-                  >
+            <!-- Its button is Approve's ▾ while Approve may be pressed, else Submit review: a new popover for each
+                 (ATM-886). Bits UI's keeps the button it was given and draws its form against it: once a draft blocked
+                 Approve, the form opened against the ▾ that was gone, unseen -->
+            {#key !!approveBlocked}
+              <Popover.Root bind:open={submitting}>
+                {#if !approveBlocked}
+                  <div class="review-split-button">
+                    <button
+                      class="review-button primary approve"
+                      id="review-approve"
+                      disabled={busy}
+                      title="Every comment is resolved"
+                      onclick={() => submit('approve')}><Icon name="check" size={15} /> Approve</button
+                    >
+                    <Popover.Trigger>
+                      {#snippet child({ props })}
+                        <button {...props} class="review-button primary approve more" aria-label="Other decisions"
+                          ><Icon name="chevron-down" size={15} /></button
+                        >
+                      {/snippet}
+                    </Popover.Trigger>
+                  </div>
+                {:else}
                   <Popover.Trigger>
                     {#snippet child({ props })}
-                      <button {...props} class="review-button primary approve more" aria-label="Other decisions"
-                        ><Icon name="chevron-down" size={15} /></button
+                      <button {...props} class="review-button primary review-submit-toggle"
+                        >{sentBack && pendingDrafts ? 'Publish comments' : 'Submit review'}{#if pendingDrafts}<span
+                            class="review-pending"
+                            id="review-pending"
+                            title="Your drafts, sent with your review">{pendingDrafts}</span
+                          >{/if}
+                        <Icon name="chevron-down" size={15} /></button
                       >
                     {/snippet}
                   </Popover.Trigger>
-                </div>
-              {:else}
-                <Popover.Trigger>
-                  {#snippet child({ props })}
-                    <button {...props} class="review-button primary review-submit-toggle"
-                      >{sentBack && pendingDrafts ? 'Publish comments' : 'Submit review'}{#if pendingDrafts}<span
-                          class="review-pending"
-                          id="review-pending"
-                          title="Your drafts, sent with your review">{pendingDrafts}</span
-                        >{/if}
-                      <Icon name="chevron-down" size={15} /></button
-                    >
-                  {/snippet}
-                </Popover.Trigger>
-              {/if}
-              {@render floatingForm(submitForm)}
-            </Popover.Root>
+                {/if}
+                {@render floatingForm(submitForm)}
+              </Popover.Root>
+            {/key}
           </div>
         {/if}
         {#snippet submitForm(props: Record<string, unknown>)}
