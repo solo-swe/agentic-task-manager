@@ -123,7 +123,8 @@
       // As the app starts, the window's tabs as they were when it last quit (T-518): the active one is shown, and a
       // link the app was started with opens in a new tab of them
       void Promise.all([restoredTabs(), sharedPins()]).then(([restored, pins]) => {
-        appTabs.perWorkspace = dashboard.layout === 'tab';
+        appTabs.perWorkspace = true;
+        appTabs.tabFocused = dashboard.layout === 'tab';
         const restoredAt = appTabs.start(addressOf(location), restored, pins);
         // Project-focused, a tab kept at New Tab (from the tab-focused layout) starts at All projects' Overview (ATM-844)
         const back = appTabs.leaveNewTabs() ?? restoredAt;
@@ -166,10 +167,11 @@
       void saveTabs({ ...appTabs.kept, open_close_on_quit: dashboard.layout === 'tab' });
   });
 
-  // Tab-focused, the window shows one workspace's tabs at a time (ATM-842); project-focused, all of them
+  // The window shows one workspace's tabs at a time, in either layout (ATM-842); a blank tab is the layout's own
   $effect(() => {
     if (!inApp) return;
-    appTabs.perWorkspace = dashboard.layout === 'tab';
+    appTabs.perWorkspace = true;
+    appTabs.tabFocused = dashboard.layout === 'tab';
     // Changed to project-focused: a tab at New Tab goes to All projects' Overview, as + opens there (ATM-844)
     const moved = untrack(() => appTabs.leaveNewTabs());
     if (moved) navigate(moved, { replace: true });

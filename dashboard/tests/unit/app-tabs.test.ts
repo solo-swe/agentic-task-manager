@@ -314,6 +314,7 @@ describe('tabs per workspace (ATM-842)', () => {
   function window_(pins: Record<string, string[]> = {}) {
     const tabs = new AppTabs();
     tabs.perWorkspace = true;
+    tabs.tabFocused = true;
     tabs.start('/board', null, pins);
     tabs.open('/projects/a');
     return tabs;
@@ -330,9 +331,31 @@ describe('tabs per workspace (ATM-842)', () => {
     expect(tabs.switchTo('work')).toBe('/w/work/board');
     expect(tabs.tabs).toHaveLength(4);
     expect(tabs.switchTo('work')).toBeNull();
-    // Project-focused: every tab
+    // Project-focused, the same, a workspace with no tabs starting at All projects' Overview (CR-255)
+    tabs.tabFocused = false;
+    expect(tabs.switchTo('lab')).toBe('/w/lab/projects');
+    expect(shown(tabs)).toEqual(['/w/lab/projects']);
+    expect(tabs.switchTo('default')).toBe('/projects/a');
+    expect(shown(tabs)).toEqual(['/board', '/projects/a']);
+    // Without tabs per workspace: every tab
     tabs.perWorkspace = false;
-    expect(tabs.shown).toHaveLength(4);
+    expect(tabs.shown).toHaveLength(5);
+  });
+
+  it('a drag along the strip moves a tab among those shown, the other workspaces’ in place', () => {
+    const tabs = window_();
+    tabs.switchTo('work');
+    tabs.open('/w/work/board');
+    tabs.open('/w/work/list');
+    tabs.switchTo('default');
+    // default's: /board, /projects/a; work's in between in the list
+    const [board] = tabs.shown;
+    tabs.moveShown(board.id, 1);
+    expect(shown(tabs)).toEqual(['/projects/a', '/board']);
+    tabs.moveShown(board.id, 0);
+    expect(shown(tabs)).toEqual(['/board', '/projects/a']);
+    tabs.switchTo('work');
+    expect(shown(tabs)).toEqual(['/w/work/new', '/w/work/board', '/w/work/list']);
   });
 
   it('a new tab, a step and a close stay within the workspace; its last tab closed opens New Tab there', () => {
@@ -387,6 +410,7 @@ describe('tabs per workspace (ATM-842)', () => {
     // No open tab after a quit, none pinned in its workspace: New Tab in it
     const empty = new AppTabs();
     empty.perWorkspace = true;
+    empty.tabFocused = true;
     expect(empty.start('/', { addresses: [], active: 0, workspace: 'lab' }, { default: ['/timeline'] })).toBe(
       '/w/lab/new',
     );
@@ -395,10 +419,11 @@ describe('tabs per workspace (ATM-842)', () => {
   it('project-focused, tabs at New Tab go to All projects’ Overview in their workspace; tab-focused they stay', () => {
     const tabs = new AppTabs();
     tabs.perWorkspace = true;
+    tabs.tabFocused = true;
     tabs.start('/', { addresses: ['/new', '/board', '/w/work/new'], active: 0, workspace: 'default' }, null);
     expect(tabs.leaveNewTabs()).toBeNull();
     expect(addresses(tabs)).toEqual(['/new', '/board', '/w/work/new']);
-    tabs.perWorkspace = false;
+    tabs.tabFocused = false;
     // The active one moved: its address, to go to, its history's entry too (Back doesn't return to New Tab)
     expect(tabs.leaveNewTabs()).toBe('/projects');
     expect(addresses(tabs)).toEqual(['/projects', '/board', '/w/work/projects']);

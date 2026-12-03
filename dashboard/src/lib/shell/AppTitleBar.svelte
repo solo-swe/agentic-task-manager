@@ -113,13 +113,13 @@
   {:else}
     <!-- The window's tabs (T-514), each an address (lib/app-tabs.svelte.ts), in the reusable strip (ui/TitleBarTabs) -->
     <TitleBarTabs
-      tabs={appTabs.tabs}
+      tabs={appTabs.shown}
       active={appTabs.active}
       idPrefix="app-tab-"
       onselect={tabs.select}
       onclose={(id) => tabs.close(id)}
       onnew={() => tabs.open()}
-      onmove={tabs.move}
+      onmove={(id, to) => appTabs.moveShown(id, to)}
       name={(tab) => titleOf(tab).title}
       compact={(tab) => !!tab.pinned}
     >

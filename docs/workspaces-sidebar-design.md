@@ -296,8 +296,10 @@ from its windows.
 | **Project-focused** | the Workspaces menu | yes | the screen (*Configure Workspaces…*), right-click on All projects |
 | **Webapp** | the title bar's switcher, as now | — (no menu bar) | the screen (*Configure Workspaces…*): known projects only, no folders; right-click on All projects |
 
-- **Project-focused and the webapp work the same** (Hakan, CR-242). Neither has tabs per workspace: switching opens the
-  workspace's last page, as the webapp does now.
+- **The app keeps tabs per workspace in either layout.** Project-focused, the strip shows the workspace's tabs, as the
+  tab-focused sidebar does (§3), and switching shows the other's as the window left them; a workspace with none yet
+  opens one at All projects' Overview, where + opens one in that layout. The webapp has no tabs: switching opens the
+  page that workspace last showed there, else its landing page.
 - **The webapp's title bar switcher** (`WorkspaceSelector.svelte`) gains the workspace's icon and color, for quick
   switching; configuring goes through the project chooser's *Configure Workspaces…*. The app's title bar has no
   switcher in either layout: the sidebar's icons and the Workspaces menu switch.
@@ -328,7 +330,7 @@ from its windows.
   Rejected: switching becomes window juggling, and a workspace can't be looked at in the window you're in.
 - **A name-and-menu switcher** instead of icons: one button with the current workspace's name, and a menu with the
   others, *New workspace…* and *Manage…*. Rejected for the sidebar: it hides the other workspaces and their
-  *waiting on you* counts. It stays as the title bar's switcher in project-focused and the webapp (§7).
+  *waiting on you* counts. It stays as the webapp's title bar switcher (§7).
 
 ## 9. Decided in round 1 (Hakan, CR-242)
 

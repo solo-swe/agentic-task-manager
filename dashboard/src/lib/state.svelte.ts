@@ -873,9 +873,9 @@ export class DashboardState {
     if (landing && recent !== DEFAULT_WORKSPACE) navigate(withWorkspace(currentAddress(), recent), { replace: true });
   }
 
-  /** Show workspace `id`: in the app, tab-focused, its own tabs as the window left them (ATM-842); else (project-focused
-   * and the webapp, docs/workspaces-sidebar-design.md §7) the page it last showed here, or its landing page, a new
-   * history entry. Never this page carried over: a project of this workspace isn't the other's */
+  /** Show workspace `id`: in the app, in either layout, its own tabs as the window left them (ATM-842); in the webapp
+   * (docs/workspaces-sidebar-design.md §7) the page it last showed here, or its landing page, a new history entry.
+   * Never this page carried over: a project of this workspace isn't the other's */
   openWorkspace(id: string) {
     if (id === this.workspace) return;
     if (inApp && appTabs.perWorkspace) {

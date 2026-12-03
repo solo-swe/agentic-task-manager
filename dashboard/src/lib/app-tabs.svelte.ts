@@ -4,7 +4,7 @@
 // (sessionStorage is the window's own).
 //
 // Tabs per workspace (ATM-842, docs/workspaces-sidebar-design.md §3): a tab is in the workspace its address names. In
-// the tab-focused layout the window shows one workspace's tabs at a time (`perWorkspace`), and switching shows the
+// the app, in either layout, the window shows one workspace's tabs at a time (`perWorkspace`), and switching shows the
 // other's, as it left them, closing nothing. **Pinned tabs belong to the workspace:** the app shares them between its
 // windows (`onPins` reports a change, `syncPins` takes one from another window). **Open tabs belong to the window.**
 import { addressParams, namesNewTab, withWorkspace, workspaceOf } from './address';
@@ -77,8 +77,11 @@ export class AppTabs implements TabHistory {
   active = $state('');
   /** The workspace the window shows (ATM-842) */
   workspace = $state(DEFAULT_WORKSPACE);
-  /** Whether only the workspace's tabs are shown and switched among: the tab-focused layout (ATM-842) */
+  /** Whether only the workspace's tabs are shown and switched among: the app's, in either layout (ATM-842; the
+   * project-focused strip too, CR-255) */
   perWorkspace = $state(false);
+  /** The tab-focused layout: a blank tab is New Tab there, All projects' Overview project-focused (ATM-844) */
+  tabFocused = $state(false);
   #next = 1;
   #storage: Storage | null;
   /** The tab each workspace showed when the window left it (nothing drawn reads it: a plain record) */
@@ -344,6 +347,22 @@ export class AppTabs implements TabHistory {
     this.#save();
   }
 
+  /** Move tab `id` to place `to` among the tabs shown (the strip's drag, ATM-842: the workspace's tabs), taking the
+   * place of the one shown there, within its own section */
+  moveShown(id: string, to: number) {
+    const shown = this.shown;
+    const from = shown.findIndex((t) => t.id === id);
+    if (from < 0 || shown.length === 0) return;
+    const target = shown[Math.max(0, Math.min(to, shown.length - 1))];
+    if (target.id === id) return;
+    const at = this.tabs.findIndex((t) => t.id === id);
+    const [tab] = this.tabs.splice(at, 1);
+    const there = this.tabs.indexOf(target);
+    this.tabs.splice(there, 0, tab);
+    // Past the target when moving right, before it when moving left; then within its section as `move` keeps it
+    this.move(id, to > from ? there + 1 : there);
+  }
+
   /** How many tabs are pinned: they are the first ones */
   get pinnedCount(): number {
     return this.tabs.filter((t) => t.pinned).length;
@@ -412,14 +431,14 @@ export class AppTabs implements TabHistory {
 
   /** Where a tab with nothing chosen yet starts in this layout */
   get #blank(): string {
-    return this.perWorkspace ? NEW_TAB : ALL_PROJECTS;
+    return this.tabFocused ? NEW_TAB : ALL_PROJECTS;
   }
 
   /** Project-focused, New Tab's chooser is the tab-focused layout's (ATM-844): each tab at it (kept from that layout, or
    * left there when the layout changed) goes to All projects' Overview in its workspace, as + opens there. The active
    * one's new address, to go to; none when it didn't move */
   leaveNewTabs(): string | null {
-    if (this.perWorkspace) return null;
+    if (this.tabFocused) return null;
     let moved = false;
     for (const tab of this.tabs) {
       if (!namesNewTab(tab.address)) continue;
