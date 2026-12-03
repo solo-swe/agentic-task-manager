@@ -1,0 +1,139 @@
+diff --git a/dashboard/src/App.svelte b/dashboard/src/App.svelte
+index 8616213b..9f314ecd 100644
+--- a/dashboard/src/App.svelte
++++ b/dashboard/src/App.svelte
+@@ -103,6 +103,8 @@
+   {#if dashboard.withSidebar}<Sidebar />{/if}
+   <AppTitleBar title={reviewWindow.title || dashboard.projectName} end={reviewEnd} />
+   <main class="review-tab-main" id="app-main"><ReviewsTab /></main>
++  <!-- As every page: the status bar under it (ATM-887) -->
++  <Footer />
+ {:else if dashboard.route.page === 'new'}
+   <!-- The new tab (ATM-755): its chooser of scope and item, under the window's sidebar and title bar -->
+   {#if dashboard.withSidebar}<Sidebar />{/if}
+@@ -120,6 +122,8 @@
+   <!-- A review's page in the browser (ATM-574): the whole window -->
+   <div class="review-window" id="review-window">
+     <main class="review-window-main" id="app-main"><ReviewsTab /></main>
++    <!-- As every page: the footer under it (ATM-887) -->
++    <Footer />
+   </div>
+ {:else}
+   <!-- The atm app's sidebar (T-515): the workspace's projects, left of the page; tab-focused only (ATM-804) -->
+@@ -181,16 +185,24 @@
+     flex-direction: column;
+     background: var(--bg);
+   }
+-  /* Under the app's title bar, out of the page's padding (body in app.css): the rest of the window */
++  /* Under the app's title bar, out of the page's side padding (body in app.css): the rest of the window but the status
++     bar (24px), which follows it right under, without its top margin, and takes the page's bottom padding (ATM-887) */
+   .review-tab-main {
+-    height: calc(100vh - 40px);
+-    margin: 0 calc(-1 * var(--space-9)) calc(-1 * var(--space-9));
++    height: calc(100vh - 40px - 24px);
++    margin: 0 calc(-1 * var(--space-9));
+     min-height: 0;
+   }
++  .review-tab-main + :global(.status-bar) {
++    margin-top: 0;
++  }
+   .review-window-main {
+     flex: 1;
+     min-height: 0;
+   }
++  /* The browser's footer at the review window's bottom, in it: none of the page's margins */
++  .review-window > :global(.site-footer) {
++    margin: 0;
++  }
+   /* A document's own page (ATM-806): the viewer down to the status bar (basis 0, as the boards, T-265), scrolling
+      inside it, up to a reading width */
+   .document-page {
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index e9a61c75..3c58fc6a 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -728,6 +728,58 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(form).toHaveCount(0);
+   });
+ 
++  // ATM-887 (inbox IN-26): every page has the status bar, the review's too, at the window's bottom
++  for (const layout of ['project', 'tab'] as const)
++    test(`every page has the status bar at the window’s bottom, a review’s too (${layout}-focused) @webkit`, async ({
++      page,
++      tasksServer,
++    }) => {
++      await tasksServer.asApp({ layout });
++      tasksServer.use('standard');
++      const header = {
++        id: 'r2',
++        reference: 'CR-2',
++        number: 2,
++        title: 'Trim the names',
++        status: 'waiting',
++        tasks: [],
++        author: 'claude:a',
++        reviewers: [],
++        created: '2026-11-17T10:00:00Z',
++        updated: '2026-11-17T10:00:00Z',
++      };
++      tasksServer
++        .setReviews({ reviews: [{ review: header, branch: null, chains: 0, open: 0, needs_you: true }], you: 'Ana' })
++        .setReview('CR-2', {
++          review: header,
++          summary: '',
++          branch: null,
++          rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
++          chains: [],
++          view: { round: 1, against: null, files: [] },
++          needs_you: true,
++          you: 'Ana',
++        });
++      const id = tasksServer.projectId;
++      for (const address of [
++        `/projects/${id}/kanban`,
++        `/projects/${id}/tasks/T-001`,
++        '/new',
++        '/workspaces',
++        `/projects/${id}/reviews/CR-2`,
++      ]) {
++        await page.goto(address);
++        const bar = page.locator('#status-bar');
++        await expect(bar, address).toBeVisible();
++        await expect(bar.locator('#footer-help'), address).toBeVisible();
++        const [bottom, height] = await bar.evaluate((el) => [el.getBoundingClientRect().bottom, innerHeight]);
++        expect(Math.abs(bottom - height), address).toBeLessThanOrEqual(1);
++      }
++      // The review fills the window down to the bar: nothing scrolls
++      await expect(page.locator('#review-page')).toBeVisible();
++      expect(await page.evaluate(() => document.scrollingElement!.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
++    });
++
+   // ATM-886 (inbox IN-27): the review opened with nothing open (Approve and its ▾), then a comment drafted on it: Approve
+   // is refused while it would be open, and Submit review takes the ▾'s place. Its form didn't open from there
+   test('tab-focused, a draft written on the page turns Approve into Submit review, whose form opens @webkit', async ({
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index 5982375c..c53ab0e8 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -2897,6 +2897,21 @@ test.describe('the diff viewer on a review’s page', () => {
+       });
+   });
+ 
++  // ATM-887 (inbox IN-26): the review's window has the footer every page has, at its bottom, nothing scrolling
++  test('in the browser, a review’s page has the footer at the window’s bottom @webkit', async ({
++    page,
++    tasksServer,
++  }) => {
++    await openReviews(page, tasksServer);
++    await page.goto(reviewPath(tasksServer, '/CR-2'));
++    const footer = page.locator('#review-window #site-footer');
++    await expect(footer).toBeVisible();
++    await expect(footer.locator('#footer-help')).toBeVisible();
++    const [bottom, height] = await footer.evaluate((el) => [el.getBoundingClientRect().bottom, innerHeight]);
++    expect(Math.abs(bottom - height)).toBeLessThanOrEqual(1);
++    expect(await page.evaluate(() => document.scrollingElement!.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
++  });
++
+   // ATM-883 (inbox IN-23): a comment or reply half written was lost when the page was left (another tab, a reload)
+   for (const [where, layout] of [
+     ['the browser', null],
