@@ -48,6 +48,15 @@ pub fn projects_of(workspaces: &Workspaces, w: &str) -> Result<Value, AppError> 
     Ok(json!({"projects": found.listing().projects()}))
 }
 
+/// `GET /api/v2/workspaces/<w>/members` (ATM-844): its projects as its file lists them, each with `missing`, for the
+/// Workspaces screen; it doesn't open the workspace.
+///
+/// # Errors
+/// No such workspace.
+pub fn members_of(workspaces: &Workspaces, w: &str) -> Result<Value, AppError> {
+    Ok(json!({"members": workspace(workspaces, w)?.members()}))
+}
+
 /// [`projects_of`] for a reload (ATM-768): none when `known` is still the tag of what the list depends on (the
 /// listing's stamp, as the route's `ETag`), and then the list isn't worked out.
 ///
@@ -314,6 +323,19 @@ pub async fn list_projects(
     known: Option<String>,
 ) -> Result<Fresh, AppError> {
     fresh_projects(&state.workspaces, &workspace, known.as_deref())
+}
+
+/// A workspace's projects as its file lists them (ATM-844), without opening it.
+///
+/// # Errors
+/// No such workspace.
+#[tauri::command]
+#[specta::specta]
+pub async fn workspace_members(
+    state: State<'_, AppState>,
+    workspace: String,
+) -> Result<Json, AppError> {
+    members_of(&state.workspaces, &workspace).map(Json)
 }
 
 /// Search a workspace's projects' tasks.

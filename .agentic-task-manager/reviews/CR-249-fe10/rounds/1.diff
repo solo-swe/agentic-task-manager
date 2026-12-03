@@ -1,0 +1,892 @@
+diff --git a/crates/atm-cli/src/commands/task.rs b/crates/atm-cli/src/commands/task.rs
+index 144ee8ec..3e07f8a1 100644
+--- a/crates/atm-cli/src/commands/task.rs
++++ b/crates/atm-cli/src/commands/task.rs
+@@ -116,6 +116,19 @@ pub enum TaskCommand {
+     /// Decide a task's review: approve it, ask for changes, or reject it; it stays in review
+     #[command(subcommand)]
+     Review(review::ReviewCommand),
++    /// Delete tasks made by mistake or moved elsewhere, for good (a person's decision): refused for a task at work, one
++    /// another waits for, or, without --force, one with history (commits, reviews, a PR, notes).
++    Delete {
++        /// Task IDs
++        #[arg(required = true, value_name = "TASK_IDS")]
++        task_ids: Vec<String>,
++        /// Also a task with history worth keeping
++        #[arg(long)]
++        force: bool,
++        /// Who you are (default: ATM_AGENT, else this session)
++        #[arg(long)]
++        agent: Option<String>,
++    },
+ }
+ 
+ /// Run a task command in `cwd`.
+@@ -131,10 +144,52 @@ pub fn run(command: TaskCommand, ctx: Context, cwd: &Path) -> Result<()> {
+         TaskCommand::Note(args) => add::note(&args, ctx, cwd),
+         TaskCommand::Edit(args) => edit::edit(args, ctx, cwd),
+         TaskCommand::State(args) => state::run(&args, ctx, cwd),
++        TaskCommand::Delete {
++            task_ids,
++            force,
++            agent,
++        } => delete(&task_ids, force, agent.as_deref(), ctx, cwd),
+         TaskCommand::Review(command) => review::run(command, ctx, cwd),
+     }
+ }
+ 
++/// `atm task delete TASK_IDS… [--force]` (ATM-862).
++fn delete(
++    task_ids: &[String],
++    force: bool,
++    agent: Option<&str>,
++    ctx: Context,
++    cwd: &Path,
++) -> Result<()> {
++    let ids = super::resolved(cwd, task_ids)?;
++    if ctx.dry(&format!("delete {}", task_ids.join(", "))) {
++        return Ok(());
++    }
++    let mut project =
++        atm_lib::Project::open(cwd)?.with_actor(Some(atm_lib::actor::agent_identity(agent, cwd)));
++    let answer = atm_lib::delete::delete_tasks(&mut project, &ids, force)?;
++    if ctx.json {
++        print_json(&answer);
++        return Ok(());
++    }
++    for task in answer["deleted"].as_array().into_iter().flatten() {
++        let from = if task["archived"] == true {
++            " (from the archive)"
++        } else {
++            ""
++        };
++        super::say(
++            cwd,
++            &format!(
++                "Deleted {} {}{from}",
++                py_str(&task["key"]),
++                py_str(&task["name"])
++            ),
++        );
++    }
++    Ok(())
++}
++
+ fn deps(task_id: &str, ctx: Context, cwd: &Path) -> Result<()> {
+     let deps = task_dependencies(&Project::open(cwd)?, task_id)?;
+     if ctx.json {
+diff --git a/crates/atm-common/schema/meta.schema.json b/crates/atm-common/schema/meta.schema.json
+index eb0aa254..7bfbf022 100644
+--- a/crates/atm-common/schema/meta.schema.json
++++ b/crates/atm-common/schema/meta.schema.json
+@@ -25,6 +25,11 @@
+       "type": "integer",
+       "description": "The number the next new task gets (format 2; ADR-007 §1)"
+     },
++    "deleted": {
++      "type": "array",
++      "description": "Tasks deleted with atm task delete (ATM-862): the merge driver keeps them deleted on every branch, and their numbers stay used",
++      "items": { "$ref": "#/$defs/DeletedTask" }
++    },
+     "description": { "type": "string", "description": "One line about the project" },
+     "created": { "type": "string" },
+     "repository": { "type": "string", "description": "The repository's web address, for commit and PR links" },
+@@ -56,6 +61,17 @@
+     "review": { "type": "string", "description": "The project's default review mode: blocker, async, batch or none" }
+   },
+   "$defs": {
++    "DeletedTask": {
++      "type": "object",
++      "description": "A task's tombstone (ATM-862)",
++      "required": ["id"],
++      "properties": {
++        "id": { "type": "string", "description": "The deleted task's ID (its UUID)" },
++        "key": { "type": "string", "description": "Its key when it was deleted" },
++        "at": { "type": "string", "description": "When it was deleted" },
++        "by": { "type": "string", "description": "Who deleted it" }
++      }
++    },
+     "StatusEntry": {
+       "type": "object",
+       "required": ["id", "kind"],
+diff --git a/crates/atm-db/src/jsongit/merge.rs b/crates/atm-db/src/jsongit/merge.rs
+index e7dfd77e..d2ed4a92 100644
+--- a/crates/atm-db/src/jsongit/merge.rs
++++ b/crates/atm-db/src/jsongit/merge.rs
+@@ -258,7 +258,7 @@ fn state_rank(name: &str) -> Option<&'static [(&'static str, u8)]> {
+     }
+ }
+ 
+-const META_LISTS: [&str; 3] = ["sprints", "releases", "components"];
++const META_LISTS: [&str; 4] = ["sprints", "releases", "components", "deleted"];
+ 
+ /// An item's key in a meta list: its ID; for sprints, case-folded (two names that differ only in case are the same
+ /// sprint, SR-2.3).
+@@ -555,6 +555,64 @@ fn renumber_clashes(
+     (next, renumbered)
+ }
+ 
++/// The tombstones of a task document (`meta.deleted`, ATM-862): each deleted task's UUID and the number its key had.
++fn tombstones(document: &Value) -> Vec<(String, Option<u64>)> {
++    document
++        .get("meta")
++        .and_then(|m| m.get("deleted"))
++        .and_then(Value::as_array)
++        .into_iter()
++        .flatten()
++        .filter_map(|t| {
++            let id = t.get("id").and_then(Value::as_str)?.to_string();
++            let number = t
++                .get("key")
++                .and_then(Value::as_str)
++                .and_then(|k| k.rsplit_once('-'))
++                .and_then(|(_, n)| n.parse().ok());
++            Some((id, number))
++        })
++        .collect()
++}
++
++/// A live task whose number a deleted task had (another branch gave it out meanwhile) takes the next free one, keeping
++/// the old key as an alias, as a clash does (ATM-862): a deleted key never names another task. The next free number,
++/// and what moved.
++fn off_deleted_numbers(
++    tasks: &mut [Value],
++    deleted: &[(String, Option<u64>)],
++    key: &str,
++    mut next: u64,
++) -> (u64, Vec<(String, String)>) {
++    let mut moved = Vec::new();
++    for task in tasks.iter_mut() {
++        let Some(n) = task.get("number").and_then(Value::as_u64) else {
++            continue;
++        };
++        let id = task.get("id").and_then(Value::as_str).unwrap_or_default();
++        if !deleted
++            .iter()
++            .any(|(d, number)| *number == Some(n) && d != id)
++        {
++            continue;
++        }
++        let old = task_key(key, n);
++        let mut aliases: Vec<Value> = task
++            .get("aliases")
++            .and_then(Value::as_array)
++            .cloned()
++            .unwrap_or_default();
++        if !aliases.iter().any(|a| a == old.as_str()) {
++            aliases.push(json!(old));
++        }
++        task["number"] = json!(next);
++        task["aliases"] = Value::Array(aliases);
++        moved.push((old, task_key(key, next)));
++        next += 1;
++    }
++    (next, moved)
++}
++
+ fn id_of_value(task: &Value) -> Value {
+     task.get("id").cloned().unwrap_or(Value::Null)
+ }
+@@ -578,7 +636,24 @@ pub fn merge_task_files_with(
+     on_base: &dyn Fn(&str) -> bool,
+ ) -> (Value, Vec<String>) {
+     let [base, ours, theirs] = same_format(base, ours, theirs);
+-    let (mut merged, conflicts) = merge_same_format(&base, &ours, &theirs);
++    let (mut merged, mut conflicts) = merge_same_format(&base, &ours, &theirs);
++    // A task deleted on either branch stays deleted (ATM-862): its tombstone (`meta.deleted`, the union of both sides')
++    // drops it, though the other branch changed it, and that is no conflict
++    let deleted = tombstones(&merged);
++    if !deleted.is_empty() {
++        if let Some(tasks) = merged.get_mut("tasks").and_then(Value::as_array_mut) {
++            tasks.retain(|t| {
++                !t.get("id")
++                    .and_then(Value::as_str)
++                    .is_some_and(|id| deleted.iter().any(|(d, _)| d == id))
++            });
++        }
++        conflicts.retain(|c| {
++            !deleted
++                .iter()
++                .any(|(id, _)| c.starts_with(&format!("{id}: ")))
++        });
++    }
+     if keys_format(&merged) {
+         let key = project_key(&merged).unwrap_or_default().to_string();
+         let stored = |d: &Value| {
+@@ -590,12 +665,20 @@ pub fn merge_task_files_with(
+         let stored_next = stored(&ours).max(stored(&theirs));
+         let our_list = tasks_of(&ours);
+         let our_tasks = by_id(&our_list);
+-        let (next, moved) = merged
++        let (next, mut moved) = merged
+             .get_mut("tasks")
+             .and_then(Value::as_array_mut)
+             .map_or((stored_next, Vec::new()), |tasks| {
+                 renumber_clashes(tasks, &our_tasks, &key, stored_next, on_base)
+             });
++        // A deleted task's number stays its own: a task the other branch gave it moves to a free one
++        let (next, off_tombstones) = merged
++            .get_mut("tasks")
++            .and_then(Value::as_array_mut)
++            .map_or((next, Vec::new()), |tasks| {
++                off_deleted_numbers(tasks, &deleted, &key, next)
++            });
++        moved.extend(off_tombstones);
+         if let Some(meta) = merged.get_mut("meta").and_then(Value::as_object_mut) {
+             meta.insert("next_number".into(), json!(next));
+             if !moved.is_empty() {
+diff --git a/crates/atm-db/src/jsongit/merge/tests.rs b/crates/atm-db/src/jsongit/merge/tests.rs
+index 000bbe6f..a43419f7 100644
+--- a/crates/atm-db/src/jsongit/merge/tests.rs
++++ b/crates/atm-db/src/jsongit/merge/tests.rs
+@@ -592,6 +592,56 @@ fn a_task_deleted_on_one_side_stays_deleted_unless_the_other_changed_it() {
+     }
+ }
+ 
++/// ATM-862: a task deleted with `atm task delete` (its tombstone in `meta.deleted`) stays deleted, though the other
++/// branch changed it, and that is no conflict; deleted on both, one tombstone each, once; the tombstones are a union
++#[test]
++fn keyed_a_task_deleted_with_a_tombstone_stays_deleted_whatever_the_other_branch_did() {
++    let tombstone = json!({"id": B, "key": "ATM-5", "at": "2026-12-02T00:00:00Z", "by": "me"});
++    let with = |tasks: Value, deleted: Value| {
++        let mut file = keyed(tasks);
++        file["meta"]["deleted"] = deleted;
++        file
++    };
++    let base = keyed(json!([{"id": A, "number": 4}, {"id": B, "number": 5, "name": "b"}]));
++    let ours = with(json!([{"id": A, "number": 4}]), json!([tombstone.clone()]));
++    // The other branch changed it: still deleted, no conflict
++    let theirs = keyed(json!([{"id": A, "number": 4}, {"id": B, "number": 5, "name": "changed"}]));
++    let (merged, conflicts) = merge_task_files(&base, &ours, &theirs);
++    assert!(conflicts.is_empty(), "{conflicts:?}");
++    assert_eq!(numbers(&merged), [("a1".into(), 4)]);
++    assert_eq!(merged["meta"]["deleted"], json!([tombstone.clone()]));
++    // The other way round (ours changed it, theirs deleted it)
++    let (merged, conflicts) = merge_task_files(&base, &theirs, &ours);
++    assert!(conflicts.is_empty(), "{conflicts:?}");
++    assert_eq!(numbers(&merged), [("a1".into(), 4)]);
++    // Deleted on both: once
++    let (merged, conflicts) = merge_task_files(&base, &ours, &ours);
++    assert!(conflicts.is_empty(), "{conflicts:?}");
++    assert_eq!(merged["meta"]["deleted"], json!([tombstone]));
++}
++
++/// ATM-862: a task the other branch made with a deleted task's number moves to a free one, keeping the old key as an
++/// alias: a deleted key never names another task
++#[test]
++fn keyed_a_task_given_a_deleted_tasks_number_takes_a_free_one() {
++    let tombstone = json!({"id": B, "key": "ATM-5", "at": "2026-12-02T00:00:00Z", "by": "me"});
++    let base = keyed(json!([{"id": A, "number": 4}]));
++    // Ours made ATM-5 and deleted it; theirs made another task with that number
++    let mut ours = keyed(json!([{"id": A, "number": 4}]));
++    ours["meta"]["deleted"] = json!([tombstone]);
++    ours["meta"]["next_number"] = json!(6);
++    let theirs = keyed(json!([{"id": A, "number": 4}, {"id": C, "number": 5}]));
++    let (merged, conflicts) = merge_task_files(&base, &ours, &theirs);
++    assert!(conflicts.is_empty(), "{conflicts:?}");
++    assert_eq!(numbers(&merged), [("a1".into(), 4), ("c3".into(), 6)]);
++    assert_eq!(merged["tasks"][1]["aliases"], json!(["ATM-5"]));
++    assert_eq!(merged["meta"]["next_number"], json!(7));
++    assert_eq!(
++        merged["meta"]["renumbered"],
++        json!([{"from": "ATM-5", "to": "ATM-6"}])
++    );
++}
++
+ #[test]
+ fn the_same_task_added_on_both_sides_is_kept_once() {
+     let added = json!({"tasks": [{"id": "T-2", "name": "n"}]});
+diff --git a/crates/atm-lib/src/delete.rs b/crates/atm-lib/src/delete.rs
+new file mode 100644
+index 00000000..33fd7bb0
+--- /dev/null
++++ b/crates/atm-lib/src/delete.rs
+@@ -0,0 +1,291 @@
++//! `atm task delete` (ATM-862): tasks removed from the task file, or from the archive, for good: a task made by
++//! mistake, a duplicate, one moved to another project's task list. Refused for a task at work, one another task waits
++//! for (here or in a registered project), and, without `force`, one with history worth keeping. Each deletion leaves a
++//! tombstone in `meta.deleted` (its UUID, its key, when and by whom), which the merge driver applies on both sides, so
++//! a branch that still has the task doesn't bring it back; its number stays used (`meta.next_number` never goes down).
++
++use std::collections::HashSet;
++
++use atm_common::ids::task_key;
++use atm_common::time::{now, now_iso};
++use atm_common::{Error, Kind, Result, Vocabulary};
++use atm_db::working::Working;
++use serde_json::{Value, json};
++
++use crate::Project;
++
++/// One task deleted: `{id, key, name, archived}`.
++fn deleted_view(task: &Value, key: &str, archived: bool) -> Value {
++    json!({
++        "id": task.get("id").cloned().unwrap_or(Value::Null),
++        "key": key,
++        "name": task.get("name").cloned().unwrap_or_else(|| json!("")),
++        "archived": archived,
++    })
++}
++
++/// What a task has that is worth keeping, in words, for the refusal: its commits, code reviews, pull request and
++/// notes. None when it has none of them.
++fn history_of(task: &Value) -> Vec<&'static str> {
++    let has = |field: &str| {
++        task.get(field).is_some_and(|v| match v {
++            Value::Null => false,
++            Value::Array(a) => !a.is_empty(),
++            Value::Object(o) => !o.is_empty(),
++            Value::String(s) => !s.is_empty(),
++            _ => true,
++        })
++    };
++    [
++        ("commit", "a commit"),
++        ("commits", "commits"),
++        ("code_reviews", "code reviews"),
++        ("pr", "a pull request"),
++        ("notes", "notes"),
++    ]
++    .into_iter()
++    .filter(|(field, _)| has(field))
++    .map(|(_, words)| words)
++    .collect()
++}
++
++/// Whether `task` waits for `id`: its dependencies name it.
++fn waits_for(task: &Value, id: &str) -> bool {
++    task.get("dependencies")
++        .and_then(Value::as_array)
++        .is_some_and(|deps| deps.iter().any(|d| d.as_str() == Some(id)))
++}
++
++/// A task's key, from the document's `meta.key` and its number; its ID without them.
++fn key_of(document: &Value, task: &Value) -> String {
++    let prefix = document
++        .get("meta")
++        .and_then(|m| m.get("key"))
++        .and_then(Value::as_str);
++    match (prefix, task.get("number").and_then(Value::as_u64)) {
++        (Some(prefix), Some(n)) => task_key(prefix, n),
++        _ => task
++            .get("id")
++            .and_then(Value::as_str)
++            .unwrap_or_default()
++            .to_string(),
++    }
++}
++
++/// Delete the tasks `ids` (their IDs as stored: the CLI resolves keys first), each from the working tasks or the
++/// archive: `{deleted: [{id, key, name, archived}]}`. Nothing is deleted when any is refused, and every reason is given.
++///
++/// # Errors
++/// No such task; refused (`Error::Refused`): a task in progress or claimed, one another task waits for (named), or,
++/// without `force`, one with history worth keeping (said which); task data that can't be read or written.
++pub fn delete_tasks(project: &mut Project, ids: &[String], force: bool) -> Result<Value> {
++    let mut seen = HashSet::new();
++    let ids: Vec<String> = ids
++        .iter()
++        .filter(|id| seen.insert(id.as_str()))
++        .cloned()
++        .collect();
++    if ids.is_empty() {
++        return Err(Error::Invalid("say which tasks to delete".into()));
++    }
++    let foreign = foreign_dependents(project, &ids)?;
++    let by = project.actor().unwrap_or("someone").to_string();
++    project.change(|work: &mut Working| {
++        let archive = work.archive()?.clone();
++        let live: Vec<Value> = work.tasks().clone();
++        let archived: Vec<Value> = archive["tasks"].as_array().cloned().unwrap_or_default();
++        let found = Found {
++            live: &live,
++            archived: &archived,
++        };
++        let gone = refused_or_gone(work, &found, &ids, &foreign, force)?;
++        bury(work, &gone, &by)?;
++        Ok(json!({
++            "deleted": gone
++                .iter()
++                .map(|(t, key, archived)| deleted_view(t, key, *archived))
++                .collect::<Vec<_>>(),
++        }))
++    })
++}
++
++/// The project's working and archived tasks, as read for one deletion.
++struct Found<'a> {
++    live: &'a [Value],
++    archived: &'a [Value],
++}
++
++impl Found<'_> {
++    /// Task `id`, and whether it is archived.
++    fn get(&self, id: &str) -> Option<(Value, bool)> {
++        let is = |t: &&Value| t.get("id").and_then(Value::as_str) == Some(id);
++        self.live
++            .iter()
++            .find(is)
++            .map(|t| (t.clone(), false))
++            .or_else(|| self.archived.iter().find(is).map(|t| (t.clone(), true)))
++    }
++}
++
++/// Each registered project's task waiting for one of `ids` (`<project id>:<UUID>`): `(id, its key)`. Read before the
++/// change, as it reads other projects.
++fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, String)>> {
++    let own_id = project
++        .store()
++        .document()?
++        .get("meta")
++        .and_then(|m| m.get("id"))
++        .and_then(Value::as_str)
++        .map(String::from);
++    let Some(own_id) = own_id else {
++        return Ok(Vec::new());
++    };
++    let mut found = Vec::new();
++    for other in crate::foreign::other_projects(project.root()) {
++        let Ok(document) = other.store().document() else {
++            continue;
++        };
++        let tasks = other
++            .store()
++            .list_tasks()
++            .unwrap_or_default()
++            .into_iter()
++            .chain(other.store().list_archived().unwrap_or_default());
++        for task in tasks {
++            let task = Value::Object(task.clone());
++            for id in ids {
++                if waits_for(&task, &format!("{own_id}:{id}")) {
++                    found.push((id.clone(), key_of(document, &task)));
++                }
++            }
++        }
++    }
++    Ok(found)
++}
++
++/// The tasks to delete, each with its key and whether it is archived; or why none is: an unknown task, or every
++/// refusal (in progress, claimed, waited for here or in `foreign`, history without `force`).
++fn refused_or_gone(
++    work: &Working,
++    found: &Found,
++    ids: &[String],
++    foreign: &[(String, String)],
++    force: bool,
++) -> Result<Vec<(Value, String, bool)>> {
++    let unknown: Vec<&str> = ids
++        .iter()
++        .filter(|id| found.get(id).is_none())
++        .map(String::as_str)
++        .collect();
++    if !unknown.is_empty() {
++        return Err(Error::NotFound(format!("no task {}", unknown.join(", "))));
++    }
++    let vocabulary = Vocabulary::of_document(&work.document)?;
++    let claims = work
++        .claims_store
++        .get("claims")
++        .and_then(Value::as_object)
++        .cloned()
++        .unwrap_or_default();
++    let at = now();
++    let mut refusals = Vec::new();
++    let mut gone = Vec::new();
++    for (id, (task, in_archive)) in ids.iter().filter_map(|id| Some((id, found.get(id)?))) {
++        let key = key_of(&work.document, &task);
++        if !in_archive && vocabulary.kind_of(task.get("status")) == Some(Kind::Active) {
++            refusals.push(format!("{key} is in progress"));
++        }
++        if let Some(agent) = claims
++            .get(id.as_str())
++            .and_then(|c| crate::leases::holder(c, at))
++        {
++            refusals.push(format!("{key} is claimed by {agent}"));
++        }
++        let dependents: Vec<String> = found
++            .live
++            .iter()
++            .chain(found.archived)
++            .filter(|t| {
++                let other = t.get("id").and_then(Value::as_str).unwrap_or_default();
++                !ids.iter().any(|i| i == other) && waits_for(t, id)
++            })
++            .map(|t| key_of(&work.document, t))
++            .chain(
++                foreign
++                    .iter()
++                    .filter(|(of, _)| of == id)
++                    .map(|(_, key)| key.clone()),
++            )
++            .collect();
++        if !dependents.is_empty() {
++            refusals.push(format!("{key} is waited for by {}", dependents.join(", ")));
++        }
++        let history = history_of(&task);
++        if !force && !history.is_empty() {
++            refusals.push(format!(
++                "{key} has {} (--force deletes it anyway)",
++                history.join(", ")
++            ));
++        }
++        gone.push((task, key, in_archive));
++    }
++    if refusals.is_empty() {
++        Ok(gone)
++    } else {
++        Err(Error::Refused(format!(
++            "nothing deleted: {}",
++            refusals.join("; ")
++        )))
++    }
++}
++
++/// Remove the `gone` tasks from the working tasks and the archive, and leave their tombstones (`meta.deleted`), their
++/// numbers kept used (`meta.next_number` past the highest).
++fn bury(work: &mut Working, gone: &[(Value, String, bool)], by: &str) -> Result<()> {
++    let gone_ids: Vec<Value> = gone
++        .iter()
++        .map(|(t, _, _)| t.get("id").cloned().unwrap_or(Value::Null))
++        .collect();
++    let without = |t: &Value| !gone_ids.contains(&t.get("id").cloned().unwrap_or(Value::Null));
++    work.tasks().retain(without);
++    if gone.iter().any(|(_, _, archived)| *archived) {
++        let archive = work.archive()?;
++        if let Some(list) = archive["tasks"].as_array_mut() {
++            list.retain(without);
++        }
++    }
++    let mut meta = work.document["meta"]
++        .as_object()
++        .cloned()
++        .unwrap_or_default();
++    let highest = gone
++        .iter()
++        .filter_map(|(t, _, _)| t.get("number").and_then(Value::as_u64))
++        .max();
++    if let Some(highest) = highest {
++        let next = meta.get("next_number").and_then(Value::as_u64).unwrap_or(0);
++        if next <= highest {
++            meta.insert("next_number".into(), json!(highest + 1));
++        }
++    }
++    let stamp = now_iso();
++    let mut deleted = meta
++        .get("deleted")
++        .and_then(Value::as_array)
++        .cloned()
++        .unwrap_or_default();
++    deleted.extend(gone.iter().map(|(task, key, _)| {
++        json!({
++            "id": task.get("id").cloned().unwrap_or(Value::Null),
++            "key": key,
++            "at": stamp,
++            "by": by,
++        })
++    }));
++    meta.insert("deleted".into(), Value::Array(deleted));
++    work.document["meta"] = Value::Object(meta);
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-lib/src/delete/tests.rs b/crates/atm-lib/src/delete/tests.rs
+new file mode 100644
+index 00000000..37b9b348
+--- /dev/null
++++ b/crates/atm-lib/src/delete/tests.rs
+@@ -0,0 +1,166 @@
++use atm_db::MemoryStore;
++use serde_json::{Map, Value, json};
++
++use super::*;
++
++fn object(v: Value) -> Map<String, Value> {
++    match v {
++        Value::Object(m) => m,
++        other => panic!("not an object: {other}"),
++    }
++}
++
++fn list(v: Value) -> Vec<Map<String, Value>> {
++    match v {
++        Value::Array(items) => items.into_iter().map(object).collect(),
++        other => panic!("not a list: {other}"),
++    }
++}
++
++const META: &str = r#"{"key": "ATM", "next_number": 6, "format": 2}"#;
++
++/// A project of tasks ATM-1 to ATM-5 (`u1`…`u5`), as `tasks` and `archived` give them, claims as given
++fn project(tasks: Value, archived: Value, claims: Value) -> Project {
++    let meta: Value = serde_json::from_str(META).unwrap();
++    let mut store = Map::new();
++    store.insert("claims".into(), claims);
++    Project::new(Box::new(
++        MemoryStore::new(list(tasks), list(archived), &object(meta))
++            .unwrap()
++            .with_claims(store),
++    ))
++    .with_actor(Some("Hakan Serce".into()))
++}
++
++fn t(n: u64, status: &str, more: Value) -> Value {
++    let mut task = json!({"id": format!("u{n}"), "number": n, "key_final": true, "name": format!("task {n}"),
++        "status": status});
++    for (k, v) in object(more) {
++        task[k] = v;
++    }
++    task
++}
++
++fn ids(project: &Project) -> Vec<String> {
++    project
++        .store()
++        .list_tasks()
++        .unwrap()
++        .iter()
++        .map(|t| t["id"].as_str().unwrap().to_string())
++        .collect()
++}
++
++fn ask(project: &mut Project, ids: &[&str], force: bool) -> Result<Value> {
++    let ids: Vec<String> = ids.iter().map(|s| (*s).to_string()).collect();
++    delete_tasks(project, &ids, force)
++}
++
++#[test]
++fn a_task_is_deleted_and_leaves_a_tombstone_its_number_kept_used() {
++    let mut p = project(
++        json!([t(1, "todo", json!({})), t(5, "todo", json!({}))]),
++        json!([]),
++        json!({}),
++    );
++    let answer = ask(&mut p, &["u5"], false).unwrap();
++    assert_eq!(
++        answer["deleted"],
++        json!([{"id": "u5", "key": "ATM-5", "name": "task 5", "archived": false}])
++    );
++    assert_eq!(ids(&p), ["u1"]);
++    let document = p.store().document().unwrap();
++    let tombstone = &document["meta"]["deleted"][0];
++    assert_eq!(
++        (&tombstone["id"], &tombstone["key"], &tombstone["by"]),
++        (&json!("u5"), &json!("ATM-5"), &json!("Hakan Serce"))
++    );
++    assert!(tombstone["at"].is_string());
++    assert_eq!(document["meta"]["next_number"], json!(6), "never goes down");
++}
++
++#[test]
++fn an_archived_task_and_several_at_once() {
++    let mut p = project(
++        json!([t(1, "todo", json!({})), t(2, "skipped", json!({}))]),
++        json!([t(3, "done", json!({}))]),
++        json!({}),
++    );
++    // Named twice: once
++    let answer = ask(&mut p, &["u2", "u3", "u2"], false).unwrap();
++    assert_eq!(answer["deleted"].as_array().unwrap().len(), 2);
++    assert_eq!(answer["deleted"][1]["archived"], json!(true));
++    assert_eq!(ids(&p), ["u1"]);
++    assert_eq!(p.store().list_archived().unwrap().len(), 0);
++    assert_eq!(
++        p.store().document().unwrap()["meta"]["deleted"]
++            .as_array()
++            .unwrap()
++            .len(),
++        2
++    );
++}
++
++#[test]
++fn each_refusal_deletes_nothing_and_every_reason_is_given() {
++    let claims = json!({"u2": {"agent": "claude:a", "lease_expires_at": "2999-01-01T00:00:00Z"},
++        "u5": {"agent": "claude:old", "lease_expires_at": "2000-01-01T00:00:00Z"}});
++    let tasks = json!([
++        t(1, "in_progress", json!({})),
++        t(2, "todo", json!({})),
++        t(3, "todo", json!({"dependencies": ["u4"]})),
++        t(4, "todo", json!({})),
++        t(
++            5,
++            "todo",
++            json!({"commit": "abc", "notes": [{"kind": "note", "text": "x"}]})
++        ),
++    ]);
++    let cases: [(&[&str], &str); 4] = [
++        (&["u1"], "ATM-1 is in progress"),
++        (&["u2"], "ATM-2 is claimed by claude:a"),
++        (&["u4"], "ATM-4 is waited for by ATM-3"),
++        (
++            &["u5"],
++            "ATM-5 has a commit, notes (--force deletes it anyway)",
++        ),
++    ];
++    for (asked, reason) in cases {
++        let mut p = project(tasks.clone(), json!([]), claims.clone());
++        let error = ask(&mut p, asked, false).unwrap_err();
++        assert!(
++            matches!(&error, Error::Refused(m) if m == &format!("nothing deleted: {reason}")),
++            "{asked:?}: {error:?}"
++        );
++        assert_eq!(ids(&p).len(), 5, "{asked:?}: nothing deleted");
++    }
++    // Together: every reason; and the expired claim doesn't count
++    let mut p = project(tasks.clone(), json!([]), claims.clone());
++    let Err(Error::Refused(all)) = ask(&mut p, &["u1", "u2", "u4"], false) else {
++        panic!("refused");
++    };
++    assert!(
++        all.contains("ATM-1 is in progress")
++            && all.contains("ATM-2 is claimed")
++            && all.contains("ATM-4 is waited for"),
++        "{all}"
++    );
++    // A task and the one that waits for it, deleted together: nothing waits any more
++    let mut p = project(tasks.clone(), json!([]), claims.clone());
++    ask(&mut p, &["u3", "u4"], false).unwrap();
++    // History: --force deletes it anyway; the expired claim is no claim
++    let mut p = project(tasks, json!([]), claims);
++    ask(&mut p, &["u5"], true).unwrap();
++    assert!(!ids(&p).contains(&"u5".to_string()));
++}
++
++#[test]
++fn an_unknown_task_or_none_is_refused() {
++    let mut p = project(json!([t(1, "todo", json!({}))]), json!([]), json!({}));
++    assert!(matches!(
++        ask(&mut p, &["u1", "nope"], false),
++        Err(Error::NotFound(m)) if m == "no task nope"
++    ));
++    assert!(matches!(ask(&mut p, &[], false), Err(Error::Invalid(_))));
++    assert_eq!(ids(&p), ["u1"]);
++}
+diff --git a/crates/atm-lib/src/lib.rs b/crates/atm-lib/src/lib.rs
+index 3447ef8f..9a06a770 100644
+--- a/crates/atm-lib/src/lib.rs
++++ b/crates/atm-lib/src/lib.rs
+@@ -11,6 +11,7 @@ pub mod check;
+ pub mod claims;
+ pub mod code;
+ pub mod components;
++pub mod delete;
+ /// A project's files for the document viewer: the atm-docs component (docs/code-review-design.md §3.1).
+ pub use atm_docs as documents;
+ pub mod edit;
+diff --git a/docs/agent/commands.md b/docs/agent/commands.md
+index ca618255..bafbff09 100644
+--- a/docs/agent/commands.md
++++ b/docs/agent/commands.md
+@@ -47,6 +47,10 @@ it, is still taken and ignored.)
+ ## Defining work
+ 
+ - `atm task add` (`--json-file F` for many) and `atm task edit <id>`: a task's definition (never its status)
++- `atm task delete <id>… [--force]`: tasks removed for good (one made by mistake, a duplicate, one moved to another
++  project), each leaving a tombstone so a merge never brings it back and its number is never reused. Refused for a
++  task in progress or claimed, one another task waits for, and, without `--force`, one with commits, reviews, a PR or
++  notes. **Only on the user's word**: no skill pre-approves it; to drop a task you won't do, skip it instead
+ - `atm sprint list|add|edit|rename|start|close|delete|move|backlog`: sprints (planned, started and closed with the
+   user); `atm sprint rename <old> <new>` renames one in any state, and its tasks (archived ones too) follow
+ - `atm release …`, `atm component …`: releases, and the project's parts by file globs; `atm release rename <old>
+diff --git a/tests/scripts/scenarios/delete.json b/tests/scripts/scenarios/delete.json
+new file mode 100644
+index 00000000..6fc15934
+--- /dev/null
++++ b/tests/scripts/scenarios/delete.json
+@@ -0,0 +1,92 @@
++[
++  {
++    "name": "task delete removes a task and leaves its tombstone (ATM-862)",
++    "setup": {
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "tasks": [
++            { "id": "T-001", "name": "keep", "status": "todo" },
++            { "id": "T-002", "name": "a mistake", "status": "todo" }
++          ]
++        }
++      }
++    },
++    "env": { "ATM_AGENT": "bob", "ATM_NOW": "2026-05-01T12:00:00Z" },
++    "args": ["task", "delete", "T-002"],
++    "expect": {
++      "stdout": "Deleted T-002 a mistake\n",
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "meta": { "deleted": [{ "id": "T-002", "key": "T-002", "at": "2026-05-01T12:00:00Z", "by": "bob" }] },
++          "tasks": [{ "id": "T-001", "name": "keep", "status": "todo" }]
++        }
++      }
++    }
++  },
++  {
++    "name": "task delete --json deletes an archived task too",
++    "setup": {
++      "files": {
++        ".agentic-task-manager/tasks.json": { "tasks": [] },
++        ".agentic-task-manager/tasks-archive.json": {
++          "tasks": [{ "id": "T-003", "name": "old", "status": "done" }]
++        }
++      }
++    },
++    "env": { "ATM_AGENT": "bob", "ATM_NOW": "2026-05-01T12:00:00Z" },
++    "args": ["task", "delete", "T-003", "--json"],
++    "expect": {
++      "json": { "deleted": [{ "id": "T-003", "key": "T-003", "name": "old", "archived": true }] },
++      "files": { ".agentic-task-manager/tasks-archive.json": { "tasks": [] } }
++    }
++  },
++  {
++    "name": "task delete refuses a task another waits for, and one with history, deleting nothing",
++    "setup": {
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "tasks": [
++            { "id": "T-001", "status": "todo", "dependencies": ["T-002"] },
++            { "id": "T-002", "status": "todo" },
++            { "id": "T-003", "status": "done", "commit": "abc123" }
++          ]
++        }
++      }
++    },
++    "args": ["task", "delete", "T-002", "T-003"],
++    "expect": {
++      "exit": 1,
++      "stderrIncludes": [
++        "nothing deleted: T-002 is waited for by T-001; T-003 has a commit (--force deletes it anyway)"
++      ],
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "tasks": [
++            { "id": "T-001", "status": "todo", "dependencies": ["T-002"] },
++            { "id": "T-002", "status": "todo" },
++            { "id": "T-003", "status": "done", "commit": "abc123" }
++          ]
++        }
++      }
++    }
++  },
++  {
++    "name": "task delete --force deletes a task with history",
++    "setup": {
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "tasks": [{ "id": "T-003", "name": "x", "status": "done", "commit": "abc123" }]
++        }
++      }
++    },
++    "env": { "ATM_AGENT": "bob", "ATM_NOW": "2026-05-01T12:00:00Z" },
++    "args": ["task", "delete", "T-003", "--force"],
++    "expect": { "stdout": "Deleted T-003 x\n" }
++  },
++  {
++    "name": "task delete of a task that isn't there is refused",
++    "setup": { "files": { ".agentic-task-manager/tasks.json": { "tasks": [] } } },
++    "args": ["task", "delete", "T-404"],
++    "expect": { "exit": 1, "stderrIncludes": ["T-404"] }
++  }
++]

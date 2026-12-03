@@ -14,9 +14,18 @@ pub const SCHEME: &str = "atm";
 /// A link longer than this is refused: no page's address comes near it.
 const MAX_LINK: usize = 4096;
 /// The first part of a page's path: the dashboard's pages (`docs/multi-project-api.md` §2.7; All's `list` and the
-/// new tab, `new`, ATM-751; All's `timeline`, ATM-818).
-const PAGES: [&str; 9] = [
-    "projects", "board", "list", "progress", "agents", "timeline", "reviews", "new", "w",
+/// new tab, `new`, ATM-751; All's `timeline`, ATM-818; the Workspaces screen, `workspaces`, ATM-844).
+const PAGES: [&str; 10] = [
+    "projects",
+    "board",
+    "list",
+    "progress",
+    "agents",
+    "timeline",
+    "reviews",
+    "new",
+    "workspaces",
+    "w",
 ];
 
 /// The dashboard address an `atm://` link opens (`/projects/abc/list?task=T-1`), or none for anything else: another
@@ -198,6 +207,15 @@ mod tests {
         assert_eq!(
             link_address("atm://timeline?from=2026-11-01&to=2026-11-30").as_deref(),
             Some("/timeline?from=2026-11-01&to=2026-11-30")
+        );
+        // The Workspaces screen (ATM-844), on a workspace, adding to it, or a new one
+        assert_eq!(
+            link_address("atm://workspaces?w=work&add").as_deref(),
+            Some("/workspaces?w=work&add")
+        );
+        assert_eq!(
+            link_address("atm://workspaces?draft").as_deref(),
+            Some("/workspaces?draft")
         );
         // A review's sub-tab and a comment in view (ATM-697), the Reviews list's filter
         assert_eq!(

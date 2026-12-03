@@ -1185,11 +1185,12 @@ describe('serve', () => {
     assert.deepEqual(await get('/tasks.json'), [404, 'not found']);
     assert.deepEqual(await get('/tasks-dashboard.html'), [404, 'not found']);
     assert.deepEqual(await get('/p/'), [404, 'not found']);
-    // Every path but a project's reviews is read-only (ATM-572): a POST, PUT or DELETE anywhere else is refused
+    // Every path but a project's reviews, its inbox and the workspaces is read-only (ATM-572, ATM-761, ATM-841): a
+    // POST, PUT or DELETE anywhere else is refused
     for (const method of ['POST', 'PUT', 'DELETE'])
       assert.deepEqual(await get('/api/projects', { method }), [
         405,
-        'only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews and the inbox',
+        'only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox and the workspaces',
       ]);
     atm(['service', 'stop'], root);
   });
@@ -1535,6 +1536,93 @@ describe('serve', () => {
     // Too large a body
     assert.equal((await send('POST', inbox, { text: 'x'.repeat(1_100_000) })).status, 413);
     assert.equal(items().length, 1, 'nothing refused was written');
+    atm(['service', 'stop'], root);
+  });
+
+  test('workspaces (ATM-841): made, changed, a known project added and removed, deleted; only from atm’s own page with its token, as JSON', async () => {
+    const atmHome = home();
+    const atm = atmIn(atmHome);
+    const root = project({ meta: { id: 'abcd1234', project: 'Serve' }, tasks: [] });
+    const port = ports();
+    assert.equal(atm(['service', '--port', String(port)], root).code, 0);
+    const origin = `http://localhost:${port}`;
+    const page = await (await fetch(`${origin}/projects/abcd1234/list`)).text();
+    const token = /<meta name="atm-session" content="([0-9a-f]{64})">/.exec(page)?.[1];
+    assert.ok(token, 'the page has the session token');
+    const workspaces = `${origin}/api/v2/workspaces`;
+    const send = (method, url, body, headers = {}) =>
+      fetch(url, {
+        method,
+        headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Atm-Session': token, ...headers },
+        body: JSON.stringify(body),
+      });
+    const listed = () => JSON.parse(atm(['workspace', 'list', '--json'], root).stdout).workspaces;
+    const projectsOf = (w) =>
+      JSON.parse(atm(['workspace', 'projects', w, '--json'], root).stdout).projects.map((p) => p.id);
+
+    // Made with its look, as `atm workspace create` and `edit` would
+    let r = await send('POST', workspaces, { id: 'home', name: 'Home', icon: '🏠', color: 'green' });
+    assert.equal(r.status, 201, await r.clone().text());
+    assert.deepEqual(
+      listed().find((w) => w.id === 'home'),
+      { id: 'home', projects: 0, name: 'Home', icon: '🏠', color: 'green' },
+    );
+    // Taken: a conflict; a look atm refuses: nothing left behind
+    assert.equal((await send('POST', workspaces, { id: 'home' })).status, 409);
+    assert.equal((await send('POST', workspaces, { id: 'odd', color: 'teal' })).status, 400);
+    assert.equal(
+      listed().some((w) => w.id === 'odd'),
+      false,
+    );
+    // Its look and place
+    r = await send('PATCH', `${workspaces}/home`, { color: '', order: { before: 'default' } });
+    assert.equal(r.status, 200, await r.clone().text());
+    assert.deepEqual((await r.json()).order, ['home', 'default']);
+    assert.equal(listed()[0].color, undefined);
+    // A project atm knows, by its ID in default; again, as it was; a path is never taken
+    r = await send('POST', `${workspaces}/home/projects`, { workspace: 'default', project: 'abcd1234' });
+    assert.equal(r.status, 201, await r.clone().text());
+    assert.deepEqual(projectsOf('home'), ['abcd1234']);
+    assert.equal(
+      (await send('POST', `${workspaces}/home/projects`, { workspace: 'default', project: 'abcd1234' })).status,
+      200,
+    );
+    assert.equal((await send('POST', `${workspaces}/home/projects`, { path: root })).status, 400);
+    assert.equal(
+      (await send('POST', `${workspaces}/home/projects`, { workspace: 'default', project: root })).status,
+      400,
+    );
+    // Removed from home only
+    r = await send('DELETE', `${workspaces}/home/projects/abcd1234`, {});
+    assert.equal(r.status, 200, await r.clone().text());
+    assert.deepEqual(projectsOf('home'), []);
+    assert.deepEqual(projectsOf('default'), ['abcd1234']);
+    assert.equal((await send('DELETE', `${workspaces}/home/projects/abcd1234`, {})).status, 404);
+
+    // Without the token, from another site, as a form, too large: refused, nothing written
+    const look = { name: 'Not this' };
+    for (const [headers, status] of [
+      [{ 'X-Atm-Session': '' }, 403],
+      [{ 'X-Atm-Session': 'f'.repeat(64) }, 403],
+      [{ Origin: 'https://evil.example' }, 403],
+      [{ 'Content-Type': 'application/x-www-form-urlencoded' }, 415],
+    ])
+      assert.equal((await send('PATCH', `${workspaces}/home`, look, headers)).status, status, JSON.stringify(headers));
+    assert.equal((await send('PATCH', `${workspaces}/home`, { name: 'x'.repeat(1_100_000) })).status, 413);
+    assert.equal(listed()[0].name, 'Home', 'nothing refused was written');
+    // No preflight; a method a resource doesn't take; an unknown workspace
+    assert.equal((await fetch(workspaces, { method: 'OPTIONS' })).status, 405);
+    assert.equal((await send('PUT', `${workspaces}/home`, look)).status, 405);
+    assert.equal((await send('PATCH', `${workspaces}/nope`, look)).status, 404);
+
+    // Deleted; default never
+    assert.equal((await send('DELETE', `${workspaces}/default`, {})).status >= 400, true);
+    r = await send('DELETE', `${workspaces}/home`, {});
+    assert.equal(r.status, 200, await r.clone().text());
+    assert.deepEqual(
+      listed().map((w) => w.id),
+      ['default'],
+    );
     atm(['service', 'stop'], root);
   });
 

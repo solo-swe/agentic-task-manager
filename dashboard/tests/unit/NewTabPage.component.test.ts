@@ -40,6 +40,22 @@ describe('NewTabPage', () => {
   const scopes = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('#new-tab-scopes [data-scope]')];
   const items = (c: HTMLElement) => [...c.querySelectorAll<HTMLAnchorElement>('#new-tab-items [data-item]')];
 
+  it('the projects end with Add project…: the Workspaces screen’s, on this workspace; each project row has its menu (ATM-845)', () => {
+    const { container } = render(NewTabPage);
+    const rows = [...container.querySelectorAll<HTMLElement>('#new-tab-scopes li')];
+    expect(rows.at(-1)!.querySelector('#new-tab-add-project')).toHaveAttribute('href', '/workspaces?w=default&add');
+    expect(rows.at(-1)).toHaveTextContent('Add project…');
+    expect(scopes(container).map((s) => s.dataset.projectMenu ?? null)).toEqual([null, 'atm', 'compmd']);
+    // Another workspace's: its own screen, the window staying there
+    dashboard.workspace = 'work';
+    try {
+      const { container: there } = render(NewTabPage);
+      expect(there.querySelector('#new-tab-add-project')).toHaveAttribute('href', '/w/work/workspaces?w=work&add');
+    } finally {
+      dashboard.workspace = 'default';
+    }
+  });
+
   it('lists All, then the projects there, with what needs you; All’s five items, each a link to its page', () => {
     const { container } = render(NewTabPage);
     expect(scopes(container).map((s) => s.dataset.scope)).toEqual(['', 'atm', 'compmd']);

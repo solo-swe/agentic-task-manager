@@ -38,6 +38,29 @@ pub enum WorkspaceCommand {
         /// Its new ID
         new: String,
     },
+    /// Change how a workspace looks: its display name, its icon (one emoji) and its color; an empty value clears one.
+    Edit {
+        /// The workspace
+        workspace: String,
+        /// Its name as shown (its ID stays; `atm workspace rename` changes that)
+        #[arg(long)]
+        name: Option<String>,
+        /// One emoji, shown in the switcher
+        #[arg(long)]
+        icon: Option<String>,
+        /// Its color, one of green, blue, purple, orange, pink, cyan, yellow, red (`--tint`: atm's `--color` is the
+        /// terminal's)
+        #[arg(long, value_name = "COLOR")]
+        tint: Option<String>,
+    },
+    /// Move a workspace in the list (the order the app's switcher shows): before another, or to the end.
+    Move {
+        /// The workspace
+        workspace: String,
+        /// The workspace it goes before (default: the end)
+        #[arg(long)]
+        before: Option<String>,
+    },
     /// List a workspace's projects, the missing ones marked.
     Projects {
         /// The workspace (default: `default`)
@@ -90,6 +113,24 @@ fn damaged_notice(workspace: &str, result: &Value) {
         println!(
             "The workspace {workspace} (workspaces/{workspace}.json) was unreadable: moved it to {damaged} and started an empty one."
         );
+    }
+}
+
+/// A workspace's look in words: `work: 💼 "Work", blue`, or `work: as its ID` with nothing set.
+fn describe_look(id: &str, look: &Value) -> String {
+    let mut parts = Vec::new();
+    if let Some(icon) = look["icon"].as_str() {
+        parts.push(icon.to_string());
+    }
+    if let Some(name) = look["name"].as_str() {
+        parts.push(format!("{name:?}"));
+    }
+    let shown = parts.join(" ");
+    match (shown.is_empty(), look["color"].as_str()) {
+        (true, None) => format!("{id}: as its ID, no icon or color"),
+        (true, Some(color)) => format!("{id}: {color}"),
+        (false, None) => format!("{id}: {shown}"),
+        (false, Some(color)) => format!("{id}: {shown}, {color}"),
     }
 }
 
@@ -149,6 +190,20 @@ pub fn run(command: WorkspaceCommand, ctx: Context, cwd: &Path) -> Result<()> {
             }
             Ok(())
         }
+        WorkspaceCommand::Edit {
+            workspace,
+            name,
+            icon,
+            tint,
+        } => edit(
+            &workspaces,
+            &workspace,
+            [name.as_deref(), icon.as_deref(), tint.as_deref()],
+            ctx,
+        ),
+        WorkspaceCommand::Move { workspace, before } => {
+            move_workspace(&workspaces, &workspace, before.as_deref(), ctx)
+        }
         WorkspaceCommand::Projects { workspace: id } => projects(&workspaces, id.as_deref(), ctx),
         WorkspaceCommand::AddProject {
             workspace: id,
@@ -163,6 +218,53 @@ pub fn run(command: WorkspaceCommand, ctx: Context, cwd: &Path) -> Result<()> {
         }
         WorkspaceCommand::Prune { workspace: id } => prune(&workspaces, id.as_deref(), ctx),
     }
+}
+
+/// `atm workspace edit WORKSPACE [--name] [--icon] [--tint]` (ATM-839): `[name, icon, color]`, each given or not.
+fn edit(
+    workspaces: &Workspaces,
+    workspace: &str,
+    [name, icon, color]: [Option<&str>; 3],
+    ctx: Context,
+) -> Result<()> {
+    if name.is_none() && icon.is_none() && color.is_none() {
+        return Err(Error::Invalid(
+            "say what to change: --name, --icon or --tint (an empty value clears one)".into(),
+        ));
+    }
+    if dry(ctx, &format!("change how the workspace {workspace} looks")) {
+        return Ok(());
+    }
+    let look = workspaces.edit(workspace, name, icon, color)?;
+    if ctx.json {
+        print_json(&look);
+    } else {
+        println!("{}", describe_look(workspace, &look));
+    }
+    Ok(())
+}
+
+/// `atm workspace move WORKSPACE [--before OTHER]` (ATM-839).
+fn move_workspace(
+    workspaces: &Workspaces,
+    workspace: &str,
+    before: Option<&str>,
+    ctx: Context,
+) -> Result<()> {
+    let to = before.map_or_else(|| "to the end".to_string(), |b| format!("before {b}"));
+    if dry(ctx, &format!("move the workspace {workspace} {to}")) {
+        return Ok(());
+    }
+    let order = workspaces.move_before(workspace, before)?;
+    if ctx.json {
+        print_json(&serde_json::json!({"workspace": workspace, "order": order}));
+    } else {
+        println!(
+            "Moved the workspace {workspace} {to}: {}.",
+            order.join(", ")
+        );
+    }
+    Ok(())
 }
 
 /// `atm workspace add-project [WORKSPACE] [FOLDER]`.
@@ -285,7 +387,21 @@ fn list(workspaces: &Workspaces, ctx: Context) {
         } else {
             ""
         };
-        println!("{id:<width$}  {}{opened}", plural(count, "project"));
+        // Its look, when it has one (ATM-839): icon, name, color
+        let look: Vec<String> = [
+            w["icon"].as_str().map(String::from),
+            w["name"].as_str().map(|n| format!("{n:?}")),
+            w["color"].as_str().map(String::from),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let look = if look.is_empty() {
+            String::new()
+        } else {
+            format!("  {}", look.join(" "))
+        };
+        println!("{id:<width$}  {}{look}{opened}", plural(count, "project"));
     }
 }
 

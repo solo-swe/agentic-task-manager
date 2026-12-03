@@ -16,13 +16,15 @@ use atm_lib::review_requests::{
 use atm_lib::reviews::{CommentId, ReviewHeader, ReviewId, ReviewRef, Status};
 use atm_lib::stats::StatsQuery;
 use atm_lib::timeline::{Bucket, Window};
+use atm_lib::workspaces::{KnownProject, NewWorkspace, WorkspaceChange};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use serde_json::{Map, Value, json};
 
 use super::Projects;
 use super::source::{
-    InboxChanges, ProjectList, ProjectSource, ReviewChanges, Source, WorkspaceSource,
+    InboxChanges, ProjectList, ProjectSource, ReviewChanges, Source, WorkspaceChanges,
+    WorkspaceSource,
 };
 
 /// One call a route made of atm-lib.
@@ -31,6 +33,8 @@ use super::source::{
 pub(super) enum Call {
     Opened(String),
     ListedProjects(String),
+    /// A workspace's members (ATM-844)
+    Members(String),
     Searched(String, String),
     Project(String, String),
     Tasks(Filters),
@@ -71,6 +75,12 @@ pub(super) enum Call {
     EditItem(String, ItemEdit),
     DecideItem(String, ItemDecision),
     ReplyToItem(String, ItemReply),
+    /// The workspaces' changes (ATM-841)
+    CreateWorkspace(NewWorkspace),
+    ChangeWorkspace(String, WorkspaceChange),
+    DeleteWorkspace(String),
+    AddKnownProject(String, KnownProject),
+    RemoveProject(String, String),
 }
 
 impl PartialEq for Call {
@@ -228,6 +238,10 @@ pub(super) struct Fake {
     pub summary: Value,
     pub workspaces: Vec<(String, FakeWorkspace)>,
     pub calls: Calls,
+    /// What every workspaces' change answers instead of its own answer (ATM-841): atm-lib's refusal
+    pub refuse: Option<Error>,
+    /// A project added is one that was there already (`unchanged`), not `added`
+    pub already_there: bool,
 }
 
 impl Fake {
@@ -247,7 +261,14 @@ impl Fake {
                 ("work".into(), workspace("work")),
             ],
             calls: Calls::default(),
+            refuse: None,
+            already_there: false,
         }
+    }
+
+    /// `answer`, unless the fake refuses every change
+    fn or_refused<T>(&self, answer: T) -> Result<T> {
+        self.refuse.clone().map_or(Ok(answer), Err)
     }
 
     /// The server's routes on this fake; and its calls, to look at.
@@ -300,6 +321,47 @@ impl Source for Fake {
     fn opened(&self, id: &str) {
         self.calls.note(Call::Opened(id.into()));
     }
+
+    fn changes(&self) -> &dyn WorkspaceChanges {
+        self
+    }
+}
+
+impl WorkspaceChanges for Fake {
+    fn create_workspace(&self, new: &NewWorkspace) -> Result<Value> {
+        self.calls.note(Call::CreateWorkspace(new.clone()));
+        self.or_refused(json!({"workspace": new.id, "created": true}))
+    }
+
+    fn change_workspace(&self, id: &str, change: &WorkspaceChange) -> Result<Value> {
+        self.calls
+            .note(Call::ChangeWorkspace(id.into(), change.clone()));
+        self.or_refused(json!({"workspace": id, "name": "Changed"}))
+    }
+
+    fn delete_workspace(&self, id: &str) -> Result<()> {
+        self.calls.note(Call::DeleteWorkspace(id.into()));
+        self.or_refused(())
+    }
+
+    fn add_known_project(&self, id: &str, known: &KnownProject) -> Result<Value> {
+        self.calls
+            .note(Call::AddKnownProject(id.into(), known.clone()));
+        let result = if self.already_there {
+            "unchanged"
+        } else {
+            "added"
+        };
+        self.or_refused(
+            json!({"result": result, "project": {"id": known.project}, "damaged": null}),
+        )
+    }
+
+    fn remove_project(&self, id: &str, project: &str) -> Result<Value> {
+        self.calls
+            .note(Call::RemoveProject(id.into(), project.into()));
+        self.or_refused(json!({"removed": {"id": project}, "damaged": null}))
+    }
 }
 
 impl WorkspaceSource for Bound<FakeWorkspace> {
@@ -321,6 +383,12 @@ impl WorkspaceSource for Bound<FakeWorkspace> {
         self.calls
             .note(Call::Searched(self.id.clone(), query.into()));
         self.fake.search.clone()
+    }
+
+    /// Its listing's projects, as entries
+    fn members(&self) -> Vec<Value> {
+        self.calls.note(Call::Members(self.id.clone()));
+        self.fake.projects.clone()
     }
 
     fn project(&self, id: &str) -> Result<Box<dyn ProjectSource>> {

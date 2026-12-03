@@ -181,9 +181,11 @@ async fn serve_checked_review_change(
     };
     tokio::task::spawn_blocking(move || {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            // An inbox change (ATM-761) behind the same checks, to its own routes
+            // An inbox change (ATM-761), or a workspaces' change (ATM-841), behind the same checks, to its own routes
             if routes::is_inbox_path(&path) {
                 routes::serve_inbox_change(&served.projects, &method, &path, body)
+            } else if routes::is_workspaces_path(&path) {
+                routes::serve_workspace_change(&served.projects, &method, &path, body)
             } else {
                 routes::serve_review_change(&served.projects, &method, &path, body)
             }
@@ -284,13 +286,14 @@ async fn serve_request(State(served): State<Arc<Served>>, request: Request) -> R
     let method = request.method().clone();
     let changes_reviews = changes_something(&method)
         && (routes::is_reviews_path(request.uri().path())
-            || routes::is_inbox_path(request.uri().path()));
+            || routes::is_inbox_path(request.uri().path())
+            || routes::is_workspaces_path(request.uri().path()));
     if method != Method::GET && method != Method::HEAD && !changes_reviews {
         // OPTIONS among them: no CORS preflight is ever answered, so no other site can send the session header; and
-        // every path but a project's reviews and its inbox (ATM-761) is read-only
+        // every path but a project's reviews, its inbox (ATM-761) and the workspaces (ATM-841) is read-only
         return send_error(
             StatusCode::METHOD_NOT_ALLOWED,
-            "only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews and the inbox",
+            "only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox and the workspaces",
         );
     }
     let host = request

@@ -335,6 +335,7 @@ text the page reads, never a file it looks up.
 | `/projects` | the overview's project cards; `/board`, `/progress`, `/agents`, `/timeline` (each project's sprints and releases over time, ATM-818: the window as a project's Timeline has it, the projects left out as the Board's `?hide=`) and `/reviews` (every project's reviews, ATM-575, narrowed to some projects by `?projects=atm,compmd`, ATM-757) its other tabs; `/list` every project's tasks as a list (the sidebar's Tasks item, ATM-751; its page is ATM-752's) |
 | `/projects/<id>` | a project on its Overview (the `project` tab; until ATM-751 its saved tab); `/projects/<id>/<tab>` on a tab (`kanban`, `list`, `graph`, `progress`, `agents`, `project`, `reviews`, and the sidebar's `inbox` and `documents`, ATM-751). The Reviews list's filter and search in the query (ATM-697): `?q=&status=waiting,live&author=&reviewer=&tasks=&branch=` |
 | `/new` | the app's new tab: a chooser of scope and item (docs/sidebar-overhaul-design.md §3, ATM-755) |
+| `/workspaces` | the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): every workspace, `?w=<id>` the one selected (else the one shown), `&add` its Add project… open, `?draft` a new, unsaved workspace. The same page in the app and the browser; its changes are §2.8's |
 | `/projects/<id>/reviews/<CR>` | a review's page (ATM-574; its reference letters, digits, `-` and `.`, at most 64) on its Overview, `…/<CR>/diffs` and `…/<CR>/comments` its other sub-tabs (ATM-697), with `?round=&against=&file=` the view and the file gone to and `?comment=c12` a comment in view (never a `#` anchor: the app's `atm://` links carry none), titled by the project's key, the reference and the title. A click opens it in place; ⌘ or Ctrl, or a middle click, in a new tab (ATM-698). In the browser it is a page of its own, without the dashboard's title bar and view tabs; in the app it is in a tab, under the window's title bar and its tabs (ATM-574) |
 | `/projects/<id>/tasks/<key>` | a task's own page (ATM-805, docs/tab-focused-layout-design.md §5.3; its key or ID letters, digits, `-` and `.`, at most 64, found as `?task=` finds one: an earlier key, an alias or the ID too): the details panel's content at the page's width, in the project's page, Back returning to where it was opened from. The details panel links to it (*Open as a page*) |
 | `/projects/<id>/documents/<path>` | a document's own page (ATM-806, docs/tab-focused-layout-design.md §5.3): the document viewer's parts (the gutter, the contents, find, *Open on GitHub*) at the page's width, in the project's page. The path as `?doc=` writes it: `…/docs/x.md:L40-L45` its lines, `…/docs/x.md%23routes` a heading; its segments never `.` or `..`. The viewer links to it (*Open as a page*); a link to another document from the page opens that one's page |
@@ -352,15 +353,22 @@ old parameters from its hash and moves to the new address.
 ### 2.8 `api/v2/workspaces`: the workspaces (ADR-003, T-456)
 
 ```json
-{"generated_at": "2026-11-08T12:00:00Z", "workspaces": [{"id": "default", "projects": 3}, {"id": "work", "projects": 1}], "recent": "work"}
+{"generated_at": "2026-11-08T12:00:00Z", "workspaces": [{"id": "work", "projects": 1, "name": "Work", "icon": "💼", "color": "blue"}, {"id": "default", "projects": 3}], "recent": "work"}
 ```
 
-- `workspaces`: every workspace in the state folder (§5), `default` first and always there, with how many projects
-  it lists; `recent`: the one opened last (`recent.json`), else `default`.
+- `workspaces`: every workspace in the state folder (§5), `default` always there, in the user's order
+  (`workspaces/.order.json`, set by `atm workspace move`; until then `default` first and the rest sorted), with how
+  many projects it lists and, when set, its `name`, `icon` and `color` (ATM-839, §5.1); `recent`: the one opened last
+  (`recent.json`), else `default`.
 - **Opening a workspace** is reading its `projects` (`api/projects` for `default`): the server records it as the last
   opened, the one write a read makes (a choice of view, never task data; written only when it changes). The
   dashboard's `/` opens it (T-457), and a switcher next to the project selector lists the workspaces when there is
   more than one. The dashboard reads `default` from the v1 routes and any other workspace from its v2 ones.
+- **`GET /api/v2/workspaces/<w>/members`** (ATM-844): a workspace's projects as its file lists them,
+  `{members: [{id, name, path, missing, …}]}`, for the Workspaces screen, which lists any workspace's projects. Unlike
+  `…/<w>/projects` it doesn't open the workspace (no `recent.json`) and reads no project's tasks beyond whether its
+  task file is there; tagged by the list, so a poll of it unchanged is a `304`. The app's `workspace_members` answers
+  the same.
 - A workspace's routes answer as the v1 ones do, for its own projects: an unknown workspace gets `404` with
   `{"error": "unknown workspace"}`, an unknown project `{"error": "unknown project"}`. A project's ID is unique within
   a workspace; its logo is at `api/v2/workspaces/<w>/projects/<id>/logo` (in `default`, `p/<id>/logo`).
@@ -369,6 +377,38 @@ old parameters from its hash and moves to the new address.
   `project_review`, and `subscribe_workspace`, `subscribe_project` and `unsubscribe` for live changes
   (docs/guides/tauri.md); `subscribe_working_copy` (ATM-607) for a live review's page: told when a file of the work
   changes (not in `.git/` or the task folder, not one git ignores), so the page asks again then, not every 2 s.
+- **The app writes workspaces** (ATM-840), each the atm-lib call `atm workspace`'s command makes, as the user:
+  - `create_workspace(workspace, look)`: `look` is `{name?, icon?, color?}`. It answers
+    `{workspace, created: true, name?, icon?, color?}`; a taken ID is `conflict`.
+  - `edit_workspace(workspace, edit)`: `edit` is `{name?, icon?, color?, order?: {before?}}`, and an empty value clears
+    a field. It answers `{workspace, name?, icon?, color?, order?}`, with `order` the workspaces' order after the move.
+  - `delete_workspace(workspace)`: answers `{workspace, deleted: true}`. `default` can't be deleted.
+  - `add_workspace_project(workspace, from)`: `from` is `{kind: "known", workspace, project}` (a project atm knows, by
+    its ID there) or `{kind: "folder", path}` (an absolute path the user picked or typed). It answers
+    `{result, project, damaged}`, or `{result: "no_project", folder}` for a folder with no project yet.
+  - `set_up_workspace_project(workspace, path)`: `atm db init`'s work in that folder (the project named after it),
+    then added to the workspace and `default`. It answers `{result, project, damaged, set_up}`; a folder that has a
+    project is only added.
+  - `remove_workspace_project(workspace, project)`: answers `{removed, damaged}`.
+  - `prune_workspace(workspace)`: answers `{removed, damaged}`.
+  - `choose_folder()`: the system's folder dialog over the calling window. It answers the folder's path, or `null` when
+    the user cancels, and writes nothing.
+- **The server writes workspaces too** (ATM-841), for the webapp, through the same atm-lib calls, as the user. Each
+  takes the checks of §2.9's changes: the server's own `Origin`, the session token in `X-Atm-Session`, and a JSON body
+  of at most 1 MB (a DELETE's is `{}`), read with `deny_unknown_fields`. Each answer is stamped:
+
+  | Method | Route | Body | Answer |
+  |---|---|---|---|
+  | POST | `/api/v2/workspaces` | `{id, name?, icon?, color?}` | `201 {workspace, created: true, name?, icon?, color?}`; a taken ID is `409` |
+  | PATCH | `/api/v2/workspaces/<w>` | `{name?, icon?, color?, order?: {before?}}` | `200 {workspace, name?, icon?, color?, order?}` |
+  | DELETE | `/api/v2/workspaces/<w>` | `{}` | `200 {workspace, deleted: true}`; never `default` |
+  | POST | `/api/v2/workspaces/<w>/projects` | `{workspace, project}` | `201 {result: "added", project, damaged}`, or `200` when it was there |
+  | DELETE | `/api/v2/workspaces/<w>/projects/<p>` | `{}` | `200 {removed, damaged}` |
+
+  - **No path:** a project joins by its ID in a workspace that lists it, never by a path; a folder is the app's alone.
+    The webapp has no route to set a project up, nor to prune.
+  - **Refusals:** an unknown workspace or project is `404`, a body that isn't the request `400`, a method a resource
+    doesn't take `405`.
 
 ### 2.9 A project's code reviews (ATM-572, ATM-574)
 
@@ -667,6 +707,12 @@ into the `default` workspace (ADR-003 §1).
 - `seen_at` is the last time atm ran there, updated at most once a day.
 - An unreadable file is renamed to `default.json.damaged-<UTC time, e.g. 20261025T215138Z>` and replaced by an empty
   registry.
+- Every workspace's file (`workspaces/<id>.json`, `default.json` too) may say how it looks (ATM-839): `name` (its
+  name as shown, 1 to 64 characters; the ID stays), `icon` (one emoji) and `color` (`green`, `blue`, `purple`,
+  `orange`, `pink`, `cyan`, `yellow` or `red`, the projects' palette), each only when set (`atm workspace edit`).
+- **`workspaces/.order.json`** is the workspaces' order (`{"version": 1, "order": [ids]}`, `atm workspace move`); its
+  name starts with `.`, so it is never a workspace. A workspace it doesn't list follows those it does; a rename keeps
+  its place, a delete drops it.
 
 ### 5.2 `server.json`, the running server
 

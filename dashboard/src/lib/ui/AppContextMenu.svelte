@@ -8,11 +8,49 @@
   import { appTabs } from '../app-tabs.svelte';
   import { openWindow } from '../api/shell';
   import { menuItems, menuTargetAt, type MenuDeps, type MenuItem } from '../context-menus';
+  import { addKnownProject, loadMembers, removeProject } from '../api/workspace-changes';
   import { pageActions } from '../menu-actions';
   import { currentAddress, navigate } from '../navigation';
+  import { dashboard } from '../state.svelte';
   import { tabActions } from '../tab-actions';
+  import { closingTabs } from '../workspace-screen';
+  import { projectWorkspaceItems, type ProjectMenuDeps } from '../workspaces/project-menu';
 
   const tabs = tabActions();
+  const plain = (result: { ok: true } | { ok: false; message: string }) =>
+    result.ok ? { ok: true as const } : { ok: false as const, message: result.message };
+  // A project's workspace items (ATM-845): the app's workspace commands, as the Workspaces screen makes them
+  const projectDeps: ProjectMenuDeps = {
+    workspaces: () => dashboard.workspaces,
+    current: () => dashboard.workspace,
+    // Until the projects are read, every project counts as the workspace's
+    listed: (id) =>
+      dashboard.projectsLoaded
+        ? (dashboard.projects.find((p) => p.id === id)?.name ?? null)
+        : (dashboard.nameOf(id) ?? id),
+    add: async (to, from, project) => plain(await addKnownProject(to, from, project)),
+    remove: async (from, project) => {
+      const result = await removeProject(from, project);
+      if (result.ok) {
+        const { open, pinned } = closingTabs(appTabs.tabs, from, project);
+        for (const tab of [...open, ...pinned]) tabs.close(tab.id);
+      }
+      return plain(result);
+    },
+    findListing: async (project) => {
+      for (const w of dashboard.workspaces) {
+        if (w.id === dashboard.workspace) continue;
+        if ((await loadMembers(w.id)).some((m) => m.id === project && !m.missing)) return w.id;
+      }
+      return null;
+    },
+    go: (address) => navigate(address),
+    changed: async () => {
+      await dashboard.reloadWorkspaces();
+      void dashboard.reload();
+    },
+    refused: (message) => (dashboard.workspaceNotice = message),
+  };
   const deps: MenuDeps = {
     tabs: () => appTabs.tabs,
     go: (address) => navigate(address),
@@ -21,6 +59,7 @@
     openWindow,
     // Pin and Unpin: the tab-focused sidebar's sections (ATM-807), the project-focused strip's icons (ATM-808)
     pinTab: (id: string, pinned: boolean) => tabs.place(id, pinned),
+    projectItems: (id) => projectWorkspaceItems(id, projectDeps, (at) => dashboard.workspacesScreen(at)),
     copy: pageActions.copy,
     canGo: (delta) => appTabs.canGo(delta),
     back: pageActions.back,
@@ -52,20 +91,44 @@
 
 <svelte:window {oncontextmenu} />
 
+<!-- A menu's items; one with items of its own is a submenu (▸), opened beside it (ATM-845) -->
+{#snippet list(entries: MenuItem[])}
+  {#each entries as item (item.id)}
+    {#if item.separated}<div class="app-context-separator" role="separator"></div>{/if}
+    {#if item.items}
+      <DropdownMenu.Sub>
+        <DropdownMenu.SubTrigger disabled={item.disabled}>
+          {#snippet child({ props: entry })}
+            <div {...entry} class="app-context-item app-context-sub" data-item={item.id}>
+              {item.label}<span class="app-context-chevron" aria-hidden="true">▸</span>
+            </div>
+          {/snippet}
+        </DropdownMenu.SubTrigger>
+        <DropdownMenu.SubContent sideOffset={4}>
+          {#snippet child({ props: sub, wrapperProps })}
+            <div {...wrapperProps}>
+              <div {...sub} class="app-context-menu" data-menu={item.id}>{@render list(item.items ?? [])}</div>
+            </div>
+          {/snippet}
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Sub>
+    {:else}
+      <DropdownMenu.Item disabled={item.disabled} onSelect={item.run}>
+        {#snippet child({ props: entry })}
+          <div {...entry} class="app-context-item" data-item={item.id}>{item.label}</div>
+        {/snippet}
+      </DropdownMenu.Item>
+    {/if}
+  {/each}
+{/snippet}
+
 <DropdownMenu.Root bind:open>
   <DropdownMenu.Portal>
     <DropdownMenu.Content customAnchor={anchor} side="bottom" align="start" preventScroll={false} aria-label="Menu">
       {#snippet child({ props, wrapperProps })}
         <div {...wrapperProps}>
           <div {...props} class="app-context-menu" id="app-context-menu">
-            {#each items as item (item.id)}
-              {#if item.separated}<div class="app-context-separator" role="separator"></div>{/if}
-              <DropdownMenu.Item disabled={item.disabled} onSelect={item.run}>
-                {#snippet child({ props: entry })}
-                  <div {...entry} class="app-context-item" data-item={item.id}>{item.label}</div>
-                {/snippet}
-              </DropdownMenu.Item>
-            {/each}
+            {@render list(items)}
           </div>
         </div>
       {/snippet}
@@ -102,6 +165,19 @@
   .app-context-item[data-disabled] {
     color: var(--text-muted);
     opacity: 0.6;
+  }
+  /* A submenu's item: its ▸ at the end */
+  .app-context-sub {
+    align-items: center;
+    display: flex;
+    gap: var(--space-6);
+    justify-content: space-between;
+  }
+  .app-context-sub[data-state='open'] {
+    background: var(--surface2);
+  }
+  .app-context-chevron {
+    color: var(--text-muted);
   }
   .app-context-separator {
     border-top: 1px solid var(--border);

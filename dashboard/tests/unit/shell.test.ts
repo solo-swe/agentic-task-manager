@@ -41,17 +41,36 @@ describe('the app’s window (T-511)', () => {
       calls.push([command, args]);
       return command === 'restored_tabs' ? answer : null;
     });
-    expect(await restoredTabs()).toEqual({ addresses: ['/projects/a', '/board'], active: 1, pinned: 0 });
+    expect(await restoredTabs()).toEqual({
+      addresses: ['/projects/a', '/board'],
+      active: 1,
+      pinned: 0,
+      active_pinned: null,
+    });
     // The pinned ones (ATM-808): one dropped (not a page) is no longer counted among them
     answer = { addresses: ['/board', '//example.com', '/projects/a', '/list'], active: 0, pinned: 3 };
-    expect(await restoredTabs()).toEqual({ addresses: ['/board', '/projects/a', '/list'], active: 0, pinned: 2 });
+    expect(await restoredTabs()).toEqual({
+      addresses: ['/board', '/projects/a', '/list'],
+      active: 0,
+      pinned: 2,
+      active_pinned: null,
+    });
     answer = { addresses: ['//example.com'], active: 0 };
     expect(await restoredTabs()).toBeNull();
+    // ATM-842: no open tab of its own, but its workspace (the pinned ones are the app's): kept, with its workspace
+    answer = { addresses: [], active: 0, workspace: 'work', active_pinned: 1 };
+    expect(await restoredTabs()).toEqual({
+      addresses: [],
+      active: 0,
+      pinned: 0,
+      workspace: 'work',
+      active_pinned: 1,
+    });
     answer = null;
     expect(await restoredTabs()).toBeNull();
     await saveTabs({ addresses: ['/board'], active: 0 });
     await reportNeedsYou('work', true, false);
-    expect(calls.slice(4)).toEqual([
+    expect(calls.slice(5)).toEqual([
       ['save_tabs', { tabs: { addresses: ['/board'], active: 0 } }],
       ['needs_you', { workspace: 'work', badge: true, notify: false }],
     ]);
@@ -128,6 +147,23 @@ describe('the app’s window (T-511)', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(asked).toEqual(['start_dragging', 'toggle_maximize']);
+
+    // ATM-863: a popover the bar holds is drawn below its band; a press there is the popover's, never a drag
+    asked.length = 0;
+    const popover = document.createElement('section');
+    bar.append(popover);
+    bar.getBoundingClientRect = () => ({ top: 0, bottom: 40, left: 0, right: 800 }) as DOMRect;
+    const pressAt = (clientY: number) => {
+      const e = new MouseEvent('mousedown', { button: 0, detail: 1, clientY, bubbles: true, cancelable: true });
+      popover.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    bar.addEventListener('mousedown', onBarMouseDown);
+    expect(pressAt(120)).toBe(false);
+    expect(pressAt(20)).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(asked).toEqual(['start_dragging']);
 
     asked.length = 0;
     await minimizeWindow();

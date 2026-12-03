@@ -378,6 +378,105 @@
     }
   },
   {
+    "name": "workspace edit sets a name, an icon and a color, kept with its projects; the list shows them (ATM-839)",
+    "setup": {
+      "commands": [
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace create work"],
+        [
+          "sh",
+          "-c",
+          "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --name Work --icon 💼 --tint blue > edited.txt"
+        ]
+      ]
+    },
+    "args": ["workspace", "list"],
+    "expect": {
+      "stdout": "default  0 projects  (opened last)\nwork     0 projects  💼 \"Work\" blue\n",
+      "files": {
+        "edited.txt": "work: 💼 \"Work\", blue\n",
+        ".atm-home/workspaces/work.json": {
+          "version": 1,
+          "projects": [],
+          "name": "Work",
+          "icon": "💼",
+          "color": "blue"
+        }
+      }
+    }
+  },
+  {
+    "name": "workspace edit clears with an empty value, and --json gives what is left (ATM-839)",
+    "setup": {
+      "commands": [
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace create work"],
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --name Work --icon 💼 --tint blue"]
+      ]
+    },
+    "args": ["workspace", "edit", "work", "--name", "", "--tint", "", "--json"],
+    "expect": {
+      "json": { "workspace": "work", "icon": "💼" },
+      "files": { ".atm-home/workspaces/work.json": { "version": 1, "projects": [], "icon": "💼" } }
+    }
+  },
+  {
+    "name": "workspace edit refuses an icon that isn't one emoji, a color that isn't one, and nothing to change (ATM-839)",
+    "setup": {
+      "commands": [
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace create work"],
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --icon W 2> icon.txt; true"],
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work 2> nothing.txt; true"]
+      ]
+    },
+    "args": ["workspace", "edit", "work", "--tint", "teal"],
+    "expect": {
+      "exit": 2,
+      "stderrIncludes": [
+        "\"teal\" isn't a workspace color: one of green, blue, purple, orange, pink, cyan, yellow, red"
+      ],
+      "files": {
+        "icon.txt": "atm: \"W\" isn't one emoji (the workspace's icon)\n",
+        "nothing.txt": "atm: say what to change: --name, --icon or --tint (an empty value clears one)\n",
+        ".atm-home/workspaces/work.json": { "version": 1, "projects": [] }
+      }
+    }
+  },
+  {
+    "name": "workspace move puts one before another or at the end; the list follows; a rename keeps its place (ATM-839)",
+    "setup": {
+      "commands": [
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace create work"],
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace create home"],
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace move work --before default > moved.txt"],
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace move default > end.txt"],
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace rename work client"]
+      ]
+    },
+    "args": ["workspace", "list"],
+    "expect": {
+      "stdout": "client   0 projects\nhome     0 projects\ndefault  0 projects  (opened last)\n",
+      "files": {
+        "moved.txt": "Moved the workspace work before default: work, default, home.\n",
+        "end.txt": "Moved the workspace default to the end: work, home, default.\n",
+        ".atm-home/workspaces/.order.json": { "version": 1, "order": ["client", "home", "default"] }
+      }
+    }
+  },
+  {
+    "name": "workspace move refuses a workspace before itself, and one that isn't there (ATM-839)",
+    "setup": {
+      "commands": [
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace create work"],
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace move work --before work 2> itself.txt; true"]
+      ]
+    },
+    "args": ["workspace", "move", "work", "--before", "nope"],
+    "expect": {
+      "exit": 1,
+      "stderrIncludes": ["no workspace nope (see `atm workspace list`)"],
+      "files": { "itself.txt": "atm: work can't move before itself\n", ".atm-home/workspaces/.order.json": false }
+    }
+  },
+  {
     "name": "a workspace that isn't there is refused, naming the list",
     "args": ["workspace", "projects", "nope"],
     "expect": { "exit": 1, "stderrIncludes": ["no workspace nope (see `atm workspace list`)"] }

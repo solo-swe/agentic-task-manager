@@ -36,8 +36,12 @@
     onover,
     held = null,
     overlay,
+    zoom = 100,
     page = $bindable(),
   }: {
+    /** The size its host draws the page at, in percent (ATM-864: a transform, the page laid out as at 100%): what is
+     * measured on the screen is divided by it, so the margin and the marks stay in the page's own coordinates */
+    zoom?: number;
     /** A row of the margin pressed (its + or its number), as the source lines it numbers (ATM-650): the rows take a +
      * under the pointer only with it */
     onpress?: (lines: [number, number], extend: boolean) => void;
@@ -95,10 +99,21 @@
    * changes size: a part above another grown (a fold opened) moves the parts below it, which CompMD doesn't see, as
    * their own pages didn't change; their numbers and marks stayed behind */
   let measured: Record<number, { lines: DrawnLine[]; from: HTMLElement }> = {};
+  /** The screen's pixels per page pixel: CompMD and the page's boxes are measured on the screen */
+  const scale = $derived(zoom / 100);
   function measure(part: PagePart, lines: DrawnLine[], from: HTMLElement) {
-    measured = { ...measured, [part.from]: { lines, from } };
-    place(part, lines, from);
+    // In the page's own pixels, whatever the zoom was when CompMD measured them
+    const s = scale;
+    const own = s === 1 ? lines : lines.map((l) => ({ line: l.line, rects: l.rects.map((r) => unscaled(r, s)) }));
+    measured = { ...measured, [part.from]: { lines: own, from } };
+    place(part, own, from);
   }
+  const unscaled = (r: DrawnLine['rects'][number], s: number) => ({
+    x: r.x / s,
+    y: r.y / s,
+    width: r.width / s,
+    height: r.height / s,
+  });
   $effect(() => {
     const el = page;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -120,8 +135,10 @@
     const box = el.getBoundingClientRect();
     const at = from.getBoundingClientRect();
     const style = getComputedStyle(from);
-    const dx = at.left - box.left + from.clientLeft + parseFloat(style.paddingLeft || '0');
-    const dy = at.top - box.top + from.clientTop + parseFloat(style.paddingTop || '0');
+    // The boxes are the screen's, the borders and paddings the page's own
+    const s = scale;
+    const dx = (at.left - box.left) / s + from.clientLeft + parseFloat(style.paddingLeft || '0');
+    const dy = (at.top - box.top) / s + from.clientTop + parseFloat(style.paddingTop || '0');
     const round = (n: number) => Math.round(n * 10) / 10;
     const moved = lines.map((l) => ({
       line: l.line,
@@ -138,7 +155,7 @@
       part.to,
       whole
         ? { top: 0, bottom: el.clientHeight }
-        : { top: at.top - box.top, bottom: at.bottom - box.top, first: part.from },
+        : { top: (at.top - box.top) / s, bottom: (at.bottom - box.top) / s, first: part.from },
     ).map((r) => ({ ...r, top: round(r.top), height: round(r.height) }));
     const was = placed[part.from];
     if (JSON.stringify(was) === JSON.stringify({ drawn: moved, rows: next })) return;
@@ -152,7 +169,7 @@
   function rowAt(e: MouseEvent): GutterRow | null {
     const el = page;
     if (!el) return null;
-    const y = e.clientY - el.getBoundingClientRect().top;
+    const y = (e.clientY - el.getBoundingClientRect().top) / scale;
     return rows.find((r) => r.drawn && y >= r.top && y < r.top + r.height) ?? null;
   }
   function move(e: MouseEvent) {

@@ -69,6 +69,14 @@ describe('tabTitle', () => {
     expect(title('/new')).toEqual({ title: 'New Tab', icon: 'plus' });
     expect(title('/w/work/new').title).toBe('New Tab');
   });
+
+  // ATM-844: the Workspaces screen is its own, not All's Overview, whichever workspace it shows
+  it.each(['/workspaces', '/workspaces?w=home', '/workspaces?draft', '/w/work/workspaces?w=work&add'])(
+    '%s is Workspaces',
+    (address) => {
+      expect(title(address)).toEqual({ title: 'Workspaces', icon: 'layout-grid' });
+    },
+  );
 });
 
 // A place's name from its address (lib/places.ts, ATM-686): what a review's back button says it goes back to

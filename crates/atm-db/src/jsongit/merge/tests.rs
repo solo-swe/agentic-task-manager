@@ -592,6 +592,56 @@ fn a_task_deleted_on_one_side_stays_deleted_unless_the_other_changed_it() {
     }
 }
 
+/// ATM-862: a task deleted with `atm task delete` (its tombstone in `meta.deleted`) stays deleted, though the other
+/// branch changed it, and that is no conflict; deleted on both, one tombstone each, once; the tombstones are a union
+#[test]
+fn keyed_a_task_deleted_with_a_tombstone_stays_deleted_whatever_the_other_branch_did() {
+    let tombstone = json!({"id": B, "key": "ATM-5", "at": "2026-12-02T00:00:00Z", "by": "me"});
+    let with = |tasks: Value, deleted: Value| {
+        let mut file = keyed(tasks);
+        file["meta"]["deleted"] = deleted;
+        file
+    };
+    let base = keyed(json!([{"id": A, "number": 4}, {"id": B, "number": 5, "name": "b"}]));
+    let ours = with(json!([{"id": A, "number": 4}]), json!([tombstone.clone()]));
+    // The other branch changed it: still deleted, no conflict
+    let theirs = keyed(json!([{"id": A, "number": 4}, {"id": B, "number": 5, "name": "changed"}]));
+    let (merged, conflicts) = merge_task_files(&base, &ours, &theirs);
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(numbers(&merged), [("a1".into(), 4)]);
+    assert_eq!(merged["meta"]["deleted"], json!([tombstone.clone()]));
+    // The other way round (ours changed it, theirs deleted it)
+    let (merged, conflicts) = merge_task_files(&base, &theirs, &ours);
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(numbers(&merged), [("a1".into(), 4)]);
+    // Deleted on both: once
+    let (merged, conflicts) = merge_task_files(&base, &ours, &ours);
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(merged["meta"]["deleted"], json!([tombstone]));
+}
+
+/// ATM-862: a task the other branch made with a deleted task's number moves to a free one, keeping the old key as an
+/// alias: a deleted key never names another task
+#[test]
+fn keyed_a_task_given_a_deleted_tasks_number_takes_a_free_one() {
+    let tombstone = json!({"id": B, "key": "ATM-5", "at": "2026-12-02T00:00:00Z", "by": "me"});
+    let base = keyed(json!([{"id": A, "number": 4}]));
+    // Ours made ATM-5 and deleted it; theirs made another task with that number
+    let mut ours = keyed(json!([{"id": A, "number": 4}]));
+    ours["meta"]["deleted"] = json!([tombstone]);
+    ours["meta"]["next_number"] = json!(6);
+    let theirs = keyed(json!([{"id": A, "number": 4}, {"id": C, "number": 5}]));
+    let (merged, conflicts) = merge_task_files(&base, &ours, &theirs);
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(numbers(&merged), [("a1".into(), 4), ("c3".into(), 6)]);
+    assert_eq!(merged["tasks"][1]["aliases"], json!(["ATM-5"]));
+    assert_eq!(merged["meta"]["next_number"], json!(7));
+    assert_eq!(
+        merged["meta"]["renumbered"],
+        json!([{"from": "ATM-5", "to": "ATM-6"}])
+    );
+}
+
 #[test]
 fn the_same_task_added_on_both_sides_is_kept_once() {
     let added = json!({"tasks": [{"id": "T-2", "name": "n"}]});

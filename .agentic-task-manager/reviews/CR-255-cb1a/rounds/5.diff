@@ -1,0 +1,2407 @@
+diff --git a/app/src-tauri/src/commands/workspaces.rs b/app/src-tauri/src/commands/workspaces.rs
+index c0b0ad1f..e4b5d810 100644
+--- a/app/src-tauri/src/commands/workspaces.rs
++++ b/app/src-tauri/src/commands/workspaces.rs
+@@ -145,7 +145,7 @@ pub fn add_project_in(
+ }
+ 
+ /// Set up a project in the folder `path` (`atm db init`'s work, named after the folder) and add it to workspace `id`
+-/// and `default`; a folder with a project already is only added: `{result, project, damaged, set_up}`.
++/// only; a folder with a project already is only added: `{result, project, damaged, set_up}`.
+ ///
+ /// # Errors
+ /// As [`add_project_in`] for a folder, and what setting it up refuses.
+diff --git a/crates/atm-lib/src/workspaces.rs b/crates/atm-lib/src/workspaces.rs
+index 9604bfaa..cf56e8dd 100644
+--- a/crates/atm-lib/src/workspaces.rs
++++ b/crates/atm-lib/src/workspaces.rs
+@@ -226,9 +226,9 @@ impl Workspaces {
+     }
+ 
+     /// Set up a project in `folder` (`atm db init`'s work, the project named after its folder) and add it to workspace
+-    /// `id` and to `default`, which every project atm meets joins (ATM-840): only after the page's confirmation, which
+-    /// names the folder. A folder with a project already is only added. `{result, project, damaged, set_up: whether it
+-    /// was set up here}`.
++    /// `id` only, the one the user added it to (ATM-840; unlike `atm db init`, it doesn't join `default` too): only
++    /// after the page's confirmation, which names the folder. A folder with a project already is only added.
++    /// `{result, project, damaged, set_up: whether it was set up here}`.
+     ///
+     /// # Errors
+     /// As [`Self::add_folder`], and what setting it up refuses (a store or git error).
+@@ -244,8 +244,6 @@ impl Workspaces {
+             let mut meta = Map::new();
+             meta.insert("project".into(), json!(name));
+             crate::settings::set_up_project(&root, Some(&meta))?;
+-            self.default_workspace()
+-                .add_project(Some(&root.to_string_lossy()), &root)?;
+         }
+         let mut added = to.add_project(Some(&root.to_string_lossy()), &root)?;
+         added["set_up"] = json!(set_up);
+@@ -1460,7 +1458,8 @@ mod tests {
+     }
+ 
+     /// ATM-840: a folder the user picked joins with its project; one without a project says so and is added only once
+-    /// set up there, named after its folder, in `default` too; a folder already set up is only added
++    /// set up there, named after its folder, in that workspace only (not `default` too); a folder already set up is
++    /// only added
+     #[test]
+     fn a_picked_folder_joins_or_says_it_has_no_project_until_set_up() {
+         let home = state("folder");
+@@ -1486,7 +1485,7 @@ mod tests {
+         );
+         assert!(!plain.join(atm_common::TASK_DIR).exists());
+         assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
+-        // Set up there: a project named after the folder, with keys, in the workspace and in default
++        // Set up there: a project named after the folder, with keys, in the workspace only
+         let set = workspaces.set_up_folder("work", &plain).unwrap();
+         assert_eq!(
+             (&set["result"], &set["set_up"]),
+@@ -1502,7 +1501,7 @@ mod tests {
+         assert_eq!(data["meta"]["key"], json!("PLAIN"), "{data}");
+         let id = data["meta"]["id"].as_str().unwrap().to_string();
+         assert!(ids_in(&workspaces.get("work").unwrap()).contains(&id));
+-        assert!(ids_in(&workspaces.default_workspace()).contains(&id));
++        assert!(!ids_in(&workspaces.default_workspace()).contains(&id));
+         // A folder with a project: only added, its data untouched
+         let before =
+             std::fs::read_to_string(app.join(atm_common::TASK_DIR).join("tasks.json")).unwrap();
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 961a1c4d..09441b0b 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -1295,6 +1295,19 @@ button.menu-trigger:hover,
+ .workspace-option.current .workspace-option-name {
+   font-weight: 600;
+ }
++/* The sidebar switcher's menus (ATM-843): placed by Bits UI's wrapper, above the sidebar's layers */
++.sidebar-workspace-menu {
++  gap: var(--space-1);
++  min-width: 200px;
++  padding: var(--space-2);
++  position: static;
++  z-index: 200;
++}
++.sidebar-workspace-menu .workspace-option[data-disabled] {
++  color: var(--text-muted);
++  cursor: default;
++  opacity: 0.6;
++}
+ /* The Workspaces screen's right side (ATM-844): a workspace, or a new one. Its head (the mark, the name, the actions),
+    then its projects as cards across the width */
+ .workspace-head {
+@@ -1694,6 +1707,31 @@ button.menu-trigger:hover,
+ .project-option-empty {
+   padding: var(--space-3) var(--space-4);
+ }
++/* Configure Workspaces…, after a line at the end of the project chooser (ATM-845): muted, so it doesn't compete with
++   the projects */
++.project-menu-separator {
++  border-top: 1px solid var(--border);
++}
++.project-configure {
++  align-items: center;
++  background: none;
++  border: none;
++  border-radius: var(--radius-md);
++  color: var(--text-muted);
++  cursor: pointer;
++  display: flex;
++  font: inherit;
++  font-size: var(--text-sm);
++  gap: var(--space-3);
++  padding: var(--space-3) var(--space-4);
++  text-align: left;
++  width: 100%;
++}
++.project-configure:hover,
++.project-configure:focus-visible {
++  background: var(--surface2);
++  color: var(--text);
++}
+ .project-option-dot {
+   width: 8px;
+   height: 8px;
+diff --git a/dashboard/src/lib/address.ts b/dashboard/src/lib/address.ts
+index ad15950c..36dca77b 100644
+--- a/dashboard/src/lib/address.ts
++++ b/dashboard/src/lib/address.ts
+@@ -242,13 +242,23 @@ export function itemOf(address: string): Item | null {
+ }
+ 
+ /** The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): `/workspaces`, `?w=<id>` the workspace
+- * selected, `?draft` a new, unsaved workspace, `&add` its Add project… open (ATM-846: the Workspaces menu's items) */
+-export function workspacesPage(at: { selected?: string; draft?: boolean; adding?: boolean }): string {
++ * selected, `?draft` a new, unsaved workspace, `&add` its Add project… open (ATM-846: the Workspaces menu's items),
++ * `&delete` its deletion asked (ATM-843: the sidebar switcher's Delete workspace…), `&remove=<project>` that project's
++ * removal asked (ATM-845: a project's right-click Remove from…) */
++export function workspacesPage(at: {
++  selected?: string;
++  draft?: boolean;
++  adding?: boolean;
++  deleting?: boolean;
++  removing?: string;
++}): string {
+   const query = new URLSearchParams();
+   // `draft`, not `new`, which is the New Tab page's (a key in the path)
+   if (at.draft) query.set('draft', '');
+   else if (at.selected) query.set('w', at.selected);
+   if (at.adding && !at.draft) query.set('add', '');
++  if (at.deleting && !at.draft) query.set('delete', '');
++  if (at.removing && !at.draft) query.set('remove', at.removing);
+   const text = [...query].map(([key, value]) => (value === '' ? key : `${key}=${encodeURIComponent(value)}`)).join('&');
+   return text ? `/workspaces?${text}` : '/workspaces';
+ }
+@@ -258,11 +268,23 @@ export function namesWorkspaces(address: string): boolean {
+   return addressParams(address).has(WORKSPACES);
+ }
+ 
+-/** The Workspaces screen's selection (`?w=`, `?new`, `&add`), as its address names it */
+-export function workspacesOf(address: string): { selected: string | null; draft: boolean; adding: boolean } {
++/** The Workspaces screen's selection (`?w=`, `?draft`, `&add`, `&delete`, `&remove=`), as its address names it */
++export function workspacesOf(address: string): {
++  selected: string | null;
++  draft: boolean;
++  adding: boolean;
++  deleting: boolean;
++  removing: string | null;
++} {
+   const params = addressParams(address);
+   const draft = params.has('draft');
+-  return { selected: draft ? null : params.get('w') || null, draft, adding: !draft && params.has('add') };
++  return {
++    selected: draft ? null : params.get('w') || null,
++    draft,
++    adding: !draft && params.has('add'),
++    deleting: !draft && params.has('delete'),
++    removing: draft ? null : params.get('remove') || null,
++  };
+ }
+ 
+ /** Whether `address` is the app's new tab (`/new`) */
+diff --git a/dashboard/src/lib/context-menus.ts b/dashboard/src/lib/context-menus.ts
+index a4436c60..fdf42344 100644
+--- a/dashboard/src/lib/context-menus.ts
++++ b/dashboard/src/lib/context-menus.ts
+@@ -3,7 +3,7 @@
+ // load the page's route, not the app's page, ATM-584), except in a field you type in, where the system's Cut, Copy and
+ // Paste stay. Selected text gets atm's menu with Copy (WebKit's would bring its Reload back). The browser keeps its own
+ // menus. This module says what a right-click is on and which items its menu has; ui/AppContextMenu.svelte shows them.
+-import type { AppTab } from './app-tabs.svelte';
++import { tabProject, type AppTab } from './app-tabs.svelte';
+ import { pageLink } from './menu-actions';
+ import { newTabAddress } from './new-tab-clicks';
+ 
+@@ -17,6 +17,9 @@ export type MenuTarget =
+   | { kind: 'link'; address: string }
+   /** A title-bar tab, by its ID */
+   | { kind: 'tab'; id: string }
++  /** A project where it is listed (New Tab's chooser, All projects' cards and chips: `data-project-menu`), by its ID
++   * (ATM-845) */
++  | { kind: 'project'; id: string }
+   /** Anywhere else */
+   | { kind: 'page' };
+ 
+@@ -27,9 +30,19 @@ export const TAB_ID_PREFIX = 'app-tab-';
+ export function menuTargetAt(target: Element | null, address: string, selected = ''): MenuTarget {
+   if (target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'))
+     return { kind: 'text' };
++  // A project's button (New Tab's row, a chip): WebKit selects the word a right-click lands on, which isn't a
++  // selection the user made
++  const button = target?.closest('button');
++  const listedButton = button?.closest<HTMLElement>('[data-project-menu]');
++  if (button && listedButton?.dataset.projectMenu) return { kind: 'project', id: listedButton.dataset.projectMenu };
+   if (selected.trim()) return { kind: 'selection', text: selected };
+   const tab = target?.closest<HTMLElement>(`[role="tab"][id^="${TAB_ID_PREFIX}"]`);
+   if (tab) return { kind: 'tab', id: tab.id.slice(TAB_ID_PREFIX.length) };
++  // A project where it is listed (its card, its chip on a task's card), unless the click is on a link inside it
++  const listed = target?.closest<HTMLElement>('[data-project-menu]');
++  const anchor = target?.closest('a[href]');
++  if (listed?.dataset.projectMenu && !(anchor && listed.contains(anchor)))
++    return { kind: 'project', id: listed.dataset.projectMenu };
+   const link = newTabAddress(target, address);
+   if (link) return { kind: 'link', address: link };
+   return { kind: 'page' };
+@@ -43,6 +56,8 @@ export interface MenuItem {
+   /** A line before it, between the menu's groups */
+   separated?: boolean;
+   run(): void;
++  /** A submenu (▸) in its place: its items, and `run` does nothing (ATM-845) */
++  items?: MenuItem[];
+ }
+ 
+ /** What the menus act on: the window's tabs and the page (in tests, stand-ins) */
+@@ -58,6 +73,8 @@ export interface MenuDeps {
+   openWindow(address: string): Promise<boolean>;
+   /** Pin tab `id`, or unpin it (ATM-807, ATM-808): in the app, in either layout */
+   pinTab?(id: string, pinned: boolean): void;
++  /** Project `id`'s workspace items: Add to, Move to, Remove from (ATM-845, workspaces/project-menu.ts) */
++  projectItems?(id: string): MenuItem[];
+   copy(text: string): Promise<void>;
+   canGo(delta: -1 | 1): boolean;
+   back(): void;
+@@ -75,6 +92,16 @@ const pageItems = (deps: MenuDeps, separated = false): MenuItem[] => [
+   { id: 'reload', label: 'Reload', run: deps.reload },
+ ];
+ 
++/** The workspace items of the project a tab at `address` shows (its project's page; none for another page) */
++const projectOf = (address: string, deps: MenuDeps): MenuItem[] => {
++  const project = tabProject(address);
++  return project && deps.projectItems ? deps.projectItems(project) : [];
++};
++
++/** `items` as a group of their own: a line before the first */
++const separatedFirst = (items: MenuItem[]): MenuItem[] =>
++  items.map((item, at) => (at === 0 ? { ...item, separated: true } : item));
++
+ /** The items of the menu for `target`; none in a field (the system's menu shows) */
+ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
+   switch (target.kind) {
+@@ -121,6 +148,8 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
+             }),
+         },
+         { id: 'copy-link', label: 'Copy Link', separated: true, run: copyLink(deps, tab.address) },
++        // A project's tab: its workspace items (ATM-845)
++        ...separatedFirst(projectOf(tab.address, deps)),
+         { id: 'close', label: 'Close', separated: true, run: () => deps.closeTab(tab.id) },
+         {
+           id: 'close-others',
+@@ -130,6 +159,10 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
+         },
+       ];
+     }
++    case 'project': {
++      const items = deps.projectItems?.(target.id) ?? [];
++      return items.length ? items : pageItems(deps);
++    }
+     case 'page':
+       return pageItems(deps);
+   }
+diff --git a/dashboard/src/lib/overview/AllProjectsBoard.svelte b/dashboard/src/lib/overview/AllProjectsBoard.svelte
+index 8a5232bf..2a23834a 100644
+--- a/dashboard/src/lib/overview/AllProjectsBoard.svelte
++++ b/dashboard/src/lib/overview/AllProjectsBoard.svelte
+@@ -83,6 +83,7 @@
+                 <button
+                   class="board-project-chip"
+                   title="Open {item.project.name}"
++                  data-project-menu={item.project.id}
+                   onclick={(e) => {
+                     e.stopPropagation();
+                     dashboard.openProject(item.project.id);
+diff --git a/dashboard/src/lib/overview/AllProjectsList.svelte b/dashboard/src/lib/overview/AllProjectsList.svelte
+index ba7d1c3f..302a0b44 100644
+--- a/dashboard/src/lib/overview/AllProjectsList.svelte
++++ b/dashboard/src/lib/overview/AllProjectsList.svelte
+@@ -73,6 +73,7 @@
+                 <button
+                   class="board-project-chip"
+                   title="Open {row.project.name}"
++                  data-project-menu={row.project.id}
+                   onclick={() => dashboard.openProject(row.project.id)}
+                   ><ProjectLogo project={row.project} size={14} /><span class="board-project-name"
+                     >{row.project.name}</span
+diff --git a/dashboard/src/lib/overview/ProjectCard.svelte b/dashboard/src/lib/overview/ProjectCard.svelte
+index 9c63eebf..6c19a628 100644
+--- a/dashboard/src/lib/overview/ProjectCard.svelte
++++ b/dashboard/src/lib/overview/ProjectCard.svelte
+@@ -78,7 +78,7 @@
+   const step = $derived(days.length ? W / days.length : W);
+ </script>
+ 
+-<article class="project-card" class:missing={project.missing} data-id={project.id}>
++<article class="project-card" class:missing={project.missing} data-id={project.id} data-project-menu={project.id}>
+   <div class="project-card-head">
+     <ProjectLogo {project} size={24} />
+     {#if project.missing}
+diff --git a/dashboard/src/lib/shell/AppTitleBar.svelte b/dashboard/src/lib/shell/AppTitleBar.svelte
+index ce731899..14f77caa 100644
+--- a/dashboard/src/lib/shell/AppTitleBar.svelte
++++ b/dashboard/src/lib/shell/AppTitleBar.svelte
+@@ -6,7 +6,7 @@
+   // with its subtitle, search and Filters, Progress and Activity, and the ⋯ settings. Dragging the bar moves the
+   // window, a double click maximizes it. The browser keeps its own title bar.
+   import { onMount, type Snippet } from 'svelte';
+-  import { reviewOf } from '../address';
++  import { reviewOf, workspaceOf } from '../address';
+   import { reviewWindow } from '../reviews/window.svelte';
+   import Icon from '../ui/Icon.svelte';
+   import {
+@@ -55,16 +55,19 @@
+     void setWindowTitle(title);
+   });
+ 
+-  /** How a tab names a project: its key, else its name as its page titles it (kept once shown, T-525) */
+-  function naming(id: string): ProjectNaming | undefined {
+-    const listed = dashboard.projects.find((p) => p.id === id);
+-    return listed ? { key: listed.summary?.key, name: dashboard.nameOf(id) ?? listed.name } : undefined;
++  /** How a tab of workspace `workspace` names a project: its key, else its name as its page titles it (kept once shown,
++   * T-525); a tab of another workspace (project-focused, the strip has them all) by that workspace's list */
++  function naming(workspace: string, id: string): ProjectNaming | undefined {
++    const listed = dashboard.projectIn(workspace, id);
++    if (!listed) return undefined;
++    const shown = workspace === dashboard.workspace ? dashboard.nameOf(id) : undefined;
++    return { key: listed.summary?.key, name: shown ?? listed.name };
+   }
+ 
+   /** A tab's title and icon, by its own address (ATM-754, docs/sidebar-overhaul-design.md §3: `ATM - Tasks`, `All -
+    * Code Reviews`, `ATM - CR-134`): its label's, and its entry's in the strip's More menu (ATM-685). Every tab, chosen
+    * or not, by its own address, so a label doesn't change when its tab is chosen */
+-  const titleOf = (tab: AppTab) => tabTitle(tab.address, naming);
++  const titleOf = (tab: AppTab) => tabTitle(tab.address, (id) => naming(workspaceOf(tab.address), id));
+   /** A review's tab says the review's title on hover (its label names it by its reference) */
+   function hoverOf(tab: AppTab): string | undefined {
+     const review = reviewOf(tab.address).review;
+diff --git a/dashboard/src/lib/shell/Footer.svelte b/dashboard/src/lib/shell/Footer.svelte
+index 8b934bba..392707ba 100644
+--- a/dashboard/src/lib/shell/Footer.svelte
++++ b/dashboard/src/lib/shell/Footer.svelte
+@@ -26,6 +26,10 @@
+ 
+ {#snippet notices()}
+   {#if notice}<span class="archive-notice" id="archive-notice">{notice}</span>{/if}
++  <!-- A workspace change from a project's right-click refused (ATM-845): why, until the next change -->
++  {#if dashboard.workspaceNotice}<span class="archive-notice" id="workspace-notice" role="alert"
++      >{dashboard.workspaceNotice}</span
++    >{/if}
+   {#if problems}<span
+       class="archive-notice"
+       id="problems-notice"
+diff --git a/dashboard/src/lib/shell/Header.svelte b/dashboard/src/lib/shell/Header.svelte
+index f17d584e..d4bd0a22 100644
+--- a/dashboard/src/lib/shell/Header.svelte
++++ b/dashboard/src/lib/shell/Header.svelte
+@@ -14,7 +14,6 @@
+   import TitleBar from './TitleBar.svelte';
+   import AppTitleBar from './AppTitleBar.svelte';
+   import SettingsMenu from './SettingsMenu.svelte';
+-  import WorkspaceSelector from './WorkspaceSelector.svelte';
+   import { inApp } from '../api/http';
+   import { openReviewPage } from '../reviews/open';
+   import { hostsPageBars } from './title-bar.svelte';
+@@ -152,7 +151,8 @@
+   {/if}
+ {/snippet}
+ 
+-<!-- The atm app's own title bar (T-513): the window's, its tabs; at its right end the workspace picker and the ⋯;
++<!-- The atm app's own title bar (T-513): the window's, its tabs; at its right end the ⋯ (no workspace switcher: the
++     sidebar's icons and the Workspaces menu switch, docs/workspaces-sidebar-design.md §7);
+      inside the tab, the subtitle line, a project's search and Filters before it (Hakan), and at its right end the
+      tab's pills: a project's Progress and Activity (T-530), All projects' activity (ATM-736). They are the tab's
+      scope's, not the window's -->
+@@ -163,7 +163,6 @@
+   {#if dashboard.loaded}{@render projectPills()}{/if}
+ {/snippet}
+ {#snippet appEnd()}
+-  <WorkspaceSelector />
+   <SettingsMenu />
+ {/snippet}
+ {#if hosted}
+diff --git a/dashboard/src/lib/shell/NewTabPage.svelte b/dashboard/src/lib/shell/NewTabPage.svelte
+index 7c272668..7083f544 100644
+--- a/dashboard/src/lib/shell/NewTabPage.svelte
++++ b/dashboard/src/lib/shell/NewTabPage.svelte
+@@ -3,7 +3,8 @@
+   // scopes on the left (All projects, then the workspace's projects, with their logos and what needs you), the chosen
+   // scope's items on the right (with their badges). An item opens in this tab, in place of the chooser, which stays
+   // its first entry: Back returns to it. Keys: ↑↓ in a column, ←→ between them, typing filters the projects, Enter
+-  // opens (lib/new-tab.ts). The sidebar's scope is chosen when it opens.
++  // opens (lib/new-tab.ts). The sidebar's scope is chosen when it opens. The projects end with Add project… (the
++  // Workspaces screen's, ATM-845); a project's right-click has its workspace items (ui/AppContextMenu).
+   import { onMount } from 'svelte';
+   import type { Item } from '../address';
+   import { keyed, scopesOf, type Chooser } from '../new-tab';
+@@ -65,6 +66,7 @@
+             class="new-tab-row"
+             class:chosen={chooser.scope === scope}
+             data-scope={scope ?? ''}
++            data-project-menu={scope ?? undefined}
+             aria-pressed={chooser.scope === scope}
+             onclick={() => (chooser = { ...chooser, scope, item: 0, column: 0 })}
+           >
+@@ -76,6 +78,15 @@
+       {:else}
+         <li class="new-tab-none">No project matches</li>
+       {/each}
++      <!-- Last, Add project…: the Workspaces screen's, on this workspace (ATM-845, docs/workspaces-sidebar-design.md §5.2) -->
++      <li>
++        <a
++          class="new-tab-row new-tab-add"
++          id="new-tab-add-project"
++          href={dashboard.workspacesScreen({ selected: dashboard.workspace, adding: true })}
++          ><Icon name="plus" size={18} /><span class="new-tab-name">Add project…</span></a
++        >
++      </li>
+     </ul>
+     <ul class="new-tab-column" id="new-tab-items" aria-label="Pages" class:keyed={chooser.column === 1}>
+       {#each items as item, i (item)}
+@@ -154,6 +165,13 @@
+   .new-tab-row.chosen {
+     background: color-mix(in srgb, var(--accent) 14%, transparent);
+   }
++  /* Add project…: after the projects, muted until pointed at */
++  .new-tab-add {
++    color: var(--text-muted);
++  }
++  .new-tab-add:hover {
++    color: var(--text);
++  }
+   .new-tab-name {
+     flex: 1;
+     min-width: 0;
+diff --git a/dashboard/src/lib/shell/ProjectSelector.svelte b/dashboard/src/lib/shell/ProjectSelector.svelte
+index 718b6b32..afcbfc79 100644
+--- a/dashboard/src/lib/shell/ProjectSelector.svelte
++++ b/dashboard/src/lib/shell/ProjectSelector.svelte
+@@ -3,6 +3,7 @@
+   // registered project with its progress and a dot when something needs you. A filter field with a listbox (the
+   // WAI-ARIA combobox pattern): typing filters, the arrows, Home and End move, Enter opens. It opens in Bits UI's
+   // popover (T-431): focus moves to the field, Escape or a click outside closes it, and focus goes back to the button.
++  // Last, Configure Workspaces…: the Workspaces screen (ATM-845).
+   import { Popover } from 'bits-ui';
+   import { needsYou } from '../projects';
+   import { dashboard } from '../state.svelte';
+@@ -47,6 +48,11 @@
+     if (id !== current) dashboard.openProject(id === OVERVIEW ? null : id);
+   }
+ 
++  function configure() {
++    open = false;
++    dashboard.openWorkspaces();
++  }
++
+   function onKey(e: KeyboardEvent) {
+     const i = options.indexOf(active);
+     const move = (to: number) => {
+@@ -177,4 +183,10 @@
+       <li class="project-option-empty">No project matches</li>
+     {/if}
+   </ul>
++  <!-- The Workspaces screen, on the workspace shown (ATM-845, docs/workspaces-sidebar-design.md §5.4): muted, after a
++       line, so it's there without competing with the projects -->
++  <div class="project-menu-separator" role="separator"></div>
++  <button class="project-configure" id="project-configure-workspaces" onclick={configure}
++    ><Icon name="settings" size={14} /> Configure Workspaces…</button
++  >
+ {/snippet}
+diff --git a/dashboard/src/lib/shell/Sidebar.svelte b/dashboard/src/lib/shell/Sidebar.svelte
+index da9a045b..7fc8721c 100644
+--- a/dashboard/src/lib/shell/Sidebar.svelte
++++ b/dashboard/src/lib/shell/Sidebar.svelte
+@@ -4,19 +4,24 @@
+   // tabs, a line, the Open ones. A row is a tab: its page's icon and title, its project's color at its left edge, the
+   // page's badge, × on hover; a click shows it, a drag moves it within its section or into the other, a right-click has
+   // its menu (Pin or Unpin among it; ui/AppContextMenu). Pinned takes at most half the height, then scrolls itself; Open
+-  // scrolls in the rest. Hidden, it leaves a rail of the tabs' icons (ATM-771): pointing at it shows the sidebar over the
+-  // page. Its edge resizes it, kept in the preferences, as is whether it is shown.
++  // scrolls in the rest. At its bottom, the workspaces' switcher (ATM-843); a two-finger swipe sideways on it switches
++  // too. Hidden, it leaves a rail of the tabs' icons (ATM-771), the workspace's mark at its bottom: pointing at it shows
++  // the sidebar over the page. Its edge resizes it, kept in the preferences, as is whether it is shown.
+   import { onMount } from 'svelte';
+   import { appShell, onBarMouseDown, type AppShell } from '../api/shell';
+   import { appTabs, tabProject, type AppTab } from '../app-tabs.svelte';
+   import { tabTitle, type ProjectNaming } from '../places';
+   import { getPref, setPref } from '../prefs';
+   import { projectColor, projectColors } from '../project-colors';
++  import { monogram } from '../projects';
+   import { dashboard } from '../state.svelte';
+   import { tabActions } from '../tab-actions';
+   import { tabBadge, tabSections } from '../tab-rows';
+   import { TAB_ID_PREFIX } from '../context-menus';
+   import Icon from '../ui/Icon.svelte';
++  import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
++  import { neighbor, Swipe } from '../workspaces/switcher';
++  import WorkspaceSwitcher from '../workspaces/WorkspaceSwitcher.svelte';
+   import HistoryArrows from './HistoryArrows.svelte';
+   import SidebarToggle from './SidebarToggle.svelte';
+ 
+@@ -71,6 +76,23 @@
+ 
+   // The workspace's tabs, as the window shows them (ATM-842)
+   const sections = $derived(tabSections(appTabs.shown));
++  const currentWorkspace = $derived(
++    dashboard.workspaces.find((w) => w.id === dashboard.workspace) ?? { id: dashboard.workspace, projects: 0 },
++  );
++
++  // A two-finger swipe sideways on the sidebar switches to the next workspace or the one before (ATM-843), once per
++  // swipe, not past either end
++  const swipe = new Swipe();
++  function onwheel(e: WheelEvent) {
++    const step = swipe.push(e.deltaX, e.deltaY, e.timeStamp);
++    if (!step) return;
++    const to = neighbor(
++      dashboard.workspaces.map((w) => w.id),
++      dashboard.workspace,
++      step,
++    );
++    if (to) dashboard.openWorkspace(to);
++  }
+   // Each project's color, as All projects' board gives it (ATM-795): the mark at a row's left edge
+   const colors = $derived(
+     projectColors(
+@@ -85,6 +107,12 @@
+     return listed ? { key: listed.summary?.key, name: dashboard.nameOf(id) ?? listed.name } : undefined;
+   }
+   const shownOf = (tab: AppTab) => tabTitle(tab.address, naming);
++  /** The project a tab shows when the workspace shown doesn't list it (a link followed from another workspace's
++   * project, ATM-845): its row shows the project's own mark, and its right-click offers to add it */
++  function foreignOf(tab: AppTab): string | null {
++    const id = tabProject(tab.address);
++    return id !== null && dashboard.projectsLoaded && !dashboard.projects.some((p) => p.id === id) ? id : null;
++  }
+   function colorOf(tab: AppTab): string | undefined {
+     const id = tabProject(tab.address);
+     const index = id === null ? undefined : colors.get(id);
+@@ -229,6 +257,7 @@
+       {@const shown = shownOf(tab)}
+       {@const badge = tabBadge(tab.address, dashboard.projects)}
+       {@const color = colorOf(tab)}
++      {@const foreign = foreignOf(tab)}
+       {@const active = tab.id === appTabs.active}
+       <div
+         class="app-sidebar-tab"
+@@ -255,7 +284,15 @@
+           onpointerdown={(e) => onrowpointerdown(e, tab)}
+         ></button>
+         {#if color}<span class="app-sidebar-tab-mark" aria-hidden="true"></span>{/if}
+-        <span class="app-sidebar-icon"><Icon name={shown.icon} size={16} /></span>
++        {#if foreign}
++          <span
++            class="app-sidebar-foreign"
++            title="{foreign} isn’t in {workspaceName(currentWorkspace)}: right-click to add it"
++            >{monogram(foreign)}</span
++          >
++        {:else}
++          <span class="app-sidebar-icon"><Icon name={shown.icon} size={16} /></span>
++        {/if}
+         <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label">{shown.title}</span>
+         {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
+         <button
+@@ -314,10 +351,14 @@
+           </ul>
+         {/if}
+       {/each}
++      <!-- The workspace shown, at the rail's bottom (ATM-843) -->
++      <span class="app-sidebar-rail-workspace" id="app-sidebar-rail-workspace" title={workspaceName(currentWorkspace)}
++        ><WorkspaceMark workspace={currentWorkspace} size={22} /></span
++      >
+     </nav>
+   {/if}
+   {#if dashboard.sidebarOpen || peeking}
+-    <nav class="app-sidebar" class:peeking id="app-sidebar" aria-label="Tabs" style:width="{width}px">
++    <nav class="app-sidebar" class:peeking id="app-sidebar" aria-label="Tabs" style:width="{width}px" {onwheel}>
+       <!-- Its top strip, the title bar's height (T-535): room for macOS's traffic lights, then the sidebar button,
+            Back and Forward (Hakan, ATM-833); its free space drags the window, as the title bar's does -->
+       <!-- svelte-ignore a11y_no_static_element_interactions -->
+@@ -340,6 +381,8 @@
+       {@render section(sections.pinned, true, 'Pinned tabs', 'app-sidebar-pinned')}
+       <h2 class="app-sidebar-heading open" id="app-sidebar-open-heading">Open</h2>
+       {@render section(sections.open, false, 'Open tabs', 'app-sidebar-open')}
++      <!-- The workspaces, at its bottom (ATM-843): its padding and the row's own leave the rest for the marks -->
++      <WorkspaceSwitcher width={width - 24} />
+       <!-- The edge: drag it, or focus it and use the arrows, to resize -->
+       <button
+         class="app-sidebar-edge"
+@@ -428,6 +471,13 @@
+   .app-sidebar-rail-item.current {
+     color: var(--accent);
+   }
++  /* The workspace shown, at the rail's bottom (ATM-843) */
++  .app-sidebar-rail-workspace {
++    border-top: 1px solid var(--border);
++    display: inline-flex;
++    margin-top: auto;
++    padding-top: var(--space-3);
++  }
+   /* Its badge on the icon's corner */
+   .app-sidebar-rail-badge {
+     background: var(--accent);
+@@ -573,6 +623,20 @@
+   .app-sidebar-tab.current .app-sidebar-icon {
+     color: var(--accent);
+   }
++  /* A project the workspace doesn't list: its own mark, dashed, in the icon's place (ATM-845) */
++  .app-sidebar-foreign {
++    align-items: center;
++    border: 1px dashed var(--text-muted);
++    border-radius: var(--radius-sm);
++    color: var(--text-muted);
++    display: inline-flex;
++    flex: none;
++    font-size: var(--text-2xs);
++    font-weight: 600;
++    height: 16px;
++    justify-content: center;
++    width: 16px;
++  }
+   .app-sidebar-name {
+     min-width: 0;
+     overflow: hidden;
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index 6cc132cc..e80cf103 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -229,6 +229,9 @@ export class DashboardState {
+   fileProblems = $state<string[]>([]);
+   /** atm's suggestion to archive, when tasks.json is over meta.archive's thresholds (T-372) */
+   archiveHint = $state<LoadedTasks['archiveHint']>(null);
++  /** Why a workspace change from a project's right-click was refused (ATM-845), until the next one; the status bar
++   * shows it */
++  workspaceNotice = $state<string | null>(null);
+   /**
+    * tasks-archive.json's tasks (DM-5), loaded only once a view needs history (D-5.2: wantArchive); empty until then,
+    * and when there is no archive. A task in both files is shown from tasks.json (DM-5.2).
+@@ -579,7 +582,19 @@ export class DashboardState {
+    * list; null for a page without one; undefined when the page knows no projects of this workspace yet */
+   private showKnownProjects(): string | null | undefined {
+     const workspace = workspaceOf(currentAddress());
+-    if (workspace !== apiWorkspace()) return undefined;
++    if (workspace !== apiWorkspace()) {
++      // Another workspace (a switch), in the app: its list as last kept, at once, rather than none until atm answers
++      // (an empty page, or the last workspace's page under the new address)
++      const kept = inApp && this.projectsLoaded ? keptProjects(workspace) : null;
++      if (!kept) return undefined;
++      setApiWorkspace(workspace);
++      this.workspace = workspace;
++      this.projects = kept.projects;
++      this.projectSources = [];
++      this.projectId = null;
++      this.#projectsValidators = kept.validators;
++      return this.showRoute();
++    }
+     if (this.projectsLoaded) return this.workspace === workspace ? this.showRoute() : undefined;
+     if (!inApp) return undefined;
+     const kept = keptProjects(workspace);
+@@ -858,9 +873,9 @@ export class DashboardState {
+     if (landing && recent !== DEFAULT_WORKSPACE) navigate(withWorkspace(currentAddress(), recent), { replace: true });
+   }
+ 
+-  /** Show workspace `id` (the switcher): its landing page, a new history entry */
+-  /** Show workspace `id`: in the app, tab-focused, its own tabs as the window left them (ATM-842); else this page, in
+-   * it */
++  /** Show workspace `id`: in the app, tab-focused, its own tabs as the window left them (ATM-842); else (project-focused
++   * and the webapp, docs/workspaces-sidebar-design.md §7) the page it last showed here, or its landing page, a new
++   * history entry. Never this page carried over: a project of this workspace isn't the other's */
+   openWorkspace(id: string) {
+     if (id === this.workspace) return;
+     if (inApp && appTabs.perWorkspace) {
+@@ -869,12 +884,28 @@ export class DashboardState {
+       if (appTabs.switchTo(id) !== null) showTab();
+       return;
+     }
+-    navigate(withWorkspace(currentAddress(), id));
++    this.#lastShown[this.workspace] = currentAddress();
++    navigate(this.#lastShown[id] ?? withWorkspace('/', id));
++  }
++  /** Each workspace's page shown last in this window, as a switch left it (not drawn: no reactivity needed) */
++  #lastShown: Record<string, string> = {};
++
++  /** Project `id` as workspace `workspace` lists it: the shown one's list, another's as last kept (the app's
++   * project-focused strip has tabs of several workspaces, ATM-845); none when unknown */
++  projectIn(workspace: string, id: string): ProjectEntry | undefined {
++    const listed = workspace === this.workspace ? this.projects : (keptProjects(workspace)?.projects ?? []);
++    return listed.find((p) => p.id === id);
+   }
+ 
+   /** The Workspaces screen (ATM-844), from the Workspaces menu (ATM-846), on the workspace shown */
+   openWorkspaces() {
+-    navigate(workspacesPage({ selected: this.workspace }));
++    navigate(this.workspacesScreen({ selected: this.workspace }));
++  }
++
++  /** The Workspaces screen's page `at`, in the workspace shown: following it keeps the window there (tab-focused, a page
++   * of another workspace takes the window to it, ATM-842) */
++  workspacesScreen(at: Parameters<typeof workspacesPage>[0]): string {
++    return withWorkspace(workspacesPage(at), this.workspace);
+   }
+ 
+   private async fetchAndApply() {
+diff --git a/dashboard/src/lib/ui/AppContextMenu.svelte b/dashboard/src/lib/ui/AppContextMenu.svelte
+index e8d94759..6d3576b3 100644
+--- a/dashboard/src/lib/ui/AppContextMenu.svelte
++++ b/dashboard/src/lib/ui/AppContextMenu.svelte
+@@ -8,11 +8,49 @@
+   import { appTabs } from '../app-tabs.svelte';
+   import { openWindow } from '../api/shell';
+   import { menuItems, menuTargetAt, type MenuDeps, type MenuItem } from '../context-menus';
++  import { addKnownProject, loadMembers, removeProject } from '../api/workspace-changes';
+   import { pageActions } from '../menu-actions';
+   import { currentAddress, navigate } from '../navigation';
++  import { dashboard } from '../state.svelte';
+   import { tabActions } from '../tab-actions';
++  import { closingTabs } from '../workspace-screen';
++  import { projectWorkspaceItems, type ProjectMenuDeps } from '../workspaces/project-menu';
+ 
+   const tabs = tabActions();
++  const plain = (result: { ok: true } | { ok: false; message: string }) =>
++    result.ok ? { ok: true as const } : { ok: false as const, message: result.message };
++  // A project's workspace items (ATM-845): the app's workspace commands, as the Workspaces screen makes them
++  const projectDeps: ProjectMenuDeps = {
++    workspaces: () => dashboard.workspaces,
++    current: () => dashboard.workspace,
++    // Until the projects are read, every project counts as the workspace's
++    listed: (id) =>
++      dashboard.projectsLoaded
++        ? (dashboard.projects.find((p) => p.id === id)?.name ?? null)
++        : (dashboard.nameOf(id) ?? id),
++    add: async (to, from, project) => plain(await addKnownProject(to, from, project)),
++    remove: async (from, project) => {
++      const result = await removeProject(from, project);
++      if (result.ok) {
++        const { open, pinned } = closingTabs(appTabs.tabs, from, project);
++        for (const tab of [...open, ...pinned]) tabs.close(tab.id);
++      }
++      return plain(result);
++    },
++    findListing: async (project) => {
++      for (const w of dashboard.workspaces) {
++        if (w.id === dashboard.workspace) continue;
++        if ((await loadMembers(w.id)).some((m) => m.id === project && !m.missing)) return w.id;
++      }
++      return null;
++    },
++    go: (address) => navigate(address),
++    changed: async () => {
++      await dashboard.reloadWorkspaces();
++      void dashboard.reload();
++    },
++    refused: (message) => (dashboard.workspaceNotice = message),
++  };
+   const deps: MenuDeps = {
+     tabs: () => appTabs.tabs,
+     go: (address) => navigate(address),
+@@ -21,6 +59,7 @@
+     openWindow,
+     // Pin and Unpin: the tab-focused sidebar's sections (ATM-807), the project-focused strip's icons (ATM-808)
+     pinTab: (id: string, pinned: boolean) => tabs.place(id, pinned),
++    projectItems: (id) => projectWorkspaceItems(id, projectDeps, (at) => dashboard.workspacesScreen(at)),
+     copy: pageActions.copy,
+     canGo: (delta) => appTabs.canGo(delta),
+     back: pageActions.back,
+@@ -52,20 +91,44 @@
+ 
+ <svelte:window {oncontextmenu} />
+ 
++<!-- A menu's items; one with items of its own is a submenu (▸), opened beside it (ATM-845) -->
++{#snippet list(entries: MenuItem[])}
++  {#each entries as item (item.id)}
++    {#if item.separated}<div class="app-context-separator" role="separator"></div>{/if}
++    {#if item.items}
++      <DropdownMenu.Sub>
++        <DropdownMenu.SubTrigger disabled={item.disabled}>
++          {#snippet child({ props: entry })}
++            <div {...entry} class="app-context-item app-context-sub" data-item={item.id}>
++              {item.label}<span class="app-context-chevron" aria-hidden="true">▸</span>
++            </div>
++          {/snippet}
++        </DropdownMenu.SubTrigger>
++        <DropdownMenu.SubContent sideOffset={4}>
++          {#snippet child({ props: sub, wrapperProps })}
++            <div {...wrapperProps}>
++              <div {...sub} class="app-context-menu" data-menu={item.id}>{@render list(item.items ?? [])}</div>
++            </div>
++          {/snippet}
++        </DropdownMenu.SubContent>
++      </DropdownMenu.Sub>
++    {:else}
++      <DropdownMenu.Item disabled={item.disabled} onSelect={item.run}>
++        {#snippet child({ props: entry })}
++          <div {...entry} class="app-context-item" data-item={item.id}>{item.label}</div>
++        {/snippet}
++      </DropdownMenu.Item>
++    {/if}
++  {/each}
++{/snippet}
++
+ <DropdownMenu.Root bind:open>
+   <DropdownMenu.Portal>
+     <DropdownMenu.Content customAnchor={anchor} side="bottom" align="start" preventScroll={false} aria-label="Menu">
+       {#snippet child({ props, wrapperProps })}
+         <div {...wrapperProps}>
+           <div {...props} class="app-context-menu" id="app-context-menu">
+-            {#each items as item (item.id)}
+-              {#if item.separated}<div class="app-context-separator" role="separator"></div>{/if}
+-              <DropdownMenu.Item disabled={item.disabled} onSelect={item.run}>
+-                {#snippet child({ props: entry })}
+-                  <div {...entry} class="app-context-item" data-item={item.id}>{item.label}</div>
+-                {/snippet}
+-              </DropdownMenu.Item>
+-            {/each}
++            {@render list(items)}
+           </div>
+         </div>
+       {/snippet}
+@@ -103,6 +166,19 @@
+     color: var(--text-muted);
+     opacity: 0.6;
+   }
++  /* A submenu's item: its ▸ at the end */
++  .app-context-sub {
++    align-items: center;
++    display: flex;
++    gap: var(--space-6);
++    justify-content: space-between;
++  }
++  .app-context-sub[data-state='open'] {
++    background: var(--surface2);
++  }
++  .app-context-chevron {
++    color: var(--text-muted);
++  }
+   .app-context-separator {
+     border-top: 1px solid var(--border);
+     margin: var(--space-2) 0;
+diff --git a/dashboard/src/lib/ui/Icon.svelte b/dashboard/src/lib/ui/Icon.svelte
+index ab4fdf73..200bb0eb 100644
+--- a/dashboard/src/lib/ui/Icon.svelte
++++ b/dashboard/src/lib/ui/Icon.svelte
+@@ -21,6 +21,7 @@
+     Code,
+     Columns2,
+     Copy,
++    Ellipsis,
+     EllipsisVertical,
+     ExternalLink,
+     Eye,
+@@ -58,6 +59,7 @@
+     Scan,
+     Search,
+     Send,
++    Settings,
+     SlidersHorizontal,
+     SquareKanban,
+     Sun,
+@@ -86,6 +88,7 @@
+     code: Code,
+     'columns-2': Columns2,
+     copy: Copy,
++    ellipsis: Ellipsis,
+     'ellipsis-vertical': EllipsisVertical,
+     'external-link': ExternalLink,
+     eye: Eye,
+@@ -123,6 +126,7 @@
+     scan: Scan,
+     search: Search,
+     send: Send,
++    settings: Settings,
+     'sliders-horizontal': SlidersHorizontal,
+     'square-kanban': SquareKanban,
+     sun: Sun,
+diff --git a/dashboard/src/lib/workspaces/WorkspaceEditor.svelte b/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
+index 1c281963..5bd65c0f 100644
+--- a/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
++++ b/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
+@@ -28,7 +28,19 @@
+   import WorkspaceAddProject from './WorkspaceAddProject.svelte';
+   import WorkspaceLookPicker from './WorkspaceLookPicker.svelte';
+ 
+-  let { workspace, adding = false }: { workspace: WorkspaceEntry; adding?: boolean } = $props();
++  let {
++    workspace,
++    adding = false,
++    askDelete = false,
++    askRemove = null,
++  }: {
++    workspace: WorkspaceEntry;
++    adding?: boolean;
++    /** Its deletion asked as it opens (`&delete`: the sidebar switcher's Delete workspace…, ATM-843) */
++    askDelete?: boolean;
++    /** A project's removal asked as its projects are read (`&remove=<id>`: a project's right-click, ATM-845) */
++    askRemove?: string | null;
++  } = $props();
+ 
+   const id = untrack(() => workspace.id);
+   const active = $derived(id === dashboard.workspace);
+@@ -79,6 +91,18 @@
+   // The confirmations: a project's removal, the workspace's deletion
+   let removing = $state<WorkspaceMember | null>(null);
+   let deleting = $state(false);
++  $effect(() => {
++    if (askDelete && id !== 'default') deleting = true;
++  });
++  // Asked once, when the project is among those read
++  let askedRemove: string | null = null;
++  $effect(() => {
++    const member = askRemove ? own.find((m) => m.id === askRemove) : undefined;
++    if (member && askedRemove !== askRemove) {
++      askedRemove = askRemove;
++      removing = member;
++    }
++  });
+   /** Its tabs in this window a removal closes (the app's) */
+   const closing = (project?: string) => (inApp ? closingTabs(appTabs.tabs, id, project) : { open: [], pinned: [] });
+   const tabsNote = (project?: string) => {
+diff --git a/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte b/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte
+new file mode 100644
+index 00000000..01c63c71
+--- /dev/null
++++ b/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte
+@@ -0,0 +1,262 @@
++<script lang="ts">
++  // The sidebar's workspace switcher in the tab-focused layout (ATM-843, docs/workspaces-sidebar-design.md §4): a row of
++  // marks at the sidebar's bottom, one per workspace in their order (its emoji, or its initial on its color), the
++  // current one filled, its name and project count under the row. Pointing at a mark names it and says what waits on
++  // the user there. A click switches to it (the window shows that workspace's tabs, ATM-842); `+` opens the Workspaces
++  // screen on a new one; those that don't fit are in `⋯`. A right-click: Edit workspace…, Move left / right, Delete
++  // workspace… (never `default`). The sidebar's sideways swipe switches too (Sidebar.svelte).
++  import { DropdownMenu } from 'bits-ui';
++  import { editWorkspace } from '../api/workspace-changes';
++  import type { WorkspaceEntry } from '../load';
++  import { navigate } from '../navigation';
++  import { needsYou } from '../projects';
++  import { dashboard } from '../state.svelte';
++  import Icon from '../ui/Icon.svelte';
++  import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
++  import { stepOrder } from '../workspace-screen';
++  import { fitting, markTitle, splitRow, waitingIn } from './switcher';
++
++  /** The row's width, in pixels: the sidebar's, less its padding */
++  let { width }: { width: number } = $props();
++
++  const ids = $derived(dashboard.workspaces.map((w) => w.id));
++  const current = $derived(
++    dashboard.workspaces.find((w) => w.id === dashboard.workspace) ?? { id: dashboard.workspace, projects: 0 },
++  );
++  const row = $derived(splitRow(dashboard.workspaces, dashboard.workspace, fitting(ids.length, width)));
++  const plural = (n: number) => `${n} project${n === 1 ? '' : 's'}`;
++
++  // What waits on the user in each workspace: the one shown from its projects as the page has them, the others read
++  // when the pointer comes to the row (another workspace's work isn't lost from view)
++  let others = $state.raw(new Map<string, number>());
++  const waiting = (id: string) =>
++    id === dashboard.workspace ? dashboard.projects.reduce((n, p) => n + needsYou(p), 0) : others.get(id);
++  let reading = false;
++  async function readWaiting() {
++    if (reading) return;
++    reading = true;
++    try {
++      const read = await Promise.all(
++        ids.filter((id) => id !== dashboard.workspace).map(async (id) => [id, await waitingIn(id)] as const),
++      );
++      others = new Map(read);
++    } finally {
++      reading = false;
++    }
++  }
++
++  const switchTo = (id: string) => {
++    if (id !== dashboard.workspace) dashboard.openWorkspace(id);
++  };
++
++  // The right-click menu, at the point clicked
++  let menuOpen = $state(false);
++  let menuFor = $state<WorkspaceEntry | null>(null);
++  let at = $state({ x: 0, y: 0 });
++  const anchor = {
++    getBoundingClientRect: () => DOMRect.fromRect({ x: at.x, y: at.y, width: 0, height: 0 }),
++  };
++  function oncontextmenu(e: MouseEvent, workspace: WorkspaceEntry) {
++    // The window's own menu (ui/AppContextMenu) leaves a click answered here alone
++    e.preventDefault();
++    at = { x: e.clientX, y: e.clientY };
++    menuFor = workspace;
++    menuOpen = true;
++  }
++  /** Its items: Edit workspace… (the screen, on it), Move left / right, Delete workspace… (the screen, asking; never
++   * `default`) */
++  const menuItems = $derived.by(() => {
++    const target = menuFor;
++    if (!target) return [];
++    const index = ids.indexOf(target.id);
++    const items = [
++      {
++        id: 'edit',
++        label: 'Edit workspace…',
++        disabled: false,
++        run: () => navigate(dashboard.workspacesScreen({ selected: target.id })),
++      },
++      { id: 'left', label: 'Move left', disabled: index <= 0, run: () => void move(target.id, -1) },
++      {
++        id: 'right',
++        label: 'Move right',
++        disabled: index < 0 || index >= ids.length - 1,
++        run: () => void move(target.id, 1),
++      },
++    ];
++    if (target.id !== 'default')
++      items.push({
++        id: 'delete',
++        label: 'Delete workspace…',
++        disabled: false,
++        run: () => navigate(dashboard.workspacesScreen({ selected: target.id, deleting: true })),
++      });
++    return items;
++  });
++  let problem = $state<string | null>(null);
++  async function move(id: string, step: 1 | -1) {
++    const order = stepOrder(ids, id, step);
++    if (!order) return;
++    const result = await editWorkspace(id, { order });
++    problem = result.ok ? null : result.message;
++    await dashboard.reloadWorkspaces();
++  }
++</script>
++
++{#snippet mark(workspace: WorkspaceEntry)}
++  {@const isCurrent = workspace.id === dashboard.workspace}
++  <button
++    class="sidebar-workspace"
++    class:current={isCurrent}
++    data-id={workspace.id}
++    aria-current={isCurrent ? 'true' : undefined}
++    aria-label={markTitle(workspaceName(workspace), waiting(workspace.id))}
++    title={markTitle(workspaceName(workspace), waiting(workspace.id))}
++    onclick={() => switchTo(workspace.id)}
++    oncontextmenu={(e) => oncontextmenu(e, workspace)}
++  >
++    <WorkspaceMark {workspace} size={22} />
++    {#if waiting(workspace.id)}<span class="sidebar-workspace-dot" aria-hidden="true"></span>{/if}
++  </button>
++{/snippet}
++
++<div class="sidebar-workspaces" id="sidebar-workspaces">
++  <div class="sidebar-workspace-row" role="toolbar" aria-label="Workspaces" tabindex="-1" onpointerenter={readWaiting}>
++    {#each row.shown as workspace (workspace.id)}
++      {@render mark(workspace)}
++    {/each}
++    {#if row.more.length}
++      <DropdownMenu.Root>
++        <DropdownMenu.Trigger>
++          {#snippet child({ props })}
++            <button
++              {...props}
++              class="sidebar-workspace sidebar-workspace-more"
++              id="sidebar-workspace-more"
++              title="{row.more.length} more"
++              aria-label="{row.more.length} more workspaces"><Icon name="ellipsis" size={16} /></button
++            >
++          {/snippet}
++        </DropdownMenu.Trigger>
++        <DropdownMenu.Portal>
++          <DropdownMenu.Content side="top" align="end" preventScroll={false} aria-label="More workspaces">
++            {#snippet child({ props, wrapperProps })}
++              <div {...wrapperProps}>
++                <div {...props} class="menu sidebar-workspace-menu" id="sidebar-workspace-more-menu">
++                  {#each row.more as workspace (workspace.id)}
++                    <DropdownMenu.Item onSelect={() => switchTo(workspace.id)}>
++                      {#snippet child({ props: entry })}
++                        <div
++                          {...entry}
++                          class="workspace-option"
++                          data-id={workspace.id}
++                          oncontextmenu={(e) => oncontextmenu(e, workspace)}
++                        >
++                          <WorkspaceMark {workspace} size={16} />
++                          <span class="workspace-option-name">{workspaceName(workspace)}</span>
++                          <span class="workspace-option-count">{plural(workspace.projects)}</span>
++                        </div>
++                      {/snippet}
++                    </DropdownMenu.Item>
++                  {/each}
++                </div>
++              </div>
++            {/snippet}
++          </DropdownMenu.Content>
++        </DropdownMenu.Portal>
++      </DropdownMenu.Root>
++    {/if}
++    <button
++      class="sidebar-workspace sidebar-workspace-new"
++      id="sidebar-workspace-new"
++      title="New workspace"
++      aria-label="New workspace"
++      onclick={() => navigate(dashboard.workspacesScreen({ draft: true }))}><Icon name="plus" size={16} /></button
++    >
++  </div>
++  <p class="sidebar-workspace-caption" id="sidebar-workspace-caption">
++    <span class="sidebar-workspace-name">{workspaceName(current)}</span> · {plural(current.projects)}
++  </p>
++  {#if problem}<p class="sidebar-workspace-problem" role="alert">{problem}</p>{/if}
++</div>
++
++<DropdownMenu.Root bind:open={menuOpen}>
++  <DropdownMenu.Portal>
++    <DropdownMenu.Content customAnchor={anchor} side="top" align="start" preventScroll={false} aria-label="Workspace">
++      {#snippet child({ props, wrapperProps })}
++        <div {...wrapperProps}>
++          <div {...props} class="menu sidebar-workspace-menu" id="sidebar-workspace-menu">
++            {#each menuItems as item (item.id)}
++              <DropdownMenu.Item disabled={item.disabled} onSelect={item.run}>
++                {#snippet child({ props: entry })}
++                  <div {...entry} class="workspace-option" data-item={item.id}>{item.label}</div>
++                {/snippet}
++              </DropdownMenu.Item>
++            {/each}
++          </div>
++        </div>
++      {/snippet}
++    </DropdownMenu.Content>
++  </DropdownMenu.Portal>
++</DropdownMenu.Root>
++
++<style>
++  .sidebar-workspaces {
++    border-top: 1px solid var(--border);
++    margin-top: var(--space-3);
++    padding: var(--space-3) var(--space-2) 0;
++  }
++  .sidebar-workspace-row {
++    align-items: center;
++    display: flex;
++    gap: var(--space-2);
++  }
++  .sidebar-workspace {
++    align-items: center;
++    background: none;
++    border: 1px solid transparent;
++    border-radius: var(--radius-md);
++    color: var(--text-muted);
++    cursor: pointer;
++    display: inline-flex;
++    height: 28px;
++    justify-content: center;
++    padding: 0;
++    position: relative;
++    width: 28px;
++  }
++  .sidebar-workspace:hover {
++    background: var(--surface);
++  }
++  /* The current one, filled */
++  .sidebar-workspace.current {
++    background: var(--surface);
++    border-color: var(--border);
++  }
++  .sidebar-workspace-dot {
++    background: var(--accent);
++    border-radius: 50%;
++    height: 6px;
++    position: absolute;
++    right: 1px;
++    top: 1px;
++    width: 6px;
++  }
++  .sidebar-workspace-caption {
++    color: var(--text-muted);
++    font-size: var(--text-xs);
++    margin: var(--space-2) 0 0;
++    overflow: hidden;
++    text-overflow: ellipsis;
++    white-space: nowrap;
++  }
++  .sidebar-workspace-name {
++    color: var(--text);
++    font-weight: 600;
++  }
++  .sidebar-workspace-problem {
++    color: var(--red);
++    font-size: var(--text-xs);
++    margin: var(--space-2) 0 0;
++  }
++</style>
+diff --git a/dashboard/src/lib/workspaces/WorkspacesPage.svelte b/dashboard/src/lib/workspaces/WorkspacesPage.svelte
+index 1f1504dc..b08f4848 100644
+--- a/dashboard/src/lib/workspaces/WorkspacesPage.svelte
++++ b/dashboard/src/lib/workspaces/WorkspacesPage.svelte
+@@ -118,7 +118,12 @@
+     {#if at.draft}
+       <WorkspaceDraft />
+     {:else if selected}
+-      {#key selected.id}<WorkspaceEditor workspace={selected} adding={at.adding} />{/key}
++      {#key selected.id}<WorkspaceEditor
++          workspace={selected}
++          adding={at.adding}
++          askDelete={at.deleting}
++          askRemove={at.removing}
++        />{/key}
+     {:else}
+       <p class="workspaces-none" id="workspaces-none">There is no workspace {selectedId}.</p>
+     {/if}
+diff --git a/dashboard/src/lib/workspaces/project-menu.ts b/dashboard/src/lib/workspaces/project-menu.ts
+new file mode 100644
+index 00000000..2c3aec00
+--- /dev/null
++++ b/dashboard/src/lib/workspaces/project-menu.ts
+@@ -0,0 +1,97 @@
++// A project's right-click items for workspaces (ATM-845, docs/workspaces-sidebar-design.md §5.3 and §3): wherever a
++// project is listed (New Tab's chooser, All projects' cards and chips, a project tab's row in the sidebar), *Add to
++// workspace ▸* and *Move to workspace ▸* (the other workspaces, and *New workspace…*) and *Remove from <workspace>…*
++// (the Workspaces screen's confirmation). A tab of a project the workspace shown doesn't list (a link followed from
++// another workspace's project) offers *Add <project> to <workspace>* instead, from the workspace that lists it.
++import type { MenuItem } from '../context-menus';
++import type { WorkspaceEntry } from '../load';
++import { workspaceName } from '../ui/WorkspaceMark.svelte';
++
++/** What the items act through: the workspaces' changes and reads, the page (in tests, a fake recording each) */
++export interface ProjectMenuDeps {
++  /** The workspaces, in their order */
++  workspaces(): readonly WorkspaceEntry[];
++  /** The workspace shown */
++  current(): string;
++  /** The project's name, when the workspace shown lists it; none when it doesn't */
++  listed(project: string): string | null;
++  /** Project `project` of workspace `from` added to workspace `to` */
++  add(to: string, from: string, project: string): Promise<{ ok: true } | { ok: false; message: string }>;
++  /** Project `project` removed from workspace `from` (its tabs there closed) */
++  remove(from: string, project: string): Promise<{ ok: true } | { ok: false; message: string }>;
++  /** The workspace that lists project `project`, when another does (its ID there is the same) */
++  findListing(project: string): Promise<string | null>;
++  /** Go to `address` (a page of the Workspaces screen) */
++  go(address: string): void;
++  /** After a change: the workspaces and the projects read again */
++  changed(): Promise<void>;
++  /** A change refused: say why; `null`, made: nothing to say any more */
++  refused(message: string | null): void;
++}
++
++/** The Workspaces screen's page: `screen` builds its addresses (address.ts `workspacesPage`) */
++export type ScreenAt = (at: { selected?: string; draft?: boolean; removing?: string }) => string;
++
++/** The items for project `project` */
++export function projectWorkspaceItems(project: string, deps: ProjectMenuDeps, screen: ScreenAt): MenuItem[] {
++  const here = deps.current();
++  const workspaces = deps.workspaces();
++  const hereName = workspaceName(workspaces.find((w) => w.id === here) ?? { id: here });
++  const name = deps.listed(project);
++  const run = (work: () => Promise<{ ok: true } | { ok: false; message: string }>) => () =>
++    void work().then(async (result) => {
++      deps.refused(result.ok ? null : result.message);
++      await deps.changed();
++    });
++
++  // Not in the workspace shown: from the one that lists it
++  if (name === null)
++    return [
++      {
++        id: 'add-here',
++        label: `Add ${project} to ${hereName}`,
++        run: run(async () => {
++          const from = await deps.findListing(project);
++          if (!from) return { ok: false, message: `No workspace lists ${project}.` };
++          return deps.add(here, from, project);
++        }),
++      },
++    ];
++
++  const others = workspaces.filter((w) => w.id !== here);
++  const newWorkspace: MenuItem = {
++    id: 'new-workspace',
++    label: 'New workspace…',
++    separated: others.length > 0,
++    run: () => deps.go(screen({ draft: true })),
++  };
++  const to = (prefix: string, work: (w: WorkspaceEntry) => () => void): MenuItem[] => [
++    ...others.map((w) => ({ id: `${prefix}-${w.id}`, label: workspaceName(w), run: work(w) })),
++    { ...newWorkspace, id: `${prefix}-new` },
++  ];
++  return [
++    {
++      id: 'add-to',
++      label: 'Add to workspace',
++      run: () => {},
++      items: to('add', (w) => run(() => deps.add(w.id, here, project))),
++    },
++    {
++      id: 'move-to',
++      label: 'Move to workspace',
++      run: () => {},
++      items: to('move', (w) =>
++        run(async () => {
++          const added = await deps.add(w.id, here, project);
++          return added.ok ? deps.remove(here, project) : added;
++        }),
++      ),
++    },
++    {
++      id: 'remove',
++      label: `Remove from ${hereName}…`,
++      separated: true,
++      run: () => deps.go(screen({ selected: here, removing: project })),
++    },
++  ];
++}
+diff --git a/dashboard/src/lib/workspaces/switcher.ts b/dashboard/src/lib/workspaces/switcher.ts
+new file mode 100644
+index 00000000..b6924303
+--- /dev/null
++++ b/dashboard/src/lib/workspaces/switcher.ts
+@@ -0,0 +1,90 @@
++// The sidebar's workspace switcher (ATM-843, docs/workspaces-sidebar-design.md §4): which marks fit the row, a sideways
++// two-finger swipe read from the wheel, the workspace a step away, and each workspace's *waiting on you* count.
++import { browserFetch, type Fetch } from '../api/http';
++import { projectsFrom } from '../load';
++import { needsYou } from '../projects';
++
++/** A mark's width in the row, with its gap */
++export const MARK_STEP = 32;
++
++/** How many of `count` workspaces' marks fit a row `width` pixels wide, beside `+` (and `⋯` when some don't fit): at
++ * least one, the current one, always shows */
++export function fitting(count: number, width: number): number {
++  const room = Math.floor(width / MARK_STEP);
++  // Every one and +
++  if (count + 1 <= room) return count;
++  // Then + and ⋯ take two places
++  return Math.max(1, Math.min(count, room - 2));
++}
++
++/** The marks shown and those in `⋯`: the first that fit, the current one among them (in the last place when it would
++ * be in `⋯`), each in the workspaces' order */
++export function splitRow<T extends { id: string }>(
++  workspaces: readonly T[],
++  current: string,
++  room: number,
++): { shown: T[]; more: T[] } {
++  if (room >= workspaces.length) return { shown: [...workspaces], more: [] };
++  const first = workspaces.slice(0, room);
++  if (room > 0 && !first.some((w) => w.id === current)) {
++    const it = workspaces.find((w) => w.id === current);
++    if (it) first[room - 1] = it;
++  }
++  return { shown: first, more: workspaces.filter((w) => !first.includes(w)) };
++}
++
++/** The workspace `step` places from `current` in `ids`, none past either end (a swipe doesn't wrap round) */
++export function neighbor(ids: readonly string[], current: string, step: 1 | -1): string | null {
++  const at = ids.indexOf(current);
++  const to = at + step;
++  return at < 0 || to < 0 || to >= ids.length ? null : ids[to];
++}
++
++/** How far sideways a swipe goes before it switches, in the wheel's pixels */
++export const SWIPE_DISTANCE = 80;
++/** A pause this long between wheel events ends a swipe: the next one may switch again */
++export const SWIPE_PAUSE_MS = 250;
++
++/** A two-finger swipe sideways, from the wheel events it makes (as Arc reads it): mostly sideways, far enough, once per
++ * swipe. Its answer: 1 to the next workspace (the fingers to the left, the content following them), -1 to the one
++ * before, 0 nothing yet */
++export class Swipe {
++  #x = 0;
++  #last = -Infinity;
++  #done = false;
++
++  push(deltaX: number, deltaY: number, at: number): 1 | -1 | 0 {
++    if (at - this.#last > SWIPE_PAUSE_MS) {
++      this.#x = 0;
++      this.#done = false;
++    }
++    this.#last = at;
++    // Scrolling the tabs up and down isn't a swipe
++    if (Math.abs(deltaX) <= Math.abs(deltaY)) return 0;
++    if (this.#done) return 0;
++    this.#x += deltaX;
++    if (Math.abs(this.#x) < SWIPE_DISTANCE) return 0;
++    this.#done = true;
++    return this.#x > 0 ? 1 : -1;
++  }
++}
++
++/** Workspace `id`'s projects waiting on the user (reviews, questions, work together), all told: its projects' list, as
++ * the page reads it for that workspace; none when it can't be read */
++export async function waitingIn(id: string, fetchFn: Fetch = browserFetch): Promise<number> {
++  const url = id === 'default' ? '/api/projects' : `/api/v2/workspaces/${encodeURIComponent(id)}/projects`;
++  try {
++    const res = await fetchFn(url, { cache: 'no-store' });
++    if (!res.ok) return 0;
++    const data = (await res.json()) as { projects?: unknown } | null;
++    return projectsFrom(data?.projects).reduce((n, p) => n + needsYou(p), 0);
++  } catch {
++    return 0;
++  }
++}
++
++/** What hovering a workspace's mark says: its name, and what waits on the user there */
++export function markTitle(name: string, waiting: number | undefined): string {
++  if (!waiting) return name;
++  return `${name}: ${waiting} waiting on you`;
++}
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 9a81279d..0ca23864 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -1127,7 +1127,8 @@ test.describe('the dashboard in the atm app', () => {
+     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(selected);
+     await page.keyboard.press('Escape');
+ 
+-    // A tab: its seven items (Pin first, ATM-808); Close Other Tabs leaves it alone
++    // A tab: its seven items (Pin first, ATM-808), its project's workspace items before Close (ATM-845); Close Other
++    // Tabs leaves it alone
+     await tabs.nth(1).click({ button: 'right' });
+     await expect(items).toHaveText([
+       'Pin',
+@@ -1135,6 +1136,9 @@ test.describe('the dashboard in the atm app', () => {
+       'Duplicate',
+       'Move to New Window',
+       'Copy Link',
++      /^Add to workspace/,
++      /^Move to workspace/,
++      'Remove from default…',
+       'Close',
+       'Close Other Tabs',
+     ]);
+@@ -2051,9 +2055,9 @@ test.describe('the dashboard in the atm app', () => {
+     await page.goto('/');
+     const open = page.locator('#app-sidebar-open .app-sidebar-name');
+     await expect(open).toHaveText(['Standard Project - Tasks']);
+-    // To work: none of default's tabs; New Tab there
+-    await page.locator('#workspace-selector').click();
+-    await page.locator('#workspace-menu [data-id="work"]').click();
++    // To work (the sidebar's switcher; the title bar has none in this layout): none of default's tabs; New Tab there
++    await expect(page.locator('#workspace-selector')).toHaveCount(0);
++    await page.locator('.sidebar-workspace[data-id="work"]').click();
+     await expect.poll(() => addressOf(page)).toMatch(/^\/w\/work\/new/);
+     await expect(open).toHaveCount(1);
+     await expect(open).not.toHaveText(['Standard Project - Tasks']);
+@@ -2069,6 +2073,127 @@ test.describe('the dashboard in the atm app', () => {
+     await expect.poll(() => tasksServer.savedTabs?.workspace).toBe('default');
+   });
+ 
++  // docs/workspaces-sidebar-design.md §7: project-focused, a switch shows the other workspace's landing page (or the page
++  // it last showed), never this page carried over; the strip's tabs of the other workspace keep their projects' names;
++  // the title bar has no switcher of its own
++  test('project-focused, a workspace switch shows its own page and back again; tabs keep their names', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'project' });
++    tasksServer.use('standard');
++    tasksServer.workspaces(['work']);
++    const board = `/projects/${tasksServer.projectId}/kanban`;
++    tasksServer.restoredTabs = { addresses: [board, board], active: 1, workspace: 'default' };
++    await page.goto('/');
++    const strip = page.locator('.title-bar-tab');
++    await expect(strip).toHaveCount(2);
++    await expect(strip.nth(0)).toContainText('Standard Project');
++    await expect(page.locator('#workspace-selector')).toHaveCount(0);
++    // To work: its landing page (no projects there), not the project's page under work's address
++    await tasksServer.chooseMenu({ kind: 'workspace', id: 'work' });
++    await expect.poll(() => addressOf(page)).toBe('/w/work');
++    await expect(page.locator('#landing')).toBeVisible();
++    // default's other tab is still named by its project, not its ID
++    await expect(strip.nth(0)).toContainText('Standard Project');
++    await expect(strip.nth(0)).not.toContainText(tasksServer.projectId);
++    // Back: the page default showed, and it stays there
++    await tasksServer.chooseMenu({ kind: 'workspace', id: 'default' });
++    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
++    await expect(page.getByRole('link', { name: 'Fix session timeout' })).toBeVisible();
++    await expect(strip.nth(1)).toContainText('Standard Project');
++  });
++
++  test(
++    'tab-focused, the sidebar’s workspace switcher: a click, a sideways swipe, its right-click menu (ATM-843)',
++    { tag: '@webkit' },
++    async ({ page, tasksServer }) => {
++      await tasksServer.asApp({ layout: 'tab' });
++      tasksServer.use('standard');
++      tasksServer.workspaces(['work']);
++      const board = `/projects/${tasksServer.projectId}/kanban`;
++      tasksServer.restoredTabs = { addresses: [board], active: 0, workspace: 'default' };
++      await page.goto('/');
++      const row = page.locator('#sidebar-workspaces');
++      await expect(row.locator('.sidebar-workspace[data-id]')).toHaveCount(2);
++      await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'default');
++      await expect(page.locator('#sidebar-workspace-caption')).toContainText('default ·');
++      // A click: work's tabs (none yet: New Tab there)
++      await row.locator('.sidebar-workspace[data-id="work"]').click();
++      await expect.poll(() => addressOf(page)).toMatch(/^\/w\/work\/new/);
++      await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'work');
++      // A two-finger swipe sideways on the sidebar: back to default, as it was
++      await page.locator('#app-sidebar-open').hover();
++      await page.mouse.wheel(-120, 0);
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
++      await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'default');
++      // Right-click: default has no Delete; work's Delete asks on the screen
++      await row.locator('.sidebar-workspace[data-id="default"]').click({ button: 'right' });
++      const menu = page.locator('#sidebar-workspace-menu');
++      await expect(menu.locator('.workspace-option')).toHaveText(['Edit workspace…', 'Move left', 'Move right']);
++      await expect(page.locator('#app-context-menu')).toHaveCount(0);
++      await page.keyboard.press('Escape');
++      await row.locator('.sidebar-workspace[data-id="work"]').click({ button: 'right' });
++      await menu.locator('[data-item="delete"]').click();
++      await expect.poll(() => addressOf(page)).toMatch(/\/workspaces\?w=work&delete$/);
++      await expect(page.locator('#workspace-delete-dialog-panel')).toContainText('Delete work?');
++      // + opens the screen on a new workspace
++      await page.locator('#sidebar-workspace-new').click();
++      await expect.poll(() => addressOf(page)).toMatch(/\/workspaces\?draft$/);
++    },
++  );
++
++  test(
++    'a project’s right-click: Add to workspace ▸, Move to ▸, Remove from… (ATM-845)',
++    { tag: '@webkit' },
++    async ({ page, tasksServer }) => {
++      await tasksServer.asApp({ layout: 'tab' });
++      tasksServer.use('standard');
++      tasksServer.workspaces(['work']);
++      tasksServer.restoredTabs = { addresses: ['/new'], active: 0, workspace: 'default' };
++      await page.goto('/');
++      const row = page.locator(`#new-tab-scopes [data-project-menu="${tasksServer.projectId}"]`);
++      await row.click({ button: 'right' });
++      const menu = page.locator('#app-context-menu');
++      await expect(menu.locator('.app-context-item')).toHaveText([
++        /Add to workspace/,
++        /Move to workspace/,
++        'Remove from default…',
++      ]);
++      // Add to ▸ work: the app's command, the project from this workspace
++      await menu.locator('[data-item="add-to"]').hover();
++      const sub = page.locator('[data-menu="add-to"]');
++      await expect(sub.locator('.app-context-item')).toHaveText(['work', 'New workspace…']);
++      await sub.locator('[data-item="add-work"]').click();
++      await expect
++        .poll(() => tasksServer.workspaceChanges.map((c) => [c.method, c.path]))
++        .toEqual([['add_workspace_project', `work/${tasksServer.projectId}`]]);
++      await expect(page.locator('#workspace-notice')).toHaveCount(0);
++      // Remove from default…: the Workspaces screen, asking in the project's card
++      await row.click({ button: 'right' });
++      await menu.locator('[data-item="remove"]').click();
++      await expect.poll(() => addressOf(page)).toBe(`/workspaces?w=default&remove=${tasksServer.projectId}`);
++      await expect(
++        page.locator(`#workspace-projects li[data-id="${tasksServer.projectId}"] #workspace-remove-panel`),
++      ).toBeVisible();
++    },
++  );
++
++  test('New Tab’s Add project… opens the Workspaces screen’s, on this workspace (ATM-845)', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'tab' });
++    tasksServer.use('standard');
++    tasksServer.workspaces(['work']);
++    await page.goto('/w/work/new');
++    await page.locator('#new-tab-add-project').click();
++    await expect.poll(() => addressOf(page)).toBe('/w/work/workspaces?w=work&add');
++    await expect(page.locator('#workspace-add-panel')).toBeVisible();
++    // The window stays in work
++    await expect(page.locator('#sidebar-workspaces .sidebar-workspace.current')).toHaveAttribute('data-id', 'work');
++  });
++
+   test('project-focused, a tab kept at New Tab starts at All projects’ Overview, as + opens one (ATM-844)', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index aeeaccb9..a9e11d16 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1676,6 +1676,19 @@ export class TasksServer {
+       // The Workspaces screen's (ATM-844): a workspace's members, and a removal, applied to the fake as its route is
+       case 'workspace_members':
+         return { ok: { members: this.membersOf(String(args.workspace ?? '')) } };
++      // A project atm knows added to a workspace (ATM-845: a project's right-click), as its route is
++      case 'add_workspace_project': {
++        const to = String(args.workspace ?? '');
++        const from = (args.from ?? {}) as { kind?: string; workspace?: string; project?: string };
++        this.workspaceChanges.push({ method: command, path: `${to}/${from.project}`, body: from, session: undefined });
++        const [status, answer] = this.changeWorkspaces('POST', to, undefined, {
++          workspace: from.workspace,
++          project: from.project,
++        });
++        return status < 300
++          ? { ok: answer }
++          : { error: { kind: 'not_found', message: 'error' in answer ? answer.error : 'refused' } };
++      }
+       case 'remove_workspace_project': {
+         const [w, p] = [String(args.workspace ?? ''), String(args.project ?? '')];
+         this.workspaceChanges.push({ method: command, path: `${w}/${p}`, body: {}, session: undefined });
+diff --git a/dashboard/tests/e2e/workspaces-screen.spec.ts b/dashboard/tests/e2e/workspaces-screen.spec.ts
+index 4902d0e6..5cbfa3fd 100644
+--- a/dashboard/tests/e2e/workspaces-screen.spec.ts
++++ b/dashboard/tests/e2e/workspaces-screen.spec.ts
+@@ -146,6 +146,20 @@ test.describe('the Workspaces screen', () => {
+     await expect(page.locator('#workspace-editor')).toHaveAttribute('data-id', 'default');
+   });
+ 
++  test('the project chooser’s Configure Workspaces… opens the screen on the workspace shown (ATM-845)', async ({
++    page,
++    tasksServer,
++  }) => {
++    tasksServer.workspaces(['work']);
++    await openDashboard(page, tasksServer, 'standard');
++    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
++    await page.locator('#project-selector').click();
++    await expect(page.locator('#project-menu > :last-child')).toHaveText('Configure Workspaces…');
++    await page.locator('#project-configure-workspaces').click();
++    await expect.poll(() => addressOf(page)).toBe('/workspaces?w=default');
++    await expect(page.locator('#workspace-editor')).toHaveAttribute('data-id', 'default');
++  });
++
+   test('moves a workspace with Alt and the arrows', async ({ page, tasksServer }) => {
+     tasksServer.workspaces(['work', 'home']);
+     await openDashboard(page, tasksServer, 'standard');
+diff --git a/dashboard/tests/unit/AppLayouts.component.test.ts b/dashboard/tests/unit/AppLayouts.component.test.ts
+index 75183764..d4ea038f 100644
+--- a/dashboard/tests/unit/AppLayouts.component.test.ts
++++ b/dashboard/tests/unit/AppLayouts.component.test.ts
+@@ -50,4 +50,18 @@ describe('the app’s layouts (ATM-804, docs/tab-focused-layout-design.md §4)',
+     dashboard.layoutChoice = 'tab';
+     expect(shown()).toEqual({ scope: null, chevron: false });
+   });
++
++  // docs/workspaces-sidebar-design.md §7: the app's title bar has no workspace switcher in either layout (the sidebar's
++  // icons and the Workspaces menu switch)
++  it.each<Layout>(['project', 'tab'])(
++    '%s-focused, with several workspaces, the title bar has no switcher',
++    (layout) => {
++      dashboard.workspaces = [
++        { id: 'default', projects: 1 },
++        { id: 'work', projects: 0 },
++      ];
++      dashboard.layoutChoice = layout;
++      expect(render(Header).container.querySelector('#workspace-selector')).toBeNull();
++    },
++  );
+ });
+diff --git a/dashboard/tests/unit/NewTabPage.component.test.ts b/dashboard/tests/unit/NewTabPage.component.test.ts
+index b8482971..443899a4 100644
+--- a/dashboard/tests/unit/NewTabPage.component.test.ts
++++ b/dashboard/tests/unit/NewTabPage.component.test.ts
+@@ -40,6 +40,22 @@ describe('NewTabPage', () => {
+   const scopes = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('#new-tab-scopes [data-scope]')];
+   const items = (c: HTMLElement) => [...c.querySelectorAll<HTMLAnchorElement>('#new-tab-items [data-item]')];
+ 
++  it('the projects end with Add project…: the Workspaces screen’s, on this workspace; each project row has its menu (ATM-845)', () => {
++    const { container } = render(NewTabPage);
++    const rows = [...container.querySelectorAll<HTMLElement>('#new-tab-scopes li')];
++    expect(rows.at(-1)!.querySelector('#new-tab-add-project')).toHaveAttribute('href', '/workspaces?w=default&add');
++    expect(rows.at(-1)).toHaveTextContent('Add project…');
++    expect(scopes(container).map((s) => s.dataset.projectMenu ?? null)).toEqual([null, 'atm', 'compmd']);
++    // Another workspace's: its own screen, the window staying there
++    dashboard.workspace = 'work';
++    try {
++      const { container: there } = render(NewTabPage);
++      expect(there.querySelector('#new-tab-add-project')).toHaveAttribute('href', '/w/work/workspaces?w=work&add');
++    } finally {
++      dashboard.workspace = 'default';
++    }
++  });
++
+   it('lists All, then the projects there, with what needs you; All’s five items, each a link to its page', () => {
+     const { container } = render(NewTabPage);
+     expect(scopes(container).map((s) => s.dataset.scope)).toEqual(['', 'atm', 'compmd']);
+diff --git a/dashboard/tests/unit/ProjectSelector.component.test.ts b/dashboard/tests/unit/ProjectSelector.component.test.ts
+index 759f9ace..20df31e6 100644
+--- a/dashboard/tests/unit/ProjectSelector.component.test.ts
++++ b/dashboard/tests/unit/ProjectSelector.component.test.ts
+@@ -56,6 +56,23 @@ describe('ProjectSelector', () => {
+     expect(container.querySelector('[data-id="a"] .project-option-dot')).not.toBeNull();
+   });
+ 
++  it('ends with Configure Workspaces…, after a line: the Workspaces screen on the workspace shown (ATM-845)', async () => {
++    const open = vi.spyOn(dashboard, 'openWorkspaces').mockImplementation(() => {});
++    try {
++      const { container } = render(ProjectSelector);
++      await fireEvent.click(container.querySelector('#project-selector')!);
++      const configure = container.querySelector('#project-configure-workspaces')!;
++      expect(configure).toHaveTextContent('Configure Workspaces…');
++      expect(configure.previousElementSibling).toHaveAttribute('role', 'separator');
++      expect(configure.parentElement!.lastElementChild).toBe(configure);
++      await fireEvent.click(configure);
++      expect(open).toHaveBeenCalled();
++      expect(container.querySelector('#project-selector')).toHaveAttribute('aria-expanded', 'false');
++    } finally {
++      open.mockRestore();
++    }
++  });
++
+   it('typing filters; Enter opens the active project’s address', async () => {
+     const { container } = render(ProjectSelector);
+     await fireEvent.click(container.querySelector('#project-selector')!);
+diff --git a/dashboard/tests/unit/Sidebar.component.test.ts b/dashboard/tests/unit/Sidebar.component.test.ts
+index e3821a65..46346507 100644
+--- a/dashboard/tests/unit/Sidebar.component.test.ts
++++ b/dashboard/tests/unit/Sidebar.component.test.ts
+@@ -164,6 +164,41 @@ describe('the tab-focused sidebar (ATM-807)', () => {
+     expect(appTabs.tabs.map((t) => t.address)).toEqual(before);
+   });
+ 
++  it('the workspaces’ switcher at its bottom; a sideways swipe on it switches, a scroll up or down doesn’t (ATM-843)', async () => {
++    dashboard.workspaces = [
++      { id: 'default', projects: 2 },
++      { id: 'work', projects: 1 },
++    ];
++    dashboard.workspace = 'default';
++    const open = vi.spyOn(dashboard, 'openWorkspace').mockImplementation(() => {});
++    try {
++      const { container } = render(Sidebar);
++      const sidebar = container.querySelector<HTMLElement>('#app-sidebar')!;
++      // After the tabs, before the edge
++      expect(sidebar.querySelector('#app-sidebar-open ~ #sidebar-workspaces')).not.toBeNull();
++      await fireEvent.wheel(sidebar, { deltaX: 0, deltaY: 400 });
++      expect(open).not.toHaveBeenCalled();
++      // On to the next (the ends and one switch per swipe: switcher.test.ts)
++      await fireEvent.wheel(sidebar, { deltaX: 400, deltaY: 0 });
++      expect(open).toHaveBeenCalledWith('work');
++    } finally {
++      open.mockRestore();
++      dashboard.workspaces = [{ id: 'default', projects: 0 }];
++    }
++  });
++
++  it('a tab of a project the workspace doesn’t list shows the project’s own mark, saying so (ATM-845)', () => {
++    appTabs.open('/projects/lfb/kanban');
++    const { container } = render(Sidebar);
++    const foreign = row(container, '/projects/lfb/kanban').querySelector('.app-sidebar-foreign')!;
++    expect(foreign).toHaveTextContent('LF');
++    expect(foreign).toHaveAttribute('title', 'lfb isn’t in default: right-click to add it');
++    expect(row(container, '/projects/lfb/kanban').querySelector('.app-sidebar-icon')).toBeNull();
++    // The workspace's own: their page's icon
++    expect(row(container, '/projects/a/kanban').querySelector('.app-sidebar-foreign')).toBeNull();
++    expect(row(container, '/projects/a/kanban').querySelector('.app-sidebar-icon')).not.toBeNull();
++  });
++
+   it('the arrows on its edge resize it, kept within bounds', async () => {
+     const { container } = render(Sidebar);
+     const edge = container.querySelector<HTMLElement>('#app-sidebar-edge')!;
+@@ -202,7 +237,12 @@ describe('the hidden sidebar’s rail (ATM-771, ATM-807)', () => {
+     const { container } = render(Sidebar);
+     expect(container.querySelector('#app-sidebar')).toBeNull();
+     expect(railItems(container)).toEqual(['ALP - Code Reviews', 'ALP - Tasks']);
+-    expect(rail(container)!.textContent?.replace(/\d/g, '').trim()).toBe('');
++    const icons = [...rail(container)!.querySelectorAll('.app-sidebar-rail-list')].map((l) => l.textContent);
++    expect(icons.join('').replace(/\d/g, '').trim()).toBe('');
++    // The workspace shown, at its bottom (ATM-843)
++    const workspace = container.querySelector('#app-sidebar-rail-workspace')!;
++    expect(workspace).toHaveAttribute('title', 'default');
++    expect(workspace).toHaveTextContent('D');
+     const reviews = container.querySelector('.app-sidebar-rail-item[title="ALP - Code Reviews"]')!;
+     expect(reviews).toHaveAttribute('aria-label', 'ALP - Code Reviews (2 waiting for you)');
+     expect(reviews).toHaveAttribute('aria-current', 'page');
+diff --git a/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts b/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts
+new file mode 100644
+index 00000000..bdaccdd3
+--- /dev/null
++++ b/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts
+@@ -0,0 +1,177 @@
++import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import type { WorkspaceEntry } from '../../src/lib/load';
++import { dashboard } from '../../src/lib/state.svelte';
++import { MARK_STEP } from '../../src/lib/workspaces/switcher';
++import WorkspaceSwitcher from '../../src/lib/workspaces/WorkspaceSwitcher.svelte';
++
++// The sidebar's workspace switcher (ATM-843, docs/workspaces-sidebar-design.md §4): the workspaces the dashboard's,
++// switching and the changes a fake's, recording what they were asked
++const navigate = vi.hoisted(() => vi.fn());
++vi.mock('../../src/lib/navigation', async (actual) => ({ ...(await actual()), navigate }));
++const api = vi.hoisted(() => ({ editWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })) }));
++vi.mock('../../src/lib/api/workspace-changes', () => api);
++const waiting = vi.hoisted(() => ({ counts: {} as Record<string, number> }));
++vi.mock('../../src/lib/workspaces/switcher', async (actual) => ({
++  ...(await actual()),
++  waitingIn: vi.fn(async (id: string) => waiting.counts[id] ?? 0),
++}));
++
++const WORK: WorkspaceEntry = { id: 'work', projects: 4, name: 'Work', icon: '💼', color: 'blue' };
++const HOME: WorkspaceEntry = { id: 'home', projects: 1, name: 'Home', color: 'green' };
++/** The switcher, with room for `places` marks */
++const show = (places = 8) => render(WorkspaceSwitcher, { width: places * MARK_STEP });
++const marks = (c: HTMLElement) =>
++  [...c.querySelectorAll<HTMLElement>('.sidebar-workspace[data-id]')].map((m) => m.dataset.id);
++
++describe('WorkspaceSwitcher', () => {
++  beforeEach(() => {
++    dashboard.workspaces = [{ id: 'default', projects: 2 }, WORK, HOME];
++    dashboard.workspace = 'work';
++    dashboard.projects = [];
++    waiting.counts = {};
++    vi.spyOn(dashboard, 'openWorkspace').mockImplementation(() => {});
++    vi.spyOn(dashboard, 'reloadWorkspaces').mockResolvedValue();
++    navigate.mockClear();
++    api.editWorkspace.mockClear();
++  });
++  afterEach(() => {
++    vi.restoreAllMocks();
++    dashboard.workspaces = [{ id: 'default', projects: 0 }];
++    dashboard.workspace = 'default';
++  });
++
++  it('one mark per workspace in order, the current one filled, its name and project count under the row', () => {
++    const { container } = show();
++    expect(marks(container)).toEqual(['default', 'work', 'home']);
++    expect(container.querySelector('.sidebar-workspace.current')).toHaveAttribute('data-id', 'work');
++    expect(container.querySelector('.sidebar-workspace.current')).toHaveAttribute('aria-current', 'true');
++    expect(container.querySelector('#sidebar-workspace-caption')).toHaveTextContent('Work · 4 projects');
++    expect(container.querySelector('#sidebar-workspace-more')).toBeNull();
++    expect(container.querySelector('#sidebar-workspace-new')).not.toBeNull();
++  });
++
++  it('a mark is its emoji, or its name’s initial on its color', () => {
++    const { container } = show();
++    const mark = (id: string) => container.querySelector(`.sidebar-workspace[data-id="${id}"] .workspace-mark`)!;
++    expect(mark('work')).toHaveTextContent('💼');
++    expect(mark('home')).toHaveTextContent('H');
++    expect(mark('home')).toHaveAttribute('data-color', 'green');
++    expect(mark('default')).toHaveTextContent('D');
++  });
++
++  it('with one workspace: it and +', () => {
++    dashboard.workspaces = [{ id: 'default', projects: 1 }];
++    dashboard.workspace = 'default';
++    const { container } = show();
++    expect(marks(container)).toEqual(['default']);
++    expect(container.querySelector('#sidebar-workspace-caption')).toHaveTextContent('default · 1 project');
++    expect(container.querySelector('#sidebar-workspace-new')).not.toBeNull();
++  });
++
++  it('those that don’t fit are in ⋯, the current one kept in the row; one chosen there switches', async () => {
++    dashboard.workspaces = [...dashboard.workspaces, { id: 'lab', projects: 0 }];
++    dashboard.workspace = 'home';
++    // Four places: two marks, ⋯ and +
++    const { container } = show(4);
++    expect(marks(container)).toEqual(['default', 'home']);
++    await fireEvent.pointerDown(container.querySelector('#sidebar-workspace-more')!);
++    const menu = await waitFor(() => {
++      const found = document.querySelector('#sidebar-workspace-more-menu');
++      expect(found).not.toBeNull();
++      return found!;
++    });
++    expect([...menu.querySelectorAll<HTMLElement>('.workspace-option')].map((o) => o.dataset.id)).toEqual([
++      'work',
++      'lab',
++    ]);
++    await fireEvent.click(menu.querySelector('.workspace-option')!);
++    expect(dashboard.openWorkspace).toHaveBeenCalledWith('work');
++  });
++
++  it('a click switches to it; the current one does nothing; + opens the screen on a new workspace', async () => {
++    const { container } = show();
++    await fireEvent.click(container.querySelector('.sidebar-workspace[data-id="home"]')!);
++    expect(dashboard.openWorkspace).toHaveBeenCalledWith('home');
++    await fireEvent.click(container.querySelector('.sidebar-workspace[data-id="work"]')!);
++    expect(dashboard.openWorkspace).toHaveBeenCalledTimes(1);
++    // In the workspace shown, so the window stays there
++    await fireEvent.click(container.querySelector('#sidebar-workspace-new')!);
++    expect(navigate).toHaveBeenCalledWith('/w/work/workspaces?draft');
++  });
++
++  it('pointing at the row reads what waits on the user in the others; the current one’s is its projects’', async () => {
++    waiting.counts = { home: 3 };
++    dashboard.projects = [
++      {
++        id: 'a',
++        name: 'A',
++        path: '/a',
++        missing: false,
++        worktrees: [],
++        logo: null,
++        summary: { needs_you: { review: 1, blocked_on_user: 1 } },
++      } as unknown as (typeof dashboard.projects)[number],
++    ];
++    const { container } = show();
++    const mark = (id: string) => container.querySelector(`.sidebar-workspace[data-id="${id}"]`)!;
++    expect(mark('work')).toHaveAttribute('title', 'Work: 2 waiting on you');
++    expect(mark('home')).toHaveAttribute('title', 'Home');
++    await fireEvent.pointerEnter(container.querySelector('.sidebar-workspace-row')!);
++    await waitFor(() => expect(mark('home')).toHaveAttribute('title', 'Home: 3 waiting on you'));
++    expect(mark('default')).toHaveAttribute('title', 'default');
++    expect(mark('home').querySelector('.sidebar-workspace-dot')).not.toBeNull();
++  });
++
++  /** Right-click workspace `id`'s mark: the menu's items */
++  async function rightClick(container: HTMLElement, id: string) {
++    await fireEvent.contextMenu(container.querySelector(`.sidebar-workspace[data-id="${id}"]`)!);
++    return await waitFor(() => {
++      const items = [...document.querySelectorAll<HTMLElement>('#sidebar-workspace-menu .workspace-option')];
++      expect(items.length).toBeGreaterThan(0);
++      return items;
++    });
++  }
++  const labels = (items: HTMLElement[]) =>
++    items.map((i) => `${i.textContent}${i.hasAttribute('data-disabled') ? ' (off)' : ''}`);
++
++  it('right-click: Edit, Move left / right (off at the ends), Delete; default has no Delete', async () => {
++    const { container } = show();
++    expect(labels(await rightClick(container, 'home'))).toEqual([
++      'Edit workspace…',
++      'Move left',
++      'Move right (off)',
++      'Delete workspace…',
++    ]);
++    await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
++    await waitFor(() => expect(document.querySelector('#sidebar-workspace-menu')).toBeNull());
++    expect(labels(await rightClick(container, 'default'))).toEqual([
++      'Edit workspace…',
++      'Move left (off)',
++      'Move right',
++    ]);
++  });
++
++  it('right-click’s items: the screen on it, a move a place along, the screen asking to delete it', async () => {
++    const { container } = show();
++    const choose = async (id: string, item: string) => {
++      const items = await rightClick(container, id);
++      await fireEvent.click(items.find((i) => i.dataset.item === item)!);
++    };
++    await choose('home', 'edit');
++    expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=home');
++    await choose('home', 'left');
++    await waitFor(() => expect(api.editWorkspace).toHaveBeenCalledWith('home', { order: { before: 'work' } }));
++    expect(dashboard.reloadWorkspaces).toHaveBeenCalled();
++    await choose('work', 'delete');
++    expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=work&delete');
++  });
++
++  it('a move refused says why', async () => {
++    api.editWorkspace.mockResolvedValueOnce({ ok: false, message: 'locked' } as never);
++    const { container } = show();
++    const items = await rightClick(container, 'work');
++    await fireEvent.click(items.find((i) => i.dataset.item === 'right')!);
++    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('locked'));
++  });
++});
+diff --git a/dashboard/tests/unit/WorkspacesPage.component.test.ts b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+index 46c6e5a5..67ee7f23 100644
+--- a/dashboard/tests/unit/WorkspacesPage.component.test.ts
++++ b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+@@ -159,6 +159,37 @@ describe('WorkspacesPage', () => {
+     expect(api.deleteWorkspace).not.toHaveBeenCalled();
+   });
+ 
++  it('&remove=<project> asks to remove that project once its projects are read (a project’s right-click)', async () => {
++    history.replaceState(null, '', '/workspaces?w=work&remove=a');
++    const { container, unmount } = show();
++    await waitFor(() =>
++      expect(container.querySelector('#workspace-projects li[data-id="a"] #workspace-remove-panel')).toHaveTextContent(
++        'Remove Alpha?',
++      ),
++    );
++    expect(api.removeProject).not.toHaveBeenCalled();
++    unmount();
++    // One it doesn't list: nothing asked
++    history.replaceState(null, '', '/workspaces?w=work&remove=zzz');
++    const other = show();
++    await waitFor(() => expect(other.container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
++    expect(document.querySelector('#workspace-remove-panel')).toBeNull();
++  });
++
++  it('&delete opens it asking to delete it (the sidebar switcher’s Delete workspace…); never default', async () => {
++    history.replaceState(null, '', '/workspaces?w=work&delete');
++    const { unmount } = show();
++    await waitFor(() =>
++      expect(document.querySelector('#workspace-delete-dialog-panel')).toHaveTextContent('Delete Work?'),
++    );
++    expect(api.deleteWorkspace).not.toHaveBeenCalled();
++    unmount();
++    history.replaceState(null, '', '/workspaces?w=default&delete');
++    show();
++    await waitFor(() => expect(document.querySelector('#workspace-editor')).toHaveAttribute('data-id', 'default'));
++    expect(document.querySelector('#workspace-delete-dialog-panel')).toBeNull();
++  });
++
+   it('deletes the workspace after asking, saying how many projects it lists', async () => {
+     const { container } = show();
+     await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
+diff --git a/dashboard/tests/unit/address.test.ts b/dashboard/tests/unit/address.test.ts
+index 946946b3..9cb51852 100644
+--- a/dashboard/tests/unit/address.test.ts
++++ b/dashboard/tests/unit/address.test.ts
+@@ -41,18 +41,27 @@ describe('the Workspaces screen’s address', () => {
+     // A draft is a new workspace: none selected, nothing to add to yet
+     [{ draft: true, selected: 'work', adding: true }, '/workspaces?draft'],
+     [{ selected: 'a b/c' }, '/workspaces?w=a%20b%2Fc'],
++    // ATM-843: the sidebar switcher's Delete workspace… asks on the screen
++    [{ selected: 'work', deleting: true }, '/workspaces?w=work&delete'],
++    [{ draft: true, deleting: true }, '/workspaces?draft'],
++    // ATM-845: a project's right-click Remove from… asks on the screen
++    [{ selected: 'work', removing: 'atm' }, '/workspaces?w=work&remove=atm'],
++    [{ draft: true, removing: 'atm' }, '/workspaces?draft'],
+   ])('%o is %s', (at, address) => {
+     expect(workspacesPage(at)).toBe(address);
+   });
+ 
+   // ATM-844: the screen's page, and what it names, read back from its address
++  const none = { selected: null, draft: false, adding: false, deleting: false, removing: null };
+   it.each([
+-    ['/workspaces', { selected: null, draft: false, adding: false }],
+-    ['/workspaces?w=work', { selected: 'work', draft: false, adding: false }],
+-    ['/workspaces?w=work&add', { selected: 'work', draft: false, adding: true }],
+-    ['/workspaces?draft', { selected: null, draft: true, adding: false }],
+-    ['/workspaces?draft&w=work&add', { selected: null, draft: true, adding: false }],
+-    ['/workspaces?w=my.work_2', { selected: 'my.work_2', draft: false, adding: false }],
++    ['/workspaces', none],
++    ['/workspaces?w=work', { ...none, selected: 'work' }],
++    ['/workspaces?w=work&add', { ...none, selected: 'work', adding: true }],
++    ['/workspaces?w=work&delete', { ...none, selected: 'work', deleting: true }],
++    ['/workspaces?w=work&remove=atm', { ...none, selected: 'work', removing: 'atm' }],
++    ['/workspaces?draft', { ...none, draft: true }],
++    ['/workspaces?draft&w=work&add', { ...none, draft: true }],
++    ['/workspaces?w=my.work_2', { ...none, selected: 'my.work_2' }],
+   ])('%s names %o', (address, named) => {
+     expect(namesWorkspaces(address)).toBe(true);
+     expect(workspacesOf(address)).toEqual(named);
+diff --git a/dashboard/tests/unit/context-menus.test.ts b/dashboard/tests/unit/context-menus.test.ts
+index 251f3571..f0f417ea 100644
+--- a/dashboard/tests/unit/context-menus.test.ts
++++ b/dashboard/tests/unit/context-menus.test.ts
+@@ -82,6 +82,29 @@ describe('what a right-click is on', () => {
+     expect(menuTargetAt(link, '/projects/a/list')).toEqual({ kind: 'link', address: '/projects/a/reviews/CR-7' });
+   });
+ 
++  it('a project where it is listed, by its ID; a link inside its card stays the link’s (ATM-845)', () => {
++    const card = on(
++      '<article data-project-menu="atm"><h3 id="name">ATM</h3><a id="link" href="/projects/atm/reviews/CR-1">CR-1</a></article>',
++      '#name',
++    );
++    expect(menuTargetAt(card, '/projects')).toEqual({ kind: 'project', id: 'atm' });
++    expect(menuTargetAt(document.querySelector('#link'), '/projects')).toEqual({
++      kind: 'link',
++      address: '/projects/atm/reviews/CR-1',
++    });
++    // Its chip on a task's card is the project's, not the card's task
++    const chip = on(
++      '<div class="task-card" data-id="ATM-1"><button data-project-menu="atm"><span id="x">ATM</span></button></div>',
++      '#x',
++    );
++    expect(menuTargetAt(chip, '/board')).toEqual({ kind: 'project', id: 'atm' });
++    // WebKit selects the word a right-click lands on: on a project's button that is no selection of the user's; text
++    // selected elsewhere in its card still is
++    expect(menuTargetAt(chip, '/board', 'ATM')).toEqual({ kind: 'project', id: 'atm' });
++    const text = on('<article data-project-menu="atm"><p id="x">Sprint 4</p></article>', '#x');
++    expect(menuTargetAt(text, '/projects', 'Sprint')).toEqual({ kind: 'selection', text: 'Sprint' });
++  });
++
+   it('anything else is the page; nothing at all too', () => {
+     expect(menuTargetAt(on('<p id="x">hi</p>', '#x'), '/')).toEqual({ kind: 'page' });
+     expect(menuTargetAt(null, '/')).toEqual({ kind: 'page' });
+@@ -178,6 +201,38 @@ describe('the menus', () => {
+     expect(menuItems({ kind: 'tab', id: 'gone' }, deps().fake)).toEqual([]);
+   });
+ 
++  // ATM-845: a project's workspace items (workspaces/project-menu.ts makes them)
++  const withProjectItems = (d = deps()) => {
++    d.fake.projectItems = (id) => [
++      { id: 'add-to', label: `Add ${id} to`, run: () => {}, items: [] },
++      { id: 'remove', label: `Remove ${id}`, run: () => void d.done.push(`remove ${id}`) },
++    ];
++    return d;
++  };
++
++  it('a project: its workspace items; none to offer, the page’s', async () => {
++    const d = withProjectItems();
++    const project: MenuTarget = { kind: 'project', id: 'atm' };
++    expect(menuItems(project, d.fake).map((i) => i.label)).toEqual(['Add atm to', 'Remove atm']);
++    expect(await run(project, 'remove', d)).toEqual(['remove atm']);
++    expect(menuItems(project, deps().fake).map((i) => i.label)).toEqual(['Back', 'Forward', 'Reload']);
++  });
++
++  it('a project’s tab: its workspace items as a group of their own before Close; another page’s tab, none', () => {
++    const d = withProjectItems();
++    expect(menuItems({ kind: 'tab', id: 't1' }, d.fake).map((i) => [i.label, !!i.separated])).toEqual([
++      ['New Tab', false],
++      ['Duplicate', false],
++      ['Move to New Window', false],
++      ['Copy Link', true],
++      ['Add a to', true],
++      ['Remove a', false],
++      ['Close', true],
++      ['Close Other Tabs', false],
++    ]);
++    expect(menuItems({ kind: 'tab', id: 't2' }, d.fake).some((i) => i.id === 'add-to')).toBe(false);
++  });
++
+   it('elsewhere: Back, Forward, Reload, each disabled at its history’s end', async () => {
+     const items = menuItems({ kind: 'page' }, deps().fake);
+     expect(items.map((i) => [i.label, !!i.disabled])).toEqual([
+diff --git a/dashboard/tests/unit/project-menu.test.ts b/dashboard/tests/unit/project-menu.test.ts
+new file mode 100644
+index 00000000..5598e0da
+--- /dev/null
++++ b/dashboard/tests/unit/project-menu.test.ts
+@@ -0,0 +1,109 @@
++import { describe, expect, it, vi } from 'vitest';
++import { workspacesPage } from '../../src/lib/address';
++import type { MenuItem } from '../../src/lib/context-menus';
++import { projectWorkspaceItems, type ProjectMenuDeps } from '../../src/lib/workspaces/project-menu';
++
++// A project's workspace items (ATM-845, docs/workspaces-sidebar-design.md §5.3): the workspaces' changes and reads a
++// fake's, recording what they were asked
++function fake(over: Partial<ProjectMenuDeps> = {}) {
++  const calls: string[] = [];
++  const deps: ProjectMenuDeps = {
++    workspaces: () => [
++      { id: 'default', projects: 2 },
++      { id: 'work', projects: 1, name: 'Work' },
++      { id: 'home', projects: 0 },
++    ],
++    current: () => 'work',
++    listed: (id) => (id === 'atm' ? 'Agentic Task Manager' : null),
++    add: vi.fn(async (to: string, from: string, project: string) => {
++      calls.push(`add ${project} from ${from} to ${to}`);
++      return { ok: true as const };
++    }),
++    remove: vi.fn(async (from: string, project: string) => {
++      calls.push(`remove ${project} from ${from}`);
++      return { ok: true as const };
++    }),
++    findListing: vi.fn(async () => 'home'),
++    go: vi.fn((address: string) => void calls.push(`go ${address}`)),
++    changed: vi.fn(async () => void calls.push('changed')),
++    refused: vi.fn((message: string | null) => void calls.push(`refused ${message}`)),
++    ...over,
++  };
++  return { deps, calls };
++}
++const items = (deps: ProjectMenuDeps, project = 'atm') => projectWorkspaceItems(project, deps, workspacesPage);
++const find = (list: MenuItem[], id: string) => {
++  const flat = list.flatMap((i) => [i, ...(i.items ?? [])]);
++  return flat.find((i) => i.id === id)!;
++};
++/** Run an item, and wait for what it started */
++async function choose(list: MenuItem[], id: string, deps: ProjectMenuDeps) {
++  find(list, id).run();
++  await vi.waitFor(() => expect(deps.changed).toHaveBeenCalled());
++}
++
++describe('a project’s workspace items (ATM-845)', () => {
++  it('a project the workspace lists: Add to ▸ and Move to ▸ the others and New workspace…, then Remove from it…', () => {
++    const { deps } = fake();
++    const list = items(deps);
++    expect(list.map((i) => [i.label, i.separated ?? false])).toEqual([
++      ['Add to workspace', false],
++      ['Move to workspace', false],
++      ['Remove from Work…', true],
++    ]);
++    for (const sub of ['add-to', 'move-to'])
++      expect(find(list, sub).items!.map((i) => [i.label, i.separated ?? false])).toEqual([
++        ['default', false],
++        ['home', false],
++        ['New workspace…', true],
++      ]);
++  });
++
++  it('Add to: added there, from here; nothing removed', async () => {
++    const { deps, calls } = fake();
++    await choose(items(deps), 'add-home', deps);
++    expect(calls).toEqual(['add atm from work to home', 'refused null', 'changed']);
++  });
++
++  it('Move to: added there, then removed from here; a refused add removes nothing and says why', async () => {
++    const { deps, calls } = fake();
++    await choose(items(deps), 'move-default', deps);
++    expect(calls).toEqual(['add atm from work to default', 'remove atm from work', 'refused null', 'changed']);
++    const refusing = fake({ add: vi.fn(async () => ({ ok: false as const, message: 'locked' })) });
++    await choose(items(refusing.deps), 'move-home', refusing.deps);
++    expect(refusing.deps.remove).not.toHaveBeenCalled();
++    expect(refusing.calls).toEqual(['refused locked', 'changed']);
++  });
++
++  it('New workspace… opens the screen’s new workspace; Remove from… the screen, asking, on this workspace', () => {
++    const { deps, calls } = fake();
++    const list = items(deps);
++    find(list, 'add-new').run();
++    find(list, 'move-new').run();
++    find(list, 'remove').run();
++    expect(calls).toEqual(['go /workspaces?draft', 'go /workspaces?draft', 'go /workspaces?w=work&remove=atm']);
++    expect(deps.add).not.toHaveBeenCalled();
++  });
++
++  it('with no other workspace, only New workspace…, with no line before it', () => {
++    const { deps } = fake({ workspaces: () => [{ id: 'work', projects: 1 }] });
++    expect(find(items(deps), 'add-to').items!.map((i) => [i.label, i.separated ?? false])).toEqual([
++      ['New workspace…', false],
++    ]);
++  });
++
++  it('a project the workspace doesn’t list: Add it here, from the workspace that does', async () => {
++    const { deps, calls } = fake();
++    const list = items(deps, 'lfb');
++    expect(list.map((i) => i.label)).toEqual(['Add lfb to Work']);
++    await choose(list, 'add-here', deps);
++    expect(calls).toEqual(['add lfb from home to work', 'refused null', 'changed']);
++  });
++
++  it('none listing it: says so, adds nothing', async () => {
++    const { deps, calls } = fake({ findListing: vi.fn(async () => null) });
++    await choose(items(deps, 'lfb'), 'add-here', deps);
++    expect(deps.add).not.toHaveBeenCalled();
++    expect(calls).toEqual(['refused No workspace lists lfb.', 'changed']);
++  });
++});
+diff --git a/dashboard/tests/unit/state.test.ts b/dashboard/tests/unit/state.test.ts
+index d574a9be..89ddc68e 100644
+--- a/dashboard/tests/unit/state.test.ts
++++ b/dashboard/tests/unit/state.test.ts
+@@ -123,6 +123,12 @@ describe('DashboardState', () => {
+         expect(location.pathname).toBe('/');
+         await s.reload();
+         expect([s.workspace, s.projectId, location.pathname]).toEqual(['default', 'p1', '/projects/p1']);
++        // Back to work: the page it showed, not default's page under work's address
++        s.openWorkspace('work');
++        expect(location.pathname).toBe('/w/work/projects/w1');
++        await s.reload();
++        s.openWorkspace('default');
++        expect(location.pathname).toBe('/projects/p1');
+       } finally {
+         setApiWorkspace('default');
+       }
+diff --git a/dashboard/tests/unit/switcher.test.ts b/dashboard/tests/unit/switcher.test.ts
+new file mode 100644
+index 00000000..5cda1180
+--- /dev/null
++++ b/dashboard/tests/unit/switcher.test.ts
+@@ -0,0 +1,109 @@
++import { describe, expect, it, vi } from 'vitest';
++import {
++  fitting,
++  markTitle,
++  MARK_STEP,
++  neighbor,
++  splitRow,
++  Swipe,
++  SWIPE_DISTANCE,
++  SWIPE_PAUSE_MS,
++  waitingIn,
++} from '../../src/lib/workspaces/switcher';
++
++const ws = (...ids: string[]) => ids.map((id) => ({ id }));
++const ids = (list: { id: string }[]) => list.map((w) => w.id);
++
++describe('which marks fit the row (ATM-843)', () => {
++  it.each([
++    // [workspaces, places in the row, marks shown]
++    [1, 8, 1], // one and +
++    [7, 8, 7], // every one and +
++    [8, 8, 6], // + and ⋯ take two places
++    [20, 8, 6],
++    [3, 2, 1], // never fewer than the current one
++    [3, 0, 1],
++  ])('%i workspaces in %i places show %i', (count, places, shown) => {
++    expect(fitting(count, places * MARK_STEP)).toBe(shown);
++  });
++
++  it('the first that fit, in order; the current one always among them, last when it would be in ⋯', () => {
++    const all = ws('a', 'b', 'c', 'd');
++    expect(splitRow(all, 'b', 4)).toEqual({ shown: all, more: [] });
++    expect(ids(splitRow(all, 'b', 2).shown)).toEqual(['a', 'b']);
++    expect(ids(splitRow(all, 'b', 2).more)).toEqual(['c', 'd']);
++    const far = splitRow(all, 'd', 2);
++    expect(ids(far.shown)).toEqual(['a', 'd']);
++    expect(ids(far.more)).toEqual(['b', 'c']);
++  });
++});
++
++describe('a workspace a step away', () => {
++  it('the next or the one before, none past either end or for one not listed', () => {
++    const list = ['default', 'work', 'home'];
++    expect(neighbor(list, 'work', 1)).toBe('home');
++    expect(neighbor(list, 'work', -1)).toBe('default');
++    expect(neighbor(list, 'home', 1)).toBeNull();
++    expect(neighbor(list, 'default', -1)).toBeNull();
++    expect(neighbor(list, 'gone', 1)).toBeNull();
++  });
++});
++
++describe('a two-finger swipe sideways', () => {
++  it('switches once it goes far enough, once per swipe; a pause starts another', () => {
++    const swipe = new Swipe();
++    const step = SWIPE_DISTANCE / 4;
++    expect([1, 2, 3].map((t) => swipe.push(step, 0, t))).toEqual([0, 0, 0]);
++    expect(swipe.push(step, 0, 4)).toBe(1);
++    // The rest of the same swipe does nothing
++    expect(swipe.push(step * 4, 0, 5)).toBe(0);
++    // After a pause, the other way
++    const later = 5 + SWIPE_PAUSE_MS + 1;
++    expect(swipe.push(-SWIPE_DISTANCE, 0, later)).toBe(-1);
++  });
++
++  it('scrolling up and down is no swipe, nor a sideways drift smaller than it', () => {
++    const swipe = new Swipe();
++    expect(swipe.push(0, 200, 1)).toBe(0);
++    expect(swipe.push(SWIPE_DISTANCE, SWIPE_DISTANCE * 2, 2)).toBe(0);
++    expect(swipe.push(SWIPE_DISTANCE - 1, 0, 3)).toBe(0);
++  });
++});
++
++describe('what waits on the user in a workspace', () => {
++  const summary = (review: number, blocked: number) => ({
++    needs_you: { review, blocked_on_user: blocked, together: 0, code_reviews: 0 },
++  });
++  const answer = (body: unknown, ok = true) =>
++    vi.fn(async () => ({ ok, json: async () => body }) as unknown as Response);
++
++  it('its projects’ counts, all told; default’s from api/projects, another’s from its own list', async () => {
++    const fetchFn = answer({
++      projects: [
++        { id: 'a', summary: summary(1, 2) },
++        { id: 'b', summary: summary(0, 1) },
++        { id: 'c', summary: null },
++      ],
++    });
++    expect(await waitingIn('work', fetchFn)).toBe(4);
++    expect(fetchFn).toHaveBeenCalledWith('/api/v2/workspaces/work/projects', { cache: 'no-store' });
++    await waitingIn('default', fetchFn);
++    expect(fetchFn).toHaveBeenLastCalledWith('/api/projects', { cache: 'no-store' });
++  });
++
++  it('none when the list can’t be read', async () => {
++    expect(await waitingIn('work', answer({}, false))).toBe(0);
++    expect(await waitingIn('work', answer(null))).toBe(0);
++    expect(
++      await waitingIn('work', async () => {
++        throw new Error('offline');
++      }),
++    ).toBe(0);
++  });
++
++  it('a mark’s title: its name, and what waits there when anything does', () => {
++    expect(markTitle('Work', 3)).toBe('Work: 3 waiting on you');
++    expect(markTitle('Work', 0)).toBe('Work');
++    expect(markTitle('Work', undefined)).toBe('Work');
++  });
++});
+diff --git a/docs/workspaces-sidebar-design.md b/docs/workspaces-sidebar-design.md
+index f30617a9..4441bcc9 100644
+--- a/docs/workspaces-sidebar-design.md
++++ b/docs/workspaces-sidebar-design.md
+@@ -104,6 +104,8 @@ annotation "Click, or swipe sideways with two fingers on the sidebar" target="sw
+ - **Switching:** a click, or a two-finger swipe sideways on the sidebar, as Arc does. No keyboard shortcuts yet
+   (Hakan, CR-242): they can come later.
+ - **Right-click an icon:** *Edit workspace…* (the Workspaces screen, on it), *Move left / right*, *Delete workspace…* (not for `default`).
++  *Delete workspace…* opens the screen on it with its deletion asked (`/workspaces?w=<w>&delete`), so there is one
++  confirmation.
+ - **One workspace only** (most users): the row shows just that one and `+`, so it's discoverable without being in the
+   way. The sidebar's hidden rail shows the current workspace's icon at its bottom.
+ 
+@@ -170,7 +172,8 @@ annotation "A known project, or a folder (the app only)" target="add" position=r
+     webapp;
+   - **a folder:** the system's folder picker, the app only (a browser can't hand a folder's path to a page). atm finds
+     the project in that folder, or, for a folder without atm, **offers to set one up there** (`atm db init`'s work,
+-    after a confirmation that names the folder).
++    after a confirmation that names the folder). Either way the project joins this workspace only, not `default` too
++    as `atm db init` on the command line makes it.
+ - **Remove** takes the project out of this workspace only. Its folder and its tasks are untouched, which the
+   confirmation says. Its tabs in this workspace close; Pinned ones ask first. Remove and Delete ask in place, in the
+   project's card and under the workspace's head, not in a dialog over the page.
+@@ -246,7 +249,12 @@ Wherever a project is listed (New Tab's chooser, All projects' cards and lists,
+ 
+ - **Add to workspace ▸** the other workspaces, and *New workspace…*;
+ - **Move to workspace ▸** the same, removing it from this one;
+-- **Remove from Work…**, with the confirmation of §5.1.
++- **Remove from Work…**, with the confirmation of §5.1: the screen opens on the workspace with that project's removal
++  asked (`/workspaces?w=<w>&remove=<project>`).
++
++These are the app's right-click menu (the browser keeps its own). *New workspace…* opens the screen's new workspace,
++where its projects are picked. A change that is refused says why in the status bar. A project tab's right-click shows
++them as a group of their own, after its tab items.
+ 
+ ### 5.4 *Configure Workspaces…* in the project chooser
+ 
+@@ -285,13 +293,14 @@ from its windows.
+ | | Switcher | Workspaces menu | Adding and removing projects |
+ |---|---|---|---|
+ | **Tab-focused** | the icons at the sidebar's bottom (§4) | yes | the screen, New Tab, right-click |
+-| **Project-focused** | the title bar's switcher, as the webapp | yes | the screen (*Configure Workspaces…*), right-click on All projects |
++| **Project-focused** | the Workspaces menu | yes | the screen (*Configure Workspaces…*), right-click on All projects |
+ | **Webapp** | the title bar's switcher, as now | — (no menu bar) | the screen (*Configure Workspaces…*): known projects only, no folders; right-click on All projects |
+ 
+ - **Project-focused and the webapp work the same** (Hakan, CR-242). Neither has tabs per workspace: switching opens the
+   workspace's last page, as the webapp does now.
+-- **The title bar's switcher** (`WorkspaceSelector.svelte`) gains the workspace's icon and color, for quick switching;
+-  configuring goes through the project chooser's *Configure Workspaces…*.
++- **The webapp's title bar switcher** (`WorkspaceSelector.svelte`) gains the workspace's icon and color, for quick
++  switching; configuring goes through the project chooser's *Configure Workspaces…*. The app's title bar has no
++  switcher in either layout: the sidebar's icons and the Workspaces menu switch.
+ 
+ ## 8. What changes underneath
+ 

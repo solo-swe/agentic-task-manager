@@ -26,6 +26,10 @@
 
 {#snippet notices()}
   {#if notice}<span class="archive-notice" id="archive-notice">{notice}</span>{/if}
+  <!-- A workspace change from a project's right-click refused (ATM-845): why, until the next change -->
+  {#if dashboard.workspaceNotice}<span class="archive-notice" id="workspace-notice" role="alert"
+      >{dashboard.workspaceNotice}</span
+    >{/if}
   {#if problems}<span
       class="archive-notice"
       id="problems-notice"

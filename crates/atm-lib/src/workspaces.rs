@@ -10,8 +10,12 @@ use std::sync::{Arc, Mutex};
 use atm_common::home::state_dir;
 use atm_common::time::{format_iso, now};
 use atm_common::{Error, Result};
-use atm_db::registry::{DEFAULT_WORKSPACE, FileRegistry, read_recent, workspace_ids, write_recent};
+use atm_db::registry::{
+    DEFAULT_WORKSPACE, FileRegistry, move_workspace, ordered_workspace_ids, read_recent,
+    write_recent,
+};
 use atm_db::{OnChange, Subscription};
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::Project;
@@ -53,22 +57,197 @@ impl Workspaces {
         }
     }
 
-    /// Their IDs, `default` first.
+    /// Their IDs, in the user's order (ATM-839): `default` first and the rest sorted, until they are moved.
     #[must_use]
     pub fn ids(&self) -> Vec<String> {
-        workspace_ids(&self.home)
+        ordered_workspace_ids(&self.home)
     }
 
-    /// `{workspaces: [{id, projects: how many}], recent: the one opened last}`.
+    /// `{workspaces: [{id, projects: how many, name?, icon?, color?}], recent: the one opened last}`, in the user's
+    /// order; `name`, `icon` and `color` only when set (ATM-839).
     #[must_use]
     pub fn summary(&self) -> Value {
         let list: Vec<Value> = self
             .ids()
             .iter()
             .filter_map(|id| self.get(id))
-            .map(|w| json!({"id": w.id(), "projects": w.entries().len()}))
+            .map(|w| {
+                let mut entry = json!({"id": w.id(), "projects": w.entries().len()});
+                for (field, value) in w.registry.look() {
+                    entry[field] = value;
+                }
+                entry
+            })
             .collect();
         json!({"workspaces": list, "recent": self.recent()})
+    }
+
+    /// Change how workspace `id` looks (ATM-839): each of `name`, `icon` (one emoji) and `color` (one of
+    /// [`atm_db::registry::WORKSPACE_COLORS`]) given is set, or cleared when empty. `{workspace, name?, icon?, color?}`.
+    ///
+    /// # Errors
+    /// No such workspace, a value that isn't one, the state folder's lock or the file.
+    pub fn edit(
+        &self,
+        id: &str,
+        name: Option<&str>,
+        icon: Option<&str>,
+        color: Option<&str>,
+    ) -> Result<Value> {
+        let look = FileRegistry::workspace(&self.home, id).edit_look(name, icon, color)?;
+        let mut answer = json!({"workspace": id});
+        for (field, value) in look {
+            answer[field] = value;
+        }
+        Ok(answer)
+    }
+
+    /// Move workspace `id` just before `before`, or to the end without one (ATM-839): the order afterwards.
+    ///
+    /// # Errors
+    /// No such workspace, `before` the workspace itself, the state folder's lock or the order's file.
+    pub fn move_before(&self, id: &str, before: Option<&str>) -> Result<Vec<String>> {
+        move_workspace(&self.home, id, before)
+    }
+
+    /// Workspace `id`, or `NotFound` (the app's and the routes' answer for one that isn't there).
+    fn existing(&self, id: &str) -> Result<Arc<Workspace>> {
+        self.get(id)
+            .ok_or_else(|| Error::NotFound("unknown workspace".into()))
+    }
+
+    /// Make a workspace with its look (the app's `create_workspace`, the server's POST; ATM-840, ATM-841):
+    /// `{workspace, created: true, name?, icon?, color?}`. A look atm refuses leaves no workspace behind.
+    ///
+    /// # Errors
+    /// An ID that isn't one, one taken (`Conflict`), a look that isn't one, the state folder's lock or the file.
+    pub fn create_with(&self, new: &NewWorkspace) -> Result<Value> {
+        let id = new.id.as_str();
+        if !self.create(id)? {
+            return Err(Error::Conflict(format!(
+                "there is a workspace {id} already"
+            )));
+        }
+        let mut answer = json!({"workspace": id, "created": true});
+        if new.name.is_some() || new.icon.is_some() || new.color.is_some() {
+            match self.edit(
+                id,
+                new.name.as_deref(),
+                new.icon.as_deref(),
+                new.color.as_deref(),
+            ) {
+                Ok(set) => merge_into(&mut answer, &set),
+                Err(error) => {
+                    let _ = self.delete(id);
+                    return Err(error);
+                }
+            }
+        }
+        Ok(answer)
+    }
+
+    /// Change workspace `id`'s look, its place, or both (the app's `edit_workspace`, the server's PATCH):
+    /// `{workspace, name?, icon?, color?, order?: the order after the move}`.
+    ///
+    /// # Errors
+    /// No such workspace, nothing to change, a look that isn't one, `before` the workspace itself or none, the state
+    /// folder's lock or the files.
+    pub fn change(&self, id: &str, change: &WorkspaceChange) -> Result<Value> {
+        self.existing(id)?;
+        let looks = change.name.is_some() || change.icon.is_some() || change.color.is_some();
+        if !looks && change.order.is_none() {
+            return Err(Error::Invalid(
+                "say what to change: its name, icon, color or order".into(),
+            ));
+        }
+        let mut answer = json!({"workspace": id});
+        if looks {
+            let set = self.edit(
+                id,
+                change.name.as_deref(),
+                change.icon.as_deref(),
+                change.color.as_deref(),
+            )?;
+            merge_into(&mut answer, &set);
+        }
+        if let Some(order) = &change.order {
+            answer["order"] = json!(self.move_before(id, order.before.as_deref())?);
+        }
+        Ok(answer)
+    }
+
+    /// Remove project `project`, by its ID, from workspace `id` only; its folder and tasks stay: `{removed, damaged}`.
+    ///
+    /// # Errors
+    /// No such workspace or project, the state folder's lock or the file.
+    pub fn remove_listed_project(&self, id: &str, project: &str) -> Result<Value> {
+        let found = self.existing(id)?;
+        let entry = found.find(project).ok_or_else(|| {
+            Error::NotFound(format!("no project {project} in the workspace {id}"))
+        })?;
+        found.remove_project(project, &folder(&entry))
+    }
+
+    /// Add to workspace `id` the project `project` of workspace `from` (ATM-840): a project atm knows, named by its ID
+    /// there, never by a path. `{result, project, damaged}`, as [`Workspace::add_project`].
+    ///
+    /// # Errors
+    /// No such workspace or project, a path for a project, the project's folder no longer a project, the state
+    /// folder's lock or the file.
+    pub fn add_known_project(&self, id: &str, from: &str, project: &str) -> Result<Value> {
+        if project.contains(['/', '\\']) || project.starts_with('~') {
+            return Err(Error::Invalid(format!(
+                "{project}: a project is named by its ID, never by a path"
+            )));
+        }
+        let to = self.existing(id)?;
+        let entry = self.existing(from)?.find(project).ok_or_else(|| {
+            Error::NotFound(format!("no project {project} in the workspace {from}"))
+        })?;
+        let path = folder(&entry);
+        to.add_project(Some(&path.to_string_lossy()), &path)
+    }
+
+    /// Add to workspace `id` the project in `folder`, a folder the user picked in the app (ATM-840), checked as
+    /// `atm db init` checks where it runs: an absolute path to a folder, its task folder neither a symlink nor leading
+    /// outside the project (I6). A folder with no project yet answers `{result: "no_project", folder: the project's
+    /// root}`, for the page to offer [`Self::set_up_folder`]; else `{result, project, damaged}`.
+    ///
+    /// # Errors
+    /// No such workspace, not an absolute path to a folder, a symlinked task folder, a project that opted out of the
+    /// dashboard, the state folder's lock or the file.
+    pub fn add_folder(&self, id: &str, folder: &Path) -> Result<Value> {
+        let to = self.existing(id)?;
+        let root = project_folder(folder)?;
+        if !has_task_file(&root) {
+            return Ok(json!({"result": "no_project", "folder": root.to_string_lossy()}));
+        }
+        to.add_project(Some(&folder.to_string_lossy()), folder)
+    }
+
+    /// Set up a project in `folder` (`atm db init`'s work, the project named after its folder) and add it to workspace
+    /// `id` only, the one the user added it to (ATM-840; unlike `atm db init`, it doesn't join `default` too): only
+    /// after the page's confirmation, which names the folder. A folder with a project already is only added.
+    /// `{result, project, damaged, set_up: whether it was set up here}`.
+    ///
+    /// # Errors
+    /// As [`Self::add_folder`], and what setting it up refuses (a store or git error).
+    pub fn set_up_folder(&self, id: &str, folder: &Path) -> Result<Value> {
+        let to = self.existing(id)?;
+        let root = project_folder(folder)?;
+        let set_up = !has_task_file(&root);
+        if set_up {
+            let name = root
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let mut meta = Map::new();
+            meta.insert("project".into(), json!(name));
+            crate::settings::set_up_project(&root, Some(&meta))?;
+        }
+        let mut added = to.add_project(Some(&root.to_string_lossy()), &root)?;
+        added["set_up"] = json!(set_up);
+        Ok(added)
     }
 
     /// The registered projects, in any workspace, whose short name (`meta.key`, ADR-007 §2) is `key` in any case, other
@@ -537,6 +716,81 @@ impl Member {
     }
 }
 
+/// A new workspace (the server's POST body; the app's `create_workspace`): its ID and, when given, its look.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewWorkspace {
+    /// Its ID, a file name.
+    pub id: String,
+    /// The name it shows.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// One emoji.
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// One of the project colors.
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+/// A workspace's change (the server's PATCH body; the app's `edit_workspace`): each of its look given is set, an
+/// empty one cleared; `order` moves it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WorkspaceChange {
+    /// The name it shows.
+    pub name: Option<String>,
+    /// One emoji.
+    pub icon: Option<String>,
+    /// One of the project colors.
+    pub color: Option<String>,
+    /// Where it moves to.
+    pub order: Option<WorkspaceOrder>,
+}
+
+/// Where a workspace moves to: just before `before`, or to the end without one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WorkspaceOrder {
+    /// The workspace it goes before.
+    pub before: Option<String>,
+}
+
+/// A project atm knows, joining a workspace (the server's POST body): its ID in the workspace that lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnownProject {
+    /// The workspace that lists it.
+    pub workspace: String,
+    /// Its ID there.
+    pub project: String,
+}
+
+/// `more`'s fields into `answer`.
+fn merge_into(answer: &mut Value, more: &Value) {
+    if let (Some(to), Some(from)) = (answer.as_object_mut(), more.as_object()) {
+        to.extend(from.iter().map(|(k, v)| (k.clone(), v.clone())));
+    }
+}
+
+/// The project's root for a folder the user picked (ATM-840): it must be an absolute path to a folder, and its task
+/// folder neither a symlink nor leading outside the project (I6), as `atm db init` checks where it runs.
+fn project_folder(folder: &Path) -> Result<PathBuf> {
+    if !folder.is_absolute() || !folder.is_dir() {
+        return Err(Error::Invalid(format!(
+            "{}: not a folder",
+            folder.to_string_lossy()
+        )));
+    }
+    Ok(atm_db::jsongit::paths::find_paths(folder)?.root)
+}
+
+/// Whether the project at `root` has its task file, there or in its main worktree.
+fn has_task_file(root: &Path) -> bool {
+    let tasks = |r: &Path| r.join(atm_common::TASK_DIR).join(atm_common::TASKS_FILE);
+    tasks(root).is_file() || tasks(&atm_db::jsongit::paths::main_worktree(root)).is_file()
+}
+
 /// A project entry's folder.
 #[must_use]
 pub fn folder(entry: &Value) -> PathBuf {
@@ -607,6 +861,20 @@ impl Workspace {
     #[must_use]
     pub fn entries(&self) -> Vec<Value> {
         self.registry.entries()
+    }
+
+    /// Its projects as its file lists them, each with `missing` (no readable task file there now): `{id, name, path,
+    /// missing, …}`. For the Workspaces screen (ATM-844), which lists any workspace's projects: read without the lock,
+    /// never writing, and not opening it (no `recent.json`), unlike [`Self::listing`]'s readers.
+    #[must_use]
+    pub fn members(&self) -> Vec<Value> {
+        self.entries()
+            .into_iter()
+            .map(|mut entry| {
+                entry["missing"] = json!(atm_db::registry::is_missing(&entry));
+                entry
+            })
+            .collect()
     }
 
     /// Its file's stamp: it changes when the list does.
@@ -1048,6 +1316,258 @@ mod tests {
         );
         // Asked again with nothing changed: the same list, from the summaries kept
         assert_eq!(workspace.listing().projects(), projects);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// A folder with a project in it, `{meta: {id, project}}` and no tasks, not in git.
+    fn a_project(home: &Path, name: &str) -> PathBuf {
+        let folder = home.join(name);
+        let file = folder.join(atm_common::TASK_DIR).join("tasks.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(
+            &file,
+            json!({"meta": {"id": format!("{name}-id"), "project": name}, "tasks": []}).to_string(),
+        )
+        .unwrap();
+        folder
+    }
+
+    fn ids_in(workspace: &Workspace) -> Vec<String> {
+        workspace
+            .entries()
+            .iter()
+            .filter_map(|e| e["id"].as_str().map(String::from))
+            .collect()
+    }
+
+    /// ATM-840: a project atm knows joins another workspace by its ID there; an unknown workspace or project is refused
+    #[test]
+    fn a_known_project_joins_another_workspace_by_its_id() {
+        let home = state("known");
+        let workspaces = Workspaces::at(&home);
+        let app = a_project(&home, "app");
+        workspaces
+            .default_workspace()
+            .add_project(Some(&app.to_string_lossy()), &home)
+            .unwrap();
+        workspaces.create("work").unwrap();
+        let added = workspaces
+            .add_known_project("work", "default", "app-id")
+            .unwrap();
+        assert_eq!(added["result"], json!("added"), "{added}");
+        assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
+        // Again: already there
+        let again = workspaces
+            .add_known_project("work", "default", "app-id")
+            .unwrap();
+        assert_ne!(again["result"], json!("added"), "{again}");
+        assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
+        // A path for a project is never taken (ATM-841)
+        for path in ["/Users/ana/app", "../app", "~/app", "C:\\app"] {
+            assert!(
+                matches!(
+                    workspaces.add_known_project("work", "default", path),
+                    Err(Error::Invalid(_))
+                ),
+                "{path}"
+            );
+        }
+        for (to, from, project) in [
+            ("nope", "default", "app-id"),
+            ("work", "nope", "app-id"),
+            ("work", "default", "nope"),
+        ] {
+            assert!(
+                matches!(
+                    workspaces.add_known_project(to, from, project),
+                    Err(Error::NotFound(_))
+                ),
+                "{to} {from} {project}"
+            );
+        }
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// ATM-840, ATM-841: a workspace made with its look (none left behind when the look is refused, a taken ID a
+    /// conflict), changed in look and place (nothing to change, an unknown one, refused), a listed project removed by
+    /// its ID
+    #[test]
+    fn a_workspace_is_made_with_its_look_changed_and_loses_a_project_by_its_id() {
+        let home = state("look");
+        let workspaces = Workspaces::at(&home);
+        let new = |id: &str, color: Option<&str>| NewWorkspace {
+            id: id.into(),
+            name: Some("Home".into()),
+            icon: Some("🏠".into()),
+            color: color.map(String::from),
+        };
+        assert_eq!(
+            workspaces.create_with(&new("home", Some("green"))).unwrap(),
+            json!({"workspace": "home", "created": true, "name": "Home", "icon": "🏠", "color": "green"})
+        );
+        assert!(matches!(
+            workspaces.create_with(&new("home", None)),
+            Err(Error::Conflict(_))
+        ));
+        assert!(workspaces.create_with(&new("odd", Some("teal"))).is_err());
+        assert!(workspaces.get("odd").is_none(), "no workspace left behind");
+        // Its look and place
+        let moved = workspaces
+            .change(
+                "home",
+                &WorkspaceChange {
+                    color: Some(String::new()),
+                    order: Some(WorkspaceOrder {
+                        before: Some("default".into()),
+                    }),
+                    ..WorkspaceChange::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(moved["order"], json!(["home", "default"]), "{moved}");
+        assert_eq!(moved.get("color"), None, "{moved}");
+        for (id, change) in [
+            ("home", WorkspaceChange::default()),
+            (
+                "nope",
+                WorkspaceChange {
+                    name: Some("N".into()),
+                    ..WorkspaceChange::default()
+                },
+            ),
+        ] {
+            assert!(workspaces.change(id, &change).is_err(), "{id}");
+        }
+        // A listed project removed by its ID; an unknown one, or an unknown workspace, refused
+        let app = a_project(&home, "app");
+        workspaces.add_folder("home", &app).unwrap();
+        assert_eq!(ids_in(&workspaces.get("home").unwrap()), vec!["app-id"]);
+        let removed = workspaces.remove_listed_project("home", "app-id").unwrap();
+        assert_eq!(removed["removed"]["id"], json!("app-id"));
+        assert_eq!(
+            ids_in(&workspaces.get("home").unwrap()),
+            Vec::<String>::new()
+        );
+        for (w, p) in [("home", "app-id"), ("nope", "app-id")] {
+            assert!(matches!(
+                workspaces.remove_listed_project(w, p),
+                Err(Error::NotFound(_))
+            ));
+        }
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// ATM-840: a folder the user picked joins with its project; one without a project says so and is added only once
+    /// set up there, named after its folder, in that workspace only (not `default` too); a folder already set up is
+    /// only added
+    #[test]
+    fn a_picked_folder_joins_or_says_it_has_no_project_until_set_up() {
+        let home = state("folder");
+        let workspaces = Workspaces::at(&home);
+        workspaces.create("work").unwrap();
+        let app = a_project(&home, "app");
+        let added = workspaces.add_folder("work", &app).unwrap();
+        assert_eq!(added["result"], json!("added"), "{added}");
+        // A folder in the project: its project
+        std::fs::create_dir_all(app.join("src")).unwrap();
+        assert_ne!(
+            workspaces.add_folder("work", &app.join("src")).unwrap()["result"],
+            json!("no_project")
+        );
+        assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
+        // No project: said so, nothing written
+        let plain = home.join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        let none = workspaces.add_folder("work", &plain).unwrap();
+        assert_eq!(
+            none,
+            json!({"result": "no_project", "folder": plain.to_string_lossy()})
+        );
+        assert!(!plain.join(atm_common::TASK_DIR).exists());
+        assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
+        // Set up there: a project named after the folder, with keys, in the workspace only
+        let set = workspaces.set_up_folder("work", &plain).unwrap();
+        assert_eq!(
+            (&set["result"], &set["set_up"]),
+            (&json!("added"), &json!(true)),
+            "{set}"
+        );
+        let data: Value = serde_json::from_str(
+            &std::fs::read_to_string(plain.join(atm_common::TASK_DIR).join("tasks.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(data["meta"]["project"], json!("plain"));
+        assert!(data["meta"]["id"].as_str().is_some_and(|id| !id.is_empty()));
+        assert_eq!(data["meta"]["key"], json!("PLAIN"), "{data}");
+        let id = data["meta"]["id"].as_str().unwrap().to_string();
+        assert!(ids_in(&workspaces.get("work").unwrap()).contains(&id));
+        assert!(!ids_in(&workspaces.default_workspace()).contains(&id));
+        // A folder with a project: only added, its data untouched
+        let before =
+            std::fs::read_to_string(app.join(atm_common::TASK_DIR).join("tasks.json")).unwrap();
+        let again = workspaces.set_up_folder("work", &app).unwrap();
+        assert_eq!(again["set_up"], json!(false), "{again}");
+        assert_eq!(
+            std::fs::read_to_string(app.join(atm_common::TASK_DIR).join("tasks.json")).unwrap(),
+            before
+        );
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// ATM-840: what a picked folder can't be, refused before anything is written: a relative path, a file, a folder
+    /// that isn't there, a symlinked task folder (I6), an unknown workspace
+    #[test]
+    fn a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused() {
+        let home = state("refused");
+        let workspaces = Workspaces::at(&home);
+        workspaces.create("work").unwrap();
+        let file = home.join("file.txt");
+        std::fs::write(&file, "text").unwrap();
+        let app = a_project(&home, "app");
+        for folder in [
+            PathBuf::from("relative/app"),
+            file.clone(),
+            home.join("gone"),
+        ] {
+            for result in [
+                workspaces.add_folder("work", &folder),
+                workspaces.set_up_folder("work", &folder),
+            ] {
+                assert!(
+                    matches!(result, Err(Error::Invalid(_))),
+                    "{folder:?}: {result:?}"
+                );
+            }
+        }
+        #[cfg(unix)]
+        {
+            let linked = home.join("linked");
+            std::fs::create_dir_all(&linked).unwrap();
+            std::os::unix::fs::symlink(
+                app.join(atm_common::TASK_DIR),
+                linked.join(atm_common::TASK_DIR),
+            )
+            .unwrap();
+            for result in [
+                workspaces.add_folder("work", &linked),
+                workspaces.set_up_folder("work", &linked),
+            ] {
+                let message = format!("{result:?}");
+                assert!(result.is_err() && message.contains("symlink"), "{message}");
+            }
+        }
+        assert!(matches!(
+            workspaces.add_folder("nope", &app),
+            Err(Error::NotFound(_))
+        ));
+        assert!(matches!(
+            workspaces.set_up_folder("nope", &app),
+            Err(Error::NotFound(_))
+        ));
+        assert_eq!(
+            ids_in(&workspaces.get("work").unwrap()),
+            Vec::<String>::new()
+        );
         std::fs::remove_dir_all(&home).unwrap();
     }
 

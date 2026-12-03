@@ -125,8 +125,8 @@ fn route<'a>(
     })
 }
 
-/// The body, when it is an object: a list would fill a request's fields in order
-fn object(body: Value) -> atm_common::Result<Value> {
+/// The body, when it is an object: a list would fill a request's fields in order (the workspaces' changes too)
+pub(super) fn object(body: Value) -> atm_common::Result<Value> {
     if body.is_object() {
         Ok(body)
     } else {

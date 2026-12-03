@@ -1,0 +1,208 @@
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index cc760202..f528554d 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -775,8 +775,11 @@
+   // Submit: a summary and a decision
+   let submitting = $state(false);
+   let summary = $state('');
++  /** A decision of the user's sent and not yet seen back: only then does the summary box start empty */
++  let decided = false;
+   function submit(decision: 'approve' | 'request_changes' | 'comment') {
+     if (decision === 'approve' && approveBlocked) return;
++    decided = true;
+     onsubmit(decision, summary.trim());
+     submitting = false;
+   }
+@@ -801,12 +804,14 @@
+     if (submitting || poking || summary || pokeText) park(shownOn, parkedAs, { submitting, summary, poking, pokeText });
+   });
+ 
+-  // A decision made (the review's `updated` moves): the summary box starts empty; a refresh that changed nothing else
+-  // keeps what is being written
++  // The user's decision made (sent, then the review's `updated` moves): the summary box starts empty. Anything else that
++  // moves it (an agent's reply, a new round) keeps what is being written (ATM-863)
+   let updatedAt = untrack(() => review.updated);
+   $effect(() => {
+     if (review.updated === updatedAt) return;
+     updatedAt = review.updated;
++    if (!decided) return;
++    decided = false;
+     summary = '';
+   });
+ 
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index bd090cd3..426f9e88 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -641,6 +641,77 @@ test.describe('the dashboard in the atm app', () => {
+     }
+   });
+ 
++  // ATM-863 (inbox IN-20): tab-focused, the Submit review form opened from the title bar closed again at once
++  test('tab-focused, the Submit review form opened from the title bar stays open until it is used @webkit', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'tab' });
++    tasksServer.use('standard');
++    const header = {
++      id: 'r2',
++      reference: 'CR-2',
++      number: 2,
++      title: 'Trim the names',
++      status: 'waiting',
++      tasks: [],
++      author: 'claude:a',
++      reviewers: [],
++      created: '2026-11-17T10:00:00Z',
++      updated: '2026-11-17T10:00:00Z',
++    };
++    tasksServer
++      .setReviews({ reviews: [{ review: header, branch: null, chains: 0, open: 0, needs_you: true }], you: 'Ana' })
++      .setReview('CR-2', {
++        review: header,
++        summary: '',
++        branch: null,
++        rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
++        chains: [],
++        view: { round: 1, against: null, files: [] },
++        needs_you: true,
++        you: 'Ana',
++      });
++    await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2`);
++    const bar = page.locator('#app-titlebar');
++    await bar.getByRole('button', { name: 'Other decisions' }).click();
++    const form = page.locator('section.review-submit[aria-label="Submit"]');
++    await expect(form).toBeVisible();
++    // Still there a moment later, and its summary box takes typing
++    await page.waitForTimeout(300);
++    await expect(form).toBeVisible();
++    await page.locator('#review-summary-body').fill('Looks good');
++    await expect(page.locator('#review-summary-body')).toHaveValue('Looks good');
++    await expect(form).toBeVisible();
++    // An agent's reply arrives meanwhile (the page as atm then serves it, asked again): the form and its text stay
++    tasksServer.setReview('CR-2', {
++      review: { ...header, updated: '2026-11-17T11:00:00Z' },
++      summary: '',
++      branch: null,
++      rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
++      chains: [],
++      view: { round: 1, against: null, files: [] },
++      needs_you: true,
++      you: 'Ana',
++    });
++    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
++    await page.waitForTimeout(500);
++    await expect(form).toBeVisible();
++    await expect(page.locator('#review-summary-body')).toHaveValue('Looks good');
++    // Visible to the eye: inside the window, under the bar, not clipped away
++    const box = (await form.boundingBox())!;
++    const barBox = (await bar.boundingBox())!;
++    expect(box.y).toBeGreaterThanOrEqual(barBox.y);
++    expect(box.height).toBeGreaterThan(80);
++    expect(
++      await form.evaluate((el) => {
++        const r = el.getBoundingClientRect();
++        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
++        return !!hit && el.contains(hit);
++      }),
++    ).toBe(true);
++  });
++
+   test('a Submit review form left open is there again on its tab; Settings stays open across a switch', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index 2062e051..9ae3f347 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -2753,6 +2753,69 @@ test.describe('the diff viewer on a review’s page', () => {
+       .toMatchObject({ method: 'POST', path: '/CR-2/decisions', body: { decision: 'comment' } });
+   });
+ 
++  // ATM-863 (inbox IN-20): tab-focused, with drafts written, Submit review opened its form and it closed at once
++  test('tab-focused, with drafts, Submit review in the title bar opens its form and it stays open @webkit', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'tab' });
++    const draft = {
++      id: 'd1',
++      at: '2026-11-19T10:00:00Z',
++      body: 'Later, maybe.',
++      kind: 'comment',
++      path: 'src/a.rs',
++      lines: [2, 2],
++      side: 'new',
++      quote: 'line 2',
++      round: 3,
++      placed: [2, 2],
++      drifted: null,
++    };
++    await openReviews(page, tasksServer);
++    tasksServer.setReview('CR-2', reviewPage({ drafts: [draft] }));
++    await page.goto(reviewPath(tasksServer, '/CR-2'));
++    await expect(page.locator('#review-pending')).toHaveText('1');
++    const toggle = page.locator('#app-titlebar .review-submit-toggle');
++    await toggle.click();
++    const form = page.locator('section.review-submit[aria-label="Submit"]');
++    await expect(form).toBeVisible();
++    await page.waitForTimeout(500);
++    await expect(form).toBeVisible();
++    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
++    await page.locator('#review-summary-body').fill('Two notes.');
++    // An agent's reply arrives: the form, its summary and the draft count stay
++    const commentsTab = page.getByRole('tab', { name: /^Comments/ });
++    const before = await commentsTab.getAttribute('aria-label');
++    const replied = reviewPage({ drafts: [draft] });
++    tasksServer.setReview('CR-2', {
++      ...replied,
++      review: { ...replied.review, updated: '2026-11-19T11:00:00Z' },
++      chains: [
++        ...replied.chains,
++        {
++          id: 't9',
++          anchor: { round: 3, path: 'src/a.rs', side: 'new', lines: [30, 30], quote: 'line 30' },
++          comments: [{ ...comment('c9', 'Done, see round 4'), author: 'claude:a' }],
++          placed: [30, 30],
++          drifted: null,
++        },
++      ],
++    });
++    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
++    await expect(commentsTab).not.toHaveAttribute('aria-label', before ?? '');
++    await expect(form).toBeVisible();
++    await expect(page.locator('#review-summary-body')).toHaveValue('Two notes.');
++    await page.locator('[data-decision="comment"]').click();
++    await expect
++      .poll(() => tasksServer.reviewChanges.at(-1))
++      .toMatchObject({
++        method: 'submit_review_decision',
++        path: 'CR-2',
++        body: { decision: { decision: 'comment', body: 'Two notes.' } },
++      });
++  });
++
+   test('a press on a line number picks it, Shift-press extends the pick; Escape drops it', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/unit/ReviewPage.component.test.ts b/dashboard/tests/unit/ReviewPage.component.test.ts
+index d8032cc3..4c67af8b 100644
+--- a/dashboard/tests/unit/ReviewPage.component.test.ts
++++ b/dashboard/tests/unit/ReviewPage.component.test.ts
+@@ -963,6 +963,14 @@ describe('ReviewPage: submit', () => {
+     // The same review, asked for again: a new object, nothing changed
+     await rerender({ page: open() });
+     expect(screen.getByLabelText('Summary')).toHaveValue('Half written');
++    // ATM-863: someone else's change moves `updated` (an agent's reply): what is being written stays
++    const replied = open();
++    replied.review = { ...replied.review, updated: '2026-11-17T10:30:00Z' };
++    await rerender({ page: replied });
++    expect(screen.getByLabelText('Summary')).toHaveValue('Half written');
++    // The user's own decision sent, then seen back: it starts empty
++    await fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
++    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+     const decided = open();
+     decided.review = { ...decided.review, updated: '2026-11-17T11:00:00Z' };
+     await rerender({ page: decided });

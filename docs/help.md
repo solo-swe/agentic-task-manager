@@ -3,7 +3,8 @@ This dashboard shows the tasks of every project you use atm in, from each projec
 reloads every 5 seconds while agents work through the tasks (and does nothing when nothing changed). It only reads the
 files; agents and the `atm` command change them.
 
-Jump to: [your projects](#your-projects), [the sidebar and tabs](#the-sidebar-and-tabs), [the views](#views),
+Jump to: [your projects](#your-projects), [workspaces](#workspaces), [layouts and tabs in the app](#layouts-and-tabs-in-the-app),
+[the views](#views),
 [filters and saved views](#filters-and-saved-views),
 [statuses](#statuses-and-kinds), [waiting on you](#waiting-on-you), [priorities and labels](#priorities-and-labels),
 [the task details](#the-task-details), [documents](#documents), [workflows and stages](#workflows-and-stages),
@@ -12,37 +13,78 @@ Jump to: [your projects](#your-projects), [the sidebar and tabs](#the-sidebar-an
 
 ## Your projects
 
-- **Choosing a project:** in the atm app, the sidebar's top (below); in a browser, the arrow next to the title. Type to
+- **Choosing a project:** the chevron next to the title (in the app, the tab's; tab-focused, New Tab's chooser). Type to
   filter the list; a bar shows each project's progress and a badge counts what waits for you.
 - **All projects** (first in that list) shows a card per project: its progress, the sprint it is in, the agents at
   work, what needs you and when it last moved. Click a card to open the project, or its "need you" to see those tasks
   on its board. **Hide inactive projects** hides projects with nothing open and nothing done in the last two weeks.
-- A project appears here once atm has run in it. Projects are grouped in **workspaces**: `atm workspace projects`
-  lists a workspace's projects, `atm workspace remove-project` takes one off, and `atm workspace create` makes another
-  workspace.
+- A project appears here once atm has run in it. Projects are grouped in **workspaces** (below).
 - Updating atm (with Homebrew, or the app's own update) updates this dashboard: when a new version is ready, a bar
   offers to reload.
 
-## The sidebar and tabs
+## Workspaces
 
-In the atm app, the sidebar is where places start, and each tab is a place you move around in:
+A workspace is a set of projects you look at together, such as *Work* and *Home*, each with its own icon and color.
+**default** is always there and can't be deleted; a project can be in several workspaces. All projects, New Tab's list
+and search cover the workspace shown.
 
-- **The scope**, at the sidebar's top: **All projects** or one project. Choosing one changes the sidebar only, never
-  the tab you are in; switching to a tab of another project chooses that project.
-- **Its items** open that scope's pages, each in a new tab: **Overview**, **Inbox** (things you noted for later, with
-  a count of new ones), **Tasks**, **Code Reviews** (with a count of those waiting on you), **Documents** and
-  **Analysis**. All projects has Overview, Tasks, Code Reviews and Analysis. ⌘-click opens one in the background;
-  right-click offers Open in New Tab, Open in New Window and Copy Link.
-- **Hidden** (the sidebar button, or View ▸ Show Sidebar), the sidebar leaves a thin rail of its items' icons; point at
-  it to see the whole sidebar over the page.
-- **+** (or ⌘T) opens a new tab on a chooser: a scope on the left, its items on the right. The arrow keys move, typing
-  filters the projects, Enter opens.
+- **Switching:** in the atm app, the **Workspaces** menu, in either layout. Tab-focused, also the icons at the
+  sidebar's bottom: click one, or swipe sideways with two fingers on the sidebar; hover one to see what waits for you
+  there. With the sidebar hidden, its rail shows the current workspace's icon. In a browser, the switcher next to the
+  project chooser.
+- **Each workspace keeps its own tabs** in the app: switching shows the other workspace's tabs as you left them and
+  closes nothing. Pinned tabs belong to the workspace, so every window shows the same ones; open tabs belong to the
+  window.
+- **The Workspaces screen** lists every workspace and shows the selected one. Open it from the Workspaces menu,
+  **Configure Workspaces…** at the end of the project chooser, **+** after the sidebar's icons (a new workspace) or the
+  right-click on an icon (**Edit**, **Move left / right**, **Delete**). There you can:
+  - make a new workspace: its name, then the icon and color it suggests or your own;
+  - rename it, change its icon and color, and drag the list to change the order the switcher shows;
+  - **Add project…**: one atm knows already, or, in the app, a folder (set up as a project there if it has none,
+    after you confirm);
+  - **Remove** a project from the workspace (its tabs there close), or, in the app, **Remove missing projects** (those
+    whose folder is gone);
+  - **Delete** a workspace (not default): its tabs close. Removing and deleting never touch a project's folder or tasks,
+    nor the other workspaces it is in.
+- **A project's right-click** in the app (on New Tab's list, All projects' cards and a project's tab): **Add to
+  workspace ▸**, **Move to workspace ▸** and **Remove from <workspace>…**. New Tab's list ends with **Add project…**.
+- **On the command line:** `atm workspace create`, `edit` (name, icon and color), `move`, `add-project`,
+  `remove-project`, `projects` and `prune`.
+
+## Layouts and tabs in the app
+
+The atm app has two layouts; choose one in **Settings ▸ Layout**. It applies at once, with the same tabs, and is
+kept. A browser always shows the project-focused one, without the app's tabs.
+
+**Project-focused** (the default) is the browser's page in the app's window:
+
+- **The tabs** are in the title bar. Each shows one project, or **All projects**: the chevron next to its name
+  changes which, and the project's pages are tabs under it: **Overview**, **Inbox** (things you noted for later, with a
+  count of new ones), **Tasks**, **Code Reviews** (with a count of those waiting on you), **Documents** and
+  **Analysis**. All projects has Overview, Tasks, Code Reviews and Analysis.
+- **+** (or ⌘T) opens a tab on All projects. A task's details and a document open over the page.
+- **Pin** a tab (right-click ▸ Pin) to keep it first in the strip, as its icon.
+
+**Tab-focused** puts the tabs in a sidebar, the window's full height, and gives the page the rest:
+
+- **New Tab** at the top opens a chooser: a project (or All projects) on the left, its pages on the right. The arrow
+  keys move, typing filters the projects, Enter opens.
+- **Pinned** tabs come next, then the **Open** ones. Drag a row to reorder it, or between the two to pin or unpin it;
+  × closes one. Open tabs close when the app quits; pinned ones come back.
+- **The title bar** carries the tab's search, counts and actions, so the page starts right under it. A task and a
+  document open as pages of their own in the tab; Back returns to where you were.
+- **Hidden** (the sidebar button, or View ▸ Show Sidebar), the sidebar leaves a thin rail of icons; point at it to see
+  the whole sidebar over the page.
+- At the sidebar's bottom, the **workspaces** (above).
+
+In both layouts:
+
 - **A tab's title** says its project and page, such as *ATM - Tasks* or *All - Code Reviews*; a review or a document
   open in it names itself (*ATM - CR-134*).
 - **Each tab keeps its own history:** a link opens in the same tab, and Back and Forward (the arrows in the title bar,
-  ⌘[ and ⌘]) walk that tab's pages.
-
-In a browser there is no sidebar: the same items are the tabs under the title bar.
+  ⌘[ and ⌘]) walk that tab's pages. ⌘-click opens a link in a new tab in the background; right-click offers Open in
+  New Tab, Open in New Window and Copy Link.
+- **Each workspace has its own tabs** (above).
 
 ## The top bar
 

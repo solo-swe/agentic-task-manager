@@ -4,19 +4,24 @@
   // tabs, a line, the Open ones. A row is a tab: its page's icon and title, its project's color at its left edge, the
   // page's badge, × on hover; a click shows it, a drag moves it within its section or into the other, a right-click has
   // its menu (Pin or Unpin among it; ui/AppContextMenu). Pinned takes at most half the height, then scrolls itself; Open
-  // scrolls in the rest. Hidden, it leaves a rail of the tabs' icons (ATM-771): pointing at it shows the sidebar over the
-  // page. Its edge resizes it, kept in the preferences, as is whether it is shown.
+  // scrolls in the rest. At its bottom, the workspaces' switcher (ATM-843); a two-finger swipe sideways on it switches
+  // too. Hidden, it leaves a rail of the tabs' icons (ATM-771), the workspace's mark at its bottom: pointing at it shows
+  // the sidebar over the page. Its edge resizes it, kept in the preferences, as is whether it is shown.
   import { onMount } from 'svelte';
   import { appShell, onBarMouseDown, type AppShell } from '../api/shell';
   import { appTabs, tabProject, type AppTab } from '../app-tabs.svelte';
   import { tabTitle, type ProjectNaming } from '../places';
   import { getPref, setPref } from '../prefs';
   import { projectColor, projectColors } from '../project-colors';
+  import { monogram } from '../projects';
   import { dashboard } from '../state.svelte';
   import { tabActions } from '../tab-actions';
   import { tabBadge, tabSections } from '../tab-rows';
   import { TAB_ID_PREFIX } from '../context-menus';
   import Icon from '../ui/Icon.svelte';
+  import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
+  import { neighbor, Swipe } from '../workspaces/switcher';
+  import WorkspaceSwitcher from '../workspaces/WorkspaceSwitcher.svelte';
   import HistoryArrows from './HistoryArrows.svelte';
   import SidebarToggle from './SidebarToggle.svelte';
 
@@ -69,7 +74,25 @@
     }
   }
 
-  const sections = $derived(tabSections(appTabs.tabs));
+  // The workspace's tabs, as the window shows them (ATM-842)
+  const sections = $derived(tabSections(appTabs.shown));
+  const currentWorkspace = $derived(
+    dashboard.workspaces.find((w) => w.id === dashboard.workspace) ?? { id: dashboard.workspace, projects: 0 },
+  );
+
+  // A two-finger swipe sideways on the sidebar switches to the next workspace or the one before (ATM-843), once per
+  // swipe, not past either end
+  const swipe = new Swipe();
+  function onwheel(e: WheelEvent) {
+    const step = swipe.push(e.deltaX, e.deltaY, e.timeStamp);
+    if (!step) return;
+    const to = neighbor(
+      dashboard.workspaces.map((w) => w.id),
+      dashboard.workspace,
+      step,
+    );
+    if (to) dashboard.openWorkspace(to);
+  }
   // Each project's color, as All projects' board gives it (ATM-795): the mark at a row's left edge
   const colors = $derived(
     projectColors(
@@ -84,6 +107,12 @@
     return listed ? { key: listed.summary?.key, name: dashboard.nameOf(id) ?? listed.name } : undefined;
   }
   const shownOf = (tab: AppTab) => tabTitle(tab.address, naming);
+  /** The project a tab shows when the workspace shown doesn't list it (a link followed from another workspace's
+   * project, ATM-845): its row shows the project's own mark, and its right-click offers to add it */
+  function foreignOf(tab: AppTab): string | null {
+    const id = tabProject(tab.address);
+    return id !== null && dashboard.projectsLoaded && !dashboard.projects.some((p) => p.id === id) ? id : null;
+  }
   function colorOf(tab: AppTab): string | undefined {
     const id = tabProject(tab.address);
     const index = id === null ? undefined : colors.get(id);
@@ -228,6 +257,7 @@
       {@const shown = shownOf(tab)}
       {@const badge = tabBadge(tab.address, dashboard.projects)}
       {@const color = colorOf(tab)}
+      {@const foreign = foreignOf(tab)}
       {@const active = tab.id === appTabs.active}
       <div
         class="app-sidebar-tab"
@@ -254,7 +284,15 @@
           onpointerdown={(e) => onrowpointerdown(e, tab)}
         ></button>
         {#if color}<span class="app-sidebar-tab-mark" aria-hidden="true"></span>{/if}
-        <span class="app-sidebar-icon"><Icon name={shown.icon} size={16} /></span>
+        {#if foreign}
+          <span
+            class="app-sidebar-foreign"
+            title="{foreign} isn’t in {workspaceName(currentWorkspace)}: right-click to add it"
+            >{monogram(foreign)}</span
+          >
+        {:else}
+          <span class="app-sidebar-icon"><Icon name={shown.icon} size={16} /></span>
+        {/if}
         <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label">{shown.title}</span>
         {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
         <button
@@ -313,10 +351,14 @@
           </ul>
         {/if}
       {/each}
+      <!-- The workspace shown, at the rail's bottom (ATM-843) -->
+      <span class="app-sidebar-rail-workspace" id="app-sidebar-rail-workspace" title={workspaceName(currentWorkspace)}
+        ><WorkspaceMark workspace={currentWorkspace} size={22} /></span
+      >
     </nav>
   {/if}
   {#if dashboard.sidebarOpen || peeking}
-    <nav class="app-sidebar" class:peeking id="app-sidebar" aria-label="Tabs" style:width="{width}px">
+    <nav class="app-sidebar" class:peeking id="app-sidebar" aria-label="Tabs" style:width="{width}px" {onwheel}>
       <!-- Its top strip, the title bar's height (T-535): room for macOS's traffic lights, then the sidebar button,
            Back and Forward (Hakan, ATM-833); its free space drags the window, as the title bar's does -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -339,6 +381,8 @@
       {@render section(sections.pinned, true, 'Pinned tabs', 'app-sidebar-pinned')}
       <h2 class="app-sidebar-heading open" id="app-sidebar-open-heading">Open</h2>
       {@render section(sections.open, false, 'Open tabs', 'app-sidebar-open')}
+      <!-- The workspaces, at its bottom (ATM-843): its padding and the row's own leave the rest for the marks -->
+      <WorkspaceSwitcher width={width - 24} />
       <!-- The edge: drag it, or focus it and use the arrows, to resize -->
       <button
         class="app-sidebar-edge"
@@ -426,6 +470,13 @@
   }
   .app-sidebar-rail-item.current {
     color: var(--accent);
+  }
+  /* The workspace shown, at the rail's bottom (ATM-843) */
+  .app-sidebar-rail-workspace {
+    border-top: 1px solid var(--border);
+    display: inline-flex;
+    margin-top: auto;
+    padding-top: var(--space-3);
   }
   /* Its badge on the icon's corner */
   .app-sidebar-rail-badge {
@@ -571,6 +622,20 @@
   }
   .app-sidebar-tab.current .app-sidebar-icon {
     color: var(--accent);
+  }
+  /* A project the workspace doesn't list: its own mark, dashed, in the icon's place (ATM-845) */
+  .app-sidebar-foreign {
+    align-items: center;
+    border: 1px dashed var(--text-muted);
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    display: inline-flex;
+    flex: none;
+    font-size: var(--text-2xs);
+    font-weight: 600;
+    height: 16px;
+    justify-content: center;
+    width: 16px;
   }
   .app-sidebar-name {
     min-width: 0;

@@ -1,0 +1,2515 @@
+diff --git a/app/src-tauri/build.rs b/app/src-tauri/build.rs
+index 63737bd0..d186af53 100644
+--- a/app/src-tauri/build.rs
++++ b/app/src-tauri/build.rs
+@@ -18,6 +18,7 @@ fn main() {
+         "version",
+         "list_workspaces",
+         "list_projects",
++        "workspace_members",
+         "search",
+         "project_tasks",
+         "project_stats",
+diff --git a/app/src-tauri/capabilities/main.json b/app/src-tauri/capabilities/main.json
+index 43d8e6c3..bf0984ff 100644
+--- a/app/src-tauri/capabilities/main.json
++++ b/app/src-tauri/capabilities/main.json
+@@ -7,6 +7,7 @@
+     "allow-version",
+     "allow-list-workspaces",
+     "allow-list-projects",
++    "allow-workspace-members",
+     "allow-search",
+     "allow-project-tasks",
+     "allow-project-stats",
+diff --git a/app/src-tauri/src/commands/reads.rs b/app/src-tauri/src/commands/reads.rs
+index 74ffb343..6ab8dbdb 100644
+--- a/app/src-tauri/src/commands/reads.rs
++++ b/app/src-tauri/src/commands/reads.rs
+@@ -48,6 +48,15 @@ pub fn projects_of(workspaces: &Workspaces, w: &str) -> Result<Value, AppError>
+     Ok(json!({"projects": found.listing().projects()}))
+ }
+ 
++/// `GET /api/v2/workspaces/<w>/members` (ATM-844): its projects as its file lists them, each with `missing`, for the
++/// Workspaces screen; it doesn't open the workspace.
++///
++/// # Errors
++/// No such workspace.
++pub fn members_of(workspaces: &Workspaces, w: &str) -> Result<Value, AppError> {
++    Ok(json!({"members": workspace(workspaces, w)?.members()}))
++}
++
+ /// [`projects_of`] for a reload (ATM-768): none when `known` is still the tag of what the list depends on (the
+ /// listing's stamp, as the route's `ETag`), and then the list isn't worked out.
+ ///
+@@ -316,6 +325,19 @@ pub async fn list_projects(
+     fresh_projects(&state.workspaces, &workspace, known.as_deref())
+ }
+ 
++/// A workspace's projects as its file lists them (ATM-844), without opening it.
++///
++/// # Errors
++/// No such workspace.
++#[tauri::command]
++#[specta::specta]
++pub async fn workspace_members(
++    state: State<'_, AppState>,
++    workspace: String,
++) -> Result<Json, AppError> {
++    members_of(&state.workspaces, &workspace).map(Json)
++}
++
+ /// Search a workspace's projects' tasks.
+ ///
+ /// # Errors
+diff --git a/app/src-tauri/src/integration_tests.rs b/app/src-tauri/src/integration_tests.rs
+index 7f1435b6..34193025 100644
+--- a/app/src-tauri/src/integration_tests.rs
++++ b/app/src-tauri/src/integration_tests.rs
+@@ -4,8 +4,8 @@
+ 
+ use super::commands::{
+     AppError, Fresh, ReviewFilters, TaskFilters, claims_of, document_of, documents_of, file_of,
+-    fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, projects_of, review_of,
+-    reviews_of, search_in, stats_of, tasks_of, workspaces_of, worktrees_of,
++    fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, members_of, projects_of,
++    review_of, reviews_of, search_in, stats_of, tasks_of, workspaces_of, worktrees_of,
+ };
+ use super::*;
+ use serde_json::{Value, json};
+@@ -250,6 +250,15 @@ fn each_command_answers_what_its_rest_route_does() {
+     let listed = projects_of(&workspaces, "work").expect("the projects");
+     assert_eq!(listed["projects"][0]["missing"], json!(false), "{listed}");
+     assert_eq!(ok(rest(&home, &format!("{v2}/projects"), "")), listed);
++    // A workspace's members (ATM-844): the same answer, and neither opens it
++    let recent = workspaces.recent();
++    let members = members_of(&workspaces, "work").expect("the members");
++    assert_eq!(members["members"][0]["id"], json!("abcd1234"), "{members}");
++    assert_eq!(ok(rest(&home, &format!("{v2}/members"), "")), members);
++    workspaces.opened("default").expect("recent.json");
++    let _ = members_of(&workspaces, "work");
++    let _ = rest(&home, &format!("{v2}/members"), "");
++    assert_eq!(workspaces.recent(), "default", "was {recent}");
+     let found = search_in(&workspaces, "work", "needle").expect("the search");
+     assert_eq!(found, json!({"abcd1234": ["T-1"]}));
+     assert_eq!(ok(rest(&home, &format!("{v2}/search"), "q=needle")), found);
+@@ -333,6 +342,7 @@ fn each_command_answers_what_its_rest_route_does() {
+ 
+ /// Each read command, its arguments, and what the plain function behind it answers (for a state folder made by
+ /// `a_state_with_a_project`, its commit `head`); `list_projects` last, as it opens `work`
++#[allow(clippy::too_many_lines)] // reason: one entry per read command, the table growing with them
+ fn expected_answers(
+     workspaces: &atm_lib::Workspaces,
+     head: &str,
+@@ -349,6 +359,11 @@ fn expected_answers(
+         ("version", json!({}), json!(atm_common::VERSION)),
+         ("shell", json!({}), json!(windows::shell_of())),
+         ("list_workspaces", json!({}), workspaces_of(workspaces)),
++        (
++            "workspace_members",
++            json!({"workspace": "work"}),
++            members_of(workspaces, "work").expect("the members"),
++        ),
+         (
+             "search",
+             json!({"workspace": "work", "q": "needle"}),
+@@ -524,6 +539,7 @@ fn the_main_windows_capability_lets_it_call_the_commands() {
+             shell,
+             list_workspaces,
+             list_projects,
++            workspace_members,
+             search,
+             project_tasks,
+             project_stats,
+diff --git a/app/src-tauri/src/lib.rs b/app/src-tauri/src/lib.rs
+index 123ceacd..820af4f7 100644
+--- a/app/src-tauri/src/lib.rs
++++ b/app/src-tauri/src/lib.rs
+@@ -25,7 +25,7 @@ use commands::{
+     AppState, agents_status, claims, connect_agents, document, file, list_projects,
+     list_workspaces, logo, project_documents, project_stats, project_tasks, search,
+     subscribe_links, subscribe_project, subscribe_working_copy, subscribe_workspace, unsubscribe,
+-    version, worktrees,
++    version, workspace_members, worktrees,
+ };
+ use commands::{
+     add_inbox_item, decide_inbox_item, edit_inbox_item, inbox_asked, project_inbox,
+@@ -67,6 +67,7 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
+         version,
+         list_workspaces,
+         list_projects,
++        workspace_members,
+         search,
+         project_tasks,
+         project_stats,
+diff --git a/app/src-tauri/src/links.rs b/app/src-tauri/src/links.rs
+index a7e3d72e..ffb9eec9 100644
+--- a/app/src-tauri/src/links.rs
++++ b/app/src-tauri/src/links.rs
+@@ -14,9 +14,18 @@ pub const SCHEME: &str = "atm";
+ /// A link longer than this is refused: no page's address comes near it.
+ const MAX_LINK: usize = 4096;
+ /// The first part of a page's path: the dashboard's pages (`docs/multi-project-api.md` §2.7; All's `list` and the
+-/// new tab, `new`, ATM-751; All's `timeline`, ATM-818).
+-const PAGES: [&str; 9] = [
+-    "projects", "board", "list", "progress", "agents", "timeline", "reviews", "new", "w",
++/// new tab, `new`, ATM-751; All's `timeline`, ATM-818; the Workspaces screen, `workspaces`, ATM-844).
++const PAGES: [&str; 10] = [
++    "projects",
++    "board",
++    "list",
++    "progress",
++    "agents",
++    "timeline",
++    "reviews",
++    "new",
++    "workspaces",
++    "w",
+ ];
+ 
+ /// The dashboard address an `atm://` link opens (`/projects/abc/list?task=T-1`), or none for anything else: another
+@@ -199,6 +208,15 @@ mod tests {
+             link_address("atm://timeline?from=2026-11-01&to=2026-11-30").as_deref(),
+             Some("/timeline?from=2026-11-01&to=2026-11-30")
+         );
++        // The Workspaces screen (ATM-844), on a workspace, adding to it, or a new one
++        assert_eq!(
++            link_address("atm://workspaces?w=work&add").as_deref(),
++            Some("/workspaces?w=work&add")
++        );
++        assert_eq!(
++            link_address("atm://workspaces?draft").as_deref(),
++            Some("/workspaces?draft")
++        );
+         // A review's sub-tab and a comment in view (ATM-697), the Reviews list's filter
+         assert_eq!(
+             link_address("atm://projects/abc/reviews/CR-7/diffs?file=docs/x.md&comment=c12")
+diff --git a/crates/atm-api/src/pages.rs b/crates/atm-api/src/pages.rs
+index 051266ae..2ef92cf4 100644
+--- a/crates/atm-api/src/pages.rs
++++ b/crates/atm-api/src/pages.rs
+@@ -12,7 +12,15 @@
+ fn is_form(rest: &str) -> bool {
+     if matches!(
+         rest,
+-        "" | "board" | "list" | "progress" | "agents" | "timeline" | "reviews" | "new" | "projects"
++        "" | "board"
++            | "list"
++            | "progress"
++            | "agents"
++            | "timeline"
++            | "reviews"
++            | "new"
++            | "workspaces"
++            | "projects"
+     ) {
+         return true;
+     }
+@@ -110,6 +118,10 @@ mod tests {
+             // All projects' timeline (ATM-818)
+             "/timeline",
+             "/w/work/timeline/",
++            // The Workspaces screen (ATM-844)
++            "/workspaces",
++            "/workspaces/",
++            "/w/work/workspaces",
+         ] {
+             assert!(is_page(page), "{page}");
+         }
+@@ -142,6 +154,8 @@ mod tests {
+             "/list/x",
+             "/news",
+             "/timeline/x",
++            "/workspaces/work",
++            "/workspace",
+             "/projects/abcd1234/tasks/ATM-7/notes",
+             "/projects/abcd1234/tasks/ATM 7",
+             "/projects//tasks/ATM-7",
+diff --git a/crates/atm-api/src/routes.rs b/crates/atm-api/src/routes.rs
+index feb59b04..c6dd9b1f 100644
+--- a/crates/atm-api/src/routes.rs
++++ b/crates/atm-api/src/routes.rs
+@@ -236,6 +236,8 @@ fn serve_workspace_read(
+             workspaces::get_projects(workspace, request)
+         }
+         ["search"] => workspaces::get_search(workspace, query),
++        // Its projects as its file lists them (ATM-844): read without opening it
++        ["members"] => workspaces::get_members(workspace, request),
+         ["timeline"] => timeline::get_all_timeline(workspace, query, request),
+         ["projects", id, ref rest @ ..] if !id.is_empty() => match ProjectRead::named(rest) {
+             Some(read) => serve_project_read(workspace, id, read, query, request),
+diff --git a/crates/atm-api/src/routes/source.rs b/crates/atm-api/src/routes/source.rs
+index b45fd097..2f5ab397 100644
+--- a/crates/atm-api/src/routes/source.rs
++++ b/crates/atm-api/src/routes/source.rs
+@@ -82,6 +82,8 @@ pub trait WorkspaceSource {
+     fn projects(&self) -> ProjectList<'_>;
+     /// Per project, the IDs of the tasks in which every word of `query` appears.
+     fn search(&self, query: &str) -> Map<String, Value>;
++    /// Its projects as its file lists them, each with `missing` (ATM-844); it isn't opened.
++    fn members(&self) -> Vec<Value>;
+     /// Its project `id`, there and readable.
+     ///
+     /// # Errors
+@@ -385,6 +387,10 @@ impl WorkspaceSource for Arc<Workspace> {
+         Workspace::search(self, query)
+     }
+ 
++    fn members(&self) -> Vec<Value> {
++        Workspace::members(self)
++    }
++
+     fn project(&self, id: &str) -> Result<Box<dyn ProjectSource>> {
+         Ok(Box::new(self.member(id)?))
+     }
+diff --git a/crates/atm-api/src/routes/test_support.rs b/crates/atm-api/src/routes/test_support.rs
+index 63a902ba..c8a7fc2a 100644
+--- a/crates/atm-api/src/routes/test_support.rs
++++ b/crates/atm-api/src/routes/test_support.rs
+@@ -33,6 +33,8 @@ use super::source::{
+ pub(super) enum Call {
+     Opened(String),
+     ListedProjects(String),
++    /// A workspace's members (ATM-844)
++    Members(String),
+     Searched(String, String),
+     Project(String, String),
+     Tasks(Filters),
+@@ -383,6 +385,12 @@ impl WorkspaceSource for Bound<FakeWorkspace> {
+         self.fake.search.clone()
+     }
+ 
++    /// Its listing's projects, as entries
++    fn members(&self) -> Vec<Value> {
++        self.calls.note(Call::Members(self.id.clone()));
++        self.fake.projects.clone()
++    }
++
+     fn project(&self, id: &str) -> Result<Box<dyn ProjectSource>> {
+         self.calls.note(Call::Project(self.id.clone(), id.into()));
+         let (_, found) = self
+diff --git a/crates/atm-api/src/routes/workspaces.rs b/crates/atm-api/src/routes/workspaces.rs
+index 5ed7c7b6..0c8e0594 100644
+--- a/crates/atm-api/src/routes/workspaces.rs
++++ b/crates/atm-api/src/routes/workspaces.rs
+@@ -156,6 +156,22 @@ pub(super) fn get_projects(workspace: &dyn WorkspaceSource, request: &HeaderMap)
+     send_conditional(request, &etag(&stamp), body, "application/json", &[])
+ }
+ 
++/// `GET …/<w>/members` (ATM-844): a workspace's projects as its file lists them, `{members: [{id, name, path,
++/// missing, …}]}`, for the Workspaces screen, which lists any workspace's projects. Unlike `…/<w>/projects` it doesn't
++/// open the workspace and reads no project's tasks; tagged by the list, so a poll of it unchanged is a 304.
++pub(super) fn get_members(workspace: &dyn WorkspaceSource, request: &HeaderMap) -> Response {
++    let members = workspace.members();
++    let body = json!({ "members": members });
++    let tag = etag(&json!(["members", &body]));
++    send_conditional(
++        request,
++        &tag,
++        || to_json(&stamped(body)).into_bytes(),
++        "application/json",
++        &[],
++    )
++}
++
+ /// `GET …/<w>/search?q=` (`/api/search`): per project, the IDs of the working tasks (not the archive) in which every
+ /// word of the query appears, case-insensitively, as the dashboard's own search finds them; the project's name counts
+ /// as part of every task's text. `{}` for an empty query.
+@@ -280,6 +296,42 @@ mod tests {
+         }
+     }
+ 
++    /// ATM-844: a workspace's members, as its file lists them, read without opening it; a 304 until they change; an
++    /// unknown workspace is a 404
++    #[test]
++    fn a_workspaces_members_are_listed_without_opening_it() {
++        let members = vec![
++            json!({"id": "a", "name": "A", "path": "/a", "missing": false}),
++            json!({"id": "b", "name": "B", "path": "/b", "missing": true}),
++        ];
++        let (projects, calls) = fake(json!(["s"]), members.clone(), Map::new()).projects();
++        let got = answer(super::super::serve(
++            &projects,
++            "/api/v2/workspaces/work/members",
++            "",
++            &plain(),
++        ));
++        assert_eq!(got.status, StatusCode::OK);
++        assert_eq!(got.unstamped(), json!({"members": members}));
++        assert_eq!(calls.taken(), [Call::Members("work".into())], "not opened");
++        let tag = got.tag();
++        assert_ne!(tag, "");
++        let again = answer(super::super::serve(
++            &projects,
++            "/api/v2/workspaces/work/members",
++            "",
++            &having(&tag),
++        ));
++        assert_eq!(again.status, StatusCode::NOT_MODIFIED);
++        let none = answer(super::super::serve(
++            &projects,
++            "/api/v2/workspaces/nope/members",
++            "",
++            &plain(),
++        ));
++        assert_eq!(none.status, StatusCode::NOT_FOUND);
++    }
++
+     // ATM-841: the workspaces' changes
+ 
+     use atm_lib::workspaces::WorkspaceOrder;
+diff --git a/crates/atm-db/src/registry.rs b/crates/atm-db/src/registry.rs
+index 3aa4e8e1..e6c5b83f 100644
+--- a/crates/atm-db/src/registry.rs
++++ b/crates/atm-db/src/registry.rs
+@@ -202,7 +202,9 @@ fn listed(meta: &Map<String, Value>) -> bool {
+     meta.get("dashboard").and_then(|d| d.get("listed")) != Some(&Value::Bool(false))
+ }
+ 
+-fn is_missing(entry: &Value) -> bool {
++/// Whether a project entry's folder has no readable task file now (the listings' `missing`).
++#[must_use]
++pub fn is_missing(entry: &Value) -> bool {
+     entry
+         .get("path")
+         .and_then(Value::as_str)
+diff --git a/crates/atm-lib/src/workspaces.rs b/crates/atm-lib/src/workspaces.rs
+index fa59d231..9604bfaa 100644
+--- a/crates/atm-lib/src/workspaces.rs
++++ b/crates/atm-lib/src/workspaces.rs
+@@ -865,6 +865,20 @@ impl Workspace {
+         self.registry.entries()
+     }
+ 
++    /// Its projects as its file lists them, each with `missing` (no readable task file there now): `{id, name, path,
++    /// missing, …}`. For the Workspaces screen (ATM-844), which lists any workspace's projects: read without the lock,
++    /// never writing, and not opening it (no `recent.json`), unlike [`Self::listing`]'s readers.
++    #[must_use]
++    pub fn members(&self) -> Vec<Value> {
++        self.entries()
++            .into_iter()
++            .map(|mut entry| {
++                entry["missing"] = json!(atm_db::registry::is_missing(&entry));
++                entry
++            })
++            .collect()
++    }
++
+     /// Its file's stamp: it changes when the list does.
+     #[must_use]
+     pub fn stamp(&self) -> Value {
+diff --git a/dashboard/src/App.svelte b/dashboard/src/App.svelte
+index 78aee521..8616213b 100644
+--- a/dashboard/src/App.svelte
++++ b/dashboard/src/App.svelte
+@@ -28,6 +28,7 @@
+   import AppTitleBar from './lib/shell/AppTitleBar.svelte';
+   import ReviewsTab from './lib/shell/ReviewsTab.svelte';
+   import NewTabPage from './lib/shell/NewTabPage.svelte';
++  import WorkspacesPage from './lib/workspaces/WorkspacesPage.svelte';
+   import { reviewWindow } from './lib/reviews/window.svelte';
+   import SettingsMenu from './lib/shell/SettingsMenu.svelte';
+ 
+@@ -109,6 +110,12 @@
+   <!-- As every page: the rest of the window, the status bar under it (Hakan, ATM-835: it scrolled, with none) -->
+   <main class="app-main" id="app-main"><NewTabPage /></main>
+   <Footer />
++{:else if dashboard.route.page === 'workspaces'}
++  <!-- The Workspaces screen (ATM-844): every workspace, the same in both layouts and the browser -->
++  {#if dashboard.withSidebar}<Sidebar />{/if}
++  {#if inApp}<AppTitleBar title="Workspaces" end={reviewEnd} />{/if}
++  <main class="app-main" id="app-main"><WorkspacesPage address={addressOf(page.url)} /></main>
++  <Footer />
+ {:else if reviewing}
+   <!-- A review's page in the browser (ATM-574): the whole window -->
+   <div class="review-window" id="review-window">
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 461ed916..7ed0dc34 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -1295,6 +1295,203 @@ button.menu-trigger:hover,
+ .workspace-option.current .workspace-option-name {
+   font-weight: 600;
+ }
++/* The Workspaces screen's right side (ATM-844): a workspace, or a new one */
++.workspace-header {
++  align-items: center;
++  display: flex;
++  gap: var(--space-5);
++  justify-content: space-between;
++}
++.workspace-title {
++  align-items: center;
++  display: flex;
++  font-size: var(--text-xl);
++  gap: var(--space-4);
++  margin: 0 0 var(--space-6);
++}
++.workspace-section {
++  border-top: 1px solid var(--border);
++  padding: var(--space-6) 0;
++}
++.workspace-section h2 {
++  align-items: center;
++  color: var(--text-muted);
++  display: flex;
++  font-size: var(--text-sm);
++  gap: var(--space-3);
++  letter-spacing: 0.04em;
++  margin: 0 0 var(--space-4);
++  text-transform: uppercase;
++}
++.workspace-count {
++  background: var(--surface2);
++  border-radius: var(--radius-lg);
++  color: var(--text);
++  font-size: var(--text-xs);
++  padding: 0 var(--space-3);
++}
++.workspace-look {
++  display: flex;
++  flex-wrap: wrap;
++  gap: var(--space-5);
++}
++.workspace-look label {
++  display: flex;
++  flex-direction: column;
++  font-size: var(--text-xs);
++  gap: var(--space-2);
++}
++.workspace-look label span {
++  color: var(--text-muted);
++}
++.workspace-look input,
++.workspace-look select {
++  background: var(--surface);
++  border: 1px solid var(--border);
++  border-radius: var(--radius-md);
++  color: var(--text);
++  font: inherit;
++  font-size: var(--text-sm);
++  padding: var(--space-3) var(--space-4);
++}
++.workspace-look input#workspace-name,
++.workspace-look input#workspace-draft-name {
++  min-width: 16rem;
++}
++.workspace-projects,
++.workspace-pick,
++.workspace-known {
++  display: flex;
++  flex-direction: column;
++  gap: var(--space-1);
++  list-style: none;
++  margin: 0 0 var(--space-5);
++  padding: 0;
++}
++.workspace-projects li {
++  align-items: center;
++  border-radius: var(--radius-md);
++  display: flex;
++  gap: var(--space-4);
++  padding: var(--space-3) var(--space-4);
++}
++.workspace-projects li:hover,
++.workspace-projects li:focus-within {
++  background: var(--surface2);
++}
++.workspace-project-name {
++  font-weight: 600;
++}
++.workspace-project-path {
++  color: var(--text-muted);
++  flex: 1;
++  font-family: var(--font-mono);
++  font-size: var(--text-xs);
++  min-width: 0;
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++.workspace-missing {
++  color: var(--orange);
++  font-size: var(--text-xs);
++}
++/* Remove: shown on hover or focus, as the design has it */
++.workspace-remove {
++  background: none;
++  border: none;
++  border-radius: var(--radius-sm);
++  color: var(--text-muted);
++  cursor: pointer;
++  opacity: 0;
++  padding: var(--space-1) var(--space-2);
++}
++.workspace-projects li:hover .workspace-remove,
++.workspace-remove:focus-visible {
++  opacity: 1;
++}
++.workspace-remove:hover {
++  color: var(--red);
++}
++.workspace-pick label {
++  align-items: center;
++  display: flex;
++  gap: var(--space-3);
++  padding: var(--space-2) var(--space-3);
++}
++.workspace-add-panel {
++  background: var(--surface);
++  border: 1px solid var(--border);
++  border-radius: var(--radius-lg);
++  margin-top: var(--space-5);
++  padding: var(--space-5);
++}
++.workspace-add-panel h3 {
++  font-size: var(--text-sm);
++  margin: 0 0 var(--space-3);
++}
++.workspace-known-project {
++  align-items: center;
++  background: none;
++  border: none;
++  border-radius: var(--radius-md);
++  color: var(--text);
++  cursor: pointer;
++  display: flex;
++  font: inherit;
++  gap: var(--space-4);
++  padding: var(--space-3) var(--space-4);
++  text-align: left;
++  width: 100%;
++}
++.workspace-known-project:hover {
++  background: var(--surface2);
++}
++.workspace-actions {
++  display: flex;
++  gap: var(--space-3);
++  justify-content: flex-end;
++  margin-top: var(--space-5);
++}
++.workspace-actions.start {
++  justify-content: flex-start;
++}
++.workspace-button {
++  align-items: center;
++  background: var(--surface);
++  border: 1px solid var(--border);
++  border-radius: var(--radius-md);
++  color: var(--text);
++  cursor: pointer;
++  display: inline-flex;
++  font: inherit;
++  font-size: var(--text-sm);
++  gap: var(--space-2);
++  padding: var(--space-3) var(--space-5);
++}
++.workspace-button:disabled {
++  cursor: default;
++  opacity: 0.55;
++}
++.workspace-button.primary {
++  background: var(--accent);
++  border-color: var(--accent);
++  color: var(--on-accent);
++}
++.workspace-button.danger {
++  border-color: var(--red);
++  color: var(--red);
++}
++.workspace-problem {
++  color: var(--red);
++  font-size: var(--text-sm);
++  margin: var(--space-3) 0 0;
++}
++.workspace-muted {
++  color: var(--text-muted);
++  font-size: var(--text-sm);
++}
++
+ /* Its mark first, then its name, taking the room before the count (ATM-846) */
+ .workspace-option-name {
+   flex: 1;
+diff --git a/dashboard/src/lib/address.ts b/dashboard/src/lib/address.ts
+index b83d4710..ad15950c 100644
+--- a/dashboard/src/lib/address.ts
++++ b/dashboard/src/lib/address.ts
+@@ -34,9 +34,22 @@ const isOverviewPath = (value: unknown): value is OverviewPath => OVERVIEW_PATHS
+ 
+ /** The app's new tab (ATM-755): `/new`, the chooser of scope and item */
+ const NEW_TAB = 'new';
++/** The Workspaces screen (ATM-844): `/workspaces` */
++const WORKSPACES = 'workspaces';
+ 
+ /** Parameters in the path, not the query */
+-const PATH_KEYS = ['workspace', 'project', 'overview', 'view', 'review', 'section', 'taskpage', 'docpage', NEW_TAB];
++const PATH_KEYS = [
++  'workspace',
++  'project',
++  'overview',
++  'view',
++  'review',
++  'section',
++  'taskpage',
++  'docpage',
++  NEW_TAB,
++  WORKSPACES,
++];
+ /** The project tab a review's page is under: /projects/<id>/reviews/<CR> (ATM-574) */
+ const REVIEWS = 'reviews';
+ /** The path a task's own page is under: /projects/<id>/tasks/<key> (ATM-805, docs/tab-focused-layout-design.md §5.3) */
+@@ -109,6 +122,8 @@ export function addressParams(address: string): URLSearchParams {
+       params.set('view', first);
+     } else if (segments.length === 1 && first === NEW_TAB) {
+       params.set(NEW_TAB, '');
++    } else if (segments.length === 1 && first === WORKSPACES) {
++      params.set(WORKSPACES, '');
+     }
+   }
+   for (const [key, value] of new URLSearchParams(query)) {
+@@ -153,6 +168,8 @@ export function formatAddress(params: URLSearchParams): string {
+     pathView = true;
+   } else if (params.has(NEW_TAB)) {
+     path = `${prefix}/${NEW_TAB}`;
++  } else if (params.has(WORKSPACES)) {
++    path = `${prefix}/${WORKSPACES}`;
+   }
+   const parts = [...params]
+     .filter(
+@@ -162,6 +179,7 @@ export function formatAddress(params: URLSearchParams): string {
+           key === 'project' ||
+           key === 'overview' ||
+           key === NEW_TAB ||
++          key === WORKSPACES ||
+           (key === 'view' && pathView) ||
+           // A review is a path's alone, on the reviews tab, and so is its sub-tab; a task's page too
+           key === 'review' ||
+@@ -182,10 +200,10 @@ export function formatAddress(params: URLSearchParams): string {
+  * `/`, `/projects`, `/projects/<id>`, `/projects/<id>/<tab>`, `/projects/<id>/reviews/<CR>` (and its sub-tabs,
+  * `…/<CR>/diffs` and `…/<CR>/comments`, ATM-697), `/projects/<id>/tasks/<key>` (a task's page, ATM-805),
+  * `/projects/<id>/documents/<path>` (a document's page, ATM-806: its segments, never `.` or `..`), `/board`, `/list`,
+- * `/progress`, `/agents`, `/timeline` (ATM-818), `/reviews` (ATM-575), `/new` (ATM-751), each also under `/w/<w>` (and
+- * `/w/<w>` itself) */
++ * `/progress`, `/agents`, `/timeline` (ATM-818), `/reviews` (ATM-575), `/new` (ATM-751), `/workspaces` (ATM-844),
++ * each also under `/w/<w>` (and `/w/<w>` itself) */
+ export const PAGE_PATH =
+-  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new)?\/?)?$/;
++  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new|workspaces)?\/?)?$/;
+ 
+ /** The sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-751): each page belongs to one */
+ export const ITEMS = ['overview', 'inbox', 'tasks', 'timeline', 'reviews', 'documents', 'analysis'] as const;
+@@ -224,16 +242,29 @@ export function itemOf(address: string): Item | null {
+ }
+ 
+ /** The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): `/workspaces`, `?w=<id>` the workspace
+- * selected, `?new` a new, unsaved workspace, `&add` its Add project… open (ATM-846: the Workspaces menu's items) */
++ * selected, `?draft` a new, unsaved workspace, `&add` its Add project… open (ATM-846: the Workspaces menu's items) */
+ export function workspacesPage(at: { selected?: string; draft?: boolean; adding?: boolean }): string {
+   const query = new URLSearchParams();
+-  if (at.draft) query.set('new', '');
++  // `draft`, not `new`, which is the New Tab page's (a key in the path)
++  if (at.draft) query.set('draft', '');
+   else if (at.selected) query.set('w', at.selected);
+   if (at.adding && !at.draft) query.set('add', '');
+   const text = [...query].map(([key, value]) => (value === '' ? key : `${key}=${encodeURIComponent(value)}`)).join('&');
+   return text ? `/workspaces?${text}` : '/workspaces';
+ }
+ 
++/** Whether `address` is the Workspaces screen (`/workspaces`, ATM-844) */
++export function namesWorkspaces(address: string): boolean {
++  return addressParams(address).has(WORKSPACES);
++}
++
++/** The Workspaces screen's selection (`?w=`, `?new`, `&add`), as its address names it */
++export function workspacesOf(address: string): { selected: string | null; draft: boolean; adding: boolean } {
++  const params = addressParams(address);
++  const draft = params.has('draft');
++  return { selected: draft ? null : params.get('w') || null, draft, adding: !draft && params.has('add') };
++}
++
+ /** Whether `address` is the app's new tab (`/new`) */
+ export function namesNewTab(address: string): boolean {
+   return addressParams(address).has(NEW_TAB);
+diff --git a/dashboard/src/lib/api/ipc.ts b/dashboard/src/lib/api/ipc.ts
+index 7a7c0995..91d827a2 100644
+--- a/dashboard/src/lib/api/ipc.ts
++++ b/dashboard/src/lib/api/ipc.ts
+@@ -159,6 +159,8 @@ export function callFor(url: string): Call | null {
+     if (e === 'search' && f === undefined)
+       return { command: 'search', args: { workspace: d, q: query.get('q') ?? '' } };
+     if (e === 'timeline' && f === undefined) return { command: 'timeline', args: { workspace: d, ...windowOf(query) } };
++    // A workspace's members, for the Workspaces screen (ATM-844)
++    if (e === 'members' && f === undefined) return { command: 'workspace_members', args: { workspace: d } };
+     if (e === 'projects' && f && g) return projectCall(d, f, all.slice(6), query);
+     return null;
+   }
+diff --git a/dashboard/src/lib/api/review-changes.ts b/dashboard/src/lib/api/review-changes.ts
+index 6ff852cf..b032c81e 100644
+--- a/dashboard/src/lib/api/review-changes.ts
++++ b/dashboard/src/lib/api/review-changes.ts
+@@ -14,8 +14,8 @@ export function sessionToken(): string | null {
+ }
+ 
+ /** The token: the page's; in development (`pnpm run dev`, whose page is Vite's) the dev server's copy of the API's
+- * (build/dev-api.ts SESSION_ROUTE). The build has no such branch. */
+-async function token(): Promise<string | null> {
++ * (build/dev-api.ts SESSION_ROUTE). The build has no such branch. The workspaces' changes send it too (ATM-844). */
++export async function token(): Promise<string | null> {
+   const own = sessionToken();
+   if (own || !import.meta.env.DEV) return own;
+   try {
+diff --git a/dashboard/src/lib/api/workspace-changes.ts b/dashboard/src/lib/api/workspace-changes.ts
+new file mode 100644
+index 00000000..46d13add
+--- /dev/null
++++ b/dashboard/src/lib/api/workspace-changes.ts
+@@ -0,0 +1,150 @@
++// The workspaces' changes from the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §8): in the app its
++// commands (ATM-840), in the browser the server's routes (ATM-841), from atm's own page with its session token, as
++// JSON. Each acts as the user, only ever on the user's action. A folder is the app's alone (its picker, and setting up
++// a project there); the webapp adds projects atm knows, by their ID.
++import { invoke } from '@tauri-apps/api/core';
++import { browserFetch, inApp } from './http';
++import { token, type ChangeResult } from './review-changes';
++
++/** How a workspace looks: each given is set, an empty one cleared */
++export interface WorkspaceLook {
++  name?: string;
++  icon?: string;
++  color?: string;
++}
++
++/** A project of a workspace's file, as its members list it */
++export interface WorkspaceMember {
++  id: string;
++  name: string;
++  path: string;
++  missing: boolean;
++}
++
++/** `.` or `..` as an ID would send the write to another route (ATM-676, audit D7) */
++const dotted = (...ids: string[]) => ids.some((id) => id === '.' || id === '..' || id === '');
++
++/** One change: the app's command and its arguments, or the server's method, resource (past `/api/v2/workspaces`) and
++ * body */
++interface Change {
++  command: string;
++  args: Record<string, unknown>;
++  method: 'POST' | 'PATCH' | 'DELETE';
++  resource: string;
++  body: unknown;
++}
++
++async function send(change: Change): Promise<ChangeResult> {
++  if (inApp) {
++    try {
++      const body = await invoke<Record<string, unknown>>(change.command, change.args);
++      return { ok: true, body };
++    } catch (e) {
++      return { ok: false, message: (e as { message?: string }).message ?? String(e) };
++    }
++  }
++  const session = await token();
++  if (!session) return { ok: false, message: 'This page wasn’t served by atm, so it can’t change the workspaces.' };
++  try {
++    const resp = await fetch(`/api/v2/workspaces${change.resource}`, {
++      method: change.method,
++      headers: { 'Content-Type': 'application/json', 'X-Atm-Session': session },
++      body: JSON.stringify(change.body),
++      cache: 'no-store',
++    });
++    const body = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
++    if (!resp.ok) return { ok: false, message: String(body.error ?? `HTTP ${resp.status}`) };
++    return { ok: true, body };
++  } catch (e) {
++    return { ok: false, message: (e as Error).message };
++  }
++}
++
++const at = (id: string) => `/${encodeURIComponent(id)}`;
++const refused = (): ChangeResult => ({ ok: false, message: 'A workspace or project ID can’t be empty, . or ..' });
++
++/** A workspace made, with its look */
++export function createWorkspace(id: string, look: WorkspaceLook): Promise<ChangeResult> {
++  if (dotted(id)) return Promise.resolve(refused());
++  return send({
++    command: 'create_workspace',
++    args: { workspace: id, look },
++    method: 'POST',
++    resource: '',
++    body: { id, ...look },
++  });
++}
++
++/** A workspace's look, its place (before `before`, or the end with null), or both */
++export function editWorkspace(
++  id: string,
++  edit: WorkspaceLook & { order?: { before: string | null } },
++): Promise<ChangeResult> {
++  if (dotted(id)) return Promise.resolve(refused());
++  return send({
++    command: 'edit_workspace',
++    args: { workspace: id, edit },
++    method: 'PATCH',
++    resource: at(id),
++    body: edit,
++  });
++}
++
++/** A workspace deleted; its projects stay */
++export function deleteWorkspace(id: string): Promise<ChangeResult> {
++  if (dotted(id)) return Promise.resolve(refused());
++  return send({ command: 'delete_workspace', args: { workspace: id }, method: 'DELETE', resource: at(id), body: {} });
++}
++
++/** A project atm knows, by its ID in workspace `from`, added to workspace `id` */
++export function addKnownProject(id: string, from: string, project: string): Promise<ChangeResult> {
++  if (dotted(id, from, project)) return Promise.resolve(refused());
++  return send({
++    command: 'add_workspace_project',
++    args: { workspace: id, from: { kind: 'known', workspace: from, project } },
++    method: 'POST',
++    resource: `${at(id)}/projects`,
++    body: { workspace: from, project },
++  });
++}
++
++/** A project, by its ID, removed from workspace `id` only; its folder and tasks stay */
++export function removeProject(id: string, project: string): Promise<ChangeResult> {
++  if (dotted(id, project)) return Promise.resolve(refused());
++  return send({
++    command: 'remove_workspace_project',
++    args: { workspace: id, project },
++    method: 'DELETE',
++    resource: `${at(id)}/projects${at(project)}`,
++    body: {},
++  });
++}
++
++/** The projects whose folder is gone, removed from workspace `id`: the app's only (the server has no route for it) */
++export function pruneWorkspace(id: string): Promise<ChangeResult> {
++  if (!inApp)
++    return Promise.resolve({ ok: false, message: 'Removing missing projects is the app’s, or `atm workspace prune`.' });
++  if (dotted(id)) return Promise.resolve(refused());
++  return send({ command: 'prune_workspace', args: { workspace: id }, method: 'POST', resource: '', body: {} });
++}
++
++/** Workspace `id`'s members, as its file lists them (its ID, name, folder and whether it is missing); none when it
++ * can't be read. Reading them doesn't open the workspace */
++export async function loadMembers(id: string, fetchFn = browserFetch): Promise<WorkspaceMember[]> {
++  if (dotted(id)) return [];
++  try {
++    const resp = await fetchFn(`/api/v2/workspaces${at(id)}/members`, { cache: 'no-store' });
++    if (!resp.ok) return [];
++    const data = (await resp.json()) as { members?: unknown };
++    return (Array.isArray(data.members) ? data.members : [])
++      .filter((m): m is Record<string, unknown> => !!m && typeof m === 'object' && typeof m.id === 'string')
++      .map((m) => ({
++        id: m.id as string,
++        name: typeof m.name === 'string' && m.name ? m.name : (m.id as string),
++        path: typeof m.path === 'string' ? m.path : '',
++        missing: m.missing === true,
++      }));
++  } catch {
++    return [];
++  }
++}
+diff --git a/dashboard/src/lib/routes.ts b/dashboard/src/lib/routes.ts
+index 250591bb..2a887a3b 100644
+--- a/dashboard/src/lib/routes.ts
++++ b/dashboard/src/lib/routes.ts
+@@ -1,7 +1,15 @@
+ // Which page the dashboard shows: a project (/projects/<id>), the overview of all projects (/projects, /board, …), or,
+ // with neither in the address, the landing page's choice (docs/multi-project-dashboard-proposal.md 3.5). The address's
+ // other parameters (the tab, a dialog, a document) are kept (lib/address.ts).
+-import { addressParams, formatAddress, isOverviewTab, namesNewTab, OVERVIEW_TABS, type OverviewTab } from './address';
++import {
++  addressParams,
++  formatAddress,
++  isOverviewTab,
++  namesNewTab,
++  namesWorkspaces,
++  OVERVIEW_TABS,
++  type OverviewTab,
++} from './address';
+ import type { ProjectEntry } from './load';
+ import { VIEWS } from './tabs';
+ 
+@@ -15,7 +23,9 @@ export type Route =
+   /** The address names a project the server doesn't list, or one whose folder is gone */
+   | { page: 'unknown'; id: string }
+   /** The app's new tab (`/new`, ATM-755): its chooser of scope and item, no project's page */
+-  | { page: 'new' };
++  | { page: 'new' }
++  /** The Workspaces screen (`/workspaces`, ATM-844): every workspace, no project's page */
++  | { page: 'workspaces' };
+ 
+ /** The project an address names, if any. */
+ export function projectOf(address: string): string | null {
+@@ -94,6 +104,8 @@ export function routeFor(projects: readonly ProjectEntry[], address: string): Ro
+   if (namesOverview(address)) return { page: 'overview' };
+   // The new tab is its own page, whatever the projects: never the landing page's one project (ATM-755)
+   if (namesNewTab(address)) return { page: 'new' };
++  // The Workspaces screen too, whatever the projects (ATM-844)
++  if (namesWorkspaces(address)) return { page: 'workspaces' };
+   if (present.length === 0) return { page: 'none' };
+   if (present.length === 1) return { page: 'project', id: present[0].id };
+   return { page: 'overview' };
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index 8def7218..aac748ab 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -844,6 +844,11 @@ export class DashboardState {
+     this.newVersionReady = false;
+   }
+ 
++  /** The workspaces read again, after the Workspaces screen changed them (ATM-844) */
++  reloadWorkspaces(): Promise<void> {
++    return this.refreshWorkspaces();
++  }
++
+   /** The workspaces; on the first load, `/` (no workspace, no page named) opens the last opened one (ADR-003 §5) */
+   private async refreshWorkspaces() {
+     const { workspaces, recent } = await loadWorkspaces();
+diff --git a/dashboard/src/lib/workspace-screen.ts b/dashboard/src/lib/workspace-screen.ts
+new file mode 100644
+index 00000000..10669104
+--- /dev/null
++++ b/dashboard/src/lib/workspace-screen.ts
+@@ -0,0 +1,98 @@
++// The Workspaces screen's rules (ATM-844, docs/workspaces-sidebar-design.md §5.1): what a new workspace is called and
++// suggested to look like, where a dragged one goes, which projects can be added, and which tabs a removal closes.
++import { workspaceOf } from './address';
++import { tabProject, type AppTab } from './app-tabs.svelte';
++import type { WorkspaceEntry } from './load';
++import { WORKSPACE_COLORS } from './project-colors';
++
++/** The ID a new workspace named `name` gets: its letters and digits in lowercase, other runs a `-`, at most 64; empty
++ * when nothing of the name is left (the name then needs letters or digits) */
++export function workspaceId(name: string): string {
++  return name
++    .normalize('NFKD')
++    .replace(/[̀-ͯ]/g, '')
++    .toLowerCase()
++    .replace(/[^a-z0-9._]+/g, '-')
++    .replace(/^[-.]+|-+$/g, '')
++    .slice(0, 64)
++    .replace(/-+$/, '');
++}
++
++/** Why `name` can't be a new workspace's, or null when it can: it is required, and unique among the workspaces (by
++ * the ID it makes, or another's name) */
++export function draftProblem(name: string, workspaces: readonly WorkspaceEntry[]): string | null {
++  const trimmed = name.trim();
++  if (!trimmed) return 'A workspace needs a name.';
++  const id = workspaceId(trimmed);
++  if (!id) return 'A name needs letters or digits.';
++  const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'accent' }) === 0;
++  if (workspaces.some((w) => w.id === id || same(w.name ?? w.id, trimmed)))
++    return `There is a workspace called ${trimmed} already.`;
++  return null;
++}
++
++/** The color a new workspace is suggested: the first no workspace has, else the first */
++export function firstUnusedColor(workspaces: readonly WorkspaceEntry[]): string {
++  const used = new Set(workspaces.map((w) => w.color));
++  return WORKSPACE_COLORS.find((c) => !used.has(c)) ?? WORKSPACE_COLORS[0];
++}
++
++/** Where workspace `dragged` goes, dropped on `target` in `ids` (the user's order): before it, when it came from below;
++ * after it (before the one after it, or at the end), when it came from above. None for a drop on itself */
++export function dropOrder(ids: readonly string[], dragged: string, target: string): { before: string | null } | null {
++  const from = ids.indexOf(dragged);
++  const to = ids.indexOf(target);
++  if (from < 0 || to < 0 || from === to) return null;
++  if (from > to) return { before: target };
++  return { before: ids[to + 1] ?? null };
++}
++
++/** A workspace one step up or down (the keyboard's way to reorder): where it goes; none at an end */
++export function stepOrder(ids: readonly string[], id: string, step: 1 | -1): { before: string | null } | null {
++  const at = ids.indexOf(id);
++  const to = at + step;
++  if (at < 0 || to < 0 || to >= ids.length) return null;
++  return dropOrder(ids, id, ids[to]);
++}
++
++/** A project another workspace lists, which this one could add: its ID there, its name, and where it is listed */
++export interface KnownProject {
++  id: string;
++  name: string;
++  path: string;
++  workspace: string;
++}
++
++/** The projects atm knows that workspace `here` doesn't list, each once (by its folder; the first workspace listing
++ * it, in the user's order), by name; none that is missing */
++export function knownElsewhere(
++  members: ReadonlyMap<string, readonly { id: string; name: string; path: string; missing: boolean }[]>,
++  order: readonly string[],
++  here: string,
++): KnownProject[] {
++  const own = new Set((members.get(here) ?? []).map((m) => m.path));
++  const seen = new Set<string>();
++  const found: KnownProject[] = [];
++  for (const w of order) {
++    if (w === here) continue;
++    for (const m of members.get(w) ?? []) {
++      if (m.missing || own.has(m.path) || seen.has(m.path)) continue;
++      seen.add(m.path);
++      found.push({ id: m.id, name: m.name, path: m.path, workspace: w });
++    }
++  }
++  return found.sort((a, b) => a.name.localeCompare(b.name));
++}
++
++/** The window's tabs in `workspace` (of `project` only, when given) that a removal closes: open ones at once, pinned
++ * ones only once the user agrees */
++export function closingTabs(
++  tabs: readonly AppTab[],
++  workspace: string,
++  project?: string,
++): { open: AppTab[]; pinned: AppTab[] } {
++  const affected = tabs.filter(
++    (t) => workspaceOf(t.address) === workspace && (project === undefined || tabProject(t.address) === project),
++  );
++  return { open: affected.filter((t) => !t.pinned), pinned: affected.filter((t) => t.pinned) };
++}
+diff --git a/dashboard/src/lib/workspaces/WorkspaceDraft.svelte b/dashboard/src/lib/workspaces/WorkspaceDraft.svelte
+new file mode 100644
+index 00000000..b78b97db
+--- /dev/null
++++ b/dashboard/src/lib/workspaces/WorkspaceDraft.svelte
+@@ -0,0 +1,144 @@
++<script lang="ts">
++  // A new workspace (ATM-844, docs/workspaces-sidebar-design.md §5.1.1): unsaved until Create. The name is required and
++  // unique; the icon is its initial until an emoji is given, the color the first no workspace has; projects atm knows
++  // are optional. Create makes it, adds the projects picked, and makes it this window's; Cancel, or leaving the
++  // screen, drops it.
++  import { onMount } from 'svelte';
++  import { addKnownProject, createWorkspace, loadMembers, type WorkspaceMember } from '../api/workspace-changes';
++  import { workspacesPage } from '../address';
++  import { navigate } from '../navigation';
++  import { WORKSPACE_COLORS } from '../project-colors';
++  import { focusOnShow } from '../reviews/focus';
++  import { dashboard } from '../state.svelte';
++  import WorkspaceMark from '../ui/WorkspaceMark.svelte';
++  import { draftProblem, firstUnusedColor, knownElsewhere, workspaceId } from '../workspace-screen';
++  import { makeActive } from './active';
++
++  let name = $state('');
++  let icon = $state('');
++  /** The color picked; until then the first unused, as the workspaces are read */
++  let picked_color = $state<string | null>(null);
++  const color = $derived(picked_color ?? firstUnusedColor(dashboard.workspaces));
++  let picked = $state<string[]>([]);
++  let busy = $state(false);
++  let refused = $state<string | null>(null);
++  /** Shown once the user has typed: an empty box isn't a mistake yet */
++  let touched = $state(false);
++
++  const problem = $derived(draftProblem(name, dashboard.workspaces));
++  const id = $derived(workspaceId(name.trim()));
++
++  // The projects atm knows, from every workspace's members
++  let members = $state.raw(new Map<string, WorkspaceMember[]>());
++  onMount(() => {
++    void Promise.all(dashboard.workspaces.map(async (w) => [w.id, await loadMembers(w.id)] as const)).then(
++      (all) => (members = new Map(all)),
++    );
++  });
++  const known = $derived(
++    knownElsewhere(
++      members,
++      dashboard.workspaces.map((w) => w.id),
++      '',
++    ),
++  );
++
++  async function create() {
++    touched = true;
++    if (problem || busy) return;
++    busy = true;
++    const look = { name: name.trim(), color, ...(icon.trim() ? { icon: icon.trim() } : {}) };
++    const made = await createWorkspace(id, look);
++    if (!made.ok) {
++      refused = made.message;
++      busy = false;
++      return;
++    }
++    const failed: string[] = [];
++    for (const project of known.filter((p) => picked.includes(p.path))) {
++      const added = await addKnownProject(id, project.workspace, project.id);
++      if (!added.ok) failed.push(`${project.name}: ${added.message}`);
++    }
++    await dashboard.reloadWorkspaces();
++    busy = false;
++    refused = failed.length ? failed.join(' ') : null;
++    makeActive(id);
++  }
++</script>
++
++<form
++  class="workspace-draft"
++  id="workspace-draft"
++  aria-label="New workspace"
++  onsubmit={(e) => {
++    e.preventDefault();
++    void create();
++  }}
++>
++  <h1 class="workspace-title">
++    <WorkspaceMark workspace={{ id: id || '?', projects: 0, name: name.trim() || undefined, icon, color }} size={28} />
++    New workspace
++  </h1>
++  <section class="workspace-section" aria-label="Look">
++    <h2>Look</h2>
++    <div class="workspace-look">
++      <label>
++        <span>Name</span>
++        <input
++          id="workspace-draft-name"
++          bind:value={name}
++          oninput={() => (touched = true)}
++          placeholder="Name"
++          required
++          maxlength="64"
++          {@attach focusOnShow}
++        />
++      </label>
++      <label>
++        <span>Icon</span>
++        <input id="workspace-draft-icon" bind:value={icon} placeholder="An emoji" maxlength="16" />
++      </label>
++      <label>
++        <span>Color</span>
++        <select
++          id="workspace-draft-color"
++          value={color}
++          onchange={(e) => (picked_color = (e.currentTarget as HTMLSelectElement).value)}
++        >
++          {#each WORKSPACE_COLORS as c (c)}<option value={c}>{c[0].toUpperCase() + c.slice(1)}</option>{/each}
++        </select>
++      </label>
++    </div>
++    {#if touched && problem}<p class="workspace-problem" id="workspace-draft-problem" role="alert">{problem}</p>{/if}
++  </section>
++  <section class="workspace-section" aria-label="Projects">
++    <h2>Projects <span class="workspace-count">{picked.length}</span></h2>
++    {#if known.length}
++      <ul class="workspace-pick">
++        {#each known as project (project.path)}
++          <li>
++            <label>
++              <input type="checkbox" value={project.path} bind:group={picked} />
++              <span class="workspace-project-name">{project.name}</span>
++              <span class="workspace-project-path">{project.path}</span>
++            </label>
++          </li>
++        {/each}
++      </ul>
++    {:else}
++      <p class="workspace-muted">No projects yet. Add them now or later.</p>
++    {/if}
++  </section>
++  {#if refused}<p class="workspace-problem" role="alert">{refused}</p>{/if}
++  <div class="workspace-actions">
++    <button
++      type="button"
++      class="workspace-button"
++      id="workspace-draft-cancel"
++      onclick={() => navigate(workspacesPage({ selected: dashboard.workspace }), { replace: true })}>Cancel</button
++    >
++    <button type="submit" class="workspace-button primary" id="workspace-draft-create" disabled={!!problem || busy}
++      >Create</button
++    >
++  </div>
++</form>
+diff --git a/dashboard/src/lib/workspaces/WorkspaceEditor.svelte b/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
+new file mode 100644
+index 00000000..0be427f7
+--- /dev/null
++++ b/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
+@@ -0,0 +1,266 @@
++<script lang="ts">
++  // A workspace on the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): Make active (as the
++  // switcher), its look (name, icon, color: each saved as it changes), its projects (each removable; a missing one
++  // marked), Add project… (a project atm knows, from another workspace), Remove missing projects (the app's), and
++  // Delete workspace… (never `default`). Remove and Delete confirm first, saying folders and tasks stay; they close the
++  // workspace's tabs in this window, the pinned ones too once the user has agreed.
++  import { onMount, untrack } from 'svelte';
++  import { inApp } from '../api/http';
++  import {
++    addKnownProject,
++    deleteWorkspace,
++    editWorkspace,
++    loadMembers,
++    pruneWorkspace,
++    removeProject,
++    type WorkspaceLook,
++    type WorkspaceMember,
++  } from '../api/workspace-changes';
++  import { workspacesPage } from '../address';
++  import { appTabs } from '../app-tabs.svelte';
++  import type { WorkspaceEntry } from '../load';
++  import { navigate } from '../navigation';
++  import { WORKSPACE_COLORS } from '../project-colors';
++  import { dashboard } from '../state.svelte';
++  import { tabActions } from '../tab-actions';
++  import Dialog from '../ui/Dialog.svelte';
++  import Icon from '../ui/Icon.svelte';
++  import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
++  import { closingTabs, knownElsewhere } from '../workspace-screen';
++  import { makeActive } from './active';
++
++  let { workspace, adding = false }: { workspace: WorkspaceEntry; adding?: boolean } = $props();
++
++  const id = untrack(() => workspace.id);
++  const active = $derived(id === dashboard.workspace);
++  let members = $state.raw(new Map<string, WorkspaceMember[]>());
++  const own = $derived(members.get(id) ?? []);
++  const missing = $derived(own.filter((m) => m.missing));
++  const known = $derived(
++    knownElsewhere(
++      members,
++      dashboard.workspaces.map((w) => w.id),
++      id,
++    ),
++  );
++  let problem = $state<string | null>(null);
++  let addOpen = $state(untrack(() => adding));
++
++  /** Every workspace's members: this one's, and those another could add from */
++  async function readMembers() {
++    const all = await Promise.all(dashboard.workspaces.map(async (w) => [w.id, await loadMembers(w.id)] as const));
++    members = new Map(all);
++  }
++  onMount(() => void readMembers());
++
++  /** A change made: its refusal shown, or the lists read again */
++  async function changed(result: { ok: true } | { ok: false; message: string }) {
++    problem = result.ok ? null : result.message;
++    await dashboard.reloadWorkspaces();
++    await readMembers();
++  }
++
++  // The look: each field saved as it changes (the name on leaving the box, or Enter)
++  let name = $state(untrack(() => workspace.name ?? ''));
++  let icon = $state(untrack(() => workspace.icon ?? ''));
++  let color = $state(untrack(() => workspace.color ?? ''));
++  async function saveLook(look: WorkspaceLook) {
++    await changed(await editWorkspace(id, look));
++  }
++
++  // The confirmations: a project's removal, the workspace's deletion
++  let removing = $state<WorkspaceMember | null>(null);
++  let deleting = $state(false);
++  /** Its tabs in this window a removal closes (the app's) */
++  const closing = (project?: string) => (inApp ? closingTabs(appTabs.tabs, id, project) : { open: [], pinned: [] });
++  const tabsNote = (project?: string) => {
++    const { open, pinned } = closing(project);
++    const parts = [
++      open.length ? `${open.length} open tab${open.length === 1 ? '' : 's'}` : '',
++      pinned.length ? `${pinned.length} pinned tab${pinned.length === 1 ? '' : 's'}` : '',
++    ].filter(Boolean);
++    return parts.length ? ` Its ${parts.join(' and ')} in this window close.` : '';
++  };
++  function closeTabs(project?: string) {
++    const { open, pinned } = closing(project);
++    const tabs = tabActions();
++    for (const tab of [...open, ...pinned]) tabs.close(tab.id);
++  }
++
++  async function remove(member: WorkspaceMember) {
++    removing = null;
++    const result = await removeProject(id, member.id);
++    if (result.ok) closeTabs(member.id);
++    await changed(result);
++  }
++
++  async function destroy() {
++    deleting = false;
++    const result = await deleteWorkspace(id);
++    if (!result.ok) {
++      problem = result.message;
++      return;
++    }
++    closeTabs();
++    await dashboard.reloadWorkspaces();
++    // The screen stays, on the workspace shown (another, when it was this one)
++    const next = active ? 'default' : dashboard.workspace;
++    if (active) makeActive(next);
++    else navigate(workspacesPage({ selected: next }), { replace: true });
++  }
++</script>
++
++<article class="workspace-editor" id="workspace-editor" data-id={id}>
++  <header class="workspace-header">
++    <h1 class="workspace-title"><WorkspaceMark {workspace} size={28} /> {workspaceName(workspace)}</h1>
++    <button
++      class="workspace-button"
++      id="workspace-make-active"
++      disabled={active}
++      title={active ? 'This window shows it' : 'Show it in this window'}
++      onclick={() => makeActive(id)}>{active ? 'Active' : 'Make active'}</button
++    >
++  </header>
++  {#if problem}<p class="workspace-problem" role="alert">{problem}</p>{/if}
++
++  <section class="workspace-section" aria-label="Look">
++    <h2>Look</h2>
++    <div class="workspace-look">
++      <label>
++        <span>Name</span>
++        <input
++          id="workspace-name"
++          bind:value={name}
++          placeholder={id}
++          maxlength="64"
++          onchange={() => void saveLook({ name: name.trim() })}
++        />
++      </label>
++      <label>
++        <span>Icon</span>
++        <input
++          id="workspace-icon"
++          bind:value={icon}
++          placeholder="An emoji"
++          maxlength="16"
++          onchange={() => void saveLook({ icon: icon.trim() })}
++        />
++      </label>
++      <label>
++        <span>Color</span>
++        <select id="workspace-color" bind:value={color} onchange={() => void saveLook({ color })}>
++          <option value="">None</option>
++          {#each WORKSPACE_COLORS as c (c)}<option value={c}>{c[0].toUpperCase() + c.slice(1)}</option>{/each}
++        </select>
++      </label>
++    </div>
++  </section>
++
++  <section class="workspace-section" aria-label="Projects">
++    <h2>Projects <span class="workspace-count" id="workspace-project-count">{own.length}</span></h2>
++    {#if own.length}
++      <ul class="workspace-projects" id="workspace-projects">
++        {#each own as member (member.id)}
++          <li class:missing={member.missing} data-id={member.id}>
++            <span class="workspace-project-name">{member.name}</span>
++            <span class="workspace-project-path">{member.path}</span>
++            {#if member.missing}<span class="workspace-missing">missing</span>{/if}
++            <button
++              class="workspace-remove"
++              aria-label="Remove {member.name} from {workspaceName(workspace)}"
++              title="Remove it from this workspace"
++              onclick={() => (removing = member)}><Icon name="x" size={13} /></button
++            >
++          </li>
++        {/each}
++      </ul>
++    {:else}
++      <p class="workspace-muted">No projects yet.</p>
++    {/if}
++    <div class="workspace-actions start">
++      <button
++        class="workspace-button primary"
++        id="workspace-add"
++        aria-expanded={addOpen}
++        onclick={() => (addOpen = !addOpen)}><Icon name="plus" size={14} /> Add project…</button
++      >
++      {#if missing.length}
++        <button
++          class="workspace-button"
++          id="workspace-prune"
++          disabled={!inApp}
++          title={inApp ? 'Remove the projects whose folder is gone' : 'In the app, or with atm workspace prune'}
++          onclick={async () => await changed(await pruneWorkspace(id))}>Remove missing projects</button
++        >
++      {/if}
++    </div>
++    {#if addOpen}
++      <div class="workspace-add-panel" id="workspace-add-panel" role="group" aria-label="Add a project">
++        <h3>A project atm knows</h3>
++        {#if known.length}
++          <ul class="workspace-known">
++            {#each known as project (project.path)}
++              <li>
++                <button
++                  class="workspace-known-project"
++                  data-id={project.id}
++                  onclick={async () => await changed(await addKnownProject(id, project.workspace, project.id))}
++                >
++                  <span class="workspace-project-name">{project.name}</span>
++                  <span class="workspace-project-path">{project.path}</span>
++                </button>
++              </li>
++            {/each}
++          </ul>
++        {:else}
++          <p class="workspace-muted">Every project atm knows is here already.</p>
++        {/if}
++      </div>
++    {/if}
++  </section>
++
++  {#if id !== 'default'}
++    <section class="workspace-section danger" aria-label="Delete">
++      <button class="workspace-button danger" id="workspace-delete" onclick={() => (deleting = true)}
++        >Delete workspace…</button
++      >
++    </section>
++  {/if}
++</article>
++
++<Dialog
++  id="workspace-remove"
++  title="Remove {removing?.name ?? ''}?"
++  open={!!removing}
++  onclose={() => (removing = null)}
++>
++  {#if removing}
++    {@const member = removing}
++    <p>
++      {member.name} leaves {workspaceName(workspace)} only. Its folder and its tasks stay, and so do the other workspaces
++      that list it.{tabsNote(member.id)}
++    </p>
++    <div class="workspace-actions">
++      <button class="workspace-button" onclick={() => (removing = null)}>Cancel</button>
++      <button class="workspace-button danger" id="workspace-remove-confirm" onclick={() => void remove(member)}
++        >Remove</button
++      >
++    </div>
++  {/if}
++</Dialog>
++
++<Dialog
++  id="workspace-delete"
++  title="Delete {workspaceName(workspace)}?"
++  open={deleting}
++  onclose={() => (deleting = false)}
++>
++  <p>
++    It lists {own.length} project{own.length === 1 ? '' : 's'}. They stay in their folders, with their tasks, and in the
++    other workspaces that list them.{tabsNote()}
++  </p>
++  <div class="workspace-actions">
++    <button class="workspace-button" onclick={() => (deleting = false)}>Cancel</button>
++    <button class="workspace-button danger" id="workspace-delete-confirm" onclick={() => void destroy()}>Delete</button>
++  </div>
++</Dialog>
+diff --git a/dashboard/src/lib/workspaces/WorkspacesPage.svelte b/dashboard/src/lib/workspaces/WorkspacesPage.svelte
+new file mode 100644
+index 00000000..87f4b0d6
+--- /dev/null
++++ b/dashboard/src/lib/workspaces/WorkspacesPage.svelte
+@@ -0,0 +1,226 @@
++<script lang="ts">
++  // The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): every workspace on the left, in the
++  // user's order (drag one, or Alt+↑/↓, to move it: the order is the switchers'), New workspace at the bottom; the one
++  // selected on the right (`?w=<id>`, else the one shown), or a new, unsaved one (`?draft`). The same page in the app's
++  // two layouts and the browser; its changes are the app's commands there and the server's routes here.
++  import { workspacesOf, workspacesPage } from '../address';
++  import { editWorkspace } from '../api/workspace-changes';
++  import { navigate } from '../navigation';
++  import { dashboard } from '../state.svelte';
++  import Icon from '../ui/Icon.svelte';
++  import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
++  import { dropOrder, stepOrder } from '../workspace-screen';
++  import WorkspaceDraft from './WorkspaceDraft.svelte';
++  import WorkspaceEditor from './WorkspaceEditor.svelte';
++
++  /** The page's address (the layout's, from the router) */
++  let { address }: { address: string } = $props();
++
++  const at = $derived(workspacesOf(address));
++  const selectedId = $derived(at.draft ? null : (at.selected ?? dashboard.workspace));
++  const selected = $derived(dashboard.workspaces.find((w) => w.id === selectedId) ?? null);
++  const ids = $derived(dashboard.workspaces.map((w) => w.id));
++  let problem = $state<string | null>(null);
++
++  const plural = (n: number) => `${n} project${n === 1 ? '' : 's'}`;
++  const select = (id: string) => navigate(workspacesPage({ selected: id }), { replace: true });
++
++  /** Workspace `id` to its new place, then the list as it is now */
++  async function move(id: string, order: { before: string | null } | null) {
++    if (!order) return;
++    const result = await editWorkspace(id, { order });
++    problem = result.ok ? null : result.message;
++    await dashboard.reloadWorkspaces();
++  }
++
++  // Dragging: the one picked up, and the one it is over
++  let dragging = $state<string | null>(null);
++  let over = $state<string | null>(null);
++  function onkeydown(e: KeyboardEvent, id: string) {
++    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
++    e.preventDefault();
++    void move(id, stepOrder(ids, id, e.key === 'ArrowUp' ? -1 : 1)).then(() =>
++      document.querySelector<HTMLElement>(`.workspace-row[data-id="${CSS.escape(id)}"]`)?.focus(),
++    );
++  }
++</script>
++
++<div class="workspaces-page" id="workspaces-page">
++  <nav class="workspaces-side" aria-label="Workspaces">
++    <h2 class="workspaces-heading">Workspaces</h2>
++    <ul class="workspaces-list" id="workspaces-list">
++      {#each dashboard.workspaces as workspace (workspace.id)}
++        <li
++          class:selected={workspace.id === selectedId}
++          class:dragging={dragging === workspace.id}
++          class:over={over === workspace.id && dragging !== workspace.id}
++          draggable="true"
++          ondragstart={(e) => {
++            dragging = workspace.id;
++            e.dataTransfer?.setData('text/plain', workspace.id);
++            if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
++          }}
++          ondragover={(e) => {
++            if (!dragging) return;
++            e.preventDefault();
++            over = workspace.id;
++          }}
++          ondragleave={() => (over = over === workspace.id ? null : over)}
++          ondrop={(e) => {
++            e.preventDefault();
++            const moved = dragging;
++            dragging = over = null;
++            if (moved) void move(moved, dropOrder(ids, moved, workspace.id));
++          }}
++          ondragend={() => (dragging = over = null)}
++        >
++          <button
++            class="workspace-row"
++            data-id={workspace.id}
++            aria-current={workspace.id === selectedId ? 'true' : undefined}
++            title="Alt+↑ or Alt+↓ moves it"
++            onclick={() => select(workspace.id)}
++            onkeydown={(e) => onkeydown(e, workspace.id)}
++          >
++            <WorkspaceMark {workspace} size={20} />
++            <span class="workspace-row-name">{workspaceName(workspace)}</span>
++            <span class="workspace-row-meta">
++              {plural(workspace.projects)}{#if workspace.id === dashboard.workspace}<span class="workspace-active"
++                  >active</span
++                >{/if}
++            </span>
++          </button>
++        </li>
++      {/each}
++      {#if at.draft}
++        <li class="selected draft" id="workspace-draft-row">
++          <span class="workspace-row"
++            ><span class="workspace-row-name">New workspace</span>
++            <span class="workspace-row-meta">not saved</span></span
++          >
++        </li>
++      {/if}
++    </ul>
++    <button
++      class="workspaces-new"
++      id="workspaces-new"
++      disabled={at.draft}
++      onclick={() => navigate(workspacesPage({ draft: true }))}><Icon name="plus" size={14} /> New workspace</button
++    >
++    <p class="workspaces-hint">Drag a workspace to move it: the switcher shows them in this order.</p>
++  </nav>
++  <section class="workspaces-detail" aria-label="Workspace">
++    {#if problem}<p class="workspaces-problem" role="alert">{problem}</p>{/if}
++    {#if at.draft}
++      <WorkspaceDraft />
++    {:else if selected}
++      {#key selected.id}<WorkspaceEditor workspace={selected} adding={at.adding} />{/key}
++    {:else}
++      <p class="workspaces-none" id="workspaces-none">There is no workspace {selectedId}.</p>
++    {/if}
++  </section>
++</div>
++
++<style>
++  .workspaces-page {
++    display: grid;
++    gap: var(--space-8);
++    grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
++    margin: 0 auto;
++    max-width: 1100px;
++    padding: var(--space-8);
++  }
++  @media (max-width: 720px) {
++    .workspaces-page {
++      grid-template-columns: 1fr;
++    }
++  }
++  .workspaces-heading {
++    font-size: var(--text-sm);
++    margin: 0 0 var(--space-4);
++    color: var(--text-muted);
++    text-transform: uppercase;
++    letter-spacing: 0.04em;
++  }
++  .workspaces-list {
++    display: flex;
++    flex-direction: column;
++    gap: var(--space-1);
++    list-style: none;
++    margin: 0 0 var(--space-5);
++    padding: 0;
++  }
++  .workspaces-list li {
++    border: 1px solid transparent;
++    border-radius: var(--radius-md);
++  }
++  .workspaces-list li.selected {
++    background: var(--surface2);
++    border-color: var(--border);
++  }
++  .workspaces-list li.dragging {
++    opacity: 0.5;
++  }
++  .workspaces-list li.over {
++    border-top-color: var(--accent);
++  }
++  .workspace-row {
++    align-items: center;
++    background: none;
++    border: none;
++    color: var(--text);
++    cursor: pointer;
++    display: flex;
++    font: inherit;
++    gap: var(--space-3);
++    padding: var(--space-3) var(--space-4);
++    text-align: left;
++    width: 100%;
++  }
++  .workspace-row-name {
++    flex: 1;
++    font-weight: 600;
++    min-width: 0;
++    overflow: hidden;
++    text-overflow: ellipsis;
++    white-space: nowrap;
++  }
++  .workspace-row-meta {
++    color: var(--text-muted);
++    font-size: var(--text-xs);
++    white-space: nowrap;
++  }
++  .workspace-active {
++    color: var(--accent);
++    margin-left: var(--space-2);
++  }
++  .workspaces-new {
++    align-items: center;
++    background: none;
++    border: 1px dashed var(--border);
++    border-radius: var(--radius-md);
++    color: var(--text-muted);
++    cursor: pointer;
++    display: flex;
++    font: inherit;
++    gap: var(--space-2);
++    padding: var(--space-3) var(--space-4);
++    width: 100%;
++  }
++  .workspaces-new:hover:not(:disabled) {
++    border-color: var(--accent);
++    color: var(--text);
++  }
++  .workspaces-hint {
++    color: var(--text-muted);
++    font-size: var(--text-xs);
++    margin: var(--space-4) 0 0;
++  }
++  .workspaces-problem {
++    color: var(--red);
++    margin: 0 0 var(--space-5);
++  }
++  .workspaces-none {
++    color: var(--text-muted);
++  }
++</style>
+diff --git a/dashboard/src/lib/workspaces/active.ts b/dashboard/src/lib/workspaces/active.ts
+new file mode 100644
+index 00000000..9314c098
+--- /dev/null
++++ b/dashboard/src/lib/workspaces/active.ts
+@@ -0,0 +1,16 @@
++// Making a workspace the one this window shows, from the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md
++// §5.1): as the switcher does. Tab-focused in the app, the window switches to that workspace's own tabs (ATM-842);
++// elsewhere the screen stays, now in that workspace (`/w/<w>/workspaces?w=<w>`).
++import { withWorkspace, workspacesPage } from '../address';
++import { inApp } from '../api/http';
++import { appTabs } from '../app-tabs.svelte';
++import { navigate } from '../navigation';
++import { dashboard } from '../state.svelte';
++
++export function makeActive(id: string): void {
++  if (inApp && appTabs.perWorkspace) {
++    dashboard.openWorkspace(id);
++    return;
++  }
++  navigate(withWorkspace(workspacesPage({ selected: id }), id));
++}
+diff --git a/dashboard/src/routes/w/[workspace]/workspaces/+page.svelte b/dashboard/src/routes/w/[workspace]/workspaces/+page.svelte
+new file mode 100644
+index 00000000..7890d52e
+--- /dev/null
++++ b/dashboard/src/routes/w/[workspace]/workspaces/+page.svelte
+@@ -0,0 +1 @@
++<!-- The Workspaces screen in a workspace (/w/<w>/workspaces, ATM-844): the layout's app shows it -->
+diff --git a/dashboard/src/routes/workspaces/+page.svelte b/dashboard/src/routes/workspaces/+page.svelte
+new file mode 100644
+index 00000000..943d4658
+--- /dev/null
++++ b/dashboard/src/routes/workspaces/+page.svelte
+@@ -0,0 +1 @@
++<!-- The Workspaces screen (/workspaces, ATM-844): the layout's app shows it -->
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 368aedb2..174429bb 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -26,6 +26,10 @@ const WORKSPACES = /\/api\/v2\/workspaces(\?.*)?$/;
+ /** Two of atm's skills, for the app's agent commands (asApp) */
+ const AGENT_SKILLS = ['atm-do-task', 'atm-serve'];
+ const WORKSPACE_PROJECTS = /\/api\/v2\/workspaces\/[^/]+\/projects(\?.*)?$/;
++/** A workspace's members (ATM-844) */
++const WORKSPACE_MEMBERS = /\/api\/v2\/workspaces\/([^/?]+)\/members(\?.*)?$/;
++/** The workspaces' changes (ATM-841): the list, a workspace, its projects, one of them */
++const WORKSPACE_CHANGES = /\/api\/v2\/workspaces(?:\/([^/?]+)(?:\/projects(?:\/([^/?]+))?)?)?(\?.*)?$/;
+ const V1_TASKS = /\/api\/v1\/projects\/([^/]+)\/tasks(\?.*)?$/;
+ const V1_STATS = /\/api\/v1\/projects\/([^/]+)\/stats(\?.*)?$/;
+ /** A project's timeline (ATM-816) */
+@@ -718,6 +722,85 @@ export class TasksServer {
+     return this;
+   }
+ 
++  /** The Workspaces screen's (ATM-844): each workspace's look, and the members of those besides `default` (whose are
++   * the fixture's projects); the changes the page sent, in order */
++  workspaceLooks = new Map<string, { name?: string; icon?: string; color?: string }>();
++  workspaceMembers = new Map<string, { id: string; name: string; path: string; missing: boolean }[]>();
++  workspaceChanges: { method: string; path: string; body: unknown; session: string | undefined }[] = [];
++
++  /** A workspace's members as the fake has them */
++  private membersOf(id: string) {
++    if (id === 'default')
++      return this.projectList().map((p) => ({ id: p.id, name: p.name, path: p.path, missing: !!p.missing }));
++    return this.workspaceMembers.get(id) ?? [];
++  }
++
++  /** The list, each with its look and how many projects it lists */
++  private workspaceSummary() {
++    return ['default', ...this.workspaceList].map((id) => ({
++      id,
++      projects: this.membersOf(id).length,
++      ...(this.workspaceLooks.get(id) ?? {}),
++    }));
++  }
++
++  /** A workspaces' change (ATM-841), applied to the fake as atm-lib would: its answer's status and body */
++  private changeWorkspaces(
++    method: string,
++    w: string | undefined,
++    p: string | undefined,
++    body: Record<string, unknown>,
++  ) {
++    const known = (id: string) => id === 'default' || this.workspaceList.includes(id);
++    const look = (b: Record<string, unknown>) =>
++      Object.fromEntries(
++        (['name', 'icon', 'color'] as const).filter((k) => typeof b[k] === 'string').map((k) => [k, b[k] as string]),
++      );
++    if (method === 'POST' && w === undefined) {
++      const id = String(body.id ?? '');
++      if (known(id)) return [409, { error: `there is a workspace ${id} already` }] as const;
++      this.workspaceList = [...this.workspaceList, id];
++      this.workspaceLooks.set(id, look(body));
++      return [201, { workspace: id, created: true, ...look(body) }] as const;
++    }
++    if (w === undefined || !known(w)) return [404, { error: 'unknown workspace' }] as const;
++    if (method === 'PATCH' && p === undefined) {
++      this.workspaceLooks.set(w, { ...(this.workspaceLooks.get(w) ?? {}), ...look(body) });
++      const order = body.order as { before: string | null } | undefined;
++      if (order) {
++        const ids = ['default', ...this.workspaceList].filter((id) => id !== w);
++        const at = order.before === null ? ids.length : ids.indexOf(order.before);
++        ids.splice(at < 0 ? ids.length : at, 0, w);
++        this.workspaceList = ids.filter((id) => id !== 'default');
++      }
++      return [200, { workspace: w, ...(this.workspaceLooks.get(w) ?? {}) }] as const;
++    }
++    if (method === 'DELETE' && p === undefined) {
++      if (w === 'default') return [400, { error: "default can't be deleted" }] as const;
++      this.workspaceList = this.workspaceList.filter((id) => id !== w);
++      return [200, { workspace: w, deleted: true }] as const;
++    }
++    if (method === 'POST' && p === undefined) {
++      const from = this.membersOf(String(body.workspace ?? '')).find((m) => m.id === body.project);
++      if (!from) return [404, { error: `no project ${String(body.project)}` }] as const;
++      const listed = this.membersOf(w);
++      if (listed.some((m) => m.path === from.path)) return [200, { result: 'unchanged', project: from }] as const;
++      this.workspaceMembers.set(w, [...listed, from]);
++      return [201, { result: 'added', project: from }] as const;
++    }
++    if (method === 'DELETE' && p !== undefined) {
++      const listed = this.membersOf(w);
++      const gone = listed.find((m) => m.id === p);
++      if (!gone) return [404, { error: `no project ${p} in the workspace ${w}` }] as const;
++      this.workspaceMembers.set(
++        w,
++        listed.filter((m) => m !== gone),
++      );
++      return [200, { removed: gone }] as const;
++    }
++    return [405, { error: 'not with this method' }] as const;
++  }
++
+   async install() {
+     await this.page.route(WORKSPACES, (route) =>
+       route.fulfill({
+@@ -725,21 +808,48 @@ export class TasksServer {
+         contentType: 'application/json',
+         body: JSON.stringify({
+           generated_at: '2026-01-01T00:00:00Z',
+-          workspaces: [
+-            { id: 'default', projects: this.projectList().length },
+-            ...this.workspaceList.map((id) => ({ id, projects: 0 })),
+-          ],
++          workspaces: this.workspaceSummary(),
+           recent: this.recentWorkspace,
+         }),
+       }),
+     );
+-    // Another workspace's list: none of the fixture's projects are in it
+-    await this.page.route(WORKSPACE_PROJECTS, (route) =>
+-      route.fulfill({
++    // The Workspaces screen's reads and changes (ATM-844, ATM-841)
++    await this.page.route(WORKSPACE_MEMBERS, (route) => {
++      const id = decodeURIComponent(WORKSPACE_MEMBERS.exec(route.request().url())![1]);
++      return route.fulfill({
+         status: 200,
+         contentType: 'application/json',
+-        body: JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', projects: [] }),
+-      }),
++        body: JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', members: this.membersOf(id) }),
++      });
++    });
++    await this.page.route(WORKSPACE_CHANGES, (route) => {
++      const request = route.request();
++      if (!['POST', 'PATCH', 'DELETE'].includes(request.method())) return route.fallback();
++      const [, w, p] = WORKSPACE_CHANGES.exec(request.url())!;
++      const body = (request.postDataJSON() ?? {}) as Record<string, unknown>;
++      this.workspaceChanges.push({
++        method: request.method(),
++        path: new URL(request.url()).pathname,
++        body,
++        session: request.headers()['x-atm-session'],
++      });
++      const [status, answer] = this.changeWorkspaces(
++        request.method(),
++        w && decodeURIComponent(w),
++        p && decodeURIComponent(p),
++        body,
++      );
++      return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(answer) });
++    });
++    // Another workspace's list: none of the fixture's projects are in it (a change there is the workspaces' changes')
++    await this.page.route(WORKSPACE_PROJECTS, (route) =>
++      route.request().method() !== 'GET'
++        ? route.fallback()
++        : route.fulfill({
++            status: 200,
++            contentType: 'application/json',
++            body: JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', projects: [] }),
++          }),
+     );
+     await this.page.route(PROJECTS_JSON, (route) =>
+       route.fulfill({
+@@ -1333,10 +1443,7 @@ export class TasksServer {
+       case 'list_workspaces':
+         return {
+           ok: {
+-            workspaces: [
+-              { id: 'default', projects: this.projectList().length },
+-              ...this.workspaceList.map((id) => ({ id, projects: 0 })),
+-            ],
++            workspaces: this.workspaceSummary(),
+             recent: 'default',
+           },
+         };
+diff --git a/dashboard/tests/e2e/serve.mjs b/dashboard/tests/e2e/serve.mjs
+index aaa87b58..a7026bc7 100644
+--- a/dashboard/tests/e2e/serve.mjs
++++ b/dashboard/tests/e2e/serve.mjs
+@@ -13,7 +13,7 @@ const ASSETS = root + 'dist/assets/';
+ const PAGE = root + 'dist/tasks-dashboard.html';
+ // As atm serve's (atm-api's pages.rs; src/lib/address.ts PAGE_PATH), in a workspace too (/w/<w>/…)
+ const PAGE_PATH =
+-  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new)?\/?)?$/;
++  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new|workspaces)?\/?)?$/;
+ // As atm serve's asset route (atm-api's assets.rs): plain names, known extensions, no symlinks; every
+ // asset readable cross-origin (the sandbox's frames have an opaque origin), a frame document sandboxed
+ const ASSET = /^\/assets\/((?:[A-Za-z0-9_@][A-Za-z0-9._@-]*\/)*[A-Za-z0-9_@][A-Za-z0-9._@-]*\.(js|wasm|html))$/;
+diff --git a/dashboard/tests/e2e/workspaces-screen.spec.ts b/dashboard/tests/e2e/workspaces-screen.spec.ts
+new file mode 100644
+index 00000000..47ab2fc4
+--- /dev/null
++++ b/dashboard/tests/e2e/workspaces-screen.spec.ts
+@@ -0,0 +1,89 @@
++// The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1) in the browser: create, add, remove and
++// delete, each through the server's routes (ATM-841) with the page's session token, the fake server playing atm-lib.
++import { addressOf, expect, openDashboard, test } from './helpers';
++
++test.describe('the Workspaces screen', () => {
++  test('creates a workspace with its look and a project picked, and shows it in this window', async ({
++    page,
++    tasksServer,
++  }) => {
++    tasksServer.workspaces(['work']);
++    await openDashboard(page, tasksServer, 'standard');
++    await page.goto('/workspaces?draft');
++    const name = page.locator('#workspace-draft-name');
++    await expect(name).toBeFocused();
++    await expect(page.locator('#workspace-draft-create')).toBeDisabled();
++    await name.fill('Work');
++    await expect(page.locator('#workspace-draft-problem')).toHaveText('There is a workspace called Work already.');
++    await name.fill('Side projects');
++    await page.locator('#workspace-draft-icon').fill('🧪');
++    await page.locator('.workspace-pick input').first().check();
++    await page.locator('#workspace-draft-create').click();
++    await expect.poll(() => addressOf(page)).toBe('/w/side-projects/workspaces?w=side-projects');
++    const sent = tasksServer.workspaceChanges.map((c) => [c.method, c.path, c.body]);
++    expect(sent).toEqual([
++      // The first color no workspace has: none has one here
++      ['POST', '/api/v2/workspaces', { id: 'side-projects', name: 'Side projects', color: 'green', icon: '🧪' }],
++      ['POST', '/api/v2/workspaces/side-projects/projects', { workspace: 'default', project: tasksServer.projectId }],
++    ]);
++    expect(tasksServer.workspaceChanges.every((c) => !!c.session)).toBe(true);
++    // Listed, active, with its project
++    const row = page.locator('.workspace-row[data-id="side-projects"]');
++    await expect(row).toContainText('Side projects');
++    await expect(row).toContainText('active');
++    await expect(page.locator('#workspace-projects li')).toHaveCount(1);
++  });
++
++  test('adds a project atm knows to a workspace, then removes it after asking', async ({ page, tasksServer }) => {
++    tasksServer.workspaces(['work']);
++    await openDashboard(page, tasksServer, 'standard');
++    await page.goto('/workspaces?w=work&add');
++    await expect(page.locator('#workspace-add-panel')).toBeVisible();
++    await page.locator('.workspace-known-project').first().click();
++    await expect(page.locator('#workspace-projects li')).toHaveCount(1);
++    await expect(page.locator('#workspace-project-count')).toHaveText('1');
++    // Remove, on hover: asked first, saying its folder and tasks stay
++    const listed = page.locator('#workspace-projects li').first();
++    await listed.hover();
++    await listed.locator('.workspace-remove').click();
++    await expect(page.locator('#workspace-remove-panel')).toContainText('Its folder and its tasks stay');
++    await page.locator('#workspace-remove-confirm').click();
++    await expect(page.locator('#workspace-projects li')).toHaveCount(0);
++    expect(tasksServer.workspaceChanges.map((c) => [c.method, c.path])).toEqual([
++      ['POST', '/api/v2/workspaces/work/projects'],
++      ['DELETE', `/api/v2/workspaces/work/projects/${tasksServer.projectId}`],
++    ]);
++  });
++
++  test('changes a workspace’s look, and deletes it after asking; default can’t be', async ({ page, tasksServer }) => {
++    tasksServer.workspaces(['work']);
++    await openDashboard(page, tasksServer, 'standard');
++    await page.goto('/workspaces?w=work');
++    await page.locator('#workspace-name').fill('Office');
++    await page.locator('#workspace-name').press('Enter');
++    await page.locator('#workspace-color').selectOption('green');
++    await expect(page.locator('.workspace-row[data-id="work"] .workspace-row-name')).toHaveText('Office');
++    await page.locator('#workspace-delete').click();
++    await expect(page.locator('#workspace-delete-panel')).toContainText('It lists 0 projects.');
++    await page.locator('#workspace-delete-confirm').click();
++    await expect(page.locator('.workspace-row[data-id="work"]')).toHaveCount(0);
++    expect(tasksServer.workspaceChanges.map((c) => [c.method, c.path, c.body])).toEqual([
++      ['PATCH', '/api/v2/workspaces/work', { name: 'Office' }],
++      ['PATCH', '/api/v2/workspaces/work', { color: 'green' }],
++      ['DELETE', '/api/v2/workspaces/work', {}],
++    ]);
++    // The screen stays, on the one shown; default has no Delete
++    await expect.poll(() => addressOf(page)).toBe('/workspaces?w=default');
++    await expect(page.locator('#workspace-delete')).toHaveCount(0);
++  });
++
++  test('moves a workspace with Alt and the arrows', async ({ page, tasksServer }) => {
++    tasksServer.workspaces(['work', 'home']);
++    await openDashboard(page, tasksServer, 'standard');
++    await page.goto('/workspaces?w=home');
++    await page.locator('.workspace-row[data-id="home"]').focus();
++    await page.keyboard.press('Alt+ArrowUp');
++    await expect(page.locator('#workspaces-list .workspace-row')).toHaveText([/default/, /home/, /work/]);
++    expect(tasksServer.workspaceChanges.map((c) => c.body)).toEqual([{ order: { before: 'work' } }]);
++  });
++});
+diff --git a/dashboard/tests/unit/WorkspacesPage.component.test.ts b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+new file mode 100644
+index 00000000..d3e92f92
+--- /dev/null
++++ b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+@@ -0,0 +1,212 @@
++import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import type { WorkspaceMember } from '../../src/lib/api/workspace-changes';
++import { dashboard } from '../../src/lib/state.svelte';
++import WorkspacesPage from '../../src/lib/workspaces/WorkspacesPage.svelte';
++
++// The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): its address the page's, its changes and its
++// members' reads a fake's, recording what it was asked
++const navigate = vi.hoisted(() => vi.fn((to: string) => history.pushState(null, '', to)));
++vi.mock('../../src/lib/navigation', async (actual) => ({ ...(await actual()), navigate }));
++const api = vi.hoisted(() => ({
++  members: {} as Record<string, WorkspaceMember[]>,
++  loadMembers: vi.fn(async (id: string) => api.members[id] ?? []),
++  createWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })),
++  editWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })),
++  deleteWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })),
++  addKnownProject: vi.fn(async () => ({ ok: true as const, body: {} })),
++  removeProject: vi.fn(async () => ({ ok: true as const, body: {} })),
++  pruneWorkspace: vi.fn(async () => ({ ok: false as const, message: 'the app’s' })),
++}));
++vi.mock('../../src/lib/api/workspace-changes', () => api);
++
++const member = (id: string, name: string, missing = false): WorkspaceMember => ({
++  id,
++  name,
++  path: `/p/${id}`,
++  missing,
++});
++/** The screen at the page's address */
++const show = () => render(WorkspacesPage, { address: location.pathname + location.search });
++
++describe('WorkspacesPage', () => {
++  beforeEach(() => {
++    dashboard.workspaces = [
++      { id: 'default', projects: 2 },
++      { id: 'work', projects: 2, name: 'Work', icon: '💼', color: 'blue' },
++    ];
++    dashboard.workspace = 'default';
++    api.members = {
++      default: [member('a', 'Alpha'), member('b', 'Beta')],
++      work: [member('a', 'Alpha'), member('g', 'Gone', true)],
++    };
++    vi.spyOn(dashboard, 'reloadWorkspaces').mockResolvedValue();
++    for (const fn of Object.values(api)) if (typeof fn === 'function') (fn as ReturnType<typeof vi.fn>).mockClear();
++    navigate.mockClear();
++    history.replaceState(null, '', '/workspaces?w=work');
++  });
++  afterEach(() => {
++    vi.restoreAllMocks();
++    history.replaceState(null, '', '/');
++    dashboard.workspaces = [{ id: 'default', projects: 0 }];
++    dashboard.workspace = 'default';
++  });
++
++  const rows = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('#workspaces-list .workspace-row')];
++
++  it('lists every workspace by its mark and name, the shown one marked active, the selected one open', async () => {
++    const { container } = show();
++    expect(rows(container).map((r) => r.querySelector('.workspace-row-name')?.textContent)).toEqual([
++      'default',
++      'Work',
++    ]);
++    expect(rows(container)[0]).toHaveTextContent('active');
++    expect(rows(container)[1]).toHaveAttribute('aria-current', 'true');
++    expect(container.querySelector('#workspace-editor')).toHaveAttribute('data-id', 'work');
++    expect(container.querySelector('#workspace-make-active')).toBeEnabled();
++    // Its projects, a missing one marked; the webapp has no folder to add from, and prunes through the app
++    await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
++    expect(container.querySelector('#workspace-projects li.missing')).toHaveTextContent('missing');
++    expect(container.querySelector('#workspace-prune')).toBeDisabled();
++    expect(container.textContent).not.toMatch(/folder…/i);
++    await fireEvent.click(rows(container)[0]);
++    expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=default', { replace: true });
++  });
++
++  it('the shown workspace can’t be made active again, nor default deleted', async () => {
++    history.replaceState(null, '', '/workspaces');
++    const { container } = show();
++    expect(container.querySelector('#workspace-editor')).toHaveAttribute('data-id', 'default');
++    expect(container.querySelector('#workspace-make-active')).toBeDisabled();
++    expect(container.querySelector('#workspace-delete')).toBeNull();
++  });
++
++  it('Make active shows it in this window, the screen staying on it', async () => {
++    const { container } = show();
++    await fireEvent.click(container.querySelector('#workspace-make-active')!);
++    expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=work');
++  });
++
++  it('changes its look as each field changes', async () => {
++    const { container } = show();
++    const nameBox = container.querySelector<HTMLInputElement>('#workspace-name')!;
++    await fireEvent.input(nameBox, { target: { value: ' Office ' } });
++    await fireEvent.change(nameBox);
++    const color = container.querySelector<HTMLSelectElement>('#workspace-color')!;
++    color.value = '';
++    await fireEvent.change(color);
++    expect(api.editWorkspace.mock.calls).toEqual([
++      ['work', { name: 'Office' }],
++      ['work', { color: '' }],
++    ]);
++  });
++
++  it('removes a project after asking, saying its folder and tasks stay', async () => {
++    const { container } = show();
++    await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
++    await fireEvent.click(screen.getByRole('button', { name: 'Remove Alpha from Work' }));
++    expect(api.removeProject).not.toHaveBeenCalled();
++    expect(document.querySelector('#workspace-remove-panel')).toHaveTextContent(
++      'Alpha leaves Work only. Its folder and its tasks stay',
++    );
++    await fireEvent.click(document.querySelector('#workspace-remove-confirm')!);
++    expect(api.removeProject).toHaveBeenCalledWith('work', 'a');
++  });
++
++  it('deletes the workspace after asking, saying how many projects it lists', async () => {
++    const { container } = show();
++    await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
++    await fireEvent.click(container.querySelector('#workspace-delete')!);
++    expect(document.querySelector('#workspace-delete-panel')).toHaveTextContent('It lists 2 projects. They stay');
++    await fireEvent.click(document.querySelector('#workspace-delete-confirm')!);
++    await waitFor(() => expect(api.deleteWorkspace).toHaveBeenCalledWith('work'));
++    // Not the one shown: the screen goes on, on the one shown
++    await waitFor(() => expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=default', { replace: true }));
++  });
++
++  it('adds a project atm knows from another workspace; not one it has, nor a missing one', async () => {
++    history.replaceState(null, '', '/workspaces?w=work&add');
++    const { container } = show();
++    await waitFor(() => expect(container.querySelectorAll('.workspace-known-project')).toHaveLength(1));
++    const offered = container.querySelector<HTMLElement>('.workspace-known-project')!;
++    expect(offered).toHaveTextContent('Beta');
++    await fireEvent.click(offered);
++    expect(api.addKnownProject).toHaveBeenCalledWith('work', 'default', 'b');
++  });
++
++  it('moves a workspace with Alt and the arrows', async () => {
++    const { container } = show();
++    await fireEvent.keyDown(rows(container)[1], { key: 'ArrowUp', altKey: true });
++    expect(api.editWorkspace).toHaveBeenCalledWith('work', { order: { before: 'default' } });
++    await fireEvent.keyDown(rows(container)[0], { key: 'ArrowUp', altKey: true });
++    expect(api.editWorkspace).toHaveBeenCalledTimes(1);
++  });
++
++  it('a workspace that isn’t there says so', () => {
++    history.replaceState(null, '', '/workspaces?w=nope');
++    const { container } = show();
++    expect(container.querySelector('#workspaces-none')).toHaveTextContent('There is no workspace nope.');
++  });
++});
++
++describe('WorkspacesPage: a new workspace', () => {
++  beforeEach(() => {
++    dashboard.workspaces = [
++      { id: 'default', projects: 1 },
++      { id: 'work', projects: 0, name: 'Work', color: 'green' },
++    ];
++    dashboard.workspace = 'default';
++    api.members = { default: [member('a', 'Alpha')], work: [] };
++    vi.spyOn(dashboard, 'reloadWorkspaces').mockResolvedValue();
++    api.createWorkspace.mockClear();
++    api.addKnownProject.mockClear();
++    navigate.mockClear();
++    history.replaceState(null, '', '/workspaces?draft');
++  });
++  afterEach(() => {
++    vi.restoreAllMocks();
++    history.replaceState(null, '', '/');
++  });
++
++  it('is unsaved, its name focused and required, its color the first unused', async () => {
++    const { container } = show();
++    expect(container.querySelector('#workspace-draft-row')).toHaveTextContent('New workspace');
++    expect(document.activeElement).toBe(container.querySelector('#workspace-draft-name'));
++    expect(container.querySelector('#workspace-draft-create')).toBeDisabled();
++    expect(container.querySelector<HTMLSelectElement>('#workspace-draft-color')!.value).toBe('blue');
++    expect(container.querySelector('#workspaces-new')).toBeDisabled();
++  });
++
++  it('a name taken already is refused, saying so', async () => {
++    const { container } = show();
++    await fireEvent.input(container.querySelector('#workspace-draft-name')!, { target: { value: 'work' } });
++    expect(container.querySelector('#workspace-draft-problem')).toHaveTextContent(
++      'There is a workspace called work already.',
++    );
++    expect(container.querySelector('#workspace-draft-create')).toBeDisabled();
++  });
++
++  it('Create makes it with its look and the projects picked, then shows it in this window', async () => {
++    const { container } = show();
++    await fireEvent.input(container.querySelector('#workspace-draft-name')!, { target: { value: 'Side projects' } });
++    await fireEvent.input(container.querySelector('#workspace-draft-icon')!, { target: { value: '🧪' } });
++    await waitFor(() => expect(container.querySelectorAll('.workspace-pick input')).toHaveLength(1));
++    await fireEvent.click(container.querySelector('.workspace-pick input')!);
++    await fireEvent.click(container.querySelector('#workspace-draft-create')!);
++    await waitFor(() => expect(navigate).toHaveBeenLastCalledWith('/w/side-projects/workspaces?w=side-projects'));
++    expect(api.createWorkspace).toHaveBeenCalledWith('side-projects', {
++      name: 'Side projects',
++      color: 'blue',
++      icon: '🧪',
++    });
++    expect(api.addKnownProject).toHaveBeenCalledWith('side-projects', 'default', 'a');
++  });
++
++  it('Cancel drops it, nothing written', async () => {
++    const { container } = show();
++    await fireEvent.input(container.querySelector('#workspace-draft-name')!, { target: { value: 'Home' } });
++    await fireEvent.click(container.querySelector('#workspace-draft-cancel')!);
++    expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=default', { replace: true });
++    expect(api.createWorkspace).not.toHaveBeenCalled();
++  });
++});
+diff --git a/dashboard/tests/unit/address.test.ts b/dashboard/tests/unit/address.test.ts
+index 7e21dccf..946946b3 100644
+--- a/dashboard/tests/unit/address.test.ts
++++ b/dashboard/tests/unit/address.test.ts
+@@ -25,7 +25,9 @@ import {
+   withReviewList,
+   withReviewProjects,
+   withWorkspace,
++  namesWorkspaces,
+   workspaceOf,
++  workspacesOf,
+   workspacesPage,
+ } from '../../src/lib/address';
+ 
+@@ -35,13 +37,35 @@ describe('the Workspaces screen’s address', () => {
+     [{}, '/workspaces'],
+     [{ selected: 'work' }, '/workspaces?w=work'],
+     [{ selected: 'work', adding: true }, '/workspaces?w=work&add'],
+-    [{ draft: true }, '/workspaces?new'],
++    [{ draft: true }, '/workspaces?draft'],
+     // A draft is a new workspace: none selected, nothing to add to yet
+-    [{ draft: true, selected: 'work', adding: true }, '/workspaces?new'],
++    [{ draft: true, selected: 'work', adding: true }, '/workspaces?draft'],
+     [{ selected: 'a b/c' }, '/workspaces?w=a%20b%2Fc'],
+   ])('%o is %s', (at, address) => {
+     expect(workspacesPage(at)).toBe(address);
+   });
++
++  // ATM-844: the screen's page, and what it names, read back from its address
++  it.each([
++    ['/workspaces', { selected: null, draft: false, adding: false }],
++    ['/workspaces?w=work', { selected: 'work', draft: false, adding: false }],
++    ['/workspaces?w=work&add', { selected: 'work', draft: false, adding: true }],
++    ['/workspaces?draft', { selected: null, draft: true, adding: false }],
++    ['/workspaces?draft&w=work&add', { selected: null, draft: true, adding: false }],
++    ['/workspaces?w=my.work_2', { selected: 'my.work_2', draft: false, adding: false }],
++  ])('%s names %o', (address, named) => {
++    expect(namesWorkspaces(address)).toBe(true);
++    expect(workspacesOf(address)).toEqual(named);
++    expect(isPagePath(address.split('?')[0])).toBe(true);
++    // Written back as it was
++    expect(formatAddress(addressParams(address))).toBe(address);
++  });
++
++  it('only /workspaces is the screen', () => {
++    for (const other of ['/', '/new', '/projects', '/workspaces/work', '/w/work/projects/a']) {
++      expect(namesWorkspaces(other)).toBe(false);
++    }
++  });
+ });
+ 
+ // All reviews' project filter in its address (ATM-757, docs/sidebar-overhaul-design.md §2.5)
+diff --git a/dashboard/tests/unit/workspace-screen.test.ts b/dashboard/tests/unit/workspace-screen.test.ts
+new file mode 100644
+index 00000000..fa44f7a9
+--- /dev/null
++++ b/dashboard/tests/unit/workspace-screen.test.ts
+@@ -0,0 +1,120 @@
++import { describe, expect, it } from 'vitest';
++import type { AppTab } from '../../src/lib/app-tabs.svelte';
++import type { WorkspaceEntry } from '../../src/lib/load';
++import {
++  closingTabs,
++  draftProblem,
++  dropOrder,
++  firstUnusedColor,
++  knownElsewhere,
++  stepOrder,
++  workspaceId,
++} from '../../src/lib/workspace-screen';
++
++// The Workspaces screen's rules (ATM-844, docs/workspaces-sidebar-design.md §5.1)
++describe('the Workspaces screen', () => {
++  it.each([
++    ['Work', 'work'],
++    ['Side projects', 'side-projects'],
++    ['  Home  ', 'home'],
++    ['Café & Co.', 'cafe-co.'],
++    ['v1.2_beta', 'v1.2_beta'],
++    ['..hidden', 'hidden'],
++    ['💼 Work', 'work'],
++    ['💼', ''],
++    ['x'.repeat(80), 'x'.repeat(64)],
++  ])('%s is the workspace %s', (name, id) => {
++    expect(workspaceId(name)).toBe(id);
++  });
++
++  const listed: WorkspaceEntry[] = [
++    { id: 'default', projects: 1 },
++    { id: 'work', projects: 2, name: 'Office', color: 'green' },
++  ];
++  it.each([
++    ['', 'A workspace needs a name.'],
++    ['   ', 'A workspace needs a name.'],
++    ['💼', 'A name needs letters or digits.'],
++    ['Work', 'There is a workspace called Work already.'],
++    ['office', 'There is a workspace called office already.'],
++    ['Default', 'There is a workspace called Default already.'],
++    ['Home', null],
++  ])('a draft named %j: %s', (name, problem) => {
++    expect(draftProblem(name, listed)).toBe(problem);
++  });
++
++  it('suggests the first color no workspace has, else the first', () => {
++    expect(firstUnusedColor(listed)).toBe('blue');
++    expect(firstUnusedColor([])).toBe('green');
++    const all = ['green', 'blue', 'purple', 'orange', 'pink', 'cyan', 'yellow', 'red'].map((color) => ({
++      id: color,
++      projects: 0,
++      color,
++    }));
++    expect(firstUnusedColor(all)).toBe('green');
++  });
++
++  const ids = ['default', 'work', 'home', 'lab'];
++  it.each([
++    // Up: before the one dropped on
++    ['home', 'default', { before: 'default' }],
++    ['lab', 'work', { before: 'work' }],
++    // Down: after it
++    ['default', 'work', { before: 'home' }],
++    ['work', 'lab', { before: null }],
++    // On itself, or one not listed: nothing
++    ['work', 'work', null],
++    ['nope', 'work', null],
++  ])('%s dropped on %s goes %o', (dragged, target, order) => {
++    expect(dropOrder(ids, dragged, target)).toEqual(order);
++  });
++
++  it.each([
++    ['work', -1, { before: 'default' }],
++    ['work', 1, { before: 'lab' }],
++    ['home', 1, { before: null }],
++    ['default', -1, null],
++    ['lab', 1, null],
++  ] as const)('%s a step of %i goes %o', (id, step, order) => {
++    expect(stepOrder(ids, id, step)).toEqual(order);
++  });
++
++  it('offers the projects other workspaces list, each once, by name; not those here or missing', () => {
++    const member = (id: string, name: string, path: string, missing = false) => ({ id, name, path, missing });
++    const members = new Map([
++      ['default', [member('a', 'Alpha', '/a'), member('b', 'Beta', '/b'), member('g', 'Gone', '/g', true)]],
++      ['work', [member('a', 'Alpha', '/a')]],
++      ['lab', [member('b2', 'Beta', '/b'), member('c', 'Charlie', '/c')]],
++    ]);
++    expect(knownElsewhere(members, ['default', 'work', 'lab'], 'work')).toEqual([
++      { id: 'b', name: 'Beta', path: '/b', workspace: 'default' },
++      { id: 'c', name: 'Charlie', path: '/c', workspace: 'lab' },
++    ]);
++    expect(knownElsewhere(members, ['default', 'work', 'lab'], 'nope').map((p) => p.id)).toEqual(['a', 'b', 'c']);
++    expect(knownElsewhere(new Map(), ['default'], 'default')).toEqual([]);
++  });
++
++  it('closes a workspace’s tabs, or one project’s there: the open ones, the pinned ones apart', () => {
++    const tab = (id: string, address: string, pinned = false): AppTab => ({
++      id,
++      address,
++      history: { entries: [{ address, state: {} }], at: 0 },
++      ...(pinned ? { pinned: true } : {}),
++    });
++    const tabs = [
++      tab('t1', '/w/work/projects/a/list'),
++      tab('t2', '/w/work/projects/b/list', true),
++      tab('t3', '/w/work/projects/a/reviews', true),
++      tab('t4', '/projects/a/list'),
++      tab('t5', '/w/work/board'),
++    ];
++    const ids = (found: { open: AppTab[]; pinned: AppTab[] }) => ({
++      open: found.open.map((t) => t.id),
++      pinned: found.pinned.map((t) => t.id),
++    });
++    expect(ids(closingTabs(tabs, 'work', 'a'))).toEqual({ open: ['t1'], pinned: ['t3'] });
++    expect(ids(closingTabs(tabs, 'work'))).toEqual({ open: ['t1', 't5'], pinned: ['t2', 't3'] });
++    expect(ids(closingTabs(tabs, 'default', 'a'))).toEqual({ open: ['t4'], pinned: [] });
++    expect(ids(closingTabs(tabs, 'home'))).toEqual({ open: [], pinned: [] });
++  });
++});
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index 2d407787..d89e690e 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -335,6 +335,7 @@ text the page reads, never a file it looks up.
+ | `/projects` | the overview's project cards; `/board`, `/progress`, `/agents`, `/timeline` (each project's sprints and releases over time, ATM-818: the window as a project's Timeline has it, the projects left out as the Board's `?hide=`) and `/reviews` (every project's reviews, ATM-575, narrowed to some projects by `?projects=atm,compmd`, ATM-757) its other tabs; `/list` every project's tasks as a list (the sidebar's Tasks item, ATM-751; its page is ATM-752's) |
+ | `/projects/<id>` | a project on its Overview (the `project` tab; until ATM-751 its saved tab); `/projects/<id>/<tab>` on a tab (`kanban`, `list`, `graph`, `progress`, `agents`, `project`, `reviews`, and the sidebar's `inbox` and `documents`, ATM-751). The Reviews list's filter and search in the query (ATM-697): `?q=&status=waiting,live&author=&reviewer=&tasks=&branch=` |
+ | `/new` | the app's new tab: a chooser of scope and item (docs/sidebar-overhaul-design.md §3, ATM-755) |
++| `/workspaces` | the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): every workspace, `?w=<id>` the one selected (else the one shown), `&add` its Add project… open, `?draft` a new, unsaved workspace. The same page in the app and the browser; its changes are §2.8's |
+ | `/projects/<id>/reviews/<CR>` | a review's page (ATM-574; its reference letters, digits, `-` and `.`, at most 64) on its Overview, `…/<CR>/diffs` and `…/<CR>/comments` its other sub-tabs (ATM-697), with `?round=&against=&file=` the view and the file gone to and `?comment=c12` a comment in view (never a `#` anchor: the app's `atm://` links carry none), titled by the project's key, the reference and the title. A click opens it in place; ⌘ or Ctrl, or a middle click, in a new tab (ATM-698). In the browser it is a page of its own, without the dashboard's title bar and view tabs; in the app it is in a tab, under the window's title bar and its tabs (ATM-574) |
+ | `/projects/<id>/tasks/<key>` | a task's own page (ATM-805, docs/tab-focused-layout-design.md §5.3; its key or ID letters, digits, `-` and `.`, at most 64, found as `?task=` finds one: an earlier key, an alias or the ID too): the details panel's content at the page's width, in the project's page, Back returning to where it was opened from. The details panel links to it (*Open as a page*) |
+ | `/projects/<id>/documents/<path>` | a document's own page (ATM-806, docs/tab-focused-layout-design.md §5.3): the document viewer's parts (the gutter, the contents, find, *Open on GitHub*) at the page's width, in the project's page. The path as `?doc=` writes it: `…/docs/x.md:L40-L45` its lines, `…/docs/x.md%23routes` a heading; its segments never `.` or `..`. The viewer links to it (*Open as a page*); a link to another document from the page opens that one's page |
+@@ -363,6 +364,11 @@ old parameters from its hash and moves to the new address.
+   opened, the one write a read makes (a choice of view, never task data; written only when it changes). The
+   dashboard's `/` opens it (T-457), and a switcher next to the project selector lists the workspaces when there is
+   more than one. The dashboard reads `default` from the v1 routes and any other workspace from its v2 ones.
++- **`GET /api/v2/workspaces/<w>/members`** (ATM-844): a workspace's projects as its file lists them,
++  `{members: [{id, name, path, missing, …}]}`, for the Workspaces screen, which lists any workspace's projects. Unlike
++  `…/<w>/projects` it doesn't open the workspace (no `recent.json`) and reads no project's tasks beyond whether its
++  task file is there; tagged by the list, so a poll of it unchanged is a `304`. The app's `workspace_members` answers
++  the same.
+ - A workspace's routes answer as the v1 ones do, for its own projects: an unknown workspace gets `404` with
+   `{"error": "unknown workspace"}`, an unknown project `{"error": "unknown project"}`. A project's ID is unique within
+   a workspace; its logo is at `api/v2/workspaces/<w>/projects/<id>/logo` (in `default`, `p/<id>/logo`).
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 106e7186..d28357e2 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -83,7 +83,7 @@ with the task that adds it.
+ | #   | Invariant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Enforced by                                                                                                                                             |
+ | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+ | I10 | **Loopback only, matching Host**: the server binds 127.0.0.1 and refuses any other Host header (DNS rebinding)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `serve.test.mjs` "a request for another Host is refused"                                                                                                |
+-| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, and the user's workspaces, from atm's own page** (the workspaces, ATM-841: `POST /api/v2/workspaces` `{id, name?, icon?, color?}`, `PATCH` and `DELETE …/workspaces/<w>`, `POST …/<w>/projects` `{workspace, project}`, a project atm knows by its ID, never a path, and `DELETE …/<w>/projects/<p>`; each the atm-lib call `atm workspace` makes, behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`; no route sets a project up or names a folder; no task data changes; the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, `POST …/inbox/<IN>/replies` `{kind, body, answers?}` (ATM-811: as this project's user, never as another project), v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the bundled packs (Mermaid; wireframe, card and columns, ATM-791):`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "workspaces (ATM-841)…" (each route; refused without the token, with another, from another origin, as a form, too large, as a path for a project; no preflight answered; `default` never deleted), atm-api's `routes::workspaces` tests; `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
++| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, and the user's workspaces, from atm's own page** (the workspaces, ATM-841: `POST /api/v2/workspaces` `{id, name?, icon?, color?}`, `PATCH` and `DELETE …/workspaces/<w>`, `POST …/<w>/projects` `{workspace, project}`, a project atm knows by its ID, never a path, and `DELETE …/<w>/projects/<p>`; each the atm-lib call `atm workspace` makes, behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`; no route sets a project up or names a folder; no task data changes; the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, `POST …/inbox/<IN>/replies` `{kind, body, answers?}` (ATM-811: as this project's user, never as another project), v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/members` (ATM-844: its file's entries, read-only, not opening it), `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the bundled packs (Mermaid; wireframe, card and columns, ATM-791):`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "workspaces (ATM-841)…" (each route; refused without the token, with another, from another origin, as a form, too large, as a path for a project; no preflight answered; `default` never deleted), atm-api's `routes::workspaces` tests; `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
+ | I12 | **Only the registered projects' data is served**; never git's or atm's own folders, in any case (`.GIT`, and Windows' `.git.`), a logo neither, nor one through a symbolic link, and a logo that can't be read is a 404; a file at a revision is named by a full object ID only (ATM-671): their task data, read from regular files only, never through a symlink (a task folder with a linked file is refused whole, checked on every request), and, for the document viewer, files of their working copy under the checks of I11, never a hidden, ignored or key file, nothing outside the project (a git submodule's checkout is inside it; a file in it is ignored by the submodule's own rules)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `serve.test.mjs` "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "a project's files for the document viewer…" |
+ | I13 | **Every response has `nosniff` and CORP same-origin, but `/assets/`'s, which are `nosniff`, CORP cross-origin and readable from anywhere, each one, a refusal too (I11, ATM-672); a response that can't be built is a bare 500 with them, never a 200 without; the page has the strict CSP** (own scripts by hash, and the CompMD runtime from the asset folder only, `http://<the page's host>/assets/compmd/`, which may compile WebAssembly, `'wasm-unsafe-eval'`; never `'self'`, `'unsafe-eval'` or inline scripts; frames only CompMD's sandbox frames from the same folder, `frame-src`; `connect-src 'self'`, `frame-ancestors 'none'`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `serve.test.mjs` "security headers"; `dashboard/tests/e2e/security.spec.ts`; `security-headers.test.ts`                                                 |
+ 
+@@ -111,7 +111,7 @@ with the task that adds it.
+ | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+ | I25 | **Only the window's own page calls the app, and only its commands**: the main window's capability allows exactly the commands in `build.rs`'s manifest, one permission each, no core or plugin API and no remote URL; a page from anywhere else, CompMD's sandbox frames included, is refused. Tauri counts every scheme the app registers as local, so the capability alone covers `compmd:` and `atm:` too: the app's invoke handler (`navigation::guarded`) answers only a call whose `Origin` is the app's page (ATM-677). Every webview loads only the app's page, CompMD's frames, atm's files and `about:` (`navigation::plugin`'s navigation guard, ATM-677). The capability covers `main` and the windows the app opens, `window-<n>` (T-511), and no other label. A command about a window (`set_title`, the subscriptions, `unsubscribe`, `subscribe_links`) acts on the window that calls it, never on one it names; `open_window` takes only one of the dashboard's pages, checked as a deep link is (I28), as do `save_tabs` and the windows' file the app reads at the start (T-518); `open_url` opens outside the app only an `https:` or `http:` URL with a host or a `mailto:` one, and the opener plugin's own commands are refused (T-551)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `app/src-tauri/src/lib.rs` `the_capability_allows_exactly_the_apps_commands`, `the_main_windows_capability_lets_it_call_the_commands`, `a_window_the_app_opens_has_the_main_windows_capability_and_no_other`, `the_window_opens_links_only_through_open_url`, `a_call_from_compmds_frames_is_refused_though_the_capability_covers_it`; `navigation.rs`'s tests (the origins); `external.rs`'s tests (the URL check); `windows.rs`'s tests (`open_window`'s check); `session.rs`'s (the file and the tabs checked); `commands.rs`'s (a window ends only its own subscriptions)                                                                                                                                                                         |
+ | I26 | **The window's page has the server's strict CSP** (I13): `default-src 'none'`, scripts only the bundle's hashes and two folders, by path, with `'wasm-unsafe-eval'`: atm's CompMD build on the app's `atm:` scheme (`atm://localhost/assets/compmd/`) and CompMD's frames (`compmd://localhost/frames/`), each also in its `http://….localhost` form for Windows; never `blob:`, `data:` or `'self'`; frames only CompMD's origin; images only the app's own or `data:` (the app's logos come as `data:`, T-457); connections only to Tauri's IPC and the same two folders; `frame-ancestors 'none'`; `freezePrototype`, no global Tauri object. Tauri doesn't modify `style-src` (`dangerousDisableAssetCspModification: ["style-src"]`): its nonce made `'unsafe-inline'` ignored, the same allowance the server's policy makes. Debug builds use `devCsp`, the same policy plus only the CLI's live-reload socket (`ws://127.0.0.1:1430/__tauri_cli`). **Two schemes are entry points** (ADR-006, T-524), which any page in the webview can request: **`compmd:`**, CompMD's plugin (`tauri-plugin-compmd`, crates.io, pinned), serving the bundle the dashboard's build wrote and the app's `build.rs` embedded (the frames under their hash, the packs by their place) by CompMD's serving contract (`compmd-host`'s `respond`: `GET` only, a `404` with why for anything else, the manifest included, every file sandboxed); and **`atm:`**, the app's own (`app/src-tauri/src/assets.rs`), serving only `compmd.js` and its `.wasm` from the dashboard's CompMD build (no HTML, no file reached through a symlink), by exact path of plain segments, `GET` and `HEAD` only, every refusal a `404` or `405` with its reason, logged, with `atm serve`'s headers for those files (I11: readable cross-origin, `nosniff`). A pack's module loads in a frame by its place, checked against the `sha384` the bundle's manifest pins; the page never fetches one. `atm:` is also the deep links' scheme (T-459), but no asset address opens a page. Neither is IPC: a page or frame on them can't call the app's commands (I25) | `the_windows_csp_is_strict` (devCsp in step); `the_pages_compmd_files_come_from_atms_scheme_as_atm_serve_sends_them` (`atm:` against `tests/scripts/compmd-host-headers.json`'s page rows, whose bundle rows `serve.test.mjs` checks `atm serve`'s `respond` against); `assets.rs`'s tests (refusals, no deep link); `the_main_windows_capability_lets_it_call_the_commands` (refused from `compmd:` and `atm:` in both forms); `the_page_is_served_with_a_policy_it_works_under`; `compmd.test.ts` (the sandbox's options, the modules' hashes); the e2e `cspGuard` on `app.spec.ts`, and its diagram drawn from the plugin's origin |
+-| I27 | **The app's reads are atm serve's**: each command answers what its REST route does, through the same atm-lib call with the same checks (I11, I12), the reviews' reads among them (`project_reviews`, `project_review`, `document` with `at`; ATM-574), and the documents' listing (`project_documents`, ATM-765); the commands write nothing but the last opened workspace (`list_projects`, as its route), on the user's click only the skills (`connect_agents`, through `atm agents install`'s code: a harness atm knows, nothing replaced that atm didn't write), and, on the user's action in the page only, a project's reviews (ATM-572: `create_review`, `close_review`, `set_review_tasks`, `submit_review_decision`, `add_review_comment`, `update_review_comment`, `reply_to_review_comment`, each its REST route's atm-lib call, as the user) and its inbox (ATM-761: `project_inbox` reads it; `add_inbox_item`, `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item` (ATM-811), each its REST route's atm-lib call, as the user; no command injects) and the user's workspaces (ATM-840: `create_workspace`, `edit_workspace`, `delete_workspace`, `add_workspace_project`, `set_up_workspace_project`, `remove_workspace_project`, `prune_workspace`, each the atm-lib call `atm workspace`'s command makes, as the user; a project atm knows named by its ID, a picked folder checked as `atm db init` checks where it runs, I6; a project set up in a folder only after the page's confirmation); CompMD's frames, which show the comments, still call nothing (I25)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `each_command_answers_what_its_rest_route_does`; `the_main_windows_capability_lets_it_call_the_commands` (the review commands reach atm-lib and refuse a page from anywhere else); `the_inbox_commands_answer_what_the_page_reads_and_only_from_the_apps_page` (ATM-761); `the_workspace_commands_write_what_atm_workspace_writes` and `the_workspace_commands_answer_refuse_and_only_from_the_apps_page` (ATM-840); `app.spec.ts` "Connect your agents" (opening the dialog only reads); atm-lib's `agents.rs` tests                                                                                                                                                                                                                                                                                                                                                   |
++| I27 | **The app's reads are atm serve's**: each command answers what its REST route does, through the same atm-lib call with the same checks (I11, I12), a workspace's members among them (`workspace_members`, ATM-844), the reviews' reads among them (`project_reviews`, `project_review`, `document` with `at`; ATM-574), and the documents' listing (`project_documents`, ATM-765); the commands write nothing but the last opened workspace (`list_projects`, as its route), on the user's click only the skills (`connect_agents`, through `atm agents install`'s code: a harness atm knows, nothing replaced that atm didn't write), and, on the user's action in the page only, a project's reviews (ATM-572: `create_review`, `close_review`, `set_review_tasks`, `submit_review_decision`, `add_review_comment`, `update_review_comment`, `reply_to_review_comment`, each its REST route's atm-lib call, as the user) and its inbox (ATM-761: `project_inbox` reads it; `add_inbox_item`, `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item` (ATM-811), each its REST route's atm-lib call, as the user; no command injects) and the user's workspaces (ATM-840: `create_workspace`, `edit_workspace`, `delete_workspace`, `add_workspace_project`, `set_up_workspace_project`, `remove_workspace_project`, `prune_workspace`, each the atm-lib call `atm workspace`'s command makes, as the user; a project atm knows named by its ID, a picked folder checked as `atm db init` checks where it runs, I6; a project set up in a folder only after the page's confirmation); CompMD's frames, which show the comments, still call nothing (I25)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `each_command_answers_what_its_rest_route_does`; `the_main_windows_capability_lets_it_call_the_commands` (the review commands reach atm-lib and refuse a page from anywhere else); `the_inbox_commands_answer_what_the_page_reads_and_only_from_the_apps_page` (ATM-761); `the_workspace_commands_write_what_atm_workspace_writes` and `the_workspace_commands_answer_refuse_and_only_from_the_apps_page` (ATM-840); `app.spec.ts` "Connect your agents" (opening the dialog only reads); atm-lib's `agents.rs` tests                                                                                                                                                                                                                                                                                                                                                   |
+ | I28 | **A deep link is an address, never a request**: an `atm://` link becomes a dashboard address only when its path is one of the dashboard's pages, without `.`/`..`, empty segments, a fragment or other characters (4 KB at most), and the page navigates to it only if it is one of its pages; nothing is fetched, read or run because of a link                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `app/src-tauri/src/links.rs`'s tests; `tests/unit/links.test.ts`; `app.spec.ts` "deep links"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+ | I29 | **The app users run is the reviewed build, with one `atm` on PATH**: the DMG is built on a `v*` tag in the release workflow's `app-macos` job (read-only token, the dashboard built from the lockfile first), signed and notarized (the app and its bundled CLI by Tauri's bundler, the DMG by `notarize-dmg.sh`, stapled), its checksum in `SHA256SUMS`; an update the app installs (T-483) is the same job's build, its archive signed with the updater key and checked against the key built into the app, on the user's click only; the cask links the app's own CLI, and its caveats say to uninstall the formula first (a cask can declare conflicts only with casks); it installs nothing into agent harnesses                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `release.yml` (`ci-workflow.test.ts`'s checks of every workflow); `packaging.test.mjs` "the Homebrew cask…"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+ 
+@@ -1690,6 +1690,25 @@ token, another origin, a form, too large, a path for a project, an unknown works
+ OPTIONS). atm-api's `routes::workspaces` tests cover each route on a fake atm-lib: its call, status and body; each
+ refusal's status; a body that isn't the request, refused before atm-lib is asked; the change paths.
+ 
++**The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1).** One more page path and one more read; its
++writes are ATM-840's commands and ATM-841's routes, unchanged:
++
++- **The page:** `/workspaces` (and under `/w/<w>`), answered with the same page and policy as every other (atm-api's
++  `pages.rs`, I12). Its query (`?w=`, `&add`, `?draft`) is text the page reads. The app's deep links take it
++  (`links.rs`), checked as every link is (I28).
++- **The read:** `GET /api/v2/workspaces/<w>/members` and the app's `workspace_members` answer a workspace's entries
++  (`Workspace::members`): each project's ID, name, folder and whether its task file is there. It is read without the
++  state folder's lock and writes nothing, not even `recent.json`. Behind the read routes' checks (I10, I11): the Host,
++  and refused from another site. The folders it names are those the user's own workspaces list, as `api/projects`
++  already answers.
++- **What the page does with them:** it adds a project atm knows by its ID in a workspace that lists it, never by a
++  path. It removes and deletes only after a confirmation saying folders and tasks stay. The webapp has no folder to
++  add from.
++
++Tests: atm-api's `a_workspaces_members_are_listed_without_opening_it`, the app's
++`each_command_answers_what_its_rest_route_does` (the same answer, and `recent.json` unmoved), `pages.rs` and `links.rs`
++tests, `WorkspacesPage.component.test.ts`, `workspaces-screen.spec.ts`.
++
+ **Release 0.46.0 (the sprint Tab Focused Layout, released by ATM-825).** The sprint's changes record their invariants
+ in the entries above as they landed. Together:
+ 

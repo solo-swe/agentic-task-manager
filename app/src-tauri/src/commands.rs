@@ -6,8 +6,8 @@
 //!
 //! By area (ATM-711): [`state`] (what the commands share, their errors and filters), [`reads`] (the workspaces,
 //! projects, tasks, documents and files), [`reviews`] (the review and draft commands), [`inbox`] (the inbox's,
-//! ATM-761) and [`windows`] (the subscriptions, the links and the agents' skills). Each is re-exported here, so every
-//! command keeps its path.
+//! ATM-761), [`workspaces`] (the workspaces' writes, ATM-840) and [`windows`] (the subscriptions, the links and the
+//! agents' skills). Each is re-exported here, so every command keeps its path.
 
 mod inbox;
 mod reads;
@@ -15,6 +15,7 @@ mod reviews;
 mod state;
 mod timeline;
 mod windows;
+mod workspaces;
 
 pub use inbox::*;
 pub use reads::*;
@@ -22,6 +23,7 @@ pub use reviews::*;
 pub use state::*;
 pub use timeline::*;
 pub use windows::*;
+pub use workspaces::*;
 
 #[cfg(test)]
 mod tests;

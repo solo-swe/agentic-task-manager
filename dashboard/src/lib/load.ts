@@ -173,6 +173,10 @@ export interface WorkspaceEntry {
   id: string;
   /** How many projects it lists */
   projects: number;
+  /** How it looks, when set (ATM-839): the name it shows, one emoji, one of the project colors by name */
+  name?: string;
+  icon?: string;
+  color?: string;
 }
 
 export interface Workspaces {
@@ -193,7 +197,15 @@ export async function loadWorkspaces(fetchFn: Fetch = browserFetch): Promise<Wor
     const data = (await resp.json()) as { workspaces?: unknown; recent?: unknown };
     const list = (Array.isArray(data.workspaces) ? data.workspaces : [])
       .filter((w): w is WorkspaceEntry => !!w && typeof w === 'object' && typeof w.id === 'string' && !!w.id)
-      .map((w) => ({ id: w.id, projects: typeof w.projects === 'number' ? w.projects : 0 }));
+      .map((w) => {
+        const entry: WorkspaceEntry = { id: w.id, projects: typeof w.projects === 'number' ? w.projects : 0 };
+        // How it looks (ATM-839), each only as a text: shown as text, never as markup
+        for (const field of ['name', 'icon', 'color'] as const) {
+          const value: unknown = w[field];
+          if (typeof value === 'string' && value) entry[field] = value;
+        }
+        return entry;
+      });
     if (!list.some((w) => w.id === DEFAULT_WORKSPACE)) return alone;
     const recent =
       typeof data.recent === 'string' && list.some((w) => w.id === data.recent) ? data.recent : DEFAULT_WORKSPACE;

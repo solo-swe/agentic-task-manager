@@ -1,0 +1,1698 @@
+diff --git a/app/src-tauri/build.rs b/app/src-tauri/build.rs
+index 7fbbc04c..64f59df0 100644
+--- a/app/src-tauri/build.rs
++++ b/app/src-tauri/build.rs
+@@ -71,6 +71,9 @@ fn main() {
+         "start_dragging",
+         "save_tabs",
+         "restored_tabs",
++        "pinned_tabs",
++        "set_pinned_tabs",
++        "subscribe_pinned_tabs",
+         "reload_window",
+         "needs_you",
+         "open_url",
+diff --git a/app/src-tauri/capabilities/main.json b/app/src-tauri/capabilities/main.json
+index d3e1e576..de4fb100 100644
+--- a/app/src-tauri/capabilities/main.json
++++ b/app/src-tauri/capabilities/main.json
+@@ -60,6 +60,9 @@
+     "allow-start-dragging",
+     "allow-save-tabs",
+     "allow-restored-tabs",
++    "allow-pinned-tabs",
++    "allow-set-pinned-tabs",
++    "allow-subscribe-pinned-tabs",
+     "allow-reload-window",
+     "allow-needs-you",
+     "allow-open-url"
+diff --git a/app/src-tauri/src/integration_tests.rs b/app/src-tauri/src/integration_tests.rs
+index 95cff263..6fd614af 100644
+--- a/app/src-tauri/src/integration_tests.rs
++++ b/app/src-tauri/src/integration_tests.rs
+@@ -1048,6 +1048,8 @@ fn a_windows_page_saves_its_tabs_and_gets_back_those_it_comes_back_with() {
+         active: 1,
+         pinned: 1,
+         open_close_on_quit: true,
++        workspace: None,
++        active_pinned: None,
+     };
+     app.state::<AppState>()
+         .session()
+@@ -1084,6 +1086,40 @@ fn a_windows_page_saves_its_tabs_and_gets_back_those_it_comes_back_with() {
+     std::fs::remove_dir_all(&home).expect("clean up");
+ }
+ 
++/// ATM-842: the pinned tabs are the workspace's, the app's windows' alike: one window sets them, every window reads
++/// them; a workspace that isn't one is refused, an address that isn't a page dropped
++#[test]
++fn the_pinned_tabs_are_set_by_one_window_and_read_by_every_one() {
++    let home = scratch("pins");
++    let (_app, windows) = mock_app(
++        &home,
++        tauri::generate_handler![pinned_tabs, set_pinned_tabs],
++        &["main", "window-1"],
++    );
++    let (main, other) = (&windows[0], &windows[1]);
++    assert_eq!(call(other, "pinned_tabs", &json!({})), Ok(json!({})));
++    assert_eq!(
++        call(
++            main,
++            "set_pinned_tabs",
++            &json!({"workspace": "work", "addresses": ["/w/work/board", "https://x.example"]})
++        ),
++        Ok(Value::Null)
++    );
++    assert_eq!(
++        call(other, "pinned_tabs", &json!({})),
++        Ok(json!({"work": ["/w/work/board"]}))
++    );
++    let refused = call(
++        other,
++        "set_pinned_tabs",
++        &json!({"workspace": "../x", "addresses": []}),
++    )
++    .expect_err("not a workspace");
++    assert_eq!(refused["kind"], json!("invalid"), "{refused}");
++    std::fs::remove_dir_all(&home).expect("clean up");
++}
++
+ /// T-520: the app reads what needs the user from the workspace itself (the page names only the workspace), and
+ /// keeps what it saw for the next notification; an unknown workspace is its error
+ #[test]
+diff --git a/app/src-tauri/src/lib.rs b/app/src-tauri/src/lib.rs
+index bc44ed3e..86943dbd 100644
+--- a/app/src-tauri/src/lib.rs
++++ b/app/src-tauri/src/lib.rs
+@@ -17,7 +17,9 @@ pub mod windows;
+ use tauri::Manager;
+ 
+ use badge::needs_you;
+-use session::{reload_window, restored_tabs, save_tabs};
++use session::{
++    pinned_tabs, reload_window, restored_tabs, save_tabs, set_pinned_tabs, subscribe_pinned_tabs,
++};
+ 
+ use commands::{
+     AppState, agents_status, claims, connect_agents, document, file, list_projects,
+@@ -114,6 +116,9 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
+         start_dragging::<tauri::Wry>,
+         save_tabs::<tauri::Wry>,
+         restored_tabs::<tauri::Wry>,
++        pinned_tabs,
++        set_pinned_tabs::<tauri::Wry>,
++        subscribe_pinned_tabs::<tauri::Wry>,
+         reload_window::<tauri::Wry>,
+         needs_you::<tauri::Wry>,
+         open_url::<tauri::Wry>,
+diff --git a/app/src-tauri/src/session.rs b/app/src-tauri/src/session.rs
+index e1928b76..599e267b 100644
+--- a/app/src-tauri/src/session.rs
++++ b/app/src-tauri/src/session.rs
+@@ -6,12 +6,13 @@
+ //! The file is the app's, but anything can write to it: every address in it is checked as a deep link is before a
+ //! page gets it, a frame off every screen is dropped, and a file atm can't read is ignored (a fresh start).
+ 
+-use std::collections::{HashMap, HashSet};
++use std::collections::{BTreeMap, HashMap, HashSet};
+ use std::path::PathBuf;
+ use std::sync::Mutex;
+ 
+ use serde::{Deserialize, Serialize};
+ use specta::Type;
++use tauri::ipc::Channel;
+ use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Runtime, State, WebviewWindow};
+ 
+ use crate::commands::{AppError, AppState};
+@@ -48,14 +49,26 @@ pub struct Tabs {
+     /// Whether the tabs that aren't pinned close when the app quits: the tab-focused layout's, as Arc's do
+     #[serde(default)]
+     pub open_close_on_quit: bool,
++    /// The workspace the window shows (ATM-842): its pinned tabs are the app's, shared by its windows, so a window may
++    /// keep no open tab of its own
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub workspace: Option<String>,
++    /// When a pinned tab is active: its place among `workspace`'s pinned (ATM-842)
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub active_pinned: Option<u32>,
+ }
+ 
+ impl Tabs {
+     /// These tabs, checked: only the dashboard's pages (each checked as a deep link is), at most `MAX_TABS`, the active
+     /// one still active (else the first), the pinned ones those of the first `pinned` still there; none when no tab is
+-    /// left.
++    /// left, unless the window names its workspace (ATM-842: its pinned tabs are the app's), which must be one.
+     #[must_use]
+     pub fn checked(self) -> Option<Self> {
++        let workspace = match self.workspace {
++            Some(w) if valid_workspace(&w) => Some(w),
++            Some(_) => return None,
++            None => None,
++        };
+         let mut addresses = Vec::new();
+         let mut active = 0;
+         let mut pinned = 0;
+@@ -74,11 +87,13 @@ impl Tabs {
+                 addresses.push(address);
+             }
+         }
+-        (!addresses.is_empty()).then(|| Self {
++        (!addresses.is_empty() || workspace.is_some()).then(|| Self {
+             addresses,
+             active: u32::try_from(active).unwrap_or(0),
+             pinned,
+             open_close_on_quit: self.open_close_on_quit,
++            active_pinned: self.active_pinned.filter(|_| workspace.is_some()),
++            workspace,
+         })
+     }
+ 
+@@ -90,6 +105,15 @@ impl Tabs {
+         if !self.open_close_on_quit {
+             return self;
+         }
++        // A window of its workspace (ATM-842): its pinned tabs are the app's, so none of its own stays; the page shows
++        // the workspace's pinned ones, or New Tab
++        if self.workspace.is_some() && self.pinned == 0 {
++            return Self {
++                addresses: Vec::new(),
++                active: 0,
++                ..self
++            };
++        }
+         let pinned = usize::try_from(self.pinned)
+             .unwrap_or(usize::MAX)
+             .min(self.addresses.len());
+@@ -99,6 +123,7 @@ impl Tabs {
+                 active: 0,
+                 pinned: 0,
+                 open_close_on_quit: true,
++                ..self
+             };
+         }
+         let mut addresses = self.addresses;
+@@ -112,10 +137,55 @@ impl Tabs {
+             pinned: self.pinned.min(u32::try_from(pinned).unwrap_or(u32::MAX)),
+             addresses,
+             open_close_on_quit: true,
++            ..self
+         }
+     }
+ }
+ 
++/// Each workspace's pinned tabs, shared by the app's windows (ATM-842, docs/workspaces-sidebar-design.md §3): their
++/// addresses, in order.
++pub type Pins = BTreeMap<String, Vec<String>>;
++
++/// A workspace's ID, as atm's are (letters, digits, `.`, `_` and `-`, not starting with `.`, at most 64): the app takes
++/// one only so from the file or a page.
++fn valid_workspace(id: &str) -> bool {
++    !id.is_empty()
++        && id.len() <= 64
++        && !id.starts_with('.')
++        && id
++            .chars()
++            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
++}
++
++/// The workspace a page's address is in: its `/w/<w>`, else `default`.
++fn workspace_of(address: &str) -> String {
++    address
++        .strip_prefix("/w/")
++        .and_then(|rest| rest.split(['/', '?', '#']).next())
++        .filter(|w| valid_workspace(w))
++        .unwrap_or("default")
++        .to_owned()
++}
++
++/// A workspace's pinned tabs, checked as a window's are: the dashboard's pages, at most `MAX_TABS`; none for a workspace
++/// that isn't one.
++fn checked_pins(workspace: &str, addresses: &[String]) -> Option<Vec<String>> {
++    valid_workspace(workspace).then(|| {
++        addresses
++            .iter()
++            .filter_map(|a| page_address(a))
++            .take(MAX_TABS)
++            .collect()
++    })
++}
++
++/// A workspace's pinned tabs changed in a window: told to the others (ATM-842).
++#[derive(Debug, Clone, Serialize, Type)]
++pub struct PinsChanged {
++    pub workspace: String,
++    pub addresses: Vec<String>,
++}
++
+ /// A window's frame, in physical pixels: where its top-left corner is, the size of its content, and whether it is
+ /// maximized (then the rest is where it goes back to).
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+@@ -159,43 +229,117 @@ pub struct SavedWindow {
+     pub frame: Option<Frame>,
+ }
+ 
+-/// The file.
++/// The file. `pins` (ATM-842): each workspace's pinned tabs; a file without them is an older one, whose windows' pinned
++/// tabs become their workspace's.
+ #[derive(Debug, Serialize, Deserialize)]
+ struct Saved {
+     version: u32,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pins: Option<Pins>,
+     windows: Vec<SavedWindow>,
+ }
+ 
+-/// The windows `text` (the file) keeps, checked: their tabs (`Tabs::checked`), a frame only of a size the app makes,
+-/// at most `MAX_WINDOWS`; none for a file atm can't read or of another version.
++/// What the file keeps: the workspaces' pinned tabs and the windows.
++#[derive(Debug, Default, PartialEq, Eq)]
++pub struct Kept {
++    pub pins: Pins,
++    pub windows: Vec<SavedWindow>,
++}
++
++/// What `text` (the file) keeps, checked: the windows' tabs (`Tabs::checked`), a frame only of a size the app makes, at
++/// most `MAX_WINDOWS`; each workspace's pinned tabs (`checked_pins`). An older file's windows' pinned tabs move to the
++/// workspace each one's address is in (ATM-842), the window keeping its open ones and which was active. Nothing for a
++/// file atm can't read or of another version.
+ #[must_use]
+-pub fn parse(text: &str) -> Vec<SavedWindow> {
++pub fn read(text: &str) -> Kept {
+     let Ok(saved) = serde_json::from_str::<Saved>(text) else {
+-        return Vec::new();
++        return Kept::default();
+     };
+     if saved.version != VERSION {
+-        return Vec::new();
++        return Kept::default();
+     }
+-    saved
++    let older = saved.pins.is_none();
++    let mut pins: Pins = saved
++        .pins
++        .unwrap_or_default()
++        .into_iter()
++        .filter_map(|(w, a)| Some((w.clone(), checked_pins(&w, &a)?)))
++        .filter(|(_, a)| !a.is_empty())
++        .collect();
++    let windows = saved
+         .windows
+         .into_iter()
+         .filter_map(|w| {
++            let tabs = w.tabs.checked()?;
+             Some(SavedWindow {
+-                tabs: w.tabs.checked()?,
++                tabs: if older {
++                    pins_apart(tabs, &mut pins)
++                } else {
++                    tabs
++                },
+                 frame: w
+                     .frame
+                     .filter(|f| FRAME_SIZES.contains(&f.width) && FRAME_SIZES.contains(&f.height)),
+             })
+         })
+         .take(MAX_WINDOWS)
+-        .collect()
++        .collect();
++    Kept { pins, windows }
+ }
+ 
+-/// The file's text for `windows`.
++/// An older file's window (ATM-842): its first `pinned` tabs join their workspaces' pinned ones (each once), and it
++/// keeps its open ones, in the workspace its active tab was in, the active one where it now is. A window with none
++/// pinned is as it was.
++fn pins_apart(tabs: Tabs, pins: &mut Pins) -> Tabs {
++    let pinned = usize::try_from(tabs.pinned)
++        .unwrap_or(usize::MAX)
++        .min(tabs.addresses.len());
++    if pinned == 0 {
++        return tabs;
++    }
++    let active = usize::try_from(tabs.active).unwrap_or(0);
++    let workspace = workspace_of(tabs.addresses.get(active).map_or("/", String::as_str));
++    let mut active_pinned = None;
++    for (at, address) in tabs.addresses[..pinned].iter().enumerate() {
++        let there = pins.entry(workspace_of(address)).or_default();
++        if !there.contains(address) {
++            there.push(address.clone());
++        }
++        if at == active {
++            active_pinned = there
++                .iter()
++                .position(|a| a == address)
++                .and_then(|p| u32::try_from(p).ok());
++        }
++    }
++    Tabs {
++        addresses: tabs.addresses[pinned..].to_vec(),
++        active: u32::try_from(active.saturating_sub(pinned)).unwrap_or(0),
++        pinned: 0,
++        open_close_on_quit: tabs.open_close_on_quit,
++        workspace: Some(workspace),
++        active_pinned,
++    }
++}
++
++/// The windows `text` (the file) keeps (`read`).
++#[must_use]
++pub fn parse(text: &str) -> Vec<SavedWindow> {
++    read(text).windows
++}
++
++/// The file's text for `windows`, with no workspace's pinned tabs.
+ #[must_use]
+ pub fn text_of(windows: Vec<SavedWindow>) -> String {
++    text_with(Pins::new(), windows)
++}
++
++/// The file's text for the workspaces' `pins` and `windows`.
++#[must_use]
++pub fn text_with(pins: Pins, windows: Vec<SavedWindow>) -> String {
+     serde_json::to_string_pretty(&Saved {
+         version: VERSION,
++        pins: Some(pins),
+         windows,
+     })
+     .unwrap_or_default()
+@@ -228,6 +372,10 @@ struct Inner {
+     closing: HashSet<String>,
+     /// The tabs each window comes back with, until its page asks
+     restored: HashMap<String, Tabs>,
++    /// Each workspace's pinned tabs, the app's windows' alike (ATM-842)
++    pins: Pins,
++    /// Each window's page's channel for another window's change to the pinned tabs
++    pin_channels: HashMap<String, Channel<PinsChanged>>,
+ }
+ 
+ impl Session {
+@@ -305,6 +453,57 @@ impl Session {
+         true
+     }
+ 
++    /// Each workspace's pinned tabs now (ATM-842).
++    #[must_use]
++    pub fn pins(&self) -> Pins {
++        self.inner().pins.clone()
++    }
++
++    /// The workspaces' pinned tabs as the file kept them (at the start).
++    pub fn keep_pins(&self, pins: Pins) {
++        self.inner().pins = pins;
++    }
++
++    /// `window`'s page listens on `channel` for another window's change to the pinned tabs.
++    pub fn listen_for_pins(&self, window: &str, channel: Channel<PinsChanged>) {
++        self.inner().pin_channels.insert(window.to_owned(), channel);
++    }
++
++    /// `window` changed `workspace`'s pinned tabs to `addresses` (checked: `checked_pins`): kept, and told to the other
++    /// windows' pages. Whether that changed them; an invalid workspace is refused.
++    ///
++    /// # Errors
++    /// A workspace that isn't one.
++    pub fn set_pins(
++        &self,
++        window: &str,
++        workspace: &str,
++        addresses: &[String],
++    ) -> Result<bool, String> {
++        let addresses = checked_pins(workspace, addresses)
++            .ok_or_else(|| format!("{workspace:?} isn't a workspace"))?;
++        let mut inner = self.inner();
++        let before = inner.pins.get(workspace).cloned().unwrap_or_default();
++        if before == addresses {
++            return Ok(false);
++        }
++        if addresses.is_empty() {
++            inner.pins.remove(workspace);
++        } else {
++            inner.pins.insert(workspace.to_owned(), addresses.clone());
++        }
++        let changed = PinsChanged {
++            workspace: workspace.to_owned(),
++            addresses,
++        };
++        for (other, channel) in &inner.pin_channels {
++            if other != window {
++                let _ = channel.send(changed.clone());
++            }
++        }
++        Ok(true)
++    }
++
+     /// The windows to keep, in the order they opened: those whose page has said what it shows.
+     #[must_use]
+     pub fn saved(&self) -> Vec<SavedWindow> {
+@@ -334,7 +533,7 @@ impl Session {
+         if let Some(folder) = path.parent() {
+             std::fs::create_dir_all(folder)?;
+         }
+-        atm_common::home::write_private_atomic(&path, &text_of(self.saved()))
++        atm_common::home::write_private_atomic(&path, &text_with(self.pins(), self.saved()))
+     }
+ }
+ 
+@@ -364,6 +563,7 @@ fn forget(inner: &mut Inner, window: &str) {
+     inner.tabs.remove(window);
+     inner.frames.remove(window);
+     inner.restored.remove(window);
++    inner.pin_channels.remove(window);
+ }
+ 
+ /// `window`'s frame now; none when Tauri can't say.
+@@ -388,10 +588,14 @@ pub fn restore<R: Runtime>(app: &AppHandle<R>) {
+         return;
+     };
+     let path = folder.join(FILE);
+-    let saved = std::fs::read_to_string(&path)
+-        .map(|text| parse(&text))
++    let Kept {
++        pins,
++        windows: saved,
++    } = std::fs::read_to_string(&path)
++        .map(|text| read(&text))
+         .unwrap_or_default();
+     session.keep_in(path);
++    session.keep_pins(pins);
+     let screens: Vec<Screen> = app
+         .available_monitors()
+         .unwrap_or_default()
+@@ -469,6 +673,54 @@ pub async fn restored_tabs<R: Runtime>(
+     Ok(state.session().restored(window.label()))
+ }
+ 
++/// Each workspace's pinned tabs, shared by the app's windows (ATM-842): their addresses, in order.
++///
++/// # Errors
++/// None: a command with the app's state answers a result.
++#[tauri::command]
++#[specta::specta]
++pub async fn pinned_tabs(state: State<'_, AppState>) -> Result<Pins, AppError> {
++    Ok(state.session().pins())
++}
++
++/// The calling window changed `workspace`'s pinned tabs: kept for every window and the next start, and told to the
++/// other windows' pages (ATM-842). Addresses that aren't the dashboard's pages are dropped.
++///
++/// # Errors
++/// A workspace that isn't one; a file that can't be written.
++#[tauri::command]
++#[specta::specta]
++pub async fn set_pinned_tabs<R: Runtime>(
++    window: WebviewWindow<R>,
++    state: State<'_, AppState>,
++    workspace: String,
++    addresses: Vec<String>,
++) -> Result<(), AppError> {
++    if state
++        .session()
++        .set_pins(window.label(), &workspace, &addresses)
++        .map_err(AppError::Invalid)?
++    {
++        state.session().write()?;
++    }
++    Ok(())
++}
++
++/// The calling window's page listens on `channel` for another window's change to the pinned tabs (ATM-842).
++///
++/// # Errors
++/// None: a command with the app's state answers a result.
++#[tauri::command]
++#[specta::specta]
++pub async fn subscribe_pinned_tabs<R: Runtime>(
++    window: WebviewWindow<R>,
++    state: State<'_, AppState>,
++    channel: Channel<PinsChanged>,
++) -> Result<(), AppError> {
++    state.session().listen_for_pins(window.label(), channel);
++    Ok(())
++}
++
+ /// The page the app's windows load, the one file the app serves for every address of the dashboard.
+ pub const PAGE: &str = "tasks-dashboard.html";
+ 
+@@ -507,9 +759,161 @@ mod tests {
+             active,
+             pinned: 0,
+             open_close_on_quit: false,
++            workspace: None,
++            active_pinned: None,
++        }
++    }
++
++    /// A window's open tabs in `workspace` (ATM-842: its pinned ones are the app's), the active one pinned or not
++    fn window_tabs(
++        addresses: &[&str],
++        active: u32,
++        workspace: &str,
++        active_pinned: Option<u32>,
++        tab_focused: bool,
++    ) -> Tabs {
++        Tabs {
++            workspace: Some(workspace.to_owned()),
++            active_pinned,
++            open_close_on_quit: tab_focused,
++            ..tabs(addresses, active)
+         }
+     }
+ 
++    fn pins(of: &[(&str, &[&str])]) -> Pins {
++        of.iter()
++            .map(|(w, a)| ((*w).to_owned(), a.iter().map(|x| (*x).to_owned()).collect()))
++            .collect()
++    }
++
++    /// ATM-842: an older file's pinned tabs become their workspaces' (each once, in order), each window keeping its open
++    /// ones and which was active; a file with the pins reads them back; a pin that isn't a page, or a workspace that
++    /// isn't one, is dropped
++    #[test]
++    fn an_older_files_pinned_tabs_become_their_workspaces() {
++        let older = r#"{"version": 1, "windows": [
++            {"tabs": {"addresses": ["/board", "/w/work/projects/a", "/projects/b", "/w/work/list"], "active": 3,
++                      "pinned": 2, "open_close_on_quit": true}, "frame": null},
++            {"tabs": {"addresses": ["/board", "/w/work/board"], "active": 0, "pinned": 2}, "frame": null},
++            {"tabs": {"addresses": ["/projects/c"], "active": 0}, "frame": null}
++        ]}"#;
++        let kept = read(older);
++        assert_eq!(
++            kept.pins,
++            pins(&[
++                ("default", &["/board"]),
++                ("work", &["/w/work/projects/a", "/w/work/board"])
++            ])
++        );
++        assert_eq!(
++            kept.windows
++                .iter()
++                .map(|w| w.tabs.clone())
++                .collect::<Vec<_>>(),
++            vec![
++                // The open ones stay, the active one where it now is, in its workspace
++                window_tabs(&["/projects/b", "/w/work/list"], 1, "work", None, true),
++                // All pinned: none open, the active one its workspace's first pinned
++                window_tabs(&[], 0, "default", Some(0), false),
++                // None pinned: as it was
++                tabs(&["/projects/c"], 0),
++            ]
++        );
++        // Written with the pins, read back as they are
++        let again = text_with(kept.pins.clone(), kept.windows.clone());
++        assert_eq!(read(&again), kept);
++        // A pin that isn't a page, and a workspace that isn't one, dropped
++        let text = r#"{"version": 1, "pins": {"work": ["/board", "https://x.example"], ".bad": ["/board"]},
++            "windows": []}"#;
++        assert_eq!(read(text).pins, pins(&[("work", &["/board"])]));
++    }
++
++    /// ATM-842: tab-focused, a window of its workspace comes back after a quit with no open tab of its own (the page
++    /// shows the workspace's pinned ones, or New Tab); a window that names a workspace that isn't one is dropped
++    #[test]
++    fn after_a_quit_a_window_of_its_workspace_keeps_no_open_tab() {
++        let shown = window_tabs(&["/w/work/a", "/w/work/b"], 1, "work", None, true);
++        assert_eq!(shown.after_quit(), window_tabs(&[], 0, "work", None, true));
++        let pinned_active = window_tabs(&["/w/work/a"], 0, "work", Some(1), true);
++        assert_eq!(
++            pinned_active.after_quit(),
++            window_tabs(&[], 0, "work", Some(1), true)
++        );
++        // Project-focused: all of them
++        let project = window_tabs(&["/a"], 0, "default", None, false);
++        assert_eq!(project.clone().after_quit(), project);
++        // No open tab but its workspace: kept; a workspace that isn't one: dropped
++        assert!(window_tabs(&[], 0, "work", None, true).checked().is_some());
++        assert_eq!(
++            window_tabs(&["/board"], 0, "../x", None, true).checked(),
++            None
++        );
++        // active_pinned only with a workspace
++        assert_eq!(
++            Tabs {
++                active_pinned: Some(2),
++                ..tabs(&["/board"], 0)
++            }
++            .checked(),
++            Some(tabs(&["/board"], 0))
++        );
++    }
++
++    /// ATM-842: a window's change to a workspace's pinned tabs is kept and told to the other windows' pages, never back
++    /// to its own; a change that changes nothing is told to none; a workspace that isn't one is refused
++    #[test]
++    fn a_change_to_the_pins_is_kept_and_told_to_the_other_windows() {
++        let session = Session::default();
++        let told = |label: &'static str, log: std::sync::Arc<Mutex<Vec<String>>>| {
++            Channel::new(move |body| {
++                let tauri::ipc::InvokeResponseBody::Json(text) = body else {
++                    return Ok(());
++                };
++                crate::locked(&log).push(format!("{label}: {text}"));
++                Ok(())
++            })
++        };
++        let log = std::sync::Arc::new(Mutex::new(Vec::new()));
++        session.listen_for_pins("main", told("main", log.clone()));
++        session.listen_for_pins("w2", told("w2", log.clone()));
++        assert_eq!(
++            session.set_pins("main", "work", &["/w/work/board".into(), "nope".into()]),
++            Ok(true)
++        );
++        assert_eq!(session.pins(), pins(&[("work", &["/w/work/board"])]));
++        assert_eq!(
++            session.set_pins("main", "work", &["/w/work/board".into()]),
++            Ok(false),
++            "the same"
++        );
++        assert_eq!(session.set_pins("w2", "work", &[]), Ok(true));
++        assert_eq!(
++            session.pins(),
++            Pins::new(),
++            "none left: the workspace's entry goes"
++        );
++        assert!(session.set_pins("w2", "../x", &[]).is_err());
++        let log = crate::locked(&log).clone();
++        assert_eq!(log.len(), 2, "{log:?}");
++        assert!(
++            log[0].starts_with("w2: ") && log[0].contains("/w/work/board"),
++            "{log:?}"
++        );
++        assert!(
++            log[1].starts_with("main: ") && log[1].contains("\"addresses\":[]"),
++            "{log:?}"
++        );
++        // A window gone: told nothing more
++        session.opened("w2");
++        session.closing("w2");
++        session.opened("main");
++        assert!(session.destroyed("w2"));
++        session
++            .set_pins("main", "lab", &["/w/lab/board".into()])
++            .unwrap();
++        assert_eq!(crate::locked(&session.inner).pin_channels.len(), 1);
++    }
++
+     /// `tabs`, the first `pinned` of them pinned, the open ones closing on quit (`tab-focused`) or not
+     fn pinned_tabs(addresses: &[&str], active: u32, pinned: u32, tab_focused: bool) -> Tabs {
+         Tabs {
+@@ -621,8 +1025,7 @@ mod tests {
+         let many = Tabs {
+             addresses: many,
+             active: 70,
+-            pinned: 0,
+-            open_close_on_quit: false,
++            ..tabs(&[], 0)
+         }
+         .checked()
+         .expect("tabs");
+diff --git a/dashboard/src/lib/api/shell.ts b/dashboard/src/lib/api/shell.ts
+index ddc0a531..5288272f 100644
+--- a/dashboard/src/lib/api/shell.ts
++++ b/dashboard/src/lib/api/shell.ts
+@@ -1,7 +1,7 @@
+ // The atm app's window (T-511, docs/app-desktop-ui-design.md §1a): what it has of the platform's own, its title, and
+ // a new window at one of the dashboard's pages. Each command acts on the window that calls it
+ // (app/src-tauri/src/windows.rs). In the browser none of this applies.
+-import { invoke } from '@tauri-apps/api/core';
++import { Channel, invoke } from '@tauri-apps/api/core';
+ import { linkTarget } from './links';
+ 
+ /** What the window has of the platform's own: the page draws only the rest */
+@@ -67,12 +67,56 @@ export function onBarMouseDown(e: MouseEvent): void {
+ }
+ 
+ /** A window's tabs as the app keeps them for the next start (T-518): their addresses, in order, and the active one;
+- * how many of the first are pinned, and whether the others close when the app quits (tab-focused, ATM-808) */
++ * how many of the first are pinned (an older file's: the app keeps the pinned apart now, ATM-842), and whether the
++ * others close when the app quits (tab-focused, ATM-808). `workspace`: the one the window shows; `active_pinned`: when
++ * a pinned tab is active, its place among that workspace's pinned (ATM-842) */
+ export interface KeptTabs {
+   addresses: string[];
+   active: number;
+   pinned?: number;
+   open_close_on_quit?: boolean;
++  workspace?: string;
++  active_pinned?: number | null;
++}
++
++/** Each workspace's pinned tabs as the app shares them between its windows (ATM-842); none outside the app or when it
++ * can't say */
++export async function sharedPins(): Promise<Record<string, string[]>> {
++  try {
++    const pins = await invoke<Record<string, string[]>>('pinned_tabs');
++    const checked: Record<string, string[]> = {};
++    for (const [workspace, addresses] of Object.entries(pins ?? {})) {
++      const pages = addresses.map(linkTarget).filter((a): a is string => a !== null);
++      if (pages.length) checked[workspace] = pages;
++    }
++    return checked;
++  } catch (e) {
++    console.error('Asking the app for the pinned tabs failed:', e);
++    return {};
++  }
++}
++
++/** This window's pinned tabs of `workspace` changed: the app keeps them and tells its other windows (ATM-842) */
++export async function sharePins(workspace: string, addresses: string[]): Promise<void> {
++  try {
++    await invoke('set_pinned_tabs', { workspace, addresses });
++  } catch (e) {
++    console.error('Sharing the pinned tabs failed:', e);
++  }
++}
++
++/** Be told when another window changes a workspace's pinned tabs (ATM-842) */
++export async function listenForPins(take: (workspace: string, addresses: string[]) => void): Promise<void> {
++  const channel = new Channel<{ workspace: string; addresses: string[] }>();
++  channel.onmessage = (pins) => {
++    if (pins && typeof pins.workspace === 'string' && Array.isArray(pins.addresses)) {
++      take(
++        pins.workspace,
++        pins.addresses.map(linkTarget).filter((a): a is string => a !== null),
++      );
++    }
++  };
++  await invoke('subscribe_pinned_tabs', { channel });
+ }
+ 
+ /** Reload the window (ATM-584): the app loads its page again from the app's own page, never the address the page is
+@@ -96,11 +140,14 @@ export async function restoredTabs(): Promise<KeptTabs | null> {
+     const checked = kept.addresses.map((a, at) => ({ address: linkTarget(a), pinned: at < (kept.pinned ?? 0) }));
+     const shown = checked.filter((t): t is { address: string; pinned: boolean } => t.address !== null);
+     const addresses = shown.map((t) => t.address);
+-    return addresses.length
++    // A window whose open tabs closed on quit comes back with none: its workspace's pinned ones, or New Tab (ATM-842)
++    return addresses.length || kept.workspace
+       ? {
+           addresses,
+-          active: Math.min(kept.active, addresses.length - 1),
++          active: Math.max(0, Math.min(kept.active, addresses.length - 1)),
+           pinned: shown.filter((t) => t.pinned).length,
++          ...(kept.workspace ? { workspace: kept.workspace } : {}),
++          active_pinned: kept.active_pinned ?? null,
+         }
+       : null;
+   } catch (e) {
+diff --git a/dashboard/src/lib/app-tabs.svelte.ts b/dashboard/src/lib/app-tabs.svelte.ts
+index 54a3c694..3cf2fad8 100644
+--- a/dashboard/src/lib/app-tabs.svelte.ts
++++ b/dashboard/src/lib/app-tabs.svelte.ts
+@@ -2,10 +2,23 @@
+ // window has one page and one dashboard state; switching tabs shows the tab as it was left (adding to no history), and
+ // Back and Forward walk the active tab's (ATM-694). Kept per window for its page's life, and over a reload
+ // (sessionStorage is the window's own).
+-import { addressParams } from './address';
++//
++// Tabs per workspace (ATM-842, docs/workspaces-sidebar-design.md §3): a tab is in the workspace its address names. In
++// the tab-focused layout the window shows one workspace's tabs at a time (`perWorkspace`), and switching shows the
++// other's, as it left them, closing nothing. **Pinned tabs belong to the workspace:** the app shares them between its
++// windows (`onPins` reports a change, `syncPins` takes one from another window). **Open tabs belong to the window.**
++import { addressParams, withWorkspace, workspaceOf } from './address';
+ import type { KeptTabs } from './api/shell';
+ import type { HistoryEntry, TabHistory } from './navigation';
+ 
++/** The workspace an address without `/w/<w>` is in */
++const DEFAULT_WORKSPACE = 'default';
++/** Where a tab opened for a workspace with none shown starts: New Tab, in that workspace (ATM-842) */
++const NEW_TAB = '/new';
++
++/** The pinned tabs as the app shares them between its windows (ATM-842): each workspace's addresses, in order */
++export type Pins = Record<string, string[]>;
++
+ /** A tab: its ID (never reused in the window), the address it shows, and its own history (ATM-694,
+  * docs/tabs-and-navigation-design.md §4.1): the entries it went through and where it is in them. `address` is always
+  * the current entry's */
+@@ -54,62 +67,120 @@ export function tabProject(address: string): string | null {
+   return addressParams(address).get('project');
+ }
+ 
++/** The workspace tab `tab` is in: the one its address names */
++const tabWorkspace = (tab: AppTab) => workspaceOf(tab.address);
++
+ export class AppTabs implements TabHistory {
+   tabs = $state<AppTab[]>([]);
+   active = $state('');
++  /** The workspace the window shows (ATM-842) */
++  workspace = $state(DEFAULT_WORKSPACE);
++  /** Whether only the workspace's tabs are shown and switched among: the tab-focused layout (ATM-842) */
++  perWorkspace = $state(false);
+   #next = 1;
+   #storage: Storage | null;
++  /** The tab each workspace showed when the window left it (nothing drawn reads it: a plain record) */
++  #activeIn: Record<string, string> = {};
++  /** Each workspace's pinned addresses as last reported to the app, or taken from it: a change is reported once */
++  #reported: Record<string, string> = {};
++  /** Told when a workspace's pinned tabs change here (their addresses, in order), for the app to share them */
++  #onPins: ((workspace: string, addresses: string[]) => void) | null = null;
+ 
+   constructor(storage: Storage | null = null) {
+     this.#storage = storage;
+   }
+ 
++  /** Tell `report` whenever a workspace's pinned tabs change in this window: which, and their addresses in order */
++  onPins(report: ((workspace: string, addresses: string[]) => void) | null) {
++    this.#onPins = report;
++  }
++
+   /** Start with those the app brings back (as it starts, T-518, or after its Reload, ATM-584, which loads the page at
+    * the app's root), answering the active one's address, to go to; else with the tabs kept over a reload of the page
+-   * itself, the active one following `address`; else with one tab at `address` */
+-  start(address: string, restored: KeptTabs | null = null): string | null {
+-    if (restored && restored.addresses.length > 0) {
+-      // The first `pinned` are pinned (ATM-808)
+-      this.tabs = restored.addresses.map((a, at) => ({
++   * itself, the active one following `address`; else with one tab at `address`. `pins`: the workspaces' pinned tabs,
++   * as the app shares them (ATM-842), first in the list */
++  start(address: string, restored: KeptTabs | null = null, pins: Pins | null = null): string | null {
++    if (restored && (restored.addresses.length > 0 || pinsIn(pins) > 0)) {
++      // The first `pinned` of an older file's are pinned (ATM-808); the app's own pins come first
++      const tab = (a: string, pinned: boolean): AppTab => ({
+         id: `t${this.#next++}`,
+         address: a,
+         history: historyAt(a),
+-        ...(at < (restored.pinned ?? 0) ? { pinned: true } : {}),
+-      }));
+-      this.active = (this.tabs[restored.active] ?? this.tabs[0]).id;
++        ...(pinned ? { pinned: true } : {}),
++      });
++      const shared = Object.entries(pins ?? {}).flatMap(([, addresses]) => addresses.map((a) => tab(a, true)));
++      const kept = restored.addresses.map((a, at) => tab(a, at < (restored.pinned ?? 0)));
++      this.tabs = pinnedFirst([...shared, ...kept]);
++      this.workspace = restored.workspace ?? workspaceOf(kept[restored.active]?.address ?? address);
++      const pinnedHere = shared.filter((t) => tabWorkspace(t) === this.workspace);
++      const chosen =
++        (restored.active_pinned !== null && restored.active_pinned !== undefined
++          ? pinnedHere[restored.active_pinned]
++          : kept[restored.active]) ??
++        this.shown[0] ??
++        null;
++      this.#rememberPins();
++      if (!chosen) {
++        // Nothing in the workspace shown: New Tab there
++        return this.append(withWorkspace(NEW_TAB, this.workspace));
++      }
++      this.active = chosen.id;
+       this.#save();
+       return this.current!.address;
+     }
+     try {
+-      const kept = JSON.parse(this.#storage?.getItem(STORE) ?? 'null') as { tabs: AppTab[]; active: string } | null;
++      const kept = JSON.parse(this.#storage?.getItem(STORE) ?? 'null') as {
++        tabs: AppTab[];
++        active: string;
++        workspace?: string;
++      } | null;
+       if (kept && kept.tabs.length > 0 && kept.tabs.some((t) => t.id === kept.active)) {
+         this.tabs = pinnedFirst(kept.tabs.map(withHistory));
+         this.active = kept.active;
++        this.workspace = kept.workspace ?? workspaceOf(this.current?.address ?? address);
+         this.#next = Math.max(...kept.tabs.map((t) => Number(t.id.replace(/\D/g, '')) || 0)) + 1;
++        this.#rememberPins();
+         this.follow(address);
++        // The pins as the app has them now (another window may have changed them meanwhile)
++        for (const [w, addresses] of Object.entries(pins ?? {})) this.syncPins(w, addresses);
+         return null;
+       }
+     } catch {
+       // nothing kept, or nothing readable: a fresh start
+     }
+     this.tabs = [];
++    this.workspace = workspaceOf(address);
++    for (const [w, addresses] of Object.entries(pins ?? {})) this.syncPins(w, addresses);
+     this.open(address);
+     return null;
+   }
+ 
+-  /** The tabs as the app keeps them for the next start (T-518): their addresses, in order, the active one's place, and
+-   * how many of the first are pinned (ATM-808) */
++  /** The tabs as the app keeps them for the next start (T-518): the open ones' addresses, in order, and the active one's
++   * place among them; or, when a pinned tab is active, its place among its workspace's pinned (ATM-842: the pinned are
++   * the app's, kept apart); and the workspace shown */
+   get kept(): KeptTabs {
++    const open = this.tabs.filter((t) => !t.pinned);
++    const current = this.current;
++    const pinnedThere = current?.pinned
++      ? this.tabs.filter((t) => t.pinned && tabWorkspace(t) === tabWorkspace(current))
++      : [];
+     return {
+-      addresses: this.tabs.map((t) => t.address),
++      addresses: open.map((t) => t.address),
+       active: Math.max(
+         0,
+-        this.tabs.findIndex((t) => t.id === this.active),
++        open.findIndex((t) => t.id === this.active),
+       ),
+-      pinned: this.pinnedCount,
++      pinned: 0,
++      workspace: this.workspace,
++      active_pinned: current?.pinned ? pinnedThere.indexOf(current) : null,
+     };
+   }
+ 
++  /** The tabs the window shows: the workspace's, tab-focused (ATM-842); every one, project-focused */
++  get shown(): AppTab[] {
++    return this.perWorkspace ? this.tabs.filter((t) => tabWorkspace(t) === this.workspace) : this.tabs;
++  }
++
+   /** The active tab */
+   get current(): AppTab | undefined {
+     return this.tabs.find((t) => t.id === this.active);
+@@ -122,7 +193,7 @@ export class AppTabs implements TabHistory {
+     if (tab && tab.address !== address) {
+       tab.address = address;
+       tab.history.entries[tab.history.at] = { ...tab.history.entries[tab.history.at], address };
+-      this.#save();
++      this.#moved();
+     }
+   }
+ 
+@@ -136,7 +207,7 @@ export class AppTabs implements TabHistory {
+     const entries = [...tab.history.entries.slice(0, tab.history.at + 1), entry].slice(-HISTORY_LIMIT);
+     tab.history = { entries, at: entries.length - 1 };
+     tab.address = entry.address;
+-    this.#save();
++    this.#moved();
+   }
+ 
+   /** The current entry, changed in place */
+@@ -145,7 +216,7 @@ export class AppTabs implements TabHistory {
+     if (!tab) return;
+     tab.history.entries[tab.history.at] = entry;
+     tab.address = entry.address;
+-    this.#save();
++    this.#moved();
+   }
+ 
+   /** The entry `delta` steps from the current one (−1 Back, 1 Forward), now current; none past either end */
+@@ -155,7 +226,7 @@ export class AppTabs implements TabHistory {
+     if (!tab || delta === 0 || to < 0 || to >= tab.history.entries.length) return null;
+     tab.history = { ...tab.history, at: to };
+     tab.address = tab.history.entries[to].address;
+-    this.#save();
++    this.#moved();
+     return tab.history.entries[to];
+   }
+ 
+@@ -187,45 +258,64 @@ export class AppTabs implements TabHistory {
+       this.#save();
+       return undefined;
+     }
+-    this.active = tab.id;
++    this.#show(tab);
+     this.#save();
+     return address;
+   }
+ 
+   /** A new tab at `address`, after every other, and active (ATM-785: +, File ▸ New Tab and ⌘T open one there, as
+-   * browsers do; a tab opened from a link or duplicated goes beside its opener, `open`). Its address, to go to */
++   * browsers do; a tab opened from a link or duplicated goes beside its opener, `open`). Tab-focused, in the workspace
++   * shown (ATM-842). Its address, to go to */
+   append(address: string): string {
+-    const tab: AppTab = { id: `t${this.#next++}`, address, history: historyAt(address) };
++    const there =
++      this.perWorkspace && workspaceOf(address) !== this.workspace ? withWorkspace(address, this.workspace) : address;
++    const tab: AppTab = { id: `t${this.#next++}`, address: there, history: historyAt(there) };
+     this.tabs.push(tab);
+-    this.active = tab.id;
++    this.#show(tab);
+     this.#save();
+-    return address;
++    return there;
+   }
+ 
+   /** Make tab `id` active. Its address, to go to; none for no such tab */
+   select(id: string): string | null {
+     const tab = this.tabs.find((t) => t.id === id);
+     if (!tab) return null;
+-    this.active = id;
++    this.#show(tab);
+     this.#save();
+     return tab.address;
+   }
+ 
+-  /** The tab `step` places after the active one (−1 before), round the end: its address, to go to */
++  /** The window to workspace `id` (ATM-842, tab-focused): the tab it showed there last, else its first, else New Tab in
++   * it, opened. Its address, to go to; none when it is the workspace shown already */
++  switchTo(id: string): string | null {
++    if (id === this.workspace) return null;
++    this.#activeIn[this.workspace] = this.active;
++    this.workspace = id;
++    const shown = this.shown;
++    const tab = shown.find((t) => t.id === this.#activeIn[id]) ?? shown[0];
++    return tab ? this.select(tab.id) : this.append(withWorkspace(NEW_TAB, id));
++  }
++
++  /** The tab `step` places after the active one (−1 before), round the end, among those shown: its address, to go to */
+   step(step: 1 | -1): string | null {
+-    if (this.tabs.length < 2) return null;
+-    const at = this.tabs.findIndex((t) => t.id === this.active);
+-    const to = (at + step + this.tabs.length) % this.tabs.length;
+-    return this.select(this.tabs[to].id);
++    const shown = this.shown;
++    if (shown.length < 2) return null;
++    const at = shown.findIndex((t) => t.id === this.active);
++    const to = (at + step + shown.length) % shown.length;
++    return this.select(shown[to].id);
+   }
+ 
+-  /** Close tab `id`. When it was active, the one taking its place (the next, else the one before) is, and its address
+-   * is the answer, to go to; `null` when it was the last tab (the window closes); `undefined` when nothing else
+-   * changes */
++  /** Close tab `id`. When it was active, the one taking its place among those shown (the next, else the one before)
++   * is, and its address is the answer, to go to; tab-focused, the workspace's last tab closed opens New Tab in it while
++   * other workspaces have tabs (ATM-842); `null` when it was the window's last tab (the window closes); `undefined`
++   * when nothing else changes */
+   close(id: string): string | null | undefined {
+-    const at = this.tabs.findIndex((t) => t.id === id);
+-    if (at < 0) return undefined;
+-    this.tabs.splice(at, 1);
++    const tab = this.tabs.find((t) => t.id === id);
++    if (!tab) return undefined;
++    const shownBefore = this.shown;
++    const at = shownBefore.findIndex((t) => t.id === id);
++    this.tabs.splice(this.tabs.indexOf(tab), 1);
++    this.#reportPins();
+     if (this.tabs.length === 0) {
+       this.#save();
+       return null;
+@@ -234,7 +324,9 @@ export class AppTabs implements TabHistory {
+       this.#save();
+       return undefined;
+     }
+-    return this.select(this.tabs[Math.min(at, this.tabs.length - 1)].id);
++    const shown = this.shown;
++    if (shown.length === 0) return this.append(withWorkspace(NEW_TAB, this.workspace));
++    return this.select(shown[Math.min(Math.max(at, 0), shown.length - 1)].id);
+   }
+ 
+   /** Move tab `id` to place `to` (a drag along the strip), within its own section: a pinned tab stays among the pinned,
+@@ -246,6 +338,7 @@ export class AppTabs implements TabHistory {
+     const pinned = this.pinnedCount;
+     const [low, high] = tab.pinned ? [0, pinned] : [pinned, this.tabs.length];
+     this.tabs.splice(Math.max(low, Math.min(to, high)), 0, tab);
++    this.#reportPins();
+     this.#save();
+   }
+ 
+@@ -254,31 +347,126 @@ export class AppTabs implements TabHistory {
+     return this.tabs.filter((t) => t.pinned).length;
+   }
+ 
+-  /** Tab `id` into the Pinned section (`pinned`) or the Open one, at place `at` in it (ATM-807: a drag between or within
+-   * the sidebar's sections, Pin and Unpin): pinned at the end of the Pinned ones by default, unpinned at the start of
+-   * the open ones, next to where it was */
++  /** Tab `id` into the Pinned section (`pinned`) or the Open one, at place `at` in it as the window shows it (ATM-807:
++   * a drag between or within the sidebar's sections, Pin and Unpin): pinned at the end of the Pinned ones by default,
++   * unpinned at the start of the open ones, next to where it was */
+   place(id: string, pinned: boolean, at?: number) {
+     const from = this.tabs.findIndex((t) => t.id === id);
+     if (from < 0) return;
+     const [tab] = this.tabs.splice(from, 1);
+     if (pinned) tab.pinned = true;
+     else delete tab.pinned;
++    // The section as shown (tab-focused, the workspace's own), then where its `at`th is in the whole list
++    const section = this.shown.filter((t) => !!t.pinned === pinned);
++    const within = Math.max(0, Math.min(at ?? (pinned ? section.length : 0), section.length));
+     const count = this.pinnedCount;
+-    const size = pinned ? count : this.tabs.length - count;
+-    const within = Math.max(0, Math.min(at ?? (pinned ? count : 0), size));
+-    this.tabs.splice(pinned ? within : count + within, 0, tab);
++    const before = section[within];
++    const after = section[within - 1];
++    const to = before
++      ? this.tabs.indexOf(before)
++      : after
++        ? this.tabs.indexOf(after) + 1
++        : pinned
++          ? count
++          : count + (this.tabs.length - count);
++    this.tabs.splice(pinned ? Math.min(to, count) : Math.max(to, count), 0, tab);
++    this.#reportPins();
+     this.#save();
+   }
+ 
++  /** Workspace `id`'s pinned tabs as another window has them (the app shares them, ATM-842): those here become the
++   * same, in the same order. A pinned tab here at another address follows, unless it is the one shown here (what the
++   * user is looking at doesn't move under them); a new one is added; one no longer pinned there is closed here, the
++   * one shown here kept as an open tab */
++  syncPins(id: string, addresses: string[]) {
++    const here = this.tabs.filter((t) => t.pinned && tabWorkspace(t) === id);
++    const unused = [...here];
++    const take = (fits: (t: AppTab) => boolean) => {
++      const at = unused.findIndex(fits);
++      return at < 0 ? undefined : unused.splice(at, 1)[0];
++    };
++    // Each address: a pinned tab here at it, else one here not shown (taken to it), else a new one
++    const kept: AppTab[] = addresses.map((address) => {
++      const same = take((t) => t.address === address);
++      if (same) return same;
++      const other = take((t) => t.id !== this.active && !addresses.includes(t.address));
++      if (other) {
++        other.address = address;
++        other.history = historyAt(address);
++        return other;
++      }
++      return { id: `t${this.#next++}`, address, history: historyAt(address), pinned: true };
++    });
++    const gone = unused;
++    const others = this.tabs.filter((t) => !here.includes(t));
++    const shownGone = gone.find((t) => t.id === this.active);
++    if (shownGone) delete shownGone.pinned;
++    // The pinned first, the workspace's in their shared order where its first ones were
++    const pinnedOthers = others.filter((t) => t.pinned);
++    this.tabs = [...pinnedOthers, ...kept, ...(shownGone ? [shownGone] : []), ...others.filter((t) => !t.pinned)];
++    this.#reported[id] = JSON.stringify(addresses);
++    this.#save();
++  }
++
++  /** Tab `tab` is now shown: its workspace is the window's */
++  #show(tab: AppTab) {
++    this.active = tab.id;
++    if (this.perWorkspace) this.workspace = tabWorkspace(tab);
++  }
++
++  /** The active tab moved: tab-focused, a move to another workspace's page takes the window there; a pinned tab's move
++   * is its workspace's to share */
++  #moved() {
++    const tab = this.current;
++    if (tab && this.perWorkspace) this.workspace = tabWorkspace(tab);
++    if (tab?.pinned) this.#reportPins();
++    this.#save();
++  }
++
++  /** Each workspace's pinned addresses now */
++  #pins(): Pins {
++    const pins: Pins = {};
++    for (const t of this.tabs.filter((t) => t.pinned)) (pins[tabWorkspace(t)] ??= []).push(t.address);
++    return pins;
++  }
++
++  /** Remember the pins as they are, without reporting them (they came from the app) */
++  #rememberPins() {
++    this.#reported = Object.fromEntries(Object.entries(this.#pins()).map(([w, a]) => [w, JSON.stringify(a)]));
++  }
++
++  /** Report each workspace whose pinned tabs changed since last reported (one with none left, as empty) */
++  #reportPins() {
++    const now = this.#pins();
++    const workspaces = [...Object.keys(now), ...Object.keys(this.#reported)].filter(
++      (w, i, all) => all.indexOf(w) === i,
++    );
++    for (const w of workspaces) {
++      const addresses = now[w] ?? [];
++      const text = JSON.stringify(addresses);
++      if (this.#reported[w] === text) continue;
++      this.#reported[w] = text;
++      this.#onPins?.(w, addresses);
++    }
++  }
++
+   #save() {
+     try {
+-      this.#storage?.setItem(STORE, JSON.stringify({ tabs: this.tabs, active: this.active }));
++      this.#storage?.setItem(
++        STORE,
++        JSON.stringify({ tabs: this.tabs, active: this.active, workspace: this.workspace }),
++      );
+     } catch {
+       // a full or blocked storage: the tabs last until the page goes
+     }
+   }
+ }
+ 
++/** How many pinned tabs `pins` holds */
++function pinsIn(pins: Pins | null): number {
++  return Object.values(pins ?? {}).reduce((n, a) => n + a.length, 0);
++}
++
+ /** The window's session storage, or null where there is none or site data is blocked: reading `sessionStorage` itself
+  * throws then, and at module level that kept the page from loading (ATM-676, audit D5) */
+ export function sessionStore(): Storage | null {
+diff --git a/dashboard/src/lib/shell/Sidebar.svelte b/dashboard/src/lib/shell/Sidebar.svelte
+index 48fdf94a..da9a045b 100644
+--- a/dashboard/src/lib/shell/Sidebar.svelte
++++ b/dashboard/src/lib/shell/Sidebar.svelte
+@@ -69,7 +69,8 @@
+     }
+   }
+ 
+-  const sections = $derived(tabSections(appTabs.tabs));
++  // The workspace's tabs, as the window shows them (ATM-842)
++  const sections = $derived(tabSections(appTabs.shown));
+   // Each project's color, as All projects' board gives it (ATM-795): the mark at a row's left edge
+   const colors = $derived(
+     projectColors(
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index 07431e9b..a26046a0 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -56,7 +56,8 @@ import {
+ } from './filters';
+ import { dialogOf, withDialog, type DialogId } from './dialogs';
+ import { docOf, documentPageAddress, withDoc, type DocumentRef } from './documents';
+-import { back, closeTo, currentAddress, entryState, navigate } from './navigation';
++import { back, closeTo, currentAddress, entryState, navigate, rememberScroll, showTab } from './navigation';
++import { appTabs } from './app-tabs.svelte';
+ 
+ /** How many of the document viewer's own history entries lead to this one (0: not the viewer's) */
+ function documentDepth(): number {
+@@ -852,8 +853,17 @@ export class DashboardState {
+   }
+ 
+   /** Show workspace `id` (the switcher): its landing page, a new history entry */
++  /** Show workspace `id`: in the app, tab-focused, its own tabs as the window left them (ATM-842); else this page, in
++   * it */
+   openWorkspace(id: string) {
+-    if (id !== this.workspace) navigate(withWorkspace(currentAddress(), id));
++    if (id === this.workspace) return;
++    if (inApp && appTabs.perWorkspace) {
++      // The tab left keeps where its page is scrolled, as a tab switch does
++      rememberScroll();
++      if (appTabs.switchTo(id) !== null) showTab();
++      return;
++    }
++    navigate(withWorkspace(currentAddress(), id));
+   }
+ 
+   private async fetchAndApply() {
+diff --git a/dashboard/src/routes/+layout.svelte b/dashboard/src/routes/+layout.svelte
+index c1e0f9bf..24ca980e 100644
+--- a/dashboard/src/routes/+layout.svelte
++++ b/dashboard/src/routes/+layout.svelte
+@@ -28,7 +28,15 @@
+   import { inApp } from '../lib/api/http';
+   import { listenForLinks } from '../lib/api/links';
+   import { listenForMenu, reportMenuState } from '../lib/api/menu';
+-  import { openUrl, reportNeedsYou, restoredTabs, saveTabs } from '../lib/api/shell';
++  import {
++    listenForPins,
++    openUrl,
++    reportNeedsYou,
++    restoredTabs,
++    saveTabs,
++    sharedPins,
++    sharePins,
++  } from '../lib/api/shell';
+   import { appTabs } from '../lib/app-tabs.svelte';
+   import { sendExternalLink } from '../lib/external-links';
+   import { menuStateOf, runMenuAction } from '../lib/menu-actions';
+@@ -114,8 +122,15 @@
+     if (inApp) {
+       // As the app starts, the window's tabs as they were when it last quit (T-518): the active one is shown, and a
+       // link the app was started with opens in a new tab of them
+-      void restoredTabs().then((restored) => {
+-        const back = appTabs.start(addressOf(location), restored);
++      void Promise.all([restoredTabs(), sharedPins()]).then(([restored, pins]) => {
++        appTabs.perWorkspace = dashboard.layout === 'tab';
++        const back = appTabs.start(addressOf(location), restored, pins);
++        // Pinned tabs are the workspace's, shared by the app's windows (ATM-842): a change here is told to the app, one
++        // made in another window comes here
++        appTabs.onPins((workspace, addresses) => void sharePins(workspace, addresses));
++        void listenForPins((workspace, addresses) => appTabs.syncPins(workspace, addresses)).catch((e) =>
++          console.error('Pinned tabs:', e),
++        );
+         // Drawn once the router is at the active tab's address (afterNavigate), so the root's page never shows first
+         if (back && back !== currentAddress()) {
+           startingAt = back;
+@@ -149,6 +164,11 @@
+       void saveTabs({ ...appTabs.kept, open_close_on_quit: dashboard.layout === 'tab' });
+   });
+ 
++  // Tab-focused, the window shows one workspace's tabs at a time (ATM-842); project-focused, all of them
++  $effect(() => {
++    if (inApp) appTabs.perWorkspace = dashboard.layout === 'tab';
++  });
++
+   // In the atm app, what needs the user: the workspace's count on the app's icon and a notification when it goes up,
+   // each unless Settings turns it off (T-518, T-520). Told again whenever the workspace's projects change; the app
+   // reads the counts itself
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 426f9e88..9766feef 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -1962,6 +1962,8 @@ test.describe('the dashboard in the atm app', () => {
+         active: 2,
+         pinned: 0,
+         open_close_on_quit: false,
++        workspace: 'default',
++        active_pinned: null,
+       });
+     await page.locator('.title-bar-tab').nth(0).locator('[role="tab"]').click();
+     await expect.poll(() => tasksServer.savedTabs?.active).toBe(0);
+@@ -1986,12 +1988,15 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(strip.nth(0).locator('.title-bar-tab-close')).toHaveCount(0);
+     await expect(strip.nth(0).locator('[role="tab"]')).toHaveAccessibleName('Standard Project - Tasks');
+     expect((await strip.nth(0).boundingBox())!.width).toBeLessThan((await strip.nth(1).boundingBox())!.width / 2);
+-    // Kept pinned; project-focused, the open tabs don't close on quit
+-    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ pinned: 1, open_close_on_quit: false });
++    // Kept pinned, as its workspace's (ATM-842: the app shares them between windows); the window keeps its open one,
++    // which, project-focused, doesn't close on quit
++    await expect.poll(() => tasksServer.pins).toEqual({ default: [`/projects/${tasksServer.projectId}/list`] });
++    await expect.poll(() => tasksServer.savedTabs?.addresses.map((a) => a.split('?')[0])).toEqual([board]);
++    expect(tasksServer.savedTabs?.open_close_on_quit).toBe(false);
+     await strip.nth(0).locator('[role="tab"]').click({ button: 'right' });
+     await page.locator('#app-context-menu [data-item="unpin"]').click();
+     await expect(page.locator('.title-bar-tab.compact')).toHaveCount(0);
+-    await expect.poll(() => tasksServer.savedTabs?.pinned).toBe(0);
++    await expect.poll(() => tasksServer.pins).toEqual({});
+   });
+ 
+   test('tabs come back pinned, in either layout; tab-focused tells the app its open tabs close on quit (ATM-808)', async ({
+@@ -2002,17 +2007,51 @@ test.describe('the dashboard in the atm app', () => {
+     tasksServer.use('standard');
+     const board = `/projects/${tasksServer.projectId}/kanban`;
+     const reviews = `/projects/${tasksServer.projectId}/reviews`;
+-    tasksServer.restoredTabs = { addresses: [board, reviews], active: 1, pinned: 1 };
++    // The workspace's pinned ones are the app's (ATM-842); the window's open one its own
++    tasksServer.pins = { default: [board] };
++    tasksServer.restoredTabs = { addresses: [reviews], active: 0, workspace: 'default' };
+     await page.goto('/');
+     await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Tasks']);
+     await expect(page.locator('#app-sidebar-open .app-sidebar-name')).toHaveText(['Standard Project - Code Reviews']);
+-    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ pinned: 1, open_close_on_quit: true });
++    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ addresses: [reviews], open_close_on_quit: true });
+     // Project-focused: the strip's first tab, compact; the open ones stay on quit
+     await tasksServer.chooseMenu({ kind: 'settings' });
+     await page.locator('#settings-sheet #layout-control [data-layout="project"]').click();
+     await page.keyboard.press('Escape');
+     await expect(page.locator('.title-bar-tab').nth(0)).toHaveClass(/compact/);
+-    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ pinned: 1, open_close_on_quit: false });
++    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ addresses: [reviews], open_close_on_quit: false });
++  });
++
++  // ATM-842 (docs/workspaces-sidebar-design.md §3): tab-focused, each workspace has its own tabs: switching shows the
++  // other's as the window left them, closing nothing; a pin made in another window shows here at once
++  test('tab-focused, a workspace switch shows its own tabs and comes back to the first ones as they were; pins are shared', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'tab' });
++    tasksServer.use('standard');
++    tasksServer.workspaces(['work']);
++    const board = `/projects/${tasksServer.projectId}/kanban`;
++    tasksServer.restoredTabs = { addresses: [board], active: 0, workspace: 'default' };
++    await page.goto('/');
++    const open = page.locator('#app-sidebar-open .app-sidebar-name');
++    await expect(open).toHaveText(['Standard Project - Tasks']);
++    // To work: none of default's tabs; New Tab there
++    await page.locator('#workspace-selector').click();
++    await page.locator('#workspace-menu [data-id="work"]').click();
++    await expect.poll(() => addressOf(page)).toMatch(/^\/w\/work\/new/);
++    await expect(open).toHaveCount(1);
++    await expect(open).not.toHaveText(['Standard Project - Tasks']);
++    // Back (Go ▸ the workspace: New Tab has no switcher of its own): default's tab as it was, not closed
++    await tasksServer.chooseMenu({ kind: 'workspace', id: 'default' });
++    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
++    await expect(open).toHaveText(['Standard Project - Tasks']);
++    // Another window pins a tab in default: here at once
++    await tasksServer.pinsChangedElsewhere('default', [`/projects/${tasksServer.projectId}/reviews`]);
++    await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Code Reviews']);
++    // The window keeps both workspaces' open tabs, the one shown its workspace's
++    await expect.poll(() => tasksServer.savedTabs?.addresses.length).toBe(2);
++    await expect.poll(() => tasksServer.savedTabs?.workspace).toBe('default');
+   });
+ 
+   test('the app starts on its active tab at once: nothing of the root or the hidden tabs loaded or shown first (ATM-776)', async ({
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index bfcd3af1..368aedb2 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1072,6 +1072,28 @@ export class TasksServer {
+     );
+   }
+ 
++  /** Each workspace's pinned tabs as the app shares them between its windows (ATM-842: `pinned_tabs`,
++   * `set_pinned_tabs`), and the page's channel for another window's change */
++  pins: Record<string, string[]> = {};
++  private pinChannel: number | null = null;
++  private pinMessages = 0;
++
++  /** Another window changed `workspace`'s pinned tabs: its message on the page's channel, as the app sends it */
++  async pinsChangedElsewhere(workspace: string, addresses: string[]) {
++    if (this.pinChannel === null) throw new Error('the page has not subscribed to the pinned tabs');
++    if (addresses.length) this.pins[workspace] = addresses;
++    else delete this.pins[workspace];
++    const index = this.pinMessages++;
++    await this.page.evaluate(
++      ([id, message, at]) => {
++        const callbacks = (window as unknown as { __atmCallbacks: Record<number, (m: unknown) => void> })
++          .__atmCallbacks;
++        callbacks[id as number]({ index: at, message });
++      },
++      [this.pinChannel, { workspace, addresses }, index] as const,
++    );
++  }
++
+   /** The page's live change subscriptions (T-506), by ID: what each watches and its channel */
+   subscriptions = new Map<number, { workspace: string; project: string | null; channel: number }>();
+   private nextSubscription = 0;
+@@ -1309,9 +1331,20 @@ export class TasksServer {
+     const body = project === this.projectId ? this.body : this.others.get(project)?.body;
+     switch (command) {
+       case 'list_workspaces':
+-        return { ok: { workspaces: [{ id: 'default', projects: this.projectList().length }], recent: 'default' } };
++        return {
++          ok: {
++            workspaces: [
++              { id: 'default', projects: this.projectList().length },
++              ...this.workspaceList.map((id) => ({ id, projects: 0 })),
++            ],
++            recent: 'default',
++          },
++        };
++      // Another workspace's list (`workspaces`): none of the fixture's projects are in it
+       case 'list_projects':
+-        return { ok: { projects: this.projectList() } };
++        return {
++          ok: { projects: (args.workspace ?? 'default') === 'default' ? this.projectList() : [] },
++        };
+       case 'search':
+         return { ok: this.search(String(args.q ?? '')) };
+       case 'project_tasks': {
+@@ -1493,6 +1526,18 @@ export class TasksServer {
+       case 'save_tabs':
+         this.savedTabs = args.tabs as KeptTabs;
+         return { ok: null };
++      // The workspaces' pinned tabs, shared by the app's windows (ATM-842)
++      case 'pinned_tabs':
++        return { ok: this.pins };
++      case 'set_pinned_tabs': {
++        const addresses = args.addresses as string[];
++        if (addresses.length) this.pins[String(args.workspace)] = addresses;
++        else delete this.pins[String(args.workspace)];
++        return { ok: null };
++      }
++      case 'subscribe_pinned_tabs':
++        this.pinChannel = channelId(args.channel);
++        return { ok: null };
+       // A Reload (ATM-584): as the app, the window's tabs come back and its page loads again from the app's page (here
+       // the test server's root, which serves the same page), never from the route it was at
+       case 'reload_window':
+diff --git a/dashboard/tests/unit/app-tabs.test.ts b/dashboard/tests/unit/app-tabs.test.ts
+index 13dfb3da..9379b551 100644
+--- a/dashboard/tests/unit/app-tabs.test.ts
++++ b/dashboard/tests/unit/app-tabs.test.ts
+@@ -171,7 +171,13 @@ describe('the app’s tabs (T-514): a tab is an address', () => {
+     const tabs = new AppTabs(storage);
+     expect(tabs.start('/', { addresses: ['/projects/a', '/board'], active: 1 })).toBe('/board');
+     expect(addresses(tabs)).toEqual(['/projects/a', '/board']);
+-    expect(tabs.kept).toEqual({ addresses: ['/projects/a', '/board'], active: 1, pinned: 0 });
++    expect(tabs.kept).toEqual({
++      addresses: ['/projects/a', '/board'],
++      active: 1,
++      pinned: 0,
++      workspace: 'default',
++      active_pinned: null,
++    });
+     tabs.select(tabs.tabs[0].id);
+     expect(tabs.kept.active).toBe(0);
+     // The page reloaded by itself (the app says nothing): its own tabs, the active one where the page is
+@@ -248,10 +254,20 @@ describe('pinned tabs (ATM-807)', () => {
+     expect(pins(tabs)).toEqual(['/a*', '/b*', '/e', '/c', '/d', '/f']);
+   });
+ 
+-  it('the app keeps how many are pinned, and brings them back pinned (ATM-808)', () => {
++  it('the app keeps the open tabs, the pinned ones apart (ATM-842); an older file’s come back pinned (ATM-808)', () => {
+     const tabs = four();
+     tabs.place(tabs.tabs[2].id, true);
+-    expect(tabs.kept).toEqual({ addresses: ['/c', '/a', '/b', '/d'], active: 3, pinned: 1 });
++    // The pinned are the workspace's, which the app shares: the window keeps its open ones
++    expect(tabs.kept).toEqual({
++      addresses: ['/a', '/b', '/d'],
++      active: 2,
++      pinned: 0,
++      workspace: 'default',
++      active_pinned: null,
++    });
++    // A pinned tab active: its place among its workspace's pinned
++    tabs.select(tabs.tabs[0].id);
++    expect(tabs.kept.active_pinned).toBe(0);
+     const back = new AppTabs();
+     expect(back.start('/', { addresses: ['/c', '/a', '/b'], active: 0, pinned: 2 })).toBe('/c');
+     expect(pins(back)).toEqual(['/c*', '/a*', '/b']);
+@@ -292,6 +308,103 @@ describe('pinned tabs (ATM-807)', () => {
+   });
+ });
+ 
++describe('tabs per workspace (ATM-842)', () => {
++  const shown = (tabs: AppTabs) => tabs.shown.map((t) => `${t.address}${t.pinned ? '*' : ''}`);
++  /** A window, tab-focused, with tabs in default and work; `pins` as the app shares them */
++  function window_(pins: Record<string, string[]> = {}) {
++    const tabs = new AppTabs();
++    tabs.perWorkspace = true;
++    tabs.start('/board', null, pins);
++    tabs.open('/projects/a');
++    return tabs;
++  }
++
++  it('shows the workspace’s tabs; switching shows the other’s as it left them, closing nothing', () => {
++    const tabs = window_();
++    expect(tabs.switchTo('work')).toBe('/w/work/new');
++    expect(shown(tabs)).toEqual(['/w/work/new']);
++    tabs.open('/w/work/board');
++    // Back: the tab it showed there last
++    expect(tabs.switchTo('default')).toBe('/projects/a');
++    expect(shown(tabs)).toEqual(['/board', '/projects/a']);
++    expect(tabs.switchTo('work')).toBe('/w/work/board');
++    expect(tabs.tabs).toHaveLength(4);
++    expect(tabs.switchTo('work')).toBeNull();
++    // Project-focused: every tab
++    tabs.perWorkspace = false;
++    expect(tabs.shown).toHaveLength(4);
++  });
++
++  it('a new tab, a step and a close stay within the workspace; its last tab closed opens New Tab there', () => {
++    const tabs = window_();
++    tabs.switchTo('work');
++    // + appends in the workspace shown
++    expect(tabs.append('/new')).toBe('/w/work/new');
++    expect(tabs.step(1)).toBe('/w/work/new');
++    expect(tabs.workspace).toBe('work');
++    for (const t of [...tabs.shown]) tabs.close(t.id);
++    expect(shown(tabs)).toEqual(['/w/work/new']);
++    expect(tabs.workspace).toBe('work');
++    // A link to another workspace's page takes the window there
++    tabs.push({ address: '/w/lab/board', state: {} });
++    expect(tabs.workspace).toBe('lab');
++  });
++
++  it('pinned tabs are reported per workspace when they change; another window’s come in, the one shown kept', () => {
++    const told: [string, string[]][] = [];
++    const tabs = window_({ default: ['/timeline'] });
++    tabs.onPins((w, a) => told.push([w, a]));
++    expect(shown(tabs)).toEqual(['/timeline*', '/board', '/projects/a']);
++    tabs.place(tabs.shown[1].id, true);
++    expect(told).toEqual([['default', ['/timeline', '/board']]]);
++    // A pinned tab's page moves: told
++    tabs.select(tabs.shown[1].id);
++    tabs.push({ address: '/board?x=1', state: {} });
++    expect(told.at(-1)).toEqual(['default', ['/timeline', '/board?x=1']]);
++    const reports = told.length;
++    // Another window's change: taken, not told back; the tab shown here stays where it is (as an open tab when no
++    // longer pinned), a new pin added
++    tabs.syncPins('default', ['/inbox', '/timeline']);
++    expect(told).toHaveLength(reports);
++    expect(shown(tabs)).toEqual(['/inbox*', '/timeline*', '/board?x=1', '/projects/a']);
++    expect(tabs.current?.address).toBe('/board?x=1');
++    // Unpinned here: told, with the workspace emptied of it
++    tabs.place(tabs.shown[0].id, false);
++    tabs.place(tabs.shown[0].id, false);
++    expect(told.at(-1)).toEqual(['default', []]);
++  });
++
++  it('starts with the app’s pins, the window’s open tabs and its workspace; with none, New Tab there', () => {
++    const tabs = new AppTabs();
++    tabs.perWorkspace = true;
++    const back = tabs.start(
++      '/',
++      { addresses: ['/w/work/board'], active: 0, workspace: 'work', active_pinned: 1 },
++      { default: ['/timeline'], work: ['/w/work/list', '/w/work/inbox'] },
++    );
++    expect(back).toBe('/w/work/inbox');
++    expect(shown(tabs)).toEqual(['/w/work/list*', '/w/work/inbox*', '/w/work/board']);
++    // No open tab after a quit, none pinned in its workspace: New Tab in it
++    const empty = new AppTabs();
++    empty.perWorkspace = true;
++    expect(empty.start('/', { addresses: [], active: 0, workspace: 'lab' }, { default: ['/timeline'] })).toBe(
++      '/w/lab/new',
++    );
++  });
++
++  it('a place in the sidebar’s section counts the workspace’s tabs only', () => {
++    const tabs = window_();
++    tabs.switchTo('work');
++    tabs.open('/w/work/board');
++    tabs.open('/w/work/list');
++    // Pin work's second shown tab at the start of work's Pinned: default's tabs don't count
++    tabs.place(tabs.shown[2].id, true, 0);
++    tabs.place(tabs.shown[2].id, true, 0);
++    expect(shown(tabs)).toEqual(['/w/work/board*', '/w/work/list*', '/w/work/new']);
++    expect(tabs.tabs.filter((t) => t.pinned)).toHaveLength(2);
++  });
++});
++
+ describe('what the tabs do (T-514)', () => {
+   function setup() {
+     const went: string[] = [];
+diff --git a/dashboard/tests/unit/shell.test.ts b/dashboard/tests/unit/shell.test.ts
+index aa725230..aff19cfb 100644
+--- a/dashboard/tests/unit/shell.test.ts
++++ b/dashboard/tests/unit/shell.test.ts
+@@ -41,17 +41,36 @@ describe('the app’s window (T-511)', () => {
+       calls.push([command, args]);
+       return command === 'restored_tabs' ? answer : null;
+     });
+-    expect(await restoredTabs()).toEqual({ addresses: ['/projects/a', '/board'], active: 1, pinned: 0 });
++    expect(await restoredTabs()).toEqual({
++      addresses: ['/projects/a', '/board'],
++      active: 1,
++      pinned: 0,
++      active_pinned: null,
++    });
+     // The pinned ones (ATM-808): one dropped (not a page) is no longer counted among them
+     answer = { addresses: ['/board', '//example.com', '/projects/a', '/list'], active: 0, pinned: 3 };
+-    expect(await restoredTabs()).toEqual({ addresses: ['/board', '/projects/a', '/list'], active: 0, pinned: 2 });
++    expect(await restoredTabs()).toEqual({
++      addresses: ['/board', '/projects/a', '/list'],
++      active: 0,
++      pinned: 2,
++      active_pinned: null,
++    });
+     answer = { addresses: ['//example.com'], active: 0 };
+     expect(await restoredTabs()).toBeNull();
++    // ATM-842: no open tab of its own, but its workspace (the pinned ones are the app's): kept, with its workspace
++    answer = { addresses: [], active: 0, workspace: 'work', active_pinned: 1 };
++    expect(await restoredTabs()).toEqual({
++      addresses: [],
++      active: 0,
++      pinned: 0,
++      workspace: 'work',
++      active_pinned: 1,
++    });
+     answer = null;
+     expect(await restoredTabs()).toBeNull();
+     await saveTabs({ addresses: ['/board'], active: 0 });
+     await reportNeedsYou('work', true, false);
+-    expect(calls.slice(4)).toEqual([
++    expect(calls.slice(5)).toEqual([
+       ['save_tabs', { tabs: { addresses: ['/board'], active: 0 } }],
+       ['needs_you', { workspace: 'work', badge: true, notify: false }],
+     ]);
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 0cf4f968..5cca28e5 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1011,6 +1011,13 @@ Three new commands, each on the calling window only (I25), one new file, the app
+   **`restored_tabs`** answers the tabs it comes back with, once. **`reload_window`** (ATM-584, the menu's Reload)
+   takes no arguments: the calling window comes back with the tabs it last saved (already checked), and loads the
+   app's own page (`tasks-dashboard.html` at the window's own origin), never an address the page names.
++- **The pinned tabs are the workspace's** (ATM-842): `windows.json` also keeps each workspace's pinned tabs, and a
++  window names the workspace it shows. **`pinned_tabs`** answers them; **`set_pinned_tabs(workspace, addresses)`**
++  replaces one workspace's, from the calling window: the workspace must be an ID (letters, digits, `.`, `_`, `-`, not
++  starting with `.`, at most 64; else refused), each address is checked as a deep link is and an unchecked one dropped,
++  at most 50; **`subscribe_pinned_tabs(channel)`** tells the calling window's page when another window changes them,
++  never the window that did. They are addresses for the page's router, as tabs are; nothing in a project changes. An
++  older file's pinned tabs move to the workspace each address names, checked the same way.
+ - **`needs_you(workspace, badge, notify)`** (T-520; it replaced T-518's `set_badge`): the page says only which
+   workspace it shows and whether Settings has the badge and the notifications on. The app reads the counts from that
+   workspace's listing (its own summaries) and puts the total on its icon (macOS's Dock, Linux's launcher; on Windows

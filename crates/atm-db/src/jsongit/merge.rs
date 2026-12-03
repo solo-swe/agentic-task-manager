@@ -258,7 +258,7 @@ fn state_rank(name: &str) -> Option<&'static [(&'static str, u8)]> {
     }
 }
 
-const META_LISTS: [&str; 3] = ["sprints", "releases", "components"];
+const META_LISTS: [&str; 4] = ["sprints", "releases", "components", "deleted"];
 
 /// An item's key in a meta list: its ID; for sprints, case-folded (two names that differ only in case are the same
 /// sprint, SR-2.3).
@@ -555,6 +555,64 @@ fn renumber_clashes(
     (next, renumbered)
 }
 
+/// The tombstones of a task document (`meta.deleted`, ATM-862): each deleted task's UUID and the number its key had.
+fn tombstones(document: &Value) -> Vec<(String, Option<u64>)> {
+    document
+        .get("meta")
+        .and_then(|m| m.get("deleted"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|t| {
+            let id = t.get("id").and_then(Value::as_str)?.to_string();
+            let number = t
+                .get("key")
+                .and_then(Value::as_str)
+                .and_then(|k| k.rsplit_once('-'))
+                .and_then(|(_, n)| n.parse().ok());
+            Some((id, number))
+        })
+        .collect()
+}
+
+/// A live task whose number a deleted task had (another branch gave it out meanwhile) takes the next free one, keeping
+/// the old key as an alias, as a clash does (ATM-862): a deleted key never names another task. The next free number,
+/// and what moved.
+fn off_deleted_numbers(
+    tasks: &mut [Value],
+    deleted: &[(String, Option<u64>)],
+    key: &str,
+    mut next: u64,
+) -> (u64, Vec<(String, String)>) {
+    let mut moved = Vec::new();
+    for task in tasks.iter_mut() {
+        let Some(n) = task.get("number").and_then(Value::as_u64) else {
+            continue;
+        };
+        let id = task.get("id").and_then(Value::as_str).unwrap_or_default();
+        if !deleted
+            .iter()
+            .any(|(d, number)| *number == Some(n) && d != id)
+        {
+            continue;
+        }
+        let old = task_key(key, n);
+        let mut aliases: Vec<Value> = task
+            .get("aliases")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if !aliases.iter().any(|a| a == old.as_str()) {
+            aliases.push(json!(old));
+        }
+        task["number"] = json!(next);
+        task["aliases"] = Value::Array(aliases);
+        moved.push((old, task_key(key, next)));
+        next += 1;
+    }
+    (next, moved)
+}
+
 fn id_of_value(task: &Value) -> Value {
     task.get("id").cloned().unwrap_or(Value::Null)
 }
@@ -578,7 +636,24 @@ pub fn merge_task_files_with(
     on_base: &dyn Fn(&str) -> bool,
 ) -> (Value, Vec<String>) {
     let [base, ours, theirs] = same_format(base, ours, theirs);
-    let (mut merged, conflicts) = merge_same_format(&base, &ours, &theirs);
+    let (mut merged, mut conflicts) = merge_same_format(&base, &ours, &theirs);
+    // A task deleted on either branch stays deleted (ATM-862): its tombstone (`meta.deleted`, the union of both sides')
+    // drops it, though the other branch changed it, and that is no conflict
+    let deleted = tombstones(&merged);
+    if !deleted.is_empty() {
+        if let Some(tasks) = merged.get_mut("tasks").and_then(Value::as_array_mut) {
+            tasks.retain(|t| {
+                !t.get("id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| deleted.iter().any(|(d, _)| d == id))
+            });
+        }
+        conflicts.retain(|c| {
+            !deleted
+                .iter()
+                .any(|(id, _)| c.starts_with(&format!("{id}: ")))
+        });
+    }
     if keys_format(&merged) {
         let key = project_key(&merged).unwrap_or_default().to_string();
         let stored = |d: &Value| {
@@ -590,12 +665,20 @@ pub fn merge_task_files_with(
         let stored_next = stored(&ours).max(stored(&theirs));
         let our_list = tasks_of(&ours);
         let our_tasks = by_id(&our_list);
-        let (next, moved) = merged
+        let (next, mut moved) = merged
             .get_mut("tasks")
             .and_then(Value::as_array_mut)
             .map_or((stored_next, Vec::new()), |tasks| {
                 renumber_clashes(tasks, &our_tasks, &key, stored_next, on_base)
             });
+        // A deleted task's number stays its own: a task the other branch gave it moves to a free one
+        let (next, off_tombstones) = merged
+            .get_mut("tasks")
+            .and_then(Value::as_array_mut)
+            .map_or((next, Vec::new()), |tasks| {
+                off_deleted_numbers(tasks, &deleted, &key, next)
+            });
+        moved.extend(off_tombstones);
         if let Some(meta) = merged.get_mut("meta").and_then(Value::as_object_mut) {
             meta.insert("next_number".into(), json!(next));
             if !moved.is_empty() {

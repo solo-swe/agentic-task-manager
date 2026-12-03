@@ -26,6 +26,10 @@ const WORKSPACES = /\/api\/v2\/workspaces(\?.*)?$/;
 /** Two of atm's skills, for the app's agent commands (asApp) */
 const AGENT_SKILLS = ['atm-do-task', 'atm-serve'];
 const WORKSPACE_PROJECTS = /\/api\/v2\/workspaces\/[^/]+\/projects(\?.*)?$/;
+/** A workspace's members (ATM-844) */
+const WORKSPACE_MEMBERS = /\/api\/v2\/workspaces\/([^/?]+)\/members(\?.*)?$/;
+/** The workspaces' changes (ATM-841): the list, a workspace, its projects, one of them */
+const WORKSPACE_CHANGES = /\/api\/v2\/workspaces(?:\/([^/?]+)(?:\/projects(?:\/([^/?]+))?)?)?(\?.*)?$/;
 const V1_TASKS = /\/api\/v1\/projects\/([^/]+)\/tasks(\?.*)?$/;
 const V1_STATS = /\/api\/v1\/projects\/([^/]+)\/stats(\?.*)?$/;
 /** A project's timeline (ATM-816) */
@@ -718,6 +722,85 @@ export class TasksServer {
     return this;
   }
 
+  /** The Workspaces screen's (ATM-844): each workspace's look, and the members of those besides `default` (whose are
+   * the fixture's projects); the changes the page sent, in order */
+  workspaceLooks = new Map<string, { name?: string; icon?: string; color?: string }>();
+  workspaceMembers = new Map<string, { id: string; name: string; path: string; missing: boolean }[]>();
+  workspaceChanges: { method: string; path: string; body: unknown; session: string | undefined }[] = [];
+
+  /** A workspace's members as the fake has them */
+  private membersOf(id: string) {
+    if (id === 'default')
+      return this.projectList().map((p) => ({ id: p.id, name: p.name, path: p.path, missing: !!p.missing }));
+    return this.workspaceMembers.get(id) ?? [];
+  }
+
+  /** The list, each with its look and how many projects it lists */
+  private workspaceSummary() {
+    return ['default', ...this.workspaceList].map((id) => ({
+      id,
+      projects: this.membersOf(id).length,
+      ...(this.workspaceLooks.get(id) ?? {}),
+    }));
+  }
+
+  /** A workspaces' change (ATM-841), applied to the fake as atm-lib would: its answer's status and body */
+  private changeWorkspaces(
+    method: string,
+    w: string | undefined,
+    p: string | undefined,
+    body: Record<string, unknown>,
+  ) {
+    const known = (id: string) => id === 'default' || this.workspaceList.includes(id);
+    const look = (b: Record<string, unknown>) =>
+      Object.fromEntries(
+        (['name', 'icon', 'color'] as const).filter((k) => typeof b[k] === 'string').map((k) => [k, b[k] as string]),
+      );
+    if (method === 'POST' && w === undefined) {
+      const id = String(body.id ?? '');
+      if (known(id)) return [409, { error: `there is a workspace ${id} already` }] as const;
+      this.workspaceList = [...this.workspaceList, id];
+      this.workspaceLooks.set(id, look(body));
+      return [201, { workspace: id, created: true, ...look(body) }] as const;
+    }
+    if (w === undefined || !known(w)) return [404, { error: 'unknown workspace' }] as const;
+    if (method === 'PATCH' && p === undefined) {
+      this.workspaceLooks.set(w, { ...(this.workspaceLooks.get(w) ?? {}), ...look(body) });
+      const order = body.order as { before: string | null } | undefined;
+      if (order) {
+        const ids = ['default', ...this.workspaceList].filter((id) => id !== w);
+        const at = order.before === null ? ids.length : ids.indexOf(order.before);
+        ids.splice(at < 0 ? ids.length : at, 0, w);
+        this.workspaceList = ids.filter((id) => id !== 'default');
+      }
+      return [200, { workspace: w, ...(this.workspaceLooks.get(w) ?? {}) }] as const;
+    }
+    if (method === 'DELETE' && p === undefined) {
+      if (w === 'default') return [400, { error: "default can't be deleted" }] as const;
+      this.workspaceList = this.workspaceList.filter((id) => id !== w);
+      return [200, { workspace: w, deleted: true }] as const;
+    }
+    if (method === 'POST' && p === undefined) {
+      const from = this.membersOf(String(body.workspace ?? '')).find((m) => m.id === body.project);
+      if (!from) return [404, { error: `no project ${String(body.project)}` }] as const;
+      const listed = this.membersOf(w);
+      if (listed.some((m) => m.path === from.path)) return [200, { result: 'unchanged', project: from }] as const;
+      this.workspaceMembers.set(w, [...listed, from]);
+      return [201, { result: 'added', project: from }] as const;
+    }
+    if (method === 'DELETE' && p !== undefined) {
+      const listed = this.membersOf(w);
+      const gone = listed.find((m) => m.id === p);
+      if (!gone) return [404, { error: `no project ${p} in the workspace ${w}` }] as const;
+      this.workspaceMembers.set(
+        w,
+        listed.filter((m) => m !== gone),
+      );
+      return [200, { removed: gone }] as const;
+    }
+    return [405, { error: 'not with this method' }] as const;
+  }
+
   async install() {
     await this.page.route(WORKSPACES, (route) =>
       route.fulfill({
@@ -725,21 +808,48 @@ export class TasksServer {
         contentType: 'application/json',
         body: JSON.stringify({
           generated_at: '2026-01-01T00:00:00Z',
-          workspaces: [
-            { id: 'default', projects: this.projectList().length },
-            ...this.workspaceList.map((id) => ({ id, projects: 0 })),
-          ],
+          workspaces: this.workspaceSummary(),
           recent: this.recentWorkspace,
         }),
       }),
     );
-    // Another workspace's list: none of the fixture's projects are in it
-    await this.page.route(WORKSPACE_PROJECTS, (route) =>
-      route.fulfill({
+    // The Workspaces screen's reads and changes (ATM-844, ATM-841)
+    await this.page.route(WORKSPACE_MEMBERS, (route) => {
+      const id = decodeURIComponent(WORKSPACE_MEMBERS.exec(route.request().url())![1]);
+      return route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', projects: [] }),
-      }),
+        body: JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', members: this.membersOf(id) }),
+      });
+    });
+    await this.page.route(WORKSPACE_CHANGES, (route) => {
+      const request = route.request();
+      if (!['POST', 'PATCH', 'DELETE'].includes(request.method())) return route.fallback();
+      const [, w, p] = WORKSPACE_CHANGES.exec(request.url())!;
+      const body = (request.postDataJSON() ?? {}) as Record<string, unknown>;
+      this.workspaceChanges.push({
+        method: request.method(),
+        path: new URL(request.url()).pathname,
+        body,
+        session: request.headers()['x-atm-session'],
+      });
+      const [status, answer] = this.changeWorkspaces(
+        request.method(),
+        w && decodeURIComponent(w),
+        p && decodeURIComponent(p),
+        body,
+      );
+      return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(answer) });
+    });
+    // Another workspace's list: none of the fixture's projects are in it (a change there is the workspaces' changes')
+    await this.page.route(WORKSPACE_PROJECTS, (route) =>
+      route.request().method() !== 'GET'
+        ? route.fallback()
+        : route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', projects: [] }),
+          }),
     );
     await this.page.route(PROJECTS_JSON, (route) =>
       route.fulfill({
@@ -1072,6 +1182,28 @@ export class TasksServer {
     );
   }
 
+  /** Each workspace's pinned tabs as the app shares them between its windows (ATM-842: `pinned_tabs`,
+   * `set_pinned_tabs`), and the page's channel for another window's change */
+  pins: Record<string, string[]> = {};
+  private pinChannel: number | null = null;
+  private pinMessages = 0;
+
+  /** Another window changed `workspace`'s pinned tabs: its message on the page's channel, as the app sends it */
+  async pinsChangedElsewhere(workspace: string, addresses: string[]) {
+    if (this.pinChannel === null) throw new Error('the page has not subscribed to the pinned tabs');
+    if (addresses.length) this.pins[workspace] = addresses;
+    else delete this.pins[workspace];
+    const index = this.pinMessages++;
+    await this.page.evaluate(
+      ([id, message, at]) => {
+        const callbacks = (window as unknown as { __atmCallbacks: Record<number, (m: unknown) => void> })
+          .__atmCallbacks;
+        callbacks[id as number]({ index: at, message });
+      },
+      [this.pinChannel, { workspace, addresses }, index] as const,
+    );
+  }
+
   /** The page's live change subscriptions (T-506), by ID: what each watches and its channel */
   subscriptions = new Map<number, { workspace: string; project: string | null; channel: number }>();
   private nextSubscription = 0;
@@ -1309,9 +1441,17 @@ export class TasksServer {
     const body = project === this.projectId ? this.body : this.others.get(project)?.body;
     switch (command) {
       case 'list_workspaces':
-        return { ok: { workspaces: [{ id: 'default', projects: this.projectList().length }], recent: 'default' } };
+        return {
+          ok: {
+            workspaces: this.workspaceSummary(),
+            recent: 'default',
+          },
+        };
+      // Another workspace's list (`workspaces`): none of the fixture's projects are in it
       case 'list_projects':
-        return { ok: { projects: this.projectList() } };
+        return {
+          ok: { projects: (args.workspace ?? 'default') === 'default' ? this.projectList() : [] },
+        };
       case 'search':
         return { ok: this.search(String(args.q ?? '')) };
       case 'project_tasks': {
@@ -1493,6 +1633,18 @@ export class TasksServer {
       case 'save_tabs':
         this.savedTabs = args.tabs as KeptTabs;
         return { ok: null };
+      // The workspaces' pinned tabs, shared by the app's windows (ATM-842)
+      case 'pinned_tabs':
+        return { ok: this.pins };
+      case 'set_pinned_tabs': {
+        const addresses = args.addresses as string[];
+        if (addresses.length) this.pins[String(args.workspace)] = addresses;
+        else delete this.pins[String(args.workspace)];
+        return { ok: null };
+      }
+      case 'subscribe_pinned_tabs':
+        this.pinChannel = channelId(args.channel);
+        return { ok: null };
       // A Reload (ATM-584): as the app, the window's tabs come back and its page loads again from the app's page (here
       // the test server's root, which serves the same page), never from the route it was at
       case 'reload_window':
@@ -1520,6 +1672,30 @@ export class TasksServer {
       case 'logo': {
         const svg = this.logos.get(project);
         return svg ? { ok: { content_type: 'image/svg+xml', data: [...Buffer.from(svg)] } } : { ok: null };
+      }
+      // The Workspaces screen's (ATM-844): a workspace's members, and a removal, applied to the fake as its route is
+      case 'workspace_members':
+        return { ok: { members: this.membersOf(String(args.workspace ?? '')) } };
+      // A project atm knows added to a workspace (ATM-845: a project's right-click), as its route is
+      case 'add_workspace_project': {
+        const to = String(args.workspace ?? '');
+        const from = (args.from ?? {}) as { kind?: string; workspace?: string; project?: string };
+        this.workspaceChanges.push({ method: command, path: `${to}/${from.project}`, body: from, session: undefined });
+        const [status, answer] = this.changeWorkspaces('POST', to, undefined, {
+          workspace: from.workspace,
+          project: from.project,
+        });
+        return status < 300
+          ? { ok: answer }
+          : { error: { kind: 'not_found', message: 'error' in answer ? answer.error : 'refused' } };
+      }
+      case 'remove_workspace_project': {
+        const [w, p] = [String(args.workspace ?? ''), String(args.project ?? '')];
+        this.workspaceChanges.push({ method: command, path: `${w}/${p}`, body: {}, session: undefined });
+        const [status, answer] = this.changeWorkspaces('DELETE', w, p, {});
+        return status < 300
+          ? { ok: answer }
+          : { error: { kind: 'not_found', message: 'error' in answer ? answer.error : 'refused' } };
       }
       default:
         return { error: { kind: 'not_found', message: `no command ${command}` } };

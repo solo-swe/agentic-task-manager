@@ -180,6 +180,55 @@ pub fn ensure_project_id(project: &mut Project) -> Result<Option<String>> {
     })
 }
 
+/// What [`set_up_project`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectSetUp {
+    /// The meta keys given: whether that made the task data, and the keys set (sorted); none when none were given.
+    pub meta: Option<(bool, Vec<String>)>,
+    /// The `meta.id` it gave the project, if it had none.
+    pub project_id: Option<String>,
+    /// The repository's web address it recorded, if it found one.
+    pub repository: Option<String>,
+    /// Whether the project is in a git repository.
+    pub git: bool,
+    /// Whether `.gitattributes` gained the merge driver's line (staged).
+    pub gitattributes_added: bool,
+}
+
+/// `atm db init`'s work in the project at or above `cwd` (the CLI's, and the app's for a folder the user picked,
+/// ATM-840): `meta`'s keys merged in as [`init_meta`] does (making the task data when there is none), a `meta.id`, the
+/// repository's address, and atm's merge driver registered in git. Joining a workspace is the caller's.
+///
+/// # Errors
+/// What [`init_meta`] refuses, a task folder that is a symlink or leads outside the project (I6), a project whose store
+/// has no task files to maintain, a store or git error.
+pub fn set_up_project(cwd: &Path, meta: Option<&Map<String, Value>>) -> Result<ProjectSetUp> {
+    let mut project = Project::open(cwd)?;
+    let meta = match meta {
+        Some(new) => {
+            let done = init_meta(&mut project, new)?;
+            // The task data as it is now
+            project = Project::open(cwd)?;
+            Some(done)
+        }
+        None => None,
+    };
+    let project_id = ensure_project_id(&mut project)?;
+    let vcs = project.vcs();
+    let repository = crate::code::ensure_repository(&mut project, vcs.as_ref())?;
+    let setup = project
+        .store_maintenance()
+        .ok_or_else(|| Error::Invalid("this project's store has no task files to maintain".into()))?
+        .set_up()?;
+    Ok(ProjectSetUp {
+        meta,
+        project_id,
+        repository,
+        git: setup.git,
+        gitattributes_added: setup.gitattributes_added,
+    })
+}
+
 /// `atm project workflow`: the project's workflow with its defaults, or none when none is set.
 ///
 /// # Errors

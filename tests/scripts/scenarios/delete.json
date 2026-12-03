@@ -1,0 +1,92 @@
+[
+  {
+    "name": "task delete removes a task and leaves its tombstone (ATM-862)",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": [
+            { "id": "T-001", "name": "keep", "status": "todo" },
+            { "id": "T-002", "name": "a mistake", "status": "todo" }
+          ]
+        }
+      }
+    },
+    "env": { "ATM_AGENT": "bob", "ATM_NOW": "2026-05-01T12:00:00Z" },
+    "args": ["task", "delete", "T-002"],
+    "expect": {
+      "stdout": "Deleted T-002 a mistake\n",
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": { "deleted": [{ "id": "T-002", "key": "T-002", "at": "2026-05-01T12:00:00Z", "by": "bob" }] },
+          "tasks": [{ "id": "T-001", "name": "keep", "status": "todo" }]
+        }
+      }
+    }
+  },
+  {
+    "name": "task delete --json deletes an archived task too",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks-archive.json": {
+          "tasks": [{ "id": "T-003", "name": "old", "status": "done" }]
+        }
+      }
+    },
+    "env": { "ATM_AGENT": "bob", "ATM_NOW": "2026-05-01T12:00:00Z" },
+    "args": ["task", "delete", "T-003", "--json"],
+    "expect": {
+      "json": { "deleted": [{ "id": "T-003", "key": "T-003", "name": "old", "archived": true }] },
+      "files": { ".agentic-task-manager/tasks-archive.json": { "tasks": [] } }
+    }
+  },
+  {
+    "name": "task delete refuses a task another waits for, and one with history, deleting nothing",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": [
+            { "id": "T-001", "status": "todo", "dependencies": ["T-002"] },
+            { "id": "T-002", "status": "todo" },
+            { "id": "T-003", "status": "done", "commit": "abc123" }
+          ]
+        }
+      }
+    },
+    "args": ["task", "delete", "T-002", "T-003"],
+    "expect": {
+      "exit": 1,
+      "stderrIncludes": [
+        "nothing deleted: T-002 is waited for by T-001; T-003 has a commit (--force deletes it anyway)"
+      ],
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": [
+            { "id": "T-001", "status": "todo", "dependencies": ["T-002"] },
+            { "id": "T-002", "status": "todo" },
+            { "id": "T-003", "status": "done", "commit": "abc123" }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "task delete --force deletes a task with history",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": [{ "id": "T-003", "name": "x", "status": "done", "commit": "abc123" }]
+        }
+      }
+    },
+    "env": { "ATM_AGENT": "bob", "ATM_NOW": "2026-05-01T12:00:00Z" },
+    "args": ["task", "delete", "T-003", "--force"],
+    "expect": { "stdout": "Deleted T-003 x\n" }
+  },
+  {
+    "name": "task delete of a task that isn't there is refused",
+    "setup": { "files": { ".agentic-task-manager/tasks.json": { "tasks": [] } } },
+    "args": ["task", "delete", "T-404"],
+    "expect": { "exit": 1, "stderrIncludes": ["T-404"] }
+  }
+]

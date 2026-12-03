@@ -1,0 +1,396 @@
+diff --git a/docs/remote-bridge-design.md b/docs/remote-bridge-design.md
+new file mode 100644
+index 00000000..85a63e19
+--- /dev/null
++++ b/docs/remote-bridge-design.md
+@@ -0,0 +1,390 @@
++# A remote bridge over SSH, as a library crate (ATM-821)
++
++**Status:** draft, for review with Hakan (inbox IN-19). §11 lists the questions to settle; §12 the tasks it would
++become. [Remote projects in the app](remote-projects-design.md) (ATM-822) builds on it.
++
++## 1. In short
++
++A Rust library for an app that talks to something on another machine. The app declares the messages it exchanges
++with its remote side, and the library takes care of the rest:
++
++- **connecting over SSH**, with the user's own SSH setup (keys, the agent, `~/.ssh/config`, known hosts);
++- **a small host program** on the remote machine, built by the app from the library's host half: the library
++  installs it, keeps it at the right version, and starts it;
++- **one connection per machine** carrying many logical streams (calls, subscriptions, bytes), with flow control;
++- **a dropped connection**: the library notices, backs off, reconnects, and tells the app what was lost.
++
++The app writes neither SSH nor installer code. Its whole contract with the library is a protocol type and a handler.
++
++```mermaid
++flowchart LR
++  subgraph local["The user's machine"]
++    APP["App (atm's Tauri app)"] --> CL["bridge client<br/>(the library)"]
++    CL --> SSH["ssh (OpenSSH)"]
++  end
++  subgraph remote["Remote machine"]
++    SSHD["sshd"] --> HOST["host program<br/>~/.local/share/&lt;app&gt;/bridge/&lt;name&gt;-&lt;version&gt; serve"]
++    HOST --> H["the app's handler<br/>(for atm: atm-lib on the remote projects)"]
++  end
++  SSH == "one exec channel: framed streams" ==> SSHD
++```
++
++## 2. The model: herdr mobile
++
++[herdr mobile](https://github.com/tuan3w/herdr-mobile) reaches [herdr](https://herdr.dev) on the user's machines from
++a phone. Read from its published docs (`README.md`, `docs/HOST_PROTOCOL.md`, `rust/README.md`) on 2026-12-02:
++
++| herdr mobile does | Lesson for the library |
++|---|---|
++| **One SSH exec channel per machine**, running `herdr-host serve`. It used to open a channel per command, which ran into sshd's `MaxSessions` and needed `python3`. | One channel, our own multiplexing on it. |
++| **The helper is installed per exact version** (`~/.herdr-mobile/bin/herdr-host-<version>`). The start command exits 65 when the file is missing, and that is the only reason to install. A lost link is never a reason to reinstall. The helper keeps the 3 newest versions. | Same rule: version in the file name, "missing" as its own exit code, old versions pruned. |
++| **The remote downloads the helper** from the app version's GitHub release, checks it against `SHA256SUMS`, runs it for `--version`, and renames it into place. Without it (no build for the CPU, offline, GitHub blocked), the app falls back to slower paths and says so. | Install is the weak spot: it needs curl and internet on the remote. §6 proposes uploading from the client instead. |
++| **A magic preamble** (`\xFFHERDR-HOST/1\n`) before the first frame. The client skips whatever a login shell prints first, up to 64 KiB. stdout is moved to a private descriptor so a stray print can't corrupt a frame. | Same. |
++| **Frames:** `len · kind · stream · payload`, with kinds HELLO, OPEN, MSG, DATA, CREDIT, END and RESET. Odd stream IDs belong to the client. There is a 1 MiB credit window per stream direction, and interactive frames go before bulk ones. | Same shape (§5). |
++| **A HELLO each way:** the protocol version, the host (OS, CPU, user, home), and each service's availability with a reason. | Same. The app's own protocol name and version ride in it. |
++| **Pipelined start:** the client sends HELLO, OPEN and its first request in one burst, which saves two round trips. | Same. |
++| **Security:** the helper runs as the SSH user, never root. It opens no port and lives only as long as its channel. Every client string is validated. Its only writes are inside its own folder. Host keys are pinned on first use, and a changed key is a hard stop. | The library's own rules (§8). The app's handler decides what else the host program may do. |
++
++herdr mobile is GPL-3.0 and atm is Apache-2.0. **We take the ideas from its docs, never its code.**
++
++## 3. The crate's API
++
++### 3.1 The protocol: one type the client and the host share
++
++The app defines its messages in a crate both halves depend on:
++
++```rust
++use serde::{Deserialize, Serialize};
++
++pub struct AtmBridge;
++
++impl bridge::Protocol for AtmBridge {
++    /// Names the host program and its folder; checked in the HELLO
++    const NAME: &'static str = "atm";
++    /// The app's own protocol version; both sides of one release always match (§6.3)
++    const VERSION: u32 = 1;
++
++    type Call = Call;        // a request with one answer
++    type Reply = Reply;
++    type Subscribe = Watch;  // a request with a stream of events
++    type Event = Change;
++}
++
++#[derive(Serialize, Deserialize)]
++pub enum Call { Projects, Tasks { project: String }, Document { project: String, path: String } }
++#[derive(Serialize, Deserialize)]
++pub enum Reply { Projects(Vec<ProjectSummary>), Tasks(TaskViews), Document(DocumentText) }
++#[derive(Serialize, Deserialize)]
++pub enum Watch { Project { project: String } }
++#[derive(Serialize, Deserialize)]
++pub enum Change { Tasks { etag: String }, Reviews, Inbox }
++```
++
++There are three kinds of stream, and they cover what atm and herdr need:
++
++| Kind | Opened by | Shape | atm's example |
++|---|---|---|---|
++| **call** | client | one request, one reply, end | a project's tasks, a review, `atm task state` |
++| **subscription** | client | one request, events until either side ends it | a project's changes (the `notify` watcher's events) |
++| **bytes** | client | one request, then raw data with flow control, end | a large document or an image, a review's diff |
++
++Host-initiated streams aren't needed: anything the host wants to say goes on a subscription the client opened.
++
++### 3.2 The client
++
++```rust
++let remote = bridge::Client::<AtmBridge>::builder("hakan@build-box")   // as `ssh` takes it: a ~/.ssh/config alias works
++    .host_program(HostProgram::bundled(dir_with_one_binary_per_target))  // §6.1
++    .connect()                              // returns at once; the connection comes up in the background
++    .await?;
++
++let mut state = remote.state();             // tokio::sync::watch: Connecting, Installing, Connected, Reconnecting, Offline, Failed (§7)
++let reply = remote.call(Call::Tasks { project: id.clone() }).await?;   // Err(LinkLost) is retryable
++let mut changes = remote.subscribe(Watch::Project { project: id }).await?;  // a Stream of Event | Resubscribed (§7.2)
++let mut file = remote.bytes(Call::Document { .. }).await?;            // AsyncRead, with flow control
++remote.close().await;
++```
++
++- **One `Client` per remote machine.** An app with five remote projects on two machines has two clients.
++- **Async, on tokio**, which atm already uses (`atm service`, the app).
++- **Errors** form a closed set: `LinkLost` (retryable), `HostKeyUnknown { fingerprint }`, `HostKeyChanged`,
++  `AuthFailed`, `UnsupportedPlatform { os, arch }`, `InstallFailed { reason }`, `ProtocolMismatch`, `Remote(code,
++  message)` from the handler, `TooLarge` and `Canceled`.
++
++### 3.3 The host
++
++The app builds its host program from the library's host half:
++
++```rust
++fn main() -> std::process::ExitCode {
++    bridge::host::serve::<AtmBridge, _>(Handler::new())   // reads frames on stdin, writes on a private fd, exits when stdin ends
++}
++
++impl bridge::host::Handle<AtmBridge> for Handler {
++    async fn call(&self, call: Call, ctx: &Ctx) -> Result<Reply, RemoteError> { … }
++    async fn subscribe(&self, watch: Watch, sink: EventSink<Change>, ctx: &Ctx) -> Result<(), RemoteError> { … }
++    async fn bytes(&self, call: Call, out: ByteSink, ctx: &Ctx) -> Result<(), RemoteError> { … }
++}
++```
++
++`serve` handles the preamble, the HELLO, the streams, flow control, the size limits, the exit codes, and pruning old
++versions. The handler sees typed requests, never bytes.
++
++## 4. SSH: the system's `ssh`, behind a transport trait
++
++**Proposed: run OpenSSH's `ssh`** as a child process, one per remote machine:
++
++```text
++ssh -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=yes \
++    <target> 'exec "$HOME/.local/share/atm/bridge/atm-0.47.0" serve || exit $?'
++```
++
++| | System `ssh` (proposed) | A Rust SSH crate (`russh`) |
++|---|---|---|
++| The user's `~/.ssh/config` (aliases, `ProxyJump`, `Include`, `Match`, ports, identity files) | all of it, for free | parsed again by us, partly; `ProxyJump` and `Match` are real work |
++| The agent, hardware keys (FIDO, Secure Enclave, 1Password's agent) | as the user's terminal does | the agent protocol only; each key type ours to support |
++| Known hosts | OpenSSH's files, and our pinning on top (§4.2) | ours entirely |
++| Platforms | macOS and Linux always have it; Windows 10 1809+ ships OpenSSH | everywhere, including a phone or a sandbox |
++| Several channels, port forwarding | a new process each (or `ControlMaster`); we need only one | native |
++| Password and keyboard-interactive (2FA) | needs `SSH_ASKPASS` wired to the app (§11, Q4) | native, with our own prompt |
++| Dependencies | none | `russh` and its crypto crates: an approval and a `cargo deny` review |
++
++A desktop app's users already have SSH set up for their terminal, and the app should reach every host their terminal
++reaches. A phone app (herdr mobile) has no `ssh` binary, so it has to carry a library. **The `Transport` trait** keeps
++that door open: the library talks to a `Transport` that opens one duplex byte stream to a command on the remote. The
++first implementations:
++
++- `SystemSsh`, as above;
++- `Local`, which runs the host program as a child process with no SSH, for the tests and for the developer's own
++  machine.
++
++`russh` can be added later as a third, without touching the wire or the API.
++
++### 4.1 Authentication
++
++- **Keys and the agent only in the first version** (`BatchMode=yes`, so `ssh` never waits on a prompt the app can't
++  show). A host that asks for a password fails with `AuthFailed`, and the app says to set up a key. It can show the
++  public key to copy, as herdr mobile does.
++- **atm stores no credentials.** Keys stay in `~/.ssh` and the agent, passphrases in the agent or the OS keychain
++  through `ssh-agent`. The library holds no secret in memory, on disk, or in a log.
++
++### 4.2 Known hosts: pinned on first use, a changed key is a hard stop
++
++- `StrictHostKeyChecking=yes` always, so `ssh` never adds a key by itself.
++- **An unknown host** fails with `HostKeyUnknown`. The library then reads the key with `ssh-keyscan` and gives the app
++  its SHA256 fingerprint to show. Once the user confirms, it writes the key to the library's own known-hosts file
++  (passed as a second `UserKnownHostsFile`), so the user's `~/.ssh/known_hosts` is never edited. A host already in the
++  user's own file connects with no question.
++- **A changed key** fails with `HostKeyChanged`. No reconnect, no "accept anyway" in the library. The app tells the
++  user what to check, and the user removes the old key themselves.
++
++### 4.3 One process, one channel
++
++Everything goes over the one exec channel (§5), so there's no `ControlMaster` and no `MaxSessions` to run into. The
++one exception is installing (§6.2), which runs `ssh` once more before `serve`.
++
++## 5. The wire
++
++The same shape as herdr's, written fresh:
++
++- **Preamble:** the host writes `\xFFBRIDGE/1\n` first. The client skips up to 64 KiB before it (a login shell's
++  motd), then fails, showing the first 200 bytes. The host moves its stdout to a private descriptor and points fd 1 at
++  `/dev/null`, so a print in the handler can't corrupt the wire.
++- **Frame:** `len: u32le` (everything after it) · `kind: u8` · `stream: u32le` · payload.
++
++  | kind | | payload |
++  |---|---|---|
++  | `HELLO` | both, stream 0, first | JSON: `bridge` (the wire version), `app` (the protocol's `NAME` and `VERSION`), and from the host its version, OS, CPU, user and home |
++  | `OPEN` | client | `{ "kind": "call" \| "subscribe" \| "bytes", "body": … }`; odd stream IDs, increasing |
++  | `MSG` | both | one serialized value (a reply, an event) |
++  | `DATA` | both | raw bytes (the `bytes` kind) |
++  | `CREDIT` | both | `u32le`: more flow-control credit |
++  | `END` | both | `{}` or `{ "error": { "code", "message", "retryable" } }` |
++  | `RESET` | both | aborts both directions |
++
++- **Serialization:** JSON (`serde_json`). It's readable in a trace, and it's what atm's views already are. Compression
++  can come later, as a flag bit, if a measurement asks for it: over a desktop link the payloads are small.
++- **Limits:** 4 MiB per `MSG`, 32 KiB per `DATA` frame, 64 open streams, a 1 MiB credit window per stream direction.
++  Interactive streams (calls) go before bulk ones (bytes), so a download can't hold up `atm task state`.
++- **Pipelined start:** the client writes HELLO, OPEN and the first request together.
++- **Golden vectors** in the crate's tests fix the encoding.
++
++## 6. The host program: built, installed, versioned, started
++
++### 6.1 Built
++
++The app builds its host program for each remote platform it supports, as part of its own release, and the library
++finds the one for the remote's `uname -sm`:
++
++| Remote | Target | Notes |
++|---|---|---|
++| Linux x86-64 | `x86_64-unknown-linux-musl` | static, so no glibc version to match |
++| Linux arm64 | `aarch64-unknown-linux-musl` | static (a Raspberry Pi, Graviton) |
++| macOS | `aarch64-apple-darwin`, `x86_64-apple-darwin` (or one universal binary) | signed with the app's identity, as the CLI is |
++| Windows | not in the first version | (§11, Q5) |
++
++`HostProgram` says where the binaries come from:
++
++- `bundled(dir)`: in the app's own bundle, one per target. This is the simplest, but each binary adds a few MB to the
++  app;
++- `release { base_url, sums }`: downloaded once by the client from the app's release, checked against the release's
++  `SHA256SUMS`, then cached;
++- `existing { command }`: a program already installed on the remote (atm from Homebrew, say), used when its
++  `--bridge-version` matches. Nothing is installed (§11, Q7).
++
++### 6.2 Installed: uploaded by the client (proposed), not downloaded by the remote
++
++```mermaid
++sequenceDiagram
++  participant C as Client
++  participant R as Remote (ssh)
++  C->>R: exec "$HOME/.local/share/atm/bridge/atm-0.47.0" serve
++  R-->>C: exit 65 (missing)
++  C->>R: ssh: uname -sm
++  R-->>C: Linux aarch64
++  C->>R: ssh: umask 077, mkdir -p, cat > atm-0.47.0.part   (the binary on stdin)
++  C->>R: ssh: check sha256, chmod 700, run --version, mv into place
++  C->>R: exec … serve
++  R-->>C: \xFFBRIDGE/1 + HELLO
++```
++
++| | Uploaded by the client (proposed) | Downloaded by the remote (herdr's way) |
++|---|---|---|
++| Remote needs | `sh`, `uname`, `cat`, and `sha256sum` or `shasum` | the same, plus `curl` or `wget`, and access to GitHub |
++| Air-gapped or locked-down hosts, GitHub blocked | works | falls back, or fails |
++| What gets checked | the client checks its copy against the release's sums, then the remote checks the sum of what arrived | the remote checks against the sums it downloaded |
++| Cost | the binary crosses the user's link once per version (a few MB) | the remote's link |
++
++- **The commands are fixed strings in the library.** Only the version and the app's name go into them, and both must
++  match `^[a-z0-9][a-z0-9.-]{0,63}$`. No path or string from the remote side is ever put into a command.
++- **`.part`, then a rename**, so a cut upload leaves nothing half-installed. Running it once with `--version` before
++  the rename catches a wrong architecture.
++- **The install folder** is `$XDG_DATA_HOME/<app>/bridge/` (default `~/.local/share/<app>/bridge/`), mode 0700, files
++  0700. On macOS the same path, not `~/Library`: it's a CLI-style tool reached over SSH.
++
++### 6.3 Versioned
++
++- **One file per version** (`<name>-<version>`), so two copies of the app at different versions on one machine each
++  find their own. `serve` deletes all but the 3 most recently used at start.
++- **Both sides of a release match:** the client starts exactly its own version. The HELLO still checks the wire
++  version and the app's `NAME` and `VERSION`, so `existing` mode (and bugs) fail with `ProtocolMismatch`, never with a
++  garbled message.
++
++### 6.4 Started, and stopped
++
++`serve` lives exactly as long as its channel: when stdin ends, it exits. It opens no port, starts nothing that stays,
++and never asks for root. Exit codes: 0 when the client ends, 64 for bad usage, 65 when missing (the start command's
++own), 70 for a protocol failure (the reason on stderr, which the client logs).
++
++## 7. Connection states, dropping and reconnecting
++
++### 7.1 States
++
++```mermaid
++stateDiagram-v2
++  [*] --> Connecting
++  Connecting --> Installing: exit 65
++  Installing --> Connecting: installed
++  Connecting --> Connected: HELLO
++  Connected --> Reconnecting: link lost
++  Reconnecting --> Connecting: after a backoff
++  Connecting --> Reconnecting: network error
++  Connecting --> Failed: host key unknown or changed, auth failed, unsupported platform, install failed
++  Reconnecting --> Offline: the app says stop, or no network
++  Offline --> Connecting: the app says retry, or the network is back
++  Failed --> Connecting: the app retries (after the user acted)
++```
++
++- `Installing` carries its progress (bytes uploaded), so the app can show it.
++- `Connected` carries the host's HELLO (OS, CPU, user, host name, versions).
++- `Reconnecting` carries the attempt number and when the next one is. Backoff is 1 s, doubling to 60 s, with jitter.
++  A network change the OS reports retries at once.
++- **`Failed` never retries on its own.** Each of its reasons needs the user (confirm a key, fix a key, install a
++  build).
++
++### 7.2 What a drop costs
++
++- **Calls in flight** fail with `LinkLost` (retryable). The library never resends a call itself, because it can't
++  know which calls are safe to repeat. The app retries reads, and asks the user about a change whose result it
++  doesn't know.
++- **Subscriptions** are opened again by the library after the reconnect. Each stream then yields `Resubscribed`, so
++  the app knows it missed events and reloads what it shows. atm's tasks have ETags, so a reload is cheap.
++- **Detecting a drop:** `ServerAliveInterval` covers the TCP side. A `PING` call every 30 s while idle covers a host
++  program that hangs.
++
++## 8. Security
++
++**The threat model in one line:** the remote machine is trusted as far as the user's SSH login to it is, and no
++further. Its answers are data.
++
++| Rule | How |
++|---|---|
++| No credentials stored | keys and passphrases stay with `ssh` and the agent (§4.1) |
++| Host keys pinned on first use; a changed key is a hard stop | §4.2 |
++| No command built from untrusted strings | the install and start commands are fixed; only a version and a name that match a strict pattern go in (§6.2) |
++| What's installed is what was released | checksums checked before upload and again on the remote; `--version` run before the rename; a `.part` file until then (§6.2) |
++| The host program can do only what its handler does | the library adds no generic exec, file or network service on the host. atm's handler, designed in ATM-822, is where atm decides (atm-lib's own operations, the same checks as the REST API) |
++| The host program runs as the SSH user, opens no port, stays only as long as its channel | §6.4 |
++| The client treats every frame as untrusted | typed decoding, the size and stream limits (§5), errors from a closed set; a reply never becomes a command, a path outside the project, or HTML without the dashboard's usual sanitizing |
++| No port forwarding through the bridge | if an app ever needs one, it's SSH's own `-L`, so the server's `AllowTcpForwarding` still decides |
++
++**The entry for `docs/security-architecture.md`**, added by the implementation task that ships the crate:
++
++> **I-new: the SSH bridge.** A new entry point: the app runs `ssh` to remote hosts the user added, and a host program
++> answers on one exec channel. Checks: host keys pinned, a changed key stops (test with a fake known-hosts file);
++> install and start commands fixed (a unit test of the command strings and the version pattern); checksum before
++> upload and on the remote (an install test against the `Local` transport); size and stream limits (wire tests); no
++> credentials written (a test that the library writes nothing but its known-hosts file).
++
++## 9. Where it lives
++
++| | In this workspace (`crates/ssh-bridge`) | Its own repository (`solo-swe/ssh-bridge`), on crates.io |
++|---|---|---|
++| Iterating with ATM-822 | one PR changes both | two releases for each change |
++| Other apps using it | by path or git dependency only | a normal dependency |
++| atm's rules (layers, `cargo deny`, CI on three platforms) | apply automatically | set up again |
++
++**Proposed: start in this workspace** as a crate with no atm dependency. A test checks it depends on no `atm-*` crate,
++as the layer rule is checked. Move it to its own repository once the API holds, the way the skills went to
++`solo-swe/skills` (ADR-002). The name is open (§11, Q3).
++
++## 10. Tests
++
++- **The wire:** golden vectors, frame limits, flow control (a sender that exceeds its credit is reset), interactive
++  before bulk, the preamble behind 64 KiB of noise and past it. All in memory, over duplex pipes.
++- **Host and client together** over the `Local` transport (no SSH): calls, subscriptions, bytes, a handler error, a
++  host that exits mid-stream (`LinkLost`, then `Resubscribed`), a version mismatch.
++- **Installing**, over `Local` with a temporary home: missing, uploaded, checked, a wrong checksum refused, a cut
++  upload leaving only a `.part`, pruning to 3 versions.
++- **Real SSH:** an OpenSSH server in a container (the pinned `linuxserver/openssh-server` image, by digest, or a
++  Debian image with `openssh-server`), on Linux CI only. Covered: an unknown key gives a fingerprint, a confirmed key
++  connects, a changed key stops, a password-only account fails with `AuthFailed`, the install over real `ssh`, a
++  dropped connection (stopping the container) reconnects. macOS and Windows CI run everything but this.
++
++## 11. Questions for Hakan
++
++1. **SSH:** the system's `ssh` (proposed, §4), or a Rust SSH library from the start?
++2. **Installing:** uploaded by the client (proposed, §6.2), or downloaded by the remote as herdr does? And where the
++   client gets the host binaries: bundled in the app, or downloaded from the release on first need?
++3. **Where it lives and its name:** `crates/ssh-bridge` here first, then its own repository (proposed, §9)? Another
++   name you prefer?
++4. **Password and 2FA hosts:** out of the first version (keys and the agent only), or wire `SSH_ASKPASS` to an app
++   prompt now?
++5. **Windows remotes:** out of the first version? (Windows as the *local* machine works, since it ships `ssh`.)
++6. **The test sshd:** a container in Linux CI (proposed, §10). Is a new pinned image all right, or would you prefer an
++   in-process Rust SSH server as a dev-dependency?
++7. **For atm (feeds ATM-822):** is the host program atm itself (`atm bridge serve`, a few MB larger, and `existing`
++   mode can use a Homebrew atm) or a small `atm-host` built from atm-lib alone?
++
++## 12. Implementation tasks (once the questions are settled)
++
++1. **The crate and the wire:** framing, HELLO, streams, flow control, limits, golden vectors; the `Local` transport.
++2. **The host half:** `serve`, the `Handle` trait, preamble and stdout handling, exit codes, pruning versions.
++3. **The client half:** `Client`, calls, subscriptions, bytes, the connection states, reconnecting, `Resubscribed`.
++4. **`SystemSsh`:** the `ssh` command, `BatchMode`, keep-alives, error mapping (auth, unknown and changed keys), the
++   known-hosts file and fingerprint flow.
++5. **Installing:** platform detection, upload, checksums, `.part` and rename, `HostProgram` sources.
++6. **The SSH test job:** the container, the real-SSH tests, Linux CI. This is CI work, so it's its own task.
++7. **Security:** the entry in `docs/security-architecture.md` (§8) and its checks; `cargo deny` approval for any new
++   crate.
++8. **atm's protocol and handler**, and the app's side: from ATM-822's design.

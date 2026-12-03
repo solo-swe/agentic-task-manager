@@ -171,7 +171,13 @@ describe('the app’s tabs (T-514): a tab is an address', () => {
     const tabs = new AppTabs(storage);
     expect(tabs.start('/', { addresses: ['/projects/a', '/board'], active: 1 })).toBe('/board');
     expect(addresses(tabs)).toEqual(['/projects/a', '/board']);
-    expect(tabs.kept).toEqual({ addresses: ['/projects/a', '/board'], active: 1, pinned: 0 });
+    expect(tabs.kept).toEqual({
+      addresses: ['/projects/a', '/board'],
+      active: 1,
+      pinned: 0,
+      workspace: 'default',
+      active_pinned: null,
+    });
     tabs.select(tabs.tabs[0].id);
     expect(tabs.kept.active).toBe(0);
     // The page reloaded by itself (the app says nothing): its own tabs, the active one where the page is
@@ -248,10 +254,20 @@ describe('pinned tabs (ATM-807)', () => {
     expect(pins(tabs)).toEqual(['/a*', '/b*', '/e', '/c', '/d', '/f']);
   });
 
-  it('the app keeps how many are pinned, and brings them back pinned (ATM-808)', () => {
+  it('the app keeps the open tabs, the pinned ones apart (ATM-842); an older file’s come back pinned (ATM-808)', () => {
     const tabs = four();
     tabs.place(tabs.tabs[2].id, true);
-    expect(tabs.kept).toEqual({ addresses: ['/c', '/a', '/b', '/d'], active: 3, pinned: 1 });
+    // The pinned are the workspace's, which the app shares: the window keeps its open ones
+    expect(tabs.kept).toEqual({
+      addresses: ['/a', '/b', '/d'],
+      active: 2,
+      pinned: 0,
+      workspace: 'default',
+      active_pinned: null,
+    });
+    // A pinned tab active: its place among its workspace's pinned
+    tabs.select(tabs.tabs[0].id);
+    expect(tabs.kept.active_pinned).toBe(0);
     const back = new AppTabs();
     expect(back.start('/', { addresses: ['/c', '/a', '/b'], active: 0, pinned: 2 })).toBe('/c');
     expect(pins(back)).toEqual(['/c*', '/a*', '/b']);
@@ -289,6 +305,148 @@ describe('pinned tabs (ATM-807)', () => {
     const mixed = new AppTabs(store);
     mixed.start('/x');
     expect(pins(mixed)).toEqual(['/y*', '/x']);
+  });
+});
+
+describe('tabs per workspace (ATM-842)', () => {
+  const shown = (tabs: AppTabs) => tabs.shown.map((t) => `${t.address}${t.pinned ? '*' : ''}`);
+  /** A window, tab-focused, with tabs in default and work; `pins` as the app shares them */
+  function window_(pins: Record<string, string[]> = {}) {
+    const tabs = new AppTabs();
+    tabs.perWorkspace = true;
+    tabs.tabFocused = true;
+    tabs.start('/board', null, pins);
+    tabs.open('/projects/a');
+    return tabs;
+  }
+
+  it('shows the workspace’s tabs; switching shows the other’s as it left them, closing nothing', () => {
+    const tabs = window_();
+    expect(tabs.switchTo('work')).toBe('/w/work/new');
+    expect(shown(tabs)).toEqual(['/w/work/new']);
+    tabs.open('/w/work/board');
+    // Back: the tab it showed there last
+    expect(tabs.switchTo('default')).toBe('/projects/a');
+    expect(shown(tabs)).toEqual(['/board', '/projects/a']);
+    expect(tabs.switchTo('work')).toBe('/w/work/board');
+    expect(tabs.tabs).toHaveLength(4);
+    expect(tabs.switchTo('work')).toBeNull();
+    // Project-focused, the same, a workspace with no tabs starting at All projects' Overview (CR-255)
+    tabs.tabFocused = false;
+    expect(tabs.switchTo('lab')).toBe('/w/lab/projects');
+    expect(shown(tabs)).toEqual(['/w/lab/projects']);
+    expect(tabs.switchTo('default')).toBe('/projects/a');
+    expect(shown(tabs)).toEqual(['/board', '/projects/a']);
+    // Without tabs per workspace: every tab
+    tabs.perWorkspace = false;
+    expect(tabs.shown).toHaveLength(5);
+  });
+
+  it('a drag along the strip moves a tab among those shown, the other workspaces’ in place', () => {
+    const tabs = window_();
+    tabs.switchTo('work');
+    tabs.open('/w/work/board');
+    tabs.open('/w/work/list');
+    tabs.switchTo('default');
+    // default's: /board, /projects/a; work's in between in the list
+    const [board] = tabs.shown;
+    tabs.moveShown(board.id, 1);
+    expect(shown(tabs)).toEqual(['/projects/a', '/board']);
+    tabs.moveShown(board.id, 0);
+    expect(shown(tabs)).toEqual(['/board', '/projects/a']);
+    tabs.switchTo('work');
+    expect(shown(tabs)).toEqual(['/w/work/new', '/w/work/board', '/w/work/list']);
+  });
+
+  it('a new tab, a step and a close stay within the workspace; its last tab closed opens New Tab there', () => {
+    const tabs = window_();
+    tabs.switchTo('work');
+    // + appends in the workspace shown
+    expect(tabs.append('/new')).toBe('/w/work/new');
+    expect(tabs.step(1)).toBe('/w/work/new');
+    expect(tabs.workspace).toBe('work');
+    for (const t of [...tabs.shown]) tabs.close(t.id);
+    expect(shown(tabs)).toEqual(['/w/work/new']);
+    expect(tabs.workspace).toBe('work');
+    // A link to another workspace's page takes the window there
+    tabs.push({ address: '/w/lab/board', state: {} });
+    expect(tabs.workspace).toBe('lab');
+  });
+
+  it('pinned tabs are reported per workspace when they change; another window’s come in, the one shown kept', () => {
+    const told: [string, string[]][] = [];
+    const tabs = window_({ default: ['/timeline'] });
+    tabs.onPins((w, a) => told.push([w, a]));
+    expect(shown(tabs)).toEqual(['/timeline*', '/board', '/projects/a']);
+    tabs.place(tabs.shown[1].id, true);
+    expect(told).toEqual([['default', ['/timeline', '/board']]]);
+    // A pinned tab's page moves: told
+    tabs.select(tabs.shown[1].id);
+    tabs.push({ address: '/board?x=1', state: {} });
+    expect(told.at(-1)).toEqual(['default', ['/timeline', '/board?x=1']]);
+    const reports = told.length;
+    // Another window's change: taken, not told back; the tab shown here stays where it is (as an open tab when no
+    // longer pinned), a new pin added
+    tabs.syncPins('default', ['/inbox', '/timeline']);
+    expect(told).toHaveLength(reports);
+    expect(shown(tabs)).toEqual(['/inbox*', '/timeline*', '/board?x=1', '/projects/a']);
+    expect(tabs.current?.address).toBe('/board?x=1');
+    // Unpinned here: told, with the workspace emptied of it
+    tabs.place(tabs.shown[0].id, false);
+    tabs.place(tabs.shown[0].id, false);
+    expect(told.at(-1)).toEqual(['default', []]);
+  });
+
+  it('starts with the app’s pins, the window’s open tabs and its workspace; with none, New Tab there', () => {
+    const tabs = new AppTabs();
+    tabs.perWorkspace = true;
+    const back = tabs.start(
+      '/',
+      { addresses: ['/w/work/board'], active: 0, workspace: 'work', active_pinned: 1 },
+      { default: ['/timeline'], work: ['/w/work/list', '/w/work/inbox'] },
+    );
+    expect(back).toBe('/w/work/inbox');
+    expect(shown(tabs)).toEqual(['/w/work/list*', '/w/work/inbox*', '/w/work/board']);
+    // No open tab after a quit, none pinned in its workspace: New Tab in it
+    const empty = new AppTabs();
+    empty.perWorkspace = true;
+    empty.tabFocused = true;
+    expect(empty.start('/', { addresses: [], active: 0, workspace: 'lab' }, { default: ['/timeline'] })).toBe(
+      '/w/lab/new',
+    );
+  });
+
+  it('project-focused, tabs at New Tab go to All projects’ Overview in their workspace; tab-focused they stay', () => {
+    const tabs = new AppTabs();
+    tabs.perWorkspace = true;
+    tabs.tabFocused = true;
+    tabs.start('/', { addresses: ['/new', '/board', '/w/work/new'], active: 0, workspace: 'default' }, null);
+    expect(tabs.leaveNewTabs()).toBeNull();
+    expect(addresses(tabs)).toEqual(['/new', '/board', '/w/work/new']);
+    tabs.tabFocused = false;
+    // The active one moved: its address, to go to, its history's entry too (Back doesn't return to New Tab)
+    expect(tabs.leaveNewTabs()).toBe('/projects');
+    expect(addresses(tabs)).toEqual(['/projects', '/board', '/w/work/projects']);
+    expect(tabs.entry()?.address).toBe('/projects');
+    // Nothing at New Tab, or the active one elsewhere: nothing to go to
+    expect(tabs.leaveNewTabs()).toBeNull();
+    tabs.select(tabs.tabs[1].id);
+    tabs.push({ address: '/new', state: {} });
+    tabs.select(tabs.tabs[0].id);
+    expect(tabs.leaveNewTabs()).toBeNull();
+    expect(addresses(tabs)[1]).toBe('/projects');
+  });
+
+  it('a place in the sidebar’s section counts the workspace’s tabs only', () => {
+    const tabs = window_();
+    tabs.switchTo('work');
+    tabs.open('/w/work/board');
+    tabs.open('/w/work/list');
+    // Pin work's second shown tab at the start of work's Pinned: default's tabs don't count
+    tabs.place(tabs.shown[2].id, true, 0);
+    tabs.place(tabs.shown[2].id, true, 0);
+    expect(shown(tabs)).toEqual(['/w/work/board*', '/w/work/list*', '/w/work/new']);
+    expect(tabs.tabs.filter((t) => t.pinned)).toHaveLength(2);
   });
 });
 

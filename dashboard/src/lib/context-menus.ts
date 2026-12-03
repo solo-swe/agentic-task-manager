@@ -3,7 +3,7 @@
 // load the page's route, not the app's page, ATM-584), except in a field you type in, where the system's Cut, Copy and
 // Paste stay. Selected text gets atm's menu with Copy (WebKit's would bring its Reload back). The browser keeps its own
 // menus. This module says what a right-click is on and which items its menu has; ui/AppContextMenu.svelte shows them.
-import type { AppTab } from './app-tabs.svelte';
+import { tabProject, type AppTab } from './app-tabs.svelte';
 import { pageLink } from './menu-actions';
 import { newTabAddress } from './new-tab-clicks';
 
@@ -17,6 +17,9 @@ export type MenuTarget =
   | { kind: 'link'; address: string }
   /** A title-bar tab, by its ID */
   | { kind: 'tab'; id: string }
+  /** A project where it is listed (New Tab's chooser, All projects' cards and chips: `data-project-menu`), by its ID
+   * (ATM-845) */
+  | { kind: 'project'; id: string }
   /** Anywhere else */
   | { kind: 'page' };
 
@@ -27,9 +30,19 @@ export const TAB_ID_PREFIX = 'app-tab-';
 export function menuTargetAt(target: Element | null, address: string, selected = ''): MenuTarget {
   if (target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'))
     return { kind: 'text' };
+  // A project's button (New Tab's row, a chip): WebKit selects the word a right-click lands on, which isn't a
+  // selection the user made
+  const button = target?.closest('button');
+  const listedButton = button?.closest<HTMLElement>('[data-project-menu]');
+  if (button && listedButton?.dataset.projectMenu) return { kind: 'project', id: listedButton.dataset.projectMenu };
   if (selected.trim()) return { kind: 'selection', text: selected };
   const tab = target?.closest<HTMLElement>(`[role="tab"][id^="${TAB_ID_PREFIX}"]`);
   if (tab) return { kind: 'tab', id: tab.id.slice(TAB_ID_PREFIX.length) };
+  // A project where it is listed (its card, its chip on a task's card), unless the click is on a link inside it
+  const listed = target?.closest<HTMLElement>('[data-project-menu]');
+  const anchor = target?.closest('a[href]');
+  if (listed?.dataset.projectMenu && !(anchor && listed.contains(anchor)))
+    return { kind: 'project', id: listed.dataset.projectMenu };
   const link = newTabAddress(target, address);
   if (link) return { kind: 'link', address: link };
   return { kind: 'page' };
@@ -43,6 +56,8 @@ export interface MenuItem {
   /** A line before it, between the menu's groups */
   separated?: boolean;
   run(): void;
+  /** A submenu (▸) in its place: its items, and `run` does nothing (ATM-845) */
+  items?: MenuItem[];
 }
 
 /** What the menus act on: the window's tabs and the page (in tests, stand-ins) */
@@ -58,6 +73,8 @@ export interface MenuDeps {
   openWindow(address: string): Promise<boolean>;
   /** Pin tab `id`, or unpin it (ATM-807, ATM-808): in the app, in either layout */
   pinTab?(id: string, pinned: boolean): void;
+  /** Project `id`'s workspace items: Add to, Move to, Remove from (ATM-845, workspaces/project-menu.ts) */
+  projectItems?(id: string): MenuItem[];
   copy(text: string): Promise<void>;
   canGo(delta: -1 | 1): boolean;
   back(): void;
@@ -74,6 +91,16 @@ const pageItems = (deps: MenuDeps, separated = false): MenuItem[] => [
   { id: 'forward', label: 'Forward', disabled: !deps.canGo(1), run: deps.forward },
   { id: 'reload', label: 'Reload', run: deps.reload },
 ];
+
+/** The workspace items of the project a tab at `address` shows (its project's page; none for another page) */
+const projectOf = (address: string, deps: MenuDeps): MenuItem[] => {
+  const project = tabProject(address);
+  return project && deps.projectItems ? deps.projectItems(project) : [];
+};
+
+/** `items` as a group of their own: a line before the first */
+const separatedFirst = (items: MenuItem[]): MenuItem[] =>
+  items.map((item, at) => (at === 0 ? { ...item, separated: true } : item));
 
 /** The items of the menu for `target`; none in a field (the system's menu shows) */
 export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
@@ -121,6 +148,8 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
             }),
         },
         { id: 'copy-link', label: 'Copy Link', separated: true, run: copyLink(deps, tab.address) },
+        // A project's tab: its workspace items (ATM-845)
+        ...separatedFirst(projectOf(tab.address, deps)),
         { id: 'close', label: 'Close', separated: true, run: () => deps.closeTab(tab.id) },
         {
           id: 'close-others',
@@ -129,6 +158,10 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
           run: () => others.forEach((t) => deps.closeTab(t.id)),
         },
       ];
+    }
+    case 'project': {
+      const items = deps.projectItems?.(target.id) ?? [];
+      return items.length ? items : pageItems(deps);
     }
     case 'page':
       return pageItems(deps);

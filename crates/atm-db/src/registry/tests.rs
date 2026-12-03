@@ -510,6 +510,129 @@ fn the_workspace_ids_are_default_first_then_the_valid_ones_sorted() {
     assert_eq!(workspace_ids(home), ["default", "alpha", "zeta"]);
 }
 
+/// ATM-839: a workspace's name, icon and color are set, cleared and kept with its projects; each checked
+#[test]
+fn a_workspaces_look_is_set_cleared_and_checked() {
+    let dir = crate::test_dir::TestDir::new();
+    let home = dir.path();
+    let work = FileRegistry::workspace(home, "work");
+    work.create().unwrap();
+    assert!(work.look().is_empty(), "none until set");
+    let look = work
+        .edit_look(Some("Work"), Some("💼"), Some("blue"))
+        .unwrap();
+    assert_eq!(
+        Value::Object(look),
+        json!({"name": "Work", "icon": "💼", "color": "blue"})
+    );
+    // One field changed, the others kept; its projects kept too
+    let project = a_project(home, "atm");
+    work.add_project(Some(&project), home).unwrap();
+    work.edit_look(None, Some("🧪"), None).unwrap();
+    assert_eq!(
+        Value::Object(work.look()),
+        json!({"name": "Work", "icon": "🧪", "color": "blue"})
+    );
+    assert_eq!(work.entries().len(), 1);
+    // Empty clears
+    work.edit_look(Some(""), None, Some("")).unwrap();
+    assert_eq!(Value::Object(work.look()), json!({"icon": "🧪"}));
+    // Flags, joined emoji and a skin tone are one emoji each
+    for icon in ["🇹🇷", "👩‍💻", "👍🏽", "❤️"] {
+        work.edit_look(None, Some(icon), None).unwrap();
+    }
+    // Refused, nothing written
+    for icon in ["W", "ab", "💼 x", " ", "💼💼💼💼💼💼💼💼💼💼💼", "\u{7}"]
+    {
+        assert!(
+            matches!(
+                work.edit_look(None, Some(icon), None),
+                Err(Error::Invalid(_))
+            ),
+            "{icon:?}"
+        );
+    }
+    assert!(matches!(
+        work.edit_look(None, None, Some("teal")),
+        Err(Error::Invalid(_))
+    ));
+    for name in ["   ", "a\nb", &"x".repeat(65)] {
+        assert!(
+            matches!(
+                work.edit_look(Some(name), None, None),
+                Err(Error::Invalid(_))
+            ),
+            "{name:?}"
+        );
+    }
+    assert_eq!(Value::Object(work.look()), json!({"icon": "❤️"}));
+    // default's name is its own to change; an unknown workspace isn't there
+    FileRegistry::at(home)
+        .edit_look(Some("Everything"), None, None)
+        .unwrap();
+    assert_eq!(FileRegistry::at(home).look()["name"], json!("Everything"));
+    assert!(matches!(
+        FileRegistry::workspace(home, "unknown").edit_look(Some("x"), None, None),
+        Err(Error::NotFound(_))
+    ));
+}
+
+/// ATM-839: the workspaces' order, moved before another or to the end; a rename keeps the place, a delete drops it
+#[test]
+fn workspaces_are_moved_and_the_order_follows_renames_and_deletes() {
+    let dir = crate::test_dir::TestDir::new();
+    let home = dir.path();
+    for id in ["work", "home", "lab"] {
+        FileRegistry::workspace(home, id).create().unwrap();
+    }
+    // Until moved, default first and the rest sorted; the order's file is never a workspace
+    assert_eq!(
+        ordered_workspace_ids(home),
+        ["default", "home", "lab", "work"]
+    );
+    assert_eq!(
+        move_workspace(home, "work", Some("default")).unwrap(),
+        ["work", "default", "home", "lab"]
+    );
+    assert_eq!(
+        move_workspace(home, "default", None).unwrap(),
+        ["work", "home", "lab", "default"]
+    );
+    assert!(home.join(WORKSPACES_DIR).join(ORDER_FILE).is_file());
+    assert_eq!(workspace_ids(home), ["default", "home", "lab", "work"]);
+    // Refused, the order unchanged
+    assert!(matches!(
+        move_workspace(home, "lab", Some("lab")),
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        move_workspace(home, "nope", None),
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(
+        move_workspace(home, "lab", Some("nope")),
+        Err(Error::NotFound(_))
+    ));
+    assert_eq!(
+        ordered_workspace_ids(home),
+        ["work", "home", "lab", "default"]
+    );
+    // A rename keeps its place; a delete drops it; a new one goes at the end
+    FileRegistry::workspace(home, "home")
+        .rename("house")
+        .unwrap();
+    assert_eq!(
+        ordered_workspace_ids(home),
+        ["work", "house", "lab", "default"]
+    );
+    FileRegistry::workspace(home, "lab").delete().unwrap();
+    FileRegistry::workspace(home, "new").create().unwrap();
+    assert_eq!(
+        ordered_workspace_ids(home),
+        ["work", "house", "default", "new"]
+    );
+}
+
 #[test]
 fn what_was_opened_last_is_written_and_read_back_and_is_empty_without_a_readable_file() {
     let dir = crate::test_dir::TestDir::new();

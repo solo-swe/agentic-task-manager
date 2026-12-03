@@ -25,6 +25,21 @@
   import Icon from '../ui/Icon.svelte';
   import FindBar from '../ui/FindBar.svelte';
   import { findAll, markMatches, stepped } from '../find';
+  import {
+    clampZoom,
+    fitZoom,
+    storedFit,
+    storeFit,
+    storedZoom,
+    storeZoom,
+    zoomIn,
+    zoomKey,
+    zoomOut,
+    ZOOM_MAX,
+    ZOOM_MIN,
+    type ZoomFit,
+    type ZoomViewer,
+  } from '../zoom';
 
   // The document viewer (docs/compmd-viewer-design.md §2, §6): a window over the details panel showing a file of the
   // project, as CompMD renders the document atm wraps it in. It moves by its title bar and resizes from its corner,
@@ -202,7 +217,8 @@
     const key = `${ref.path}:${ref.lines.join('-')}`;
     if (key === scrolledTo) return;
     scrolledTo = key;
-    pageEl.closest('.doc-body')?.scrollTo({ top: Math.max(0, pageEl.offsetTop + markedRows[0].top - 48) });
+    const body = pageEl.closest('.doc-body');
+    body?.scrollTo({ top: Math.max(0, pageTopIn(body) + markedRows[0].top * (zoom / 100) - 48) });
   }
   /** The file and lines last scrolled to, so a refresh doesn't scroll again */
   let scrolledTo = '';
@@ -325,8 +341,9 @@
     }
     const style = getComputedStyle(code);
     const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.6;
-    // The code is a block (app.css), so its top is its first line's
-    const top = code.getBoundingClientRect().top - pageEl.getBoundingClientRect().top;
+    // The code is a block (app.css), so its top is its first line's; in the page's own pixels (the boxes are the
+    // screen's, the page drawn at its zoom, ATM-864)
+    const top = (code.getBoundingClientRect().top - pageEl.getBoundingClientRect().top) / (zoom / 100);
     const next = { top, lineHeight, fontSize: parseFloat(style.fontSize) };
     if (JSON.stringify(next) !== JSON.stringify(lineLayout)) lineLayout = next;
     scrollToLines();
@@ -340,7 +357,7 @@
     scrolledTo = key;
     const body = pageEl.closest('.doc-body');
     if (!body) return;
-    const target = pageEl.offsetTop + lineLayout.top + (ref.lines[0] - 1) * lineLayout.lineHeight;
+    const target = pageTopIn(body) + (lineLayout.top + (ref.lines[0] - 1) * lineLayout.lineHeight) * (zoom / 100);
     body.scrollTo({ top: Math.max(0, target - 48) });
   }
 
@@ -495,6 +512,14 @@
       finding = true;
       return;
     }
+    const zoomed = open ? zoomKey(e, zoom) : null;
+    if (zoomed !== null && !(e.target as Element | null)?.closest?.('input, textarea') && zoomFocused()) {
+      // The document's zoom, not the browser's (which would grow the whole dashboard)
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setZoom(zoomed);
+      return;
+    }
     if (!open || e.key !== 'Escape') return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -508,6 +533,99 @@
     }
     // A page isn't closed by Escape: the window's Back only
     if (!page) onback();
+  }
+
+  // Zoom (ATM-864): the page as a whole, as a print layout zooms, its text laid out as at 100% (a transform), from 50%
+  // to 200% by the title bar's buttons or ⌘+ / ⌘− / ⌘0 (Ctrl+ elsewhere) while the document has focus, or fitted to the
+  // viewer: its width, or the whole page. Larger than the viewer, the page scrolls both ways (pan), and a drag on the
+  // desk around it pans too. Kept for the window and for a document's page, each its own
+  const zoomViewer = $derived<ZoomViewer>(page ? 'page' : 'panel');
+  let ownZoom = $state(untrack(() => storedZoom(page ? 'page' : 'panel')));
+  let fit = $state<ZoomFit | null>(untrack(() => storedFit(page ? 'page' : 'panel')));
+  /** The viewer's room for the page (the body inside its margins), and the page's size at 100% */
+  let room = $state({ width: 0, height: 0 });
+  let natural = $state({ width: 0, height: 0 });
+  const zoom = $derived(fit ? fitZoom(fit, room, natural) : ownZoom);
+  /** Drawn at another size than its own: the page is scaled, in a frame of the size it is drawn at */
+  const scaled = $derived(zoom !== 100 && natural.width > 0);
+  function setZoom(level: number) {
+    ownZoom = clampZoom(level);
+    fit = null;
+    storeZoom(zoomViewer, ownZoom);
+    storeFit(zoomViewer, null);
+  }
+  function setFit(next: ZoomFit) {
+    fit = fit === next ? null : next;
+    if (!fit) ownZoom = clampZoom(zoom);
+    storeFit(zoomViewer, fit);
+    storeZoom(zoomViewer, ownZoom);
+  }
+  let bodyEl = $state<HTMLElement>();
+  /** The room: the body's box inside its padding, as it resizes */
+  $effect(() => {
+    const el = bodyEl;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const style = getComputedStyle(el);
+      const pad = (a: string, b: string) =>
+        parseFloat(style.getPropertyValue(a)) + parseFloat(style.getPropertyValue(b));
+      const next = {
+        width: Math.max(0, el.clientWidth - pad('padding-left', 'padding-right')),
+        height: Math.max(0, el.clientHeight - pad('padding-top', 'padding-bottom')),
+      };
+      if (next.width !== room.width || next.height !== room.height) room = next;
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
+  /** The page at 100%: as wide as the room, up to the paper's own width; as tall as it lays out (a transform doesn't
+   * change that) */
+  $effect(() => {
+    const el = pageEl;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const max = parseFloat(getComputedStyle(el).maxWidth);
+      const width = Number.isFinite(max) ? Math.min(max, room.width) : room.width;
+      const next = { width, height: el.offsetHeight };
+      if (next.width !== natural.width || next.height !== natural.height) natural = next;
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
+  /** Where the page's top is in the body's scrolled content, in the screen's pixels */
+  function pageTopIn(body: Element): number {
+    return pageEl ? pageEl.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop : 0;
+  }
+  // A drag on the desk around the page pans it
+  let panning: { x: number; y: number; left: number; top: number } | null = null;
+  function startPan(e: PointerEvent) {
+    const body = bodyEl;
+    if (!body || e.button !== 0 || (e.target as Element | null)?.closest('.doc-page, .doc-toc, .doc-find, button, a')) {
+      return;
+    }
+    if (body.scrollWidth <= body.clientWidth && body.scrollHeight <= body.clientHeight) return;
+    panning = { x: e.clientX, y: e.clientY, left: body.scrollLeft, top: body.scrollTop };
+    body.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+  }
+  function pan(e: PointerEvent) {
+    if (!panning || !bodyEl) return;
+    bodyEl.scrollLeft = panning.left - (e.clientX - panning.x);
+    bodyEl.scrollTop = panning.top - (e.clientY - panning.y);
+  }
+  function endPan(e: PointerEvent) {
+    if (!panning) return;
+    panning = null;
+    bodyEl?.releasePointerCapture?.(e.pointerId);
+  }
+  /** The keys are the viewer's while the focus is in it, or nowhere in particular (the page's body) */
+  function zoomFocused(): boolean {
+    const at = document.activeElement;
+    return !at || at === document.body || !!at.closest('#doc-viewer, #doc-page');
   }
 
   const MESSAGES: Record<DocumentError, string> = {
@@ -566,6 +684,49 @@
             {ref.path}{ref.lines ? ` · lines ${ref.lines[0]}–${ref.lines[1]}` : ''}
           </div>
         </div>
+        <!-- The zoom (ATM-864): smaller, the level (a click resets it), larger; then fitted: the page's width, the whole
+             page (pressed again, the level stays where the fit had it) -->
+        <div class="doc-zoom" id="doc-zoom" role="group" aria-label="Zoom">
+          <button
+            class="doc-zoom-step"
+            id="doc-zoom-out"
+            aria-label="Zoom out"
+            title="Zoom out"
+            disabled={zoom <= ZOOM_MIN}
+            onclick={() => setZoom(zoomOut(zoom))}><Icon name="minus" size={13} /></button
+          >
+          <button
+            class="doc-zoom-level"
+            id="doc-zoom-level"
+            title="Reset the zoom"
+            aria-label="Zoom {zoom}%, reset"
+            onclick={() => setZoom(100)}>{zoom}%</button
+          >
+          <button
+            class="doc-zoom-step"
+            id="doc-zoom-in"
+            aria-label="Zoom in"
+            title="Zoom in"
+            disabled={zoom >= ZOOM_MAX}
+            onclick={() => setZoom(zoomIn(zoom))}><Icon name="plus" size={13} /></button
+          >
+          <button
+            class="doc-zoom-step doc-zoom-fit"
+            id="doc-zoom-fit-width"
+            aria-label="Fit width"
+            title="Fit the page's width"
+            aria-pressed={fit === 'width'}
+            onclick={() => setFit('width')}><Icon name="move-horizontal" size={13} /></button
+          >
+          <button
+            class="doc-zoom-step doc-zoom-fit"
+            id="doc-zoom-fit-page"
+            aria-label="Fit page"
+            title="Fit the whole page (a long document: its width)"
+            aria-pressed={fit === 'page'}
+            onclick={() => setFit('page')}><Icon name="scan" size={13} /></button
+          >
+        </div>
         <button class="doc-action" id="doc-copy" title="Copy the path" onclick={copyPath}
           ><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy path'}</button
         >
@@ -596,12 +757,18 @@
          text fragment's mark) -->
     <div
       class="doc-body"
+      class:pannable={scaled}
       id="doc-body"
+      bind:this={bodyEl}
       onscroll={(e) => {
         scrolled = compactAt(e.currentTarget.scrollTop);
         followSection();
       }}
       onclick={clearTextFragment}
+      onpointerdown={startPan}
+      onpointermove={pan}
+      onpointerup={endPan}
+      onpointercancel={endPan}
     >
       {#if finding}
         <!-- The find bar (ATM-794): at the body's top right as it scrolls, over the document, taking no room in it -->
@@ -658,52 +825,70 @@
       {#if doc}
         <!-- The document's page (ATM-645: DocumentPage, the same as a review's rendered Markdown), with the viewer's
              own marks over it: a code file's line numbers and the lines a link names; a Markdown document's link marks
-             on their text (its line numbers are the page's own) -->
-        <DocumentPage
-          text={doc.document}
-          path={doc.path}
-          kind={doc.kind}
-          lines={doc.lines}
-          {localImage}
-          {onopen}
-          marked={inLink}
-          onplaced={placedOn}
-          bind:page={pageEl}
+             on their text (its line numbers are the page's own). Zoomed (ATM-864), the page is laid out at its width at
+             100% and drawn larger or smaller as a whole, in a frame of the size it is drawn at, so the body scrolls it;
+             at 100% the frame and the paper take no part in the layout -->
+        <div
+          class="doc-zoom-frame"
+          class:scaled
+          id="doc-zoom-frame"
+          style:width={scaled ? `${(natural.width * zoom) / 100}px` : null}
+          style:height={scaled ? `${(natural.height * zoom) / 100}px` : null}
         >
-          {#snippet overlay()}
-            {#if lineLayout && doc}
-              <!-- The code's line numbers and the lines the link names: the viewer's own, beside CompMD's block -->
-              <div
-                class="doc-gutter"
-                id="doc-gutter"
-                aria-hidden="true"
-                style:top="{lineLayout.top}px"
-                style:line-height="{lineLayout.lineHeight}px"
-                style:font-size="{lineLayout.fontSize}px"
-              >
-                {#each lineNumbers as line (line)}<div class:marked={isMarked(line)}>{line}</div>{/each}
-              </div>
-              {#if ref?.lines}
-                <div
-                  class="doc-line-mark"
-                  id="doc-line-mark"
-                  style:top="{lineLayout.top + (ref.lines[0] - 1) * lineLayout.lineHeight}px"
-                  style:height="{(Math.min(ref.lines[1], doc.lines) - ref.lines[0] + 1) * lineLayout.lineHeight}px"
-                ></div>
-              {/if}
-            {/if}
-            {#each markedRects as rect, i (i)}
-              <div
-                class="doc-line-mark doc-text-mark"
-                id={i === 0 ? 'doc-line-mark' : undefined}
-                style:left="{rect.x}px"
-                style:top="{rect.y}px"
-                style:width="{rect.width}px"
-                style:height="{rect.height}px"
-              ></div>
-            {/each}
-          {/snippet}
-        </DocumentPage>
+          <div
+            class="doc-zoom-paper"
+            style:width={scaled ? `${natural.width}px` : null}
+            style:transform={scaled ? `scale(${zoom / 100})` : null}
+            style:--doc-page-min={scaled ? `${Math.max(0, room.height - 4)}px` : null}
+          >
+            <DocumentPage
+              text={doc.document}
+              path={doc.path}
+              kind={doc.kind}
+              lines={doc.lines}
+              {localImage}
+              {onopen}
+              marked={inLink}
+              onplaced={placedOn}
+              {zoom}
+              bind:page={pageEl}
+            >
+              {#snippet overlay()}
+                {#if lineLayout && doc}
+                  <!-- The code's line numbers and the lines the link names: the viewer's own, beside CompMD's block -->
+                  <div
+                    class="doc-gutter"
+                    id="doc-gutter"
+                    aria-hidden="true"
+                    style:top="{lineLayout.top}px"
+                    style:line-height="{lineLayout.lineHeight}px"
+                    style:font-size="{lineLayout.fontSize}px"
+                  >
+                    {#each lineNumbers as line (line)}<div class:marked={isMarked(line)}>{line}</div>{/each}
+                  </div>
+                  {#if ref?.lines}
+                    <div
+                      class="doc-line-mark"
+                      id="doc-line-mark"
+                      style:top="{lineLayout.top + (ref.lines[0] - 1) * lineLayout.lineHeight}px"
+                      style:height="{(Math.min(ref.lines[1], doc.lines) - ref.lines[0] + 1) * lineLayout.lineHeight}px"
+                    ></div>
+                  {/if}
+                {/if}
+                {#each markedRects as rect, i (i)}
+                  <div
+                    class="doc-line-mark doc-text-mark"
+                    id={i === 0 ? 'doc-line-mark' : undefined}
+                    style:left="{rect.x}px"
+                    style:top="{rect.y}px"
+                    style:width="{rect.width}px"
+                    style:height="{rect.height}px"
+                  ></div>
+                {/each}
+              {/snippet}
+            </DocumentPage>
+          </div>
+        </div>
       {:else if error}
         <div class="doc-fallback" id="doc-fallback" data-error={error.kind}>
           <strong>{MESSAGES[error.kind]}</strong>

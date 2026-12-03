@@ -9,7 +9,7 @@ resolver = "3"
 # atm's version, the one source (T-477): the dashboard is stamped with it, and CHANGELOG.md and WHATS-NEW.md need an
 # entry for it (dashboard/scripts/check-versions.mjs). The dashboard's About dialog shows the description, the author,
 # the license and the repository
-version = "0.46.0"
+version = "0.47.0"
 description = "File-based task management for agentic development. Decompose requirements into tasks, execute them in loops, and watch progress on a live HTML dashboard."
 authors = ["Hakan Serce <hakanserce@gmail.com>"]
 edition = "2024"
@@ -84,6 +84,10 @@ tauri-plugin-notification = "=2.8.1"
 # app's `open_url` command, which checks the URL; the page gets no permission of the plugin's; pinned to the newest
 # release at least two weeks old then
 tauri-plugin-opener = "=2.7.3"
+# The system's folder dialog for Add project on the Workspaces screen (ATM-844, approved by Hakan 2026-12-02): shown
+# from Rust only, by the app's `choose_folder`; the page gets no permission of the plugin's; pinned to the newest
+# release at least two weeks old then
+tauri-plugin-dialog = "=2.8.4"
 specta ={ version = "=2.0.0-rc.26", features = ["derive"] }
 tauri-specta = { version = "=2.0.0-rc.26", features = ["derive", "typescript"] }
 specta-typescript = "=0.0.13"

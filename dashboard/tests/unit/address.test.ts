@@ -25,8 +25,57 @@ import {
   withReviewList,
   withReviewProjects,
   withWorkspace,
+  namesWorkspaces,
   workspaceOf,
+  workspacesOf,
+  workspacesPage,
 } from '../../src/lib/address';
+
+// ATM-846: the Workspaces menu's items open the Workspaces screen (ATM-844) at these addresses
+describe('the Workspaces screen’s address', () => {
+  it.each([
+    [{}, '/workspaces'],
+    [{ selected: 'work' }, '/workspaces?w=work'],
+    [{ selected: 'work', adding: true }, '/workspaces?w=work&add'],
+    [{ draft: true }, '/workspaces?draft'],
+    // A draft is a new workspace: none selected, nothing to add to yet
+    [{ draft: true, selected: 'work', adding: true }, '/workspaces?draft'],
+    [{ selected: 'a b/c' }, '/workspaces?w=a%20b%2Fc'],
+    // ATM-843: the sidebar switcher's Delete workspace… asks on the screen
+    [{ selected: 'work', deleting: true }, '/workspaces?w=work&delete'],
+    [{ draft: true, deleting: true }, '/workspaces?draft'],
+    // ATM-845: a project's right-click Remove from… asks on the screen
+    [{ selected: 'work', removing: 'atm' }, '/workspaces?w=work&remove=atm'],
+    [{ draft: true, removing: 'atm' }, '/workspaces?draft'],
+  ])('%o is %s', (at, address) => {
+    expect(workspacesPage(at)).toBe(address);
+  });
+
+  // ATM-844: the screen's page, and what it names, read back from its address
+  const none = { selected: null, draft: false, adding: false, deleting: false, removing: null };
+  it.each([
+    ['/workspaces', none],
+    ['/workspaces?w=work', { ...none, selected: 'work' }],
+    ['/workspaces?w=work&add', { ...none, selected: 'work', adding: true }],
+    ['/workspaces?w=work&delete', { ...none, selected: 'work', deleting: true }],
+    ['/workspaces?w=work&remove=atm', { ...none, selected: 'work', removing: 'atm' }],
+    ['/workspaces?draft', { ...none, draft: true }],
+    ['/workspaces?draft&w=work&add', { ...none, draft: true }],
+    ['/workspaces?w=my.work_2', { ...none, selected: 'my.work_2' }],
+  ])('%s names %o', (address, named) => {
+    expect(namesWorkspaces(address)).toBe(true);
+    expect(workspacesOf(address)).toEqual(named);
+    expect(isPagePath(address.split('?')[0])).toBe(true);
+    // Written back as it was
+    expect(formatAddress(addressParams(address))).toBe(address);
+  });
+
+  it('only /workspaces is the screen', () => {
+    for (const other of ['/', '/new', '/projects', '/workspaces/work', '/w/work/projects/a']) {
+      expect(namesWorkspaces(other)).toBe(false);
+    }
+  });
+});
 
 // All reviews' project filter in its address (ATM-757, docs/sidebar-overhaul-design.md §2.5)
 describe('the All reviews project filter in the address', () => {

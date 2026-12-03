@@ -78,7 +78,7 @@
   const step = $derived(days.length ? W / days.length : W);
 </script>
 
-<article class="project-card" class:missing={project.missing} data-id={project.id}>
+<article class="project-card" class:missing={project.missing} data-id={project.id} data-project-menu={project.id}>
   <div class="project-card-head">
     <ProjectLogo {project} size={24} />
     {#if project.missing}

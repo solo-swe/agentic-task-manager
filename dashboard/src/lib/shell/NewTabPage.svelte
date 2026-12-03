@@ -3,7 +3,8 @@
   // scopes on the left (All projects, then the workspace's projects, with their logos and what needs you), the chosen
   // scope's items on the right (with their badges). An item opens in this tab, in place of the chooser, which stays
   // its first entry: Back returns to it. Keys: ↑↓ in a column, ←→ between them, typing filters the projects, Enter
-  // opens (lib/new-tab.ts). The sidebar's scope is chosen when it opens.
+  // opens (lib/new-tab.ts). The sidebar's scope is chosen when it opens. The projects end with Add project… (the
+  // Workspaces screen's, ATM-845); a project's right-click has its workspace items (ui/AppContextMenu).
   import { onMount } from 'svelte';
   import type { Item } from '../address';
   import { keyed, scopesOf, type Chooser } from '../new-tab';
@@ -65,6 +66,7 @@
             class="new-tab-row"
             class:chosen={chooser.scope === scope}
             data-scope={scope ?? ''}
+            data-project-menu={scope ?? undefined}
             aria-pressed={chooser.scope === scope}
             onclick={() => (chooser = { ...chooser, scope, item: 0, column: 0 })}
           >
@@ -76,6 +78,15 @@
       {:else}
         <li class="new-tab-none">No project matches</li>
       {/each}
+      <!-- Last, Add project…: the Workspaces screen's, on this workspace (ATM-845, docs/workspaces-sidebar-design.md §5.2) -->
+      <li>
+        <a
+          class="new-tab-row new-tab-add"
+          id="new-tab-add-project"
+          href={dashboard.workspacesScreen({ selected: dashboard.workspace, adding: true })}
+          ><Icon name="plus" size={18} /><span class="new-tab-name">Add project…</span></a
+        >
+      </li>
     </ul>
     <ul class="new-tab-column" id="new-tab-items" aria-label="Pages" class:keyed={chooser.column === 1}>
       {#each items as item, i (item)}
@@ -153,6 +164,13 @@
   }
   .new-tab-row.chosen {
     background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  /* Add project…: after the projects, muted until pointed at */
+  .new-tab-add {
+    color: var(--text-muted);
+  }
+  .new-tab-add:hover {
+    color: var(--text);
   }
   .new-tab-name {
     flex: 1;

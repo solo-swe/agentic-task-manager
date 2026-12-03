@@ -14,8 +14,8 @@ export function sessionToken(): string | null {
 }
 
 /** The token: the page's; in development (`pnpm run dev`, whose page is Vite's) the dev server's copy of the API's
- * (build/dev-api.ts SESSION_ROUTE). The build has no such branch. */
-async function token(): Promise<string | null> {
+ * (build/dev-api.ts SESSION_ROUTE). The build has no such branch. The workspaces' changes send it too (ATM-844). */
+export async function token(): Promise<string | null> {
   const own = sessionToken();
   if (own || !import.meta.env.DEV) return own;
   try {

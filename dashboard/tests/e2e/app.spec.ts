@@ -641,6 +641,93 @@ test.describe('the dashboard in the atm app', () => {
     }
   });
 
+  // ATM-863 (inbox IN-20): tab-focused, the Submit review form opened from the title bar closed again at once
+  test('tab-focused, the Submit review form opened from the title bar stays open until it is used @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    const header = {
+      id: 'r2',
+      reference: 'CR-2',
+      number: 2,
+      title: 'Trim the names',
+      status: 'waiting',
+      tasks: [],
+      author: 'claude:a',
+      reviewers: [],
+      created: '2026-11-17T10:00:00Z',
+      updated: '2026-11-17T10:00:00Z',
+    };
+    tasksServer
+      .setReviews({ reviews: [{ review: header, branch: null, chains: 0, open: 0, needs_you: true }], you: 'Ana' })
+      .setReview('CR-2', {
+        review: header,
+        summary: '',
+        branch: null,
+        rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
+        chains: [],
+        view: { round: 1, against: null, files: [] },
+        needs_you: true,
+        you: 'Ana',
+      });
+    await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2`);
+    const bar = page.locator('#app-titlebar');
+    await bar.getByRole('button', { name: 'Other decisions' }).click();
+    const form = page.locator('section.review-submit[aria-label="Submit"]');
+    await expect(form).toBeVisible();
+    // Drawn at the page's top level, not inside the title bar that holds its button: the app drew none of it there
+    await expect(bar.locator('section.review-submit')).toHaveCount(0);
+    // Its free space is the form's, not the bar's: a press on its heading drags no window (on macOS a drag takes the
+    // mouse-up from the page), and the form stays
+    const drags = () => tasksServer.windowCalls.filter((c) => c === 'start_dragging').length;
+    const dragsBefore = drags();
+    await form.locator('.review-submit-title').click();
+    await expect(form).toBeVisible();
+    expect(drags()).toBe(dragsBefore);
+    // Still there a moment later, and its summary box takes typing
+    await page.waitForTimeout(300);
+    await expect(form).toBeVisible();
+    await page.locator('#review-summary-body').fill('Looks good');
+    await expect(page.locator('#review-summary-body')).toHaveValue('Looks good');
+    await expect(form).toBeVisible();
+    // An agent's reply arrives meanwhile (the page as atm then serves it, asked again): the form and its text stay
+    tasksServer.setReview('CR-2', {
+      review: { ...header, updated: '2026-11-17T11:00:00Z' },
+      summary: '',
+      branch: null,
+      rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
+      chains: [],
+      view: { round: 1, against: null, files: [] },
+      needs_you: true,
+      you: 'Ana',
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.waitForTimeout(500);
+    await expect(form).toBeVisible();
+    await expect(page.locator('#review-summary-body')).toHaveValue('Looks good');
+    // Visible to the eye: inside the window, under the bar, not clipped away
+    const box = (await form.boundingBox())!;
+    const barBox = (await bar.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(barBox.y);
+    expect(box.height).toBeGreaterThan(80);
+    expect(
+      await form.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !!hit && el.contains(hit);
+      }),
+    ).toBe(true);
+    // Under its button, at its right edge
+    const toggleBox = (await bar.getByRole('button', { name: 'Other decisions' }).boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(toggleBox.y + toggleBox.height);
+    expect(Math.abs(box.x + box.width - (toggleBox.x + toggleBox.width))).toBeLessThanOrEqual(2);
+    // A click outside it closes it
+    await page.mouse.click(box.x - 40, box.y + box.height + 40);
+    await expect(form).toHaveCount(0);
+  });
+
   test('a Submit review form left open is there again on its tab; Settings stays open across a switch', async ({
     page,
     tasksServer,
@@ -1040,7 +1127,8 @@ test.describe('the dashboard in the atm app', () => {
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(selected);
     await page.keyboard.press('Escape');
 
-    // A tab: its seven items (Pin first, ATM-808); Close Other Tabs leaves it alone
+    // A tab: its seven items (Pin first, ATM-808), its project's workspace items before Close (ATM-845); Close Other
+    // Tabs leaves it alone
     await tabs.nth(1).click({ button: 'right' });
     await expect(items).toHaveText([
       'Pin',
@@ -1048,6 +1136,9 @@ test.describe('the dashboard in the atm app', () => {
       'Duplicate',
       'Move to New Window',
       'Copy Link',
+      /^Add to workspace/,
+      /^Move to workspace/,
+      'Remove from default…',
       'Close',
       'Close Other Tabs',
     ]);
@@ -1447,24 +1538,23 @@ test.describe('the dashboard in the atm app', () => {
     expect(width).toBeLessThanOrEqual(middle.width);
   });
 
-  // Hakan (ATM-835): the New Tab page scrolled, with no status bar
-  for (const layout of ['tab', 'project'] as const) {
-    test(`${layout}-focused, the New Tab page fits the window, with the status bar at its bottom`, async ({
-      page,
-      tasksServer,
-    }) => {
-      await tasksServer.asApp({ layout });
-      tasksServer.use('standard');
-      await page.goto('/new');
-      await expect(page.locator('#new-tab-scopes')).toBeVisible();
-      const bar = page.locator('#status-bar');
-      await expect(bar).toBeVisible();
-      const { height } = page.viewportSize()!;
-      const box = (await bar.boundingBox())!;
-      expect(Math.round(box.y + box.height)).toBe(height);
-      expect(await page.evaluate(() => document.scrollingElement!.scrollHeight)).toBeLessThanOrEqual(height);
-    });
-  }
+  // Hakan (ATM-835): the New Tab page scrolled, with no status bar. The tab-focused layout's page: project-focused, a
+  // tab at it goes to All projects' Overview (ATM-844)
+  test('tab-focused, the New Tab page fits the window, with the status bar at its bottom', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    await page.goto('/new');
+    await expect(page.locator('#new-tab-scopes')).toBeVisible();
+    const bar = page.locator('#status-bar');
+    await expect(bar).toBeVisible();
+    const { height } = page.viewportSize()!;
+    const box = (await bar.boundingBox())!;
+    expect(Math.round(box.y + box.height)).toBe(height);
+    expect(await page.evaluate(() => document.scrollingElement!.scrollHeight)).toBeLessThanOrEqual(height);
+  });
 
   // Hakan (ATM-833): the ⋮ button's sheet locked the scroll (Bits UI: the body's overflow), which moved the title bar
   // down by the body's padding; a menu's lock is the same
@@ -1891,6 +1981,8 @@ test.describe('the dashboard in the atm app', () => {
         active: 2,
         pinned: 0,
         open_close_on_quit: false,
+        workspace: 'default',
+        active_pinned: null,
       });
     await page.locator('.title-bar-tab').nth(0).locator('[role="tab"]').click();
     await expect.poll(() => tasksServer.savedTabs?.active).toBe(0);
@@ -1915,12 +2007,15 @@ test.describe('the dashboard in the atm app', () => {
     await expect(strip.nth(0).locator('.title-bar-tab-close')).toHaveCount(0);
     await expect(strip.nth(0).locator('[role="tab"]')).toHaveAccessibleName('Standard Project - Tasks');
     expect((await strip.nth(0).boundingBox())!.width).toBeLessThan((await strip.nth(1).boundingBox())!.width / 2);
-    // Kept pinned; project-focused, the open tabs don't close on quit
-    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ pinned: 1, open_close_on_quit: false });
+    // Kept pinned, as its workspace's (ATM-842: the app shares them between windows); the window keeps its open one,
+    // which, project-focused, doesn't close on quit
+    await expect.poll(() => tasksServer.pins).toEqual({ default: [`/projects/${tasksServer.projectId}/list`] });
+    await expect.poll(() => tasksServer.savedTabs?.addresses.map((a) => a.split('?')[0])).toEqual([board]);
+    expect(tasksServer.savedTabs?.open_close_on_quit).toBe(false);
     await strip.nth(0).locator('[role="tab"]').click({ button: 'right' });
     await page.locator('#app-context-menu [data-item="unpin"]').click();
     await expect(page.locator('.title-bar-tab.compact')).toHaveCount(0);
-    await expect.poll(() => tasksServer.savedTabs?.pinned).toBe(0);
+    await expect.poll(() => tasksServer.pins).toEqual({});
   });
 
   test('tabs come back pinned, in either layout; tab-focused tells the app its open tabs close on quit (ATM-808)', async ({
@@ -1931,17 +2026,187 @@ test.describe('the dashboard in the atm app', () => {
     tasksServer.use('standard');
     const board = `/projects/${tasksServer.projectId}/kanban`;
     const reviews = `/projects/${tasksServer.projectId}/reviews`;
-    tasksServer.restoredTabs = { addresses: [board, reviews], active: 1, pinned: 1 };
+    // The workspace's pinned ones are the app's (ATM-842); the window's open one its own
+    tasksServer.pins = { default: [board] };
+    tasksServer.restoredTabs = { addresses: [reviews], active: 0, workspace: 'default' };
     await page.goto('/');
     await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Tasks']);
     await expect(page.locator('#app-sidebar-open .app-sidebar-name')).toHaveText(['Standard Project - Code Reviews']);
-    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ pinned: 1, open_close_on_quit: true });
+    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ addresses: [reviews], open_close_on_quit: true });
     // Project-focused: the strip's first tab, compact; the open ones stay on quit
     await tasksServer.chooseMenu({ kind: 'settings' });
     await page.locator('#settings-sheet #layout-control [data-layout="project"]').click();
     await page.keyboard.press('Escape');
     await expect(page.locator('.title-bar-tab').nth(0)).toHaveClass(/compact/);
-    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ pinned: 1, open_close_on_quit: false });
+    await expect.poll(() => tasksServer.savedTabs).toMatchObject({ addresses: [reviews], open_close_on_quit: false });
+  });
+
+  // ATM-842 (docs/workspaces-sidebar-design.md §3): tab-focused, each workspace has its own tabs: switching shows the
+  // other's as the window left them, closing nothing; a pin made in another window shows here at once
+  test('tab-focused, a workspace switch shows its own tabs and comes back to the first ones as they were; pins are shared', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    tasksServer.workspaces(['work']);
+    const board = `/projects/${tasksServer.projectId}/kanban`;
+    tasksServer.restoredTabs = { addresses: [board], active: 0, workspace: 'default' };
+    await page.goto('/');
+    const open = page.locator('#app-sidebar-open .app-sidebar-name');
+    await expect(open).toHaveText(['Standard Project - Tasks']);
+    // To work (the sidebar's switcher; the title bar has none in this layout): none of default's tabs; New Tab there
+    await expect(page.locator('#workspace-selector')).toHaveCount(0);
+    await page.locator('.sidebar-workspace[data-id="work"]').click();
+    await expect.poll(() => addressOf(page)).toMatch(/^\/w\/work\/new/);
+    await expect(open).toHaveCount(1);
+    await expect(open).not.toHaveText(['Standard Project - Tasks']);
+    // Back (Go ▸ the workspace: New Tab has no switcher of its own): default's tab as it was, not closed
+    await tasksServer.chooseMenu({ kind: 'workspace', id: 'default' });
+    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+    await expect(open).toHaveText(['Standard Project - Tasks']);
+    // Another window pins a tab in default: here at once
+    await tasksServer.pinsChangedElsewhere('default', [`/projects/${tasksServer.projectId}/reviews`]);
+    await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Code Reviews']);
+    // The window keeps both workspaces' open tabs, the one shown its workspace's
+    await expect.poll(() => tasksServer.savedTabs?.addresses.length).toBe(2);
+    await expect.poll(() => tasksServer.savedTabs?.workspace).toBe('default');
+  });
+
+  // docs/workspaces-sidebar-design.md §3, §7: project-focused, as tab-focused, each workspace has its own tabs: a switch
+  // shows the other's (a workspace with none, All projects' Overview there), and back the first ones as they were; the
+  // title bar has no switcher of its own
+  test('project-focused, a workspace switch shows its own tabs and back again', async ({ page, tasksServer }) => {
+    await tasksServer.asApp({ layout: 'project' });
+    tasksServer.use('standard');
+    tasksServer.workspaces(['work']);
+    const board = `/projects/${tasksServer.projectId}/kanban`;
+    tasksServer.restoredTabs = { addresses: [board, board], active: 1, workspace: 'default' };
+    await page.goto('/');
+    const strip = page.locator('.title-bar-tab');
+    await expect(strip).toHaveCount(2);
+    await expect(strip.nth(0)).toContainText('Standard Project');
+    await expect(page.locator('#workspace-selector')).toHaveCount(0);
+    // To work: none of default's tabs; one at All projects there (no projects in it: how to add one)
+    await tasksServer.chooseMenu({ kind: 'workspace', id: 'work' });
+    await expect.poll(() => addressOf(page)).toMatch(/^\/w\/work(\/projects)?$/);
+    await expect(strip).toHaveCount(1);
+    await expect(strip.nth(0)).not.toContainText('Standard Project');
+    await expect(page.locator('#landing')).toBeVisible();
+    // Back: default's two tabs, the second shown, as they were
+    await tasksServer.chooseMenu({ kind: 'workspace', id: 'default' });
+    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+    await expect(strip).toHaveCount(2);
+    await expect(strip.nth(0)).toContainText('Standard Project');
+    await expect(strip.nth(1)).toHaveClass(/selected/);
+    await expect(page.getByRole('link', { name: 'Fix session timeout' })).toBeVisible();
+  });
+
+  test(
+    'tab-focused, the sidebar’s workspace switcher: a click, a sideways swipe, its right-click menu (ATM-843)',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await tasksServer.asApp({ layout: 'tab' });
+      tasksServer.use('standard');
+      tasksServer.workspaces(['work']);
+      const board = `/projects/${tasksServer.projectId}/kanban`;
+      tasksServer.restoredTabs = { addresses: [board], active: 0, workspace: 'default' };
+      await page.goto('/');
+      const row = page.locator('#sidebar-workspaces');
+      await expect(row.locator('.sidebar-workspace[data-id]')).toHaveCount(2);
+      await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'default');
+      await expect(page.locator('#sidebar-workspace-caption')).toContainText('default ·');
+      // A click: work's tabs (none yet: New Tab there)
+      await row.locator('.sidebar-workspace[data-id="work"]').click();
+      await expect.poll(() => addressOf(page)).toMatch(/^\/w\/work\/new/);
+      await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'work');
+      // A two-finger swipe sideways on the sidebar: back to default, as it was
+      await page.locator('#app-sidebar-open').hover();
+      await page.mouse.wheel(-120, 0);
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+      await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'default');
+      // Right-click: default has no Delete; work's Delete asks on the screen
+      await row.locator('.sidebar-workspace[data-id="default"]').click({ button: 'right' });
+      const menu = page.locator('#sidebar-workspace-menu');
+      await expect(menu.locator('.workspace-option')).toHaveText(['Edit workspace…', 'Move left', 'Move right']);
+      await expect(page.locator('#app-context-menu')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await row.locator('.sidebar-workspace[data-id="work"]').click({ button: 'right' });
+      await menu.locator('[data-item="delete"]').click();
+      await expect.poll(() => addressOf(page)).toMatch(/\/workspaces\?w=work&delete$/);
+      await expect(page.locator('#workspace-delete-dialog-panel')).toContainText('Delete work?');
+      // + opens the screen on a new workspace
+      await page.locator('#sidebar-workspace-new').click();
+      await expect.poll(() => addressOf(page)).toMatch(/\/workspaces\?draft$/);
+    },
+  );
+
+  test(
+    'a project’s right-click: Add to workspace ▸, Move to ▸, Remove from… (ATM-845)',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await tasksServer.asApp({ layout: 'tab' });
+      tasksServer.use('standard');
+      tasksServer.workspaces(['work']);
+      tasksServer.restoredTabs = { addresses: ['/new'], active: 0, workspace: 'default' };
+      await page.goto('/');
+      const row = page.locator(`#new-tab-scopes [data-project-menu="${tasksServer.projectId}"]`);
+      await row.click({ button: 'right' });
+      const menu = page.locator('#app-context-menu');
+      await expect(menu.locator('.app-context-item')).toHaveText([
+        /Add to workspace/,
+        /Move to workspace/,
+        'Remove from default…',
+      ]);
+      // Add to ▸ work: the app's command, the project from this workspace
+      await menu.locator('[data-item="add-to"]').hover();
+      const sub = page.locator('[data-menu="add-to"]');
+      await expect(sub.locator('.app-context-item')).toHaveText(['work', 'New workspace…']);
+      await sub.locator('[data-item="add-work"]').click();
+      await expect
+        .poll(() => tasksServer.workspaceChanges.map((c) => [c.method, c.path]))
+        .toEqual([['add_workspace_project', `work/${tasksServer.projectId}`]]);
+      await expect(page.locator('#workspace-notice')).toHaveCount(0);
+      // Remove from default…: the Workspaces screen, asking in the project's card
+      await row.click({ button: 'right' });
+      await menu.locator('[data-item="remove"]').click();
+      await expect.poll(() => addressOf(page)).toBe(`/workspaces?w=default&remove=${tasksServer.projectId}`);
+      await expect(
+        page.locator(`#workspace-projects li[data-id="${tasksServer.projectId}"] #workspace-remove-panel`),
+      ).toBeVisible();
+    },
+  );
+
+  test('New Tab’s Add project… opens the Workspaces screen’s, on this workspace (ATM-845)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    tasksServer.workspaces(['work']);
+    await page.goto('/w/work/new');
+    await page.locator('#new-tab-add-project').click();
+    await expect.poll(() => addressOf(page)).toBe('/w/work/workspaces?w=work&add');
+    await expect(page.locator('#workspace-add-panel')).toBeVisible();
+    // The window stays in work
+    await expect(page.locator('#sidebar-workspaces .sidebar-workspace.current')).toHaveAttribute('data-id', 'work');
+  });
+
+  test('project-focused, a tab kept at New Tab starts at All projects’ Overview, as + opens one (ATM-844)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'project' });
+    tasksServer.use('standard');
+    // As the tab-focused layout leaves the window after a quit: one tab, at New Tab
+    tasksServer.restoredTabs = { addresses: ['/new'], active: 0 };
+    await page.goto('/');
+    await expect.poll(() => addressOf(page)).toBe('/projects');
+    await expect(page.locator('#new-tab')).toHaveCount(0);
+    // + opens the same page
+    await page.getByRole('button', { name: 'New Tab' }).click();
+    await expect.poll(() => addressOf(page)).toBe('/projects');
+    await expect.poll(() => tasksServer.savedTabs?.addresses).toEqual(['/projects', '/projects']);
   });
 
   test('the app starts on its active tab at once: nothing of the root or the hidden tabs loaded or shown first (ATM-776)', async ({

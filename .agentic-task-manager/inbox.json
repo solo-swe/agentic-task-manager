@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 20,
+  "next": 23,
   "items": [
     {
       "id": "IN-1",
@@ -249,6 +249,45 @@
         "ATM-822"
       ],
       "decided_at": "2026-11-30T23:04:33Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-20",
+      "text": "bug: Tab focused view, when we have comments and try to submit them, the popup opens and closes right away. Not usable.",
+      "state": "injected",
+      "created_at": "2026-12-02T02:50:30Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-02T07:17:02Z",
+      "tasks": [
+        "ATM-863"
+      ],
+      "decided_at": "2026-12-02T07:17:02Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-21",
+      "text": "zoom in/out capability into the document viewer pages",
+      "state": "injected",
+      "created_at": "2026-12-02T05:57:29Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-02T07:17:02Z",
+      "tasks": [
+        "ATM-864"
+      ],
+      "decided_at": "2026-12-02T07:17:02Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-22",
+      "text": "in document viewer, when there is a diagram like mermaid or wireframe, I want to be able to double click and open it in a zoomed view with zoom/pan controls",
+      "state": "injected",
+      "created_at": "2026-12-02T05:58:31Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-02T07:17:02Z",
+      "tasks": [
+        "ATM-865"
+      ],
+      "decided_at": "2026-12-02T07:17:02Z",
       "decided_by": "claude:c8e6a7cf"
     }
   ]

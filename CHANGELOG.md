@@ -4,6 +4,79 @@ All notable changes to atm and its task dashboard. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0, with the Claude Code plugin).
 
+## [0.47.0] - 2026-12-02
+
+The sprint *Workspaces and Designs*: workspaces in the app (each with its icon, color, order and its own tabs, the
+sidebar's switcher, the Workspaces screen and menu, a project's workspace items), `atm task delete`, another project's
+dependencies in `atm task deps`, zoom on document pages, two review fixes, the Dependabot fixes, the Help on
+workspaces and layouts, and the designs for workspaces, a remote bridge, remote projects and multi-user workflows.
+
+### Added
+- **A workspace's look and order** (ATM-839): optional `icon` (one emoji) and `color` (one of the project colors) in
+  the workspace file, and the workspaces' order. `atm workspace edit <w> [--name] [--icon] [--tint]` (an empty value
+  clears one) and `atm workspace move <w> [--before <other>]`.
+- **The app's workspace commands** (ATM-840): `create_workspace`, `edit_workspace`, `delete_workspace`,
+  `add_workspace_project` (a project atm knows, by its ID, or a folder), `set_up_workspace_project` (`atm db init`'s
+  work in a folder, after the page's confirmation), `remove_workspace_project` and `prune_workspace`, each the atm-lib
+  call `atm workspace` makes; `choose_folder`, the system's folder dialog (`tauri-plugin-dialog`, from Rust only).
+- **The server's workspace write routes** (ATM-841): `POST /api/v2/workspaces`, `PATCH` and `DELETE
+  /api/v2/workspaces/<w>`, `POST /api/v2/workspaces/<w>/projects` (a known project, never a path) and `DELETE
+  …/projects/<p>`, behind the review routes' checks.
+- **Tabs per workspace** (ATM-842; both layouts since CR-255): switching shows the other workspace's tabs as the window
+  left them, closing nothing. Pinned tabs belong to the workspace, shared by the app's windows; open tabs to the
+  window. A workspace with no tabs opens New Tab (tab-focused) or All projects (project-focused).
+- **The sidebar's workspace switcher** (ATM-843, tab-focused): a row of workspace icons at the sidebar's bottom (the
+  current one's name and project count under it, a dot and the waiting count on hover), a click or a sideways
+  two-finger swipe to switch, `+` for a new workspace, `⋯` for those that don't fit, and a right-click menu (Edit,
+  Move left / right, Delete). The hidden sidebar's rail shows the current workspace's icon.
+- **The Workspaces screen** (ATM-844) at `/workspaces` (`?w=`, `&add`, `?draft`, `&remove=`, `&delete`): every
+  workspace, dragged to reorder; the selected one's name, icon and color, Make active, its projects (Remove, missing
+  ones marked), Add project… (a known project, or in the app a folder, set up there after a confirmation), Remove
+  missing projects (the app) and Delete workspace…. A new workspace is a draft until Create. Remove and Delete ask in
+  place. `GET /api/v2/workspaces/<w>/members` and the app's `workspace_members` read a workspace's entries.
+- **The Workspaces menu** (ATM-846) in the app's menu bar, in both layouts: Select Workspace ▸ (the one shown
+  checked), Next and Previous Workspace, and Configure Workspaces… (the Workspaces screen); the webapp's switcher shows
+  each workspace's mark.
+- **Workspace entry points** (ATM-845): *Configure Workspaces…* at the end of the project chooser; *Add project…* at
+  the end of New Tab's list; a project's right-click in the app (New Tab's rows, All projects' cards and chips, a
+  project tab): *Add to workspace ▸*, *Move to workspace ▸*, *Remove from <workspace>…*. A tab of a project the
+  workspace doesn't list shows the project's mark and offers to add it. A refused change says why in the status bar.
+- **`atm task delete <id>… [--force] [--dry-run]`** (ATM-862): removes tasks for good, from `tasks.json` or the
+  archive, each leaving a tombstone in `meta.deleted` that the merge driver applies on both sides, so a merge never
+  brings it back and its number is never reused. Refused for a task in progress or claimed, one another task depends
+  on (here or in a registered project), and without `--force` one with commits, reviews, a PR or notes. Only on the
+  user's word: no skill pre-approves it.
+- **Zoom on document pages** (ATM-864): ⌘+ / ⌘− / ⌘0 and the toolbar's − / percentage / +, 50% to 200%. The page zooms
+  as a whole, as a print layout, without reflow; Fit width and Fit page; a page larger than the viewer pans. Kept per
+  viewer.
+- **The Help** (ATM-879): a Workspaces section, and *Layouts and tabs in the app* (both layouts) in place of *The
+  sidebar and tabs*.
+- **Designs:** workspaces in the sidebar (ATM-792, `docs/workspaces-sidebar-design.md`), a library crate for a remote
+  bridge over SSH (ATM-821, `docs/remote-bridge-design.md`; the crate itself moved to `solo-swe/corridor`), remote
+  projects in the app (ATM-822, `docs/remote-projects-design.md`) and multi-user workflows (ATM-838,
+  `docs/multi-user-design.md`, still in review).
+
+### Changed
+- **The app's title bar has no workspace switcher** (CR-255): tab-focused, the sidebar's icons switch; project-focused,
+  the Workspaces menu. The webapp keeps its switcher next to the project chooser.
+- **A project set up from the app joins only the workspace it was added to** (CR-255), not `default` too; `atm db
+  init` on the command line still adds to `default`.
+
+### Fixed
+- **`atm task deps`** (ATM-861) names another project's dependency by its key and status (`COR-5 (todo)`), as `task
+  details` does; it said `missing`.
+- **The review page's Submit and Poke forms** (ATM-863) stay open in the tab-focused layout: they are popovers drawn
+  out of the title bar, and a press below the bar no longer drags the window. A refresh no longer empties the Submit
+  summary.
+- **A reply arriving on a document's review** (ATM-866) no longer moves the document or loses a comment being written.
+- **Switching workspaces in the project-focused layout** (CR-255): the page no longer carries into a workspace that
+  doesn't list its project, tabs never show a project's ID for its name, and the page doesn't flash *no projects*.
+
+### Security
+- **Dependabot alerts** (ATM-837): `cross-spawn` 7.1.0 and `minimatch` 11.0.8 pinned as pnpm overrides. glib 0.18's
+  advisory stays until Tauri's GTK stack moves to 0.19.
+- **`pin-project-lite` 0.2.19** (ATM-880): 0.2.17, a transitive dependency, was yanked; `cargo deny` refused it.
+
 ## [0.46.0] - 2026-12-01
 
 The sprint *Tab Focused Layout*: the app's layout setting and its tab-focused layout, the task's and the document's own

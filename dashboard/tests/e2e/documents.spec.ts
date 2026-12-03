@@ -87,7 +87,8 @@ test.describe('the document viewer', () => {
   }) => {
     await openWithDocument(page, tasksServer);
     const before = await box(page);
-    const title = page.locator('.doc-titlebar');
+    // By the bar's title: its middle may be one of its buttons (the zoom's, ATM-864), which don't drag
+    const title = page.locator('.doc-titlebar .doc-heading');
     const t = (await title.boundingBox())!;
     await page.mouse.move(t.x + t.width / 2, t.y + t.height / 2);
     await page.mouse.down();
@@ -1064,5 +1065,209 @@ test.describe('a document’s page', () => {
     expect(look.right).toBeLessThanOrEqual(-20);
     expect(look.border).toBe('0px');
     expect(look.desk).toBe(look.pageColor);
+  });
+});
+
+// ATM-864 (IN-21): zoom in and out on the document, 50% to 200%, by the title bar's buttons or ⌘+ / ⌘− / ⌘0; the
+// text scales and reflows, the chrome keeps its size, each line's number stays beside its text; kept per viewer. In
+// WebKit too, the app's engine on macOS, as CSS zoom and the line measurements could differ there
+test.describe('the document viewer: zoom', { tag: '@webkit' }, () => {
+  const LONG = 'word '.repeat(60).trim();
+  const TEXT = `# The design\n\n${LONG}\n\n## Routes\n\nOne route.\n`;
+  const CODE = Array.from({ length: 60 }, (_, i) => `const line${i + 1} = ${i + 1};`).join('\n') + '\n';
+  const level = (page: Page) => page.locator('#doc-zoom-level');
+  /** How tall the paragraph's text is drawn, and the title's own size */
+  const sizes = (page: Page) =>
+    page.locator('.doc-viewer').evaluate((el) => ({
+      paragraph: el.querySelector('.compmd-page p')!.getBoundingClientRect().height,
+      width: el.querySelector('.compmd-page p')!.getBoundingClientRect().width,
+      title: parseFloat(getComputedStyle(el.querySelector('#doc-title')!).fontSize),
+    }));
+  /** How far the last line's number is from its text, in pixels */
+  const offBy = (page: Page) =>
+    page.locator('.doc-viewer').evaluate((el) => {
+      const rows = el.querySelectorAll('.doc-gutter-lines div:not(.blank)');
+      const number = rows[rows.length - 1]?.getBoundingClientRect();
+      const text = [...el.querySelectorAll('.compmd-page p')].pop()?.getBoundingClientRect();
+      return number && text ? Math.abs(number.top + number.height / 2 - (text.top + text.height / 2)) : 99;
+    });
+
+  test('the buttons and keys zoom the page as a whole, its lines as at 100%; the chrome keeps its size; kept', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.setDocument(projectDocument('docs/design.md', TEXT));
+    await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+    await follow(page, '/projects/fixture/list?doc=docs/design.md');
+    await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+    await expect(level(page)).toHaveText('100%');
+    const before = await sizes(page);
+    await page.locator('#doc-zoom-in').click();
+    await page.locator('#doc-zoom-in').click();
+    await page.locator('#doc-zoom-in').click();
+    await expect(level(page)).toHaveText('150%');
+    // The paragraph half as large again both ways: the same lines, drawn larger (no reflow, as a print layout
+    // zooms); the title as it was
+    await expect.poll(async () => (await sizes(page)).width / before.width).toBeCloseTo(1.5, 1);
+    const after = await sizes(page);
+    expect(after.paragraph / before.paragraph).toBeCloseTo(1.5, 1);
+    expect(after.title).toBe(before.title);
+    // The margin's numbers drawn with the page, beside their text
+    await expect.poll(() => offBy(page)).toBeLessThan(6);
+    // Wider than the viewer: it scrolls sideways
+    expect(await page.locator('#doc-body').evaluate((el) => el.scrollWidth > el.clientWidth + 10)).toBe(true);
+    // The keys, with the focus in the document
+    await page.locator('#doc-body').click();
+    await page.keyboard.press('ControlOrMeta+Minus');
+    await expect(level(page)).toHaveText('125%');
+    await page.keyboard.press('ControlOrMeta+0');
+    await expect(level(page)).toHaveText('100%');
+    await page.keyboard.press('ControlOrMeta+Equal');
+    await expect(level(page)).toHaveText('110%');
+    // Kept for the next time the viewer opens
+    await page.reload();
+    await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+    await expect(level(page)).toHaveText('110%');
+    // The level resets on a click
+    await level(page).click();
+    await expect(level(page)).toHaveText('100%');
+  });
+
+  test('smaller, every line’s number still beside its text; a code file’s gutter beside its lines', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.setDocument(projectDocument('docs/design.md', TEXT));
+    await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+    await follow(page, '/projects/fixture/list?doc=docs/design.md');
+    await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+    for (let i = 0; i < 4; i++) await page.locator('#doc-zoom-out').click();
+    await expect(level(page)).toHaveText('67%');
+    await expect.poll(() => offBy(page)).toBeLessThan(4);
+    await page.locator('#doc-zoom-out').click();
+    await expect(level(page)).toHaveText('50%');
+    await expect(page.locator('#doc-zoom-out')).toBeDisabled();
+    // A code file at 175%: the gutter as tall as the code, each number beside its line
+    tasksServer.setDocument(
+      projectDocument('src/app.ts', CODE, {
+        kind: 'code',
+        language: 'ts',
+        document: '```ts\n' + CODE + '```\n',
+        line_offset: 1,
+        lines: 60,
+      }),
+    );
+    await follow(page, '/projects/fixture/list?doc=src/app.ts');
+    await expect(page.locator('#doc-gutter div')).toHaveCount(60);
+    await page.locator('#doc-zoom-level').click();
+    for (let i = 0; i < 4; i++) await page.locator('#doc-zoom-in').click();
+    await expect(level(page)).toHaveText('175%');
+    await expect
+      .poll(() =>
+        viewer(page).evaluate((el) => {
+          const g = el.querySelector('#doc-gutter')!.getBoundingClientRect();
+          const code = el.querySelector('.compmd-page pre code')!.getBoundingClientRect();
+          return Math.max(Math.abs(g.top - code.top), Math.abs(g.height - code.height));
+        }),
+      )
+      .toBeLessThan(3);
+  });
+
+  test('a document’s page zooms on its own, its level kept apart from the window’s', async ({ page, tasksServer }) => {
+    tasksServer.setDocument(projectDocument('docs/design.md', TEXT));
+    tasksServer.use(PROJECT);
+    await page.goto('/projects/fixture/documents/docs/design.md');
+    const docPage = page.locator('#doc-page');
+    await expect(docPage.locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+    await expect(level(page)).toHaveText('100%');
+    await page.keyboard.press('ControlOrMeta+Equal');
+    await page.keyboard.press('ControlOrMeta+Equal');
+    await expect(level(page)).toHaveText('125%');
+    await expect.poll(() => offBy(page)).toBeLessThan(4);
+    await page.reload();
+    await expect(docPage.locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+    await expect(level(page)).toHaveText('125%');
+    // The window keeps its own
+    await follow(page, '/projects/fixture/list?doc=docs/design.md');
+    await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+    await expect(viewer(page).locator('#doc-zoom-level')).toHaveText('100%');
+  });
+
+  /** The page's drawn box, and the viewer's room for it (the body inside its padding) */
+  const boxes = (page: Page) =>
+    page.locator('#doc-body').evaluate((body) => {
+      const style = getComputedStyle(body);
+      const paper = body.querySelector('.doc-page')!.getBoundingClientRect();
+      return {
+        page: { width: paper.width, height: paper.height },
+        room: {
+          width: body.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+          height: body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+        },
+      };
+    });
+
+  test('Fit width fills the viewer’s width, Fit page shows the whole page; a level lets go of them', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.setDocument(projectDocument('docs/design.md', TEXT));
+    tasksServer.use(PROJECT);
+    await page.setViewportSize({ width: 1900, height: 900 });
+    await page.goto('/projects/fixture/documents/docs/design.md');
+    await expect(page.locator('#doc-page .compmd')).toHaveAttribute('data-compmd', 'ready');
+    // At 100% the paper keeps its own width, narrower than the viewer
+    const start = await boxes(page);
+    expect(start.page.width).toBeLessThan(start.room.width - 40);
+    await page.locator('#doc-zoom-fit-width').click();
+    await expect(page.locator('#doc-zoom-fit-width')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => (await boxes(page)).page.width).toBeGreaterThan(start.room.width - 12);
+    const fitted = await boxes(page);
+    expect(fitted.page.width).toBeLessThanOrEqual(fitted.room.width + 1);
+    expect(parseInt((await level(page).textContent()) ?? '0', 10)).toBeGreaterThan(100);
+    // The whole page: no taller and no wider than the viewer
+    await page.locator('#doc-zoom-fit-page').click();
+    await expect(page.locator('#doc-zoom-fit-width')).toHaveAttribute('aria-pressed', 'false');
+    await expect
+      .poll(async () => {
+        const b = await boxes(page);
+        return b.page.height <= b.room.height + 1 && b.page.width <= b.room.width + 1;
+      })
+      .toBe(true);
+    // Kept after a reload, and followed as the window changes size
+    await page.reload();
+    await expect(page.locator('#doc-page .compmd')).toHaveAttribute('data-compmd', 'ready');
+    await expect(page.locator('#doc-zoom-fit-page')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#doc-zoom-fit-width').click();
+    await page.setViewportSize({ width: 1500, height: 900 });
+    await expect
+      .poll(async () => {
+        const b = await boxes(page);
+        return Math.abs(b.page.width - b.room.width) < 12;
+      })
+      .toBe(true);
+    // ⌘0: back to 100%, no fit
+    await page.locator('#doc-body').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('ControlOrMeta+0');
+    await expect(level(page)).toHaveText('100%');
+    await expect(page.locator('#doc-zoom-fit-width')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('a page larger than the viewer pans by a drag on the desk around it', async ({ page, tasksServer }) => {
+    tasksServer.setDocument(projectDocument('docs/design.md', TEXT));
+    tasksServer.use(PROJECT);
+    await page.goto('/projects/fixture/documents/docs/design.md');
+    await expect(page.locator('#doc-page .compmd')).toHaveAttribute('data-compmd', 'ready');
+    for (let i = 0; i < 5; i++) await page.locator('#doc-zoom-in').click();
+    await expect(level(page)).toHaveText('200%');
+    const body = page.locator('#doc-body');
+    await expect.poll(() => body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(150);
+    const at = (await body.boundingBox())!;
+    // The desk: the body's own padding above the page
+    await page.mouse.move(at.x + at.width / 2, at.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(at.x + at.width / 2 - 120, at.y + 6, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(() => body.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
   });
 });

@@ -94,6 +94,92 @@ describe('DocumentViewer, with a source of its own', () => {
     expect(await screen.findByText(/Ship it today\./)).toBeInTheDocument();
   });
 
+  // ATM-864: − / the level / +, and ⌘+ / ⌘− / ⌘0 while the document has focus; kept for the window and for a page
+  // apart. The page drawn at the level is the e2e spec's (jsdom lays nothing out)
+  it('zooms by its buttons and keys within 50% to 200%, the level kept per viewer', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
+    localStorage.clear();
+    const props = {
+      source: roundSource({ 'docs/plan.md': '# The plan\n\nShip it.' }),
+      ref: { path: 'docs/plan.md' },
+      refresh: { every: null, reloadedAt: 0 },
+      ...handlers(),
+    };
+    const { unmount } = render(DocumentViewer, props);
+    await screen.findByText(/Ship it\./);
+    const level = () => document.querySelector('#doc-zoom-level')!.textContent;
+    expect(level()).toBe('100%');
+    await fireEvent.click(document.querySelector('#doc-zoom-in')!);
+    expect(level()).toBe('110%');
+    await fireEvent.keyDown(document.body, { key: '-', metaKey: true });
+    await fireEvent.keyDown(document.body, { key: '-', ctrlKey: true });
+    expect(level()).toBe('90%');
+    await fireEvent.click(document.querySelector('#doc-zoom-level')!);
+    expect(level()).toBe('100%');
+    for (let i = 0; i < 12; i++) await fireEvent.keyDown(document.body, { key: '+', metaKey: true });
+    expect(level()).toBe('200%');
+    expect(document.querySelector('#doc-zoom-in')).toBeDisabled();
+    // Typing in a field elsewhere keeps the browser's own keys
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    await fireEvent.keyDown(field, { key: '0', metaKey: true });
+    expect(level()).toBe('200%');
+    field.remove();
+    await fireEvent.keyDown(document.body, { key: '0', metaKey: true });
+    expect(level()).toBe('100%');
+    for (let i = 0; i < 12; i++) await fireEvent.click(document.querySelector('#doc-zoom-out')!);
+    expect(level()).toBe('50%');
+    expect(document.querySelector('#doc-zoom-out')).toBeDisabled();
+    unmount();
+    // Opened again: the window's level; a page's is its own
+    const again = render(DocumentViewer, props);
+    await screen.findByText(/Ship it\./);
+    expect(level()).toBe('50%');
+    again.unmount();
+    render(DocumentViewer, { ...props, page: true });
+    await screen.findByText(/Ship it\./);
+    expect(level()).toBe('100%');
+  });
+
+  // ATM-864: Fit width and Fit page follow the viewer until a level is chosen; pressed again, a fit lets go and the
+  // level stays; kept per viewer
+  it('fits the width or the page until a level is chosen, the fit kept per viewer', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
+    localStorage.clear();
+    const props = {
+      source: roundSource({ 'docs/plan.md': '# The plan\n\nShip it.' }),
+      ref: { path: 'docs/plan.md' },
+      refresh: { every: null, reloadedAt: 0 },
+      ...handlers(),
+    };
+    const { unmount } = render(DocumentViewer, props);
+    await screen.findByText(/Ship it\./);
+    const width = () => document.querySelector('#doc-zoom-fit-width')!;
+    const whole = () => document.querySelector('#doc-zoom-fit-page')!;
+    expect([width().getAttribute('aria-pressed'), whole().getAttribute('aria-pressed')]).toEqual(['false', 'false']);
+    await fireEvent.click(width());
+    expect(width()).toHaveAttribute('aria-pressed', 'true');
+    // The other fit takes over; a level chosen lets go of either
+    await fireEvent.click(whole());
+    expect([width().getAttribute('aria-pressed'), whole().getAttribute('aria-pressed')]).toEqual(['false', 'true']);
+    unmount();
+    // Opened again: the window's fit; a page's is its own
+    const again = render(DocumentViewer, props);
+    await screen.findByText(/Ship it\./);
+    expect(whole()).toHaveAttribute('aria-pressed', 'true');
+    await fireEvent.click(document.querySelector('#doc-zoom-in')!);
+    expect(whole()).toHaveAttribute('aria-pressed', 'false');
+    await fireEvent.click(width());
+    await fireEvent.click(width());
+    expect(width()).toHaveAttribute('aria-pressed', 'false');
+    again.unmount();
+    render(DocumentViewer, { ...props, page: true });
+    await screen.findByText(/Ship it\./);
+    expect([width().getAttribute('aria-pressed'), whole().getAttribute('aria-pressed')]).toEqual(['false', 'false']);
+  });
+
   it('a file the source hasn’t says so; with no source, nothing shows', async () => {
     const on = handlers();
     const { unmount } = render(DocumentViewer, {

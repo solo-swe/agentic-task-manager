@@ -302,16 +302,23 @@ test('a dependency on another registered project’s task, by its key: waits unt
     assert.equal(edit.code, 0, edit.stderr);
     const apiUuid = read(atm, FILE).tasks[0].id;
     assert.deepEqual(read(blog, FILE).tasks[0].dependencies, [`aaaa1111:${apiUuid}`], 'the project’s ID and the UUID');
-    // It waits for ATM-1, shown by its key
+    // It waits for ATM-1, shown by its key, in its details and in its dependencies (ATM-861)
     assert.match(run(blog, ['task', 'details', 'LFB-1']).stdout, /depends on {2}ATM-1 \(todo\)/);
+    assert.match(run(blog, ['task', 'deps', 'LFB-1']).stdout, /LFB-1 waits for: ATM-1 \(todo\)/);
+    const deps = JSON.parse(run(blog, ['task', 'deps', 'LFB-1', '--json']).stdout);
+    assert.deepEqual(deps.waits_for, [
+      { id: 'ATM-1', status: 'todo', name: 'the API', reference: `aaaa1111:${apiUuid}` },
+    ]);
     assert.equal(run(blog, ['loop', 'next']).code, 3, 'nothing ready: LFB-1 waits for ATM-1');
     // Done there: ready here
     assert.equal(run(atm, ['task', 'state', 'ATM-1', 'in_progress']).code, 0);
     assert.equal(run(atm, ['task', 'state', 'ATM-1', 'done']).code, 0);
+    assert.match(run(blog, ['task', 'deps', 'LFB-1']).stdout, /waits for: ATM-1 \(done\)/);
     assert.match(run(blog, ['loop', 'next']).stdout, /LFB-1 a post about it/);
-    // The other project gone: it counts as not done, and doctor says why
+    // The other project gone: it counts as not done, `task deps` says missing, and doctor says why
     removeDir(atm);
     assert.equal(run(blog, ['loop', 'next']).code, 3);
+    assert.match(run(blog, ['task', 'deps', 'LFB-1']).stdout, new RegExp(`aaaa1111:${apiUuid} \\(missing\\)`));
     assert.match(run(blog, ['doctor']).stdout, /another project's task that can't be found/);
     // A key no registered project has
     const none = run(blog, ['task', 'edit', 'LFB-1', '--add-dep', 'FIG-1']);

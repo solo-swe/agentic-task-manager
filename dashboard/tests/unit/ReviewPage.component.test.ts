@@ -790,7 +790,8 @@ describe('ReviewPage: drafts (ATM-612)', () => {
     await fireEvent.click(tab(/Comments/));
     expect(tab(/Comments/)).toHaveTextContent('2');
     await fireEvent.click(screen.getByRole('button', { name: /Submit review/ }));
-    expect(container.querySelector('#review-pending-note')).toHaveTextContent('2 drafts will be sent with it');
+    // The form is drawn at the page's top level, under its button (ATM-863)
+    expect(document.querySelector('#review-pending-note')).toHaveTextContent('2 drafts will be sent with it');
   });
 
   it('with drafts, Comment needs no summary: it sends them; Approve is blocked by drafted comments, saying so', async () => {
@@ -852,7 +853,8 @@ describe('ReviewPage: submit', () => {
     expect(screen.getByRole('button', { name: 'Comment' })).toBeDisabled();
     await fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
     // A decision made closes it
-    expect(screen.queryByRole('button', { name: 'Request changes' })).toBeNull();
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Request changes' })).toBeNull());
     await fireEvent.click(toggle);
     await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: ' Two things. ' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
@@ -864,6 +866,20 @@ describe('ReviewPage: submit', () => {
       ['request_changes', 'Two things.'],
       ['comment', 'Two things.'],
     ]);
+  });
+
+  // ATM-863: tab-focused, the bar holding the button is the app's title bar, where the app drew none of a form inside
+  // it. The form is drawn at the page's top level, out of the bar; Escape closes it (a click outside: the e2e spec's)
+  it('the decision’s form is drawn out of the bar its button is in, and closes on Escape', async () => {
+    const { container } = show(open());
+    const toggle = screen.getByRole('button', { name: 'Submit review' });
+    await fireEvent.click(toggle);
+    const form = screen.getByRole('region', { name: 'Submit' });
+    expect(container.querySelector('.review-top')!.contains(form)).toBe(false);
+    await fireEvent.keyDown(screen.getByLabelText('Summary'), { key: 'Escape' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
   });
 
   // ATM-601, ATM-723: atm refusing it, Approve is disabled with atm's words (a refusal without words still says so)
@@ -963,6 +979,14 @@ describe('ReviewPage: submit', () => {
     // The same review, asked for again: a new object, nothing changed
     await rerender({ page: open() });
     expect(screen.getByLabelText('Summary')).toHaveValue('Half written');
+    // ATM-863: someone else's change moves `updated` (an agent's reply): what is being written stays
+    const replied = open();
+    replied.review = { ...replied.review, updated: '2026-11-17T10:30:00Z' };
+    await rerender({ page: replied });
+    expect(screen.getByLabelText('Summary')).toHaveValue('Half written');
+    // The user's own decision sent, then seen back: it starts empty
+    await fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
     const decided = open();
     decided.review = { ...decided.review, updated: '2026-11-17T11:00:00Z' };
     await rerender({ page: decided });

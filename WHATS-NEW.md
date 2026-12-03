@@ -2,6 +2,15 @@
 
 The short version, for people using atm. The full list of changes, for developers, is in CHANGELOG.md.
 
+## [0.47.0] - 2026-12-02
+
+- Workspaces in the app: give each one an icon and a color, and switch with a click on the sidebar or the Workspaces menu.
+- Each workspace keeps its own tabs, so switching shows them as you left them.
+- A Workspaces screen to create workspaces, reorder them, and add or remove projects, from a folder too.
+- Right-click a project to add it to another workspace, or move it there.
+- Zoom in and out on documents, or fit them to the window.
+- Reviews are steadier: a reply arriving no longer moves the page or loses what you were writing.
+
 ## [0.46.0] - 2026-12-01
 
 - A new tab-focused layout for the app: your tabs in a sidebar, pinned ones kept, and each tab's tools in the title bar so its content has more room.

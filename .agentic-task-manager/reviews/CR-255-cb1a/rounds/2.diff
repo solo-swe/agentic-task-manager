@@ -1,0 +1,1980 @@
+diff --git a/app/src-tauri/src/commands/workspaces.rs b/app/src-tauri/src/commands/workspaces.rs
+index 4dd6489a..4c757917 100644
+--- a/app/src-tauri/src/commands/workspaces.rs
++++ b/app/src-tauri/src/commands/workspaces.rs
+@@ -1,7 +1,7 @@
+ //! The workspaces' commands (docs/workspaces-sidebar-design.md §8, ATM-840): the app's first writes to the user's
+ //! workspaces, each an atm-lib call made as the user on their action in the page, the call `atm workspace`'s command
+ //! of the same work makes. A workspace made, its look and place changed, deleted; a project added (one atm knows, by
+-//! its ID in another workspace, or a folder from the system's picker), set up in a folder with no project yet (after
++//! its ID in another workspace, or a folder by the path the user gave), set up in a folder with no project yet (after
+ //! the page's confirmation), removed; the projects whose folder is gone removed.
+ 
+ use std::path::Path;
+@@ -51,8 +51,8 @@ pub struct WorkspaceEdit {
+     pub order: Option<WorkspaceOrder>,
+ }
+ 
+-/// The project a workspace gains: one atm knows, by its ID in another workspace, or the folder the system's picker
+-/// gave (the only path the page hands the app).
++/// The project a workspace gains: one atm knows, by its ID in another workspace, or a folder by the path the user gave
++/// (the only path the page hands the app).
+ #[derive(Debug, Clone, Deserialize, Type)]
+ #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+ pub enum ProjectSource {
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 7ed0dc34..1aa773ab 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -1295,96 +1295,166 @@ button.menu-trigger:hover,
+ .workspace-option.current .workspace-option-name {
+   font-weight: 600;
+ }
+-/* The Workspaces screen's right side (ATM-844): a workspace, or a new one */
+-.workspace-header {
++/* The Workspaces screen's right side (ATM-844): a workspace, or a new one. Its head (the mark, the name, the actions),
++   then its projects as cards across the width */
++.workspace-head {
+   align-items: center;
+   display: flex;
+-  gap: var(--space-5);
+-  justify-content: space-between;
++  gap: var(--space-6);
++  padding-bottom: var(--space-7);
++  border-bottom: 1px solid var(--border);
++}
++.workspace-head-text {
++  display: flex;
++  flex: 1;
++  flex-direction: column;
++  gap: var(--space-2);
++  min-width: 0;
++}
++.workspace-head-actions {
++  align-items: center;
++  display: flex;
++  flex: none;
++  gap: var(--space-3);
+ }
+ .workspace-title {
+   align-items: center;
+   display: flex;
+-  font-size: var(--text-xl);
+-  gap: var(--space-4);
+-  margin: 0 0 var(--space-6);
++  font-size: var(--text-2xl);
++  gap: var(--space-3);
++  margin: 0;
++  min-width: 0;
+ }
+-.workspace-section {
+-  border-top: 1px solid var(--border);
+-  padding: var(--space-6) 0;
++.workspace-title-name {
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++/* The pen: faint until the title is pointed at */
++.workspace-icon-button {
++  background: none;
++  border: none;
++  border-radius: var(--radius-sm);
++  color: var(--text-muted);
++  cursor: pointer;
++  display: inline-flex;
++  opacity: 0.5;
++  padding: var(--space-2);
++}
++.workspace-title:hover .workspace-icon-button,
++.workspace-icon-button:focus-visible {
++  opacity: 1;
+ }
+-.workspace-section h2 {
++.workspace-icon-button:hover {
++  background: var(--surface2);
++  color: var(--text);
++}
++/* The name being edited, in the title's place and size */
++.workspace-title-input {
++  background: none;
++  border: none;
++  border-bottom: 1px solid var(--accent);
++  color: var(--text);
++  font: inherit;
++  font-size: var(--text-2xl);
++  font-weight: 700;
++  max-width: 32rem;
++  outline: none;
++  padding: 0;
++  width: 100%;
++}
++.workspace-title-input::placeholder {
++  color: var(--text-muted);
++  font-weight: 400;
++}
++.workspace-sub {
+   align-items: center;
+   color: var(--text-muted);
+   display: flex;
+   font-size: var(--text-sm);
+-  gap: var(--space-3);
+-  letter-spacing: 0.04em;
+-  margin: 0 0 var(--space-4);
+-  text-transform: uppercase;
++  gap: var(--space-4);
++  margin: 0;
+ }
+-.workspace-count {
+-  background: var(--surface2);
+-  border-radius: var(--radius-lg);
+-  color: var(--text);
++.workspace-active-badge {
++  background: color-mix(in srgb, var(--accent) 14%, transparent);
++  border-radius: var(--radius-pill);
++  color: var(--accent);
+   font-size: var(--text-xs);
+-  padding: 0 var(--space-3);
++  font-weight: 600;
++  padding: 0 var(--space-4);
++}
++.workspace-section {
++  padding: var(--space-7) 0;
+ }
+-.workspace-look {
++.workspace-section-head {
++  align-items: center;
+   display: flex;
+-  flex-wrap: wrap;
++  justify-content: space-between;
+   gap: var(--space-5);
++  margin-bottom: var(--space-5);
+ }
+-.workspace-look label {
++.workspace-section-head h2 {
++  align-items: center;
+   display: flex;
+-  flex-direction: column;
+-  font-size: var(--text-xs);
+-  gap: var(--space-2);
++  font-size: var(--text-lg);
++  gap: var(--space-3);
++  margin: 0;
+ }
+-.workspace-look label span {
++.workspace-section > .workspace-sub {
++  margin-bottom: var(--space-5);
++}
++.workspace-count {
++  background: var(--surface2);
++  border-radius: var(--radius-pill);
+   color: var(--text-muted);
++  font-size: var(--text-xs);
++  font-weight: 600;
++  padding: 0 var(--space-3);
++}
++/* The projects, as cards across the width */
++.workspace-projects {
++  display: grid;
++  gap: var(--space-5);
++  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
++  list-style: none;
++  margin: 0;
++  padding: 0;
+ }
+-.workspace-look input,
+-.workspace-look select {
++.workspace-project {
+   background: var(--surface);
+   border: 1px solid var(--border);
+-  border-radius: var(--radius-md);
+-  color: var(--text);
+-  font: inherit;
+-  font-size: var(--text-sm);
+-  padding: var(--space-3) var(--space-4);
+-}
+-.workspace-look input#workspace-name,
+-.workspace-look input#workspace-draft-name {
+-  min-width: 16rem;
+-}
+-.workspace-projects,
+-.workspace-pick,
+-.workspace-known {
++  border-radius: var(--radius-lg);
+   display: flex;
+   flex-direction: column;
+-  gap: var(--space-1);
+-  list-style: none;
+-  margin: 0 0 var(--space-5);
+-  padding: 0;
++  gap: var(--space-2);
++  min-width: 0;
++  padding: var(--space-5) var(--space-6);
+ }
+-.workspace-projects li {
++.workspace-project:hover,
++.workspace-project:focus-within {
++  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
++}
++.workspace-project.missing {
++  border-style: dashed;
++}
++.workspace-project-top {
+   align-items: center;
+-  border-radius: var(--radius-md);
++  color: var(--text-muted);
+   display: flex;
+-  gap: var(--space-4);
+-  padding: var(--space-3) var(--space-4);
+-}
+-.workspace-projects li:hover,
+-.workspace-projects li:focus-within {
+-  background: var(--surface2);
++  gap: var(--space-3);
++  min-width: 0;
+ }
+ .workspace-project-name {
++  color: var(--text);
++  flex: 1;
+   font-weight: 600;
++  min-width: 0;
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
+ }
+ .workspace-project-path {
+   color: var(--text-muted);
+-  flex: 1;
+   font-family: var(--font-mono);
+   font-size: var(--text-xs);
+   min-width: 0;
+@@ -1403,32 +1473,49 @@ button.menu-trigger:hover,
+   border-radius: var(--radius-sm);
+   color: var(--text-muted);
+   cursor: pointer;
++  display: inline-flex;
+   opacity: 0;
+-  padding: var(--space-1) var(--space-2);
++  padding: var(--space-1);
+ }
+-.workspace-projects li:hover .workspace-remove,
++.workspace-project:hover .workspace-remove,
+ .workspace-remove:focus-visible {
+   opacity: 1;
+ }
+ .workspace-remove:hover {
+   color: var(--red);
+ }
+-.workspace-pick label {
+-  align-items: center;
++/* A new workspace's projects: a card is picked by a click */
++.workspace-project.pickable {
++  padding: 0;
++}
++.workspace-pick {
++  background: none;
++  border: none;
++  color: inherit;
++  cursor: pointer;
+   display: flex;
+-  gap: var(--space-3);
+-  padding: var(--space-2) var(--space-3);
++  flex-direction: column;
++  font: inherit;
++  gap: var(--space-2);
++  padding: var(--space-5) var(--space-6);
++  text-align: left;
++  width: 100%;
+ }
+-.workspace-add-panel {
+-  background: var(--surface);
+-  border: 1px solid var(--border);
+-  border-radius: var(--radius-lg);
+-  margin-top: var(--space-5);
+-  padding: var(--space-5);
++.workspace-project.picked {
++  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
++  border-color: var(--accent);
+ }
+-.workspace-add-panel h3 {
++.workspace-project.picked .workspace-project-top {
++  color: var(--accent);
++}
++.workspace-empty {
++  border: 1px dashed var(--border);
++  border-radius: var(--radius-lg);
++  color: var(--text-muted);
+   font-size: var(--text-sm);
+-  margin: 0 0 var(--space-3);
++  margin: 0;
++  padding: var(--space-8);
++  text-align: center;
+ }
+ .workspace-known-project {
+   align-items: center;
+@@ -1447,15 +1534,15 @@ button.menu-trigger:hover,
+ .workspace-known-project:hover {
+   background: var(--surface2);
+ }
++.workspace-known-project .workspace-project-path {
++  flex: 1;
++}
+ .workspace-actions {
+   display: flex;
+   gap: var(--space-3);
+   justify-content: flex-end;
+   margin-top: var(--space-5);
+ }
+-.workspace-actions.start {
+-  justify-content: flex-start;
+-}
+ .workspace-button {
+   align-items: center;
+   background: var(--surface);
+@@ -1469,6 +1556,9 @@ button.menu-trigger:hover,
+   gap: var(--space-2);
+   padding: var(--space-3) var(--space-5);
+ }
++.workspace-button:hover:not(:disabled) {
++  border-color: var(--accent);
++}
+ .workspace-button:disabled {
+   cursor: default;
+   opacity: 0.55;
+@@ -1482,15 +1572,19 @@ button.menu-trigger:hover,
+   border-color: var(--red);
+   color: var(--red);
+ }
++/* Delete… in the head: red text, its border only when pointed at */
++.workspace-button.danger.quiet {
++  background: none;
++  border-color: transparent;
++}
++.workspace-button.danger.quiet:hover {
++  border-color: var(--red);
++}
+ .workspace-problem {
+   color: var(--red);
+   font-size: var(--text-sm);
+   margin: var(--space-3) 0 0;
+ }
+-.workspace-muted {
+-  color: var(--text-muted);
+-  font-size: var(--text-sm);
+-}
+ 
+ /* Its mark first, then its name, taking the room before the count (ATM-846) */
+ .workspace-option-name {
+diff --git a/dashboard/src/lib/api/workspace-changes.ts b/dashboard/src/lib/api/workspace-changes.ts
+index 46d13add..c2d49c70 100644
+--- a/dashboard/src/lib/api/workspace-changes.ts
++++ b/dashboard/src/lib/api/workspace-changes.ts
+@@ -1,6 +1,6 @@
+ // The workspaces' changes from the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §8): in the app its
+ // commands (ATM-840), in the browser the server's routes (ATM-841), from atm's own page with its session token, as
+-// JSON. Each acts as the user, only ever on the user's action. A folder is the app's alone (its picker, and setting up
++// JSON. Each acts as the user, only ever on the user's action. A folder is the app's alone (by its path, and setting up
+ // a project there); the webapp adds projects atm knows, by their ID.
+ import { invoke } from '@tauri-apps/api/core';
+ import { browserFetch, inApp } from './http';
+@@ -61,7 +61,10 @@ async function send(change: Change): Promise<ChangeResult> {
+ }
+ 
+ const at = (id: string) => `/${encodeURIComponent(id)}`;
+-const refused = (): ChangeResult => ({ ok: false, message: 'A workspace or project ID can’t be empty, . or ..' });
++const refused = (): { ok: false; message: string } => ({
++  ok: false,
++  message: 'A workspace or project ID can’t be empty, . or ..',
++});
+ 
+ /** A workspace made, with its look */
+ export function createWorkspace(id: string, look: WorkspaceLook): Promise<ChangeResult> {
+@@ -108,6 +111,44 @@ export function addKnownProject(id: string, from: string, project: string): Prom
+   });
+ }
+ 
++/** What adding a folder came to: added (or there already), or a folder with no project yet, which can be set up */
++export type FolderAdded =
++  { ok: true; setUp: false } | { ok: true; setUp: true; folder: string } | { ok: false; message: string };
++
++const appsOnly = (): { ok: false; message: string } => ({ ok: false, message: 'A folder is added in the atm app.' });
++
++/** The folder at `path` (absolute) added to workspace `id`, the app's only: its project, or, for a folder with no
++ * project yet, `setUp` with the folder, for the page to ask before setting one up there */
++export async function addFolder(id: string, path: string): Promise<FolderAdded> {
++  if (!inApp) return appsOnly();
++  if (dotted(id)) return refused();
++  const result = await send({
++    command: 'add_workspace_project',
++    args: { workspace: id, from: { kind: 'folder', path } },
++    method: 'POST',
++    resource: '',
++    body: {},
++  });
++  if (!result.ok) return result;
++  if (result.body.result === 'no_project')
++    return { ok: true, setUp: true, folder: typeof result.body.folder === 'string' ? result.body.folder : path };
++  return { ok: true, setUp: false };
++}
++
++/** A project set up in the folder at `path` (`atm db init` there), then added to workspace `id`: the app's only, after
++ * the page's confirmation naming the folder */
++export function setUpFolder(id: string, path: string): Promise<ChangeResult> {
++  if (!inApp) return Promise.resolve(appsOnly());
++  if (dotted(id)) return Promise.resolve(refused());
++  return send({
++    command: 'set_up_workspace_project',
++    args: { workspace: id, path },
++    method: 'POST',
++    resource: '',
++    body: {},
++  });
++}
++
+ /** A project, by its ID, removed from workspace `id` only; its folder and tasks stay */
+ export function removeProject(id: string, project: string): Promise<ChangeResult> {
+   if (dotted(id, project)) return Promise.resolve(refused());
+diff --git a/dashboard/src/lib/ui/Dialog.svelte b/dashboard/src/lib/ui/Dialog.svelte
+index cc9db07f..545dacd2 100644
+--- a/dashboard/src/lib/ui/Dialog.svelte
++++ b/dashboard/src/lib/ui/Dialog.svelte
+@@ -21,9 +21,14 @@
+      * scrolled, the title compacts, as the dashboard's title bar does.
+      */
+     scrollItem?: string;
++    /**
++     * Drawn at the end of the page's body rather than where it is written: for a dialog of a page in the main area
++     * (the Workspaces screen's, ATM-844), so nothing around that page can hide or clip it
++     */
++    portal?: boolean;
+   }
+ 
+-  let { id, title, open, onclose, children, scrollItem }: Props = $props();
++  let { id, title, open, onclose, children, scrollItem, portal = false }: Props = $props();
+ 
+   let closeButton = $state<HTMLButtonElement>();
+   /** The content has scrolled: the title compacts */
+@@ -31,6 +36,14 @@
+ </script>
+ 
+ <Dialog.Root {open} onOpenChange={(next) => !next && onclose()}>
++  {#if portal}
++    <Dialog.Portal>{@render overlay()}</Dialog.Portal>
++  {:else}
++    {@render overlay()}
++  {/if}
++</Dialog.Root>
++
++{#snippet overlay()}
+   <Dialog.Overlay forceMount>
+     {#snippet child({ props })}
+       <div {...props} class="detail-overlay" class:open id="{id}-overlay">
+@@ -67,4 +80,4 @@
+       </div>
+     {/snippet}
+   </Dialog.Overlay>
+-</Dialog.Root>
++{/snippet}
+diff --git a/dashboard/src/lib/workspace-screen.ts b/dashboard/src/lib/workspace-screen.ts
+index 10669104..d73db407 100644
+--- a/dashboard/src/lib/workspace-screen.ts
++++ b/dashboard/src/lib/workspace-screen.ts
+@@ -31,6 +31,13 @@ export function draftProblem(name: string, workspaces: readonly WorkspaceEntry[]
+   return null;
+ }
+ 
++/** The icons a workspace's mark can be picked from, one click each (its initial is the mark without one) */
++export const WORKSPACE_ICONS = [
++  '💼', '🏠', '🧪', '🚀', '📚', '🎨', '🔧', '🌱',
++  '🔬', '🎮', '🎵', '📦', '🧭', '⭐', '🔥', '💡',
++  '🏢', '🧩', '📝', '🌍', '🐛', '🎯', '📁', '🤖',
++] as const; // prettier-ignore
++
+ /** The color a new workspace is suggested: the first no workspace has, else the first */
+ export function firstUnusedColor(workspaces: readonly WorkspaceEntry[]): string {
+   const used = new Set(workspaces.map((w) => w.color));
+diff --git a/dashboard/src/lib/workspaces/WorkspaceAddProject.svelte b/dashboard/src/lib/workspaces/WorkspaceAddProject.svelte
+new file mode 100644
+index 00000000..f9a0911f
+--- /dev/null
++++ b/dashboard/src/lib/workspaces/WorkspaceAddProject.svelte
+@@ -0,0 +1,191 @@
++<script lang="ts">
++  // Add project… on the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): one menu with two ways in.
++  // A project atm knows (another workspace lists it), in the app and the browser; a folder, by its path, in the app
++  // only: a folder with no project yet is set up only after a confirmation naming it.
++  import { Popover } from 'bits-ui';
++  import { untrack } from 'svelte';
++  import { inApp } from '../api/http';
++  import { addFolder, addKnownProject, setUpFolder } from '../api/workspace-changes';
++  import Icon from '../ui/Icon.svelte';
++  import type { KnownProject } from '../workspace-screen';
++
++  let {
++    workspace,
++    known,
++    opened = false,
++    onchanged,
++  }: {
++    /** The workspace's ID */
++    workspace: string;
++    /** The projects atm knows that it doesn't list */
++    known: readonly KnownProject[];
++    /** Open as the screen shows (its address's `&add`) */
++    opened?: boolean;
++    /** A change made, or refused */
++    onchanged: (result: { ok: true } | { ok: false; message: string }) => Promise<void>;
++  } = $props();
++
++  let open = $state(untrack(() => opened));
++  let path = $state('');
++  /** The folder with no project yet, waiting for the user's word to set one up */
++  let setUp = $state<string | null>(null);
++  let problem = $state<string | null>(null);
++  let busy = $state(false);
++
++  async function addKnown(project: KnownProject) {
++    await onchanged(await addKnownProject(workspace, project.workspace, project.id));
++  }
++
++  async function addPath() {
++    const folder = path.trim();
++    if (!folder || busy) return;
++    busy = true;
++    const added = await addFolder(workspace, folder);
++    busy = false;
++    if (!added.ok) {
++      problem = added.message;
++      return;
++    }
++    problem = null;
++    if (added.setUp) {
++      setUp = added.folder;
++      return;
++    }
++    path = '';
++    await onchanged({ ok: true });
++  }
++
++  async function confirmSetUp(folder: string) {
++    busy = true;
++    const made = await setUpFolder(workspace, folder);
++    busy = false;
++    setUp = null;
++    if (made.ok) path = '';
++    else problem = made.message;
++    await onchanged(made);
++  }
++</script>
++
++<Popover.Root
++  bind:open
++  onOpenChange={(next) => {
++    if (!next) setUp = problem = null;
++  }}
++>
++  <Popover.Trigger>
++    {#snippet child({ props })}
++      <button {...props} class="workspace-button primary" id="workspace-add"
++        ><Icon name="plus" size={14} /> Add project</button
++      >
++    {/snippet}
++  </Popover.Trigger>
++  <Popover.Portal>
++    <Popover.Content role="dialog" aria-label="Add a project" side="bottom" align="end" sideOffset={6}>
++      {#snippet child({ props, wrapperProps })}
++        <div {...wrapperProps}>
++          <div {...props} class="menu workspace-add-menu" id="workspace-add-panel">
++            <span class="menu-label">A project atm knows</span>
++            {#if known.length}
++              <ul class="workspace-known">
++                {#each known as project (project.path)}
++                  <li>
++                    <button class="workspace-known-project" data-id={project.id} onclick={() => void addKnown(project)}>
++                      <span class="workspace-project-name">{project.name}</span>
++                      <span class="workspace-project-path">{project.path}</span>
++                    </button>
++                  </li>
++                {/each}
++              </ul>
++            {:else}
++              <p class="menu-note" id="workspace-known-none">Every project atm knows is in this workspace.</p>
++            {/if}
++            <span class="menu-label">A folder</span>
++            {#if !inApp}
++              <p class="menu-note" id="workspace-folder-app">A folder is added in the atm app.</p>
++            {:else if setUp}
++              {@const folder = setUp}
++              <div class="workspace-set-up" id="workspace-set-up" role="group" aria-label="Set up a project">
++                <p>
++                  {folder} has no atm project yet. Set one up there? atm adds its
++                  <code>.agentic-task-manager</code> folder; nothing else in the folder changes.
++                </p>
++                <div class="workspace-actions">
++                  <button class="workspace-button" onclick={() => (setUp = null)}>Cancel</button>
++                  <button
++                    class="workspace-button primary"
++                    id="workspace-set-up-confirm"
++                    disabled={busy}
++                    onclick={() => void confirmSetUp(folder)}>Set up</button
++                  >
++                </div>
++              </div>
++            {:else}
++              <form
++                class="workspace-folder"
++                onsubmit={(e) => {
++                  e.preventDefault();
++                  void addPath();
++                }}
++              >
++                <input
++                  id="workspace-folder-path"
++                  bind:value={path}
++                  placeholder="/path/to/the/folder"
++                  aria-label="The folder’s path"
++                  spellcheck="false"
++                  autocomplete="off"
++                />
++                <button type="submit" class="workspace-button" id="workspace-folder-add" disabled={!path.trim() || busy}
++                  ><Icon name="folder" size={14} /> Add</button
++                >
++              </form>
++            {/if}
++            {#if problem}<p class="workspace-problem" role="alert">{problem}</p>{/if}
++          </div>
++        </div>
++      {/snippet}
++    </Popover.Content>
++  </Popover.Portal>
++</Popover.Root>
++
++<style>
++  /* Placed by Bits UI's wrapper under its button */
++  .workspace-add-menu {
++    position: static;
++    width: 420px;
++    max-height: 70vh;
++    overflow-y: auto;
++  }
++  .workspace-known {
++    display: flex;
++    flex-direction: column;
++    gap: var(--space-1);
++    list-style: none;
++    margin: 0;
++    padding: 0;
++  }
++  .workspace-folder {
++    display: flex;
++    gap: var(--space-3);
++  }
++  .workspace-folder input {
++    background: var(--bg);
++    border: 1px solid var(--border);
++    border-radius: var(--radius-md);
++    color: var(--text);
++    flex: 1;
++    font-family: var(--font-mono);
++    font-size: var(--text-xs);
++    min-width: 0;
++    padding: var(--space-3) var(--space-4);
++  }
++  .workspace-folder input:focus {
++    border-color: var(--accent);
++    outline: none;
++  }
++  .workspace-set-up p {
++    font-size: var(--text-sm);
++    margin: 0;
++    overflow-wrap: anywhere;
++  }
++</style>
+diff --git a/dashboard/src/lib/workspaces/WorkspaceDraft.svelte b/dashboard/src/lib/workspaces/WorkspaceDraft.svelte
+index b78b97db..76371d06 100644
+--- a/dashboard/src/lib/workspaces/WorkspaceDraft.svelte
++++ b/dashboard/src/lib/workspaces/WorkspaceDraft.svelte
+@@ -1,24 +1,25 @@
+ <script lang="ts">
+-  // A new workspace (ATM-844, docs/workspaces-sidebar-design.md §5.1.1): unsaved until Create. The name is required and
+-  // unique; the icon is its initial until an emoji is given, the color the first no workspace has; projects atm knows
+-  // are optional. Create makes it, adds the projects picked, and makes it this window's; Cancel, or leaving the
+-  // screen, drops it.
++  // A new workspace (ATM-844, docs/workspaces-sidebar-design.md §5.1.1), laid out as a workspace is: unsaved until
++  // Create. The name, in the title's place, is required and unique; its mark is its initial on the first color no
++  // workspace has until others are picked (a click on it); projects atm knows are optional, picked by a click on their
++  // card. Create makes it, adds the projects picked, and makes it this window's; Cancel, or leaving the screen, drops
++  // it.
+   import { onMount } from 'svelte';
+   import { addKnownProject, createWorkspace, loadMembers, type WorkspaceMember } from '../api/workspace-changes';
+   import { workspacesPage } from '../address';
+   import { navigate } from '../navigation';
+-  import { WORKSPACE_COLORS } from '../project-colors';
+   import { focusOnShow } from '../reviews/focus';
+   import { dashboard } from '../state.svelte';
+-  import WorkspaceMark from '../ui/WorkspaceMark.svelte';
++  import Icon from '../ui/Icon.svelte';
+   import { draftProblem, firstUnusedColor, knownElsewhere, workspaceId } from '../workspace-screen';
+   import { makeActive } from './active';
++  import WorkspaceLookPicker from './WorkspaceLookPicker.svelte';
+ 
+   let name = $state('');
+   let icon = $state('');
+   /** The color picked; until then the first unused, as the workspaces are read */
+-  let picked_color = $state<string | null>(null);
+-  const color = $derived(picked_color ?? firstUnusedColor(dashboard.workspaces));
++  let pickedColor = $state<string | null>(null);
++  const color = $derived(pickedColor ?? firstUnusedColor(dashboard.workspaces));
+   let picked = $state<string[]>([]);
+   let busy = $state(false);
+   let refused = $state<string | null>(null);
+@@ -42,12 +43,14 @@
+       '',
+     ),
+   );
++  const toggle = (path: string) =>
++    (picked = picked.includes(path) ? picked.filter((p) => p !== path) : [...picked, path]);
+ 
+   async function create() {
+     touched = true;
+     if (problem || busy) return;
+     busy = true;
+-    const look = { name: name.trim(), color, ...(icon.trim() ? { icon: icon.trim() } : {}) };
++    const look = { name: name.trim(), color, ...(icon ? { icon } : {}) };
+     const made = await createWorkspace(id, look);
+     if (!made.ok) {
+       refused = made.message;
+@@ -67,7 +70,7 @@
+ </script>
+ 
+ <form
+-  class="workspace-draft"
++  class="workspace-editor workspace-draft"
+   id="workspace-draft"
+   aria-label="New workspace"
+   onsubmit={(e) => {
+@@ -75,70 +78,76 @@
+     void create();
+   }}
+ >
+-  <h1 class="workspace-title">
+-    <WorkspaceMark workspace={{ id: id || '?', projects: 0, name: name.trim() || undefined, icon, color }} size={28} />
+-    New workspace
+-  </h1>
+-  <section class="workspace-section" aria-label="Look">
+-    <h2>Look</h2>
+-    <div class="workspace-look">
+-      <label>
+-        <span>Name</span>
+-        <input
+-          id="workspace-draft-name"
+-          bind:value={name}
+-          oninput={() => (touched = true)}
+-          placeholder="Name"
+-          required
+-          maxlength="64"
+-          {@attach focusOnShow}
+-        />
+-      </label>
+-      <label>
+-        <span>Icon</span>
+-        <input id="workspace-draft-icon" bind:value={icon} placeholder="An emoji" maxlength="16" />
+-      </label>
+-      <label>
+-        <span>Color</span>
+-        <select
+-          id="workspace-draft-color"
+-          value={color}
+-          onchange={(e) => (picked_color = (e.currentTarget as HTMLSelectElement).value)}
+-        >
+-          {#each WORKSPACE_COLORS as c (c)}<option value={c}>{c[0].toUpperCase() + c.slice(1)}</option>{/each}
+-        </select>
+-      </label>
++  <header class="workspace-head">
++    <WorkspaceLookPicker
++      id="workspace-draft-look"
++      workspace={{ id: id || '?', projects: 0, name: name.trim() || undefined, icon: icon || undefined, color }}
++      onpick={(look) => {
++        if (look.icon !== undefined) icon = look.icon;
++        if (look.color !== undefined) pickedColor = look.color;
++      }}
++    />
++    <div class="workspace-head-text">
++      <input
++        class="workspace-title-input"
++        id="workspace-draft-name"
++        bind:value={name}
++        oninput={() => (touched = true)}
++        placeholder="New workspace’s name"
++        aria-label="Its name"
++        required
++        maxlength="64"
++        {@attach focusOnShow}
++      />
++      {#if touched && problem}
++        <p class="workspace-problem" id="workspace-draft-problem" role="alert">{problem}</p>
++      {:else}
++        <p class="workspace-sub">
++          Not saved yet{#if picked.length}: {picked.length} project{picked.length === 1 ? '' : 's'} picked{/if}
++        </p>
++      {/if}
+     </div>
+-    {#if touched && problem}<p class="workspace-problem" id="workspace-draft-problem" role="alert">{problem}</p>{/if}
+-  </section>
++    <div class="workspace-head-actions">
++      <button
++        type="button"
++        class="workspace-button"
++        id="workspace-draft-cancel"
++        onclick={() => navigate(workspacesPage({ selected: dashboard.workspace }), { replace: true })}>Cancel</button
++      >
++      <button type="submit" class="workspace-button primary" id="workspace-draft-create" disabled={!!problem || busy}
++        >Create</button
++      >
++    </div>
++  </header>
++  {#if refused}<p class="workspace-problem" role="alert">{refused}</p>{/if}
++
+   <section class="workspace-section" aria-label="Projects">
+-    <h2>Projects <span class="workspace-count">{picked.length}</span></h2>
++    <div class="workspace-section-head">
++      <h2>Projects <span class="workspace-count">{picked.length}</span></h2>
++    </div>
+     {#if known.length}
+-      <ul class="workspace-pick">
++      <p class="workspace-sub">Pick the projects it starts with, or add them later.</p>
++      <ul class="workspace-projects" id="workspace-pick">
+         {#each known as project (project.path)}
+-          <li>
+-            <label>
+-              <input type="checkbox" value={project.path} bind:group={picked} />
+-              <span class="workspace-project-name">{project.name}</span>
+-              <span class="workspace-project-path">{project.path}</span>
+-            </label>
++          <li class="workspace-project pickable" class:picked={picked.includes(project.path)}>
++            <button
++              type="button"
++              class="workspace-pick"
++              data-id={project.id}
++              aria-pressed={picked.includes(project.path)}
++              onclick={() => toggle(project.path)}
++            >
++              <span class="workspace-project-top">
++                <Icon name={picked.includes(project.path) ? 'circle-check' : 'folder'} size={16} />
++                <span class="workspace-project-name">{project.name}</span>
++              </span>
++              <span class="workspace-project-path" title={project.path}>{project.path}</span>
++            </button>
+           </li>
+         {/each}
+       </ul>
+     {:else}
+-      <p class="workspace-muted">No projects yet. Add them now or later.</p>
++      <p class="workspace-empty">No projects yet. Add them once it is made.</p>
+     {/if}
+   </section>
+-  {#if refused}<p class="workspace-problem" role="alert">{refused}</p>{/if}
+-  <div class="workspace-actions">
+-    <button
+-      type="button"
+-      class="workspace-button"
+-      id="workspace-draft-cancel"
+-      onclick={() => navigate(workspacesPage({ selected: dashboard.workspace }), { replace: true })}>Cancel</button
+-    >
+-    <button type="submit" class="workspace-button primary" id="workspace-draft-create" disabled={!!problem || busy}
+-      >Create</button
+-    >
+-  </div>
+ </form>
+diff --git a/dashboard/src/lib/workspaces/WorkspaceEditor.svelte b/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
+index 0be427f7..3afa9dcf 100644
+--- a/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
++++ b/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
+@@ -1,13 +1,12 @@
+ <script lang="ts">
+-  // A workspace on the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): Make active (as the
+-  // switcher), its look (name, icon, color: each saved as it changes), its projects (each removable; a missing one
+-  // marked), Add project… (a project atm knows, from another workspace), Remove missing projects (the app's), and
+-  // Delete workspace… (never `default`). Remove and Delete confirm first, saying folders and tasks stay; they close the
+-  // workspace's tabs in this window, the pinned ones too once the user has agreed.
++  // A workspace on the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1). Its head: its mark (a
++  // click picks its icon and color), its name (the pen edits it in place), Make active (as the switcher) and Delete…
++  // (never `default`). Below, its projects as cards (each removable; a missing one marked), Add project (a project atm
++  // knows, or a folder in the app) and Remove missing projects (the app's). Each change is saved as it is made. Remove
++  // and Delete confirm first, saying folders and tasks stay; they close the workspace's tabs in this window.
+   import { onMount, untrack } from 'svelte';
+   import { inApp } from '../api/http';
+   import {
+-    addKnownProject,
+     deleteWorkspace,
+     editWorkspace,
+     loadMembers,
+@@ -20,14 +19,15 @@
+   import { appTabs } from '../app-tabs.svelte';
+   import type { WorkspaceEntry } from '../load';
+   import { navigate } from '../navigation';
+-  import { WORKSPACE_COLORS } from '../project-colors';
+   import { dashboard } from '../state.svelte';
+   import { tabActions } from '../tab-actions';
+   import Dialog from '../ui/Dialog.svelte';
+   import Icon from '../ui/Icon.svelte';
+-  import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
++  import { workspaceName } from '../ui/WorkspaceMark.svelte';
+   import { closingTabs, knownElsewhere } from '../workspace-screen';
+   import { makeActive } from './active';
++  import WorkspaceAddProject from './WorkspaceAddProject.svelte';
++  import WorkspaceLookPicker from './WorkspaceLookPicker.svelte';
+ 
+   let { workspace, adding = false }: { workspace: WorkspaceEntry; adding?: boolean } = $props();
+ 
+@@ -44,7 +44,6 @@
+     ),
+   );
+   let problem = $state<string | null>(null);
+-  let addOpen = $state(untrack(() => adding));
+ 
+   /** Every workspace's members: this one's, and those another could add from */
+   async function readMembers() {
+@@ -60,14 +59,24 @@
+     await readMembers();
+   }
+ 
+-  // The look: each field saved as it changes (the name on leaving the box, or Enter)
+-  let name = $state(untrack(() => workspace.name ?? ''));
+-  let icon = $state(untrack(() => workspace.icon ?? ''));
+-  let color = $state(untrack(() => workspace.color ?? ''));
+   async function saveLook(look: WorkspaceLook) {
+     await changed(await editWorkspace(id, look));
+   }
+ 
++  // The name, edited in place: Enter or leaving the box saves it, Escape leaves it as it was
++  let renaming = $state(false);
++  let name = $state('');
++  function rename() {
++    name = workspace.name ?? '';
++    renaming = true;
++  }
++  async function saveName() {
++    if (!renaming) return;
++    renaming = false;
++    const next = name.trim();
++    if (next !== (workspace.name ?? '')) await saveLook({ name: next });
++  }
++
+   // The confirmations: a project's removal, the workspace's deletion
+   let removing = $state<WorkspaceMember | null>(null);
+   let deleting = $state(false);
+@@ -103,132 +112,116 @@
+     }
+     closeTabs();
+     await dashboard.reloadWorkspaces();
+-    // The screen stays, on the workspace shown (another, when it was this one)
+-    const next = active ? 'default' : dashboard.workspace;
+-    if (active) makeActive(next);
+-    else navigate(workspacesPage({ selected: next }), { replace: true });
++    // The screen stays, on the workspace shown (`default`, when it was this one)
++    if (active) makeActive('default');
++    else navigate(workspacesPage({ selected: dashboard.workspace }), { replace: true });
+   }
++
++  const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+ </script>
+ 
+ <article class="workspace-editor" id="workspace-editor" data-id={id}>
+-  <header class="workspace-header">
+-    <h1 class="workspace-title"><WorkspaceMark {workspace} size={28} /> {workspaceName(workspace)}</h1>
+-    <button
+-      class="workspace-button"
+-      id="workspace-make-active"
+-      disabled={active}
+-      title={active ? 'This window shows it' : 'Show it in this window'}
+-      onclick={() => makeActive(id)}>{active ? 'Active' : 'Make active'}</button
+-    >
+-  </header>
+-  {#if problem}<p class="workspace-problem" role="alert">{problem}</p>{/if}
+-
+-  <section class="workspace-section" aria-label="Look">
+-    <h2>Look</h2>
+-    <div class="workspace-look">
+-      <label>
+-        <span>Name</span>
++  <header class="workspace-head">
++    <WorkspaceLookPicker {workspace} onpick={(look) => void saveLook(look)} />
++    <div class="workspace-head-text">
++      {#if renaming}
+         <input
++          class="workspace-title-input"
+           id="workspace-name"
+           bind:value={name}
+           placeholder={id}
+           maxlength="64"
+-          onchange={() => void saveLook({ name: name.trim() })}
+-        />
+-      </label>
+-      <label>
+-        <span>Icon</span>
+-        <input
+-          id="workspace-icon"
+-          bind:value={icon}
+-          placeholder="An emoji"
+-          maxlength="16"
+-          onchange={() => void saveLook({ icon: icon.trim() })}
++          aria-label="Its name"
++          {@attach (box: HTMLInputElement) => {
++            box.focus();
++            box.select();
++          }}
++          onblur={() => void saveName()}
++          onkeydown={(e) => {
++            if (e.key === 'Enter') void saveName();
++            else if (e.key === 'Escape') {
++              e.preventDefault();
++              renaming = false;
++            }
++          }}
+         />
+-      </label>
+-      <label>
+-        <span>Color</span>
+-        <select id="workspace-color" bind:value={color} onchange={() => void saveLook({ color })}>
+-          <option value="">None</option>
+-          {#each WORKSPACE_COLORS as c (c)}<option value={c}>{c[0].toUpperCase() + c.slice(1)}</option>{/each}
+-        </select>
+-      </label>
++      {:else}
++        <h1 class="workspace-title">
++          <span class="workspace-title-name">{workspaceName(workspace)}</span>
++          <button
++            class="workspace-icon-button"
++            id="workspace-rename"
++            title="Rename"
++            aria-label="Rename {workspaceName(workspace)}"
++            onclick={rename}><Icon name="pencil" size={14} /></button
++          >
++        </h1>
++      {/if}
++      <p class="workspace-sub">
++        {plural(own.length, 'project')}{#if missing.length}, {missing.length} missing{/if}{#if active}<span
++            class="workspace-active-badge">Active in this window</span
++          >{/if}
++      </p>
+     </div>
+-  </section>
++    <div class="workspace-head-actions">
++      {#if !active}
++        <button class="workspace-button" id="workspace-make-active" onclick={() => makeActive(id)}>Make active</button>
++      {/if}
++      {#if id !== 'default'}
++        <button
++          class="workspace-button danger quiet"
++          id="workspace-delete"
++          title="Delete this workspace; its projects stay"
++          onclick={() => (deleting = true)}><Icon name="trash-2" size={14} /> Delete…</button
++        >
++      {/if}
++    </div>
++  </header>
++  {#if problem}<p class="workspace-problem" role="alert">{problem}</p>{/if}
+ 
+   <section class="workspace-section" aria-label="Projects">
+-    <h2>Projects <span class="workspace-count" id="workspace-project-count">{own.length}</span></h2>
++    <div class="workspace-section-head">
++      <h2>Projects <span class="workspace-count" id="workspace-project-count">{own.length}</span></h2>
++      <div class="workspace-head-actions">
++        {#if missing.length}
++          <button
++            class="workspace-button"
++            id="workspace-prune"
++            disabled={!inApp}
++            title={inApp ? 'Remove the projects whose folder is gone' : 'In the app, or with atm workspace prune'}
++            onclick={async () => await changed(await pruneWorkspace(id))}>Remove missing</button
++          >
++        {/if}
++        <WorkspaceAddProject workspace={id} {known} opened={adding} onchanged={changed} />
++      </div>
++    </div>
+     {#if own.length}
+       <ul class="workspace-projects" id="workspace-projects">
+         {#each own as member (member.id)}
+-          <li class:missing={member.missing} data-id={member.id}>
+-            <span class="workspace-project-name">{member.name}</span>
+-            <span class="workspace-project-path">{member.path}</span>
+-            {#if member.missing}<span class="workspace-missing">missing</span>{/if}
+-            <button
+-              class="workspace-remove"
+-              aria-label="Remove {member.name} from {workspaceName(workspace)}"
+-              title="Remove it from this workspace"
+-              onclick={() => (removing = member)}><Icon name="x" size={13} /></button
+-            >
++          <li class="workspace-project" class:missing={member.missing} data-id={member.id}>
++            <div class="workspace-project-top">
++              <Icon name="folder" size={16} />
++              <span class="workspace-project-name">{member.name}</span>
++              {#if member.missing}<span class="workspace-missing">missing</span>{/if}
++              <button
++                class="workspace-remove"
++                aria-label="Remove {member.name} from {workspaceName(workspace)}"
++                title="Remove it from this workspace"
++                onclick={() => (removing = member)}><Icon name="x" size={14} /></button
++              >
++            </div>
++            <span class="workspace-project-path" title={member.path}>{member.path}</span>
+           </li>
+         {/each}
+       </ul>
+     {:else}
+-      <p class="workspace-muted">No projects yet.</p>
+-    {/if}
+-    <div class="workspace-actions start">
+-      <button
+-        class="workspace-button primary"
+-        id="workspace-add"
+-        aria-expanded={addOpen}
+-        onclick={() => (addOpen = !addOpen)}><Icon name="plus" size={14} /> Add project…</button
+-      >
+-      {#if missing.length}
+-        <button
+-          class="workspace-button"
+-          id="workspace-prune"
+-          disabled={!inApp}
+-          title={inApp ? 'Remove the projects whose folder is gone' : 'In the app, or with atm workspace prune'}
+-          onclick={async () => await changed(await pruneWorkspace(id))}>Remove missing projects</button
+-        >
+-      {/if}
+-    </div>
+-    {#if addOpen}
+-      <div class="workspace-add-panel" id="workspace-add-panel" role="group" aria-label="Add a project">
+-        <h3>A project atm knows</h3>
+-        {#if known.length}
+-          <ul class="workspace-known">
+-            {#each known as project (project.path)}
+-              <li>
+-                <button
+-                  class="workspace-known-project"
+-                  data-id={project.id}
+-                  onclick={async () => await changed(await addKnownProject(id, project.workspace, project.id))}
+-                >
+-                  <span class="workspace-project-name">{project.name}</span>
+-                  <span class="workspace-project-path">{project.path}</span>
+-                </button>
+-              </li>
+-            {/each}
+-          </ul>
+-        {:else}
+-          <p class="workspace-muted">Every project atm knows is here already.</p>
+-        {/if}
+-      </div>
++      <p class="workspace-empty">No projects yet. Add one atm knows, or a folder.</p>
+     {/if}
+   </section>
+-
+-  {#if id !== 'default'}
+-    <section class="workspace-section danger" aria-label="Delete">
+-      <button class="workspace-button danger" id="workspace-delete" onclick={() => (deleting = true)}
+-        >Delete workspace…</button
+-      >
+-    </section>
+-  {/if}
+ </article>
+ 
+ <Dialog
++  portal
+   id="workspace-remove"
+   title="Remove {removing?.name ?? ''}?"
+   open={!!removing}
+@@ -250,14 +243,15 @@
+ </Dialog>
+ 
+ <Dialog
+-  id="workspace-delete"
++  portal
++  id="workspace-delete-dialog"
+   title="Delete {workspaceName(workspace)}?"
+   open={deleting}
+   onclose={() => (deleting = false)}
+ >
+   <p>
+-    It lists {own.length} project{own.length === 1 ? '' : 's'}. They stay in their folders, with their tasks, and in the
+-    other workspaces that list them.{tabsNote()}
++    It lists {plural(own.length, 'project')}. They stay in their folders, with their tasks, and in the other workspaces
++    that list them.{tabsNote()}
+   </p>
+   <div class="workspace-actions">
+     <button class="workspace-button" onclick={() => (deleting = false)}>Cancel</button>
+diff --git a/dashboard/src/lib/workspaces/WorkspaceLookPicker.svelte b/dashboard/src/lib/workspaces/WorkspaceLookPicker.svelte
+new file mode 100644
+index 00000000..497e49bf
+--- /dev/null
++++ b/dashboard/src/lib/workspaces/WorkspaceLookPicker.svelte
+@@ -0,0 +1,163 @@
++<script lang="ts">
++  // A workspace's mark on the Workspaces screen (ATM-844), a button: a click shows its colors and icons, and a click on
++  // one picks it (`onpick`), the menu staying open for the other. Its initial is the mark without an icon; no color
++  // shows it neutral.
++  import { Popover } from 'bits-ui';
++  import type { WorkspaceEntry } from '../load';
++  import { WORKSPACE_COLORS, workspaceColor } from '../project-colors';
++  import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
++  import { WORKSPACE_ICONS } from '../workspace-screen';
++
++  let {
++    workspace,
++    onpick,
++    id = 'workspace-look',
++    size = 48,
++  }: {
++    workspace: WorkspaceEntry;
++    onpick: (look: { icon?: string; color?: string }) => void;
++    /** Prefix for the IDs: `<id>-trigger`, `<id>-menu` */
++    id?: string;
++    size?: number;
++  } = $props();
++
++  let open = $state(false);
++  const initial = $derived([...workspaceName(workspace)][0]?.toUpperCase() || '?');
++  const capital = (c: string) => c[0].toUpperCase() + c.slice(1);
++</script>
++
++<Popover.Root bind:open>
++  <Popover.Trigger>
++    {#snippet child({ props })}
++      <button
++        {...props}
++        class="workspace-look-trigger"
++        id="{id}-trigger"
++        title="Its icon and color"
++        aria-label="Icon and color of {workspaceName(workspace)}"
++      >
++        <WorkspaceMark {workspace} {size} />
++      </button>
++    {/snippet}
++  </Popover.Trigger>
++  <Popover.Portal>
++    <Popover.Content role="dialog" aria-label="Icon and color" side="bottom" align="start" sideOffset={6}>
++      {#snippet child({ props, wrapperProps })}
++        <div {...wrapperProps}>
++          <div {...props} class="menu workspace-look-menu" id="{id}-menu">
++            <span class="menu-label">Color</span>
++            <div class="workspace-swatches" role="group" aria-label="Color">
++              {#each ['', ...WORKSPACE_COLORS] as color (color)}
++                <button
++                  class="workspace-swatch"
++                  class:none={!color}
++                  data-color={color}
++                  style:--swatch={workspaceColor(color)}
++                  aria-label={color ? capital(color) : 'No color'}
++                  title={color ? capital(color) : 'No color'}
++                  aria-pressed={(workspace.color ?? '') === color}
++                  onclick={() => onpick({ color })}
++                ></button>
++              {/each}
++            </div>
++            <span class="menu-label">Icon</span>
++            <div class="workspace-icons" role="group" aria-label="Icon">
++              <button
++                class="workspace-icon-choice initial"
++                data-icon=""
++                aria-label="Its initial"
++                title="Its initial"
++                aria-pressed={!workspace.icon}
++                onclick={() => onpick({ icon: '' })}>{initial}</button
++              >
++              {#each WORKSPACE_ICONS as icon (icon)}
++                <button
++                  class="workspace-icon-choice"
++                  data-icon={icon}
++                  aria-label={icon}
++                  aria-pressed={workspace.icon === icon}
++                  onclick={() => onpick({ icon })}>{icon}</button
++                >
++              {/each}
++            </div>
++          </div>
++        </div>
++      {/snippet}
++    </Popover.Content>
++  </Popover.Portal>
++</Popover.Root>
++
++<style>
++  .workspace-look-trigger {
++    background: none;
++    border: 1px solid transparent;
++    border-radius: var(--radius-md);
++    cursor: pointer;
++    display: inline-flex;
++    padding: var(--space-1);
++  }
++  .workspace-look-trigger:hover,
++  .workspace-look-trigger[aria-expanded='true'] {
++    border-color: var(--accent);
++  }
++  /* Placed by Bits UI's wrapper under its button */
++  .workspace-look-menu {
++    position: static;
++    width: 280px;
++  }
++  .workspace-swatches,
++  .workspace-icons {
++    display: grid;
++    gap: var(--space-2);
++  }
++  .workspace-swatches {
++    grid-template-columns: repeat(9, 1fr);
++  }
++  .workspace-icons {
++    grid-template-columns: repeat(7, 1fr);
++  }
++  .workspace-swatch {
++    aspect-ratio: 1;
++    background: var(--swatch);
++    border: 2px solid transparent;
++    border-radius: var(--radius-pill);
++    cursor: pointer;
++    outline: 1px solid color-mix(in srgb, var(--text) 15%, transparent);
++    padding: 0;
++  }
++  .workspace-swatch.none {
++    background: linear-gradient(
++      135deg,
++      var(--surface) 45%,
++      var(--text-muted) 45%,
++      var(--text-muted) 55%,
++      var(--surface) 55%
++    );
++  }
++  .workspace-swatch[aria-pressed='true'] {
++    border-color: var(--surface);
++    outline: 2px solid var(--accent);
++  }
++  .workspace-icon-choice {
++    aspect-ratio: 1;
++    background: none;
++    border: 1px solid transparent;
++    border-radius: var(--radius-md);
++    color: var(--text);
++    cursor: pointer;
++    font-size: var(--text-xl);
++    line-height: 1;
++    padding: 0;
++  }
++  .workspace-icon-choice.initial {
++    font-size: var(--text-sm);
++    font-weight: 600;
++  }
++  .workspace-icon-choice:hover {
++    background: var(--surface2);
++  }
++  .workspace-icon-choice[aria-pressed='true'] {
++    border-color: var(--accent);
++    background: color-mix(in srgb, var(--accent) 14%, transparent);
++  }
++</style>
+diff --git a/dashboard/src/lib/workspaces/WorkspacesPage.svelte b/dashboard/src/lib/workspaces/WorkspacesPage.svelte
+index 87f4b0d6..1f1504dc 100644
+--- a/dashboard/src/lib/workspaces/WorkspacesPage.svelte
++++ b/dashboard/src/lib/workspaces/WorkspacesPage.svelte
+@@ -82,12 +82,14 @@
+             onclick={() => select(workspace.id)}
+             onkeydown={(e) => onkeydown(e, workspace.id)}
+           >
+-            <WorkspaceMark {workspace} size={20} />
+-            <span class="workspace-row-name">{workspaceName(workspace)}</span>
+-            <span class="workspace-row-meta">
+-              {plural(workspace.projects)}{#if workspace.id === dashboard.workspace}<span class="workspace-active"
+-                  >active</span
+-                >{/if}
++            <WorkspaceMark {workspace} size={26} />
++            <span class="workspace-row-text">
++              <span class="workspace-row-name">{workspaceName(workspace)}</span>
++              <span class="workspace-row-meta">
++                {plural(workspace.projects)}{#if workspace.id === dashboard.workspace}<span class="workspace-active"
++                    >active</span
++                  >{/if}
++              </span>
+             </span>
+           </button>
+         </li>
+@@ -95,8 +97,10 @@
+       {#if at.draft}
+         <li class="selected draft" id="workspace-draft-row">
+           <span class="workspace-row"
+-            ><span class="workspace-row-name">New workspace</span>
+-            <span class="workspace-row-meta">not saved</span></span
++            ><span class="workspace-row-text"
++              ><span class="workspace-row-name">New workspace</span>
++              <span class="workspace-row-meta">not saved</span></span
++            ></span
+           >
+         </li>
+       {/if}
+@@ -107,7 +111,7 @@
+       disabled={at.draft}
+       onclick={() => navigate(workspacesPage({ draft: true }))}><Icon name="plus" size={14} /> New workspace</button
+     >
+-    <p class="workspaces-hint">Drag a workspace to move it: the switcher shows them in this order.</p>
++    <p class="workspaces-hint">Drag a workspace, or Alt+↑/↓, to move it: the switcher shows them in this order.</p>
+   </nav>
+   <section class="workspaces-detail" aria-label="Workspace">
+     {#if problem}<p class="workspaces-problem" role="alert">{problem}</p>{/if}
+@@ -122,25 +126,35 @@
+ </div>
+ 
+ <style>
++  /* The whole main area: the list down its left side, the workspace taking the rest */
+   .workspaces-page {
+     display: grid;
+-    gap: var(--space-8);
+-    grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+-    margin: 0 auto;
+-    max-width: 1100px;
+-    padding: var(--space-8);
++    flex: 1;
++    grid-template-columns: 300px minmax(0, 1fr);
++    min-height: 0;
+   }
+   @media (max-width: 720px) {
+     .workspaces-page {
+       grid-template-columns: 1fr;
+     }
+   }
++  .workspaces-side {
++    background: color-mix(in srgb, var(--surface) 60%, transparent);
++    border-right: 1px solid var(--border);
++    display: flex;
++    flex-direction: column;
++    padding: var(--space-7) var(--space-5);
++  }
++  .workspaces-detail {
++    min-width: 0;
++    padding: var(--space-8) var(--space-9);
++  }
+   .workspaces-heading {
+-    font-size: var(--text-sm);
+-    margin: 0 0 var(--space-4);
+     color: var(--text-muted);
+-    text-transform: uppercase;
++    font-size: var(--text-xs);
+     letter-spacing: 0.04em;
++    margin: 0 var(--space-4) var(--space-4);
++    text-transform: uppercase;
+   }
+   .workspaces-list {
+     display: flex;
+@@ -154,9 +168,11 @@
+     border: 1px solid transparent;
+     border-radius: var(--radius-md);
+   }
+-  .workspaces-list li.selected {
++  .workspaces-list li:hover {
+     background: var(--surface2);
+-    border-color: var(--border);
++  }
++  .workspaces-list li.selected {
++    background: color-mix(in srgb, var(--accent) 14%, transparent);
+   }
+   .workspaces-list li.dragging {
+     opacity: 0.5;
+@@ -172,15 +188,19 @@
+     cursor: pointer;
+     display: flex;
+     font: inherit;
+-    gap: var(--space-3);
++    gap: var(--space-4);
+     padding: var(--space-3) var(--space-4);
+     text-align: left;
+     width: 100%;
+   }
+-  .workspace-row-name {
++  .workspace-row-text {
++    display: flex;
+     flex: 1;
+-    font-weight: 600;
++    flex-direction: column;
+     min-width: 0;
++  }
++  .workspace-row-name {
++    font-weight: 600;
+     overflow: hidden;
+     text-overflow: ellipsis;
+     white-space: nowrap;
+@@ -214,7 +234,8 @@
+   .workspaces-hint {
+     color: var(--text-muted);
+     font-size: var(--text-xs);
+-    margin: var(--space-4) 0 0;
++    margin: auto var(--space-4) 0;
++    padding-top: var(--space-6);
+   }
+   .workspaces-problem {
+     color: var(--red);
+diff --git a/dashboard/tests/e2e/workspaces-screen.spec.ts b/dashboard/tests/e2e/workspaces-screen.spec.ts
+index 47ab2fc4..86d95cfc 100644
+--- a/dashboard/tests/e2e/workspaces-screen.spec.ts
++++ b/dashboard/tests/e2e/workspaces-screen.spec.ts
+@@ -16,8 +16,11 @@ test.describe('the Workspaces screen', () => {
+     await name.fill('Work');
+     await expect(page.locator('#workspace-draft-problem')).toHaveText('There is a workspace called Work already.');
+     await name.fill('Side projects');
+-    await page.locator('#workspace-draft-icon').fill('🧪');
+-    await page.locator('.workspace-pick input').first().check();
++    // Its icon by a click on its mark, then on one
++    await page.locator('#workspace-draft-look-trigger').click();
++    await page.locator('#workspace-draft-look-menu [data-icon="🧪"]').click();
++    await page.keyboard.press('Escape');
++    await page.locator('.workspace-pick').first().click();
+     await page.locator('#workspace-draft-create').click();
+     await expect.poll(() => addressOf(page)).toBe('/w/side-projects/workspaces?w=side-projects');
+     const sent = tasksServer.workspaceChanges.map((c) => [c.method, c.path, c.body]);
+@@ -39,8 +42,11 @@ test.describe('the Workspaces screen', () => {
+     await openDashboard(page, tasksServer, 'standard');
+     await page.goto('/workspaces?w=work&add');
+     await expect(page.locator('#workspace-add-panel')).toBeVisible();
++    await expect(page.locator('#workspace-folder-app')).toHaveText('A folder is added in the atm app.');
+     await page.locator('.workspace-known-project').first().click();
+     await expect(page.locator('#workspace-projects li')).toHaveCount(1);
++    await expect(page.locator('#workspace-known-none')).toBeVisible();
++    await page.keyboard.press('Escape');
+     await expect(page.locator('#workspace-project-count')).toHaveText('1');
+     // Remove, on hover: asked first, saying its folder and tasks stay
+     const listed = page.locator('#workspace-projects li').first();
+@@ -55,26 +61,57 @@ test.describe('the Workspaces screen', () => {
+     ]);
+   });
+ 
+-  test('changes a workspace’s look, and deletes it after asking; default can’t be', async ({ page, tasksServer }) => {
++  test(
++    'changes a workspace’s look, and deletes it after asking; default can’t be',
++    { tag: '@webkit' },
++    async ({ page, tasksServer }) => {
++      tasksServer.workspaces(['work']);
++      await openDashboard(page, tasksServer, 'standard');
++      await page.goto('/workspaces?w=work');
++      // The name in place (the pen), the color by a click on the mark
++      await page.locator('#workspace-rename').click();
++      await page.locator('#workspace-name').fill('Office');
++      await page.locator('#workspace-name').press('Enter');
++      await expect(page.locator('.workspace-title-name')).toHaveText('Office');
++      await page.locator('#workspace-look-trigger').click();
++      await page.locator('#workspace-look-menu .workspace-swatch[data-color="green"]').click();
++      await expect(page.locator('#workspace-look-trigger .workspace-mark')).toHaveAttribute('data-color', 'green');
++      await page.keyboard.press('Escape');
++      await expect(page.locator('.workspace-row[data-id="work"] .workspace-row-name')).toHaveText('Office');
++      await page.locator('#workspace-delete').click();
++      await expect(page.locator('#workspace-delete-dialog-panel')).toBeVisible();
++      await expect(page.locator('#workspace-delete-dialog-panel')).toContainText('It lists 0 projects.');
++      await page.locator('#workspace-delete-confirm').click();
++      await expect(page.locator('.workspace-row[data-id="work"]')).toHaveCount(0);
++      expect(tasksServer.workspaceChanges.map((c) => [c.method, c.path, c.body])).toEqual([
++        ['PATCH', '/api/v2/workspaces/work', { name: 'Office' }],
++        ['PATCH', '/api/v2/workspaces/work', { color: 'green' }],
++        ['DELETE', '/api/v2/workspaces/work', {}],
++      ]);
++      // The screen stays, on the one shown; default has no Delete
++      await expect.poll(() => addressOf(page)).toBe('/workspaces?w=default');
++      await expect(page.locator('#workspace-delete')).toHaveCount(0);
++    },
++  );
++
++  test('deletes the workspace this window shows, with its projects: the window goes to default', async ({
++    page,
++    tasksServer,
++  }) => {
+     tasksServer.workspaces(['work']);
++    tasksServer.workspaceMembers.set('work', [
++      { id: tasksServer.projectId, name: 'Fixture', path: '/p/fixture', missing: false },
++    ]);
+     await openDashboard(page, tasksServer, 'standard');
+-    await page.goto('/workspaces?w=work');
+-    await page.locator('#workspace-name').fill('Office');
+-    await page.locator('#workspace-name').press('Enter');
+-    await page.locator('#workspace-color').selectOption('green');
+-    await expect(page.locator('.workspace-row[data-id="work"] .workspace-row-name')).toHaveText('Office');
++    await page.goto('/w/work/workspaces?w=work');
++    await expect(page.locator('.workspace-active-badge')).toBeVisible();
+     await page.locator('#workspace-delete').click();
+-    await expect(page.locator('#workspace-delete-panel')).toContainText('It lists 0 projects.');
++    await expect(page.locator('#workspace-delete-dialog-panel')).toContainText('It lists 1 project. They stay');
+     await page.locator('#workspace-delete-confirm').click();
+-    await expect(page.locator('.workspace-row[data-id="work"]')).toHaveCount(0);
+-    expect(tasksServer.workspaceChanges.map((c) => [c.method, c.path, c.body])).toEqual([
+-      ['PATCH', '/api/v2/workspaces/work', { name: 'Office' }],
+-      ['PATCH', '/api/v2/workspaces/work', { color: 'green' }],
+-      ['DELETE', '/api/v2/workspaces/work', {}],
+-    ]);
+-    // The screen stays, on the one shown; default has no Delete
++    // default's addresses have no /w/
+     await expect.poll(() => addressOf(page)).toBe('/workspaces?w=default');
+-    await expect(page.locator('#workspace-delete')).toHaveCount(0);
++    await expect(page.locator('.workspace-row[data-id="work"]')).toHaveCount(0);
++    await expect(page.locator('#workspace-editor')).toHaveAttribute('data-id', 'default');
+   });
+ 
+   test('moves a workspace with Alt and the arrows', async ({ page, tasksServer }) => {
+diff --git a/dashboard/tests/unit/WorkspaceAddProject.component.test.ts b/dashboard/tests/unit/WorkspaceAddProject.component.test.ts
+new file mode 100644
+index 00000000..ca337eb1
+--- /dev/null
++++ b/dashboard/tests/unit/WorkspaceAddProject.component.test.ts
+@@ -0,0 +1,72 @@
++import { fireEvent, render, waitFor } from '@testing-library/svelte';
++import { beforeEach, describe, expect, it, vi } from 'vitest';
++import WorkspaceAddProject from '../../src/lib/workspaces/WorkspaceAddProject.svelte';
++
++// Add project… in the app (ATM-844): a folder by its path, and one with no project yet set up only after the user's
++// word. The app's commands are a fake's, recording what it was asked
++vi.mock('../../src/lib/api/http', async (actual) => ({ ...(await actual()), inApp: true }));
++const api = vi.hoisted(() => ({
++  addKnownProject: vi.fn(async () => ({ ok: true as const, body: {} })),
++  addFolder: vi.fn(
++    async (): Promise<
++      { ok: true; setUp: false } | { ok: true; setUp: true; folder: string } | { ok: false; message: string }
++    > => ({ ok: true, setUp: false }),
++  ),
++  setUpFolder: vi.fn(async (): Promise<{ ok: true; body: object } | { ok: false; message: string }> => ({
++    ok: true,
++    body: {},
++  })),
++}));
++vi.mock('../../src/lib/api/workspace-changes', () => api);
++
++describe('WorkspaceAddProject in the app', () => {
++  const onchanged = vi.fn(async () => {});
++  beforeEach(() => {
++    for (const fn of [...Object.values(api), onchanged]) fn.mockClear();
++  });
++
++  /** The menu open, a path typed and Add pressed */
++  async function addPath(path: string) {
++    render(WorkspaceAddProject, { workspace: 'work', known: [], opened: true, onchanged });
++    const box = await waitFor(() => {
++      const found = document.querySelector<HTMLInputElement>('#workspace-folder-path');
++      expect(found).not.toBeNull();
++      return found!;
++    });
++    expect(document.querySelector('#workspace-folder-add')).toBeDisabled();
++    await fireEvent.input(box, { target: { value: ` ${path} ` } });
++    await fireEvent.click(document.querySelector('#workspace-folder-add')!);
++  }
++
++  it('adds a folder with a project by its path', async () => {
++    await addPath('/code/site');
++    await waitFor(() => expect(onchanged).toHaveBeenCalledWith({ ok: true }));
++    expect(api.addFolder).toHaveBeenCalledWith('work', '/code/site');
++    expect(api.setUpFolder).not.toHaveBeenCalled();
++  });
++
++  it('a folder with no project yet asks first, naming it; Set up sets one up there', async () => {
++    api.addFolder.mockResolvedValueOnce({ ok: true, setUp: true, folder: '/code/new' });
++    await addPath('/code/new');
++    const asking = await waitFor(() => {
++      const found = document.querySelector('#workspace-set-up');
++      expect(found).not.toBeNull();
++      return found!;
++    });
++    expect(asking).toHaveTextContent('/code/new has no atm project yet. Set one up there?');
++    expect(api.setUpFolder).not.toHaveBeenCalled();
++    expect(onchanged).not.toHaveBeenCalled();
++    await fireEvent.click(document.querySelector('#workspace-set-up-confirm')!);
++    await waitFor(() => expect(api.setUpFolder).toHaveBeenCalledWith('work', '/code/new'));
++    expect(onchanged).toHaveBeenCalledWith({ ok: true, body: {} });
++  });
++
++  it('a folder refused says why, and nothing changes', async () => {
++    api.addFolder.mockResolvedValueOnce({ ok: false, message: 'not a folder: /nope' });
++    await addPath('/nope');
++    await waitFor(() =>
++      expect(document.querySelector('#workspace-add-panel [role="alert"]')).toHaveTextContent('not a folder: /nope'),
++    );
++    expect(onchanged).not.toHaveBeenCalled();
++  });
++});
+diff --git a/dashboard/tests/unit/WorkspacesPage.component.test.ts b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+index d3e92f92..8461af98 100644
+--- a/dashboard/tests/unit/WorkspacesPage.component.test.ts
++++ b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+@@ -17,6 +17,8 @@ const api = vi.hoisted(() => ({
+   addKnownProject: vi.fn(async () => ({ ok: true as const, body: {} })),
+   removeProject: vi.fn(async () => ({ ok: true as const, body: {} })),
+   pruneWorkspace: vi.fn(async () => ({ ok: false as const, message: 'the app’s' })),
++  addFolder: vi.fn(async () => ({ ok: false as const, message: 'A folder is added in the atm app.' })),
++  setUpFolder: vi.fn(async () => ({ ok: false as const, message: 'A folder is added in the atm app.' })),
+ }));
+ vi.mock('../../src/lib/api/workspace-changes', () => api);
+ 
+@@ -68,16 +70,17 @@ describe('WorkspacesPage', () => {
+     await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
+     expect(container.querySelector('#workspace-projects li.missing')).toHaveTextContent('missing');
+     expect(container.querySelector('#workspace-prune')).toBeDisabled();
+-    expect(container.textContent).not.toMatch(/folder…/i);
++    expect(container.querySelector('.workspace-sub')).toHaveTextContent('2 projects, 1 missing');
+     await fireEvent.click(rows(container)[0]);
+     expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=default', { replace: true });
+   });
+ 
+-  it('the shown workspace can’t be made active again, nor default deleted', async () => {
++  it('the shown workspace says so, with no Make active; default has no Delete', async () => {
+     history.replaceState(null, '', '/workspaces');
+     const { container } = show();
+     expect(container.querySelector('#workspace-editor')).toHaveAttribute('data-id', 'default');
+-    expect(container.querySelector('#workspace-make-active')).toBeDisabled();
++    expect(container.querySelector('.workspace-active-badge')).toHaveTextContent('Active in this window');
++    expect(container.querySelector('#workspace-make-active')).toBeNull();
+     expect(container.querySelector('#workspace-delete')).toBeNull();
+   });
+ 
+@@ -87,17 +90,43 @@ describe('WorkspacesPage', () => {
+     expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=work');
+   });
+ 
+-  it('changes its look as each field changes', async () => {
++  it('renames it in place: the pen, then Enter saves; Escape leaves it as it was', async () => {
+     const { container } = show();
+-    const nameBox = container.querySelector<HTMLInputElement>('#workspace-name')!;
++    await fireEvent.click(container.querySelector('#workspace-rename')!);
++    let nameBox = container.querySelector<HTMLInputElement>('#workspace-name')!;
++    expect(document.activeElement).toBe(nameBox);
++    expect(nameBox.value).toBe('Work');
++    await fireEvent.input(nameBox, { target: { value: 'Nope' } });
++    await fireEvent.keyDown(nameBox, { key: 'Escape' });
++    expect(container.querySelector('#workspace-name')).toBeNull();
++    await fireEvent.click(container.querySelector('#workspace-rename')!);
++    nameBox = container.querySelector<HTMLInputElement>('#workspace-name')!;
+     await fireEvent.input(nameBox, { target: { value: ' Office ' } });
+-    await fireEvent.change(nameBox);
+-    const color = container.querySelector<HTMLSelectElement>('#workspace-color')!;
+-    color.value = '';
+-    await fireEvent.change(color);
++    await fireEvent.keyDown(nameBox, { key: 'Enter' });
++    expect(api.editWorkspace.mock.calls).toEqual([['work', { name: 'Office' }]]);
++    // The same name again isn't a change
++    await fireEvent.click(container.querySelector('#workspace-rename')!);
++    await fireEvent.blur(container.querySelector('#workspace-name')!);
++    expect(api.editWorkspace).toHaveBeenCalledTimes(1);
++  });
++
++  it('picks its color and icon by a click on its mark, then on one', async () => {
++    const { container } = show();
++    await fireEvent.click(container.querySelector('#workspace-look-trigger')!);
++    const menu = await waitFor(() => {
++      const found = document.querySelector<HTMLElement>('#workspace-look-menu');
++      expect(found).not.toBeNull();
++      return found!;
++    });
++    expect(menu.querySelector('.workspace-swatch[data-color="blue"]')).toHaveAttribute('aria-pressed', 'true');
++    expect(menu.querySelector('.workspace-icon-choice[data-icon="💼"]')).toHaveAttribute('aria-pressed', 'true');
++    await fireEvent.click(menu.querySelector('.workspace-swatch[data-color=""]')!);
++    await fireEvent.click(menu.querySelector('.workspace-icon-choice[data-icon="🚀"]')!);
++    await fireEvent.click(menu.querySelector('.workspace-icon-choice[data-icon=""]')!);
+     expect(api.editWorkspace.mock.calls).toEqual([
+-      ['work', { name: 'Office' }],
+       ['work', { color: '' }],
++      ['work', { icon: '🚀' }],
++      ['work', { icon: '' }],
+     ]);
+   });
+ 
+@@ -117,7 +146,9 @@ describe('WorkspacesPage', () => {
+     const { container } = show();
+     await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
+     await fireEvent.click(container.querySelector('#workspace-delete')!);
+-    expect(document.querySelector('#workspace-delete-panel')).toHaveTextContent('It lists 2 projects. They stay');
++    expect(document.querySelector('#workspace-delete-dialog-panel')).toHaveTextContent(
++      'It lists 2 projects. They stay',
++    );
+     await fireEvent.click(document.querySelector('#workspace-delete-confirm')!);
+     await waitFor(() => expect(api.deleteWorkspace).toHaveBeenCalledWith('work'));
+     // Not the one shown: the screen goes on, on the one shown
+@@ -126,12 +157,35 @@ describe('WorkspacesPage', () => {
+ 
+   it('adds a project atm knows from another workspace; not one it has, nor a missing one', async () => {
+     history.replaceState(null, '', '/workspaces?w=work&add');
+-    const { container } = show();
+-    await waitFor(() => expect(container.querySelectorAll('.workspace-known-project')).toHaveLength(1));
+-    const offered = container.querySelector<HTMLElement>('.workspace-known-project')!;
++    show();
++    await waitFor(() => expect(document.querySelectorAll('.workspace-known-project')).toHaveLength(1));
++    const offered = document.querySelector<HTMLElement>('.workspace-known-project')!;
+     expect(offered).toHaveTextContent('Beta');
++    // The browser adds no folder: the app does
++    expect(document.querySelector('#workspace-folder-app')).toHaveTextContent('A folder is added in the atm app.');
++    expect(document.querySelector('#workspace-folder-path')).toBeNull();
+     await fireEvent.click(offered);
+-    expect(api.addKnownProject).toHaveBeenCalledWith('work', 'default', 'b');
++    await waitFor(() => expect(api.addKnownProject).toHaveBeenCalledWith('work', 'default', 'b'));
++  });
++
++  it('Add project says when every project atm knows is in it already', async () => {
++    api.members.default = [member('a', 'Alpha')];
++    history.replaceState(null, '', '/workspaces?w=work&add');
++    show();
++    await waitFor(() =>
++      expect(document.querySelector('#workspace-known-none')).toHaveTextContent(
++        'Every project atm knows is in this workspace.',
++      ),
++    );
++  });
++
++  it('a workspace with no projects says how to add one', async () => {
++    api.members.work = [];
++    const { container } = show();
++    await waitFor(() =>
++      expect(container.querySelector('.workspace-empty')).toHaveTextContent('No projects yet. Add one atm knows'),
++    );
++    expect(container.querySelector('#workspace-prune')).toBeNull();
+   });
+ 
+   it('moves a workspace with Alt and the arrows', async () => {
+@@ -168,13 +222,16 @@ describe('WorkspacesPage: a new workspace', () => {
+     history.replaceState(null, '', '/');
+   });
+ 
+-  it('is unsaved, its name focused and required, its color the first unused', async () => {
++  it('is unsaved, its name focused and required, its mark its initial on the first unused color', async () => {
+     const { container } = show();
+     expect(container.querySelector('#workspace-draft-row')).toHaveTextContent('New workspace');
+     expect(document.activeElement).toBe(container.querySelector('#workspace-draft-name'));
+     expect(container.querySelector('#workspace-draft-create')).toBeDisabled();
+-    expect(container.querySelector<HTMLSelectElement>('#workspace-draft-color')!.value).toBe('blue');
++    const mark = () => container.querySelector('#workspace-draft-look-trigger .workspace-mark')!;
++    expect(mark()).toHaveAttribute('data-color', 'blue');
+     expect(container.querySelector('#workspaces-new')).toBeDisabled();
++    await fireEvent.input(container.querySelector('#workspace-draft-name')!, { target: { value: 'home' } });
++    expect(mark()).toHaveTextContent('H');
+   });
+ 
+   it('a name taken already is refused, saying so', async () => {
+@@ -189,14 +246,20 @@ describe('WorkspacesPage: a new workspace', () => {
+   it('Create makes it with its look and the projects picked, then shows it in this window', async () => {
+     const { container } = show();
+     await fireEvent.input(container.querySelector('#workspace-draft-name')!, { target: { value: 'Side projects' } });
+-    await fireEvent.input(container.querySelector('#workspace-draft-icon')!, { target: { value: '🧪' } });
+-    await waitFor(() => expect(container.querySelectorAll('.workspace-pick input')).toHaveLength(1));
+-    await fireEvent.click(container.querySelector('.workspace-pick input')!);
++    await fireEvent.click(container.querySelector('#workspace-draft-look-trigger')!);
++    await waitFor(() => expect(document.querySelector('#workspace-draft-look-menu')).not.toBeNull());
++    await fireEvent.click(document.querySelector('#workspace-draft-look-menu [data-icon="🧪"]')!);
++    await fireEvent.click(document.querySelector('#workspace-draft-look-menu [data-color="pink"]')!);
++    await waitFor(() => expect(container.querySelectorAll('.workspace-pick')).toHaveLength(1));
++    const card = container.querySelector('.workspace-pick')!;
++    await fireEvent.click(card);
++    expect(card).toHaveAttribute('aria-pressed', 'true');
++    expect(container.querySelector('.workspace-sub')).toHaveTextContent('1 project picked');
+     await fireEvent.click(container.querySelector('#workspace-draft-create')!);
+     await waitFor(() => expect(navigate).toHaveBeenLastCalledWith('/w/side-projects/workspaces?w=side-projects'));
+     expect(api.createWorkspace).toHaveBeenCalledWith('side-projects', {
+       name: 'Side projects',
+-      color: 'blue',
++      color: 'pink',
+       icon: '🧪',
+     });
+     expect(api.addKnownProject).toHaveBeenCalledWith('side-projects', 'default', 'a');
+diff --git a/dashboard/tests/unit/workspace-changes.test.ts b/dashboard/tests/unit/workspace-changes.test.ts
+new file mode 100644
+index 00000000..78cc731b
+--- /dev/null
++++ b/dashboard/tests/unit/workspace-changes.test.ts
+@@ -0,0 +1,55 @@
++import { beforeEach, describe, expect, it, vi } from 'vitest';
++
++// A folder added to a workspace (ATM-844): the app's commands, a fake recording what it was asked; the browser has no
++// way to it
++const app = vi.hoisted(() => ({ inApp: true, invoke: vi.fn() }));
++vi.mock('../../src/lib/api/http', async (actual) => ({
++  ...(await actual()),
++  get inApp() {
++    return app.inApp;
++  },
++}));
++vi.mock('@tauri-apps/api/core', async (actual) => ({ ...(await actual()), invoke: app.invoke }));
++
++const { addFolder, setUpFolder } = await import('../../src/lib/api/workspace-changes');
++
++describe('a folder added to a workspace', () => {
++  beforeEach(() => {
++    app.inApp = true;
++    app.invoke.mockReset();
++  });
++
++  it.each([
++    ['added', { result: 'added', project: 'site' }, { ok: true, setUp: false }],
++    ['there already', { result: 'already', project: 'site' }, { ok: true, setUp: false }],
++    ['no project yet', { result: 'no_project', folder: '/code/site' }, { ok: true, setUp: true, folder: '/code/site' }],
++  ])('%s', async (_, answer, expected) => {
++    app.invoke.mockResolvedValue(answer);
++    expect(await addFolder('work', '/code/site')).toEqual(expected);
++    expect(app.invoke).toHaveBeenCalledWith('add_workspace_project', {
++      workspace: 'work',
++      from: { kind: 'folder', path: '/code/site' },
++    });
++  });
++
++  it('refused by the app: its message', async () => {
++    app.invoke.mockRejectedValue({ kind: 'invalid', message: 'not a folder: /nope' });
++    expect(await addFolder('work', '/nope')).toEqual({ ok: false, message: 'not a folder: /nope' });
++  });
++
++  it('set up after the user’s word, by its own command', async () => {
++    app.invoke.mockResolvedValue({ result: 'added', set_up: true });
++    expect(await setUpFolder('work', '/code/new')).toEqual({ ok: true, body: { result: 'added', set_up: true } });
++    expect(app.invoke).toHaveBeenCalledWith('set_up_workspace_project', { workspace: 'work', path: '/code/new' });
++  });
++
++  it.each([
++    ['in the browser', false, 'work'],
++    ['for an ID that is . or ..', true, '..'],
++  ])('neither is sent %s', async (_, inApp, id) => {
++    app.inApp = inApp;
++    expect((await addFolder(id, '/code/site')).ok).toBe(false);
++    expect((await setUpFolder(id, '/code/site')).ok).toBe(false);
++    expect(app.invoke).not.toHaveBeenCalled();
++  });
++});
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index d89e690e..14a67b8b 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -384,7 +384,7 @@ old parameters from its hash and moves to the new address.
+     a field. It answers `{workspace, name?, icon?, color?, order?}`, with `order` the workspaces' order after the move.
+   - `delete_workspace(workspace)`: answers `{workspace, deleted: true}`. `default` can't be deleted.
+   - `add_workspace_project(workspace, from)`: `from` is `{kind: "known", workspace, project}` (a project atm knows, by
+-    its ID there) or `{kind: "folder", path}` (an absolute path from the system's picker). It answers
++    its ID there) or `{kind: "folder", path}` (an absolute path the user gave). It answers
+     `{result, project, damaged}`, or `{result: "no_project", folder}` for a folder with no project yet.
+   - `set_up_workspace_project(workspace, path)`: `atm db init`'s work in that folder (the project named after it),
+     then added to the workspace and `default`. It answers `{result, project, damaged, set_up}`; a folder that has a
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index d28357e2..5f828041 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1651,8 +1651,8 @@ files, under its lock, and for one command a project's folder:
+ 
+ - **A project atm knows** is named by its ID in a workspace that lists it, never by a path; atm-lib reads the path from
+   that workspace's file.
+-- **A folder** (the system's picker in the page; the only path the page hands the app) must be an absolute path to a
+-  folder. It is checked as `atm db init` checks where it runs: `find_paths`' checks, so a task folder that is a symlink,
++- **A folder** (the path the user types in the Workspaces screen's Add project, ATM-844; the only path the page hands
++  the app) must be an absolute path to a folder. It is checked as `atm db init` checks where it runs: `find_paths`' checks, so a task folder that is a symlink,
+   or leads outside the project, or a symlinked file in it, is refused (I6). A folder with no project is answered
+   `no_project`, and nothing is written.
+ - **`set_up_workspace_project(workspace, path)`** is `atm db init`'s work in that folder (atm-lib's `set_up_project`,
+@@ -1660,8 +1660,8 @@ files, under its lock, and for one command a project's folder:
+   web address, and in a git repository atm's merge driver in the repository's own config and a staged `.gitattributes`.
+   Then the project joins the workspace and `default`. It is called only after the page's confirmation that names the
+   folder (ATM-844). A folder that has a project is only added, its task data untouched.
+-- **No folder picker yet:** the picker is the Workspaces screen's (ATM-844), and a native one needs a dialog plugin,
+-  which is a new dependency to approve.
++- **No folder picker yet:** the folder is typed. A native picker needs a dialog plugin, a new dependency to approve;
++  it would hand the same command the same kind of path, so these checks stay as they are.
+ 
+ Tests: the app's `the_workspace_commands_write_what_atm_workspace_writes` (each command leaves the workspace files that
+ the CLI's atm-lib call leaves on a twin state folder) and `the_workspace_commands_answer_refuse_and_only_from_the_apps_page`
+@@ -1683,7 +1683,7 @@ both):
+   files are written, under its lock. No task data changes.
+ - **No path, ever:** a project joins by its ID in a workspace that lists it; atm-lib reads its folder from that
+   workspace's file. An ID with a `/`, a `\` or a leading `~` is refused before anything is read. The webapp can't set a
+-  project up or name a folder; that is the app's alone, through its picker and the page's confirmation.
++  project up or name a folder; that is the app's alone, by the folder's path and the page's confirmation.
+ 
+ Tests: `serve.test.mjs` "workspaces (ATM-841)…" covers each route on a real server, and each refusal (no token, another
+ token, another origin, a form, too large, a path for a project, an unknown workspace, a method a resource doesn't take,

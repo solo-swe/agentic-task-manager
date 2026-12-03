@@ -6,12 +6,13 @@
 //! The file is the app's, but anything can write to it: every address in it is checked as a deep link is before a
 //! page gets it, a frame off every screen is dropped, and a file atm can't read is ignored (a fresh start).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Runtime, State, WebviewWindow};
 
 use crate::commands::{AppError, AppState};
@@ -48,14 +49,26 @@ pub struct Tabs {
     /// Whether the tabs that aren't pinned close when the app quits: the tab-focused layout's, as Arc's do
     #[serde(default)]
     pub open_close_on_quit: bool,
+    /// The workspace the window shows (ATM-842): its pinned tabs are the app's, shared by its windows, so a window may
+    /// keep no open tab of its own
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    /// When a pinned tab is active: its place among `workspace`'s pinned (ATM-842)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_pinned: Option<u32>,
 }
 
 impl Tabs {
     /// These tabs, checked: only the dashboard's pages (each checked as a deep link is), at most `MAX_TABS`, the active
     /// one still active (else the first), the pinned ones those of the first `pinned` still there; none when no tab is
-    /// left.
+    /// left, unless the window names its workspace (ATM-842: its pinned tabs are the app's), which must be one.
     #[must_use]
     pub fn checked(self) -> Option<Self> {
+        let workspace = match self.workspace {
+            Some(w) if valid_workspace(&w) => Some(w),
+            Some(_) => return None,
+            None => None,
+        };
         let mut addresses = Vec::new();
         let mut active = 0;
         let mut pinned = 0;
@@ -74,11 +87,13 @@ impl Tabs {
                 addresses.push(address);
             }
         }
-        (!addresses.is_empty()).then(|| Self {
+        (!addresses.is_empty() || workspace.is_some()).then(|| Self {
             addresses,
             active: u32::try_from(active).unwrap_or(0),
             pinned,
             open_close_on_quit: self.open_close_on_quit,
+            active_pinned: self.active_pinned.filter(|_| workspace.is_some()),
+            workspace,
         })
     }
 
@@ -90,6 +105,15 @@ impl Tabs {
         if !self.open_close_on_quit {
             return self;
         }
+        // A window of its workspace (ATM-842): its pinned tabs are the app's, so none of its own stays; the page shows
+        // the workspace's pinned ones, or New Tab
+        if self.workspace.is_some() && self.pinned == 0 {
+            return Self {
+                addresses: Vec::new(),
+                active: 0,
+                ..self
+            };
+        }
         let pinned = usize::try_from(self.pinned)
             .unwrap_or(usize::MAX)
             .min(self.addresses.len());
@@ -99,6 +123,7 @@ impl Tabs {
                 active: 0,
                 pinned: 0,
                 open_close_on_quit: true,
+                ..self
             };
         }
         let mut addresses = self.addresses;
@@ -112,8 +137,53 @@ impl Tabs {
             pinned: self.pinned.min(u32::try_from(pinned).unwrap_or(u32::MAX)),
             addresses,
             open_close_on_quit: true,
+            ..self
         }
     }
+}
+
+/// Each workspace's pinned tabs, shared by the app's windows (ATM-842, docs/workspaces-sidebar-design.md §3): their
+/// addresses, in order.
+pub type Pins = BTreeMap<String, Vec<String>>;
+
+/// A workspace's ID, as atm's are (letters, digits, `.`, `_` and `-`, not starting with `.`, at most 64): the app takes
+/// one only so from the file or a page.
+fn valid_workspace(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && !id.starts_with('.')
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// The workspace a page's address is in: its `/w/<w>`, else `default`.
+fn workspace_of(address: &str) -> String {
+    address
+        .strip_prefix("/w/")
+        .and_then(|rest| rest.split(['/', '?', '#']).next())
+        .filter(|w| valid_workspace(w))
+        .unwrap_or("default")
+        .to_owned()
+}
+
+/// A workspace's pinned tabs, checked as a window's are: the dashboard's pages, at most `MAX_TABS`; none for a workspace
+/// that isn't one.
+fn checked_pins(workspace: &str, addresses: &[String]) -> Option<Vec<String>> {
+    valid_workspace(workspace).then(|| {
+        addresses
+            .iter()
+            .filter_map(|a| page_address(a))
+            .take(MAX_TABS)
+            .collect()
+    })
+}
+
+/// A workspace's pinned tabs changed in a window: told to the others (ATM-842).
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct PinsChanged {
+    pub workspace: String,
+    pub addresses: Vec<String>,
 }
 
 /// A window's frame, in physical pixels: where its top-left corner is, the size of its content, and whether it is
@@ -159,43 +229,117 @@ pub struct SavedWindow {
     pub frame: Option<Frame>,
 }
 
-/// The file.
+/// The file. `pins` (ATM-842): each workspace's pinned tabs; a file without them is an older one, whose windows' pinned
+/// tabs become their workspace's.
 #[derive(Debug, Serialize, Deserialize)]
 struct Saved {
     version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pins: Option<Pins>,
     windows: Vec<SavedWindow>,
 }
 
-/// The windows `text` (the file) keeps, checked: their tabs (`Tabs::checked`), a frame only of a size the app makes,
-/// at most `MAX_WINDOWS`; none for a file atm can't read or of another version.
+/// What the file keeps: the workspaces' pinned tabs and the windows.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Kept {
+    pub pins: Pins,
+    pub windows: Vec<SavedWindow>,
+}
+
+/// What `text` (the file) keeps, checked: the windows' tabs (`Tabs::checked`), a frame only of a size the app makes, at
+/// most `MAX_WINDOWS`; each workspace's pinned tabs (`checked_pins`). An older file's windows' pinned tabs move to the
+/// workspace each one's address is in (ATM-842), the window keeping its open ones and which was active. Nothing for a
+/// file atm can't read or of another version.
 #[must_use]
-pub fn parse(text: &str) -> Vec<SavedWindow> {
+pub fn read(text: &str) -> Kept {
     let Ok(saved) = serde_json::from_str::<Saved>(text) else {
-        return Vec::new();
+        return Kept::default();
     };
     if saved.version != VERSION {
-        return Vec::new();
+        return Kept::default();
     }
-    saved
+    let older = saved.pins.is_none();
+    let mut pins: Pins = saved
+        .pins
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(w, a)| Some((w.clone(), checked_pins(&w, &a)?)))
+        .filter(|(_, a)| !a.is_empty())
+        .collect();
+    let windows = saved
         .windows
         .into_iter()
         .filter_map(|w| {
+            let tabs = w.tabs.checked()?;
             Some(SavedWindow {
-                tabs: w.tabs.checked()?,
+                tabs: if older {
+                    pins_apart(tabs, &mut pins)
+                } else {
+                    tabs
+                },
                 frame: w
                     .frame
                     .filter(|f| FRAME_SIZES.contains(&f.width) && FRAME_SIZES.contains(&f.height)),
             })
         })
         .take(MAX_WINDOWS)
-        .collect()
+        .collect();
+    Kept { pins, windows }
 }
 
-/// The file's text for `windows`.
+/// An older file's window (ATM-842): its first `pinned` tabs join their workspaces' pinned ones (each once), and it
+/// keeps its open ones, in the workspace its active tab was in, the active one where it now is. A window with none
+/// pinned is as it was.
+fn pins_apart(tabs: Tabs, pins: &mut Pins) -> Tabs {
+    let pinned = usize::try_from(tabs.pinned)
+        .unwrap_or(usize::MAX)
+        .min(tabs.addresses.len());
+    if pinned == 0 {
+        return tabs;
+    }
+    let active = usize::try_from(tabs.active).unwrap_or(0);
+    let workspace = workspace_of(tabs.addresses.get(active).map_or("/", String::as_str));
+    let mut active_pinned = None;
+    for (at, address) in tabs.addresses[..pinned].iter().enumerate() {
+        let there = pins.entry(workspace_of(address)).or_default();
+        if !there.contains(address) {
+            there.push(address.clone());
+        }
+        if at == active {
+            active_pinned = there
+                .iter()
+                .position(|a| a == address)
+                .and_then(|p| u32::try_from(p).ok());
+        }
+    }
+    Tabs {
+        addresses: tabs.addresses[pinned..].to_vec(),
+        active: u32::try_from(active.saturating_sub(pinned)).unwrap_or(0),
+        pinned: 0,
+        open_close_on_quit: tabs.open_close_on_quit,
+        workspace: Some(workspace),
+        active_pinned,
+    }
+}
+
+/// The windows `text` (the file) keeps (`read`).
+#[must_use]
+pub fn parse(text: &str) -> Vec<SavedWindow> {
+    read(text).windows
+}
+
+/// The file's text for `windows`, with no workspace's pinned tabs.
 #[must_use]
 pub fn text_of(windows: Vec<SavedWindow>) -> String {
+    text_with(Pins::new(), windows)
+}
+
+/// The file's text for the workspaces' `pins` and `windows`.
+#[must_use]
+pub fn text_with(pins: Pins, windows: Vec<SavedWindow>) -> String {
     serde_json::to_string_pretty(&Saved {
         version: VERSION,
+        pins: Some(pins),
         windows,
     })
     .unwrap_or_default()
@@ -228,6 +372,10 @@ struct Inner {
     closing: HashSet<String>,
     /// The tabs each window comes back with, until its page asks
     restored: HashMap<String, Tabs>,
+    /// Each workspace's pinned tabs, the app's windows' alike (ATM-842)
+    pins: Pins,
+    /// Each window's page's channel for another window's change to the pinned tabs
+    pin_channels: HashMap<String, Channel<PinsChanged>>,
 }
 
 impl Session {
@@ -305,6 +453,57 @@ impl Session {
         true
     }
 
+    /// Each workspace's pinned tabs now (ATM-842).
+    #[must_use]
+    pub fn pins(&self) -> Pins {
+        self.inner().pins.clone()
+    }
+
+    /// The workspaces' pinned tabs as the file kept them (at the start).
+    pub fn keep_pins(&self, pins: Pins) {
+        self.inner().pins = pins;
+    }
+
+    /// `window`'s page listens on `channel` for another window's change to the pinned tabs.
+    pub fn listen_for_pins(&self, window: &str, channel: Channel<PinsChanged>) {
+        self.inner().pin_channels.insert(window.to_owned(), channel);
+    }
+
+    /// `window` changed `workspace`'s pinned tabs to `addresses` (checked: `checked_pins`): kept, and told to the other
+    /// windows' pages. Whether that changed them; an invalid workspace is refused.
+    ///
+    /// # Errors
+    /// A workspace that isn't one.
+    pub fn set_pins(
+        &self,
+        window: &str,
+        workspace: &str,
+        addresses: &[String],
+    ) -> Result<bool, String> {
+        let addresses = checked_pins(workspace, addresses)
+            .ok_or_else(|| format!("{workspace:?} isn't a workspace"))?;
+        let mut inner = self.inner();
+        let before = inner.pins.get(workspace).cloned().unwrap_or_default();
+        if before == addresses {
+            return Ok(false);
+        }
+        if addresses.is_empty() {
+            inner.pins.remove(workspace);
+        } else {
+            inner.pins.insert(workspace.to_owned(), addresses.clone());
+        }
+        let changed = PinsChanged {
+            workspace: workspace.to_owned(),
+            addresses,
+        };
+        for (other, channel) in &inner.pin_channels {
+            if other != window {
+                let _ = channel.send(changed.clone());
+            }
+        }
+        Ok(true)
+    }
+
     /// The windows to keep, in the order they opened: those whose page has said what it shows.
     #[must_use]
     pub fn saved(&self) -> Vec<SavedWindow> {
@@ -334,7 +533,7 @@ impl Session {
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        atm_common::home::write_private_atomic(&path, &text_of(self.saved()))
+        atm_common::home::write_private_atomic(&path, &text_with(self.pins(), self.saved()))
     }
 }
 
@@ -364,6 +563,7 @@ fn forget(inner: &mut Inner, window: &str) {
     inner.tabs.remove(window);
     inner.frames.remove(window);
     inner.restored.remove(window);
+    inner.pin_channels.remove(window);
 }
 
 /// `window`'s frame now; none when Tauri can't say.
@@ -388,10 +588,14 @@ pub fn restore<R: Runtime>(app: &AppHandle<R>) {
         return;
     };
     let path = folder.join(FILE);
-    let saved = std::fs::read_to_string(&path)
-        .map(|text| parse(&text))
+    let Kept {
+        pins,
+        windows: saved,
+    } = std::fs::read_to_string(&path)
+        .map(|text| read(&text))
         .unwrap_or_default();
     session.keep_in(path);
+    session.keep_pins(pins);
     let screens: Vec<Screen> = app
         .available_monitors()
         .unwrap_or_default()
@@ -469,6 +673,54 @@ pub async fn restored_tabs<R: Runtime>(
     Ok(state.session().restored(window.label()))
 }
 
+/// Each workspace's pinned tabs, shared by the app's windows (ATM-842): their addresses, in order.
+///
+/// # Errors
+/// None: a command with the app's state answers a result.
+#[tauri::command]
+#[specta::specta]
+pub async fn pinned_tabs(state: State<'_, AppState>) -> Result<Pins, AppError> {
+    Ok(state.session().pins())
+}
+
+/// The calling window changed `workspace`'s pinned tabs: kept for every window and the next start, and told to the
+/// other windows' pages (ATM-842). Addresses that aren't the dashboard's pages are dropped.
+///
+/// # Errors
+/// A workspace that isn't one; a file that can't be written.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_pinned_tabs<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, AppState>,
+    workspace: String,
+    addresses: Vec<String>,
+) -> Result<(), AppError> {
+    if state
+        .session()
+        .set_pins(window.label(), &workspace, &addresses)
+        .map_err(AppError::Invalid)?
+    {
+        state.session().write()?;
+    }
+    Ok(())
+}
+
+/// The calling window's page listens on `channel` for another window's change to the pinned tabs (ATM-842).
+///
+/// # Errors
+/// None: a command with the app's state answers a result.
+#[tauri::command]
+#[specta::specta]
+pub async fn subscribe_pinned_tabs<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, AppState>,
+    channel: Channel<PinsChanged>,
+) -> Result<(), AppError> {
+    state.session().listen_for_pins(window.label(), channel);
+    Ok(())
+}
+
 /// The page the app's windows load, the one file the app serves for every address of the dashboard.
 pub const PAGE: &str = "tasks-dashboard.html";
 
@@ -507,7 +759,159 @@ mod tests {
             active,
             pinned: 0,
             open_close_on_quit: false,
+            workspace: None,
+            active_pinned: None,
         }
+    }
+
+    /// A window's open tabs in `workspace` (ATM-842: its pinned ones are the app's), the active one pinned or not
+    fn window_tabs(
+        addresses: &[&str],
+        active: u32,
+        workspace: &str,
+        active_pinned: Option<u32>,
+        tab_focused: bool,
+    ) -> Tabs {
+        Tabs {
+            workspace: Some(workspace.to_owned()),
+            active_pinned,
+            open_close_on_quit: tab_focused,
+            ..tabs(addresses, active)
+        }
+    }
+
+    fn pins(of: &[(&str, &[&str])]) -> Pins {
+        of.iter()
+            .map(|(w, a)| ((*w).to_owned(), a.iter().map(|x| (*x).to_owned()).collect()))
+            .collect()
+    }
+
+    /// ATM-842: an older file's pinned tabs become their workspaces' (each once, in order), each window keeping its open
+    /// ones and which was active; a file with the pins reads them back; a pin that isn't a page, or a workspace that
+    /// isn't one, is dropped
+    #[test]
+    fn an_older_files_pinned_tabs_become_their_workspaces() {
+        let older = r#"{"version": 1, "windows": [
+            {"tabs": {"addresses": ["/board", "/w/work/projects/a", "/projects/b", "/w/work/list"], "active": 3,
+                      "pinned": 2, "open_close_on_quit": true}, "frame": null},
+            {"tabs": {"addresses": ["/board", "/w/work/board"], "active": 0, "pinned": 2}, "frame": null},
+            {"tabs": {"addresses": ["/projects/c"], "active": 0}, "frame": null}
+        ]}"#;
+        let kept = read(older);
+        assert_eq!(
+            kept.pins,
+            pins(&[
+                ("default", &["/board"]),
+                ("work", &["/w/work/projects/a", "/w/work/board"])
+            ])
+        );
+        assert_eq!(
+            kept.windows
+                .iter()
+                .map(|w| w.tabs.clone())
+                .collect::<Vec<_>>(),
+            vec![
+                // The open ones stay, the active one where it now is, in its workspace
+                window_tabs(&["/projects/b", "/w/work/list"], 1, "work", None, true),
+                // All pinned: none open, the active one its workspace's first pinned
+                window_tabs(&[], 0, "default", Some(0), false),
+                // None pinned: as it was
+                tabs(&["/projects/c"], 0),
+            ]
+        );
+        // Written with the pins, read back as they are
+        let again = text_with(kept.pins.clone(), kept.windows.clone());
+        assert_eq!(read(&again), kept);
+        // A pin that isn't a page, and a workspace that isn't one, dropped
+        let text = r#"{"version": 1, "pins": {"work": ["/board", "https://x.example"], ".bad": ["/board"]},
+            "windows": []}"#;
+        assert_eq!(read(text).pins, pins(&[("work", &["/board"])]));
+    }
+
+    /// ATM-842: tab-focused, a window of its workspace comes back after a quit with no open tab of its own (the page
+    /// shows the workspace's pinned ones, or New Tab); a window that names a workspace that isn't one is dropped
+    #[test]
+    fn after_a_quit_a_window_of_its_workspace_keeps_no_open_tab() {
+        let shown = window_tabs(&["/w/work/a", "/w/work/b"], 1, "work", None, true);
+        assert_eq!(shown.after_quit(), window_tabs(&[], 0, "work", None, true));
+        let pinned_active = window_tabs(&["/w/work/a"], 0, "work", Some(1), true);
+        assert_eq!(
+            pinned_active.after_quit(),
+            window_tabs(&[], 0, "work", Some(1), true)
+        );
+        // Project-focused: all of them
+        let project = window_tabs(&["/a"], 0, "default", None, false);
+        assert_eq!(project.clone().after_quit(), project);
+        // No open tab but its workspace: kept; a workspace that isn't one: dropped
+        assert!(window_tabs(&[], 0, "work", None, true).checked().is_some());
+        assert_eq!(
+            window_tabs(&["/board"], 0, "../x", None, true).checked(),
+            None
+        );
+        // active_pinned only with a workspace
+        assert_eq!(
+            Tabs {
+                active_pinned: Some(2),
+                ..tabs(&["/board"], 0)
+            }
+            .checked(),
+            Some(tabs(&["/board"], 0))
+        );
+    }
+
+    /// ATM-842: a window's change to a workspace's pinned tabs is kept and told to the other windows' pages, never back
+    /// to its own; a change that changes nothing is told to none; a workspace that isn't one is refused
+    #[test]
+    fn a_change_to_the_pins_is_kept_and_told_to_the_other_windows() {
+        let session = Session::default();
+        let told = |label: &'static str, log: std::sync::Arc<Mutex<Vec<String>>>| {
+            Channel::new(move |body| {
+                let tauri::ipc::InvokeResponseBody::Json(text) = body else {
+                    return Ok(());
+                };
+                crate::locked(&log).push(format!("{label}: {text}"));
+                Ok(())
+            })
+        };
+        let log = std::sync::Arc::new(Mutex::new(Vec::new()));
+        session.listen_for_pins("main", told("main", log.clone()));
+        session.listen_for_pins("w2", told("w2", log.clone()));
+        assert_eq!(
+            session.set_pins("main", "work", &["/w/work/board".into(), "nope".into()]),
+            Ok(true)
+        );
+        assert_eq!(session.pins(), pins(&[("work", &["/w/work/board"])]));
+        assert_eq!(
+            session.set_pins("main", "work", &["/w/work/board".into()]),
+            Ok(false),
+            "the same"
+        );
+        assert_eq!(session.set_pins("w2", "work", &[]), Ok(true));
+        assert_eq!(
+            session.pins(),
+            Pins::new(),
+            "none left: the workspace's entry goes"
+        );
+        assert!(session.set_pins("w2", "../x", &[]).is_err());
+        let log = crate::locked(&log).clone();
+        assert_eq!(log.len(), 2, "{log:?}");
+        assert!(
+            log[0].starts_with("w2: ") && log[0].contains("/w/work/board"),
+            "{log:?}"
+        );
+        assert!(
+            log[1].starts_with("main: ") && log[1].contains("\"addresses\":[]"),
+            "{log:?}"
+        );
+        // A window gone: told nothing more
+        session.opened("w2");
+        session.closing("w2");
+        session.opened("main");
+        assert!(session.destroyed("w2"));
+        session
+            .set_pins("main", "lab", &["/w/lab/board".into()])
+            .unwrap();
+        assert_eq!(crate::locked(&session.inner).pin_channels.len(), 1);
     }
 
     /// `tabs`, the first `pinned` of them pinned, the open ones closing on quit (`tab-focused`) or not
@@ -621,8 +1025,7 @@ mod tests {
         let many = Tabs {
             addresses: many,
             active: 70,
-            pinned: 0,
-            open_close_on_quit: false,
+            ..tabs(&[], 0)
         }
         .checked()
         .expect("tabs");

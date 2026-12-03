@@ -2,12 +2,12 @@
 id = "01a233af-9175-7568-9e8c-0811baa493bd"
 number = 237
 title = "The project tab's screenshot steady in CI"
-status = "open"
+status = "approved"
 tasks = ["ATM-836"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-01T22:17:53Z
-updated = 2026-12-01T22:17:53Z
+updated = 2026-12-01T22:20:31Z
 +++
 
 The *visual: project tab* screenshot, steady in CI.

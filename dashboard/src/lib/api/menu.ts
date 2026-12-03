@@ -29,6 +29,10 @@ export type MenuAction =
         | 'back'
         | 'forward'
         | 'overview'
+        // The Workspaces menu (ATM-846)
+        | 'next_workspace'
+        | 'previous_workspace'
+        | 'configure_workspaces'
         | 'next_tab'
         | 'previous_tab'
         | 'move_tab_to_new_window'

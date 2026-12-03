@@ -28,6 +28,7 @@
   import AppTitleBar from './lib/shell/AppTitleBar.svelte';
   import ReviewsTab from './lib/shell/ReviewsTab.svelte';
   import NewTabPage from './lib/shell/NewTabPage.svelte';
+  import WorkspacesPage from './lib/workspaces/WorkspacesPage.svelte';
   import { reviewWindow } from './lib/reviews/window.svelte';
   import SettingsMenu from './lib/shell/SettingsMenu.svelte';
 
@@ -108,6 +109,12 @@
   {#if inApp}<AppTitleBar title="New Tab" end={reviewEnd} />{/if}
   <!-- As every page: the rest of the window, the status bar under it (Hakan, ATM-835: it scrolled, with none) -->
   <main class="app-main" id="app-main"><NewTabPage /></main>
+  <Footer />
+{:else if dashboard.route.page === 'workspaces'}
+  <!-- The Workspaces screen (ATM-844): every workspace, the same in both layouts and the browser -->
+  {#if dashboard.withSidebar}<Sidebar />{/if}
+  {#if inApp}<AppTitleBar title="Workspaces" end={reviewEnd} />{/if}
+  <main class="app-main" id="app-main"><WorkspacesPage address={addressOf(page.url)} /></main>
   <Footer />
 {:else if reviewing}
   <!-- A review's page in the browser (ATM-574): the whole window -->

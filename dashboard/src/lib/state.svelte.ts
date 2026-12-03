@@ -56,7 +56,8 @@ import {
 } from './filters';
 import { dialogOf, withDialog, type DialogId } from './dialogs';
 import { docOf, documentPageAddress, withDoc, type DocumentRef } from './documents';
-import { back, closeTo, currentAddress, entryState, navigate } from './navigation';
+import { back, closeTo, currentAddress, entryState, navigate, rememberScroll, showTab } from './navigation';
+import { appTabs } from './app-tabs.svelte';
 
 /** How many of the document viewer's own history entries lead to this one (0: not the viewer's) */
 function documentDepth(): number {
@@ -84,6 +85,7 @@ import {
   withBoardHidden,
   withWorkspace,
   workspaceOf,
+  workspacesPage,
 } from './address';
 import type { BoardScope } from './allboard';
 import type { BurndownRange } from './burndown';
@@ -227,6 +229,9 @@ export class DashboardState {
   fileProblems = $state<string[]>([]);
   /** atm's suggestion to archive, when tasks.json is over meta.archive's thresholds (T-372) */
   archiveHint = $state<LoadedTasks['archiveHint']>(null);
+  /** Why a workspace change from a project's right-click was refused (ATM-845), until the next one; the status bar
+   * shows it */
+  workspaceNotice = $state<string | null>(null);
   /**
    * tasks-archive.json's tasks (DM-5), loaded only once a view needs history (D-5.2: wantArchive); empty until then,
    * and when there is no archive. A task in both files is shown from tasks.json (DM-5.2).
@@ -577,7 +582,19 @@ export class DashboardState {
    * list; null for a page without one; undefined when the page knows no projects of this workspace yet */
   private showKnownProjects(): string | null | undefined {
     const workspace = workspaceOf(currentAddress());
-    if (workspace !== apiWorkspace()) return undefined;
+    if (workspace !== apiWorkspace()) {
+      // Another workspace (a switch), in the app: its list as last kept, at once, rather than none until atm answers
+      // (an empty page, or the last workspace's page under the new address)
+      const kept = inApp && this.projectsLoaded ? keptProjects(workspace) : null;
+      if (!kept) return undefined;
+      setApiWorkspace(workspace);
+      this.workspace = workspace;
+      this.projects = kept.projects;
+      this.projectSources = [];
+      this.projectId = null;
+      this.#projectsValidators = kept.validators;
+      return this.showRoute();
+    }
     if (this.projectsLoaded) return this.workspace === workspace ? this.showRoute() : undefined;
     if (!inApp) return undefined;
     const kept = keptProjects(workspace);
@@ -841,6 +858,11 @@ export class DashboardState {
     this.newVersionReady = false;
   }
 
+  /** The workspaces read again, after the Workspaces screen changed them (ATM-844) */
+  reloadWorkspaces(): Promise<void> {
+    return this.refreshWorkspaces();
+  }
+
   /** The workspaces; on the first load, `/` (no workspace, no page named) opens the last opened one (ADR-003 §5) */
   private async refreshWorkspaces() {
     const { workspaces, recent } = await loadWorkspaces();
@@ -851,9 +873,39 @@ export class DashboardState {
     if (landing && recent !== DEFAULT_WORKSPACE) navigate(withWorkspace(currentAddress(), recent), { replace: true });
   }
 
-  /** Show workspace `id` (the switcher): its landing page, a new history entry */
+  /** Show workspace `id`: in the app, in either layout, its own tabs as the window left them (ATM-842); in the webapp
+   * (docs/workspaces-sidebar-design.md §7) the page it last showed here, or its landing page, a new history entry.
+   * Never this page carried over: a project of this workspace isn't the other's */
   openWorkspace(id: string) {
-    if (id !== this.workspace) navigate(withWorkspace(currentAddress(), id));
+    if (id === this.workspace) return;
+    if (inApp && appTabs.perWorkspace) {
+      // The tab left keeps where its page is scrolled, as a tab switch does
+      rememberScroll();
+      if (appTabs.switchTo(id) !== null) showTab();
+      return;
+    }
+    this.#lastShown[this.workspace] = currentAddress();
+    navigate(this.#lastShown[id] ?? withWorkspace('/', id));
+  }
+  /** Each workspace's page shown last in this window, as a switch left it (not drawn: no reactivity needed) */
+  #lastShown: Record<string, string> = {};
+
+  /** Project `id` as workspace `workspace` lists it: the shown one's list, another's as last kept (the app's
+   * project-focused strip has tabs of several workspaces, ATM-845); none when unknown */
+  projectIn(workspace: string, id: string): ProjectEntry | undefined {
+    const listed = workspace === this.workspace ? this.projects : (keptProjects(workspace)?.projects ?? []);
+    return listed.find((p) => p.id === id);
+  }
+
+  /** The Workspaces screen (ATM-844), from the Workspaces menu (ATM-846), on the workspace shown */
+  openWorkspaces() {
+    navigate(this.workspacesScreen({ selected: this.workspace }));
+  }
+
+  /** The Workspaces screen's page `at`, in the workspace shown: following it keeps the window there (tab-focused, a page
+   * of another workspace takes the window to it, ATM-842) */
+  workspacesScreen(at: Parameters<typeof workspacesPage>[0]): string {
+    return withWorkspace(workspacesPage(at), this.workspace);
   }
 
   private async fetchAndApply() {

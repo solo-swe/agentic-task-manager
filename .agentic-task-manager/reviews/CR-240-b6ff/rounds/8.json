@@ -1,0 +1,20 @@
+{
+  "number": 8,
+  "kind": {
+    "kind": "files"
+  },
+  "files": [
+    {
+      "path": "docs/corridor-design.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "docs/remote-bridge-design.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-12-02T06:30:07Z"
+}

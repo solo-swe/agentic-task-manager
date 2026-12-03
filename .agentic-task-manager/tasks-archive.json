@@ -1,6 +1,6 @@
 {
   "meta": {
-    "archived_at": "2026-12-01T18:08:59Z",
+    "archived_at": "2026-12-03T01:17:34Z",
     "format": 2
   },
   "tasks": [
@@ -31007,6 +31007,2748 @@
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/52"
       },
       "merged_at": "2026-11-17T08:26:00Z"
+    },
+    {
+      "id": "01a1e83f-8c1c-74d3-83f6-0e268aab3ea2",
+      "name": "Code review: the reviews page and a review's page",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "code-review"
+      ],
+      "description": "The pages of [§3.11](docs/code-review-design.md#:~:text=3.11%20The%20reviews%20section), in the app and the browser.\n\n## Change\n- `/projects/<id>/reviews` (and across the workspace on the overview): search (title, summary, comments), filters (status, author, reviewer, task, branch), latest activity first; *Next review needing you*.\n- `/projects/<id>/reviews/CR-7` (`?round=`, `&against=`, `&file=`): the header, the file tree with viewed ticks (kept in the page's preferences by review, round and file content), the diff viewer, the round picker (whole change, or a round against another), drifted chains with a link to where they were made, *Submit* (approve, request changes, comment).\n- A clashing reference (`CR-8`) shows both CR-8.1 and CR-8.2 to choose.\n- Routes listed in `docs/multi-project-api.md` §2.7.\n\n## Tests\nE2e specs (the fixture serves reviews); the performance budget for a large review.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [
+        "01a1e83f-8c1c-74d3-83f6-0e24e20342d9",
+        "01a1e83f-8c1c-74d3-83f6-0e25d982e71d",
+        "01a1e83f-8c1c-74d3-83f6-0e1cef9d1c84"
+      ],
+      "files": [
+        "dashboard/src/routes/",
+        "dashboard/src/lib/reviews/",
+        "docs/multi-project-api.md",
+        "dashboard/tests/e2e/"
+      ],
+      "created_at": "2026-11-17T06:44:01Z",
+      "updated_at": "2026-11-17T22:11:42Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "number": 574,
+      "components": [
+        "dashboard",
+        "api",
+        "docs"
+      ],
+      "notes": [
+        {
+          "at": "2026-11-17T10:45:19Z",
+          "kind": "note",
+          "text": "From ATM-573: the **diff viewer**’s e2e spec lands here, with a fixture review, once a review’s page shows it. It covers split and unified views, folds and *show more*, the keys `n` `p` `]` `[` `v`, picking lines to comment, and chains in place. ATM-573 has component tests only, as no page shows the viewer yet.",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-17T18:03:50Z",
+          "kind": "review",
+          "text": "Review in Crit: the Reviews tab (search, status chips, filters, Next review needing you) and a review page (rounds, file tree with viewed ticks, the diff viewer and its keys, comments, replies, resolve, Submit, drifted links, the CR-8 clash). Open for Hakan: (1) the page is 943,462 bytes, over the 900 KiB guardrail: raise it or cut something; not pushed until then. (2) Reviews across the workspace on the overview: not done, a follow-up.",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-17T18:31:30Z",
+          "kind": "rejection",
+          "text": "Hakan, in chat: no flicker on refresh, a review in its own browser tab titled KEY CR-N title with Crit-like styling, a + on the line and drag for multi-line, resolved shown above the comment, Overview, Files and Comments tabs (all, open, resolved), a movable splitter, Rendered honours Unified with line numbers on the document viewer, viewed collapses the file, prev and next change buttons. Budget raised to 1 MiB.",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-17T19:07:08Z",
+          "kind": "review",
+          "text": "Hakan’s 11 points done (b26daa5): the review is a page of its own, titled KEY CR-N: title, opened in a browser tab; Overview, Diffs and Comments tabs; splitter; viewed folds; Prev and Next; + and drag; resolved check; Rendered follows Unified, line numbers; no flicker. Budget 1 MiB. Review in Crit.",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-17T19:39:16Z",
+          "kind": "rejection",
+          "text": "Hakan, in chat: a professional look in atm’s design language; Overview with the facts on top, the description below and the conversation on the right; the rendered side as a document page, line numbers not overlapping; overlapping chains each shown; no path or quote on a chain, its lines highlighted when it is selected; prev and next comment; icons from atm’s icon library.",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-17T19:55:16Z",
+          "kind": "review",
+          "text": "Second review done (146f754): Overview facts on top, description and rounds beside the conversation; rendered side as a document page; chains show lines only, marked when selected; comment inside another stays until saved; prev/next comment; Approve when nothing open; Reopen from the fold; Lucide icons. Review in Crit.",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-17T19:58:56Z",
+          "kind": "note",
+          "text": "Approved: Hakan approved in Crit with no comments (146f754).",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-17T19:58:58Z",
+          "kind": "outcome",
+          "text": "Approved by Hakan in Crit. Reviews across the workspace on the overview left out, as he asked.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Code reviews: records and CLI",
+          "from": "2026-11-17T11:02:15Z"
+        }
+      ],
+      "sprint": "Code reviews: records and CLI",
+      "started_at": "2026-11-17T19:53:51Z",
+      "started_by": "claude:0f56a916",
+      "commit": "146f7549b294fffdcf13b1bc9e9b58b8abea3e15",
+      "reviews": [
+        {
+          "from": "2026-11-17T18:03:50Z",
+          "to": "2026-11-17T18:31:30Z",
+          "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-11-17T19:07:08Z",
+          "to": "2026-11-17T19:39:16Z",
+          "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-11-17T19:55:16Z",
+          "to": "2026-11-17T19:58:56Z",
+          "outcome": "approved"
+        }
+      ],
+      "review_requested_at": "2026-11-17T19:55:16Z",
+      "completed_at": "2026-11-17T19:58:58Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 55,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/55"
+      },
+      "merged_at": "2026-11-17T21:42:22Z"
+    },
+    {
+      "id": "01a1e83f-8c1c-74d3-83f6-0e28c80eafbe",
+      "name": "Code review: live reviews",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "code-review"
+      ],
+      "description": "Phase 4 ([§3.5](docs/code-review-design.md#:~:text=3.5%20Live%20reviews)): reviewing a change while it is made.\n\n## Change\n- *New live review* in the app and the browser (`atm review live` exists from phase 1): the review page fed by the working copy's changes (the store's subscription and the folder's watcher), redrawn at most every second or two, ignored and generated files left out.\n- A comment records a checkpoint (a `working` round against the base) so it is anchored to what the reviewer saw.\n- Ending it: approve, a round (it becomes `open`), or close; the approval that covers the task when nothing changed since (the task link, phase 1).\n\n## Tests\nE2e: a file written while the page is open shows; a comment makes a checkpoint; approval with and without a change since.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [
+        "01a1e83f-8c1c-74d3-83f6-0e268aab3ea2",
+        "01a1e83f-8c1c-74d3-83f6-0e1f42362bf4"
+      ],
+      "files": [
+        "dashboard/src/lib/reviews/",
+        "crates/atm-lib/src/"
+      ],
+      "created_at": "2026-11-17T06:44:01Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "number": 576,
+      "components": [
+        "dashboard"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-17T22:15:54Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "notes": [
+        {
+          "at": "2026-11-18T00:55:19Z",
+          "kind": "handoff",
+          "text": "Not started: paused for ATM-587 (its review asked for the code in it). Found: the REST create takes start live; the page shows a live review's last round, not the working copy as it changes, and a comment on a live review takes no checkpoint yet (reviews.rs has none outside tests).",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T01:35:45Z",
+          "kind": "handoff",
+          "text": "Paused for CR-1 (real measurements asked). Done in 79e8ade: the page follows a live review s working copy (view.now, an unstored round after the checkpoints, polled every 2 s); a comment or an approval makes it a checkpoint (CLI, REST, app); New live review on the list; Close review for a live one. Left: an e2e spec, docs (multi-project-api view.now, docs/agent/reviews.md).",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T06:04:47Z",
+          "kind": "review",
+          "text": "CR-8: Live reviews: follow a change as it is made",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T06:11:48Z",
+          "kind": "note",
+          "text": "Approved: in CR-8 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T06:11:58Z",
+          "kind": "outcome",
+          "text": "Approved in CR-8: live reviews follow the working copy; a comment or approval keeps a checkpoint; New live review and Close review. Follow-up ATM-607 (watch instead of poll).",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "commit": "ea6822b4fb5dc884cf68ded61709e1c6b87b51e4",
+      "started_at": "2026-11-18T06:00:15Z",
+      "started_by": "claude:0f56a916",
+      "code_reviews": [
+        {
+          "id": "01a1ed41-fea6-7414-a731-9357b2db1dc9",
+          "ref": "CR-8"
+        }
+      ],
+      "review_requested_at": "2026-11-18T06:04:47Z",
+      "reviews": [
+        {
+          "from": "2026-11-18T06:04:47Z",
+          "to": "2026-11-18T06:11:48Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T06:11:58Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ea5b-4e0f-7635-88b8-895069b68eca",
+      "name": "Tests: every case, not a coverage number (scan the repo)",
+      "type": "test",
+      "priority": "P1",
+      "labels": [
+        "tests"
+      ],
+      "description": "Scan the whole repository's tests against the model in [AGENTS.md, Testing conventions](AGENTS.md#:~:text=What%20to%20test), and add or update tests where cases are missing.\n\n## The model\n- **Every case.** Each unit's tests cover every case it promises, not just the lines that run: the happy paths, each failure mode and refusal, each class of input (empty, one, many; missing, malformed, too large; at and past each limit), each state, and where two of these meet. The coverage thresholds stay as guardrails. Use judgement to keep the tests maintainable: one test per behaviour, tables of cases, shared fixtures, and each layer tests its own rules.\n- **A unit alone.** A unit test replaces what it calls in another layer with a hand-written fake behind a trait (a stub of the module or API in TypeScript), and checks the unit's own work. Going through the layers together is the integration tests' job: a crate's `tests/`, `tests/scripts/`, e2e. Unit tests that go through the layers below today (real git, a real store, the disk) either move to integration tests or get a fake.\n- **The example:** `crates/atm-api/src/routes/`, done in ATM-572. Its seam is `source.rs` (the traits, with atm-lib's implementation), its fake is `test_support.rs` (records each call and answers what a test sets), and each module's tests cover each class of answer.\n\n## The known gap\n**Claims** (`crates/atm-lib/src/claims.rs`, `claims/tests.rs`, `leases.rs`, `crates/atm-db/src/jsongit/claims.rs`, `memory.rs`): the Rust tests cover the heartbeat and expiry only. Missing:\n- a free task is claimed;\n- a task claimed by another agent is refused;\n- a task is refused from another worktree or branch of the same project;\n- the holder claims its own task again;\n- release, and claiming after a release;\n- an expired lease is taken over.\n\nSome of these are checked end to end in `tests/scripts/claims.test.mjs`, but not in the layer that owns the rule. atm-lib's tests already use `MemoryStore` as the store's fake.\n\n## The scan\nGo crate by crate, then the app and the dashboard. List each unit's cases next to its tests, fill the gaps, and replace the layers below with fakes where a unit test goes through them:\n- [ ] `atm-common`, `atm-fs`, `atm-vcs`, `atm-db` (the stores, the merge driver, the registry)\n- [ ] `atm-docs`, `atm-review`\n- [ ] `atm-lib` (claims, leases, the status machine, sprints, reviews, workspaces, query)\n- [ ] `atm-cli` (each command's refusals and exit codes) and `tests/scripts/`\n- [ ] `app/src-tauri` (each command's results and refusals; its tests that read a real project are integration tests)\n- [ ] `dashboard/` (unit and component tests: API errors, 304s, empty data)\n\nRecord in the task's outcome note what was added per area, and anything left out on purpose, with the reason.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/claims/tests.rs",
+        "crates/atm-lib/src/leases.rs",
+        "crates/atm-db/src/jsongit/claims.rs"
+      ],
+      "created_at": "2026-11-17T16:33:34Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "number": 580,
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-17T22:15:54Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "started_at": "2026-11-17T22:16:50Z",
+      "started_by": "claude:0f56a916",
+      "commit": "d77bc6ab9c39e8d00dddaeecf11565c9aeb2e8b5",
+      "completed_at": "2026-11-17T22:51:32Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-17T22:51:32Z",
+          "kind": "outcome",
+          "text": "Rust 432 to 837 tests, CLI suite 663 to 814, dashboard unit 1567 to 1635 (96.5% lines). Claims in atm-lib (MemoryStore::with_here). Left out: a trait in front of Workspaces in the app and GitVcs in atm-docs (refactors), proptest (a dependency), state.svelte.ts. 10 known bugs are todo tests (empty folder left, review cmds without a task file); unarchive of a duplicated ID, agents --dry-run.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1eb3e-a0c9-724d-a9e9-0fa4e8823e4f",
+      "name": "Release 0.40.0",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "release"
+      ],
+      "description": "Ship the sprint *Code reviews: records and CLI* as 0.40.0, as AGENTS.md's *Versions* and *CI* sections describe. Work is on `dev/0.40.0`.\n\n## Change\n- **The version:** `Cargo.toml`'s `[workspace.package]` to `0.40.0` (the dashboard's meta tag and the app follow it); `Cargo.lock` updated by the build.\n- **`CHANGELOG.md`:** the `[0.40.0]` entry, dated the release day, every change with its commands and flags: the `atm-review` crate and its model (ATM-561), `comments.md` and `review.md` (ATM-562), the file store (ATM-563), rounds (ATM-564), the task link (ATM-565), the `atm review` commands (ATM-566), `atm review wait` and the watch (ATM-567), merging review files and `atm doctor` (ATM-568), the skills reviewing with atm instead of Crit (ATM-569), `atm-docs` and files at a revision (ATM-570), the document sources (ATM-571), writes from the app and the browser (ATM-572), the diff viewer (ATM-573), the reviews page and a review's page (ATM-574), the page budget raised to 1 MiB.\n- **`WHATS-NEW.md`:** 3–6 short plain-language bullets about what a user notices, from the changelog; no flags or file names.\n- **Screenshots:** regenerate the Linux baselines this sprint changed (`pnpm run test:e2e:visual:update`, Docker), delete any whose test is gone, look at one, commit them.\n- **The security checklist** (`docs/security-architecture.md` §3): a §3.x entry for 0.40.0. The skills changed (ATM-569) and new entry points came (the review routes and app commands, ATM-572, ATM-574): a written review of the skills' changes replaces the live sandbox run (no API key); check the new routes are in the threat model.\n- **Verify:** `pnpm run verify` in `dashboard/` (the screenshots included), `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo deny check`.\n\n## Push\nPush with `/atm-push`: it opens the release PR from `dev/0.40.0` to `main` and watches CI. Merging, tagging and publishing are Hakan's.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "Cargo.toml",
+        "Cargo.lock",
+        "CHANGELOG.md",
+        "WHATS-NEW.md",
+        "docs/security-architecture.md",
+        "dashboard/tests/e2e/__screenshots__/"
+      ],
+      "created_at": "2026-11-17T20:41:52Z",
+      "updated_at": "2026-11-17T22:11:42Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews: records and CLI",
+          "from": "2026-11-17T20:41:52Z"
+        }
+      ],
+      "sprint": "Code reviews: records and CLI",
+      "number": 582,
+      "started_at": "2026-11-17T20:41:52Z",
+      "started_by": "claude:0f56a916",
+      "commit": "ecfc75fa79f91bd3350bcacd0fa9033231784f87",
+      "completed_at": "2026-11-17T20:52:42Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-17T20:52:42Z",
+          "kind": "outcome",
+          "text": "Version 0.40.0, CHANGELOG and WHATS-NEW entries, security doc §3 entry, four Linux screenshots regenerated. All checks green: cargo test 432, unit 1567, CLI 663, e2e 480, screenshots 84.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 55,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/55"
+      },
+      "merged_at": "2026-11-17T21:42:22Z"
+    },
+    {
+      "id": "01a1eb9e-fdbf-7461-aa25-5a2e52fff57f",
+      "name": "Code review: reviews of changes that touch submodules",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "code-review"
+      ],
+      "description": "atm code reviews fail for submodule commits (Hakan, 2026-11-18). A project with submodules must be reviewable like any other.\n\n## Reproduce first\nIn a test repository with a submodule, try each and note what fails and where (`atm review create`, `atm review round`, `atm review show`, the review page):\n1. **A range that moves a submodule's commit** in the superproject: git diffs a gitlink (mode `160000`) as `Subproject commit <old>` / `<new>`, with no file contents. The round's diff, its tree (`tree_after`, `diff_trees`, `file_in` in `crates/atm-vcs/src/diff.rs`) and the anchoring in `crates/atm-review/src/rounds.rs` likely don't expect it.\n2. **Commits made inside the submodule**: the range is in the submodule's repository, not the superproject's.\n3. **Uncommitted changes** with a submodule that is dirty or has new commits, and `--file` on a path inside a submodule.\n\n## Change\n- A moved submodule shows in the round as one entry: its path, the old and new commits (short SHAs, linked to the submodule's repository when it has a web address, as `submodule_of` in `crates/atm-vcs/src/lib.rs` gives the document viewer), with no lines to comment on but a comment on the entry as a whole.\n- A review of changes inside a submodule: decide with the reproduction whether `atm review create` run in the submodule (or `--range` naming it) reviews the submodule's own commits, its files shown under the submodule's path; files in a submodule read from the submodule's repository at the round's commit (as the document viewer already does).\n- Nothing fails silently: what isn't supported says so (e.g. a nested submodule's range), with the exit code and a message saying what to do.\n- The dashboard's diff viewer shows a submodule entry (`dashboard/src/lib/reviews/`).\n\n## Tests\natm-vcs unit tests on a repository with a submodule (the diff, the tree, a gitlink in the patch); atm-review tests for a round with a submodule entry and a comment on it; a CLI suite test in `tests/scripts/reviews.test.mjs` (create, round, show with a submodule moved and with commits inside it); a component or e2e test for the submodule entry in the diff viewer.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-vcs/src/diff.rs",
+        "crates/atm-vcs/src/lib.rs",
+        "crates/atm-review/src/rounds.rs",
+        "crates/atm-lib/src/reviews.rs",
+        "dashboard/src/lib/reviews/",
+        "tests/scripts/reviews.test.mjs"
+      ],
+      "created_at": "2026-11-17T22:27:07Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-17T22:27:07Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "dashboard",
+        "cli"
+      ],
+      "number": 583,
+      "started_at": "2026-11-17T22:51:36Z",
+      "started_by": "claude:0f56a916",
+      "commit": "35cbcfa1d5b7df908da4fe5f2a6dbcf55e73c6d6",
+      "completed_at": "2026-11-17T23:13:29Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-17T23:13:29Z",
+          "kind": "outcome",
+          "text": "Submodules reviewable: atm in a submodule finds the project; rounds of a submodule's commits (Round.submodule) show its files under its path; a moved submodule is one entry with its commits, commentable as a whole. Not here: atm vcs commit of files in a submodule (git refuses from the project).",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ebb2-ca1d-7715-be24-bd14151c1d4f",
+      "name": "App: menu → Reload leaves an empty window with an error in the title bar",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "app"
+      ],
+      "description": "In the atm app, choosing **Reload** in the menu (⌘R) leaves the window empty, with an error showing in the title bar (Hakan, 2026-11-18). Reload should show the same page again, as it was.\n\n## Reproduce first\nOpen a project's page (and a review in its tab, a task's details, a document), choose Reload; note the address, what the window shows, the title bar's text and the web inspector's console. Try it on the root page too.\n\n## Likely cause\nThe menu's `reload` action runs `location.reload()` ([`menu-actions.ts`](dashboard/src/lib/menu-actions.ts#L48)). The page's addresses are its routes (`/projects/<id>/list`, `…/reviews/CR-7`), and the app's window serves the built dashboard as one HTML file: a reload asks the app for the route's path itself, which it has no file for, unless it falls back to the page. Check how the app serves the page (`app/src-tauri/src/lib.rs`, `assets.rs`, `tauri.conf.json`) and how the title bar shows a load error (`AppTitleBar.svelte`).\n\n## Change\nMake Reload show the page again at the same address, with its tabs: either the app answers every page route with the dashboard (as `atm serve`'s `PAGE_PATH` does, `docs/multi-project-api.md` §2.7; never for asset or API paths), or the page reloads through the app's root with the address handed over. Whatever made the title bar show an error says what went wrong in words, if it can still happen.\n\n## Tests\nAn e2e test in `dashboard/tests/e2e/app.spec.ts`: Reload on a project's tab, a review's tab and the root shows the same page and tabs, no error in the title bar; a unit test in the app for the route fallback if that's the fix (asset and unknown paths still 404).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/menu-actions.ts",
+        "app/src-tauri/src/lib.rs",
+        "app/src-tauri/src/assets.rs",
+        "dashboard/src/lib/shell/AppTitleBar.svelte",
+        "dashboard/tests/e2e/app.spec.ts"
+      ],
+      "created_at": "2026-11-17T22:48:45Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-17T22:48:45Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "dashboard"
+      ],
+      "number": 584,
+      "started_at": "2026-11-17T23:13:33Z",
+      "started_by": "claude:0f56a916",
+      "commit": "3b16d133ec4a46433061bd8f964b3c9acb604c03",
+      "completed_at": "2026-11-17T23:22:47Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-17T23:22:47Z",
+          "kind": "outcome",
+          "text": "Reload in the app goes through a new reload_window command: the window comes back with its tabs at the app page. Untested on a real app window: try menu Reload (Cmd+R) on a project tab and a review tab.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ebf9-5ab0-7489-8d25-ef463ee973d6",
+      "name": "Code review: the Diffs tab loads and scrolls slowly on large reviews (proposals, then the fix)",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "code-review",
+        "performance"
+      ],
+      "description": "A review with a long diff takes a long time before its Diffs tab shows, and once shown, **scrolling the diffs pane is painfully slow** (Hakan, 2026-11-18; the case to measure and fix: CompMD's CR-1). Find where the time goes, propose ways to make loading and scrolling fast, decide with Hakan, then do it.\n\n## Measure first\nCompMD's CR-1, and a generated review of a few thousand changed lines (one large file, and many files), in the browser and the app:\n- **Loading:** the time to the first file drawn and to the tab settled, split into atm's answer (`review_page` in [`review_pages.rs`](crates/atm-lib/src/review_pages.rs): the round's patch, trees rebuilt with `git apply`, every chain placed with a tree diff each, `rounds::place`), the transfer, and the page (parsing every file's patch, `diff.ts`; the file cards, `ReviewFile.svelte`, `DiffView.svelte`; the sides' documents loaded per file).\n- **Scrolling:** frames dropped and long tasks while scrolling the pane from top to bottom (the browser's performance trace): how many rows and cards are in the document, what each scroll makes (the lazy cards' observers, `MARGIN`, the ResizeObserver pinning a card, highlighting, layout of very long lines, sticky headers).\n\n`tests/e2e/performance.spec.ts` has the review budget to extend (*review file far down*).\n\n## Proposals to weigh (write them up, with numbers)\n- **Paging the files:** the page asks for the round's file list first (paths, statuses, counts), and each file's patch and sides when its card nears the view (`?file=` on the review route), so a review of hundreds of files sends what is looked at.\n- **Virtualising the pane:** only the cards (and, in a long file, the rows) near the view are in the document, the rest stood in for by their estimated heights; a file's diff drawn in chunks of its hunks as it scrolls.\n- **Cheaper rows:** fewer elements per row, no per-row observers or effects, highlighting done once per file (off the main thread or in idle time), `content-visibility: auto` on cards out of view.\n- **atm's side:** trees rebuilt once per round and cached (by round and patch hash), chains placed in one tree diff per file instead of one per chain, the answer cached by the review's stamp (ETag/304 as the task routes do).\n- **The page:** patches parsed in a worker or lazily per card; the sides' documents only for the rendered view and the context folds.\n\nPut the proposals, with the measurements, in a short document (`docs/review-performance.md`) and open a review of it with Hakan (`atm review create --task <this> --file docs/review-performance.md`) before building; then the chosen ones.\n\n## Tests\nPerformance budgets for a long review in `performance.spec.ts`: the first file drawn, and a scroll from top to bottom (no long task over the budget, the last file reached in time); unit tests for any paging, virtualising or caching added.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "docs/review-performance.md",
+        "crates/atm-lib/src/review_pages.rs",
+        "dashboard/src/lib/reviews/",
+        "dashboard/tests/e2e/performance.spec.ts"
+      ],
+      "created_at": "2026-11-18T00:05:49Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T00:05:49Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "dashboard",
+        "docs"
+      ],
+      "number": 587,
+      "started_at": "2026-11-18T00:55:19Z",
+      "started_by": "claude:0f56a916",
+      "commit": "e73f4031eaeaee8b095cebfae587ac3bbc65720d",
+      "code_reviews": [
+        {
+          "id": "01a1ec1e-490c-7662-b019-c555b41cacfe",
+          "ref": "CR-1"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-11-18T00:46:10Z",
+          "kind": "review",
+          "text": "CR-1: Large reviews: where the Diffs tab spends its time, and what to change",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T00:49:36Z",
+          "kind": "rejection",
+          "text": "CR-1 round 3: 1 open comment",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T00:54:56Z",
+          "kind": "rejection",
+          "text": "CR-1 round 4: 1 open comment",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T01:13:13Z",
+          "kind": "review",
+          "text": "CR-1: round 5",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T01:32:19Z",
+          "kind": "rejection",
+          "text": "CR-1 round 5: 2 open comments",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T03:37:51Z",
+          "kind": "rejection",
+          "text": "CR-1 round 6: 1 open comment",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T05:30:44Z",
+          "kind": "note",
+          "text": "Approved: in CR-1 (round 7)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T05:31:33Z",
+          "kind": "outcome",
+          "text": "Approved in CR-1 (round 7). Real CR-1 in WebKit: opening blocked 2-3.6 s, now 1.4 s (one frame, CompMD s: CMD-249); last file drawn at 4.9 s, now 1.4-3.0 s. Follow-ups ATM-602 (atm s cost per side) and ATM-603 (paging, past a threshold).",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T00:46:10Z",
+          "to": "2026-11-18T00:54:56Z",
+          "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-11-18T01:13:13Z",
+          "to": "2026-11-18T05:30:44Z",
+          "outcome": "approved"
+        }
+      ],
+      "review_requested_at": "2026-11-18T01:13:13Z",
+      "completed_at": "2026-11-18T05:31:33Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ebf9-5ab0-7489-8d25-ef4bc05d8f15",
+      "name": "Code review: the rendered Markdown view shows one page and cuts off the rest of the document",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "code-review",
+        "ux"
+      ],
+      "description": "In the Diffs tab's **Rendered** view, a Markdown document longer than a page shows only its first page: the rest is drawn wrongly and can't be scrolled to or read (Hakan, 2026-11-18). The likely cause: the page sheet has a fixed shape, `aspect-ratio: 8.5 / 11` in [`RenderedSide.svelte`](dashboard/src/lib/reviews/RenderedSide.svelte), so the document's height is cut to one page and its blocks' positions (and the gutter's numbers placed by them) no longer match.\n\n## Change\nThe sheet keeps a page's width and look but grows with its document (at least one page tall, then as tall as the content), the gutter's numbers placed by the blocks as they are laid out, the whole document scrolling with the file's card. Check it with a long document, with images, tables and a Mermaid diagram (which lay out late), in Split and Unified.\n\n## Tests\nAn e2e test in `reviews.spec.ts` with a document of several pages: its last block is reachable by scrolling and visible, its line number beside it.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/RenderedSide.svelte",
+        "dashboard/tests/e2e/reviews.spec.ts"
+      ],
+      "created_at": "2026-11-18T00:05:49Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T00:05:49Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "dashboard"
+      ],
+      "number": 592,
+      "started_at": "2026-11-18T00:46:31Z",
+      "started_by": "claude:0f56a916",
+      "commit": "eed542548e9cdcd88c50fb0f7633865692a34ce1",
+      "completed_at": "2026-11-18T00:52:59Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-18T00:52:59Z",
+          "kind": "outcome",
+          "text": "The rendered page grows with its document (min-height: auto with the letter aspect ratio as its minimum). e2e: a 120-paragraph document, its last paragraph inside the page and numbered beside it. Not checked: Mermaid and images that lay out late.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ec0b-fc5f-716f-b40a-2517314b85d8",
+      "name": "Code review: a provisional task key's ~ gets into reviews: decisions don't reach the task, agents reuse ~KEY and fail",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "code-review"
+      ],
+      "description": "Two reports from Hakan (2026-11-18), one cause.\n\n1. **An approved review leaves its task waiting.** In CompMD, CR-2 and CR-3 are approved, but their task CMD-36 is still in review with `review_state: waiting`: the decision never reached it.\n2. **Agents reuse a key with its `~` and fail.** `atm review` commands print a task's key as `~CMD-36`, agents pass that to the next command (`atm task state ~CMD-36 done`, `--task ~CMD-36`), and atm refuses it.\n\n## Cause\nA provisional key reads to people with a `~` before it (ADR-007 §3: `task_label` in [`project.rs`](crates/atm-lib/src/project.rs#L169-L187), `label_of` in [`keys.rs`](crates/atm-common/src/keys.rs#L65-L76)). The reviews use that **label** as the task's name where they need its **reference**: [`reviews.rs`](crates/atm-lib/src/reviews.rs) names the review's tasks with `project.task_label(t)` (lines 295, 418 and 467), so `review.md` stores `tasks: [~CMD-36]`; a decision, applied to each named task, finds no task `~CMD-36` and skips it without saying so. [`review_listen.rs`](crates/atm-lib/src/review_listen.rs#L182) prints the same label in `atm review watch`'s JSON.\n\n## Change\n- What a review stores and what atm prints for programs (`--json`, the watch's lines, the review's `tasks`) is the task's **key without `~`** (the key stays the reference while it is provisional; it follows the task when it becomes final, as `code_reviews` follows the review's UUID); the `~` only where people read it (plain output, the dashboard, which marks it itself).\n- **Every command takes a key with a leading `~`** as the key itself (`resolve_task`), as `maintenance.rs` already strips it for one: what atm printed always works as input.\n- **A decision that can't reach a named task says so** (an error or a warning in the command's output, naming the task), never a silent skip.\n- **Reviews already written** with `~KEY` (CompMD's CR-1 to CR-3) read as `KEY`; and their decisions, approved before the fix, reach their tasks: `atm doctor` names a review whose decision its task doesn't have, and offers to apply it (or the next command that reads it does), so CMD-36 comes out of review as approved without anyone deciding again.\n- The skills and `docs/agent/` say nothing of `~`; check that no example shows a key with it.\n\n## Tests\natm-lib tests: a review of a provisional task stores and prints its key without `~`; its approval reaches the task; a `~KEY` resolves; a decision on a review naming a missing task is reported. CLI suite (`tests/scripts/reviews.test.mjs`): create a review of a provisional task, approve it, the task is approved; `atm task state ~KEY …` works; `review watch` prints the plain key. A test that a review stored with `~KEY` has its decision applied.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/reviews.rs",
+        "crates/atm-lib/src/review_listen.rs",
+        "crates/atm-lib/src/project.rs",
+        "crates/atm-lib/src/check.rs",
+        "tests/scripts/reviews.test.mjs"
+      ],
+      "created_at": "2026-11-18T00:26:10Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T00:26:10Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "cli"
+      ],
+      "number": 594,
+      "started_at": "2026-11-18T00:28:21Z",
+      "started_by": "claude:0f56a916",
+      "commit": "cf0ead7dff737cb35e5190fa64ecce79e6c40731",
+      "completed_at": "2026-11-18T00:41:29Z",
+      "completed_by": "claude:0f56a916",
+      "notes": [
+        {
+          "at": "2026-11-18T00:41:29Z",
+          "kind": "outcome",
+          "text": "Reviews store and print the plain key; any command takes ~KEY; old ~KEY reviews read as KEY; submit refuses a decision that cannot reach its tasks; atm doctor names decided reviews whose task never got the decision (CompMD CR-1 to CR-3 included), with the command to record it.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ec2c-e2f8-7691-a51b-917d14a06947",
+      "name": "Comments and replies on a review whose changes were requested",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "A review in **changes requested** refuses new comments and replies, in the app and from `atm review comment` / `atm review reply`. Asking for changes doesn't end a review: the reviewer and the author go on talking about the changes until the next round (reported by Hakan, 2026-11-18, on CR-1).\n\n## Change\n- `crates/atm-review/src/rules.rs`: a comment or reply is allowed on an open review, `changes_requested` included; only an ended review (approved, rejected, closed) refuses them, if it does today.\n- The dashboard's review page keeps its comment boxes and Reply buttons while changes are requested.\n\n## Tests\n- A rules table: each review status, comment and reply, allowed or refused.\n- The CLI suite: a comment and a reply on a review with changes requested.\n- A component or e2e test: the review page in changes requested still lets the reviewer comment.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-review/src/rules.rs"
+      ],
+      "created_at": "2026-11-18T01:02:07Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T01:02:07Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "number": 597,
+      "started_at": "2026-11-18T06:35:40Z",
+      "started_by": "claude:0f56a916",
+      "commit": "73925a5c8c850ed503849a94763bc4901447095f",
+      "code_reviews": [
+        {
+          "id": "01a1ec3b-fe1f-7571-80a6-743e459f6c43",
+          "ref": "CR-2"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-11-18T01:18:37Z",
+          "kind": "review",
+          "text": "CR-2: A review sent back takes changes asked for again, with its message",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T05:41:16Z",
+          "kind": "rejection",
+          "text": "CR-2 round 1: 1 open comment",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T06:37:57Z",
+          "kind": "review",
+          "text": "CR-2: round 2",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T06:38:29Z",
+          "kind": "note",
+          "text": "Approved: in CR-2 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T06:38:45Z",
+          "kind": "outcome",
+          "text": "Approved in CR-2: a review sent back takes comments, replies and Publish comments, and is not sent back again; drafts are ATM-612",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T01:18:37Z",
+          "to": "2026-11-18T05:41:16Z",
+          "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-11-18T06:37:57Z",
+          "to": "2026-11-18T06:38:29Z",
+          "outcome": "approved"
+        }
+      ],
+      "review_requested_at": "2026-11-18T06:37:57Z",
+      "completed_at": "2026-11-18T06:38:45Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1eca5-ba9f-721a-8221-49457ac24938",
+      "name": "Hidden files are shown in a review's diffs",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "A review's hidden files (`.github/workflows/ci.yml`, `.gitignore`, `.env.example`, …) don't show in its Diffs tab (reported by Hakan, 2026-11-18).\n\n## Likely cause\nThe documents route reads a review's sides through atm-docs, which refuses paths with a hidden segment (security invariant I11 in `docs/security-architecture.md`, written for the document viewer's working-copy reads). A side at a revision (`documents?path=&at=`) is a file the review's own diff names, so it should be readable when the round lists it, while key files and what git ignores stay refused.\n\n## Change\n- `crates/atm-docs/src/lib.rs` `read_document_at`: allow a hidden segment for a file at a revision; keep the other checks (key files, size, no symlinks, git's ignore rules). Find out first whether the refusal is there, in the page's file list, or in the round itself.\n- `docs/security-architecture.md` I11: say what a revision's side may read.\n\n## Tests\n- atm-docs: a hidden file at a revision is read; a key file (`.env`, an SSH key) is still refused; the working-copy route still refuses hidden files.\n- An e2e test: a review with a `.github/` file shows its diff.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-docs/src/lib.rs",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-11-18T03:14:06Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T03:14:06Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "number": 598,
+      "started_at": "2026-11-18T06:38:25Z",
+      "started_by": "claude:0f56a916",
+      "commit": "0b3903c4d738fb8c9344d102778a1983a1481f43",
+      "code_reviews": [
+        {
+          "id": "01a1eca9-4bfc-7663-8d69-71405e87a6d4",
+          "ref": "CR-3"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-11-18T03:18:00Z",
+          "kind": "review",
+          "text": "CR-3: Hidden files show in a review s diffs",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T05:45:54Z",
+          "kind": "rejection",
+          "text": "CR-3 round 1: 0 open comments",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T06:42:00Z",
+          "kind": "review",
+          "text": "CR-3: round 2",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T06:44:23Z",
+          "kind": "note",
+          "text": "Approved: in CR-3 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T06:44:37Z",
+          "kind": "outcome",
+          "text": "Approved in CR-3: one path rule for every read; hidden files shown, git and atm folders, environment and key files refused",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T03:18:00Z",
+          "to": "2026-11-18T05:45:54Z",
+          "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-11-18T06:42:00Z",
+          "to": "2026-11-18T06:44:23Z",
+          "outcome": "approved"
+        }
+      ],
+      "review_requested_at": "2026-11-18T06:42:00Z",
+      "completed_at": "2026-11-18T06:44:37Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ecab-b2d5-7526-834f-2f0a18326fa8",
+      "name": "A review shows the files changed inside a submodule, not only its moved commit",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "A review hid a submodule's change (reported by Hakan, 2026-11-18, on CompMD's CR-4): the file tree listed `crates/markdown-rs`, but its diff said it wasn't a file of the commit.\n\n## Cause\nCR-4 moves the `markdown-rs` submodule into `crates/`, its commit unchanged. git writes that as a rename with no `Subproject commit` lines, so the page took it for an ordinary file and asked for its sides, which are a submodule's link, not a file.\n\n## Fix\n- `atm-vcs`: `gitlink_in(object, path)`, the commit a submodule is at in a commit or a tree.\n- `review_pages.rs`: an entry whose patch has no hunks is checked against its sides' trees; a submodule's link there makes it the submodule's entry, at its commits.\n- `ReviewFile.svelte`: a submodule whose commit stays the same says that its folder moved, and where from.\n\n## Tests\n- atm-vcs: a link in a commit and in a tree names its commit; a file, a folder or nothing there, none.\n- atm-lib: a commit that only moves a submodule shows it as the submodule at its one commit.\n- The card: *its folder moved*, said with its commit.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/review_pages.rs",
+        "dashboard/src/lib/reviews/ReviewFile.svelte",
+        "crates/atm-vcs/src/lib.rs"
+      ],
+      "created_at": "2026-11-18T03:20:37Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T03:20:37Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "number": 599,
+      "started_at": "2026-11-18T03:28:02Z",
+      "started_by": "claude:0f56a916",
+      "commit": "5305a61699f4af401fe1f774b6d7e3588e592abf",
+      "code_reviews": [
+        {
+          "id": "01a1ecb3-5906-70c6-83f9-bbfc387f1a31",
+          "ref": "CR-4"
+        }
+      ],
+      "review_requested_at": "2026-11-18T03:28:59Z",
+      "notes": [
+        {
+          "at": "2026-11-18T03:28:59Z",
+          "kind": "review",
+          "text": "CR-4: A submodule only moved shows as the submodule, at its commit",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T05:52:05Z",
+          "kind": "rejection",
+          "text": "CR-4 round 2: 2 open comments",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T05:58:46Z",
+          "kind": "note",
+          "text": "Approved: in CR-4 (round 3)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T05:59:03Z",
+          "kind": "outcome",
+          "text": "Approved in CR-4: a submodule moved shows as the submodule at its commit, and one moved to another commit shows the files changed inside it",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T03:28:59Z",
+          "to": "2026-11-18T05:58:46Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T05:59:03Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ecae-b9ab-7494-8e89-d162f08dc826",
+      "name": "The review watch reports decisions, not only comments",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "`atm review watch` (an agent's one background watch, `docs/agent/reviews.md`) prints each comment and reply a person adds about the agent's work, but not a decision: an approval, a request for changes, a close (reported by Hakan, 2026-11-18). So an agent that relies on the watch doesn't learn that its review was approved or sent back until it asks with `atm review wait` or `atm loop next`.\n\n## Change\n- `crates/atm-lib/src/review_listen.rs` (`watch`): also print a line when a review about the agent's work changes status by a person's decision (approved, changes requested, closed), with the review, its task, who decided and the decision's words when it has some; one line per decision, never repeated on a restart of the watch (as comments aren't).\n- `docs/agent/reviews.md` and the skills that start the watch (`/atm-loop-tasks` step 7, `/atm-do-task`): what a decision line is, and what to do on one (approved: finish the task as its review mode says; changes requested: take it back; closed: as the user says).\n\n## Tests\n- atm-lib: a decision on a watched review is printed once, with its fields; a decision on another agent's review isn't; a round (the author's) isn't a decision.\n- The CLI suite: `atm review watch --json` prints an approval made with `atm review submit`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/review_listen.rs",
+        "docs/agent/reviews.md"
+      ],
+      "created_at": "2026-11-18T03:23:56Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T03:23:56Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "number": 600,
+      "started_at": "2026-11-18T03:29:11Z",
+      "started_by": "claude:0f56a916",
+      "commit": "ac80d217936e28b693653bf647e4fd7f32f77d34",
+      "code_reviews": [
+        {
+          "id": "01a1ecb6-c873-7054-ae57-2f565047b847",
+          "ref": "CR-5"
+        }
+      ],
+      "review_requested_at": "2026-11-18T03:32:44Z",
+      "notes": [
+        {
+          "at": "2026-11-18T03:32:44Z",
+          "kind": "review",
+          "text": "CR-5: The review watch tells decisions too",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T05:54:37Z",
+          "kind": "note",
+          "text": "Approved: in CR-5 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T05:54:51Z",
+          "kind": "outcome",
+          "text": "Approved in CR-5: the review watch tells a decision (approved, changes requested, closed) on a review of the agent s work, once. Before the release PR: the written skill review (security 3.3), as the skills changed.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T03:32:44Z",
+          "to": "2026-11-18T05:54:37Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T05:54:51Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ecb7-fd84-74cf-9114-5d2431cb53f0",
+      "name": "Approve is disabled, saying why, while a review can't be approved",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "On a review with comments still open, *Submit review*'s **Approve** is enabled, and pressing it fails with atm's refusal (reported by Hakan, 2026-11-18). It should be disabled, and say why on hover (its tooltip) and to a screen reader.\n\n## Change\n`dashboard/src/lib/reviews/ReviewPage.svelte`: Approve disabled with its reason while the rules would refuse it:\n- comments are open: *N comments are still open: resolve them first*;\n- the review is sent back (changes requested): *Sent back: it is approved after its author's next round*.\nThe reason is the button's title and, for assistive technology, its description (`aria-describedby`), as a disabled button gets no focus.\n\n## Tests\nA component test per reason, and that Approve is enabled when nothing stands in the way.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/ReviewPage.svelte"
+      ],
+      "created_at": "2026-11-18T03:34:03Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T03:34:03Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "number": 601,
+      "started_at": "2026-11-18T03:34:03Z",
+      "started_by": "claude:0f56a916",
+      "commit": "b056a992a443850e5f4a1ce3981c2cb27c5204ee",
+      "code_reviews": [
+        {
+          "id": "01a1ecbb-725d-725e-b2f5-dc36a09d6526",
+          "ref": "CR-6"
+        }
+      ],
+      "review_requested_at": "2026-11-18T03:37:50Z",
+      "notes": [
+        {
+          "at": "2026-11-18T03:37:50Z",
+          "kind": "review",
+          "text": "CR-6: Approve is disabled, saying why, while it would be refused",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T05:59:23Z",
+          "kind": "note",
+          "text": "Approved: in CR-6 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T05:59:47Z",
+          "kind": "outcome",
+          "text": "Approved in CR-6: Approve is disabled while comments are open or the review is sent back, its reason beside it and on hover",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T03:37:50Z",
+          "to": "2026-11-18T05:59:23Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T05:59:47Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ed3a-01fa-7369-b3df-140f3e02d942",
+      "name": "The reviews list keeps its last filter",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "reviews"
+      ],
+      "description": "The reviews list forgets its filters: Hakan mostly wants the open reviews, and has to press *Open* again every time he comes back (2026-11-18).\n\n## Change\n`dashboard/src/lib/shell/ReviewsTab.svelte`: the list's query (statuses, author, reviewer, task, branch; not the search words) kept in this browser per project (`prefs`), and the list opened with it; *Clear* clears it too.\n\n## Tests\nA component test: a filter chosen is the one the list opens with next time, per project; *Clear* forgets it; the search words aren't kept.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/shell/ReviewsTab.svelte"
+      ],
+      "created_at": "2026-11-18T05:56:04Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T05:56:04Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "number": 604,
+      "started_at": "2026-11-18T05:56:04Z",
+      "started_by": "claude:0f56a916",
+      "commit": "2786d385f982fbbfb8714ebe78ad26df8c0b84b4",
+      "code_reviews": [
+        {
+          "id": "01a1ed3d-c933-709b-b21a-458563326281",
+          "ref": "CR-7"
+        }
+      ],
+      "review_requested_at": "2026-11-18T06:00:12Z",
+      "notes": [
+        {
+          "at": "2026-11-18T06:00:12Z",
+          "kind": "review",
+          "text": "CR-7: The reviews list keeps its last filter",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T06:06:13Z",
+          "kind": "note",
+          "text": "Approved: in CR-7 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T06:06:36Z",
+          "kind": "outcome",
+          "text": "Approved in CR-7: the reviews list opens with its last filter, kept per project in the browser",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T06:00:12Z",
+          "to": "2026-11-18T06:06:13Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T06:06:36Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ed3f-a483-72d0-91de-28ab82b1f2ff",
+      "name": "Title bar tabs scroll in a strip of their own, with arrows when they don't fit",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "app"
+      ],
+      "description": "Reported by Hakan (2026-11-18): when the app has more tabs than fit in the title bar's free space, the layout breaks. Scrolling moves the tabs past the window buttons, and it scrolls the page below as well.\n\n## Change\n`dashboard/src/lib/ui/TitleBarTabs.svelte` (and `shell/AppTitleBar.svelte`):\n- The tabs go in a strip of their own, which is the only thing that scrolls. It is clipped between the window buttons and the title bar's other controls, and a wheel or trackpad scroll over it moves only the strip, never the page.\n- When the tabs overflow, left and right buttons at the strip's ends scroll it by about one tab. Each is disabled at its end.\n- The active tab is scrolled into view.\n\n## Tests\nComponent and e2e tests with more tabs than fit:\n- the strip scrolls, and the window buttons and page don't move;\n- a wheel scroll over the strip leaves the page's scroll as it was;\n- the arrows show only on overflow, scroll the strip, and are disabled at the ends;\n- a newly opened tab is in view.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/ui/TitleBarTabs.svelte",
+        "dashboard/src/lib/shell/AppTitleBar.svelte"
+      ],
+      "created_at": "2026-11-18T06:02:13Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T06:02:13Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "number": 605,
+      "started_at": "2026-11-18T06:04:55Z",
+      "started_by": "claude:0f56a916",
+      "commit": "733f391dd56299547a370c616855c8e47b2af018",
+      "code_reviews": [
+        {
+          "id": "01a1ed47-ccda-7311-b75b-261f5d01fde3",
+          "ref": "CR-9"
+        }
+      ],
+      "review_requested_at": "2026-11-18T06:11:08Z",
+      "notes": [
+        {
+          "at": "2026-11-18T06:11:08Z",
+          "kind": "review",
+          "text": "CR-9: Title bar tabs scroll in a strip of their own",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T06:19:14Z",
+          "kind": "note",
+          "text": "Approved: in CR-9 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T06:19:26Z",
+          "kind": "outcome",
+          "text": "Approved in CR-9: title bar tabs scroll in a strip of their own, with arrows when they do not fit",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T06:11:08Z",
+          "to": "2026-11-18T06:19:14Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T06:19:26Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ed4a-f344-72a8-bd26-cda2b43df547",
+      "name": "A review's selected tab joins its page, in one colour",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "reviews",
+        "app"
+      ],
+      "description": "Reported by Hakan (2026-11-18): a review's tab in the app's title bar doesn't match the page under it, so it's hard to see that it's the selected one. Project tabs are fine.\n\n## Cause\nThe selected title-bar tab is drawn in the page's background (`--bg`), but the review page's top bar (`.review-top`) was in `--surface`.\n\n## Change\n`dashboard/src/lib/reviews/ReviewPage.svelte`: `.review-top` in `--bg`, as a project's header is. The review's own tabs are marked by their underline, so nothing else depends on the old colour.\n\n## Tests\nE2e (`app.spec.ts`, a review in a tab of its own): the selected tab and the review's top bar have the same background, and the title bar a different one.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/ReviewPage.svelte",
+        "dashboard/tests/e2e/app.spec.ts"
+      ],
+      "created_at": "2026-11-18T06:14:34Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T06:14:34Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "number": 608,
+      "started_at": "2026-11-18T06:14:39Z",
+      "started_by": "claude:0f56a916",
+      "commit": "6c83bb10eecd2d50e0371e1fdd2c069701334f66",
+      "code_reviews": [
+        {
+          "id": "01a1ed4b-5f05-7317-b541-98829c4094e7",
+          "ref": "CR-10"
+        }
+      ],
+      "review_requested_at": "2026-11-18T06:15:02Z",
+      "notes": [
+        {
+          "at": "2026-11-18T06:15:02Z",
+          "kind": "review",
+          "text": "CR-10: A review selected tab joins its page",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T06:30:40Z",
+          "kind": "note",
+          "text": "Approved: in CR-10 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T06:30:56Z",
+          "kind": "outcome",
+          "text": "Approved in CR-10: a review page top bar in the page background, so its selected app tab joins it",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T06:15:02Z",
+          "to": "2026-11-18T06:30:40Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T06:30:56Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ed53-24a0-7039-bac3-2381a42376f0",
+      "name": "A review sent back can be approved",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Reported by Hakan (2026-11-18): a review in *Changes requested* can't be approved; it waits for its author's next round. A reviewer should be able to approve it once its comments are resolved (they changed their mind, or settled what they asked for themselves).\n\n## Change\n- `crates/atm-review/src/rules.rs` `submit`: Approve is allowed from `changes_requested` too, with every top-level comment resolved, as from `open` or `live`.\n- `ReviewPage.svelte`: Approve is no longer disabled for a review sent back (ATM-601's *Sent back* reason is dropped); an open comment still disables it.\n- Its tasks in review are approved, as for any approval.\n\n## Tests\n- The rules' status and decision table: sent back plus Approve gives approved.\n- atm-lib: sent back, its comment resolved, approved with no round since; the review and its task approved, and refused while the comment is open.\n- Component: Approve is one click on a sent-back review with everything resolved, and disabled with a comment open.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-review/src/rules.rs",
+        "crates/atm-lib/src/reviews.rs",
+        "dashboard/src/lib/reviews/ReviewPage.svelte",
+        "dashboard/tests/unit/ReviewPage.component.test.ts"
+      ],
+      "created_at": "2026-11-18T06:23:31Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T06:23:31Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "number": 609,
+      "started_at": "2026-11-18T06:23:37Z",
+      "started_by": "claude:0f56a916",
+      "commit": "5bb053f195b6e5e664d1155318d4c2a76d4d1ca8",
+      "code_reviews": [
+        {
+          "id": "01a1ed55-1201-727f-ab0f-371b976bf1c4",
+          "ref": "CR-11"
+        }
+      ],
+      "review_requested_at": "2026-11-18T06:25:37Z",
+      "notes": [
+        {
+          "at": "2026-11-18T06:25:37Z",
+          "kind": "review",
+          "text": "CR-11: A review sent back can be approved",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T06:31:52Z",
+          "kind": "note",
+          "text": "Approved: in CR-11 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T06:32:02Z",
+          "kind": "outcome",
+          "text": "Approved in CR-11: a review sent back can be approved, its comments resolved",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T06:25:37Z",
+          "to": "2026-11-18T06:31:52Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T06:32:02Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ebf2-f535-752d-88f8-ee898c60501d",
+      "name": "Details: a task in review links to its code review",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "code-review",
+        "ux"
+      ],
+      "description": "When a task is in review and has a code review (`code_reviews` on the task: `[{id, ref}]`, the latest last), its details show the review as a link, prominently where the review is (the review section of [`DetailPanel.svelte`](dashboard/src/lib/details/DetailPanel.svelte), beside the `review` note), e.g. **CR-7 · open**: a click opens the review's page (`/projects/<id>/reviews/CR-7`), in a new tab with ⌘/Ctrl (in the app, an app tab), as the Reviews list opens one (`ReviewsTab.svelte`'s `open`). Hakan, 2026-11-18.\n\n## Details\n- Show the latest review the task names; with several, the others as smaller links after it.\n- The status next to the reference when the page knows it (the project's reviews list), else the reference alone; never a request per task.\n- A task with `code_reviews` that isn't in review (done, sent back) shows its reviews too, less prominently.\n- ATM-575 puts the same links on the cards and in the list: share the link component with it.\n\n## Tests\nA component test of the details panel (in review with one review, with two, without any, not in review); an e2e test in `detail.spec.ts` that the link opens the review's page, and ⌘-click a new tab.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/details/DetailPanel.svelte",
+        "dashboard/tests/unit/DetailPanel.component.test.ts",
+        "dashboard/tests/e2e/detail.spec.ts"
+      ],
+      "created_at": "2026-11-17T23:58:50Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-17T23:58:50Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "dashboard"
+      ],
+      "related": [
+        "01a1e83f-8c1c-74d3-83f6-0e27bb7d4274"
+      ],
+      "number": 585,
+      "started_at": "2026-11-18T07:14:57Z",
+      "started_by": "claude:0f56a916",
+      "commit": "18b5ca17238424d306dd1856e80bc9a9c9a66f20",
+      "code_reviews": [
+        {
+          "id": "01a1ed86-c83e-75b2-9f6b-cd6738b24e61",
+          "ref": "CR-14"
+        }
+      ],
+      "review_requested_at": "2026-11-18T07:19:55Z",
+      "notes": [
+        {
+          "at": "2026-11-18T07:19:55Z",
+          "kind": "review",
+          "text": "CR-14: A task links to its code reviews in its details",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T08:11:37Z",
+          "kind": "note",
+          "text": "Approved: in CR-14 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T08:11:50Z",
+          "kind": "outcome",
+          "text": "Approved in CR-14: a task links to its code reviews in its details, the latest prominently while in review",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T07:19:55Z",
+          "to": "2026-11-18T08:11:37Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T08:11:50Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ebf2-f535-752d-88f8-ee8ac3ce346e",
+      "name": "Code review: links in a review's description and comments open in the document viewer",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "code-review",
+        "ux"
+      ],
+      "description": "A review's description (its summary, on the Overview tab) and its comments render through CompMD, but their references to the project's documents and files (`[the design](docs/x.md)`, `docs/x.md#routes`, `src/a.rs#L40-L45`, text-fragment links `#:~:text=…`) aren't opened in the document viewer, as they are in a task's description and notes (Hakan, 2026-11-18).\n\n## Change\n- Give the review page's `CompMd` (the summary in [`ReviewPage.svelte`](dashboard/src/lib/reviews/ReviewPage.svelte), the comment bodies in [`ChainBox.svelte`](dashboard/src/lib/reviews/ChainBox.svelte)) the same `onopen` the details panel gives its texts (`dashboard.openDocument`), so a relative link opens the document viewer over the review, at its heading, lines or text.\n- A link to a file under review could open that file in the Diffs tab instead: decide while doing it (a file the round changed → its diff; anything else → the viewer), and say which in the outcome note.\n- External links stay as they are (the user's browser, through `open_url` in the app).\n\n## Tests\nComponent tests that a summary's and a comment's relative link calls `onopen` with its document reference; an e2e test in `reviews.spec.ts` that a click on one opens the document viewer.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/ReviewPage.svelte",
+        "dashboard/src/lib/reviews/ChainBox.svelte",
+        "dashboard/tests/e2e/reviews.spec.ts"
+      ],
+      "created_at": "2026-11-17T23:58:50Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-17T23:58:50Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "dashboard"
+      ],
+      "number": 586,
+      "started_at": "2026-11-18T07:20:00Z",
+      "started_by": "claude:0f56a916",
+      "commit": "0b57dd68730ec7f38ad52d7381e9875a5096c6e7",
+      "code_reviews": [
+        {
+          "id": "01a1ed8b-e034-76ab-8b2b-164569f95f17",
+          "ref": "CR-15"
+        }
+      ],
+      "review_requested_at": "2026-11-18T07:25:29Z",
+      "notes": [
+        {
+          "at": "2026-11-18T07:25:29Z",
+          "kind": "review",
+          "text": "CR-15: Links in a review open the project documents",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T08:14:28Z",
+          "kind": "note",
+          "text": "Approved: in CR-15 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T08:14:39Z",
+          "kind": "outcome",
+          "text": "Approved in CR-15: links in a review summary and comments open a changed file diff, or the document viewer",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T07:25:29Z",
+          "to": "2026-11-18T08:14:28Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T08:14:39Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ebf9-5ab0-7489-8d25-ef4766068f19",
+      "name": "Code review: a wrap option for long lines in the diff viewer",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "code-review",
+        "ux"
+      ],
+      "description": "The diff viewer gets a **Wrap** toggle beside Split/Unified and Source/Rendered on the Diffs tab's toolbar (an icon button, as theirs; kept like them): wrapped, long lines wrap at the column's width instead of scrolling sideways (Hakan, 2026-11-18).\n\n## Details\n- Line numbers stay right: a wrapped line has its number on its first row only, the gutter as tall as the wrapped line, and in Split the two sides' rows stay level (the taller side sets the row's height).\n- Picking lines to comment on, the `+` on a line, the highlight of a selected chain and the comment boxes under a line work the same wrapped.\n- Wrapped, the file has no horizontal scroll bar.\n\n## Tests\nComponent tests in `DiffView.component.test.ts` (the toggle, a long line wrapped with one number); an e2e test in `reviews.spec.ts` that a wrapped long line keeps the next line's number level with it, in Split and Unified.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/DiffCode.svelte",
+        "dashboard/src/lib/reviews/DiffView.svelte",
+        "dashboard/src/lib/reviews/ReviewPage.svelte"
+      ],
+      "created_at": "2026-11-18T00:05:49Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T00:05:49Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "dashboard"
+      ],
+      "number": 588,
+      "started_at": "2026-11-18T07:25:33Z",
+      "started_by": "claude:0f56a916",
+      "commit": "6d0d8cbab54e4fc19f55135669e54134773427c8",
+      "code_reviews": [
+        {
+          "id": "01a1eda4-b0cb-7039-ab4b-4cf4d8fc381e",
+          "ref": "CR-16"
+        }
+      ],
+      "review_requested_at": "2026-11-18T07:52:35Z",
+      "notes": [
+        {
+          "at": "2026-11-18T07:52:35Z",
+          "kind": "review",
+          "text": "CR-16: Wrap long lines in the diff viewer",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T08:16:18Z",
+          "kind": "note",
+          "text": "Approved: in CR-16 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T08:16:29Z",
+          "kind": "outcome",
+          "text": "Approved in CR-16: Wrap long lines in Unified; Split waits for CompMD line elements (CMD-250, ATM-616)",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T07:52:35Z",
+          "to": "2026-11-18T08:16:18Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T08:16:29Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ebf9-5ab0-7489-8d25-ef482a98ae1a",
+      "name": "Code review: the last line's number overlaps the closing \"Show n unchanged lines\"",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "code-review",
+        "ux"
+      ],
+      "description": "At the bottom of a file's diff, the line number of the last line (an empty one, not shown otherwise) is drawn over the **Show n unchanged lines** row that ends the file (Hakan, 2026-11-18). Find where the extra row comes from (likely the file's trailing newline making an empty last line in the sides' rows, `diff.ts`, or the gutter's numbers drawn past the rows in [`DiffCode.svelte`](dashboard/src/lib/reviews/DiffCode.svelte)) and fix it: no number without its line, and nothing over the fold row.\n\n## Tests\nA unit test in `diff.test.ts` for a file ending with a newline (no empty last row); an e2e or component test that the last fold row has nothing over it.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/diff.ts",
+        "dashboard/src/lib/reviews/DiffCode.svelte",
+        "dashboard/src/lib/reviews/DiffView.svelte"
+      ],
+      "created_at": "2026-11-18T00:05:49Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T00:05:49Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "dashboard"
+      ],
+      "number": 589,
+      "started_at": "2026-11-18T07:52:40Z",
+      "started_by": "claude:0f56a916",
+      "commit": "233407e276fd0f51379c2ce9016656f8c85a7111",
+      "code_reviews": [
+        {
+          "id": "01a1eda8-d7da-756a-9fba-3959228188d3",
+          "ref": "CR-17"
+        }
+      ],
+      "review_requested_at": "2026-11-18T07:57:08Z",
+      "notes": [
+        {
+          "at": "2026-11-18T07:57:08Z",
+          "kind": "review",
+          "text": "CR-17: Nothing drawn over the last fold",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T08:17:17Z",
+          "kind": "note",
+          "text": "Approved: in CR-17 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T08:17:33Z",
+          "kind": "outcome",
+          "text": "Approved in CR-17: a run ending with an empty line draws it, so nothing lies over the last fold",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T07:57:08Z",
+          "to": "2026-11-18T08:17:17Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T08:17:33Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ebf9-5ab0-7489-8d25-ef4914dd4a4c",
+      "name": "Code review: a long line's horizontal scroll bar covers \"Show n unchanged lines\" at the bottom",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "code-review",
+        "ux"
+      ],
+      "description": "In a file with long lines, the code's horizontal scroll bar (`overflow-x: auto` in [`DiffCode.svelte`](dashboard/src/lib/reviews/DiffCode.svelte)) is drawn on top of the **Show n unchanged lines** row at the bottom of the file (Hakan, 2026-11-18). The scroll bar belongs below the code it scrolls and above the fold row (or the fold row outside the scrolling block), so both stay usable, on macOS's overlay scroll bars and on classic ones.\n\n## Tests\nAn e2e test in `reviews.spec.ts` with a long line: the fold row's button is clickable (not covered: `elementFromPoint` at its centre is the button).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/DiffCode.svelte",
+        "dashboard/src/lib/reviews/DiffView.svelte"
+      ],
+      "created_at": "2026-11-18T00:05:49Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T00:05:49Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "dashboard"
+      ],
+      "number": 590,
+      "started_at": "2026-11-18T07:57:12Z",
+      "started_by": "claude:0f56a916",
+      "commit": "f948bc7715ebe73976bb4c4891cf70ffe4a43f72",
+      "code_reviews": [
+        {
+          "id": "01a1edaa-f5bd-7353-b4f4-ef9e6525cff8",
+          "ref": "CR-18"
+        }
+      ],
+      "review_requested_at": "2026-11-18T07:59:26Z",
+      "notes": [
+        {
+          "at": "2026-11-18T07:59:26Z",
+          "kind": "review",
+          "text": "CR-18: A long line scroll bar stays off the fold row",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T08:17:49Z",
+          "kind": "note",
+          "text": "Approved: in CR-18 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T08:17:59Z",
+          "kind": "outcome",
+          "text": "Approved in CR-18: a long line scroll bar stays in its run, the fold row above it",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T07:59:26Z",
+          "to": "2026-11-18T08:17:49Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T08:17:59Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ebf9-5ab0-7489-8d25-ef4ae483be2e",
+      "name": "Code review: the rendered Markdown view folds unchanged parts as the source view does",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "code-review",
+        "ux"
+      ],
+      "description": "In the Diffs tab's **Rendered** view, a Markdown file shows the whole document, while the Source view hides the unchanged lines before and after each change behind **Show n unchanged lines** (Hakan, 2026-11-18). The rendered view should fold the same way: the changed blocks with a little context, the unchanged parts between them folded, each fold opened by a click, the line numbers in its gutter still those of the source.\n\n## Details\nThe rendered sides come from CompMD with each block's source lines ([`RenderedSide.svelte`](dashboard/src/lib/reviews/RenderedSide.svelte)): fold whole blocks (a paragraph, a list, a table, a diagram), never in the middle of one, around the blocks the hunks touch, with the same context the source view keeps.\n\n## Tests\nComponent tests of `RenderedSide` or `DiffView` (a long document with one change: the blocks around it shown, the rest folded, a fold opens); an e2e test in `reviews.spec.ts`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/RenderedSide.svelte",
+        "dashboard/src/lib/reviews/DiffView.svelte"
+      ],
+      "created_at": "2026-11-18T00:05:49Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T00:05:49Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "dashboard"
+      ],
+      "number": 591,
+      "started_at": "2026-11-18T07:59:31Z",
+      "started_by": "claude:0f56a916",
+      "commit": "3c2b8d8a4966bc9cc6d44547909ea4d017816f7c",
+      "code_reviews": [
+        {
+          "id": "01a1edb2-5371-76ed-af56-f995bc6bed56",
+          "ref": "CR-19"
+        }
+      ],
+      "review_requested_at": "2026-11-18T08:07:29Z",
+      "notes": [
+        {
+          "at": "2026-11-18T08:07:29Z",
+          "kind": "review",
+          "text": "CR-19: The rendered Markdown view folds as the source view does",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T08:18:44Z",
+          "kind": "note",
+          "text": "Approved: in CR-19 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T08:18:57Z",
+          "kind": "outcome",
+          "text": "Approved in CR-19: the rendered Markdown view folds whole blocks as the source view folds lines",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T08:07:29Z",
+          "to": "2026-11-18T08:18:44Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T08:18:57Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ebff-cd7b-7556-8dc4-7f1a2fd70d41",
+      "name": "Code review: a task named in a review opens its details over the review",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "code-review",
+        "ux"
+      ],
+      "description": "A task named in a review opens its **details**, over the review, instead of taking you to the project's task list (Hakan, 2026-11-18: today the Overview's Tasks fact links to `/projects/<id>/list?task=ATM-12`, which leaves the review for the whole list, the details panel open over it; \"you are lost in the full list of tasks\").\n\n## Change\n- A click on a task's key in a review opens that task's details panel on the review's page (`?task=ATM-12` on the review's own address, `/projects/<id>/reviews/CR-7?task=ATM-12`, as the other pages take it); closing it (×, Escape, Back) leaves you where you were in the review: the same tab, round, file and scroll. From the details, the task's own links work as they do anywhere.\n- ⌘/Ctrl-click opens the task in a new tab (in the app, an app tab), at its project's page with its details.\n- The same everywhere a review names a task:\n  - the Overview's Tasks fact (`taskHref` in [`ReviewPage.svelte`](dashboard/src/lib/reviews/ReviewPage.svelte));\n  - the Reviews list's rows ([`ReviewList.svelte`](dashboard/src/lib/reviews/ReviewList.svelte), today `r.tasks.join(', ')` as text: a click on a key opens the task, not the review);\n  - the review page's top bar, if it names its tasks;\n  - keys written in the description and the comments (`ATM-12`, an earlier prefix, another project's `LFB-5`), linked only for tasks that exist, never a link to nothing; with ATM-586 (document links in the same texts), through the same `CompMd` options.\n\n## Tests\nComponent tests for the list row and a comment's key (known, unknown, another project's); an e2e test in `reviews.spec.ts`: a click opens the details over the review, closing them leaves the review as it was (tab, file), the address back to the review's; ⌘-click opens a new tab.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/ReviewList.svelte",
+        "dashboard/src/lib/reviews/ReviewPage.svelte",
+        "dashboard/src/lib/reviews/ChainBox.svelte"
+      ],
+      "created_at": "2026-11-18T00:12:52Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T00:12:52Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "dashboard"
+      ],
+      "related": [
+        "01a1ebf2-f535-752d-88f8-ee8ac3ce346e"
+      ],
+      "number": 593,
+      "started_at": "2026-11-18T08:07:34Z",
+      "started_by": "claude:0f56a916",
+      "commit": "dbda00eb6ab9801a2b40930e4f9bb1d8e09a7b48",
+      "code_reviews": [
+        {
+          "id": "01a1edc5-977a-7058-a293-2d2663c63bb4",
+          "ref": "CR-20"
+        }
+      ],
+      "review_requested_at": "2026-11-18T08:28:32Z",
+      "notes": [
+        {
+          "at": "2026-11-18T08:28:32Z",
+          "kind": "review",
+          "text": "CR-20: A task named in a review opens its details over it",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T18:06:43Z",
+          "kind": "note",
+          "text": "Approved: in CR-20 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T20:50:55Z",
+          "kind": "outcome",
+          "text": "Approved in CR-20. A task named in a review (the Tasks fact, list rows, keys in the description and comments) opens its details over the review; another project s task its project s page; a new tab with Cmd, Ctrl or a middle click.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T08:28:32Z",
+          "to": "2026-11-18T18:06:43Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T20:50:55Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ec10-21dd-74ec-85fb-c2da5d38f9c1",
+      "name": "Code review: the Diffs tab's file tree folds its folders, and all at once",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "code-review",
+        "ux"
+      ],
+      "description": "The file tree beside the diffs on a review's Diffs tab (in [`ReviewPage.svelte`](dashboard/src/lib/reviews/ReviewPage.svelte)) shows its folders always open: a folder can't be collapsed or expanded, and a review of many files is a long list (Hakan, 2026-11-18).\n\n## Change\n- Each folder row has a chevron (Lucide's, as the file cards' folds): a click, or ← and → on the focused row, collapses or expands it; its files and subfolders hide with it. A collapsed folder shows how many files it holds and, when any, how many of them have comments or aren't viewed yet.\n- **Collapse all** and **Expand all** at the top of the tree (icon buttons, with titles).\n- What is folded is kept per review while the page is open (and across a reload, in the session's storage), not written anywhere else.\n- Going to a file (a click in the diffs, the next or previous change or comment, the address's `&file=`) opens the folders on its way, so the file it shows is always in view in the tree.\n- The tree stays a tree for keyboards and screen readers (`role=\"tree\"`, `aria-expanded` on folders).\n\n## Tests\nComponent tests (a folder collapses and expands, by click and keys; Collapse all and Expand all; a jump to a file in a collapsed folder opens it); an e2e test in `reviews.spec.ts`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/ReviewPage.svelte",
+        "dashboard/tests/unit/ReviewPage.component.test.ts",
+        "dashboard/tests/e2e/reviews.spec.ts"
+      ],
+      "created_at": "2026-11-18T00:30:42Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T00:30:42Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "dashboard"
+      ],
+      "number": 595,
+      "started_at": "2026-11-18T19:39:59Z",
+      "started_by": "claude:0f56a916",
+      "commit": "10ccc4b798efe6bae880f0c2b1634c3fcbb02277",
+      "code_reviews": [
+        {
+          "id": "01a1f034-c6de-725d-9935-10f562d182b7",
+          "ref": "CR-23"
+        }
+      ],
+      "review_requested_at": "2026-11-18T19:49:13Z",
+      "notes": [
+        {
+          "at": "2026-11-18T19:49:13Z",
+          "kind": "review",
+          "text": "CR-23: The Diffs tab file tree folds its folders, and all at once",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T20:48:52Z",
+          "kind": "note",
+          "text": "Approved: in CR-23 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T20:50:56Z",
+          "kind": "outcome",
+          "text": "Approved in CR-23. The Diffs tab file tree folds its folders (click, or the arrow keys), all at once too; a folded folder sums its files; kept for the session per review; going to a file opens its folders.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T19:49:13Z",
+          "to": "2026-11-18T20:48:52Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T20:50:56Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ed42-4d27-713c-9ef9-4c0927598de3",
+      "name": "Show which reviews wait for you, wherever you are in the app",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Requested by Hakan (2026-11-18): an indication that reviews are waiting for his attention, without opening the reviews list.\n\n## What waits for you\n- A review you review that is open or live (the list's `needs_you`), or one sent back to you as its author.\n- A comment or reply by someone else, in a review you take part in, that you haven't seen yet.\n- A top-level comment of yours that is still open, now answered.\n\n## Change\n- atm-lib: a count per project of what waits for the user (`needs_you`, plus unseen comments). A comment is seen when the user's page has shown it; that is recorded per user and review in the browser or app (no write on a GET, security I11), or as an atm-lib record if the design says so: decide it first and note the choice in `docs/code-review-design.md`.\n- Dashboard: a badge with the count on the Reviews tab, and on the project in the project switcher, refreshed with the list. In the list and on a review's page, *new* marks on unseen comments; *Next review needing you* takes them into account.\n- The app: the count on the window's tab for the project (and the dock badge, if cheap).\n\n## Tests\n- Unit tests for the count: each case above, your own comments never counted, and a resolved one that isn't.\n- A component test for the badge.\n- E2e: a new reply shows the badge; opening the review clears it.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/review_pages.rs",
+        "dashboard/src/lib/shell/ReviewsTab.svelte",
+        "dashboard/src/lib/reviews/ReviewList.svelte"
+      ],
+      "created_at": "2026-11-18T06:05:07Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T06:05:07Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "number": 606,
+      "started_at": "2026-11-18T06:45:24Z",
+      "started_by": "claude:0f56a916",
+      "commit": "a6864c08f36d02ae57a424fc105f35b4eaaac03c",
+      "code_reviews": [
+        {
+          "id": "01a1ed77-46c7-73d1-a630-a4032f4e8edb",
+          "ref": "CR-12"
+        }
+      ],
+      "review_requested_at": "2026-11-18T07:02:59Z",
+      "notes": [
+        {
+          "at": "2026-11-18T07:02:59Z",
+          "kind": "review",
+          "text": "CR-12: Reviews waiting for you, wherever you are",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T08:10:40Z",
+          "kind": "note",
+          "text": "Approved: in CR-12 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T08:11:07Z",
+          "kind": "outcome",
+          "text": "Approved in CR-12: reviews waiting for you counted in every project summary, on the Reviews tab, the project switcher and the dock badge",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T07:02:59Z",
+          "to": "2026-11-18T08:10:40Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T08:11:07Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ed60-9f24-779f-97fd-ef0f481b8965",
+      "name": "Open means not yet decided: the status waiting on reviewers renamed, and the Open filter shows every open review",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Reported by Hakan (2026-11-18): *Open* is confusing. It should mean a review isn't approved or closed yet, but it is one particular status, waiting on its reviewers. The list's *Open* button should show every review still open.\n\n## Change\n- **The status:** `open` is renamed `waiting`, labelled *Waiting for review*. That covers the review files (`status = \"waiting\"`), atm-review's `Status`, the REST and CLI output, `--status` filters, the dashboard's `ReviewStatus` and `STATUS_LABELS`, and the docs. A review file an earlier atm wrote with `open` still reads, as `waiting`, and is written back as `waiting`. `atm doctor` stays quiet about it.\n- **Open, the group:** draft, waiting, live and changes requested (anything not approved or closed). In the list, *Open* is a filter of its own: the first button, standing for those four. The status buttons stay for narrowing further. The query's `status=open` means the group (the server expands it), so a list query and a filter kept by ATM-604 still work.\n- `atm review list --open` (or `--status open`), the same group.\n\n## Tests\n- atm-review: a review file with `open` reads as waiting and is written as `waiting`; every rule that named open works on waiting.\n- atm-lib and REST: `status=open` lists the four and not approved or closed; `status=waiting` lists that status only.\n- The CLI suite: `list --open`, and the status printed as waiting.\n- Component and e2e: *Open* shows a draft, a waiting, a live and a sent-back review and no decided one; a kept filter from before still works.\n- Update `docs/code-review-design.md` (the state diagram and table), `docs/agent/reviews.md`, `docs/multi-project-api.md`, and the skills where they say `open`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-review/src/",
+        "crates/atm-lib/src/review_pages.rs",
+        "dashboard/src/lib/reviews/types.ts",
+        "dashboard/src/lib/reviews/ReviewList.svelte",
+        "docs/code-review-design.md"
+      ],
+      "created_at": "2026-11-18T06:38:14Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T06:38:14Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "number": 613,
+      "started_at": "2026-11-18T07:03:04Z",
+      "started_by": "claude:0f56a916",
+      "commit": "a7d3dd43be715b51f6e7474d32af4b54f6d50dd7",
+      "code_reviews": [
+        {
+          "id": "01a1ed82-267b-7074-a78a-8bb86dd23b8e",
+          "ref": "CR-13"
+        }
+      ],
+      "review_requested_at": "2026-11-18T07:14:52Z",
+      "notes": [
+        {
+          "at": "2026-11-18T07:14:52Z",
+          "kind": "review",
+          "text": "CR-13: Open means not yet decided; Waiting for review is the status",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T08:12:39Z",
+          "kind": "note",
+          "text": "Approved: in CR-13 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T08:12:48Z",
+          "kind": "outcome",
+          "text": "Approved in CR-13: Waiting for review is the status (still written open in review.md for older atm), Open filters every review not decided",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T07:14:52Z",
+          "to": "2026-11-18T08:12:39Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T08:12:48Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1ed75-8819-7764-9e22-5884544ad5c7",
+      "name": "The long-review e2e test fails under load: find why the end isn't reached",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "reviews",
+        "performance"
+      ],
+      "description": "`tests/e2e/reviews.spec.ts` *a long review (94 files, ~3,000 lines)* failed twice on 2026-11-18, both times while the whole suite was running and the machine was busy. Alone it passes.\n\n- Once a budget was missed (which number isn't known: the report was replaced by a rerun).\n- Once the last file's diff was never attached. The scroll took 22 steps (358 ms) where it usually takes about 125, so the pane's height said the end was reached long before the last file. Its numbers: `{\"firstDrawn\":125,\"settled\":151,\"steps\":22,\"total\":358,\"rows\":1586,\"farRows\":0}`.\n\nDon't raise a budget or just rerun it (AGENTS.md). Find what makes the pane short under load (cards not placed yet, the file list drawn in parts, a refresh replacing it), fix it in `ReviewFile.svelte` or the page, or make the test wait for what it really needs, and say which in the test. Reproduce it with the CPU slowed (`page.emulate` CPU throttling in Chromium) or with the suite's 5 workers.\n\n## Tests\nThe spec passes 10 times in a row with the CPU slowed 4×, and in the full functional run.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/tests/e2e/reviews.spec.ts",
+        "dashboard/src/lib/reviews/ReviewFile.svelte"
+      ],
+      "created_at": "2026-11-18T07:01:05Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "claude:0f56a916",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T07:01:05Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "number": 615,
+      "notes": [
+        {
+          "at": "2026-11-18T18:06:43Z",
+          "kind": "failure",
+          "text": "lease expired (claude:0f56a916)"
+        },
+        {
+          "at": "2026-11-18T19:02:34Z",
+          "kind": "review",
+          "text": "CR-21: A long review is as long as its files: cards off screen keep their height",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T19:37:21Z",
+          "kind": "note",
+          "text": "Approved: in CR-21 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T19:37:44Z",
+          "kind": "outcome",
+          "text": "Approved in CR-21. Off-screen cards keep their height (no longer squeezed by the pane), a loading diff stands at its estimate, and a card scrolled past before the page is idle is not made later. The long-review spec passes 10 in a row at 4x CPU and checks no card collapses.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "started_at": "2026-11-18T19:00:45Z",
+      "started_by": "claude:0f56a916",
+      "commit": "b526868d64b4555aeeedcd5a707fde861fd45418",
+      "code_reviews": [
+        {
+          "id": "01a1f00a-11b9-7488-8b23-a5fdb4d19629",
+          "ref": "CR-21"
+        }
+      ],
+      "review_requested_at": "2026-11-18T19:02:34Z",
+      "reviews": [
+        {
+          "from": "2026-11-18T19:02:34Z",
+          "to": "2026-11-18T19:37:21Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T19:37:44Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1edb5-a7a6-723b-9782-727820cea332",
+      "name": "A review atm can't read is listed as unreadable, never left out without a word",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Found on 2026-11-18. A `review.md` atm can't read (a status it doesn't know, as a newer atm wrote; a broken header) is left out of `atm review list`, the Reviews tab and every count, without a word. Hakan saw 7 tasks in review and 1 open review, with no clue why (CR-13, round 2).\n\n## Change\n- `atm-review`'s folder store keeps what it couldn't read (`read_all`'s problems: the folder and why).\n- `atm review list` prints them after the reviews (`CR-13: can't be read (no status waiting); a newer atm may have written it`), and `--json` gives them as `unreadable: [{folder, reference?, problem}]`.\n- The REST list, and so the Reviews tab, shows them as rows of their own: the reference, *Can't be read*, and why, with no link.\n- A task in review whose review can't be read says so in its details instead of showing no review.\n- `atm doctor` already reports them: check it names the folder and the reason.\n\n## Tests\n- atm-review: an unreadable review is kept as a problem with its folder.\n- The CLI suite: `list` and `--json` with one unreadable review beside readable ones.\n- E2e: the Reviews tab's row for it.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-review/src/folder.rs",
+        "crates/atm-lib/src/review_pages.rs",
+        "crates/atm-cli/src/commands/review.rs",
+        "dashboard/src/lib/reviews/ReviewList.svelte"
+      ],
+      "created_at": "2026-11-18T08:11:07Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "claude:0f56a916",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T08:11:07Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "number": 617,
+      "started_at": "2026-11-18T19:02:38Z",
+      "started_by": "claude:0f56a916",
+      "commit": "d002bfad699f4fa503adc95468b768c9fd991e83",
+      "code_reviews": [
+        {
+          "id": "01a1f027-324f-7321-ad4d-ea35a0a04524",
+          "ref": "CR-22"
+        }
+      ],
+      "review_requested_at": "2026-11-18T19:34:23Z",
+      "notes": [
+        {
+          "at": "2026-11-18T19:34:23Z",
+          "kind": "review",
+          "text": "CR-22: A review atm can not read is listed as such, saying why",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T19:38:30Z",
+          "kind": "note",
+          "text": "Approved: in CR-22 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T19:39:05Z",
+          "kind": "outcome",
+          "text": "Approved in CR-22. A review atm can not read is listed as such, with why: atm review list (stderr with --json, whose array is unchanged), the REST list (unreadable), a row in the Reviews tab, and the task details link.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T19:34:23Z",
+          "to": "2026-11-18T19:38:30Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T19:39:05Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1f04e-91ae-724a-82c2-0301f423f175",
+      "name": "A review's later rounds show what changed: a round's whole change and since an earlier round are wrong",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Reported by Hakan (2026-11-18), in a review he was reading: a single line changed in round 2, yet\n- **round 2's whole change** shows the whole file as added;\n- **since round 1** shows every other file of the review as deleted.\n\nBoth views should show what a reader expects: the whole change is everything the review is about, as of that round, with that one line in it; since round 1 is that one line, and nothing else.\n\n## Leads (not yet confirmed)\nThis repo's own reviews have rounds of this shape. CR-13's round 1 is the range `a6864c0..59c4948` (28 files), and its round 2 is `3c2b8d8..a7d3dd4`, the fix commit alone (3 files): the agent gave the round its own range, from the commit before the fix, not from the review's base.\n- **A round's whole change** may be taken from the round's own range, or from a base its files don't have, so a file reads as added. Find how `atm-review`'s `rounds.rs` (and `atm-lib`'s `review_pages.rs`, the view) builds a round's change. Decide what a range round means, with Hakan if unclear: the review's change as of the round (from the review's first base to the round's head) is what a reader expects.\n- **Since an earlier round** may compare the two rounds' file lists, or their patches, rather than the trees at the two rounds' heads. A file the later round's range doesn't touch then looks deleted. It should be the difference between the two rounds' after sides, file by file, for the files either round changed.\n- Uncommitted (`files`) rounds and live rounds may have the same problems: check each round kind (`range`, `files`, `uncommitted`, live) against each other.\n\nReproduce first with a test on a small repository: two rounds, the second a one-line fix made as a new commit; the round given both ways (the review's whole range, and the fix commit's alone). The CLI suite (`tests/scripts/reviews.test.mjs`) and `rounds.rs`'s own tests.\n\nAlso check what the agents' docs tell them to give `atm review round` (`atm docs reviews`), so that what they do gives the right rounds.\n\n## Tests\n- atm-review: a round's whole change, and since an earlier round, for each round kind and for a round given its own commit's range, as above.\n- The CLI suite: `atm review show CR-1 --round 2` and `--round 2 --against 1` on such a review.\n- The REST view (`review_pages`): the files and patches for both.\n- An e2e test with the fixture: since round 1 lists only the changed file.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-review/src/rounds.rs",
+        "crates/atm-lib/src/review_pages.rs",
+        "tests/scripts/reviews.test.mjs",
+        "docs/agent/reviews.md"
+      ],
+      "created_at": "2026-11-18T20:17:23Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T20:17:23Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "cli",
+        "docs"
+      ],
+      "number": 622,
+      "started_at": "2026-11-18T20:56:25Z",
+      "started_by": "claude:0f56a916",
+      "commit": "ef6ab1b53608813cd05fcf9a33c96131d185c9aa",
+      "code_reviews": [
+        {
+          "id": "01a1f082-322d-7048-81f4-86386bbe2d7d",
+          "ref": "CR-25"
+        }
+      ],
+      "review_requested_at": "2026-11-18T21:13:47Z",
+      "notes": [
+        {
+          "at": "2026-11-18T21:13:47Z",
+          "kind": "review",
+          "text": "CR-25: A later round shows what changed, not files deleted or wholly added",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T21:19:53Z",
+          "kind": "note",
+          "text": "Approved: in CR-25 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T21:20:14Z",
+          "kind": "outcome",
+          "text": "Approved in CR-25. A later files round keeps the files the last one reviewed, and since an earlier round never shows a file deleted only because a files round did not name it; atm docs reviews says a round is the whole change as it now is.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T21:13:47Z",
+          "to": "2026-11-18T21:19:53Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T21:20:14Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1f05c-1dcc-74a9-82ca-2bb060c5e75f",
+      "name": "Task keys become final on the base branch itself: a project working on main, pushed, keeps provisional keys",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "keys"
+      ],
+      "description": "Reported by Hakan (2026-11-18): in a project where he works on `main` (the base branch), new tasks get provisional keys (`~KEY-12`), and they stay provisional even after the commits are pushed.\n\n## How keys become final today\n`atm-lib`'s `code::finalize_keys` (ADR-007 §3): a provisional task becomes final when its UUID, with the same number, is in the task file (or its archive) on `origin/<base>` (`meta.workflow.base`, else the remote's default branch), read from git. It runs from two commands only:\n- `atm db migrate` (the skills run it first);\n- `atm vcs pushed --pr <n>` (a merged PR recorded, so the `pull-request` workflow only).\n\n## Leads, to check in that order\n1. **Nothing runs it after a push in the `direct` workflow.** `/atm-push` in a `direct` project never calls `atm vcs pushed --pr`, so the keys wait for the next `atm db migrate`, which may be a long time away when nobody starts a skill.\n2. **`origin/<base>` may not resolve** for that project: no `meta.workflow.base` and a remote default branch atm can't find (`default_base()`), a remote not named `origin`, or a local-only project (no remote: keys can never become final). Check `file_on_remote_branch` for each.\n3. **Created on the base branch itself.** A task added on `main` in a `direct` project is on the base branch as soon as it is committed and pushed; decide (ADR-007) whether it can even be final at once when the local branch is the base and no other clone can take its number, or only once pushed.\n4. **The dashboard** may show a stale `key_final` until its summary's cache moves (the summary stamp).\n\nAsk Hakan which project, and reproduce it there first (`atm task details <key> --json` shows `key_final`, `atm project workflow` the workflow and base).\n\n## Change\n- Keys become final after a push in every workflow: `/atm-push` (the skill) or atm itself calls the finalizing step after a push in a `direct` project (for example `atm vcs pushed` without `--pr` when the workflow is `direct`, or finalizing on any command that reads the task file, cheaply, at most once a while).\n- A project with no remote: say so (`atm doctor` and `atm project status`), since its keys can't become final; or treat the local base branch as the base when there is no remote. Decide with ADR-007's reasoning and write it into the ADR (a new ADR if it changes the decision).\n- Update the skills (`skills/atm-push/SKILL.md`) and `atm docs` if what agents run changes.\n\n## Decided with Hakan (2026-11-18)\n- **Agents keep using keys, not UUIDs**, in commands and text: aliases keep a renumbered key working, keys are what people read in notes, commits and permission prompts, and a model copies a short key more reliably than a UUID. The `~` is about a number that may still be renumbered, not about how agents name tasks.\n- **Check that what atm stores links by UUID**: dependencies, related tasks, a review's tasks, whatever atm writes and no person reads raw. Say in the outcome what was found, and fix any that store a key.\n- **A question for Hakan, in ADR-007's terms:** don't show the `~` where a collision can't happen (one clone, working on its base branch)? Ask before changing it.\n\n## Tests\n- The CLI suite: a `direct` project with a remote: a task added on `main`, committed and pushed, is final after the push step; one not pushed stays provisional.\n- The base from `meta.workflow.base`, from the remote's default branch, and none (no remote).\n- A `pull-request` project: unchanged (final once merged).\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/code.rs",
+        "crates/atm-cli/src/commands/vcs.rs",
+        "skills/atm-push/SKILL.md",
+        "tests/scripts/keys.test.mjs"
+      ],
+      "created_at": "2026-11-18T20:32:11Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T20:32:11Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "cli"
+      ],
+      "number": 623,
+      "started_at": "2026-11-18T21:13:47Z",
+      "started_by": "claude:0f56a916",
+      "commit": "578c2d1c7a293fd5052e11adcd8f5c35abc7b05f",
+      "code_reviews": [
+        {
+          "id": "01a1f086-ca17-73c5-b779-8e6c5c446fee",
+          "ref": "CR-26"
+        }
+      ],
+      "review_requested_at": "2026-11-18T21:18:48Z",
+      "notes": [
+        {
+          "at": "2026-11-18T21:18:48Z",
+          "kind": "review",
+          "text": "CR-26: A direct push makes task keys final",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T21:23:16Z",
+          "kind": "note",
+          "text": "Approved: in CR-26 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T21:23:31Z",
+          "kind": "outcome",
+          "text": "Approved in CR-26. A direct push makes task keys final (atm vcs pushed without --pr; /atm-push runs it after a direct push). Hakan: review.md keeps naming tasks by key, and the ~ is never hidden by rule.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T21:18:48Z",
+          "to": "2026-11-18T21:23:16Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T21:23:31Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1f06e-7332-719f-81eb-ac835d5d4538",
+      "name": "The review watch catches up on what it missed, and can stop at the first event",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "reviews",
+        "agents"
+      ],
+      "description": "Hakan, 2026-11-18: approvals waited unseen in review (CR-20, CR-23) because the agent's watch had lapsed. `atm review watch` runs for 8 hours by default, but a harness may stop it sooner: Claude Code's Monitor ends every watch after 5 minutes. Between one watch and the next, events are lost: nothing tells the agent what happened while it wasn't watching.\n\n## Change\n- **Catch up.** atm keeps, per agent (the watch's `--agent`, else the session's identity), the last event it delivered: a cursor in atm's state folder, not in the project. A new `atm review watch` first prints every event since then (comments, replies, decisions about the agent's work), in order, then follows live. The first watch ever starts from now. `--since <time>` overrides the cursor.\n- **`--once`.** The watch exits after delivering at least one event (the caught-up ones count), exit code 0; at the time up with none, exit code 3, as `atm review wait`. So an agent can run it as an ordinary background command, notified when it exits, and start it again.\n- Each event's JSON carries its time (and the cursor), so an agent can say what it saw.\n- **The loop skill** (`skills/atm-loop-tasks/SKILL.md`) and `atm docs reviews`: the watch may end (its time up, or the harness stops it); start it again whenever it does, and it catches up. With `--once`, start it again after each event.\n\n## Tests\n- The CLI suite (`tests/scripts/reviews.test.mjs`, *agents listening*): a decision and a comment made while no watch runs are printed by the next watch, once; a second watch prints nothing old; `--since`; `--once` exits after the first event, and with exit code 3 at the time up.\n- Two agents: each has its own cursor.\n- atm-lib: the cursor's file, written atomically, and a missing or broken one (start from now, say so).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/review_listen.rs",
+        "crates/atm-cli/src/commands/review.rs",
+        "skills/atm-loop-tasks/SKILL.md",
+        "docs/agent/reviews.md",
+        "tests/scripts/reviews.test.mjs"
+      ],
+      "created_at": "2026-11-18T20:52:12Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T20:52:12Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "cli",
+        "docs"
+      ],
+      "number": 624,
+      "started_at": "2026-11-18T21:18:48Z",
+      "started_by": "claude:0f56a916",
+      "commit": "99e1cab654764c3c24acef15e5e33c50bd1f5630",
+      "code_reviews": [
+        {
+          "id": "01a1f08d-3a61-74cc-bc80-4624b622a0f3",
+          "ref": "CR-27"
+        }
+      ],
+      "review_requested_at": "2026-11-18T21:25:49Z",
+      "notes": [
+        {
+          "at": "2026-11-18T21:25:49Z",
+          "kind": "review",
+          "text": "CR-27: The review watch catches up on what it missed",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T21:43:14Z",
+          "kind": "note",
+          "text": "Approved: in CR-27 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T21:43:24Z",
+          "kind": "outcome",
+          "text": "Approved on CR-27: the review watch keeps a cursor per project and agent, catches up on what came while none ran, --once and --since; the skills restart it when it ends.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T21:25:49Z",
+          "to": "2026-11-18T21:43:14Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T21:43:24Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1f07e-b5ea-7451-b1fb-a032eba1e31e",
+      "name": "Diff viewer: + on a wrapped long line keeps the pane where it is (it jumps to near the end)",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Reported by Hakan (2026-11-19, the app from `cargo tauri dev`): in a Markdown file shown as source (not rendered), with **Wrap** on (ATM-588), clicking **+** to comment on a long wrapped line makes the diffs pane jump to somewhere near the end of the review.\n\n## Leads\n- Wrapped rows are measured by `DiffCode`'s `measureWrapped` (a DOM range at each line's start). The composer opening under the row changes the run's height; if the rows are measured again from a stale layout, or the measuring itself scrolls (a range's `getClientRects` on a skipped or unlaid-out element), the pane can move.\n- The page pins the file gone to (`ReviewPage.svelte`'s `chosen`/`pinned` and its ResizeObserver): opening the composer may count as a jump, or pin a file other than the one written in.\n- The composer's textarea is focused on show (`focusOnShow`): a `focus()` without `preventScroll` scrolls it into view, and a wrong position for it (measured before layout) sends the pane far.\n\nReproduce first: an e2e in `reviews.spec.ts` with a long Markdown line, Wrap on, `+` clicked; the pane's `scrollTop` must stay within a few pixels, and the composer be in view.\n\n## Tests\nThat e2e, in Unified with Wrap (Split disables Wrap), and the same without Wrap.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/DiffCode.svelte",
+        "dashboard/src/lib/reviews/DiffView.svelte",
+        "dashboard/src/lib/reviews/ReviewPage.svelte",
+        "dashboard/tests/e2e/reviews.spec.ts"
+      ],
+      "created_at": "2026-11-18T21:09:58Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T21:09:58Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "dashboard"
+      ],
+      "number": 625,
+      "started_at": "2026-11-18T21:25:50Z",
+      "started_by": "claude:0f56a916",
+      "commit": "95fdad8d6a0a4848c91100b45491e9d05f51c89f",
+      "code_reviews": [
+        {
+          "id": "01a1f094-86b7-74a1-b992-9c278f0ee608",
+          "ref": "CR-28"
+        }
+      ],
+      "review_requested_at": "2026-11-18T21:33:48Z",
+      "notes": [
+        {
+          "at": "2026-11-18T21:33:48Z",
+          "kind": "review",
+          "text": "CR-28: + on a line opens the comment box where it is",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T21:43:58Z",
+          "kind": "note",
+          "text": "Approved: in CR-28 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-11-18T21:44:13Z",
+          "kind": "outcome",
+          "text": "Approved on CR-28: + on a wrapped long line opens the comment box where it is; a drawn run whose text changed shows the new text until its turn.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-11-18T21:33:48Z",
+          "to": "2026-11-18T21:43:58Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-11-18T21:44:13Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1f07e-b5ea-7451-b1fb-a03375d418fc",
+      "name": "Rendered Markdown view shows only its first page of a new document",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Reported by Hakan (2026-11-19, the app from `cargo tauri dev`): the **Rendered** view of a Markdown file still shows only about its first page; tried with a new document (added in the round). Not yet known whether a changed existing document does the same.\n\n## Leads\n- A new file is all one change: `RenderedSide`'s parts (`renderedParts`, ATM-591) should be one part, the whole document. Check what parts it gets, and whether `CompMd`'s `only` cuts the tree at the first block range.\n- The card's height: `ReviewFile`'s estimate (`.review-file-later`, the loading body's `min-height: var(--card-estimate)` from ATM-615, `contain-intrinsic-size`) may cap or clip the rendered side, or the side's `doc-sheet` may have a fixed height from a measurement taken before CompMD drew.\n- Long files are drawn in chunks (`DiffView`'s `CHUNK`, ATM-587): if the rendered view goes through the chunking meant for source rows, only the first chunk would show.\n\nReproduce first, both cases (a new document and a changed one, each longer than a few screens): an e2e in `reviews.spec.ts` (the fixture serves both sides) asserting the last heading of the document is drawn.\n\n## Tests\nThat e2e for a new and a changed document; a unit test of `renderedParts` for an added file.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/RenderedSide.svelte",
+        "dashboard/src/lib/reviews/DiffView.svelte",
+        "dashboard/src/lib/reviews/diff.ts",
+        "dashboard/tests/e2e/reviews.spec.ts"
+      ],
+      "created_at": "2026-11-18T21:09:58Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T21:09:58Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "components": [
+        "dashboard"
+      ],
+      "number": 626,
+      "commit": "96f74134bdd6f32aa27f1d1e5388333f34938cd6",
+      "blocks": [
+        {
+          "from": "2026-11-18T21:42:08Z",
+          "to": "2026-11-18T23:11:51Z",
+          "on": "user"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-11-18T23:11:51Z",
+          "kind": "answer",
+          "text": "Not reproduced: a new and a changed long document in the e2e fixture, CR-1 round 1 (docs/review-performance.md added) and a live review of a new uncommitted file all draw to their last heading, in WebKit and Chromium, and scroll there (screenshots). Which review and document showed only the first page, and is it a committed review or a live one? → Close it as not reproduced, and keep the regression test (96f7413).; What does the rest look like: blank space the height of the document, the card ending after a page, or does it stay so after scrolling or switching Source and back to Rendered? A screenshot would help. → Not needed: closed as not reproduced.",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T23:11:57Z",
+          "kind": "outcome",
+          "text": "Closed as not reproduced (Hakan, 2026-11-19): the fixture, CR-1 round 1 and a live review of a new file draw the whole document in WebKit and Chromium. The regression e2e (a long new and changed document drawn to its end, 96f7413) guards it.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "started_at": "2026-11-18T23:11:56Z",
+      "started_by": "claude:0f56a916",
+      "completed_at": "2026-11-18T23:11:57Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
+    },
+    {
+      "id": "01a1f0a7-f9d3-77df-81fe-542d0d2f9a0d",
+      "name": "A claim lapsed while the checks ran: find why, and fix atm or the skills",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Reported by Hakan (2026-11-19), from an agent in CompMD: its claim lapsed (19:44) while the task's checks ran, before it opened the review. The task went back to to do (see the task about opening a review on such a task).\n\nThe report doesn't say whether the checks ran under `atm claim hold <key> && <command>`.\n\n## Investigate\n- Reproduce a hold over a command that runs past the lease, with a short lease (the tests' way of setting one). Does the watcher renew the lease until the shell exits? Does it also hold when the command is a long chain, when the agent's harness runs it in the background, or when the shell is replaced (`exec`)?\n- Read the skills' wording on long commands (`/atm-do-task` and `/atm-loop-tasks`, rule 3) and what `atm` prints when a claim is about to lapse.\n\n## Fix\n- If the hold failed: fix it in atm, with a CLI test that a held claim outlives the lease.\n- If the checks weren't held: make the skills say it where agents run checks (verify step, before a review), and consider atm warning when a command finds its own claim lapsed and the task back in to do (with how to take it back).\n\nWrite in the task's outcome which case it was.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "skills/atm-do-task/SKILL.md",
+        "skills/atm-loop-tasks/SKILL.md",
+        "tests/scripts"
+      ],
+      "created_at": "2026-11-18T21:55:02Z",
+      "updated_at": "2026-11-19T14:58:49Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:0f56a916",
+      "sprint_history": [
+        {
+          "sprint": "Code reviews in the app",
+          "from": "2026-11-18T21:55:02Z"
+        }
+      ],
+      "sprint": "Code reviews in the app",
+      "number": 632,
+      "blocks": [
+        {
+          "from": "2026-11-18T22:47:58Z",
+          "to": "2026-11-18T23:11:51Z",
+          "on": "user"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-11-18T23:11:51Z",
+          "kind": "answer",
+          "text": "claim hold works (the CLI suite tests it renewing past a short lease), and the skills already say to use it for long checks in four places. A lapse with the 2-hour lease means about two hours with no atm command and no hold. May I read CMD-250 in CompMD (its claim times and the lease-expired note) to tell which case it was? → Dont read CMD-250.; Either way: should atm agents install add atm claim heartbeat --auto as a Claude Code hook after every tool call, so a working agent never loses its claim? T-439 moved to no hook (every atm command renews); the hook would add to that for harnesses that have hooks. Or leave it, since ATM-631 now recovers a lapse when the review opens? → No hook: leave it. Since ATM-631, opening a review takes back a task whose own claim lapsed, and done after a lapse explains how to take it back.",
+          "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-11-18T23:12:02Z",
+          "kind": "outcome",
+          "text": "No change (Hakan, 2026-11-19): no heartbeat hook, and CMD-250 not read, so which case it was is not known. atm claim hold renews past the lease (the CLI suite tests it), the skills say to hold long checks, and since ATM-631 opening a review takes back a task whose own claim lapsed.",
+          "by": "claude:0f56a916"
+        }
+      ],
+      "started_at": "2026-11-18T23:12:01Z",
+      "started_by": "claude:0f56a916",
+      "completed_at": "2026-11-18T23:12:02Z",
+      "completed_by": "claude:0f56a916",
+      "pr": {
+        "number": 56,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/56"
+      },
+      "merged_at": "2026-11-19T14:50:42Z"
     }
   ]
 }

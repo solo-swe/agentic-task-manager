@@ -50,4 +50,18 @@ describe('the app’s layouts (ATM-804, docs/tab-focused-layout-design.md §4)',
     dashboard.layoutChoice = 'tab';
     expect(shown()).toEqual({ scope: null, chevron: false });
   });
+
+  // docs/workspaces-sidebar-design.md §7: the app's title bar has no workspace switcher in either layout (the sidebar's
+  // icons and the Workspaces menu switch)
+  it.each<Layout>(['project', 'tab'])(
+    '%s-focused, with several workspaces, the title bar has no switcher',
+    (layout) => {
+      dashboard.workspaces = [
+        { id: 'default', projects: 1 },
+        { id: 'work', projects: 0 },
+      ];
+      dashboard.layoutChoice = layout;
+      expect(render(Header).container.querySelector('#workspace-selector')).toBeNull();
+    },
+  );
 });

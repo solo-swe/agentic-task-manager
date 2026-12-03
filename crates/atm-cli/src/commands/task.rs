@@ -116,6 +116,19 @@ pub enum TaskCommand {
     /// Decide a task's review: approve it, ask for changes, or reject it; it stays in review
     #[command(subcommand)]
     Review(review::ReviewCommand),
+    /// Delete tasks made by mistake or moved elsewhere, for good (a person's decision): refused for a task at work, one
+    /// another waits for, or, without --force, one with history (commits, reviews, a PR, notes).
+    Delete {
+        /// Task IDs
+        #[arg(required = true, value_name = "TASK_IDS")]
+        task_ids: Vec<String>,
+        /// Also a task with history worth keeping
+        #[arg(long)]
+        force: bool,
+        /// Who you are (default: ATM_AGENT, else this session)
+        #[arg(long)]
+        agent: Option<String>,
+    },
 }
 
 /// Run a task command in `cwd`.
@@ -131,8 +144,50 @@ pub fn run(command: TaskCommand, ctx: Context, cwd: &Path) -> Result<()> {
         TaskCommand::Note(args) => add::note(&args, ctx, cwd),
         TaskCommand::Edit(args) => edit::edit(args, ctx, cwd),
         TaskCommand::State(args) => state::run(&args, ctx, cwd),
+        TaskCommand::Delete {
+            task_ids,
+            force,
+            agent,
+        } => delete(&task_ids, force, agent.as_deref(), ctx, cwd),
         TaskCommand::Review(command) => review::run(command, ctx, cwd),
     }
+}
+
+/// `atm task delete TASK_IDS… [--force]` (ATM-862).
+fn delete(
+    task_ids: &[String],
+    force: bool,
+    agent: Option<&str>,
+    ctx: Context,
+    cwd: &Path,
+) -> Result<()> {
+    let ids = super::resolved(cwd, task_ids)?;
+    if ctx.dry(&format!("delete {}", task_ids.join(", "))) {
+        return Ok(());
+    }
+    let mut project =
+        atm_lib::Project::open(cwd)?.with_actor(Some(atm_lib::actor::agent_identity(agent, cwd)));
+    let answer = atm_lib::delete::delete_tasks(&mut project, &ids, force)?;
+    if ctx.json {
+        print_json(&answer);
+        return Ok(());
+    }
+    for task in answer["deleted"].as_array().into_iter().flatten() {
+        let from = if task["archived"] == true {
+            " (from the archive)"
+        } else {
+            ""
+        };
+        super::say(
+            cwd,
+            &format!(
+                "Deleted {} {}{from}",
+                py_str(&task["key"]),
+                py_str(&task["name"])
+            ),
+        );
+    }
+    Ok(())
 }
 
 fn deps(task_id: &str, ctx: Context, cwd: &Path) -> Result<()> {

@@ -17,13 +17,15 @@ pub mod windows;
 use tauri::Manager;
 
 use badge::needs_you;
-use session::{reload_window, restored_tabs, save_tabs};
+use session::{
+    pinned_tabs, reload_window, restored_tabs, save_tabs, set_pinned_tabs, subscribe_pinned_tabs,
+};
 
 use commands::{
     AppState, agents_status, claims, connect_agents, document, file, list_projects,
     list_workspaces, logo, project_documents, project_stats, project_tasks, search,
     subscribe_links, subscribe_project, subscribe_working_copy, subscribe_workspace, unsubscribe,
-    version, worktrees,
+    version, workspace_members, worktrees,
 };
 use commands::{
     add_inbox_item, decide_inbox_item, edit_inbox_item, inbox_asked, project_inbox,
@@ -33,6 +35,10 @@ use commands::{
     add_review_comment, add_review_draft, close_review, create_review, list_review_drafts,
     poke_review, project_review, project_reviews, remove_review_draft, reply_to_review_comment,
     set_review_tasks, submit_review_decision, update_review_comment, update_review_draft,
+};
+use commands::{
+    add_workspace_project, choose_folder, create_workspace, delete_workspace, edit_workspace,
+    prune_workspace, remove_workspace_project, set_up_workspace_project,
 };
 use commands::{project_timeline, timeline};
 use external::open_url;
@@ -61,6 +67,7 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
         version,
         list_workspaces,
         list_projects,
+        workspace_members,
         search,
         project_tasks,
         project_stats,
@@ -98,6 +105,14 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
         inbox_asked,
         project_timeline,
         timeline,
+        create_workspace::<tauri::Wry>,
+        edit_workspace::<tauri::Wry>,
+        delete_workspace::<tauri::Wry>,
+        add_workspace_project::<tauri::Wry>,
+        set_up_workspace_project::<tauri::Wry>,
+        remove_workspace_project::<tauri::Wry>,
+        prune_workspace::<tauri::Wry>,
+        choose_folder::<tauri::Wry>,
         subscribe_links::<tauri::Wry>,
         check_update,
         install_update,
@@ -114,6 +129,9 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
         start_dragging::<tauri::Wry>,
         save_tabs::<tauri::Wry>,
         restored_tabs::<tauri::Wry>,
+        pinned_tabs,
+        set_pinned_tabs::<tauri::Wry>,
+        subscribe_pinned_tabs::<tauri::Wry>,
         reload_window::<tauri::Wry>,
         needs_you::<tauri::Wry>,
         open_url::<tauri::Wry>,
@@ -258,6 +276,9 @@ fn with_plugins<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
                 .open_js_links_on_click(false)
                 .build(),
         )
+        // The system's folder dialog for Add project (ATM-844), shown by the app's `choose_folder`: the page has no
+        // permission of the plugin's
+        .plugin(tauri_plugin_dialog::init())
 }
 
 /// The app's context (`tauri.conf.json`, the capabilities, the dashboard's files), made once: it can be generated only

@@ -4,8 +4,8 @@
 
 use super::commands::{
     AppError, Fresh, ReviewFilters, TaskFilters, claims_of, document_of, documents_of, file_of,
-    fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, projects_of, review_of,
-    reviews_of, search_in, stats_of, tasks_of, workspaces_of, worktrees_of,
+    fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, members_of, projects_of,
+    review_of, reviews_of, search_in, stats_of, tasks_of, workspaces_of, worktrees_of,
 };
 use super::*;
 use serde_json::{Value, json};
@@ -250,6 +250,15 @@ fn each_command_answers_what_its_rest_route_does() {
     let listed = projects_of(&workspaces, "work").expect("the projects");
     assert_eq!(listed["projects"][0]["missing"], json!(false), "{listed}");
     assert_eq!(ok(rest(&home, &format!("{v2}/projects"), "")), listed);
+    // A workspace's members (ATM-844): the same answer, and neither opens it
+    let recent = workspaces.recent();
+    let members = members_of(&workspaces, "work").expect("the members");
+    assert_eq!(members["members"][0]["id"], json!("abcd1234"), "{members}");
+    assert_eq!(ok(rest(&home, &format!("{v2}/members"), "")), members);
+    workspaces.opened("default").expect("recent.json");
+    let _ = members_of(&workspaces, "work");
+    let _ = rest(&home, &format!("{v2}/members"), "");
+    assert_eq!(workspaces.recent(), "default", "was {recent}");
     let found = search_in(&workspaces, "work", "needle").expect("the search");
     assert_eq!(found, json!({"abcd1234": ["T-1"]}));
     assert_eq!(ok(rest(&home, &format!("{v2}/search"), "q=needle")), found);
@@ -333,6 +342,7 @@ fn each_command_answers_what_its_rest_route_does() {
 
 /// Each read command, its arguments, and what the plain function behind it answers (for a state folder made by
 /// `a_state_with_a_project`, its commit `head`); `list_projects` last, as it opens `work`
+#[allow(clippy::too_many_lines)] // reason: one entry per read command, the table growing with them
 fn expected_answers(
     workspaces: &atm_lib::Workspaces,
     head: &str,
@@ -349,6 +359,11 @@ fn expected_answers(
         ("version", json!({}), json!(atm_common::VERSION)),
         ("shell", json!({}), json!(windows::shell_of())),
         ("list_workspaces", json!({}), workspaces_of(workspaces)),
+        (
+            "workspace_members",
+            json!({"workspace": "work"}),
+            members_of(workspaces, "work").expect("the members"),
+        ),
         (
             "search",
             json!({"workspace": "work", "q": "needle"}),
@@ -524,6 +539,7 @@ fn the_main_windows_capability_lets_it_call_the_commands() {
             shell,
             list_workspaces,
             list_projects,
+            workspace_members,
             search,
             project_tasks,
             project_stats,
@@ -803,9 +819,17 @@ fn the_window_opens_links_only_through_open_url() {
     )
     .expect_err("a path");
     assert_eq!(invalid["kind"], json!("invalid"), "{invalid}");
-    // The plugin's own commands: no permission, from the window or anywhere else
+    // The plugins' own commands: no permission, from the window or anywhere else; the dialog's (ATM-844) and the file
+    // system's it brings too, which the page reaches only through `choose_folder`
     for from in std::iter::once("tauri://localhost").chain(ELSEWHERE) {
-        for command in ["plugin:opener|open_url", "plugin:opener|open_path"] {
+        for command in [
+            "plugin:opener|open_url",
+            "plugin:opener|open_path",
+            "plugin:dialog|open",
+            "plugin:dialog|save",
+            "plugin:fs|read_file",
+            "plugin:fs|read_dir",
+        ] {
             let refused = tauri::test::get_ipc_response(
                 &window,
                 request(command, "https://example.invalid/", from),
@@ -1048,6 +1072,8 @@ fn a_windows_page_saves_its_tabs_and_gets_back_those_it_comes_back_with() {
         active: 1,
         pinned: 1,
         open_close_on_quit: true,
+        workspace: None,
+        active_pinned: None,
     };
     app.state::<AppState>()
         .session()
@@ -1081,6 +1107,44 @@ fn a_windows_page_saves_its_tabs_and_gets_back_those_it_comes_back_with() {
         "no tabs said yet"
     );
     assert_eq!(call(main, "restored_tabs", &json!({})), Ok(Value::Null));
+    std::fs::remove_dir_all(&home).expect("clean up");
+}
+
+/// ATM-842: the pinned tabs are the workspace's, the app's windows' alike: one window sets them, every window reads
+/// them; a workspace that isn't one is refused, an address that isn't a page dropped
+#[test]
+#[cfg_attr(
+    windows,
+    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
+)]
+fn the_pinned_tabs_are_set_by_one_window_and_read_by_every_one() {
+    let home = scratch("pins");
+    let (_app, windows) = mock_app(
+        &home,
+        tauri::generate_handler![pinned_tabs, set_pinned_tabs],
+        &["main", "window-1"],
+    );
+    let (main, other) = (&windows[0], &windows[1]);
+    assert_eq!(call(other, "pinned_tabs", &json!({})), Ok(json!({})));
+    assert_eq!(
+        call(
+            main,
+            "set_pinned_tabs",
+            &json!({"workspace": "work", "addresses": ["/w/work/board", "https://x.example"]})
+        ),
+        Ok(Value::Null)
+    );
+    assert_eq!(
+        call(other, "pinned_tabs", &json!({})),
+        Ok(json!({"work": ["/w/work/board"]}))
+    );
+    let refused = call(
+        other,
+        "set_pinned_tabs",
+        &json!({"workspace": "../x", "addresses": []}),
+    )
+    .expect_err("not a workspace");
+    assert_eq!(refused["kind"], json!("invalid"), "{refused}");
     std::fs::remove_dir_all(&home).expect("clean up");
 }
 
@@ -1127,12 +1191,16 @@ fn needs_you_reads_the_workspace_and_remembers_what_it_saw() {
     std::fs::remove_dir_all(&home).expect("clean up");
 }
 
-/// T-512: the Go menu's places are the workspaces and the shown workspace's projects, by name
+/// T-512, ATM-846: the menus' places are the workspaces (by their labels: no name or icon here, their IDs) and the
+/// shown workspace's projects, by name
 #[test]
 fn the_go_menus_places_are_the_workspaces_and_the_shown_ones_projects() {
     let home = a_state_with_a_project("places");
     let workspaces = atm_lib::Workspaces::at(&home);
-    let ids = vec!["default".to_owned(), "work".to_owned()];
+    let ids = vec![
+        ("default".to_owned(), "default".to_owned()),
+        ("work".to_owned(), "work".to_owned()),
+    ];
     assert_eq!(
         menu::places_of(&workspaces, Some("work")),
         menu::Places {
@@ -1525,5 +1593,452 @@ fn the_timeline_commands_answer_what_their_routes_do_and_only_from_the_apps_page
             "timeline answered a page from {elsewhere}"
         );
     }
+    std::fs::remove_dir_all(&home).expect("clean up");
+}
+
+/// The workspaces' files in a state folder, by name, without the times an entry was added and seen
+fn workspace_files(home: &Path) -> std::collections::BTreeMap<String, Value> {
+    let mut files = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(home.join("workspaces"))
+        .expect("the workspaces folder")
+        .flatten()
+    {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(mut data) = std::fs::read_to_string(entry.path())
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        else {
+            continue;
+        };
+        for project in data["projects"].as_array_mut().into_iter().flatten() {
+            if let Some(project) = project.as_object_mut() {
+                project.remove("added_at");
+                project.remove("seen_at");
+            }
+        }
+        files.insert(name, data);
+    }
+    files
+}
+
+/// ATM-840: each workspace command writes what `atm workspace`'s command writes: the same atm-lib call, made here on a
+/// twin of the state folder, leaves the same files after every step
+#[test]
+#[cfg_attr(
+    windows,
+    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
+)]
+fn the_workspace_commands_write_what_atm_workspace_writes() {
+    let home = a_state_with_a_project("ws-flow");
+    let twin = scratch("ws-twin");
+    std::fs::create_dir_all(twin.join("workspaces")).expect("the twin's workspaces");
+    for name in ["default.json", "work.json"] {
+        std::fs::copy(
+            home.join("workspaces").join(name),
+            twin.join("workspaces").join(name),
+        )
+        .expect("a workspace");
+    }
+    let cli = atm_lib::Workspaces::at(&twin);
+    let (_app, windows) = mock_app(
+        &home,
+        tauri::generate_handler![
+            create_workspace,
+            edit_workspace,
+            delete_workspace,
+            add_workspace_project,
+            remove_workspace_project,
+            prune_workspace
+        ],
+        &["main"],
+    );
+    let window = &windows[0];
+    let project = home.join("project");
+    let gone = home.join("gone");
+    std::fs::create_dir_all(gone.join(".agentic-task-manager")).expect("a project to lose");
+    std::fs::write(
+        gone.join(".agentic-task-manager/tasks.json"),
+        json!({"meta": {"id": "gone0000", "project": "Gone"}, "tasks": []}).to_string(),
+    )
+    .expect("its tasks");
+    for (i, (command, args, by_cli)) in cli_steps(&cli, &project, &gone).iter().enumerate() {
+        // The folder of the project to lose goes before the prune, for both
+        if *command == "prune_workspace" {
+            std::fs::remove_dir_all(&gone).expect("its folder gone");
+        }
+        let answer = call(window, command, args).unwrap_or_else(|e| panic!("{command}: {e}"));
+        by_cli();
+        assert_eq!(
+            workspace_files(&home),
+            workspace_files(&twin),
+            "step {i}, {command}: {answer}"
+        );
+    }
+    assert_eq!(
+        workspaces_of(&atm_lib::Workspaces::at(&home)),
+        workspaces_of(&cli)
+    );
+    std::fs::remove_dir_all(&home).expect("clean up");
+    std::fs::remove_dir_all(&twin).expect("clean up");
+}
+
+/// A command, its arguments, and what `atm workspace`'s command calls in atm-lib for the same
+type Step<'a> = (&'a str, Value, Box<dyn Fn() + 'a>);
+
+/// The steps of [`the_workspace_commands_write_what_atm_workspace_writes`], `cli` the twin's workspaces: every command,
+/// a project added both ways and removed, and one lost before the prune
+fn cli_steps<'a>(cli: &'a atm_lib::Workspaces, project: &'a Path, gone: &'a Path) -> Vec<Step<'a>> {
+    vec![
+        (
+            "create_workspace",
+            json!({"workspace": "home", "look": {"name": "Home", "icon": "🏠", "color": "green"}}),
+            Box::new(|| {
+                assert!(cli.create("home").expect("made"));
+                cli.edit("home", Some("Home"), Some("🏠"), Some("green"))
+                    .expect("its look");
+            }),
+        ),
+        (
+            "edit_workspace",
+            json!({"workspace": "home", "edit": {"color": "", "order": {"before": "default"}}}),
+            Box::new(|| {
+                cli.edit("home", None, None, Some(""))
+                    .expect("its color cleared");
+                cli.move_before("home", Some("default")).expect("moved");
+            }),
+        ),
+        (
+            "edit_workspace",
+            json!({"workspace": "home", "edit": {"order": {"before": null}}}),
+            Box::new(|| {
+                cli.move_before("home", None).expect("moved to the end");
+            }),
+        ),
+        (
+            "add_workspace_project",
+            json!({"workspace": "home", "from": {"kind": "known", "workspace": "work", "project": "abcd1234"}}),
+            Box::new(|| {
+                cli.add_known_project("home", "work", "abcd1234")
+                    .expect("added");
+            }),
+        ),
+        (
+            "remove_workspace_project",
+            json!({"workspace": "home", "project": "abcd1234"}),
+            Box::new(|| {
+                let home = cli.get("home").expect("home");
+                let entry = home.find("abcd1234").expect("listed");
+                home.remove_project("abcd1234", &atm_lib::workspaces::folder(&entry))
+                    .expect("removed");
+            }),
+        ),
+        (
+            "add_workspace_project",
+            json!({"workspace": "home", "from": {"kind": "folder", "path": project.to_string_lossy()}}),
+            Box::new(move || {
+                cli.add_folder("home", project).expect("added");
+            }),
+        ),
+        (
+            "add_workspace_project",
+            json!({"workspace": "home", "from": {"kind": "folder", "path": gone.to_string_lossy()}}),
+            Box::new(move || {
+                cli.add_folder("home", gone).expect("added");
+            }),
+        ),
+        (
+            "prune_workspace",
+            json!({"workspace": "home"}),
+            Box::new(|| {
+                cli.get("home").expect("home").prune().expect("pruned");
+            }),
+        ),
+        (
+            "delete_workspace",
+            json!({"workspace": "home"}),
+            Box::new(|| {
+                cli.delete("home").expect("deleted");
+            }),
+        ),
+    ]
+}
+
+/// The mock app with the workspace commands, on `home`, and its main window
+fn workspace_app(
+    home: &Path,
+) -> (
+    tauri::App<tauri::test::MockRuntime>,
+    tauri::WebviewWindow<tauri::test::MockRuntime>,
+) {
+    let (app, mut windows) = mock_app(
+        home,
+        tauri::generate_handler![
+            create_workspace,
+            edit_workspace,
+            delete_workspace,
+            add_workspace_project,
+            set_up_workspace_project,
+            remove_workspace_project,
+            prune_workspace
+        ],
+        &["main"],
+    );
+    (app, windows.remove(0))
+}
+
+/// A picked folder for `add_workspace_project`
+fn folder_source(path: &Path) -> Value {
+    json!({"kind": "folder", "path": path.to_string_lossy()})
+}
+
+/// ATM-840: what the workspace commands refuse, writing nothing: an unknown workspace, `default` deleted, a taken ID, a
+/// look that isn't one (no workspace left behind), nothing to change, a file or a relative path for a folder, a
+/// symlinked task folder (I6), a project not in the workspace, a source that is neither kind
+#[test]
+#[cfg_attr(
+    windows,
+    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
+)]
+fn the_workspace_commands_refuse_and_write_nothing() {
+    let home = a_state_with_a_project("ws-refused");
+    let (_app, window) = workspace_app(&home);
+    call(
+        &window,
+        "create_workspace",
+        &json!({"workspace": "home", "look": {}}),
+    )
+    .expect("made");
+    let before = workspace_files(&home);
+    let file = home.join("file.txt");
+    std::fs::write(&file, "text").expect("a file");
+    for (command, args, kind) in workspace_refusals(&home, &file) {
+        let refused = call(&window, command, &args).expect_err(command);
+        assert_eq!(refused["kind"], json!(kind), "{command} {args}: {refused}");
+    }
+    // A source that is neither: refused by Tauri before the command runs
+    let unknown = call(
+        &window,
+        "add_workspace_project",
+        &json!({"workspace": "home", "from": {"kind": "path", "path": "/"}}),
+    )
+    .expect_err("a kind there isn't");
+    assert!(
+        unknown
+            .as_str()
+            .is_some_and(|m| m.contains("unknown variant")),
+        "{unknown}"
+    );
+    // `default` stays; atm-lib says why
+    let kept = call(
+        &window,
+        "delete_workspace",
+        &json!({"workspace": "default"}),
+    )
+    .expect_err("default");
+    assert!(
+        kept["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("default")),
+        "{kept}"
+    );
+    assert_eq!(
+        workspace_files(&home),
+        before,
+        "nothing written by a refusal"
+    );
+    std::fs::remove_dir_all(&home).expect("clean up");
+}
+
+/// The refusals of [`the_workspace_commands_refuse_and_write_nothing`]: command, arguments, the error's kind. `file` is
+/// a file; it makes a folder whose task folder is a symlink in `home`.
+fn workspace_refusals(home: &Path, file: &Path) -> Vec<(&'static str, Value, &'static str)> {
+    // Only Unix adds the symlinked task folder's refusal below
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut refusals = vec![
+        (
+            "create_workspace",
+            json!({"workspace": "work", "look": {}}),
+            "conflict",
+        ),
+        (
+            "create_workspace",
+            json!({"workspace": "../x", "look": {}}),
+            "invalid",
+        ),
+        (
+            "create_workspace",
+            json!({"workspace": "odd", "look": {"icon": "xy"}}),
+            "invalid",
+        ),
+        (
+            "create_workspace",
+            json!({"workspace": "odd", "look": {"color": "teal"}}),
+            "invalid",
+        ),
+        (
+            "edit_workspace",
+            json!({"workspace": "nope", "edit": {"name": "N"}}),
+            "not_found",
+        ),
+        (
+            "edit_workspace",
+            json!({"workspace": "home", "edit": {}}),
+            "invalid",
+        ),
+        (
+            "edit_workspace",
+            json!({"workspace": "home", "edit": {"order": {"before": "home"}}}),
+            "invalid",
+        ),
+        (
+            "delete_workspace",
+            json!({"workspace": "nope"}),
+            "not_found",
+        ),
+        (
+            "remove_workspace_project",
+            json!({"workspace": "home", "project": "abcd1234"}),
+            "not_found",
+        ),
+        (
+            "remove_workspace_project",
+            json!({"workspace": "nope", "project": "abcd1234"}),
+            "not_found",
+        ),
+        ("prune_workspace", json!({"workspace": "nope"}), "not_found"),
+        (
+            "add_workspace_project",
+            json!({"workspace": "nope", "from": folder_source(&home.join("project"))}),
+            "not_found",
+        ),
+        (
+            "add_workspace_project",
+            json!({"workspace": "home", "from": {"kind": "known", "workspace": "work", "project": "ffff0000"}}),
+            "not_found",
+        ),
+        (
+            "add_workspace_project",
+            json!({"workspace": "home", "from": folder_source(file)}),
+            "invalid",
+        ),
+        (
+            "add_workspace_project",
+            json!({"workspace": "home", "from": folder_source(Path::new("project"))}),
+            "invalid",
+        ),
+        (
+            "set_up_workspace_project",
+            json!({"workspace": "home", "path": file.to_string_lossy()}),
+            "invalid",
+        ),
+    ];
+    #[cfg(unix)]
+    {
+        let linked = home.join("linked");
+        std::fs::create_dir_all(&linked).expect("a folder");
+        std::os::unix::fs::symlink(
+            home.join("project/.agentic-task-manager"),
+            linked.join(".agentic-task-manager"),
+        )
+        .expect("a symlinked task folder");
+        refusals.push((
+            "add_workspace_project",
+            json!({"workspace": "home", "from": folder_source(&linked)}),
+            "failed",
+        ));
+        refusals.push((
+            "set_up_workspace_project",
+            json!({"workspace": "home", "path": linked.to_string_lossy()}),
+            "failed",
+        ));
+    }
+    refusals
+}
+
+/// ATM-840: what the workspace commands answer: a workspace made with its look, edited and moved; a folder with no
+/// project says so, writing nothing, until it is set up there; a page from anywhere else can't call them
+#[test]
+#[cfg_attr(
+    windows,
+    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
+)]
+fn the_workspace_commands_answer_and_only_from_the_apps_page() {
+    let home = a_state_with_a_project("ws-answers");
+    let (_app, window) = workspace_app(&home);
+    let window = &window;
+    let folder = folder_source;
+    let made = call(
+        window,
+        "create_workspace",
+        &json!({"workspace": "home", "look": {"icon": "🏠"}}),
+    )
+    .expect("made");
+    assert_eq!(
+        made,
+        json!({"workspace": "home", "created": true, "icon": "🏠"})
+    );
+    let edited = call(
+        window,
+        "edit_workspace",
+        &json!({"workspace": "home", "edit": {"name": "Home", "order": {"before": "default"}}}),
+    )
+    .expect("edited");
+    assert_eq!(edited["name"], json!("Home"), "{edited}");
+    assert_eq!(edited["order"], json!(["home", "default", "work"]));
+    // A folder with no project: said so, nothing written; set up there, it is added
+    let plain = home.join("plain");
+    std::fs::create_dir_all(&plain).expect("a folder");
+    let none = call(
+        window,
+        "add_workspace_project",
+        &json!({"workspace": "home", "from": folder(&plain)}),
+    )
+    .expect("an answer");
+    assert_eq!(none["result"], json!("no_project"), "{none}");
+    assert!(!plain.join(".agentic-task-manager").exists());
+    let set_up = call(
+        window,
+        "set_up_workspace_project",
+        &json!({"workspace": "home", "path": plain.to_string_lossy()}),
+    )
+    .expect("set up");
+    assert_eq!(
+        (&set_up["result"], &set_up["set_up"]),
+        (&json!("added"), &json!(true)),
+        "{set_up}"
+    );
+    assert!(plain.join(".agentic-task-manager/tasks.json").is_file());
+    // From anywhere but the app's own page: none answers
+    for (command, args) in [
+        ("create_workspace", json!({"workspace": "x", "look": {}})),
+        (
+            "edit_workspace",
+            json!({"workspace": "home", "edit": {"name": "X"}}),
+        ),
+        ("delete_workspace", json!({"workspace": "home"})),
+        (
+            "add_workspace_project",
+            json!({"workspace": "home", "from": folder(&plain)}),
+        ),
+        (
+            "set_up_workspace_project",
+            json!({"workspace": "home", "path": plain.to_string_lossy()}),
+        ),
+        (
+            "remove_workspace_project",
+            json!({"workspace": "home", "project": "x"}),
+        ),
+        ("prune_workspace", json!({"workspace": "home"})),
+    ] {
+        for elsewhere in ELSEWHERE {
+            assert!(
+                tauri::test::get_ipc_response(window, ipc_request(command, &args, elsewhere))
+                    .is_err(),
+                "{command} answered a page from {elsewhere}"
+            );
+        }
+    }
+    assert!(atm_lib::Workspaces::at(&home).get("home").is_some());
+    assert!(atm_lib::Workspaces::at(&home).get("x").is_none());
     std::fs::remove_dir_all(&home).expect("clean up");
 }

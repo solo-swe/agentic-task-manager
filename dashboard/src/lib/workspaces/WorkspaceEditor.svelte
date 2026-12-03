@@ -1,0 +1,298 @@
+<script lang="ts">
+  // A workspace on the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1). Its head: its mark (a
+  // click picks its icon and color), its name (the pen edits it in place), Make active (as the switcher) and Delete…
+  // (never `default`). Below, its projects as cards (each removable; a missing one marked), Add project (a project atm
+  // knows, or a folder in the app) and Remove missing projects (the app's). Each change is saved as it is made. Remove
+  // and Delete confirm first, saying folders and tasks stay; they close the workspace's tabs in this window.
+  import { onMount, untrack } from 'svelte';
+  import { inApp } from '../api/http';
+  import {
+    deleteWorkspace,
+    editWorkspace,
+    loadMembers,
+    pruneWorkspace,
+    removeProject,
+    type WorkspaceLook,
+    type WorkspaceMember,
+  } from '../api/workspace-changes';
+  import { workspacesPage } from '../address';
+  import { appTabs } from '../app-tabs.svelte';
+  import type { WorkspaceEntry } from '../load';
+  import { navigate } from '../navigation';
+  import { dashboard } from '../state.svelte';
+  import { tabActions } from '../tab-actions';
+  import Icon from '../ui/Icon.svelte';
+  import { workspaceName } from '../ui/WorkspaceMark.svelte';
+  import { closingTabs, knownElsewhere } from '../workspace-screen';
+  import { makeActive } from './active';
+  import WorkspaceAddProject from './WorkspaceAddProject.svelte';
+  import WorkspaceLookPicker from './WorkspaceLookPicker.svelte';
+
+  let {
+    workspace,
+    adding = false,
+    askDelete = false,
+    askRemove = null,
+  }: {
+    workspace: WorkspaceEntry;
+    adding?: boolean;
+    /** Its deletion asked as it opens (`&delete`: the sidebar switcher's Delete workspace…, ATM-843) */
+    askDelete?: boolean;
+    /** A project's removal asked as its projects are read (`&remove=<id>`: a project's right-click, ATM-845) */
+    askRemove?: string | null;
+  } = $props();
+
+  const id = untrack(() => workspace.id);
+  const active = $derived(id === dashboard.workspace);
+  let members = $state.raw(new Map<string, WorkspaceMember[]>());
+  const own = $derived(members.get(id) ?? []);
+  const missing = $derived(own.filter((m) => m.missing));
+  const known = $derived(
+    knownElsewhere(
+      members,
+      dashboard.workspaces.map((w) => w.id),
+      id,
+    ),
+  );
+  let problem = $state<string | null>(null);
+
+  /** Every workspace's members: this one's, and those another could add from */
+  async function readMembers() {
+    const all = await Promise.all(dashboard.workspaces.map(async (w) => [w.id, await loadMembers(w.id)] as const));
+    members = new Map(all);
+  }
+  onMount(() => void readMembers());
+
+  /** A change made: its refusal shown, or the lists read again */
+  async function changed(result: { ok: true } | { ok: false; message: string }) {
+    problem = result.ok ? null : result.message;
+    await dashboard.reloadWorkspaces();
+    await readMembers();
+  }
+
+  async function saveLook(look: WorkspaceLook) {
+    await changed(await editWorkspace(id, look));
+  }
+
+  // The name, edited in place: Enter or leaving the box saves it, Escape leaves it as it was
+  let renaming = $state(false);
+  let name = $state('');
+  function rename() {
+    name = workspace.name ?? '';
+    renaming = true;
+  }
+  async function saveName() {
+    if (!renaming) return;
+    renaming = false;
+    const next = name.trim();
+    if (next !== (workspace.name ?? '')) await saveLook({ name: next });
+  }
+
+  // The confirmations: a project's removal, the workspace's deletion
+  let removing = $state<WorkspaceMember | null>(null);
+  let deleting = $state(false);
+  $effect(() => {
+    if (askDelete && id !== 'default') deleting = true;
+  });
+  // Asked once, when the project is among those read
+  let askedRemove: string | null = null;
+  $effect(() => {
+    const member = askRemove ? own.find((m) => m.id === askRemove) : undefined;
+    if (member && askedRemove !== askRemove) {
+      askedRemove = askRemove;
+      removing = member;
+    }
+  });
+  /** Its tabs in this window a removal closes (the app's) */
+  const closing = (project?: string) => (inApp ? closingTabs(appTabs.tabs, id, project) : { open: [], pinned: [] });
+  const tabsNote = (project?: string) => {
+    const { open, pinned } = closing(project);
+    const parts = [
+      open.length ? `${open.length} open tab${open.length === 1 ? '' : 's'}` : '',
+      pinned.length ? `${pinned.length} pinned tab${pinned.length === 1 ? '' : 's'}` : '',
+    ].filter(Boolean);
+    return parts.length ? ` Its ${parts.join(' and ')} in this window close.` : '';
+  };
+  function closeTabs(project?: string) {
+    const { open, pinned } = closing(project);
+    const tabs = tabActions();
+    for (const tab of [...open, ...pinned]) tabs.close(tab.id);
+  }
+
+  async function remove(member: WorkspaceMember) {
+    removing = null;
+    const result = await removeProject(id, member.id);
+    if (result.ok) closeTabs(member.id);
+    await changed(result);
+  }
+
+  async function destroy() {
+    deleting = false;
+    const result = await deleteWorkspace(id);
+    if (!result.ok) {
+      problem = result.message;
+      return;
+    }
+    closeTabs();
+    await dashboard.reloadWorkspaces();
+    // The screen stays, on the workspace shown (`default`, when it was this one)
+    if (active) makeActive('default');
+    else navigate(workspacesPage({ selected: dashboard.workspace }), { replace: true });
+  }
+
+  const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+</script>
+
+<article class="workspace-editor" id="workspace-editor" data-id={id}>
+  <header class="workspace-head">
+    <WorkspaceLookPicker {workspace} onpick={(look) => void saveLook(look)} />
+    <div class="workspace-head-text">
+      {#if renaming}
+        <input
+          class="workspace-title-input"
+          id="workspace-name"
+          bind:value={name}
+          placeholder={id}
+          maxlength="64"
+          aria-label="Its name"
+          {@attach (box: HTMLInputElement) => {
+            box.focus();
+            box.select();
+          }}
+          onblur={() => void saveName()}
+          onkeydown={(e) => {
+            if (e.key === 'Enter') void saveName();
+            else if (e.key === 'Escape') {
+              e.preventDefault();
+              renaming = false;
+            }
+          }}
+        />
+      {:else}
+        <h1 class="workspace-title">
+          <span class="workspace-title-name">{workspaceName(workspace)}</span>
+          <button
+            class="workspace-icon-button"
+            id="workspace-rename"
+            title="Rename"
+            aria-label="Rename {workspaceName(workspace)}"
+            onclick={rename}><Icon name="pencil" size={14} /></button
+          >
+        </h1>
+      {/if}
+      <p class="workspace-sub">
+        {plural(own.length, 'project')}{#if missing.length}, {missing.length} missing{/if}{#if active}<span
+            class="workspace-active-badge">Active in this window</span
+          >{/if}
+      </p>
+    </div>
+    <div class="workspace-head-actions">
+      {#if !active}
+        <button class="workspace-button" id="workspace-make-active" onclick={() => makeActive(id)}>Make active</button>
+      {/if}
+      {#if id !== 'default'}
+        <button
+          class="workspace-button danger quiet"
+          id="workspace-delete"
+          title="Delete this workspace; its projects stay"
+          onclick={() => (deleting = true)}><Icon name="trash-2" size={14} /> Delete…</button
+        >
+      {/if}
+    </div>
+  </header>
+  {#if deleting}
+    {@render confirmation({
+      id: 'workspace-delete-dialog-panel',
+      label: `Delete ${workspaceName(workspace)}?`,
+      text: `It lists ${plural(own.length, 'project')}. They stay in their folders, with their tasks, and in the other workspaces that list them.${tabsNote()}`,
+      action: 'Delete',
+      confirmId: 'workspace-delete-confirm',
+      cancel: () => (deleting = false),
+      confirm: () => void destroy(),
+    })}
+  {/if}
+  {#if problem}<p class="workspace-problem" role="alert">{problem}</p>{/if}
+
+  <section class="workspace-section" aria-label="Projects">
+    <div class="workspace-section-head">
+      <h2>Projects <span class="workspace-count" id="workspace-project-count">{own.length}</span></h2>
+      <div class="workspace-head-actions">
+        {#if missing.length}
+          <button
+            class="workspace-button"
+            id="workspace-prune"
+            disabled={!inApp}
+            title={inApp ? 'Remove the projects whose folder is gone' : 'In the app, or with atm workspace prune'}
+            onclick={async () => await changed(await pruneWorkspace(id))}>Remove missing</button
+          >
+        {/if}
+        <WorkspaceAddProject workspace={id} {known} opened={adding} onchanged={changed} />
+      </div>
+    </div>
+    {#if own.length}
+      <ul class="workspace-projects" id="workspace-projects">
+        {#each own as member (member.id)}
+          <li class="workspace-project" class:missing={member.missing} data-id={member.id}>
+            <div class="workspace-project-top">
+              <Icon name="folder" size={16} />
+              <span class="workspace-project-name">{member.name}</span>
+              {#if member.missing}<span class="workspace-missing">missing</span>{/if}
+              <button
+                class="workspace-remove"
+                aria-label="Remove {member.name} from {workspaceName(workspace)}"
+                title="Remove it from this workspace"
+                onclick={() => (removing = member)}><Icon name="x" size={14} /></button
+              >
+            </div>
+            <span class="workspace-project-path" title={member.path}>{member.path}</span>
+            {#if removing?.id === member.id}
+              {@render confirmation({
+                id: 'workspace-remove-panel',
+                label: `Remove ${member.name}?`,
+                text: `${member.name} leaves ${workspaceName(workspace)} only. Its folder and its tasks stay, and so do the other workspaces that list it.${tabsNote(member.id)}`,
+                action: 'Remove',
+                confirmId: 'workspace-remove-confirm',
+                cancel: () => (removing = null),
+                confirm: () => void remove(member),
+              })}
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="workspace-empty">No projects yet. Add one atm knows, or a folder.</p>
+    {/if}
+  </section>
+</article>
+
+{#snippet confirmation(ask: {
+  id: string;
+  label: string;
+  text: string;
+  action: string;
+  confirmId: string;
+  cancel: () => void;
+  confirm: () => void;
+})}
+  <!-- Asked in place, where the change is made, not over the page: Cancel has the focus, Escape is Cancel -->
+  {@const escape = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      ask.cancel();
+    }
+  }}
+  <div class="workspace-confirm" id={ask.id} role="group" aria-label={ask.label}>
+    <p><strong>{ask.label}</strong> {ask.text}</p>
+    <div class="workspace-actions">
+      <button
+        class="workspace-button"
+        {@attach (b: HTMLButtonElement) => b.focus()}
+        onkeydown={escape}
+        onclick={ask.cancel}>Cancel</button
+      >
+      <button class="workspace-button danger" id={ask.confirmId} onkeydown={escape} onclick={ask.confirm}
+        >{ask.action}</button
+      >
+    </div>
+  </div>
+{/snippet}

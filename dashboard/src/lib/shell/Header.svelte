@@ -14,7 +14,6 @@
   import TitleBar from './TitleBar.svelte';
   import AppTitleBar from './AppTitleBar.svelte';
   import SettingsMenu from './SettingsMenu.svelte';
-  import WorkspaceSelector from './WorkspaceSelector.svelte';
   import { inApp } from '../api/http';
   import { openReviewPage } from '../reviews/open';
   import { hostsPageBars } from './title-bar.svelte';
@@ -152,7 +151,8 @@
   {/if}
 {/snippet}
 
-<!-- The atm app's own title bar (T-513): the window's, its tabs; at its right end the workspace picker and the ⋯;
+<!-- The atm app's own title bar (T-513): the window's, its tabs; at its right end the ⋯ (no workspace switcher: the
+     sidebar's icons and the Workspaces menu switch, docs/workspaces-sidebar-design.md §7);
      inside the tab, the subtitle line, a project's search and Filters before it (Hakan), and at its right end the
      tab's pills: a project's Progress and Activity (T-530), All projects' activity (ATM-736). They are the tab's
      scope's, not the window's -->
@@ -163,7 +163,6 @@
   {#if dashboard.loaded}{@render projectPills()}{/if}
 {/snippet}
 {#snippet appEnd()}
-  <WorkspaceSelector />
   <SettingsMenu />
 {/snippet}
 {#if hosted}

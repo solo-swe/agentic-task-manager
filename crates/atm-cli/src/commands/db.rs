@@ -7,9 +7,8 @@ use atm_common::py::py_str;
 use atm_common::{Error, Result};
 use atm_lib::Project;
 use atm_lib::archive::{ArchiveRequest, archive_finished, unarchive_tasks};
-use atm_lib::code::ensure_repository;
 use atm_lib::maintenance::{StoreMaintenance, merge_versions};
-use atm_lib::settings::{ensure_project_id, init_meta};
+use atm_lib::settings::{ProjectSetUp, set_up_project};
 use clap::Subcommand;
 use serde_json::{Value, json};
 
@@ -226,50 +225,54 @@ fn init(ctx: Context, cwd: &Path, meta_file: Option<&str>) -> Result<()> {
         println!("[dry-run] would give tasks.json a meta.id and register the merge driver");
         return Ok(());
     }
-    let mut project = Project::open(cwd)?;
-    // What the meta file did, for `--json` too (ATM-679, audit C11): none without one
-    let mut meta = Value::Null;
-    if let Some(meta_file) = meta_file.filter(|m| !m.is_empty()) {
-        let text = crate::option_file::read_option_file(cwd, "meta-file", meta_file)?;
-        let new = serde_json::from_str::<Value>(&text).ok();
-        let Some(Value::Object(new)) = new else {
-            return Err(Error::Invalid(format!(
-                "{meta_file} must hold a JSON object: the meta keys to set"
-            )));
-        };
-        let (created, keys) = init_meta(&mut project, &new)?;
-        meta = json!({ "created": created, "keys": keys });
-        // The task data as it is now
-        project = Project::open(cwd)?;
-        if !ctx.json {
-            let keys = if keys.is_empty() {
-                "-".to_string()
-            } else {
-                keys.join(", ")
+    let new = match meta_file.filter(|m| !m.is_empty()) {
+        Some(meta_file) => {
+            let text = crate::option_file::read_option_file(cwd, "meta-file", meta_file)?;
+            let Some(Value::Object(new)) = serde_json::from_str::<Value>(&text).ok() else {
+                return Err(Error::Invalid(format!(
+                    "{meta_file} must hold a JSON object: the meta keys to set"
+                )));
             };
-            let start = if created {
-                "Created tasks.json; meta: "
-            } else {
-                "Updated tasks.json meta: "
-            };
-            println!("{start}{keys}");
+            Some(new)
         }
-    }
-    let project_id = ensure_project_id(&mut project)?;
-    let vcs = project.vcs();
-    let repository = ensure_repository(&mut project, vcs.as_ref())?;
+        None => None,
+    };
+    let ProjectSetUp {
+        meta,
+        project_id,
+        repository,
+        git,
+        gitattributes_added,
+    } = set_up_project(cwd, new.as_ref())?;
     // The dashboard lists every project atm runs in
-    project.join_default_workspace()?;
-    let setup = maintenance(cwd)?.set_up()?;
+    Project::open(cwd)?.join_default_workspace()?;
     if ctx.json {
+        // What the meta file did, for `--json` too (ATM-679, audit C11): none without one
+        let meta = meta.map_or(
+            Value::Null,
+            |(created, keys)| json!({ "created": created, "keys": keys }),
+        );
         print_json(&json!({
             "meta": meta,
             "project_id": project_id,
             "repository": repository,
-            "git": setup.git,
-            "gitattributes_added": setup.gitattributes_added,
+            "git": git,
+            "gitattributes_added": gitattributes_added,
         }));
         return Ok(());
+    }
+    if let Some((created, keys)) = meta {
+        let keys = if keys.is_empty() {
+            "-".to_string()
+        } else {
+            keys.join(", ")
+        };
+        let start = if created {
+            "Created tasks.json; meta: "
+        } else {
+            "Updated tasks.json meta: "
+        };
+        println!("{start}{keys}");
     }
     if let Some(id) = project_id {
         println!(
@@ -281,13 +284,13 @@ fn init(ctx: Context, cwd: &Path, meta_file: Option<&str>) -> Result<()> {
             "Recorded the repository address ({repository}), for commit and PR links on the dashboard."
         );
     }
-    if !setup.git {
+    if !git {
         println!("Not in a git repository: there is no merge driver to set up.");
         return Ok(());
     }
     println!(
         "Registered the tasks.json merge driver (git config merge.atm){}",
-        if setup.gitattributes_added {
+        if gitattributes_added {
             " and added .agentic-task-manager/.gitattributes (staged)."
         } else {
             "; .gitattributes already set."
