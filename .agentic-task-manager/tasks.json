@@ -22455,7 +22455,7 @@
       "description": "The in-app Help ([docs/help.md](docs/help.md), shown by `HelpDialog.svelte`) is one long page of text with a row of jump links. Asked by Hakan: it needs images, real sections and more content.\n\n## To design first\n- **Structure:** topics a reader can navigate, rather than one scroll. Examples: getting started, projects and workspaces, the layouts and tabs, the views, tasks and their details, code reviews, documents, agents and the skills, the command line. Decide between a table of contents beside the text and pages of their own (e.g. `?help=<topic>`).\n- **Images:** screenshots or diagrams of the main places (the layouts, the board, a review, the Workspaces screen), in light and dark. Say where they come from, so they stay current: the visual specs' captures, or images made for the Help. How they get into the single-file build, and their size budget (`pnpm run size`).\n- **Content:** what is missing today (code reviews in depth, the Inbox, the Timeline, Analysis, Settings, the keyboard shortcuts, the app's menus), and the tone: what a user does, not how atm works.\n- Search within the Help, and links from the UI to the right section (a `?` beside a control).\n\nWrite this as a short design (`docs/help-overhaul-design.md`) for Hakan's review, then split the build into tasks.\n\n## Tests\nThe design's review; then the tasks it becomes carry their own (the Help's links and anchors, images loading, the size guardrail).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "docs/help.md",
@@ -22463,7 +22463,7 @@
         "docs/help-overhaul-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-03T06:44:11Z",
+      "updated_at": "2026-12-03T09:24:29Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "number": 881,
@@ -22476,7 +22476,9 @@
           "from": "2026-12-03T06:44:11Z"
         }
       ],
-      "sprint": "UX Improvements"
+      "sprint": "UX Improvements",
+      "started_at": "2026-12-03T09:24:29Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a2397a-375d-71c8-ae49-3e0cee4b4980",
@@ -22520,7 +22522,7 @@
       "description": "From ATM-IN-23 (Hakan): a comment or reply half written on a review is lost when you leave the page, for example to look at a document in another tab, and come back.\n\n## Cause\nWhat a box holds is kept only in the page's memory (`dashboard/src/lib/reviews/unsent.ts`, ATM-732). That survives the review being redrawn, but `forgetAllUnsent` drops it when the review's page goes, as it does on a tab switch or a reload.\n\n## Change\n- **Autosave as a draft:** once a comment or reply box has text, save it after a short pause as one of the reviewer's drafts (ATM-612's: `add_review_draft` / `update_review_draft` in the app, the draft routes in the webapp), and update that draft as the text changes.\n- **Back where it was:** opening the review again, in any tab or after a reload, reopens each box with its text, at its file and line or under its comment.\n- **Sent or dropped:** *Comment now* sends it and removes the draft. Cancel, or emptying the box, removes the draft. *Add to my review* keeps it as a normal draft.\n- **How it shows:** an autosaved draft is marked as unfinished, apart from the drafts the reviewer added on purpose, until they choose *Add to my review*. Settle the exact look in the review.\n- Where drafts can't be kept, keep today's in-page memory.\n\n## Tests\n- Unit tests: the save's timing (the pause, an update, the removal on send, cancel and empty).\n- e2e tests: start a comment and a reply, switch tab and come back, then reload, and the text is there. Send it and no draft is left. In both layouts, tagged `@webkit`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/unsent.ts",
@@ -22529,7 +22531,7 @@
         "dashboard/tests/e2e/reviews.spec.ts"
       ],
       "created_at": "2026-12-03T06:44:09Z",
-      "updated_at": "2026-12-03T09:01:01Z",
+      "updated_at": "2026-12-03T09:24:24Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22548,7 +22550,24 @@
         "IN-23"
       ],
       "started_at": "2026-12-03T09:01:01Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "c990ddbe5acf7ad0df95851bf68b5e2de9372d6f",
+      "code_reviews": [
+        {
+          "id": "01a23b38-2049-731b-9040-01c6e7ceeda2",
+          "ref": "CR-261"
+        }
+      ],
+      "review_requested_at": "2026-12-03T09:24:24Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-03T09:24:24Z",
+          "kind": "review",
+          "text": "CR-261: Comments and replies being typed kept as unfinished drafts",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a23ac7-4f02-70a7-a7bd-0fa9d2f1e992",
