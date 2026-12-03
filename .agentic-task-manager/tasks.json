@@ -22515,9 +22515,9 @@
         "docs/oobe-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-03T09:27:06Z",
+      "updated_at": "2026-12-03T10:00:46Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "Hakan Serce",
       "number": 882,
       "sprint_history": [
         {
@@ -22536,15 +22536,22 @@
         }
       ],
       "review_requested_at": "2026-12-03T09:27:06Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-03T09:27:06Z",
           "kind": "review",
           "text": "CR-263: First-run design: a welcome and a guided tour",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-03T10:00:46Z",
+          "kind": "note",
+          "text": "Approved: in CR-263 (round 1)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-03T10:00:46Z"
     },
     {
       "id": "01a23aa5-6acf-75d7-856b-bcd29c40fbed",
@@ -22558,7 +22565,7 @@
       "description": "From ATM-IN-23 (Hakan): a comment or reply half written on a review is lost when you leave the page, for example to look at a document in another tab, and come back.\n\n## Cause\nWhat a box holds is kept only in the page's memory (`dashboard/src/lib/reviews/unsent.ts`, ATM-732). That survives the review being redrawn, but `forgetAllUnsent` drops it when the review's page goes, as it does on a tab switch or a reload.\n\n## Change\n- **Autosave as a draft:** once a comment or reply box has text, save it after a short pause as one of the reviewer's drafts (ATM-612's: `add_review_draft` / `update_review_draft` in the app, the draft routes in the webapp), and update that draft as the text changes.\n- **Back where it was:** opening the review again, in any tab or after a reload, reopens each box with its text, at its file and line or under its comment.\n- **Sent or dropped:** *Comment now* sends it and removes the draft. Cancel, or emptying the box, removes the draft. *Add to my review* keeps it as a normal draft.\n- **How it shows:** an autosaved draft is marked as unfinished, apart from the drafts the reviewer added on purpose, until they choose *Add to my review*. Settle the exact look in the review.\n- Where drafts can't be kept, keep today's in-page memory.\n\n## Tests\n- Unit tests: the save's timing (the pause, an update, the removal on send, cancel and empty).\n- e2e tests: start a comment and a reply, switch tab and come back, then reload, and the text is there. Send it and no draft is left. In both layouts, tagged `@webkit`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/unsent.ts",
@@ -22567,7 +22574,7 @@
         "dashboard/tests/e2e/reviews.spec.ts"
       ],
       "created_at": "2026-12-03T06:44:09Z",
-      "updated_at": "2026-12-03T09:24:24Z",
+      "updated_at": "2026-12-03T09:56:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22595,15 +22602,35 @@
         }
       ],
       "review_requested_at": "2026-12-03T09:24:24Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-03T09:24:24Z",
           "kind": "review",
           "text": "CR-261: Comments and replies being typed kept as unfinished drafts",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-03T09:56:03Z",
+          "kind": "note",
+          "text": "Approved: in CR-261 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-03T09:56:20Z",
+          "kind": "outcome",
+          "text": "Approved in CR-261: a comment or reply being typed is kept as an unfinished draft (never sent, counted or in an approval’s way) and its box reopens with it after leaving the page or a reload.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-03T09:24:24Z",
+          "to": "2026-12-03T09:56:03Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-03T09:56:20Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23ac7-4f02-70a7-a7bd-0fa9d2f1e992",
@@ -22676,7 +22703,7 @@
       "description": "From ATM-IN-24 (Hakan): a workspace's icon is an emoji, which doesn't match atm's other icons (Lucide's line icons). Make it a Lucide icon instead.\n\n## Change\n- **The icon is a Lucide icon**, by its name (`briefcase`, `house`, `flask-conical`), drawn with its lines in the workspace's color. Without an icon, the initial on the color stays.\n- **Every Lucide icon to choose from**, not a short list: the Workspaces screen's icon picker shows them all in a scrolling grid, with a search by name and Lucide's tags, drawn in the chosen color as you pick.\n- **Other workspaces dimmed:** in the sidebar's switcher (ATM-843), the current workspace's icon is at full strength and the others slightly dimmed, at full strength on hover and focus. The same in the rail and the overflow menu.\n- **Stored and checked:**\n  - atm-db and atm-lib accept an icon that is a Lucide name: lowercase letters, digits and `-`, checked against the names atm knows.\n  - The schema, `atm workspace edit --icon`, `docs/agent/commands.md` and the app's and server's checks follow.\n  - A workspace that has an emoji keeps it and still shows it (no migration needed), or is shown its initial. Decide in the review.\n- **Where icons are text:** the app's menus (Select Workspace ▸) and the webapp's switcher label a workspace by its name where a Lucide icon can't be drawn.\n- **Size:** every icon in the single-file page grows it: measure with `pnpm run size` first. Ways to compare:\n  - bundle every icon's data, compactly, into the page;\n  - load the full set only when the picker opens: one more file `atm serve` and the app serve, under the same policy;\n  - bundle only the icons in use, and the picker's set on demand.\n\n  A new route or file served is an entry point for `docs/security-architecture.md`. Say which way, and its cost, in the review before building it.\n\n## Tests\n- atm-db and atm-lib unit tests: a Lucide name, an unknown name, an emoji kept, clearing it. A CLI scenario.\n- Component tests: the picker's search, choosing an icon, the color on its lines, the dimmed switcher.\n- e2e tests: pick an icon on the Workspaces screen, and see it in the sidebar's switcher (`@webkit`).",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-db/src/registry.rs",
@@ -22688,7 +22715,7 @@
         "docs/agent/commands.md"
       ],
       "created_at": "2026-12-03T07:21:10Z",
-      "updated_at": "2026-12-03T09:41:04Z",
+      "updated_at": "2026-12-03T09:48:25Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22707,23 +22734,36 @@
       "from": [
         "IN-24"
       ],
-      "started_at": "2026-12-03T09:40:20Z",
-      "started_by": "claude:c8e6a7cf",
       "notes": [
         {
           "at": "2026-12-03T09:41:03Z",
           "kind": "note",
           "text": "Measured: Lucide has about 1,650 icons; all of them as data is about 450 KB (about 105 KB gzipped), against a 1.34 MB page today. Any workspace icon must be drawable at load, so bundling only the icons in use at build time can’t work.",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-03T09:48:24Z",
+          "kind": "answer",
+          "text": "Size: (a, recommended) every icon in a separate file, assets/lucide/icons.js, built with the dashboard and served under /assets/ as CompMD’s runtime is (.js is already allowed; a new served file noted in the security doc), loaded only when a workspace has a Lucide icon or the picker opens: the page stays as it is. Or (b) every icon inside the page: +450 KB (+33%) for everyone. Which? → Not all icons: a curated set of about 100 that suit a workspace, bundled in the page.; Workspaces that have an emoji today: (a, recommended) keep showing their emoji, no migration; the picker offers only Lucide icons from now on. Or (b) show their initial until a Lucide icon is picked. Which? → Drop emoji: no support for existing emoji icons.; Search by Lucide’s tags (heart finds favorite, love) needs their tags data, which the lucide package doesn’t ship: a new dev dependency (lucide-static, used only at build time, nothing at run time). Approve it, or search by name only? → No search for now: with about 100, users choose from the grid.",
+          "by": "claude:c8e6a7cf"
         }
       ],
-      "waiting_on": "user",
-      "questions": [
-        "Size: (a, recommended) every icon in a separate file, assets/lucide/icons.js, built with the dashboard and served under /assets/ as CompMD’s runtime is (.js is already allowed; a new served file noted in the security doc), loaded only when a workspace has a Lucide icon or the picker opens: the page stays as it is. Or (b) every icon inside the page: +450 KB (+33%) for everyone. Which?",
-        "Workspaces that have an emoji today: (a, recommended) keep showing their emoji, no migration; the picker offers only Lucide icons from now on. Or (b) show their initial until a Lucide icon is picked. Which?",
-        "Search by Lucide’s tags (heart finds favorite, love) needs their tags data, which the lucide package doesn’t ship: a new dev dependency (lucide-static, used only at build time, nothing at run time). Approve it, or search by name only?"
+      "blocks": [
+        {
+          "from": "2026-12-03T09:41:04Z",
+          "to": "2026-12-03T09:48:24Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-03T09:41:04Z"
+      "attempts": [
+        {
+          "from": "2026-12-03T09:40:20Z",
+          "to": "2026-12-03T09:41:04Z",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "started_at": "2026-12-03T09:48:25Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23b14-c289-7711-bcdd-8ac483439708",
@@ -22813,7 +22853,7 @@
       "description": "From ATM-IN-26 (Hakan): the review page has no footer (copyright, Help link, ...). `App.svelte` leaves `<Footer />` out of both review branches: the app's review tab and the browser's review window.\n\n## Change\n- Go through every page: the project tabs, Board, New Tab, Workspaces, the review page (app and browser), the task page and Help. List which lack the footer or differ from the shared layout and tokens.\n- Give each the same footer; in the app, follow the rule for the status bar that stands in for it.\n- Fix the styling gaps found; larger ones become their own tasks.\n\n## Tests\nAn e2e check that each page has the footer. Screenshots in the release task.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/App.svelte",
@@ -22821,7 +22861,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-03T08:45:45Z",
-      "updated_at": "2026-12-03T09:41:07Z",
+      "updated_at": "2026-12-03T09:46:57Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22837,7 +22877,24 @@
         "IN-26"
       ],
       "started_at": "2026-12-03T09:41:07Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "1b3d306ac46bff69410405d061e38ac0aee625a0",
+      "code_reviews": [
+        {
+          "id": "01a23b4c-c6fe-7290-a511-b667ea3c5b72",
+          "ref": "CR-265"
+        }
+      ],
+      "review_requested_at": "2026-12-03T09:46:57Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-03T09:46:57Z",
+          "kind": "review",
+          "text": "CR-265: The review page gets the footer every page has",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     }
   ]
 }

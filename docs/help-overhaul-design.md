@@ -49,6 +49,9 @@ topic starts with what it is for in a sentence.
 | The app: layouts and tabs | Layouts and tabs in the app | the app's menus, its updates |
 | The views | The top bar, Views | the Overview in depth, the Timeline |
 | Tasks and their details | Statuses, Waiting on you, Priorities, Task keys, The task details | |
+| Sprints and the backlog | (in Priorities, a line) | a sprint's goal, release and due date; planning one and closing it with an agent (`/atm-plan-sprint`, `/atm-close-sprint`); carried tasks; the backlog; the Overview's sprints and the forecast |
+| Task dependencies | (in The task details, a line) | what a task waits for and what waits for it, across projects (`LFB-5` on `ATM-978`); To Do's *ready* and *next*; the Dependencies view |
+| The Omniboard | (All projects, a line) | every project's tasks on one board and list, its filters, a project's chip on each card, opening a task in its project |
 | Filters and saved views | Filters and saved views | |
 | Code reviews | (one line today) | the list, a review's tabs, comments and replies, drafts and Submit review, Poke, rounds, live reviews, what the agent hears |
 | The Inbox | (one line today) | noting things, triage, items from another project, questions on an item |
@@ -117,5 +120,5 @@ The build, in this order (each with its own tests, as each says):
 4. **Pictures:** `help-images.spec.ts`, `/assets/help/`, `.webp` on `/assets/`, `localImage` in the Help, the size
    check, the security doc. Tests: atm-api's assets tests for `.webp`, the size check, e2e: a topic's picture loads, in
    both themes.
-5. **The new content**, a topic or two a task: Code reviews; the Inbox and Analysis; Settings and the Keyboard;
-   Getting started; the rest. Each with its diagrams and pictures.
+5. **The new content**, a topic or two a task: Code reviews; the Inbox and Analysis; Sprints and the backlog, and
+   Task dependencies; the Omniboard; Settings and the Keyboard; Getting started; the rest. Each with its diagrams and pictures.
