@@ -1848,6 +1848,8 @@ fn the_workspace_commands_refuse_and_write_nothing() {
 /// The refusals of [`the_workspace_commands_refuse_and_write_nothing`]: command, arguments, the error's kind. `file` is
 /// a file; it makes a folder whose task folder is a symlink in `home`.
 fn workspace_refusals(home: &Path, file: &Path) -> Vec<(&'static str, Value, &'static str)> {
+    // Only Unix adds the symlinked task folder's refusal below
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut refusals = vec![
         (
             "create_workspace",
