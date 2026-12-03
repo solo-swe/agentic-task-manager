@@ -259,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "atm-api"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "atm-common",
  "atm-lib",
@@ -272,7 +272,7 @@ dependencies = [
 
 [[package]]
 name = "atm-app"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "atm-api",
  "atm-common",
@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "atm-cli"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anstream",
  "anstyle",
@@ -313,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "atm-common"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "dirs",
  "jiff",
@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "atm-db"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "atm-common",
  "atm-fs",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "atm-docs"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "atm-common",
  "atm-fs",
@@ -345,7 +345,7 @@ dependencies = [
 
 [[package]]
 name = "atm-fs"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "atm-common",
  "notify",
@@ -357,7 +357,7 @@ dependencies = [
 
 [[package]]
 name = "atm-lib"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "atm-common",
  "atm-db",
@@ -371,7 +371,7 @@ dependencies = [
 
 [[package]]
 name = "atm-review"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "atm-common",
  "atm-fs",
@@ -384,7 +384,7 @@ dependencies = [
 
 [[package]]
 name = "atm-vcs"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "atm-common",
  "serde_json",
@@ -3243,9 +3243,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "piper"

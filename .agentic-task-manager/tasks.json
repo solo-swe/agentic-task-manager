@@ -22204,7 +22204,7 @@
       "description": "Ship the sprint *Workspaces and Designs* as 0.47.0, as AGENTS.md's *Versions* and *CI* sections describe: workspaces in the app (each with its icon, color, order and tabs, the sidebar's switcher, the Workspaces screen, the Workspaces menu, a project's workspace items), `atm task delete`, another project's dependencies in `atm task deps`, zoom on document pages, the review fixes (ATM-863, ATM-866), the Dependabot fixes, and the designs for remote projects and the remote bridge.\n\n## Change\n- **The version:** 0.47.0 in `Cargo.toml` (`[workspace.package]`), if no task of the sprint bumped it already.\n- **`CHANGELOG.md` and `WHATS-NEW.md`:** the `[0.47.0]` entries dated the release day; WHATS-NEW's 3–6 plain-language bullets written from the changelog entry.\n- **Screenshots:** regenerate the Linux baselines the sprint changed (`pnpm run test:e2e:visual:update`, Docker), look at them, commit them; delete baselines whose test is gone.\n- **The security checklist** (`docs/security-architecture.md` §3): the 0.47.0 entry. The app's workspace commands and the folder picker (ATM-840, I27), the server's workspace write routes (ATM-841) and `atm task delete` (ATM-862) are new entry points: check each has its row. Skills or `docs/agent/` changed: the written skill review in §3.3 (no API key for the live sandbox run).\n- **Verify:** `pnpm run verify` in `dashboard/` (the screenshots included), `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo deny check`.\n\n## Push\nPushing, the release PR to `main`, merging, tagging and publishing are Hakan's, unless he says to go on.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a23975-ae45-742d-9b9e-2a78c5ffdea7",
         "01a2353b-14d9-76fc-ad62-95b4d4a6cb50",
@@ -22230,7 +22230,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-03T01:12:23Z",
-      "updated_at": "2026-12-03T01:12:26Z",
+      "updated_at": "2026-12-03T01:17:38Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22245,7 +22245,9 @@
       "components": [
         "dashboard",
         "docs"
-      ]
+      ],
+      "started_at": "2026-12-03T01:17:38Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a2397a-375d-71c8-ae49-3e0be0cc2361",

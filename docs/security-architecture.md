@@ -1658,8 +1658,8 @@ files, under its lock, and for one command a project's folder:
 - **`set_up_workspace_project(workspace, path)`** is `atm db init`'s work in that folder (atm-lib's `set_up_project`,
   which the CLI's `init` now calls too). It writes `tasks.json` named after the folder, a `meta.id` and the repository's
   web address, and in a git repository atm's merge driver in the repository's own config and a staged `.gitattributes`.
-  Then the project joins the workspace and `default`. It is called only after the page's confirmation that names the
-  folder (ATM-844). A folder that has a project is only added, its task data untouched.
+  Then the project joins that workspace only (not `default` too, CR-255). It is called only after the page's
+  confirmation that names the folder (ATM-844). A folder that has a project is only added, its task data untouched.
 - **`choose_folder()`**, the eighth command (ATM-844), shows the system's folder dialog over the window that calls it
   and answers the folder the user picked, or `null` when they cancel. It writes nothing and reads nothing but the
   user's choice; the page hands the path to `add_workspace_project`, which checks it as above, a typed one too.
@@ -1714,6 +1714,33 @@ writes are ATM-840's commands and ATM-841's routes, unchanged:
 Tests: atm-api's `a_workspaces_members_are_listed_without_opening_it`, the app's
 `each_command_answers_what_its_rest_route_does` (the same answer, and `recent.json` unmoved), `pages.rs` and `links.rs`
 tests, `WorkspacesPage.component.test.ts`, `workspaces-screen.spec.ts`.
+
+**Release 0.47.0 (the sprint Workspaces and Designs, released by ATM-880).** The sprint's changes record their
+invariants in the entries above as they landed. Together:
+
+- **Entry points:**
+  - The app's workspace commands (ATM-840, I25, I27), `choose_folder` and the dialog plugin from Rust only (ATM-844).
+  - The server's workspace write routes (ATM-841, I11), the second exception to ADR-003 §5's read-only routes.
+  - The Workspaces screen's page path and its members read (ATM-844, I12, I28).
+  - The sidebar's switcher (ATM-843) and a project's workspace items (ATM-845) call these commands and routes only. The switcher's waiting counts read `api/v2/workspaces/<w>/projects`, an existing read route. `&remove=` and `&delete` are query text the page reads.
+  - `atm task delete` (ATM-862): a CLI command, a person's decision. No skill pre-approves it, and agents run it only on the user's word in the session. It refuses a task in progress or claimed, and one another task depends on, in this project or a registered one. A task with history needs `--force`.
+  - `atm task deps` (ATM-861) reads another project's task only through the user's registered projects, as `task details` already does.
+- **Fields atm acts on:**
+  - A workspace's `icon` and `color` (ATM-839): one emoji and one of the project colors, checked by atm-lib, shown as text.
+  - `meta.deleted` (ATM-862): tombstones (UUID, key, when, by whom). atm's merge driver applies them on both sides, so a deleted task never comes back from another branch. A deleted key's number is never given to a new task.
+- **The app's state:** tabs per workspace, in both layouts (ATM-842, CR-255). Pinned tabs are shared by the app's windows, and every address is checked as a deep link is (I28).
+- **Dependencies:**
+  - `tauri-plugin-dialog` 2.8.4, with `tauri-plugin-fs` and `rfd` (approved by Hakan; ATM-840/844, above).
+  - `cross-spawn` and `minimatch` pinned to fixed versions as pnpm overrides (ATM-837). glib 0.18's advisory stays ignored until Tauri's GTK stack moves; dismissing it on GitHub is Hakan's call.
+  - `pin-project-lite` 0.2.17 → 0.2.19 (ATM-880, with Hakan's yes): the yanked version `cargo deny` refused; `Cargo.lock` only.
+  - `cargo deny check` passes.
+- **No CI permission changed.**
+- **`docs/agent/` changed, so a written skill review** (no API key for the sandbox run; §3.3). `commands.md` lists:
+  - `atm workspace edit` and `move` (ATM-839), among the workspace commands that are the user's to decide;
+  - `atm task delete` (ATM-862), with its rule that only the user decides a deletion.
+
+  No skill changed. None of them runs a command copied from task, review or inbox text, fetches or runs a remote script, touches credentials, CI, git config or hooks, pushes anywhere new, or lets an agent decide a review.
+- **Checks run:** listed in ATM-880's outcome.
 
 **Release 0.46.0 (the sprint Tab Focused Layout, released by ATM-825).** The sprint's changes record their invariants
 in the entries above as they landed. Together:
