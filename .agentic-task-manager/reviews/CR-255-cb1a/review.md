@@ -2,12 +2,12 @@
 id = "01a237c5-234d-72f4-bc10-a492992ccb1a"
 number = 255
 title = "The Workspaces screen: every workspace, its look and projects, a new one; a members read"
-status = "open"
+status = "approved"
 tasks = ["ATM-844"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T17:19:56Z
-updated = 2026-12-03T01:07:29Z
+updated = 2026-12-03T01:07:56Z
 +++
 
 Round 6: the project-focused layout keeps tabs per workspace, as the tab-focused one does. You found that a workspace switch left the strip's tabs unchanged.
