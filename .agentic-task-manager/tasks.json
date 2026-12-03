@@ -22463,7 +22463,7 @@
       "description": "The in-app Help ([docs/help.md](docs/help.md), shown by `HelpDialog.svelte`) is one long page of text with a row of jump links. Asked by Hakan: it needs images, real sections and more content.\n\n## To design first\n- **Structure:** topics a reader can navigate, rather than one scroll. Examples: getting started, projects and workspaces, the layouts and tabs, the views, tasks and their details, code reviews, documents, agents and the skills, the command line. Decide between a table of contents beside the text and pages of their own (e.g. `?help=<topic>`).\n- **Images:** screenshots or diagrams of the main places (the layouts, the board, a review, the Workspaces screen), in light and dark. Say where they come from, so they stay current: the visual specs' captures, or images made for the Help. How they get into the single-file build, and their size budget (`pnpm run size`).\n- **Content:** what is missing today (code reviews in depth, the Inbox, the Timeline, Analysis, Settings, the keyboard shortcuts, the app's menus), and the tone: what a user does, not how atm works.\n- Search within the Help, and links from the UI to the right section (a `?` beside a control).\n\nWrite this as a short design (`docs/help-overhaul-design.md`) for Hakan's review, then split the build into tasks.\n\n## Tests\nThe design's review; then the tasks it becomes carry their own (the Help's links and anchors, images loading, the size guardrail).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "todo",
       "dependencies": [
         "01a23b6d-bf82-77b7-afb4-fcfb296d5407"
       ],
@@ -22473,9 +22473,9 @@
         "docs/help-overhaul-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-03T17:03:39Z",
+      "updated_at": "2026-12-03T17:05:04Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "Hakan Serce",
       "number": 881,
       "components": [
         "docs"
@@ -22487,22 +22487,37 @@
         }
       ],
       "sprint": "UX Improvements",
-      "started_at": "2026-12-03T09:24:29Z",
-      "started_by": "claude:c8e6a7cf",
-      "commit": "a700b11cc40630892995adf3867e182acadb8cb4",
       "code_reviews": [
         {
           "id": "01a23b39-8ba5-7303-9e67-2735749cea4a",
           "ref": "CR-262"
         }
       ],
-      "review_requested_at": "2026-12-03T09:25:57Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-03T09:25:57Z",
           "kind": "review",
           "text": "CR-262: Help overhaul design: topics, pictures, search, links from the UI",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-03T17:04:50Z",
+          "kind": "rejection",
+          "text": "Back to To Do: the Help design waits for the levels design (ATM-888) and is revised to follow it.",
+          "by": "Hakan Serce"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-03T09:25:57Z",
+          "to": "2026-12-03T17:04:50Z",
+          "outcome": "rejected"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-03T09:24:29Z",
+          "to": "2026-12-03T09:25:57Z",
           "by": "claude:c8e6a7cf"
         }
       ]
@@ -22947,23 +22962,25 @@
     },
     {
       "id": "01a23b6d-bf82-77b7-afb4-fcfb296d5407",
-      "name": "Design atm in levels: what a user sees grows with what they use (and maybe gamified)",
+      "name": "Design atm’s gamification: levels, progress, milestones and next steps",
       "type": "docs",
       "priority": "P2",
       "labels": [
         "ux",
-        "onboarding"
+        "onboarding",
+        "gamification"
       ],
-      "description": "Asked by Hakan in CR-262 (the Help overhaul's design): split atm into levels a user moves through, each showing what they are ready for, rather than everything at once. Perhaps gamified. This rethinks atm as a whole, so it is its own design; the Help (ATM-881), the first run (ATM-882) and the hints (ATM-793) then follow it.\n\n## The levels, as proposed\n1. Creating and executing tasks with atm's skills, and a basic tasks dashboard: the board, dependencies, themes.\n2. Larger projects: the backlog and sprints.\n3. Code reviews.\n4. Several projects: moving between them, the All projects views.\n5. A project's Inbox, and agents of different projects talking to each other.\n6. The app's layouts: project-focused and tab-focused.\n7. Workspaces.\n8. Progress monitoring and Analysis.\n\n## To design\n- **What a level changes:** which views, menus, settings and Help topics show at each, and how what is hidden stays reachable (a setting showing everything, say).\n- **Moving up:** by choice, by use (the first sprint planned opens level 2), or both; and down again.\n- **Gamified, or not:** progress, a next step to try, milestones. What helps without nagging.\n- **Where it is kept:** per user, with the app's settings, as the tour's progress is (ATM-882's design §3).\n- **How it meets the rest:** the Help's topics by level, the tour per level, hints pointing at the next level's features.\n- **Existing users:** start at the level their use already shows, never lose something they rely on.\n\nWrite it as `docs/levels-design.md`, with wireframes, for Hakan's review, then split the build into tasks.\n\n## Tests\nThe design's review; the tasks it becomes carry their own.",
+      "description": "Asked by Hakan (CR-262, then broadened): design **atm's gamification**: how atm makes learning it and using it well feel like progress, with **levels** as its spine. What a user sees grows with what they use, rather than everything at once; the Help (ATM-881), the first run (ATM-882) and the hints (ATM-793) then follow it.\n\n## The levels, as agreed so far\nNamed Level-1, Level-2, …:\n- **Level-1:** creating and executing tasks with atm's skills, and a basic tasks dashboard (board, dependencies, themes).\n- **Level-2:** larger projects, with the backlog and sprints.\n- **Level-3:** code reviews.\n- **Level-4:** several projects (moving between them, the All projects views).\n- **Level-5:** a project's Inbox, and agents of different projects talking to each other.\n- **Level-6:** the app's layouts, project-focused and tab-focused.\n- **Level-7:** workspaces.\n- **Level-8:** progress monitoring and Analysis.\n- **Level-9:** remote projects.\n- **Level-10:** the mobile app.\n- **Level-11:** multi-user workflows.\n\n## To design, beyond the levels\n- **What a level changes:** which views, menus, settings and Help topics show, and how the rest stays reachable; moving up by use, by choice, by a link; existing users.\n- **Progress and its rewards:** what marks progress besides levels: milestones (a first sprint closed, a first review approved, a hundred tasks done by agents), achievements or badges, a profile or *Your atm* page, streaks or not. What feels rewarding to a developer, and what would nag or patronize.\n- **Challenges and next steps:** suggested things to try at each level, a quest-like path, tied to the tour and the hints.\n- **Celebration:** how a milestone or a new level is marked (quiet, one-time), and how it can be turned off.\n- **Team and multi-user:** whether anything is shared or compared once several people work on a project (Level-11), or stays personal.\n- **Where it is kept:** per user, with the app's settings; what, if anything, atm records to work progress out.\n- **How it meets the rest:** the Help by level, the tour per level, the hints.\n\nWrite it as `docs/gamification-design.md` (the levels design so far, `docs/levels-design.md`, becomes its first part), with wireframes, for Hakan's review; then split the build into tasks.\n\n## Tests\nThe design's review; the tasks it becomes carry their own.\n",
       "requirements": [],
       "use_cases": [],
       "status": "in_review",
       "dependencies": [],
       "files": [
-        "docs/levels-design.md"
+        "docs/levels-design.md",
+        "docs/gamification-design.md"
       ],
       "created_at": "2026-12-03T10:22:57Z",
-      "updated_at": "2026-12-03T10:29:15Z",
+      "updated_at": "2026-12-03T17:06:05Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
