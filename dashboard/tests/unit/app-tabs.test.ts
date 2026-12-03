@@ -450,6 +450,70 @@ describe('tabs per workspace (ATM-842)', () => {
   });
 });
 
+// ATM-890 (inbox IN-29): frozen tabs, kept with the tab, and across restarts by their addresses
+describe('frozen tabs (ATM-890)', () => {
+  function store(start: string[] = []) {
+    let kept = start;
+    return { get: () => kept, set: (a: string[]) => void (kept = a), kept: () => kept };
+  }
+
+  it('freezes and unfreezes a tab; its addresses kept; kept over a reload with the tab', () => {
+    const storage = memory();
+    const frozen = store();
+    const tabs = new AppTabs(storage, frozen);
+    tabs.start('/projects/a/kanban');
+    tabs.open('/projects/b');
+    const board = tabs.tabs[0].id;
+    tabs.freeze(board, true);
+    expect(tabs.tabs[0].frozen).toBe(true);
+    expect(frozen.kept()).toEqual(['/projects/a/kanban']);
+    // Again: nothing changes; an unknown tab: nothing
+    tabs.freeze(board, true);
+    tabs.freeze('t99', true);
+    expect(frozen.kept()).toEqual(['/projects/a/kanban']);
+    const reloaded = new AppTabs(storage, store());
+    reloaded.start('/projects/b');
+    expect(reloaded.tabs[0].frozen).toBe(true);
+    tabs.freeze(board, false);
+    expect(tabs.tabs[0].frozen).toBeUndefined();
+    expect(frozen.kept()).toEqual([]);
+  });
+
+  it('a frozen tab changed in place (a filter) is kept at its new address; closed, it is forgotten; reopened, kept again', () => {
+    const frozen = store();
+    const tabs = new AppTabs(null, frozen);
+    tabs.start('/projects/a/kanban');
+    tabs.open('/projects/b');
+    tabs.select(tabs.tabs[0].id);
+    tabs.freeze(tabs.active, true);
+    tabs.replace({ address: '/projects/a/kanban?sprint=Next', state: {} });
+    expect(frozen.kept()).toEqual(['/projects/a/kanban?sprint=Next']);
+    tabs.close(tabs.active);
+    expect(frozen.kept()).toEqual([]);
+    tabs.reopen();
+    expect(tabs.current!.frozen).toBe(true);
+    expect(frozen.kept()).toEqual(['/projects/a/kanban?sprint=Next']);
+  });
+
+  it('tabs the app brings back at a frozen address are frozen again (a restart)', () => {
+    const tabs = new AppTabs(null, store(['/projects/a/kanban']));
+    tabs.start('/projects/a/kanban', { addresses: ['/projects/a/kanban', '/projects/b'], active: 0 });
+    expect(tabs.tabs.map((t) => !!t.frozen)).toEqual([true, false]);
+    // Nothing kept: none frozen
+    const plain = new AppTabs(null, store());
+    plain.start('/a', { addresses: ['/a'], active: 0 });
+    expect(plain.tabs[0].frozen).toBeUndefined();
+  });
+
+  it('the action freezes the tab named', () => {
+    const tabs = new AppTabs(null, store());
+    tabs.start('/projects/a');
+    const actions = tabActions(tabs, { go: vi.fn(), closeWindow: vi.fn(), openWindow: vi.fn(async () => true) });
+    actions.freeze(tabs.active, true);
+    expect(tabs.current!.frozen).toBe(true);
+  });
+});
+
 // ATM-889 (inbox IN-28): Reopen Closed Tab, as Chrome's ⇧⌘T
 describe('reopening a closed tab (ATM-889)', () => {
   it('reopens the last closed first, where it was, with its own history, and shows it; then the one before', () => {

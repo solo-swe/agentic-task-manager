@@ -10,6 +10,7 @@
   // through to it, and controls of the label's own (a chooser, a link) keep their clicks, beside the button, not in it.
   import { DropdownMenu } from 'bits-ui';
   import { untrack, type Snippet } from 'svelte';
+  import Icon from './Icon.svelte';
 
   interface Props {
     /** The tabs, in order */
@@ -36,6 +37,10 @@
     name?: (tab: T) => string;
     /** A tab drawn compact, as browsers draw pinned tabs: its label's own width, no × (ATM-808) */
     compact?: (tab: T) => boolean;
+    /** Whether a tab is frozen (ATM-890); with `onfreeze`, each tab gets a snowflake toggle */
+    frozen?: (tab: T) => boolean;
+    /** Freeze a tab, or unfreeze it */
+    onfreeze?: (id: string, frozen: boolean) => void;
   }
   let {
     tabs,
@@ -50,6 +55,8 @@
     idPrefix = 'title-bar-tab-',
     name,
     compact,
+    frozen,
+    onfreeze,
   }: Props = $props();
 
   const elements: Record<string, HTMLElement> = {};
@@ -287,6 +294,22 @@
             onpointercancel={onpointerup}
           ></button>
           <div class="title-bar-tab-label" id="{idPrefix}{tab.id}-label">{@render label(tab)}</div>
+          {#if onfreeze && (!compact?.(tab) || frozen?.(tab))}
+            {@const on = !!frozen?.(tab)}
+            <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen -->
+            <button
+              class="title-bar-tab-freeze"
+              class:on
+              title={on ? 'Frozen: links open in new tabs. Click to unfreeze' : 'Freeze: open links in new tabs'}
+              aria-label={on ? 'Unfreeze tab' : 'Freeze tab'}
+              aria-pressed={on}
+              tabindex="-1"
+              onclick={(e) => {
+                e.stopPropagation();
+                onfreeze(tab.id, !on);
+              }}><Icon name="snowflake" size={12} /></button
+            >
+          {/if}
           {#if onclose && !compact?.(tab)}
             <button
               class="title-bar-tab-close"
@@ -551,5 +574,30 @@
   .title-bar-tab-new:hover {
     background: var(--surface);
     color: var(--text);
+  }
+  /* The snowflake (ATM-890): on hover; kept, in the accent, while the tab is frozen */
+  .title-bar-tab-freeze {
+    align-items: center;
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    display: inline-flex;
+    flex: 0 0 auto;
+    height: 20px;
+    justify-content: center;
+    position: relative;
+    visibility: hidden;
+    width: 20px;
+  }
+  .title-bar-tab:hover .title-bar-tab-freeze,
+  .title-bar-tab-freeze.on {
+    visibility: visible;
+  }
+  .title-bar-tab-freeze.on {
+    color: var(--accent);
+  }
+  .title-bar-tab-freeze:hover {
+    background: var(--surface);
   }
 </style>

@@ -82,6 +82,14 @@ export function useTabHistory(next: TabHistory | null) {
   tabHistory = next;
 }
 
+/** What may take a step elsewhere instead (ATM-890: a frozen tab opens it in a new tab); true when it did */
+let elsewhere: ((address: string, from: string) => boolean) | null = null;
+
+/** In the app: each step (not a change in place) is first offered to `take`, which opens it elsewhere or leaves it */
+export function useElsewhere(take: ((address: string, from: string) => boolean) | null) {
+  elsewhere = take;
+}
+
 /** The most scrolled elements an entry remembers */
 const SCROLL_LIMIT = 20;
 
@@ -169,6 +177,8 @@ export function navigate(
   { replace = false, fresh = false, state = {} }: { replace?: boolean; fresh?: boolean; state?: EntryState } = {},
 ) {
   if (address === currentAddress() && !replace) return;
+  // A step out of a frozen tab (ATM-890) opens in a new tab instead; a change in place stays
+  if (!replace && !fresh && elsewhere?.(address, currentAddress())) return;
   const { atmFrom, atmSteps, atmPrev } = router.state();
   const where: EntryState = fresh
     ? {}

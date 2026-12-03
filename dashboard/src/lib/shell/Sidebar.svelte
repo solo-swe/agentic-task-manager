@@ -295,6 +295,19 @@
         {/if}
         <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label">{shown.title}</span>
         {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
+        <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen -->
+        <button
+          class="app-sidebar-tab-freeze"
+          class:on={!!tab.frozen}
+          aria-label={tab.frozen ? `Unfreeze ${shown.title}` : `Freeze ${shown.title}`}
+          aria-pressed={!!tab.frozen}
+          title={tab.frozen ? 'Frozen: links open in new tabs. Click to unfreeze' : 'Freeze: open links in new tabs'}
+          tabindex="-1"
+          onclick={(e) => {
+            e.stopPropagation();
+            tabs.freeze(tab.id, !tab.frozen);
+          }}><Icon name="snowflake" size={13} /></button
+        >
         <button
           class="app-sidebar-tab-close"
           aria-label="Close {shown.title}"
@@ -568,6 +581,8 @@
   .app-sidebar-tab {
     cursor: default;
     user-select: none;
+    /* The icon, the name, the badge, the snowflake (ATM-890), × */
+    grid-template-columns: auto 1fr auto auto auto;
   }
   /* The tab's button covers the row; what is drawn over it lets clicks through to it, but ×, which is its own */
   .app-sidebar-tab-select {
@@ -582,10 +597,11 @@
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
-  .app-sidebar-tab > :not(.app-sidebar-tab-select, .app-sidebar-tab-close) {
+  .app-sidebar-tab > :not(.app-sidebar-tab-select, .app-sidebar-tab-close, .app-sidebar-tab-freeze) {
     pointer-events: none;
   }
-  .app-sidebar-tab-close {
+  .app-sidebar-tab-close,
+  .app-sidebar-tab-freeze {
     position: relative;
   }
   .app-sidebar-item:hover,
@@ -649,25 +665,35 @@
     color: var(--on-accent);
     font-size: var(--text-2xs);
     font-weight: 600;
+    grid-column: 3;
     padding: 0 var(--space-2);
   }
   /* × on hover (and on the row shown, which is where the keyboard is) */
-  .app-sidebar-tab-close {
+  .app-sidebar-tab-close,
+  .app-sidebar-tab-freeze {
     align-items: center;
     background: none;
     border: none;
     border-radius: var(--radius-sm);
     color: var(--text-muted);
     display: inline-flex;
-    grid-column: 4;
+    grid-column: 5;
     padding: var(--space-1);
     visibility: hidden;
   }
-  .app-sidebar-tab:hover .app-sidebar-tab-close,
-  .app-sidebar-tab:focus-within .app-sidebar-tab-close {
+  .app-sidebar-tab-freeze {
+    grid-column: 4;
+  }
+  .app-sidebar-tab:hover :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze),
+  .app-sidebar-tab:focus-within :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze),
+  .app-sidebar-tab-freeze.on {
     visibility: visible;
   }
-  .app-sidebar-tab-close:hover {
+  .app-sidebar-tab-freeze.on {
+    color: var(--accent);
+  }
+  .app-sidebar-tab-close:hover,
+  .app-sidebar-tab-freeze:hover {
     background: var(--surface2);
     color: var(--text);
   }

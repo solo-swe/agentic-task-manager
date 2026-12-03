@@ -189,6 +189,7 @@ describe('the app’s menu on the page (T-512)', () => {
       step: (s: 1 | -1) => did.push(`step ${s}`),
       move: () => {},
       place: () => {},
+      freeze: () => {},
       toWindow: () => did.push('window'),
     };
     for (const kind of [

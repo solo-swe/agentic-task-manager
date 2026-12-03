@@ -10,6 +10,7 @@
 import { addressParams, namesNewTab, withWorkspace, workspaceOf } from './address';
 import type { KeptTabs } from './api/shell';
 import type { HistoryEntry, TabHistory } from './navigation';
+import { getPref, setPref } from './prefs';
 
 /** The workspace an address without `/w/<w>` is in */
 const DEFAULT_WORKSPACE = 'default';
@@ -31,6 +32,14 @@ export interface AppTab {
   /** Pinned (ATM-807, docs/tab-focused-layout-design.md §5.1): in the sidebar's Pinned section, before the open tabs.
    * The pinned tabs always come first in the list */
   pinned?: boolean;
+  /** Frozen (ATM-890, lib/frozen.ts): it stays as it is; a link followed in it opens in a new tab */
+  frozen?: boolean;
+}
+
+/** Where the frozen tabs' addresses are kept across restarts (ATM-890): the app's prefs; in tests, a stand-in */
+export interface FrozenStore {
+  get(): string[];
+  set(addresses: string[]): void;
 }
 
 /** A tab's history, starting at `address` */
@@ -50,6 +59,7 @@ function withHistory(tab: Partial<AppTab> & { id: string; address: string }): Ap
     address: tab.address,
     history: usable ? history : historyAt(tab.address),
     ...(tab.pinned ? { pinned: true } : {}),
+    ...(tab.frozen ? { frozen: true } : {}),
   };
 }
 
@@ -104,8 +114,33 @@ export class AppTabs implements TabHistory {
    * not over a quit */
   closed = $state<ClosedTab[]>([]);
 
-  constructor(storage: Storage | null = null) {
+  /** Where the frozen tabs' addresses are kept across restarts (ATM-890) */
+  #frozenStore: FrozenStore | null;
+
+  constructor(storage: Storage | null = null, frozenStore: FrozenStore | null = null) {
     this.#storage = storage;
+    this.#frozenStore = frozenStore;
+  }
+
+  /** Freeze tab `id` (ATM-890: it stays as it is; its links open in new tabs), or unfreeze it */
+  freeze(id: string, frozen: boolean) {
+    const tab = this.tabs.find((t) => t.id === id);
+    if (!tab || !!tab.frozen === frozen) return;
+    if (frozen) tab.frozen = true;
+    else delete tab.frozen;
+    this.#keepFrozen();
+    this.#save();
+  }
+
+  /** The frozen tabs' addresses, kept across restarts: a tab the app brings back at one of them is frozen again */
+  #keepFrozen() {
+    this.#frozenStore?.set(this.tabs.filter((t) => t.frozen).map((t) => t.address));
+  }
+
+  /** The tabs the app brought back (a restart) at a frozen address, frozen again */
+  #refreeze() {
+    const kept = this.#frozenStore?.get() ?? [];
+    for (const tab of this.tabs) if (kept.includes(tab.address)) tab.frozen = true;
   }
 
   /** Tell `report` whenever a workspace's pinned tabs change in this window: which, and their addresses in order */
@@ -129,6 +164,7 @@ export class AppTabs implements TabHistory {
       const shared = Object.entries(pins ?? {}).flatMap(([, addresses]) => addresses.map((a) => tab(a, true)));
       const kept = restored.addresses.map((a, at) => tab(a, at < (restored.pinned ?? 0)));
       this.tabs = pinnedFirst([...shared, ...kept]);
+      this.#refreeze();
       this.workspace = restored.workspace ?? workspaceOf(kept[restored.active]?.address ?? address);
       const pinnedHere = shared.filter((t) => tabWorkspace(t) === this.workspace);
       const chosen =
@@ -345,6 +381,7 @@ export class AppTabs implements TabHistory {
     const place = this.tabs.indexOf(tab);
     this.#keepClosed(tab, this.tabs[place + 1]?.id ?? null);
     this.tabs.splice(place, 1);
+    if (tab.frozen) this.#keepFrozen();
     this.#reportPins();
     if (this.tabs.length === 0) {
       this.#save();
@@ -382,6 +419,7 @@ export class AppTabs implements TabHistory {
     this.tabs.splice(place, 0, tab);
     this.#show(tab);
     if (tab.pinned) this.#reportPins();
+    if (tab.frozen) this.#keepFrozen();
     this.#save();
     return tab.address;
   }
@@ -528,11 +566,12 @@ export class AppTabs implements TabHistory {
   }
 
   /** The active tab moved: tab-focused, a move to another workspace's page takes the window there; a pinned tab's move
-   * is its workspace's to share */
+   * is its workspace's to share; a frozen one's (its own controls, in place) is where it is kept frozen */
   #moved() {
     const tab = this.current;
     if (tab && this.perWorkspace) this.workspace = tabWorkspace(tab);
     if (tab?.pinned) this.#reportPins();
+    if (tab?.frozen) this.#keepFrozen();
     this.#save();
   }
 
@@ -590,5 +629,11 @@ export function sessionStore(): Storage | null {
   }
 }
 
+/** The frozen tabs' addresses in the app's prefs (ATM-890) */
+const frozenPrefs: FrozenStore = {
+  get: () => getPref('frozenTabs', []).filter((a): a is string => typeof a === 'string'),
+  set: (addresses) => setPref('frozenTabs', addresses),
+};
+
 /** The window's tabs (the app's; the browser has none) */
-export const appTabs = new AppTabs(sessionStore());
+export const appTabs = new AppTabs(sessionStore(), frozenPrefs);

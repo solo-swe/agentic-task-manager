@@ -79,6 +79,8 @@ export interface MenuDeps {
   openWindow(address: string): Promise<boolean>;
   /** Pin tab `id`, or unpin it (ATM-807, ATM-808): in the app, in either layout */
   pinTab?(id: string, pinned: boolean): void;
+  /** Freeze tab `id`, or unfreeze it (ATM-890): frozen, its links open in new tabs */
+  freezeTab?(id: string, frozen: boolean): void;
   /** Project `id`'s workspace items: Add to, Move to, Remove from (ATM-845, workspaces/project-menu.ts) */
   projectItems?(id: string): MenuItem[];
   /** Workspace `id`'s items: Edit, Move left / right, Delete (ATM-884, workspaces/workspace-menu.ts) */
@@ -135,7 +137,7 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
       if (!tab) return [];
       // Close Other Tabs leaves the pinned ones, as browsers do
       const others = tabs.filter((t) => t.id !== tab.id && !t.pinned);
-      const { pinTab } = deps;
+      const { pinTab, freezeTab } = deps;
       const pinning: MenuItem[] = pinTab
         ? [
             tab.pinned
@@ -143,8 +145,17 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
               : { id: 'pin', label: 'Pin', run: () => pinTab(tab.id, true) },
           ]
         : [];
+      // ATM-890: a frozen tab stays as it is, its links opening in new tabs
+      const freezing: MenuItem[] = freezeTab
+        ? [
+            tab.frozen
+              ? { id: 'unfreeze', label: 'Unfreeze', run: () => freezeTab(tab.id, false) }
+              : { id: 'freeze', label: 'Freeze', run: () => freezeTab(tab.id, true) },
+          ]
+        : [];
       return [
         ...pinning,
+        ...freezing,
         { id: 'new-tab', label: 'New Tab', run: () => deps.openTab() },
         { id: 'duplicate', label: 'Duplicate', run: () => deps.openTab(tab.address) },
         {

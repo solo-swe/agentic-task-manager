@@ -204,6 +204,36 @@ describe('a tab’s own history (the app)', () => {
     return [h.entries.map((e) => e.address), h.at];
   };
 
+  // ATM-890: a frozen tab's steps out of it are another tab's; changes in place, and a replace, stay
+  it('a step a taker takes (a frozen tab) goes elsewhere; a replace and a fresh step are never offered', async () => {
+    const { nav, tabs, actions, shown } = await app();
+    const offered: [string, string][] = [];
+    const { leavesFrozen } = await import('../../src/lib/frozen');
+    nav.useElsewhere((address, from) => {
+      offered.push([address, from]);
+      if (!tabs.current?.frozen || !leavesFrozen(from, address)) return false;
+      actions.open(address);
+      return true;
+    });
+    tabs.freeze(tabs.active, true);
+    const board = tabs.active;
+    // In place: a filter
+    nav.navigate('/projects/abc/kanban?sprint=Next');
+    expect(tabs.tabs).toHaveLength(1);
+    // Out: a review, in a new tab, shown; the frozen tab where it was
+    nav.navigate('/projects/abc/reviews/CR-7');
+    expect(tabs.tabs).toHaveLength(2);
+    expect(tabs.active).not.toBe(board);
+    expect(shown()).toBe('/projects/abc/reviews/CR-7');
+    expect(tabs.tabs.find((t) => t.id === board)!.address).toBe('/projects/abc/kanban?sprint=Next');
+    // Not offered: a replace, a fresh step
+    offered.length = 0;
+    nav.navigate('/projects/abc/reviews/CR-7/diffs', { replace: true });
+    nav.navigate('/projects/abc/list', { fresh: true });
+    expect(offered).toEqual([]);
+    nav.useElsewhere(null);
+  });
+
   it('a step adds to the active tab’s history; Back and Forward walk it; the page’s own entry is always replaced', async () => {
     const { nav, tabs, went, shown } = await app();
     expect(nav.canGo(-1)).toBe(false);

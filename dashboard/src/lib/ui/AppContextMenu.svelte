@@ -60,6 +60,8 @@
     openWindow,
     // Pin and Unpin: the tab-focused sidebar's sections (ATM-807), the project-focused strip's icons (ATM-808)
     pinTab: (id: string, pinned: boolean) => tabs.place(id, pinned),
+    // Freeze and Unfreeze (ATM-890)
+    freezeTab: (id: string, frozen: boolean) => tabs.freeze(id, frozen),
     projectItems: (id) => projectWorkspaceItems(id, projectDeps, (at) => dashboard.workspacesScreen(at)),
     // A workspace's mark in the sidebar (ATM-884): the Workspaces screen on it, or a move a place along
     workspaceItems: (id) =>

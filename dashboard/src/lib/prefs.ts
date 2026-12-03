@@ -55,6 +55,8 @@ export interface Prefs {
   projectColors: Record<string, number>;
   /** The projects the Omniboard (its Board and List) leaves out, by id (ATM-796) */
   boardHidden: string[];
+  /** The frozen tabs' addresses (ATM-890), so a tab that comes back after a restart (a pinned one) is frozen again */
+  frozenTabs: string[];
 }
 
 function storage(): Storage | null {

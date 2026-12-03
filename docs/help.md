@@ -85,6 +85,13 @@ In both layouts:
   ⌘[ and ⌘]) walk that tab's pages. ⌘-click opens a link in a new tab in the background; right-click offers Open in
   New Tab, Open in New Window and Copy Link.
 - **Each workspace has its own tabs** (above).
+- **Reopen a closed tab** with ⇧⌘T (File ▸ Reopen Closed Tab): the last one closed comes back where it was, with its
+  history; again for the one before.
+- **Freeze a tab** to keep it as it is: click the snowflake beside it (shown on hover), or right-click ▸ Freeze. In a
+  frozen tab, a link to a task, a review, a document or another project opens in a new tab, shown at once, and the
+  frozen tab stays where it was. Its own controls still change it: its project's pages, its filters and search, a
+  task's details over the page. A project's board kept pinned and frozen is always one click away, with no ⌘-click to
+  remember.
 
 ## The top bar
 

@@ -728,6 +728,71 @@ test.describe('the dashboard in the atm app', () => {
     await expect(form).toHaveCount(0);
   });
 
+  // ATM-890 (inbox IN-29): a frozen tab stays as it is; a link followed in it opens in a new tab, shown
+  for (const layout of ['project', 'tab'] as const)
+    test(`a frozen board tab: a card’s review link and a task page open in new tabs, shown; its own controls change it in place (${layout}-focused) @webkit`, async ({
+      page,
+      tasksServer,
+    }) => {
+      await tasksServer.asApp({ layout });
+      const data = loadFixture('standard');
+      Object.assign(
+        data.tasks.find((t) => t.id === 'T-004')!,
+        {
+          status: 'in_review',
+          code_reviews: [{ id: 'r2', ref: 'CR-2' }],
+        },
+      );
+      tasksServer.use(data);
+      const board = `/projects/${tasksServer.projectId}/kanban`;
+      tasksServer.restoredTabs = { addresses: [board], active: 0 };
+      await page.goto('/');
+      await expect(page.locator('#panel-kanban')).toBeVisible();
+      const tabs = page.locator('[role="tab"][id^="app-tab-"]');
+      // Frozen by its snowflake (shown on hover)
+      const row = layout === 'tab' ? page.locator('.app-sidebar-tab').first() : page.locator('.title-bar-tab').first();
+      await row.hover();
+      await row.locator(layout === 'tab' ? '.app-sidebar-tab-freeze' : '.title-bar-tab-freeze').click();
+      const flake = row.locator(layout === 'tab' ? '.app-sidebar-tab-freeze' : '.title-bar-tab-freeze');
+      await expect(flake).toHaveAttribute('aria-pressed', 'true');
+      // Kept shown while frozen, the pointer elsewhere
+      await page.locator('#app-main').hover();
+      await expect(flake).toBeVisible();
+      // Its own controls: the List view, then back to the Board, in place
+      await tasksServer.chooseMenu({ kind: 'show_list' });
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/list`));
+      await tasksServer.chooseMenu({ kind: 'show_kanban' });
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+      await expect(tabs).toHaveCount(1);
+      // A card's review link: a new tab, shown; the board tab where it was
+      await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
+      await expect(tabs).toHaveCount(2);
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/reviews/CR-2`));
+      await tabs.nth(0).click();
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+      await expect(page.locator('#panel-kanban')).toBeVisible();
+      // A card: tab-focused, its task page, in a new tab; project-focused, its details over the board, in place
+      await page.locator('#kanban .kanban-card[data-id="T-001"]').click();
+      if (layout === 'tab') {
+        await expect(tabs).toHaveCount(3);
+        await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/tasks/T-001`));
+      } else {
+        await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+        await expect(tabs).toHaveCount(2);
+        await page.keyboard.press('Escape');
+        await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
+      }
+      // Unfrozen (right-click ▸ Unfreeze): a link moves the tab again
+      await tabs.nth(0).click();
+      await tabs.nth(0).click({ button: 'right' });
+      await page.locator('#app-context-menu [data-item="unfreeze"]').click();
+      const before = await tabs.count();
+      await page.keyboard.press('Escape');
+      await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
+      await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
+      await expect(tabs).toHaveCount(before);
+    });
+
   // ATM-889 (inbox IN-28): Reopen Closed Tab (⇧⌘T), the last closed first, where it was, with its history
   for (const layout of ['project', 'tab'] as const)
     test(`Reopen Closed Tab brings back closed tabs in turn, where they were, with their Back (${layout}-focused)`, async ({
@@ -1309,11 +1374,12 @@ test.describe('the dashboard in the atm app', () => {
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(selected);
     await page.keyboard.press('Escape');
 
-    // A tab: its seven items (Pin first, ATM-808), its project's workspace items before Close (ATM-845); Close Other
-    // Tabs leaves it alone
+    // A tab: its items (Pin and Freeze first, ATM-808, ATM-890), its project's workspace items before Close (ATM-845);
+    // Close Other Tabs leaves it alone
     await tabs.nth(1).click({ button: 'right' });
     await expect(items).toHaveText([
       'Pin',
+      'Freeze',
       'New Tab',
       'Duplicate',
       'Move to New Window',

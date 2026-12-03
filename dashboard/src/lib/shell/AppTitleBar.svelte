@@ -122,6 +122,8 @@
       onmove={(id, to) => appTabs.moveShown(id, to)}
       name={(tab) => titleOf(tab).title}
       compact={(tab) => !!tab.pinned}
+      frozen={(tab) => !!tab.frozen}
+      onfreeze={(id, on) => tabs.freeze(id, on)}
     >
       {#snippet label(tab)}
         {@const shown = titleOf(tab)}

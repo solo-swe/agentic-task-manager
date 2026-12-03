@@ -47,10 +47,12 @@
     forward as goForwardInTab,
     navigate,
     originOf,
+    useElsewhere,
     useRouter,
     useTabHistory,
     type EntryState,
   } from '../lib/navigation';
+  import { leavesFrozen } from '../lib/frozen';
   import { newTabAddress } from '../lib/new-tab-clicks';
   import AppContextMenu from '../lib/ui/AppContextMenu.svelte';
   import { inBackground, tabActions, wantsNewTab } from '../lib/tab-actions';
@@ -83,6 +85,13 @@
   });
   // In the app each title-bar tab has its own history (ATM-694): navigate, Back and Forward go through it
   if (inApp) useTabHistory(appTabs);
+  // A frozen tab (ATM-890) stays as it is: a step out of it opens in a new tab, shown
+  if (inApp)
+    useElsewhere((address, from) => {
+      if (!appTabs.current?.frozen || !leavesFrozen(from, address)) return false;
+      tabs.open(address);
+      return true;
+    });
 
   /** In the app, the mouse's back and forward buttons walk the active tab's history (the page's own is one entry) */
   function mouseBackForward(e: MouseEvent) {

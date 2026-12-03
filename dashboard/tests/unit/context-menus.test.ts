@@ -191,6 +191,23 @@ describe('the menus', () => {
     expect(menuItems({ kind: 'tab', id: 't1' }, deps().fake).map((i) => i.id)).not.toContain('pin');
   });
 
+  it('a tab’s menu has Freeze, or Unfreeze for a frozen one, after Pin; each does that (ATM-890)', async () => {
+    const frozenTab = { ...tab('t2', '/'), frozen: true } as AppTab;
+    const d = deps([tab('t1', '/projects/a/kanban'), frozenTab]);
+    d.fake.freezeTab = (id, frozen) => void d.done.push(`freeze ${id} ${frozen}`);
+    d.fake.pinTab = () => {};
+    expect(
+      menuItems({ kind: 'tab', id: 't1' }, d.fake)
+        .map((i) => i.label)
+        .slice(0, 2),
+    ).toEqual(['Pin', 'Freeze']);
+    expect(menuItems({ kind: 'tab', id: 't2' }, d.fake)[1].label).toBe('Unfreeze');
+    expect(await run({ kind: 'tab', id: 't1' }, 'freeze', d)).toEqual(['freeze t1 true']);
+    expect(await run({ kind: 'tab', id: 't2' }, 'unfreeze', d)).toEqual(['freeze t1 true', 'freeze t2 false']);
+    // Without a way to freeze: none
+    expect(menuItems({ kind: 'tab', id: 't1' }, deps().fake).map((i) => i.id)).not.toContain('freeze');
+  });
+
   it('Close Other Tabs leaves the pinned ones, as browsers do', async () => {
     const d = deps([tab('t1', '/a'), { ...tab('t2', '/b'), pinned: true } as AppTab, tab('t3', '/c')]);
     expect(await run({ kind: 'tab', id: 't1' }, 'close-others', d)).toEqual(['close t3']);
