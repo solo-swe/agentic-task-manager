@@ -315,7 +315,13 @@ pub(super) fn draft_line(draft: &atm_lib::review_drafts::Draft) -> String {
         } => path.clone(),
         Place::Comment { .. } => "the review".into(),
     };
-    format!("{} ({place}): {}", draft.id, draft.body.replace('\n', " "))
+    // Kept as it was typed on the page (ATM-883): never sent with a decision
+    let unfinished = if draft.unfinished { ", unfinished" } else { "" };
+    format!(
+        "{} ({place}{unfinished}): {}",
+        draft.id,
+        draft.body.replace('\n', " ")
+    )
 }
 
 /// Run a draft command.
@@ -342,6 +348,7 @@ pub(super) fn run_draft(command: DraftCommand, ctx: Context, cwd: &Path) -> Resu
                 quote,
                 round,
                 body: text_of(body, cwd)?,
+                unfinished: false,
             };
             if ctx.dry(&format!("draft on {review}")) {
                 return Ok(0);

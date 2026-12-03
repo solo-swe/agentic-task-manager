@@ -13,12 +13,13 @@
   import { park, unpark } from '../tab-parked';
   import ChainBox from './ChainBox.svelte';
   import ComposerActions from './ComposerActions.svelte';
-  import { setDraftActions, withDrafts, type DraftActions } from './drafts';
+  import { Autosaver, type AutosaveStore } from './autosave';
+  import { setDraftActions, unfinishedBoxes, withDrafts, type DraftActions } from './drafts';
   import { focusOnShow } from './focus';
   import { setCommentEdits, setDocumentLinks, setTaskLinks } from './links';
   import type { TaskLinks } from '../compmd';
   import ReviewFile, { holdNearCards, whenIdle } from './ReviewFile.svelte';
-  import { forgetAllUnsent } from './unsent';
+  import { autosaveUnsent, forgetUnsent, keepsUnsent, leaveUnsent, openUnsent, resumeUnsent, unsent } from './unsent';
   import { isDiffMode, type DiffMode } from './diff';
   import { seenAtFirst, setUnseenMarks, unseenOf, withSeen, type Seen } from './unseen';
   import {
@@ -79,6 +80,7 @@
     onclose,
     onpoke,
     ondrafts,
+    onautosave,
     onedit,
     ondocument,
     appTab,
@@ -131,6 +133,9 @@
     /** What writing, changing and removing a draft does (ATM-612): every box that writes a comment or a reply then
      * offers *Add to my review*; without it, they send at once */
     ondrafts?: Omit<DraftActions, 'pending'>;
+    /** Keeping what a box holds as it is typed, as an unfinished draft (ATM-883), so leaving the page never loses it;
+     * without it, it is kept while the page is shown only */
+    onautosave?: AutosaveStore;
     /** One's own comment's text changed (ATM-638); why it wasn't, if it wasn't (its box keeps it) */
     onedit?: (comment: string, body: string) => Promise<string | null>;
     /** A link in the summary or a comment to a document of the project that isn't a file of the round's: the task
@@ -149,7 +154,18 @@
   // The user's drafts among the chains (ATM-612): placed where the server placed them, marked, counted open (each would
   // be an open comment once sent, which an approval can't be made with)
   const allChains = $derived(withDrafts(page.chains, page.drafts, page.you, view.round));
-  const pendingDrafts = $derived(page.drafts?.length ?? 0);
+  // Not the unfinished ones (ATM-883): boxes still being written, never sent with a decision
+  const pendingDrafts = $derived(page.drafts?.filter((d) => !d.unfinished).length ?? 0);
+  // What was being typed in its boxes when the page was last left (ATM-883): each box opens again with it, and goes on
+  // being kept as it is typed; a box kept twice keeps its latest
+  openUnsent(untrack(() => page.review.id));
+  const autosaver = untrack(() => (onautosave ? new Autosaver(onautosave) : null));
+  autosaveUnsent(autosaver);
+  if (autosaver) {
+    const { open, extra } = untrack(() => unfinishedBoxes(page.drafts));
+    for (const box of open) resumeUnsent(box.key, box.id, box.place, box.text);
+    for (const id of extra) void untrack(() => onautosave)?.remove(id);
+  }
   // Editing one's own comments (ATM-638): each comment says whether it may be (atm's `editable`, ATM-723)
   if (untrack(() => onedit))
     setCommentEdits({
@@ -424,8 +440,9 @@
 
   let writing: (() => void) | null = null;
   onDestroy(() => writing?.());
-  // What was written and not sent is this review's (ATM-732): the next review's page starts with none
-  onDestroy(forgetAllUnsent);
+  // What was written and not sent is this review's (ATM-732): another review's page starts with none (`openUnsent`);
+  // what waits to be kept is kept now (ATM-883)
+  onDestroy(() => leaveUnsent(autosaver));
   /** A link in the summary or a comment to a document of the project (ATM-586): a file the round changed opens its diff
    * here, the review being about it; anything else, or a document's heading or text, the document viewer */
   function openLink(ref: DocumentRef) {
@@ -740,10 +757,18 @@
     width = treeWidth(width + by, pageWidth());
   }
 
-  // A chain on the review as a whole: kept, with what was written, until the page says it is saved
-  let composing = $state(false);
-  let draft = $state('');
+  // A chain on the review as a whole: kept, with what was written, until the page says it is saved; open again with
+  // what was being typed when the page was last left (ATM-883)
+  const typed = unsent('review-comment')?.text ?? '';
+  let composing = $state(!!typed);
+  let draft = $state(typed);
   let refused = $state<string | null>(null);
+  const onTheReview = () => ({ kind: 'comment' as const, path: null, picked: null });
+  function closeComment() {
+    forgetUnsent('review-comment');
+    composing = false;
+    draft = '';
+  }
   /** Sent at once, or kept as a draft (`asDraft`, ATM-612) */
   async function saveComment(asDraft = false) {
     const body = draft.trim();
@@ -757,8 +782,7 @@
       refused = problem;
       return;
     }
-    composing = false;
-    draft = '';
+    closeComment();
   }
 
   // Poke (ATM-611): a nudge with an optional message; the box closes once it is sent, and keeps it with why if not
@@ -1340,7 +1364,7 @@
                 rows="4"
                 aria-label="Comment"
                 placeholder="Leave a comment on the review…"
-                {@attach focusOnShow}></textarea>
+                {@attach keepsUnsent('review-comment', focusOnShow, onTheReview)}></textarea>
               {#if refused}<p class="review-refused" role="alert">Not saved: {refused}</p>{/if}
               <div class="review-actions">
                 <ComposerActions
@@ -1348,7 +1372,7 @@
                   ready={!!draft.trim() && !busy}
                   drafting={!!ondrafts && pendingDrafts > 0}
                   now={() => void saveComment(false)}
-                  oncancel={() => (composing = false)}
+                  oncancel={closeComment}
                   ondraft={ondrafts ? () => void saveComment(true) : undefined}
                 />
               </div>

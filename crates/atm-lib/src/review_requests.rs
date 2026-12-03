@@ -388,6 +388,9 @@ pub fn submit_decision_with(
         Vec::new()
     } else {
         crate::review_drafts::list_drafts_in(project, review, drafts)?
+            .into_iter()
+            .filter(|d| !d.unfinished)
+            .collect()
     };
     let publish_only = verdict == Verdict::Comment && body.is_none();
     if publish_only && pending.is_empty() {

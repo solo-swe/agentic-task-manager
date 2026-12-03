@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { withDrafts } from '../../src/lib/reviews/drafts';
+import { boxOf, unfinishedBoxes, withDrafts } from '../../src/lib/reviews/drafts';
 import type { PlacedChain, PlacedDraft, ReviewComment } from '../../src/lib/reviews/types';
 
 // The user's drafts among a review's chains (lib/reviews/drafts.ts, ATM-612): a draft comment a chain of its own,
@@ -112,5 +112,48 @@ describe('withDrafts', () => {
     expect(shown[1]).toEqual(chains[1]);
     // The page's own chains are left as they were
     expect(chains[0].comments[0].replies).toHaveLength(1);
+  });
+
+  it('an unfinished one (ATM-883) is a box being written, not a draft shown', () => {
+    const chains = [chain('t1', [comment('c1')])];
+    expect(withDrafts(chains, [onLines('d1', { unfinished: true })], 'Hakan', 2)).toBe(chains);
+    const shown = withDrafts(chains, [{ ...reply('d2', 'c1'), unfinished: true }, onLines('d3')], 'Hakan', 2);
+    expect(shown.map((c) => c.id)).toEqual(['t1', 'draft-d3']);
+    expect(shown[0].comments[0].replies).toEqual([]);
+  });
+});
+
+describe('the boxes unfinished drafts were typed in (ATM-883)', () => {
+  it('each draft’s box and where its comment goes', () => {
+    expect(boxOf(onLines('d1'))).toEqual({
+      key: 'comment:b.rs',
+      place: { kind: 'comment', path: 'b.rs', picked: { side: 'old', lines: [7, 7], quote: 'x' } },
+    });
+    expect(boxOf(onLines('d2', { lines: null, quote: null }))).toEqual({
+      key: 'comment:b.rs',
+      place: { kind: 'comment', path: 'b.rs', picked: null },
+    });
+    expect(boxOf(onLines('d3', { path: null, lines: null }))).toEqual({
+      key: 'review-comment',
+      place: { kind: 'comment', path: null, picked: null },
+    });
+    expect(boxOf(reply('d4', 'c9'))).toEqual({ key: 'reply:c9', place: { kind: 'reply', to: 'c9' } });
+  });
+
+  it('one a box, its latest; the others in that box to remove; finished drafts left out', () => {
+    const at = (h: number) => `2026-11-19T${String(h).padStart(2, '0')}:00:00Z`;
+    const { open, extra } = unfinishedBoxes([
+      onLines('d1', { unfinished: true, at: at(9), body: 'Older' }),
+      onLines('d2', { unfinished: true, at: at(11), body: 'Newest' }),
+      onLines('d3', { unfinished: true, at: at(10), body: 'Between' }),
+      { ...reply('d4', 'c1'), unfinished: true },
+      onLines('d5'),
+    ]);
+    expect(open.map((b) => [b.id, b.key, b.text])).toEqual([
+      ['d2', 'comment:b.rs', 'Newest'],
+      ['d4', 'reply:c1', 'Reply d4'],
+    ]);
+    expect(extra.sort()).toEqual(['d1', 'd3']);
+    expect(unfinishedBoxes(undefined)).toEqual({ open: [], extra: [] });
   });
 });

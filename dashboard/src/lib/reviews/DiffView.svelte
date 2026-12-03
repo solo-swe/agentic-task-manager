@@ -13,8 +13,10 @@
     changedLines,
     finalBlocks,
     foldKey,
+    foldOver,
     nextChange,
     parseHunks,
+    rowsOf,
     splitBlocks,
     unifiedBlocks,
     type Block,
@@ -23,7 +25,7 @@
     type UnifiedRow,
   } from './diff';
   import type { Chain, Picked, Side } from './types';
-  import { forgetUnsent, keepsUnsent } from './unsent';
+  import { forgetUnsent, keepsUnsent, unsent } from './unsent';
 
   /** How many rows of a file are drawn at a time (ATM-587): 300 made a frame of about 120 ms when scrolled into a
    * long file, 100 about 30 */
@@ -326,6 +328,39 @@
   // after the document, where a comment on its first lines was written a document away (ATM-627)
   let renderedPick = $state<Picked | null>(null);
   const composing = $derived(shownView === 'rendered' ? renderedPick : dragging ? null : pickedLines);
+  /** Where the comment being typed goes, for the page to keep it as it is typed (ATM-883) */
+  const typedAt = () => (composing ? { kind: 'comment' as const, path, picked: composing } : null);
+
+  // A comment being typed on this file when the page was last left (ATM-883), or before its box was made again: its
+  // box opens again at its lines, with its text, once the file's rows are there (the run folded over them opened)
+  let resumed = '';
+  $effect(() => {
+    const [ready, shown, rendered] = [loaded, blocks, shownView === 'rendered'];
+    const kept = unsent(`comment:${path}`);
+    if (!ready || !oncomment || !kept?.picked || resumed === path || picked || renderedPick) return;
+    const at = kept.picked;
+    untrack(() => {
+      if (rendered) {
+        renderedPick = at;
+      } else {
+        const found = rowsOf(shown, at);
+        if (found === 'folded') {
+          const fold = foldOver(shown, at);
+          if (fold) expanded = new Set([...expanded, foldKey(fold)]);
+          return; // placed once the fold is open
+        }
+        if (!found) {
+          resumed = path;
+          return;
+        }
+        // Picked in its side's column in split; unified has the one column, the new side's
+        const column = mode === 'split' ? at.side : 'new';
+        picked = { block: found.block, side: column, at: found.from, from: found.from, to: found.to };
+      }
+      draft = kept.text;
+      resumed = path;
+    });
+  });
 
   function cancel() {
     forgetUnsent(`comment:${path}`);
@@ -460,7 +495,7 @@
       rows="3"
       placeholder="Leave a comment…"
       bind:value={draft}
-      {@attach keepsUnsent(`comment:${path}`, shownView === 'rendered' ? focusWhenPlaced : focusOnShow)}
+      {@attach keepsUnsent(`comment:${path}`, shownView === 'rendered' ? focusWhenPlaced : focusOnShow, typedAt)}
       onkeydown={(e) => {
         if (e.key === 'Escape') cancel();
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit();

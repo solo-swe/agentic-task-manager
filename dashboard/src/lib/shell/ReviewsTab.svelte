@@ -379,6 +379,31 @@
             edit: (id, body) => change(updateDraft(project, review, id, body)),
             remove: (id) => change(removeDraft(project, review, id)),
           }}
+          onautosave={{
+            // Quietly, as it is typed (ATM-883): nothing busy, no reload
+            add: async (place, body) => {
+              const result = await addDraft(
+                project,
+                review,
+                place.kind === 'reply'
+                  ? { reply_to: place.to, body, unfinished: true }
+                  : {
+                      path: place.path,
+                      lines: place.picked?.lines ?? null,
+                      side: place.picked?.side ?? 'new',
+                      quote: place.picked?.quote ?? null,
+                      round: place.path ? page.view.round : null,
+                      body,
+                      unfinished: true,
+                    },
+              );
+              return result.ok && typeof result.body.id === 'string' ? result.body.id : null;
+            },
+            update: async (id, body) => (await updateDraft(project, review, id, body)).ok,
+            remove: async (id) => {
+              await removeDraft(project, review, id);
+            },
+          }}
           ondocument={(ref) => dashboard.openDocument(ref)}
         />
       {/key}

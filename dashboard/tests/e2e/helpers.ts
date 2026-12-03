@@ -1499,7 +1499,14 @@ export class TasksServer {
         this.documentListRequests.push(String(args.q ?? ''));
         return { ok: this.listedDocuments(String(args.q ?? '')) };
       case 'document': {
-        const found = project === this.projectId ? this.documents.get(String(args.path ?? '')) : undefined;
+        // At a revision (a review's sides, ATM-883's specs in the app), as `setRevisionDocument` gave it
+        const path = String(args.path ?? '');
+        const found =
+          project !== this.projectId
+            ? undefined
+            : typeof args.at === 'string'
+              ? this.revisionDocuments.get(`${args.at}:${path}`)
+              : this.documents.get(path);
         return found ? { ok: found } : { error: { kind: 'not_found', message: 'not in the project' } };
       }
       case 'inbox_asked':
@@ -1531,9 +1538,15 @@ export class TasksServer {
         const page = this.reviewPages.get(String(args.review));
         return page ? { ok: page } : { error: { kind: 'not_found', message: `no review ${String(args.review)}` } };
       }
-      // A review's decision and its closing (ATM-784), recorded as the routes' changes are, answered as they are
+      // A review's decision and its closing (ATM-784), and its comments, replies and drafts (ATM-883), recorded as the
+      // routes' changes are, answered as they are
       case 'submit_review_decision':
       case 'close_review':
+      case 'add_review_comment':
+      case 'reply_to_review_comment':
+      case 'add_review_draft':
+      case 'update_review_draft':
+      case 'remove_review_draft':
         this.reviewChanges.push({ method: command, path: String(args.review ?? ''), body: args, session: undefined });
         return this.reviewChangeAnswer.status < 300
           ? { ok: this.reviewChangeAnswer.body }

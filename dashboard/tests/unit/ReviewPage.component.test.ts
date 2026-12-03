@@ -4,6 +4,7 @@ import type { DocumentResult } from '../../src/lib/documents';
 import type { DocumentSource } from '../../src/lib/documents/source';
 import ReviewPage from '../../src/lib/reviews/ReviewPage.svelte';
 import type { PlacedChain, PlacedDraft, ReviewPageData, ViewFile } from '../../src/lib/reviews/types';
+import { forgetAllUnsent } from '../../src/lib/reviews/unsent';
 
 // A review's page (lib/reviews/ReviewPage.svelte, ATM-574): its data and its sides are given, what the user does is
 // reported through the handlers (stubs). CompMD doesn't load in these tests (its fallback text shows, 20 px a line);
@@ -820,6 +821,61 @@ describe('ReviewPage: drafts (ATM-612)', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Add to my review' }));
     expect(ondrafts.comment).toHaveBeenCalledWith(null, null, 'Overall fine.');
     expect(oncomment).not.toHaveBeenCalled();
+  });
+
+  // ATM-883: what a box held as it was typed, kept as an unfinished draft
+  describe('unfinished drafts', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => {
+      vi.useRealTimers();
+      forgetAllUnsent();
+    });
+    const store = () => ({
+      add: vi.fn(async () => 'd9'),
+      update: vi.fn(async () => true),
+      remove: vi.fn(async () => {}),
+    });
+
+    it('not counted nor shown as drafts; the comment on the review opens again with its text, and goes on being kept', async () => {
+      const onautosave = store();
+      const unfinished = { ...drafted('d3', null), body: 'Half a thought', unfinished: true };
+      const can = { ...REVIEWER, approve: no('CR-7 can’t be approved while comments are open: d1 (your draft)') };
+      const { container } = show(data({ drafts: [unfinished, drafted('d1')], can }), {
+        ondrafts: handlers(),
+        onautosave,
+      });
+      expect(container.querySelector('#review-pending')).toHaveTextContent('1');
+      expect(container.querySelector('[data-comment="d3"]')).toBeNull();
+      const box = screen.getByLabelText('Comment');
+      expect(box).toHaveValue('Half a thought');
+      await fireEvent.input(box, { target: { value: 'Half a thought, done' } });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(onautosave.update).toHaveBeenCalledWith('d3', 'Half a thought, done');
+      // Canceled: its draft goes
+      await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onautosave.remove).toHaveBeenCalledWith('d3');
+    });
+
+    it('a comment typed on the review is kept after a pause, on the review; sent, its draft goes; two for one box, the older removed', async () => {
+      const onautosave = store();
+      const older = { ...drafted('d4', null), at: '2026-11-19T09:00:00Z', unfinished: true };
+      const newer = { ...drafted('d5', null), at: '2026-11-19T11:00:00Z', unfinished: true };
+      show(data({ drafts: [older, newer] }), { ondrafts: handlers(), onautosave });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onautosave.remove).toHaveBeenCalledWith('d4');
+      expect(screen.getByLabelText('Comment')).toHaveValue('Draft d5');
+      onautosave.remove.mockClear();
+      await fireEvent.input(screen.getByLabelText('Comment'), { target: { value: '' } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onautosave.remove).toHaveBeenCalledWith('d5');
+      await fireEvent.input(screen.getByLabelText('Comment'), { target: { value: 'Fresh' } });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(onautosave.add).toHaveBeenCalledWith({ kind: 'comment', path: null, picked: null }, 'Fresh');
+      await fireEvent.click(screen.getByRole('button', { name: 'Comment now' }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onautosave.remove).toHaveBeenCalledWith('d9');
+    });
   });
 
   it('a page with drafts but no way to keep them (an older atm) shows none of the draft actions', async () => {

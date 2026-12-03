@@ -442,6 +442,92 @@ fn a_decision_refused_sends_no_draft_and_a_comment_needs_words_or_drafts() {
     );
 }
 
+/// ATM-883: what a box holds as it is typed is kept as an unfinished draft: listed (the page opens its box again with
+/// it), edited and removed as any draft, but never sent with a decision, and never in an approval's way
+#[test]
+fn an_unfinished_draft_is_kept_and_listed_but_never_sent_nor_in_an_approvals_way() {
+    let unfinished = |new: NewDraft| NewDraft {
+        unfinished: true,
+        ..new
+    };
+    for (decision, body, status) in [
+        (
+            DecisionKind::RequestChanges,
+            Some("Two things."),
+            Status::ChangesRequested,
+        ),
+        // Publish comments: only the finished draft sent
+        (DecisionKind::Comment, None, Status::Waiting),
+        // Approve: the unfinished comment would be open if sent, but it isn't sent
+        (DecisionKind::Approve, None, Status::Approved),
+    ] {
+        let s = setup(Status::Waiting);
+        let hakan = open(&s.repo, "Hakan");
+        let c1 = comment(&s, "claude:1");
+        Reviews::new(&mut reviews::store(&hakan).unwrap())
+            .resolve(&cr(), &c1, true, &"Hakan".into())
+            .unwrap();
+        let typing = super::add_draft_in(
+            &hakan,
+            &cr(),
+            unfinished(on_lines("Half a thou")),
+            &s.drafts,
+        )
+        .unwrap();
+        let replying =
+            super::add_draft_in(&hakan, &cr(), unfinished(reply(&c1.0, "Mayb")), &s.drafts)
+                .unwrap();
+        super::add_draft_in(&hakan, &cr(), reply(&c1.0, "Thanks."), &s.drafts).unwrap();
+        assert!(typing.unfinished && replying.unfinished);
+        // Edited as it is typed: still unfinished
+        let typed = super::update_draft_in(
+            &hakan,
+            &cr(),
+            &typing.id,
+            &DraftUpdate {
+                body: "Half a thought.".into(),
+            },
+            &s.drafts,
+        )
+        .unwrap();
+        assert!(typed.unfinished);
+        assert_eq!(decide(&s, decision, body).unwrap(), status, "{decision:?}");
+        let bodies: Vec<String> = review(&s).comments().map(|c| c.body.clone()).collect();
+        assert!(bodies.contains(&"Thanks.".to_string()), "{decision:?}");
+        assert!(
+            !bodies.iter().any(|b| b.starts_with("Half") || b == "Mayb"),
+            "{decision:?}: {bodies:?}"
+        );
+        // Both still there, as they were, for the page to open their boxes again
+        let left = super::list_drafts_in(&hakan, &cr(), &s.drafts).unwrap();
+        assert_eq!(left, vec![typed, replying], "{decision:?}");
+    }
+    // Only unfinished ones: Publish comments has nothing to send
+    let s = setup(Status::Waiting);
+    super::add_draft_in(
+        &open(&s.repo, "Hakan"),
+        &cr(),
+        unfinished(on_lines("x")),
+        &s.drafts,
+    )
+    .unwrap();
+    assert_eq!(
+        decide(&s, DecisionKind::Comment, None)
+            .unwrap_err()
+            .to_string(),
+        "a comment on the review needs its text, or drafts to send"
+    );
+    // Kept without the field when finished, so a drafts file from before reads the same
+    let s = setup(Status::Waiting);
+    let finished =
+        super::add_draft_in(&open(&s.repo, "Hakan"), &cr(), on_lines("x"), &s.drafts).unwrap();
+    assert!(
+        !serde_json::to_string(&finished)
+            .unwrap()
+            .contains("unfinished")
+    );
+}
+
 #[test]
 fn a_draft_that_cant_be_sent_stays_with_those_after_it() {
     let s = setup(Status::Waiting);

@@ -2897,6 +2897,115 @@ test.describe('the diff viewer on a review’s page', () => {
       });
   });
 
+  // ATM-883 (inbox IN-23): a comment or reply half written was lost when the page was left (another tab, a reload)
+  for (const [where, layout] of [
+    ['the browser', null],
+    ['the app, project-focused', 'project'],
+    ['the app, tab-focused', 'tab'],
+  ] as const)
+    test(
+      `a comment and a reply being typed are kept as unfinished drafts: back after leaving and a reload; sent, gone (${where})`,
+      WEBKIT_TOO,
+      async ({ page, tasksServer }) => {
+        if (layout) await tasksServer.asApp({ layout });
+        await openReviews(page, tasksServer);
+        const address = reviewPath(tasksServer, '/CR-2?file=src/a.rs');
+        await page.goto(address);
+        const view = diffOf(page, 'src/a.rs');
+        /** What the page asked atm for, each change's draft or body (the routes' bodies, the app commands' arguments) */
+        const asked = () =>
+          tasksServer.reviewChanges.map((c) => {
+            const body = c.body as Record<string, unknown>;
+            return typeof body.draft === 'object' ? body.draft : body;
+          });
+
+        // A comment on line 2, half typed: kept once typing pauses, unfinished, on its lines
+        tasksServer.answerReviewChanges(201, { id: 'd5' });
+        await view.locator('.diff-new').getByRole('button', { name: 'Line 2', exact: true }).first().click();
+        await page.locator('.diff-composer textarea').fill('Half a comment');
+        await expect
+          .poll(asked)
+          .toContainEqual(
+            expect.objectContaining({ path: 'src/a.rs', lines: [2, 2], body: 'Half a comment', unfinished: true }),
+          );
+        // A reply to c1, half typed: its own draft
+        tasksServer.answerReviewChanges(201, { id: 'd6' });
+        await view.locator('[data-chain="t1"]').getByRole('button', { name: 'Reply' }).click();
+        await view.getByLabel('Reply to Ana').fill('Half a reply');
+        await expect
+          .poll(asked)
+          .toContainEqual(expect.objectContaining({ reply_to: 'c1', body: 'Half a reply', unfinished: true }));
+        // Nothing counted as a draft for the decision
+        await expect(page.locator('#review-pending')).toHaveCount(0);
+
+        // atm serves them on the page from now on
+        const unfinished = [
+          {
+            id: 'd5',
+            at: '2026-11-19T10:00:00Z',
+            body: 'Half a comment',
+            kind: 'comment',
+            path: 'src/a.rs',
+            lines: [2, 2],
+            side: 'new',
+            quote: 'line 2',
+            round: 3,
+            placed: [2, 2],
+            drifted: null,
+            unfinished: true,
+          },
+          { id: 'd6', at: '2026-11-19T10:01:00Z', body: 'Half a reply', kind: 'reply', to: 'c1', unfinished: true },
+        ];
+        tasksServer.setReview('CR-2', reviewPage({ drafts: unfinished }));
+
+        if (layout) {
+          // Another tab shown, and back: both boxes as they were
+          await tasksServer.chooseMenu({ kind: 'new_tab' });
+          await expect(page.locator('#review-page')).toHaveCount(0);
+          await tasksServer.chooseMenu({ kind: 'previous_tab' });
+          await expect(view.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
+          await expect(page.locator('.diff-composer textarea')).toHaveValue('Half a comment');
+        }
+
+        // Opened again from nothing (a reload, a new window): each box opens again with its text, where it was
+        await page.goto(address);
+        await expect(view.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
+        await expect(page.locator('.diff-composer textarea')).toHaveValue('Half a comment');
+        await expect(page.locator('.diff-composer')).toContainText('Line 2');
+        // Not shown as drafts, nor counted
+        await expect(page.locator('.chain-draft')).toHaveCount(0);
+        await expect(page.locator('#review-pending')).toHaveCount(0);
+
+        // Typed on: the same draft updated
+        await view.getByLabel('Reply to Ana').fill('Half a reply, finished');
+        await expect.poll(asked).toContainEqual(expect.objectContaining({ body: 'Half a reply, finished' }));
+        const update = tasksServer.reviewChanges.at(-1)!;
+        expect(layout ? update.method : `${update.method} ${update.path}`).toBe(
+          layout ? 'update_review_draft' : 'PATCH /CR-2/drafts/d6',
+        );
+        if (layout) expect(update.body).toMatchObject({ draft: 'd6' });
+
+        // Sent at once: the reply goes, then its unfinished draft
+        tasksServer.answerReviewChanges(201, { comment: 'c9' });
+        await view.locator('.chain-reply').getByRole('button', { name: 'Reply now' }).click();
+        const removed = (id: string) =>
+          tasksServer.reviewChanges.some((c) =>
+            layout
+              ? c.method === 'remove_review_draft' && (c.body as { draft?: string }).draft === id
+              : c.method === 'DELETE' && c.path === `/CR-2/drafts/${id}`,
+          );
+        await expect.poll(() => removed('d6')).toBe(true);
+        expect(
+          tasksServer.reviewChanges.some((c) =>
+            layout ? c.method === 'reply_to_review_comment' : c.path === '/CR-2/comments/c1/replies',
+          ),
+        ).toBe(true);
+        // Canceled: the comment's draft goes too
+        await page.locator('.diff-composer').getByRole('button', { name: 'Cancel' }).click();
+        await expect.poll(() => removed('d5')).toBe(true);
+      },
+    );
+
   test('a press on a line number picks it, Shift-press extends the pick; Escape drops it', async ({
     page,
     tasksServer,

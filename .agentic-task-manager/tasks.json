@@ -22520,7 +22520,7 @@
       "description": "From ATM-IN-23 (Hakan): a comment or reply half written on a review is lost when you leave the page, for example to look at a document in another tab, and come back.\n\n## Cause\nWhat a box holds is kept only in the page's memory (`dashboard/src/lib/reviews/unsent.ts`, ATM-732). That survives the review being redrawn, but `forgetAllUnsent` drops it when the review's page goes, as it does on a tab switch or a reload.\n\n## Change\n- **Autosave as a draft:** once a comment or reply box has text, save it after a short pause as one of the reviewer's drafts (ATM-612's: `add_review_draft` / `update_review_draft` in the app, the draft routes in the webapp), and update that draft as the text changes.\n- **Back where it was:** opening the review again, in any tab or after a reload, reopens each box with its text, at its file and line or under its comment.\n- **Sent or dropped:** *Comment now* sends it and removes the draft. Cancel, or emptying the box, removes the draft. *Add to my review* keeps it as a normal draft.\n- **How it shows:** an autosaved draft is marked as unfinished, apart from the drafts the reviewer added on purpose, until they choose *Add to my review*. Settle the exact look in the review.\n- Where drafts can't be kept, keep today's in-page memory.\n\n## Tests\n- Unit tests: the save's timing (the pause, an update, the removal on send, cancel and empty).\n- e2e tests: start a comment and a reply, switch tab and come back, then reload, and the text is there. Send it and no draft is left. In both layouts, tagged `@webkit`.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/unsent.ts",
@@ -22529,7 +22529,7 @@
         "dashboard/tests/e2e/reviews.spec.ts"
       ],
       "created_at": "2026-12-03T06:44:09Z",
-      "updated_at": "2026-12-03T06:44:10Z",
+      "updated_at": "2026-12-03T09:01:01Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22546,7 +22546,9 @@
       ],
       "from": [
         "IN-23"
-      ]
+      ],
+      "started_at": "2026-12-03T09:01:01Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23ac7-4f02-70a7-a7bd-0fa9d2f1e992",
@@ -22644,14 +22646,14 @@
       "description": "From ATM-IN-27 (Hakan): the review Submit popup sometimes doesn't show again, mostly in the app's tab-focused layout. It seems to fail when you first add comments yourself and then try *Request changes*, and to start working once an agent has replied.\n\nATM-863 (CR-244) made Submit and Poke Bits UI popovers drawn outside the title bar; that review never reproduced the closing itself.\n\n## Change\nFind the root cause first, then fix it. Suspects:\n- **Drafts:** comments written first are drafts (ATM-612), which change what the Submit form holds.\n- **A redraw:** an agent's reply redraws the page, which may reset the popover's state.\n- **Request changes:** its required reason and focus may behave differently from Approve.\n\nThe outcome note names the cause.\n\n## Tests\nAn e2e spec tagged `@webkit` in the app's tab-focused layout that reproduces the sequence (draft comments, then Request changes) and fails before the fix. A unit test of the cause, where it is in a module.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/ReviewPage.svelte",
         "dashboard/tests/e2e/reviews.spec.ts"
       ],
       "created_at": "2026-12-03T08:45:45Z",
-      "updated_at": "2026-12-03T08:47:10Z",
+      "updated_at": "2026-12-03T09:05:37Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22670,7 +22672,44 @@
         "IN-27"
       ],
       "started_at": "2026-12-03T08:47:10Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "105bfd89c1ded54f03a345eaca85ae6fbb8ab715",
+      "code_reviews": [
+        {
+          "id": "01a23b22-b17f-74c0-bc9c-7ab19c81e03d",
+          "ref": "CR-260"
+        }
+      ],
+      "review_requested_at": "2026-12-03T09:00:59Z",
+      "notes": [
+        {
+          "at": "2026-12-03T09:00:59Z",
+          "kind": "review",
+          "text": "CR-260: Submit review opens after a draft swaps Approve for it",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-03T09:05:22Z",
+          "kind": "note",
+          "text": "Approved: in CR-260 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-03T09:05:37Z",
+          "kind": "outcome",
+          "text": "Approved in CR-260: the decisions popover keyed on whether Approve is refused, so Submit review gets its own popover once a draft swaps it for Approve’s ▾ (Bits UI drew the form against the gone ▾, hidden).",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-03T09:00:59Z",
+          "to": "2026-12-03T09:05:22Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-03T09:05:37Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23b14-c289-7711-bcdd-8ac571714242",

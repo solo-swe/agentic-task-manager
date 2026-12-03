@@ -4,6 +4,7 @@ import DiffView from '../../src/lib/reviews/DiffView.svelte';
 import type { DocumentResult, ProjectDocument } from '../../src/lib/documents';
 import type { DocumentSource } from '../../src/lib/documents/source';
 import type { Chain } from '../../src/lib/reviews/types';
+import { forgetAllUnsent, resumeUnsent } from '../../src/lib/reviews/unsent';
 
 // The diff viewer (docs/code-review-design.md §3.7, ATM-573, ATM-574): a round's file, its sides from document sources
 // made up here (CompMD doesn't load in these tests, so each run of lines shows as written, 20 px a line, with the
@@ -103,6 +104,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   loadCompmd.mockReset();
+  // What a test's boxes kept: the next test's viewer starts with none
+  forgetAllUnsent();
 });
 
 describe('DiffView: the layout', () => {
@@ -392,6 +395,56 @@ describe('DiffView: picking lines and commenting', () => {
     expect(screen.getByRole('button', { name: 'Comment' })).toBeDisabled();
     await rerender({ busy: false });
     expect(screen.getByRole('button', { name: 'Comment' })).toBeEnabled();
+  });
+
+  // ATM-883: a comment typed on this file when the page was last left opens again where it was
+  it('a comment being typed when the page was left opens again at its lines, with its text', async () => {
+    resumeUnsent(
+      'comment:f.txt',
+      'd1',
+      { kind: 'comment', path: 'f.txt', picked: { side: 'new', lines: [8, 9], quote: 'eight a\neight b' } },
+      'Two lines?',
+    );
+    const { container, oncomment } = show();
+    await numbers();
+    expect(await screen.findByRole('textbox', { name: 'Comment on lines 8–9' })).toHaveValue('Two lines?');
+    expect(container.querySelectorAll('.diff-line.picked')).toHaveLength(2);
+    await fireEvent.keyDown(composer()!, { key: 'Enter', metaKey: true });
+    expect(oncomment).toHaveBeenCalledWith({ side: 'new', lines: [8, 9], quote: 'eight a\neight b' }, 'Two lines?');
+  });
+
+  it('on lines folded away, their run is opened for it; on lines the file hasn’t, no box', async () => {
+    resumeUnsent(
+      'comment:f.txt',
+      'd1',
+      { kind: 'comment', path: 'f.txt', picked: { side: 'new', lines: [5, 5], quote: 'five' } },
+      'Folded?',
+    );
+    const { unmount } = show();
+    await numbers();
+    expect(await screen.findByRole('textbox', { name: 'Comment on line 5' })).toHaveValue('Folded?');
+    unmount();
+    forgetAllUnsent();
+    resumeUnsent(
+      'comment:f.txt',
+      'd1',
+      { kind: 'comment', path: 'f.txt', picked: { side: 'new', lines: [40, 40], quote: 'x' } },
+      'Gone',
+    );
+    show();
+    await numbers();
+    expect(composer()).toBeNull();
+    // Nor where comments can't be made
+    forgetAllUnsent();
+    resumeUnsent(
+      'comment:f.txt',
+      'd1',
+      { kind: 'comment', path: 'f.txt', picked: { side: 'new', lines: [3, 3], quote: 'THREE' } },
+      'Read only',
+    );
+    show({ oncomment: undefined });
+    await numbers();
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
   });
 
   it('without a comment handler, lines are only read: no +, nothing picked', async () => {

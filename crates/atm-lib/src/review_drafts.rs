@@ -35,6 +35,10 @@ pub struct NewDraft {
     #[serde(default)]
     pub round: Option<u32>,
     pub body: String,
+    /// What a box held as it was being written, kept as it is typed (ATM-883), so leaving the page never loses it: not
+    /// sent with a decision, counted or shown as a draft; the page opens its box again with it
+    #[serde(default)]
+    pub unfinished: bool,
 }
 
 /// `PATCH …/reviews/<CR>/drafts/<d>`: a draft's text.
@@ -70,13 +74,16 @@ pub struct Draft {
     pub body: String,
     #[serde(flatten)]
     pub place: Place,
+    /// Kept as it was typed, its box not done with ([`NewDraft::unfinished`]): never sent
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unfinished: bool,
 }
 
 impl Draft {
-    /// It would start a chain, open once sent: what an approval can't be made with.
+    /// It would start a chain, open once sent: what an approval can't be made with. An unfinished one is never sent.
     #[must_use]
     pub fn is_top_level(&self) -> bool {
-        matches!(self.place, Place::Comment { .. })
+        !self.unfinished && matches!(self.place, Place::Comment { .. })
     }
 }
 
@@ -277,6 +284,7 @@ pub fn add_draft_in(
             at: atm_common::time::now_iso(),
             body,
             place,
+            unfinished: new.unfinished,
         };
         kept.drafts.push(draft.clone());
         Drafts::write(&file, kept)?;
@@ -370,7 +378,7 @@ fn no_draft(review: &reviews::Review, id: &str) -> Error {
 
 /// Every draft on `review` sent, in the order written, each as the comment or reply it is: their IDs. A draft sent
 /// is gone from the drafts at once, so one that can't be sent (its comment gone, a refusal) leaves it and those after
-/// it to send again, the error naming it.
+/// it to send again, the error naming it. An unfinished one (ATM-883) stays, unsent: its box is still being written.
 ///
 /// # Errors
 /// What sending a comment or a reply refuses, naming the draft, or drafts that can't be kept.
@@ -392,7 +400,8 @@ fn send_kept(
     kept: &mut Kept,
 ) -> Result<Vec<CommentId>> {
     let mut sent = Vec::new();
-    while let Some(draft) = kept.drafts.first().cloned() {
+    while let Some(at) = kept.drafts.iter().position(|d| !d.unfinished) {
+        let draft = kept.drafts[at].clone();
         let result = match draft.place {
             Place::Comment {
                 path,
@@ -427,7 +436,7 @@ fn send_kept(
             ))
         })?;
         sent.push(id);
-        kept.drafts.remove(0);
+        kept.drafts.remove(at);
         Drafts::write(file, kept)?;
     }
     Ok(sent)

@@ -244,7 +244,7 @@
             bind:value={draft}
             rows="3"
             placeholder="Reply…"
-            {@attach keepsUnsent(`reply:${c.id}`, focusOnShow)}
+            {@attach keepsUnsent(`reply:${c.id}`, focusOnShow, () => ({ kind: 'reply', to: c.id }))}
             onkeydown={(e) => {
               if (e.key === 'Escape') closeReply();
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submitReply();

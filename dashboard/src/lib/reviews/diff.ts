@@ -85,6 +85,46 @@ export interface Fold {
 
 export type Block<R> = { type: 'rows'; rows: R[] } | { type: 'fold'; fold: Fold };
 
+/** Lines of one side, first and last, as a comment is anchored on them */
+interface Lines {
+  side: 'old' | 'new';
+  lines: [number, number];
+}
+
+/**
+ * Where lines are among the blocks shown (ATM-883: a comment box opened again at them): the block and its rows from the
+ * first line to the last (to the last of the block, if it ends sooner); `folded` when a fold holds the first; null when
+ * no row is on it (a side the view doesn't have)
+ */
+export function rowsOf(
+  blocks: Block<{ old: number | null; new: number | null }>[],
+  at: Lines,
+): { block: number; from: number; to: number } | 'folded' | null {
+  const [first, last] = at.lines;
+  for (const [b, block] of blocks.entries()) {
+    if (block.type !== 'rows') continue;
+    const from = block.rows.findIndex((r) => r[at.side] === first);
+    if (from < 0) continue;
+    let to = from;
+    block.rows.forEach((r, i) => {
+      const n = r[at.side];
+      if (i > from && n !== null && n <= last) to = i;
+    });
+    return { block: b, from, to };
+  }
+  return foldOver(blocks, at) ? 'folded' : null;
+}
+
+/** The fold that holds the first of `at`'s lines, if one does */
+export function foldOver(blocks: Block<unknown>[], at: Lines): Fold | null {
+  for (const block of blocks) {
+    if (block.type !== 'fold') continue;
+    const start = at.side === 'old' ? block.fold.oldFrom : block.fold.newFrom;
+    if (at.lines[0] >= start && at.lines[0] < start + block.fold.count) return block.fold;
+  }
+  return null;
+}
+
 /** A file's lines (1-based), from its text; none for a side that doesn't exist */
 export function linesOf(text: string | null): string[] {
   if (text === null) return [];
