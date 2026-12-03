@@ -1,4 +1,5 @@
-// What the atm app's tabs do (T-514): the tab strip's clicks and the menu's items (File ▸ New Tab, Close Tab; Window ▸
+// What the atm app's tabs do (T-514): the tab strip's clicks and the menu's items (File ▸ New Tab, Close Tab, Reopen
+// Closed Tab; Window ▸
 // Next Tab, Previous Tab, Move Tab to New Window) both come here. Each changes the tab list (app-tabs.svelte.ts) and
 // goes to the address it answers; closing the last tab closes the window.
 import { appTabs, type AppTabs } from './app-tabs.svelte';
@@ -37,6 +38,8 @@ export interface TabActions {
   select(id: string): void;
   /** Close tab `id`, the active one by default */
   close(id?: string): void;
+  /** The tab closed last in the workspace shown, opened again and shown (ATM-889: ⇧⌘T); nothing when none is left */
+  reopen(): void;
   step(step: 1 | -1): void;
   move(id: string, to: number): void;
   /** Tab `id` into the sidebar's Pinned section or its Open one, at place `at` there (ATM-807) */
@@ -90,6 +93,9 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
       // Its questions left open go with it (ATM-700)
       forgetTab(id);
       go(tabs.close(id));
+    },
+    reopen: () => {
+      if (tabs.canReopen) go(leaving(() => tabs.reopen()));
     },
     step: (step) => go(leaving(() => tabs.step(step)) ?? undefined),
     move: (id, to) => tabs.move(id, to),

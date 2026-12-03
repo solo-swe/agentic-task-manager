@@ -185,14 +185,22 @@ describe('the app’s menu on the page (T-512)', () => {
       open: () => did.push('open'),
       select: () => {},
       close: () => did.push('close'),
+      reopen: () => did.push('reopen'),
       step: (s: 1 | -1) => did.push(`step ${s}`),
       move: () => {},
       place: () => {},
       toWindow: () => did.push('window'),
     };
-    for (const kind of ['new_tab', 'close_tab', 'next_tab', 'previous_tab', 'move_tab_to_new_window'] as const)
+    for (const kind of [
+      'new_tab',
+      'close_tab',
+      'reopen_closed_tab',
+      'next_tab',
+      'previous_tab',
+      'move_tab_to_new_window',
+    ] as const)
       runMenuAction({ kind }, target(), page(), tabs);
-    expect(did).toEqual(['open', 'close', 'step 1', 'step -1', 'window']);
+    expect(did).toEqual(['open', 'close', 'reopen', 'step 1', 'step -1', 'window']);
   });
 
   it('shows shortcuts as Windows and Linux write them', () => {

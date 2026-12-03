@@ -728,6 +728,57 @@ test.describe('the dashboard in the atm app', () => {
     await expect(form).toHaveCount(0);
   });
 
+  // ATM-889 (inbox IN-28): Reopen Closed Tab (⇧⌘T), the last closed first, where it was, with its history
+  for (const layout of ['project', 'tab'] as const)
+    test(`Reopen Closed Tab brings back closed tabs in turn, where they were, with their Back (${layout}-focused)`, async ({
+      page,
+      tasksServer,
+    }) => {
+      await tasksServer.asApp({ layout });
+      tasksServer.addProject('second', 'minimal', 'Second Project');
+      tasksServer.use('standard');
+      const id = tasksServer.projectId;
+      tasksServer.restoredTabs = {
+        addresses: [`/projects/${id}/kanban`, `/projects/${id}/list`, '/projects/second/kanban'],
+        active: 1,
+      };
+      await page.goto('/');
+      const tabs = page.locator('[role="tab"][id^="app-tab-"]');
+      const titles = () => tabs.evaluateAll((all) => all.map((t) => t.textContent?.replace(/\s+/g, ' ').trim() ?? ''));
+      await expect(tabs).toHaveCount(3);
+      // The list tab moves on to its board: a step in its own history
+      await tasksServer.chooseMenu({ kind: 'show_kanban' });
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${id}/kanban`));
+      const before = await titles();
+      // Close it, then the last tab
+      await tasksServer.chooseMenu({ kind: 'close_tab' });
+      await expect(tabs).toHaveCount(2);
+      await tabs.nth(1).click();
+      await tasksServer.chooseMenu({ kind: 'close_tab' });
+      await expect(tabs).toHaveCount(1);
+      // ⇧⌘T: the last closed first, then the one before, each where it was and shown
+      await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
+      await expect(tabs).toHaveCount(2);
+      await expect(page.locator('#dashboard-title')).toHaveText(/^Minimal Project - /);
+      await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
+      await expect(tabs).toHaveCount(3);
+      expect(await titles()).toEqual(before);
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${id}/kanban`));
+      // With its own Back: to the list it was on
+      await tasksServer.chooseMenu({ kind: 'back' });
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${id}/list`));
+      // Close Other Tabs, then ⇧⌘T: the others back, the last closed first
+      await tabs.nth(0).click({ button: 'right' });
+      await page.locator('#app-context-menu [data-item="close-others"]').click();
+      await expect(tabs).toHaveCount(1);
+      await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
+      await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
+      await expect(tabs).toHaveCount(3);
+      // Nothing left to reopen: nothing happens
+      await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
+      await expect(tabs).toHaveCount(3);
+    });
+
   // ATM-887 (inbox IN-26): every page has the status bar, the review's too, at the window's bottom
   for (const layout of ['project', 'tab'] as const)
     test(`every page has the status bar at the window’s bottom, a review’s too (${layout}-focused) @webkit`, async ({

@@ -14,6 +14,8 @@ export type MenuAction =
         | 'new_tab'
         | 'new_window'
         | 'close_tab'
+        // ATM-889: the tab closed last, opened again (⇧⌘T)
+        | 'reopen_closed_tab'
         | 'copy_link'
         | 'find'
         | 'show_graph'

@@ -450,6 +450,124 @@ describe('tabs per workspace (ATM-842)', () => {
   });
 });
 
+// ATM-889 (inbox IN-28): Reopen Closed Tab, as Chrome's ⇧⌘T
+describe('reopening a closed tab (ATM-889)', () => {
+  it('reopens the last closed first, where it was, with its own history, and shows it; then the one before', () => {
+    const tabs = new AppTabs();
+    tabs.start('/projects/a');
+    tabs.open('/projects/b');
+    tabs.push({ address: '/projects/b/list', state: {} });
+    tabs.open('/projects/c');
+    expect(tabs.canReopen).toBe(false);
+    expect(tabs.reopen()).toBeUndefined();
+    const b = tabs.tabs[1].id;
+    tabs.close(b);
+    tabs.close(tabs.tabs.find((t) => t.address === '/projects/c')!.id);
+    expect(addresses(tabs)).toEqual(['/projects/a']);
+    expect(tabs.canReopen).toBe(true);
+    // c first, at the end (the tab it was before is gone); then b before it, with its history
+    expect(tabs.reopen()).toBe('/projects/c');
+    expect(addresses(tabs)).toEqual(['/projects/a', '/projects/c']);
+    expect(tabs.reopen()).toBe('/projects/b/list');
+    expect(addresses(tabs)).toEqual(['/projects/a', '/projects/b/list', '/projects/c']);
+    expect(tabs.current!.history.entries.map((e) => e.address)).toEqual(['/projects/b', '/projects/b/list']);
+    expect(tabs.canGo(-1)).toBe(true);
+    // A new ID: never one used before in the window
+    expect(tabs.current!.id).not.toBe(b);
+    expect(tabs.canReopen).toBe(false);
+  });
+
+  it('a pinned tab comes back pinned, among the pinned; an open one among the open', () => {
+    const tabs = new AppTabs();
+    const reported: string[][] = [];
+    tabs.onPins((_w, a) => reported.push(a));
+    tabs.start('/projects/a');
+    tabs.open('/projects/b');
+    tabs.place(tabs.tabs[1].id, true);
+    tabs.open('/projects/c');
+    expect(addresses(tabs)).toEqual(['/projects/b', '/projects/c', '/projects/a']);
+    tabs.close(tabs.tabs[0].id);
+    expect(tabs.reopen()).toBe('/projects/b');
+    expect(tabs.tabs.map((t) => `${t.address}${t.pinned ? '*' : ''}`)).toEqual([
+      '/projects/b*',
+      '/projects/c',
+      '/projects/a',
+    ]);
+    // An open one: back among the open, before the tab it was before
+    tabs.close(tabs.tabs.find((t) => t.address === '/projects/c')!.id);
+    expect(tabs.reopen()).toBe('/projects/c');
+    expect(tabs.tabs.map((t) => `${t.address}${t.pinned ? '*' : ''}`)).toEqual([
+      '/projects/b*',
+      '/projects/c',
+      '/projects/a',
+    ]);
+    expect(reported.at(-1)).toEqual(['/projects/b']);
+  });
+
+  it('keeps each workspace’s last 25, and reopens the workspace shown’s own', () => {
+    const tabs = new AppTabs();
+    tabs.perWorkspace = true;
+    tabs.tabFocused = true;
+    tabs.start('/board');
+    for (let i = 1; i <= 30; i++) {
+      tabs.open(`/projects/p${i}`);
+      tabs.close(tabs.current!.id);
+    }
+    expect(tabs.closed).toHaveLength(25);
+    expect(tabs.closed[0].tab.address).toBe('/projects/p6');
+    tabs.switchTo('work');
+    tabs.open('/w/work/list');
+    tabs.close(tabs.current!.id);
+    // Work's own first; then none left there, though default has some
+    expect(tabs.reopen()).toBe('/w/work/list');
+    expect(tabs.canReopen).toBe(false);
+    tabs.switchTo('default');
+    expect(tabs.reopen()).toBe('/projects/p30');
+    expect(tabs.closed).toHaveLength(24);
+  });
+
+  it('kept over a reload of the page; not when the app starts the tabs again', () => {
+    const storage = memory();
+    const tabs = new AppTabs(storage);
+    tabs.start('/projects/a');
+    tabs.open('/projects/b');
+    tabs.close(tabs.current!.id);
+    const reloaded = new AppTabs(storage);
+    reloaded.start('/projects/a');
+    expect(reloaded.reopen()).toBe('/projects/b');
+    // A new ID past every one kept, the closed ones' too
+    expect(Number(reloaded.current!.id.slice(1))).toBeGreaterThan(2);
+    const started = new AppTabs(storage);
+    started.start('/projects/a', { addresses: ['/projects/a'], active: 0 });
+    expect(started.canReopen).toBe(false);
+    // Something unreadable kept: none to reopen
+    storage.setItem(
+      'atm-app-tabs',
+      JSON.stringify({ tabs: [{ id: 't1', address: '/a' }], active: 't1', closed: [{ tab: null }, 7] }),
+    );
+    const odd = new AppTabs(storage);
+    odd.start('/a');
+    expect(odd.canReopen).toBe(false);
+  });
+
+  it('the action reopens and goes there; with nothing closed, nothing happens', () => {
+    const went: string[] = [];
+    const tabs = new AppTabs();
+    tabs.start('/projects/a');
+    const actions = tabActions(tabs, {
+      go: (address) => went.push(address),
+      closeWindow: vi.fn(),
+      openWindow: vi.fn(async () => true),
+    });
+    actions.reopen();
+    expect(went).toEqual([]);
+    actions.open('/projects/b');
+    actions.close();
+    actions.reopen();
+    expect(went).toEqual(['/projects/b', '/projects/a', '/projects/b']);
+  });
+});
+
 describe('what the tabs do (T-514)', () => {
   function setup() {
     const went: string[] = [];

@@ -34,6 +34,8 @@ pub enum MenuAction {
     NewTab,
     NewWindow,
     CloseTab,
+    /// The tab closed last in the window's workspace, opened again (ATM-889)
+    ReopenClosedTab,
     CopyLink,
     Find,
     ShowGraph,
@@ -71,7 +73,7 @@ pub enum MenuAction {
 }
 
 /// The actions without an ID, every one of them (the tests check each has an item).
-pub const ACTIONS: [MenuAction; 33] = [
+pub const ACTIONS: [MenuAction; 34] = [
     MenuAction::About,
     MenuAction::CheckForUpdates,
     MenuAction::Settings,
@@ -79,6 +81,7 @@ pub const ACTIONS: [MenuAction; 33] = [
     MenuAction::NewTab,
     MenuAction::NewWindow,
     MenuAction::CloseTab,
+    MenuAction::ReopenClosedTab,
     MenuAction::CopyLink,
     MenuAction::Find,
     MenuAction::ShowGraph,
@@ -288,6 +291,11 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         item(A::NewTab, "New Tab", Some("CmdOrCtrl+T")),
         item(A::NewWindow, "New Window", Some("CmdOrCtrl+N")),
         item(A::CloseTab, "Close Tab", Some("CmdOrCtrl+W")),
+        item(
+            A::ReopenClosedTab,
+            "Reopen Closed Tab",
+            Some("CmdOrCtrl+Shift+T"),
+        ),
         MenuEntry::Separator,
         item(
             A::CopyLink,
