@@ -85,7 +85,7 @@ describe('AppTitleBar (T-513)', () => {
     dashboard.projects = [];
   });
 
-  it('project-focused, a pinned tab is first and compact: its icon, its title for screen readers and on hover, no × (ATM-808)', () => {
+  it('project-focused, a pinned tab is first, with its title and × as every tab, and a pin mark', () => {
     app({ system_menu_bar: true, system_window_buttons: true });
     dashboard.layoutChoice = 'project';
     appTabs.open('/projects/fixture/reviews');
@@ -93,13 +93,13 @@ describe('AppTitleBar (T-513)', () => {
     const { container } = render(AppTitleBar, { title: 'Standard Project' });
     const [pinned, open] = [...container.querySelectorAll<HTMLElement>('.title-bar-tab')];
     appTabs.place(appTabs.tabs[0].id, false);
-    expect(pinned).toHaveClass('compact');
-    expect(open).not.toHaveClass('compact');
-    expect(pinned.querySelector('.title-bar-tab-close')).toBeNull();
-    expect(open.querySelector('.title-bar-tab-close')).not.toBeNull();
-    expect(pinned.querySelector('.pinned-title')).toHaveTextContent('fixture - Code Reviews');
-    expect(pinned.querySelector('.app-tab-icon')).toHaveAttribute('title', 'fixture - Code Reviews');
-    expect(open.querySelector('.pinned-title')).toBeNull();
+    for (const tab of [pinned, open]) {
+      expect(tab).not.toHaveClass('compact');
+      expect(tab.querySelector('.title-bar-tab-close')).not.toBeNull();
+    }
+    expect(pinned.querySelector('.app-tab-name, h1')).toHaveTextContent('fixture - Code Reviews');
+    expect(pinned.querySelector('.app-tab-pin')).not.toBeNull();
+    expect(open.querySelector('.app-tab-pin')).toBeNull();
   });
 
   it('tab-focused, no strip: the bar shows the active tab’s title and icon (ATM-807)', async () => {

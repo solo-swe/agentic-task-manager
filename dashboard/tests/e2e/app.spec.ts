@@ -2237,7 +2237,7 @@ test.describe('the dashboard in the atm app', () => {
   });
 
   // ATM-808 (docs/tab-focused-layout-design.md §7): project-focused, pinned tabs are first in the strip, as icons
-  test('project-focused, right-click ▸ Pin puts a tab first in the strip as its icon; kept pinned for the next start; Unpin', async ({
+  test('project-focused, right-click ▸ Pin puts a tab first in the strip, its title kept, with a pin mark; kept pinned for the next start; Unpin', async ({
     page,
     tasksServer,
   }) => {
@@ -2250,11 +2250,11 @@ test.describe('the dashboard in the atm app', () => {
     await expect(strip).toHaveCount(2);
     await strip.nth(1).locator('[role="tab"]').click({ button: 'right' });
     await page.locator('#app-context-menu [data-item="pin"]').click();
-    // First, compact: its icon, no ×; its name still its tab's
-    await expect(strip.nth(0)).toHaveClass(/compact/);
-    await expect(strip.nth(0).locator('.title-bar-tab-close')).toHaveCount(0);
+    // First, as wide as the others, its title shown, and a pin mark
+    await expect(strip.nth(0).locator('.app-tab-pin')).toBeVisible();
+    await expect(strip.nth(0).locator('.app-tab-name')).toBeVisible();
     await expect(strip.nth(0).locator('[role="tab"]')).toHaveAccessibleName('Standard Project - Tasks');
-    expect((await strip.nth(0).boundingBox())!.width).toBeLessThan((await strip.nth(1).boundingBox())!.width / 2);
+    expect((await strip.nth(0).boundingBox())!.width).toBe((await strip.nth(1).boundingBox())!.width);
     // Kept pinned, as its workspace's (ATM-842: the app shares them between windows); the window keeps its open one,
     // which, project-focused, doesn't close on quit
     await expect.poll(() => tasksServer.pins).toEqual({ default: [`/projects/${tasksServer.projectId}/list`] });
@@ -2262,7 +2262,7 @@ test.describe('the dashboard in the atm app', () => {
     expect(tasksServer.savedTabs?.open_close_on_quit).toBe(false);
     await strip.nth(0).locator('[role="tab"]').click({ button: 'right' });
     await page.locator('#app-context-menu [data-item="unpin"]').click();
-    await expect(page.locator('.title-bar-tab.compact')).toHaveCount(0);
+    await expect(page.locator('.app-tab-pin')).toHaveCount(0);
     await expect.poll(() => tasksServer.pins).toEqual({});
   });
 
@@ -2281,11 +2281,14 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Tasks']);
     await expect(page.locator('#app-sidebar-open .app-sidebar-name')).toHaveText(['Standard Project - Code Reviews']);
     await expect.poll(() => tasksServer.savedTabs).toMatchObject({ addresses: [reviews], open_close_on_quit: true });
-    // Project-focused: the strip's first tab, compact; the open ones stay on quit
+    // Project-focused: the strip's first tab, its title shown (not its icon alone); the open ones stay on quit
     await tasksServer.chooseMenu({ kind: 'settings' });
     await page.locator('#settings-sheet #layout-control [data-layout="project"]').click();
     await page.keyboard.press('Escape');
-    await expect(page.locator('.title-bar-tab').nth(0)).toHaveClass(/compact/);
+    const first = page.locator('.title-bar-tab').nth(0);
+    await expect(first.locator('.app-tab-pin')).toBeVisible();
+    await expect(first.locator('.app-tab-name')).toHaveText('Standard Project - Tasks');
+    await expect(first.locator('.app-tab-name')).toBeVisible();
     await expect.poll(() => tasksServer.savedTabs).toMatchObject({ addresses: [reviews], open_close_on_quit: false });
   });
 

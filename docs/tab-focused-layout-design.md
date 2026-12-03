@@ -160,7 +160,9 @@ Unchanged: project-focused, the browser's tabs being its tabs. The two new pages
 
 - **The tabs are the same in both:** a list of tabs, each an address and a history (`app-tabs.svelte.ts`). The
   layout only decides where they're drawn, with one field more: whether a tab is pinned. Project-focused shows the
-  pinned ones first in the strip, with no title, only their icons, as browsers draw pinned tabs.
+  pinned ones first in the strip, each with its title, as every tab, and a pin mark. (Drawn as icons alone, as
+  browsers draw pinned tabs, a window whose tabs were pinned in tab-focused, where only pinned tabs outlive a quit,
+  showed no titles at all in project-focused.)
 - **The scope selector, the sidebar's items and the item rail** (0.44.0's sidebar) go. Their jobs move to the
   chevron (project-focused) and to the chooser and the pinned tabs (tab-focused).
 
@@ -169,7 +171,7 @@ Unchanged: project-focused, the browser's tabs being its tabs. The two new pages
 1. **The default layout:** project-focused, as IN-9 reads, or tab-focused for new users?
 2. **A card's click in tab-focused:** the task's page in place (§5.2, the browser's way), or a new open tab?
 3. **Grouping:** one Open section, or open tabs grouped by project (a color mark only, as drawn, or a heading each)?
-4. **Project-focused's pinned tabs:** shown as icons in the strip (§7), or no pinning there?
+4. **Project-focused's pinned tabs:** settled: first in the strip, with their titles and a pin mark (§7).
 5. **Coming back after a quit** with no pinned tab: New Tab, or All projects' Overview?
 
 ## 9. Tasks it would become

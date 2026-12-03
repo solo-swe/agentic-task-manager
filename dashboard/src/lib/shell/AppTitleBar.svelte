@@ -121,24 +121,22 @@
       onnew={() => tabs.open()}
       onmove={(id, to) => appTabs.moveShown(id, to)}
       name={(tab) => titleOf(tab).title}
-      compact={(tab) => !!tab.pinned}
       frozen={(tab) => !!tab.frozen}
       onfreeze={(id, on) => tabs.freeze(id, on)}
     >
       {#snippet label(tab)}
         {@const shown = titleOf(tab)}
-        <!-- A pinned tab (ATM-808, docs/tab-focused-layout-design.md §7): its icon only, its title on hover and for
-             screen readers -->
-        <span class="app-tab-icon" title={tab.pinned ? shown.title : hoverOf(tab)}
-          ><Icon name={shown.icon} size={15} /></span
-        >
+        <span class="app-tab-icon" title={hoverOf(tab)}><Icon name={shown.icon} size={15} /></span>
         {#if tab.id === appTabs.active}
           <!-- The tab shown: its title is the page's heading. No project chooser in the label: project-focused, it is
              on the tab's line (ATM-804) -->
-          <h1 id="dashboard-title" class:pinned-title={tab.pinned} title={hoverOf(tab)}>{shown.title}</h1>
+          <h1 id="dashboard-title" title={hoverOf(tab)}>{shown.title}</h1>
         {:else}
-          <span class="app-tab-name" class:pinned-title={tab.pinned} title={hoverOf(tab)}>{shown.title}</span>
+          <span class="app-tab-name" title={hoverOf(tab)}>{shown.title}</span>
         {/if}
+        <!-- A pinned tab: first in the strip, with its title as every tab (as its row in the sidebar's Pinned), and a pin
+             mark. Drawn as its icon alone (ATM-808), a window of pinned tabs lost every title -->
+        {#if tab.pinned}<span class="app-tab-pin" title="Pinned"><Icon name="pin" size={12} /></span>{/if}
       {/snippet}
     </TitleBarTabs>
   {/if}
@@ -270,15 +268,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* A pinned tab's title: for screen readers only (ATM-808) */
-  .pinned-title {
-    clip-path: inset(50%);
-    flex: 0 0 1px;
-    height: 1px;
-    overflow: hidden;
-    position: absolute;
-    white-space: nowrap;
-    width: 1px;
+  /* A pinned tab's mark, after its title */
+  .app-tab-pin {
+    color: var(--text-muted);
+    display: inline-flex;
+    flex: none;
   }
   .window-buttons {
     align-self: stretch;
