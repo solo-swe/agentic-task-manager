@@ -7,7 +7,7 @@ tasks = ["ATM-881"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-03T09:25:56Z
-updated = 2026-12-03T10:02:50Z
+updated = 2026-12-03T10:23:04Z
 +++
 
 The Help overhaul's design, for your review before it is split into tasks (§6 lists them).
