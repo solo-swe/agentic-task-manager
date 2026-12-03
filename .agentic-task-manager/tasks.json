@@ -23513,23 +23513,23 @@
     },
     {
       "id": "01a23975-ae45-742d-9b9e-2a78c5ffdea7",
-      "name": "Help: workspaces in the app",
+      "name": "Help: workspaces and the app’s layouts",
       "type": "docs",
       "priority": "P1",
       "labels": [
         "workspaces",
         "docs"
       ],
-      "description": "The in-app Help ([docs/help.md](docs/help.md)) still describes workspaces only as `atm workspace` commands (*Your projects*). Bring it up to date with what this sprint built (ATM-839 to ATM-846; [the design](docs/workspaces-sidebar-design.md)), in the Help's plain, user-facing style.\n\n## Change\n- **Workspaces:** what one is (a set of projects, each with its own tabs), that `default` is always there, and that a project can be in several.\n- **Switching:**\n  - tab-focused: the sidebar's icons (a click, or a sideways two-finger swipe), the rail's icon when the sidebar is hidden;\n  - the Workspaces menu in either layout;\n  - the webapp: the switcher next to the project chooser.\n  - Each workspace keeps its own tabs; pinned tabs are the workspace's, shared by the app's windows.\n- **The Workspaces screen:** opened from the Workspaces menu, *Configure Workspaces…* in the project chooser, `+` and the right-click on a workspace's icon. It covers a new workspace, the name, icon and color, the order, adding a project (a known one, or a folder in the app, set up there if it has none) and removing one or the missing ones. Deleting a workspace never deletes its projects' folders or tasks.\n- **A project's right-click** (in the app): *Add to workspace ▸*, *Move to workspace ▸*, *Remove from <workspace>…*; New Tab's *Add project…*.\n- Keep the `atm workspace` commands as the command-line way; drop nothing still true.\n\n## Tests\nThe Help dialog's tests still pass (`pnpm exec vitest run` on the Help's tests), and `american-english.test.ts`.",
+      "description": "The in-app Help ([docs/help.md](docs/help.md)) described workspaces only as `atm workspace` commands (*Your projects*), and the app's two layouts not at all: its *sidebar and tabs* section still described the scope selector the layouts replaced. Bring it up to date in the Help's plain, user-facing style.\n\n## Change\n- **Workspaces** (ATM-839 to ATM-846; [the design](docs/workspaces-sidebar-design.md)):\n  - what a workspace is, and that `default` is always there;\n  - switching in each layout, and in the webapp;\n  - each workspace's own tabs;\n  - the Workspaces screen and where it opens from;\n  - a project's right-click items, and New Tab's *Add project…*;\n  - the `atm workspace` commands.\n- **Layouts and tabs in the app** (Hakan; [the layout design](docs/tab-focused-layout-design.md)), in place of *The sidebar and tabs*:\n  - the setting;\n  - project-focused: the strip, the chevron, the item tabs, + and Pin;\n  - tab-focused: New Tab, Pinned and Open, the title bar, pages for tasks and documents, the rail;\n  - what both share: tab titles, each tab's history, and the tabs per workspace.\n\n## Tests\nThe Help dialog's tests (its links go to headings that exist), `american-english.test.ts` and the Help's e2e spec.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "docs/help.md"
       ],
       "created_at": "2026-12-03T01:12:23Z",
-      "updated_at": "2026-12-03T01:12:25Z",
+      "updated_at": "2026-12-03T01:16:52Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23543,7 +23543,9 @@
       "number": 879,
       "components": [
         "docs"
-      ]
+      ],
+      "started_at": "2026-12-03T01:12:29Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23975-ae45-742d-9b9e-2a790aacbbd0",
