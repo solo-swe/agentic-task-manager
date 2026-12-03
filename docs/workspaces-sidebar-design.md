@@ -172,7 +172,8 @@ annotation "A known project, or a folder (the app only)" target="add" position=r
     webapp;
   - **a folder:** the system's folder picker, the app only (a browser can't hand a folder's path to a page). atm finds
     the project in that folder, or, for a folder without atm, **offers to set one up there** (`atm db init`'s work,
-    after a confirmation that names the folder).
+    after a confirmation that names the folder). Either way the project joins this workspace only, not `default` too
+    as `atm db init` on the command line makes it.
 - **Remove** takes the project out of this workspace only. Its folder and its tasks are untouched, which the
   confirmation says. Its tabs in this workspace close; Pinned ones ask first. Remove and Delete ask in place, in the
   project's card and under the workspace's head, not in a dialog over the page.
@@ -292,13 +293,14 @@ from its windows.
 | | Switcher | Workspaces menu | Adding and removing projects |
 |---|---|---|---|
 | **Tab-focused** | the icons at the sidebar's bottom (§4) | yes | the screen, New Tab, right-click |
-| **Project-focused** | the title bar's switcher, as the webapp | yes | the screen (*Configure Workspaces…*), right-click on All projects |
+| **Project-focused** | the Workspaces menu | yes | the screen (*Configure Workspaces…*), right-click on All projects |
 | **Webapp** | the title bar's switcher, as now | — (no menu bar) | the screen (*Configure Workspaces…*): known projects only, no folders; right-click on All projects |
 
 - **Project-focused and the webapp work the same** (Hakan, CR-242). Neither has tabs per workspace: switching opens the
   workspace's last page, as the webapp does now.
-- **The title bar's switcher** (`WorkspaceSelector.svelte`) gains the workspace's icon and color, for quick switching;
-  configuring goes through the project chooser's *Configure Workspaces…*.
+- **The webapp's title bar switcher** (`WorkspaceSelector.svelte`) gains the workspace's icon and color, for quick
+  switching; configuring goes through the project chooser's *Configure Workspaces…*. The app's title bar has no
+  switcher in either layout: the sidebar's icons and the Workspaces menu switch.
 
 ## 8. What changes underneath
 

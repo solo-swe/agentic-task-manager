@@ -226,9 +226,9 @@ impl Workspaces {
     }
 
     /// Set up a project in `folder` (`atm db init`'s work, the project named after its folder) and add it to workspace
-    /// `id` and to `default`, which every project atm meets joins (ATM-840): only after the page's confirmation, which
-    /// names the folder. A folder with a project already is only added. `{result, project, damaged, set_up: whether it
-    /// was set up here}`.
+    /// `id` only, the one the user added it to (ATM-840; unlike `atm db init`, it doesn't join `default` too): only
+    /// after the page's confirmation, which names the folder. A folder with a project already is only added.
+    /// `{result, project, damaged, set_up: whether it was set up here}`.
     ///
     /// # Errors
     /// As [`Self::add_folder`], and what setting it up refuses (a store or git error).
@@ -244,8 +244,6 @@ impl Workspaces {
             let mut meta = Map::new();
             meta.insert("project".into(), json!(name));
             crate::settings::set_up_project(&root, Some(&meta))?;
-            self.default_workspace()
-                .add_project(Some(&root.to_string_lossy()), &root)?;
         }
         let mut added = to.add_project(Some(&root.to_string_lossy()), &root)?;
         added["set_up"] = json!(set_up);
@@ -1460,7 +1458,8 @@ mod tests {
     }
 
     /// ATM-840: a folder the user picked joins with its project; one without a project says so and is added only once
-    /// set up there, named after its folder, in `default` too; a folder already set up is only added
+    /// set up there, named after its folder, in that workspace only (not `default` too); a folder already set up is
+    /// only added
     #[test]
     fn a_picked_folder_joins_or_says_it_has_no_project_until_set_up() {
         let home = state("folder");
@@ -1486,7 +1485,7 @@ mod tests {
         );
         assert!(!plain.join(atm_common::TASK_DIR).exists());
         assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
-        // Set up there: a project named after the folder, with keys, in the workspace and in default
+        // Set up there: a project named after the folder, with keys, in the workspace only
         let set = workspaces.set_up_folder("work", &plain).unwrap();
         assert_eq!(
             (&set["result"], &set["set_up"]),
@@ -1502,7 +1501,7 @@ mod tests {
         assert_eq!(data["meta"]["key"], json!("PLAIN"), "{data}");
         let id = data["meta"]["id"].as_str().unwrap().to_string();
         assert!(ids_in(&workspaces.get("work").unwrap()).contains(&id));
-        assert!(ids_in(&workspaces.default_workspace()).contains(&id));
+        assert!(!ids_in(&workspaces.default_workspace()).contains(&id));
         // A folder with a project: only added, its data untouched
         let before =
             std::fs::read_to_string(app.join(atm_common::TASK_DIR).join("tasks.json")).unwrap();

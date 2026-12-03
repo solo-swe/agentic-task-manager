@@ -2055,9 +2055,9 @@ test.describe('the dashboard in the atm app', () => {
     await page.goto('/');
     const open = page.locator('#app-sidebar-open .app-sidebar-name');
     await expect(open).toHaveText(['Standard Project - Tasks']);
-    // To work: none of default's tabs; New Tab there
-    await page.locator('#workspace-selector').click();
-    await page.locator('#workspace-menu [data-id="work"]').click();
+    // To work (the sidebar's switcher; the title bar has none in this layout): none of default's tabs; New Tab there
+    await expect(page.locator('#workspace-selector')).toHaveCount(0);
+    await page.locator('.sidebar-workspace[data-id="work"]').click();
     await expect.poll(() => addressOf(page)).toMatch(/^\/w\/work\/new/);
     await expect(open).toHaveCount(1);
     await expect(open).not.toHaveText(['Standard Project - Tasks']);
@@ -2071,6 +2071,37 @@ test.describe('the dashboard in the atm app', () => {
     // The window keeps both workspaces' open tabs, the one shown its workspace's
     await expect.poll(() => tasksServer.savedTabs?.addresses.length).toBe(2);
     await expect.poll(() => tasksServer.savedTabs?.workspace).toBe('default');
+  });
+
+  // docs/workspaces-sidebar-design.md §7: project-focused, a switch shows the other workspace's landing page (or the page
+  // it last showed), never this page carried over; the strip's tabs of the other workspace keep their projects' names;
+  // the title bar has no switcher of its own
+  test('project-focused, a workspace switch shows its own page and back again; tabs keep their names', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'project' });
+    tasksServer.use('standard');
+    tasksServer.workspaces(['work']);
+    const board = `/projects/${tasksServer.projectId}/kanban`;
+    tasksServer.restoredTabs = { addresses: [board, board], active: 1, workspace: 'default' };
+    await page.goto('/');
+    const strip = page.locator('.title-bar-tab');
+    await expect(strip).toHaveCount(2);
+    await expect(strip.nth(0)).toContainText('Standard Project');
+    await expect(page.locator('#workspace-selector')).toHaveCount(0);
+    // To work: its landing page (no projects there), not the project's page under work's address
+    await tasksServer.chooseMenu({ kind: 'workspace', id: 'work' });
+    await expect.poll(() => addressOf(page)).toBe('/w/work');
+    await expect(page.locator('#landing')).toBeVisible();
+    // default's other tab is still named by its project, not its ID
+    await expect(strip.nth(0)).toContainText('Standard Project');
+    await expect(strip.nth(0)).not.toContainText(tasksServer.projectId);
+    // Back: the page default showed, and it stays there
+    await tasksServer.chooseMenu({ kind: 'workspace', id: 'default' });
+    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+    await expect(page.getByRole('link', { name: 'Fix session timeout' })).toBeVisible();
+    await expect(strip.nth(1)).toContainText('Standard Project');
   });
 
   test(

@@ -123,6 +123,12 @@ describe('DashboardState', () => {
         expect(location.pathname).toBe('/');
         await s.reload();
         expect([s.workspace, s.projectId, location.pathname]).toEqual(['default', 'p1', '/projects/p1']);
+        // Back to work: the page it showed, not default's page under work's address
+        s.openWorkspace('work');
+        expect(location.pathname).toBe('/w/work/projects/w1');
+        await s.reload();
+        s.openWorkspace('default');
+        expect(location.pathname).toBe('/projects/p1');
       } finally {
         setApiWorkspace('default');
       }

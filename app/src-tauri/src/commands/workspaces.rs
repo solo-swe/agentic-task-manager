@@ -145,7 +145,7 @@ pub fn add_project_in(
 }
 
 /// Set up a project in the folder `path` (`atm db init`'s work, named after the folder) and add it to workspace `id`
-/// and `default`; a folder with a project already is only added: `{result, project, damaged, set_up}`.
+/// only; a folder with a project already is only added: `{result, project, damaged, set_up}`.
 ///
 /// # Errors
 /// As [`add_project_in`] for a folder, and what setting it up refuses.

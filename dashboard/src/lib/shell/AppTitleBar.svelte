@@ -6,7 +6,7 @@
   // with its subtitle, search and Filters, Progress and Activity, and the ⋯ settings. Dragging the bar moves the
   // window, a double click maximizes it. The browser keeps its own title bar.
   import { onMount, type Snippet } from 'svelte';
-  import { reviewOf } from '../address';
+  import { reviewOf, workspaceOf } from '../address';
   import { reviewWindow } from '../reviews/window.svelte';
   import Icon from '../ui/Icon.svelte';
   import {
@@ -55,16 +55,19 @@
     void setWindowTitle(title);
   });
 
-  /** How a tab names a project: its key, else its name as its page titles it (kept once shown, T-525) */
-  function naming(id: string): ProjectNaming | undefined {
-    const listed = dashboard.projects.find((p) => p.id === id);
-    return listed ? { key: listed.summary?.key, name: dashboard.nameOf(id) ?? listed.name } : undefined;
+  /** How a tab of workspace `workspace` names a project: its key, else its name as its page titles it (kept once shown,
+   * T-525); a tab of another workspace (project-focused, the strip has them all) by that workspace's list */
+  function naming(workspace: string, id: string): ProjectNaming | undefined {
+    const listed = dashboard.projectIn(workspace, id);
+    if (!listed) return undefined;
+    const shown = workspace === dashboard.workspace ? dashboard.nameOf(id) : undefined;
+    return { key: listed.summary?.key, name: shown ?? listed.name };
   }
 
   /** A tab's title and icon, by its own address (ATM-754, docs/sidebar-overhaul-design.md §3: `ATM - Tasks`, `All -
    * Code Reviews`, `ATM - CR-134`): its label's, and its entry's in the strip's More menu (ATM-685). Every tab, chosen
    * or not, by its own address, so a label doesn't change when its tab is chosen */
-  const titleOf = (tab: AppTab) => tabTitle(tab.address, naming);
+  const titleOf = (tab: AppTab) => tabTitle(tab.address, (id) => naming(workspaceOf(tab.address), id));
   /** A review's tab says the review's title on hover (its label names it by its reference) */
   function hoverOf(tab: AppTab): string | undefined {
     const review = reviewOf(tab.address).review;
