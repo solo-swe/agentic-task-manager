@@ -23072,7 +23072,7 @@
       "description": "From ATM-IN-28 (Hakan): reopen the tab closed last, as Chrome does, with ⇧⌘T (Ctrl+Shift+T elsewhere) and from the menu.\n\n## Change\n- **A history of closed tabs**, per window and workspace (tabs are per workspace, ATM-842): each tab closed (×, ⌘W, Close Other Tabs, a project removed from a workspace) is kept with its address, its own Back and Forward history and whether it was pinned, the latest first, up to 25.\n- **Reopen Closed Tab** (⇧⌘T, and the app's menu next to Close Tab): reopens the last one where it was in the order (pinned again if it was), shows it, and takes it off the history; again for the one before. Nothing to reopen: the item is off.\n- Tabs closed when the app quits aren't in it (pinned ones come back anyway, ATM-807); a workspace switch keeps each workspace's own.\n- Both layouts; the tab-focused sidebar's rows too.\n\n## Tests\n- Unit: the history's order, its limit, per workspace, what a reopened tab gets back (address, history, pinned, place).\n- The menu's item and shortcut (menu.rs tests).\n- e2e in both layouts: close two tabs, ⇧⌘T twice brings them back in order with their Back history; Close Other Tabs then ⇧⌘T.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/app-tabs.svelte.ts",
@@ -23081,7 +23081,7 @@
         "dashboard/tests/e2e/app.spec.ts"
       ],
       "created_at": "2026-12-03T17:00:24Z",
-      "updated_at": "2026-12-03T19:24:26Z",
+      "updated_at": "2026-12-03T19:30:42Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23112,10 +23112,25 @@
           "at": "2026-12-03T19:24:21Z",
           "kind": "failure",
           "text": "lease expired (claude:c8e6a7cf)"
+        },
+        {
+          "at": "2026-12-03T19:30:42Z",
+          "kind": "review",
+          "text": "CR-268: Reopen Closed Tab (⇧⌘T): the tabs closed, each workspace’s last 25",
+          "by": "claude:c8e6a7cf"
         }
       ],
       "started_at": "2026-12-03T19:24:26Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "4991a8ad22c2d163862c70084c8651235ee642b5",
+      "code_reviews": [
+        {
+          "id": "01a23d63-379d-7087-a757-fd59341eeb70",
+          "ref": "CR-268"
+        }
+      ],
+      "review_requested_at": "2026-12-03T19:30:42Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a23cd9-9ec5-7201-8b29-bf7d67bf2261",
@@ -23129,7 +23144,7 @@
       "description": "From ATM-IN-29 (Hakan): a tab can be **frozen**: it stays as it is, and a link followed in it (a task, a review, a document, any page) opens in a new tab, which is shown at once. Useful for a project's board kept open, pinned and frozen: no ⌘-click to remember, no going back after forgetting it.\n\n## Change\n- **The toggle:** a small snowflake beside a tab (the title bar's strip, project-focused; the sidebar's rows, tab-focused), shown on hover and kept shown while frozen, and **Freeze / Unfreeze** in a tab's right-click menu. Kept with the tab, pinned ones across restarts (ATM-807).\n- **In a frozen tab** every navigation from the page (a card, a link in text, a review link, a document link, a task page, the Back of a page that would leave) opens a new tab right of it and shows it; the frozen tab's own address and scroll stay. A ⌘-click still opens in the background, as anywhere.\n- **What isn't a link:** switching tabs; the tab's own filters, view switches (Board, List, Dependencies) and search, which change the frozen tab in place (the decision for each kind of control is the task's, said in its review); a task's details opened over the page in the project-focused layout stay over the page.\n- One place decides (`tab-actions.ts` / the navigation the pages use), so every link follows the rule.\n- **Help:** a short section on frozen tabs in the Help (`docs/help.md`, its tabs part; and its topic in the Help overhaul, ATM-881). **A hint** about it: added to the hints design (ATM-793) for when hints are built.\n\n## Tests\n- Unit: the rule for each kind of navigation in a frozen tab and an unfrozen one; freezing kept with the tab.\n- Component: the toggle in both layouts, and the right-click item.\n- e2e (`@webkit`), both layouts: freeze a board tab, click a card, a review link and a document link: each a new tab, shown; the board still there; filters change it in place.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/app-tabs.svelte.ts",
@@ -23142,7 +23157,7 @@
         "dashboard/tests/e2e/app.spec.ts"
       ],
       "created_at": "2026-12-03T17:00:24Z",
-      "updated_at": "2026-12-03T17:00:33Z",
+      "updated_at": "2026-12-03T19:30:48Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23160,7 +23175,9 @@
       ],
       "from": [
         "IN-29"
-      ]
+      ],
+      "started_at": "2026-12-03T19:30:48Z",
+      "started_by": "claude:c8e6a7cf"
     }
   ]
 }

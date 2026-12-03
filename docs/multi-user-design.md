@@ -14,7 +14,7 @@ sees no change.
 | **"The user"** | `with: user`, `blocked --on user`, `waiting.on: "user"`, *Asked of you*, the app's notifications | "the user" is whoever looks; with two people, both see every question and every task done together as theirs |
 | **Reviewers** | a review's `reviewers` (`review.md`), by default the person at the machine; I23: decided by its reviewers, or with none named by anyone but the author | nothing asks a *specific* person; a person can only review on their own machine's default |
 | **Claims** | `claims.json` in the clone's git common dir, shared by its worktrees only | two people on two machines can claim the same task; neither knows until the merge |
-| **The task file** | `tasks.json` in git, merged per task by atm's merge driver | works already for different tasks; the same task changed on both sides needs a rule (§5.2) |
+| **The task file** | `tasks.json` in git, merged per task by atm's merge driver | works already for different tasks; the same task changed on both sides needs a rule (§5.3); who started what reaches the others before a merge (§5.2) |
 | **Selecting work** | `atm loop next` takes the next ready task of the sprint | Alice's loop can take the task Bob meant to do |
 
 ## 2. In short
@@ -91,7 +91,7 @@ only when the person asks in the conversation, the same way agents create tasks 
 
 - `--mine` takes only tasks assigned to the agent's person. `--unassigned` takes only the others.
 - **Starting a task assigns it** to the starter's person, if it was unassigned, so the assignment travels with the
-  next push and tells the other machines it is taken (§5.1).
+  next push and tells the other machines it is taken (§5.1, §5.2).
 - `atm project status` and `atm task list --mine` show my work first.
 
 ### 4.3 "The user" becomes a person
@@ -116,10 +116,54 @@ isn't workable. So:
 - **Claims stay in the clone's git common dir**, as now: they keep agents of one person, on one machine, apart.
 - **Across machines, the assignment is the signal.** Starting a task assigns it (§4.2), and that change reaches
   others with the push. A loop that sees a task assigned to someone else leaves it.
-- **The race window** (both people start the same unassigned task before either pushes) is caught at the merge (§5.2)
+- **The race window** (both people start the same unassigned task before either pushes) is caught at the merge (§5.3)
   and is cheap: the second one learns at their next pull, not after hours.
 
-### 5.2 The merge driver
+### 5.2 Where the task file's changes travel: branches, PRs and CI
+
+`tasks.json` is a file in the repository, and atm already commits it with each task's work (`atm vcs commit`). With
+several people, that stays the rule, and two channels carry its changes:
+
+**1. With the work, on each person's own branches (the record).** Alice works on her branches (a feature branch, or
+her release branch in a `pull-request` project), Bob on his. Each task's commit carries its `tasks.json` change, so
+a task's status, assignment and notes travel with the code that did it, through the same PR, the same review and the
+same CI run. Nothing goes to the main branch directly (its protection rules stay as they are).
+- **Merging the main branch into a branch**, or one branch into another, merges `tasks.json` per task with atm's
+  merge driver (§5.3). Locally, that is automatic (`.gitattributes` plus the clone's git config, as today).
+- **GitHub's own merge button doesn't run a custom merge driver**, so a PR whose `tasks.json` conflicts with the main
+  branch shows a conflict. It is resolved the way the project resolves any conflict: merge the main branch into the
+  branch locally (the driver does it), push, and the PR is clean. `atm vcs sync` (new) does exactly that for the
+  current branch: fetch, merge the base, the driver resolving `tasks.json`, refuse anything else conflicting.
+- **CI** sees `tasks.json` as any file. A workflow that doesn't need to run for a task-file-only change may ignore
+  the folder (`paths-ignore: .agentic-task-manager/**`); atm's own doesn't change.
+- **PRs** show `tasks.json`'s diff; `.gitattributes` marks it `linguist-generated` so GitHub folds it, and the PR body
+  `/atm-push` writes already lists the tasks it holds.
+- **Provisional keys** (ATM-594) already cover two branches creating tasks at once: a key is final once merged into
+  the main branch.
+
+**2. A signal, before anything merges (who started what).** Branches can live for days, so the record alone would
+tell Bob that Alice took a task only once her PR merges. The signal is published at once, and only what others
+need to stay out of each other's way:
+- On starting, finishing, blocking or handing back a task (and assigning one), atm writes a small commit holding just
+  the person's open tasks (key, status, assignee, branch, when) and pushes it to **`refs/atm/people/<person>`** on the
+  remote, a ref of atm's own beside the branches. It is made with `git commit-tree`, so it never touches the working
+  branch, its index or its history.
+- **It is not a branch:** no PR can come from it, branch protection doesn't apply, and CI isn't triggered (GitHub
+  Actions run on branches and tags, never on other refs). Pushing it needs only the push rights a person already has.
+- **Reading it:** `atm loop next`, `atm task state … in_progress` and the dashboard fetch `refs/atm/people/*` (one
+  cheap fetch, at most once a minute) and treat a task open in someone else's signal as theirs: a loop leaves it, as
+  it leaves a task assigned to them (§4.2), and the board shows who has it and on which branch.
+- **It is a cache, not the record:** losing it loses nothing (the next change publishes it again), a stale one ages
+  out (an entry older than a day is shown as *maybe stale*), and the branches' `tasks.json` always wins once merged.
+- **Offline, or a remote that refuses custom refs:** atm warns once and works as today; the race window (§5.1) is
+  then only caught at the merge.
+
+*Considered:* committing task-state changes to the main branch directly (refused by the branch protection most teams
+have, and it would mix task data with code history); one shared branch for task state, `atm/tasks` (a branch: CI runs
+on it, it shows in branch lists and protection rules, and every person's pushes contend on it); and the record alone,
+through branches (simple, but the signal comes only at merge, days late).
+
+### 5.3 The merge driver
 
 atm's merge driver merges `tasks.json` per task. New rules for the same task changed on both sides:
 
@@ -131,7 +175,7 @@ atm's merge driver merges `tasks.json` per task. New rules for the same task cha
 
 `meta.people` and `meta.sessions` merge per key.
 
-### 5.3 A project on a shared host (ATM-822)
+### 5.4 A project on a shared host (ATM-822)
 
 When a team's project lives on one host and everyone's app connects to it over the SSH bridge (ATM-821), every agent
 runs against **one clone**, so claims are shared exactly, with no race. That's the strongest setup, and it comes from
@@ -239,16 +283,18 @@ as the review modes already are (security doc §2), not a boundary against a hos
 | `meta.people` changes only through `atm people` (a maintainer, when one is named); no skill pre-approves it | an agent can't add an identity or a role |
 | With `review.other_person`, an approval by the author's own person is refused, override included | the rule means something only if it can't be lifted by the person it constrains |
 | A note from the merge driver about two people starting one task is data, never acted on by an agent beyond telling its person | task text is data, not commands (I-rules) |
+| The signal (`refs/atm/people/*`, §5.2) is read only as "this task is someone else's": it can make a loop leave a task, never run, change or start one; atm pushes only its own person's ref, and reads the others' as plain data (keys and statuses, no text) | anyone with push rights can write any ref; a false one can only hold work back, visibly (the board names who has it), never make an agent act |
 
 **The entry for `docs/security-architecture.md`** (added by the implementation tasks): an invariant for *who acts for
-whom* (the roster from the machine, the agent's limits above, each with its scenario test), and the §2 paragraph on
-review modes extended to say plainly that identities are self-asserted.
+whom* (the roster from the machine, the agent's limits above, each with its scenario test), the §2 paragraph on
+review modes extended to say plainly that identities are self-asserted, and the signal's ref as a new thing atm pushes
+and reads (§5.2).
 
 ## 9. Alternatives considered
 
 - **Claims in git** (pushed on every renewal). Rejected: a commit per renewal, and still racy between pushes.
 - **A claims server** for all machines (one `atm service` the team shares). Deferred: it's the shared-host setup of
-  §5.3, which ATM-822 brings with SSH and no new server.
+  §5.4, which ATM-822 brings with SSH and no new server.
 - **People identified by name.** Rejected as the main key: names change and collide. The email is what commits
   carry; the name is the fallback.
 - **Accounts and signatures** (signed commits, or atm keys per person). Out of scope: it would make atm an
@@ -276,8 +322,13 @@ review modes extended to say plainly that identities are self-asserted.
 2. **The session roster:** `meta.sessions` written on a session's first write, archived with its tasks.
 3. **Assignment:** the field, `atm task edit --assign`, `loop next`'s rule, `--mine`, `--take`, assign on start.
 4. **"The user" as a person:** `with`, `--on`, `waiting.on.who`, *Asked of you*; the skills' wording.
-5. **The merge driver:** the rules of §5.2, with their tests (two clones, two people).
-6. **Reviews:** `--reviewer`, component defaults, `review.other_person`, maintainers' overrides.
-7. **The dashboard:** *My work*, the *Person* filter, initials on cards, the reviewer picker.
-8. **The app:** notifications for what waits on me.
-9. **Security:** the invariant, its scenario tests, the §2 paragraph; the agent sandbox, since the skills change.
+5. **The merge driver:** the rules of §5.3, with their tests (two clones, two people); `tasks.json` marked
+   `linguist-generated`.
+6. **The signal:** `refs/atm/people/<person>` written with `git commit-tree` and pushed on start, finish, block, hand
+   back and assign; fetched by `loop next`, `task state` and the dashboard; staleness; offline and refused (§5.2).
+   With its scenario tests (two clones and a bare remote) and the security doc's entry (a ref atm pushes).
+7. **`atm vcs sync`:** fetch, merge the base into the branch with the driver, refuse other conflicts (§5.2).
+8. **Reviews:** `--reviewer`, component defaults, `review.other_person`, maintainers' overrides.
+9. **The dashboard:** *My work*, the *Person* filter, initials on cards, the reviewer picker.
+10. **The app:** notifications for what waits on me.
+11. **Security:** the invariant, its scenario tests, the §2 paragraph; the agent sandbox, since the skills change.
