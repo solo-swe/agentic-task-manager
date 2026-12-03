@@ -2,12 +2,12 @@
 id = "01a238dc-e6c5-73f6-9517-47ff316f28fb"
 number = 256
 title = "The sidebar’s workspace switcher"
-status = "open"
+status = "approved"
 tasks = ["ATM-843"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T22:25:30Z
-updated = 2026-12-02T22:25:30Z
+updated = 2026-12-03T00:37:48Z
 +++
 
 The sidebar's workspace switcher, in the tab-focused layout (docs/workspaces-sidebar-design.md §4).
