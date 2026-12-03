@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 28,
+  "next": 30,
   "items": [
     {
       "id": "IN-1",
@@ -398,6 +398,50 @@
         "ATM-886"
       ],
       "decided_at": "2026-12-03T08:45:54Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-28",
+      "text": "Implement Reopen closed tab (with an undo history), Cmd/Ctrl+Shit+T as the shortkey similar to Chrome, also in menu.",
+      "state": "injected",
+      "created_at": "2026-12-03T16:53:03Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-03T17:00:33Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-03T17:00:33Z",
+          "body": "Became ATM-889 in the sprint UX Improvements: Reopen Closed Tab (⇧⌘T and the menu), from a history of closed tabs per window and workspace."
+        }
+      ],
+      "tasks": [
+        "ATM-889"
+      ],
+      "decided_at": "2026-12-03T17:00:33Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-29",
+      "text": "Can we also introduce freezing a tab, with a small snowflake toggle next to tabs. A frozen tab doesn't open links on the same tab, the tab stays the same way, and any link click (reviews, tasks, documents) open the link on a new tab and then directly jump to it. Changing tabs don't count as links. \nThis concept is very useful, in a scenario when have, for instance, each project Kanban boards open up top as frozen & pinned tabs, and then we don't need to worry about cmd+click and then go to tab separately, or forgetting cmd+click and then having to go back to tasks after you realize. \n\nwe should have a help section talking about frozen tabs concept, and we should also have a hint about this as well (when we implement showing hints).",
+      "state": "injected",
+      "created_at": "2026-12-03T16:59:02Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-03T17:00:34Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-03T17:00:34Z",
+          "body": "Became ATM-890 in the sprint UX Improvements: frozen tabs (a snowflake toggle; a frozen tab's links open in a new tab, shown), with a Help section; its hint goes into the hints design (ATM-793)."
+        }
+      ],
+      "tasks": [
+        "ATM-890"
+      ],
+      "decided_at": "2026-12-03T17:00:34Z",
       "decided_by": "claude:c8e6a7cf"
     }
   ]

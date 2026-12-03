@@ -2211,7 +2211,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 889,
+    "next_number": 891,
     "review": "async"
   },
   "tasks": [
@@ -16506,7 +16506,7 @@
         "docs/feature-hints-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-12-03T06:44:11Z",
+      "updated_at": "2026-12-03T17:00:38Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -16524,7 +16524,15 @@
           "from": "2026-12-03T06:44:11Z"
         }
       ],
-      "sprint": "UX Improvements"
+      "sprint": "UX Improvements",
+      "notes": [
+        {
+          "at": "2026-12-03T17:00:38Z",
+          "kind": "note",
+          "text": "Another first hint (ATM-IN-29, ATM-890): a tab can be frozen (the snowflake beside it), so its links open in a new tab and it stays as it is, e.g. a project’s board pinned and frozen.",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5396c752cb46",
@@ -22938,7 +22946,7 @@
         "docs/levels-design.md"
       ],
       "created_at": "2026-12-03T10:22:57Z",
-      "updated_at": "2026-12-03T10:24:05Z",
+      "updated_at": "2026-12-03T10:29:15Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22960,7 +22968,7 @@
       ],
       "started_at": "2026-12-03T10:23:19Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "239e9b44ec2b0c693f84f2d271fcc011fd67f214",
+      "commit": "cfd1308c1e56bad8319ee3f4317ea61be5fa1f3d",
       "code_reviews": [
         {
           "id": "01a23b6e-c5df-774f-ab5d-306231eedb8c",
@@ -22976,6 +22984,91 @@
           "text": "CR-267: Levels design: atm opens up with what a user uses",
           "by": "claude:c8e6a7cf"
         }
+      ]
+    },
+    {
+      "id": "01a23cd9-9ec5-7201-8b29-bf7c0553b527",
+      "name": "Reopen a closed tab (⇧⌘T), from a history of closed tabs, in the app",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "app"
+      ],
+      "description": "From ATM-IN-28 (Hakan): reopen the tab closed last, as Chrome does, with ⇧⌘T (Ctrl+Shift+T elsewhere) and from the menu.\n\n## Change\n- **A history of closed tabs**, per window and workspace (tabs are per workspace, ATM-842): each tab closed (×, ⌘W, Close Other Tabs, a project removed from a workspace) is kept with its address, its own Back and Forward history and whether it was pinned, the latest first, up to 25.\n- **Reopen Closed Tab** (⇧⌘T, and the app's menu next to Close Tab): reopens the last one where it was in the order (pinned again if it was), shows it, and takes it off the history; again for the one before. Nothing to reopen: the item is off.\n- Tabs closed when the app quits aren't in it (pinned ones come back anyway, ATM-807); a workspace switch keeps each workspace's own.\n- Both layouts; the tab-focused sidebar's rows too.\n\n## Tests\n- Unit: the history's order, its limit, per workspace, what a reopened tab gets back (address, history, pinned, place).\n- The menu's item and shortcut (menu.rs tests).\n- e2e in both layouts: close two tabs, ⇧⌘T twice brings them back in order with their Back history; Close Other Tabs then ⇧⌘T.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/app-tabs.svelte.ts",
+        "dashboard/src/lib/tab-actions.ts",
+        "app/src-tauri/src/menu.rs",
+        "dashboard/tests/e2e/app.spec.ts"
+      ],
+      "created_at": "2026-12-03T17:00:24Z",
+      "updated_at": "2026-12-03T17:00:33Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "UX Improvements",
+          "from": "2026-12-03T17:00:24Z"
+        }
+      ],
+      "sprint": "UX Improvements",
+      "review": "async",
+      "number": 889,
+      "components": [
+        "dashboard"
+      ],
+      "from": [
+        "IN-28"
+      ]
+    },
+    {
+      "id": "01a23cd9-9ec5-7201-8b29-bf7d67bf2261",
+      "name": "Frozen tabs: a snowflake toggle keeps a tab where it is; its links open in a new tab, shown",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "app"
+      ],
+      "description": "From ATM-IN-29 (Hakan): a tab can be **frozen**: it stays as it is, and a link followed in it (a task, a review, a document, any page) opens in a new tab, which is shown at once. Useful for a project's board kept open, pinned and frozen: no ⌘-click to remember, no going back after forgetting it.\n\n## Change\n- **The toggle:** a small snowflake beside a tab (the title bar's strip, project-focused; the sidebar's rows, tab-focused), shown on hover and kept shown while frozen, and **Freeze / Unfreeze** in a tab's right-click menu. Kept with the tab, pinned ones across restarts (ATM-807).\n- **In a frozen tab** every navigation from the page (a card, a link in text, a review link, a document link, a task page, the Back of a page that would leave) opens a new tab right of it and shows it; the frozen tab's own address and scroll stay. A ⌘-click still opens in the background, as anywhere.\n- **What isn't a link:** switching tabs; the tab's own filters, view switches (Board, List, Dependencies) and search, which change the frozen tab in place (the decision for each kind of control is the task's, said in its review); a task's details opened over the page in the project-focused layout stay over the page.\n- One place decides (`tab-actions.ts` / the navigation the pages use), so every link follows the rule.\n- **Help:** a short section on frozen tabs in the Help (`docs/help.md`, its tabs part; and its topic in the Help overhaul, ATM-881). **A hint** about it: added to the hints design (ATM-793) for when hints are built.\n\n## Tests\n- Unit: the rule for each kind of navigation in a frozen tab and an unfrozen one; freezing kept with the tab.\n- Component: the toggle in both layouts, and the right-click item.\n- e2e (`@webkit`), both layouts: freeze a board tab, click a card, a review link and a document link: each a new tab, shown; the board still there; filters change it in place.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/app-tabs.svelte.ts",
+        "dashboard/src/lib/tab-actions.ts",
+        "dashboard/src/lib/navigation.ts",
+        "dashboard/src/lib/context-menus.ts",
+        "dashboard/src/lib/shell/AppTitleBar.svelte",
+        "dashboard/src/lib/shell/Sidebar.svelte",
+        "docs/help.md",
+        "dashboard/tests/e2e/app.spec.ts"
+      ],
+      "created_at": "2026-12-03T17:00:24Z",
+      "updated_at": "2026-12-03T17:00:33Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "UX Improvements",
+          "from": "2026-12-03T17:00:24Z"
+        }
+      ],
+      "sprint": "UX Improvements",
+      "review": "async",
+      "number": 890,
+      "components": [
+        "dashboard",
+        "docs"
+      ],
+      "from": [
+        "IN-29"
       ]
     }
   ]
