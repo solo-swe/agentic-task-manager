@@ -8,25 +8,39 @@
 </script>
 
 <script lang="ts">
-  // A workspace's mark (docs/workspaces-sidebar-design.md §4.1, ATM-846): its emoji, or its name's initial, on its color
-  // (a neutral one without). The title bar's switcher shows it; the sidebar's (ATM-843) can too. Text only: an emoji
-  // or a letter, never markup.
+  // A workspace's mark (docs/workspaces-sidebar-design.md §4.1, ATM-846, ATM-885): its icon, a Lucide line icon drawn
+  // in its color, or its name's initial, on its color (a neutral one without). The switchers and the Workspaces screen
+  // show it. Drawn from the page's own icons (workspaces/workspace-icons.ts) as elements, never markup; an icon that
+  // isn't one of them (an emoji from before) shows the initial.
   import { workspaceColor } from '../project-colors';
+  import { workspaceIcon } from '../workspaces/workspace-icons';
 
   let { workspace, size = 18 }: { workspace: WorkspaceEntry; size?: number } = $props();
 
   const color = $derived(workspaceColor(workspace.color));
-  /** The emoji, else the name's first letter, in capitals */
-  const mark = $derived(workspace.icon || [...workspaceName(workspace)][0]?.toUpperCase() || '?');
+  const icon = $derived(workspaceIcon(workspace.icon));
+  /** The name's first letter, in capitals */
+  const initial = $derived([...workspaceName(workspace)][0]?.toUpperCase() || '?');
 </script>
 
 <span
   class="workspace-mark"
-  class:emoji={!!workspace.icon}
+  class:drawn={!!icon}
   data-color={workspace.color ?? null}
+  data-icon={icon ? workspace.icon : null}
   style:--mark-color={color}
   style:--mark-size="{size}px"
-  aria-hidden="true">{mark}</span
+  aria-hidden="true"
+  >{#if icon}<svg
+      class="workspace-mark-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      >{#each icon as [tag, attrs], i (i)}<svelte:element this={tag} {...attrs} />{/each}</svg
+    >{:else}{initial}{/if}</span
 >
 
 <style>
@@ -45,7 +59,9 @@
     line-height: 1;
     width: var(--mark-size);
   }
-  .workspace-mark.emoji {
-    font-size: calc(var(--mark-size) * 0.7);
+  /* The icon's lines in the workspace's color, inside the mark's frame */
+  .workspace-mark-icon {
+    height: 66%;
+    width: 66%;
   }
 </style>

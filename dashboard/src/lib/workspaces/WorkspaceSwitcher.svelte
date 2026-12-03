@@ -1,6 +1,6 @@
 <script lang="ts">
   // The sidebar's workspace switcher in the tab-focused layout (ATM-843, docs/workspaces-sidebar-design.md §4): a row of
-  // marks at the sidebar's bottom, one per workspace in their order (its emoji, or its initial on its color), the
+  // marks at the sidebar's bottom, one per workspace in their order (its icon, or its initial on its color; the others dimmed, ATM-885), the
   // current one filled, its name and project count under the row. Pointing at a mark names it and says what waits on
   // the user there. A click switches to it (the window shows that workspace's tabs, ATM-842); `+` opens the Workspaces
   // screen on a new one; those that don't fit are in `⋯`. A right-click is the app's own menu (ATM-884): Edit
@@ -159,6 +159,14 @@
   }
   .sidebar-workspace:hover {
     background: var(--surface);
+  }
+  /* The other workspaces' marks, slightly dimmed (ATM-885); at full strength when pointed at or focused */
+  .sidebar-workspace[data-id]:not(.current) :global(.workspace-mark) {
+    opacity: 0.55;
+    transition: opacity 0.12s;
+  }
+  .sidebar-workspace[data-id]:not(.current):is(:hover, :focus-visible) :global(.workspace-mark) {
+    opacity: 1;
   }
   /* The current one, filled */
   .sidebar-workspace.current {

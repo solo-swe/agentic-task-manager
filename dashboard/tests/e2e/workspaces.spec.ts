@@ -48,18 +48,15 @@ test.describe('workspaces', () => {
     await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${tasksServer.projectId}(\\?|$)`));
   });
 
-  // ATM-846: each workspace by its mark (its emoji, else its initial, on its color) and its name
-  test('the switcher shows each workspace’s emoji or initial, its color and its name', async ({
-    page,
-    tasksServer,
-  }) => {
+  // ATM-846: each workspace by its mark (its icon, ATM-885, else its initial, on its color) and its name
+  test('the switcher shows each workspace’s icon or initial, its color and its name', async ({ page, tasksServer }) => {
     tasksServer.workspaces(['work', 'home']);
     await page.route('**/api/v2/workspaces', (route) =>
       route.fulfill({
         json: {
           workspaces: [
             { id: 'default', projects: 1 },
-            { id: 'work', projects: 0, name: 'Work', icon: '💼', color: 'blue' },
+            { id: 'work', projects: 0, name: 'Work', icon: 'briefcase', color: 'blue' },
             { id: 'home', projects: 0, name: 'Home', color: 'green' },
           ],
           recent: 'default',
@@ -71,7 +68,8 @@ test.describe('workspaces', () => {
     await page.locator('#workspace-selector').click();
     const option = (id: string) => page.locator(`.workspace-option[data-id="${id}"]`);
     await expect(option('work').locator('.workspace-option-name')).toHaveText('Work');
-    await expect(option('work').locator('.workspace-mark')).toHaveText('💼');
+    await expect(option('work').locator('.workspace-mark svg')).toBeVisible();
+    await expect(option('work').locator('.workspace-mark')).toHaveAttribute('data-icon', 'briefcase');
     await expect(option('home').locator('.workspace-mark')).toHaveText('H');
     await expect(option('default').locator('.workspace-mark')).toHaveText('D');
     // Its color: the palette's, not the neutral one the default has

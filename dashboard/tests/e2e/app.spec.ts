@@ -2280,6 +2280,50 @@ test.describe('the dashboard in the atm app', () => {
     },
   );
 
+  // ATM-885 (inbox IN-24): a workspace's icon is a Lucide one, picked on the Workspaces screen, drawn in its color; in
+  // the switcher the others are dimmed
+  test(
+    'tab-focused, an icon picked on the Workspaces screen shows in the sidebar’s switcher, the other workspaces dimmed',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await tasksServer.asApp({ layout: 'tab' });
+      tasksServer.use('standard');
+      tasksServer.workspaces(['work']);
+      tasksServer.workspaceLooks.set('work', { name: 'Work', color: 'blue' });
+      tasksServer.restoredTabs = { addresses: ['/workspaces?w=work'], active: 0, workspace: 'default' };
+      await page.goto('/');
+      await page.locator('#workspace-look-trigger').click();
+      const menu = page.locator('#workspace-look-menu');
+      await expect(menu.locator('.workspace-icon-choice')).toHaveCount(101);
+      // Each drawn in the workspace's color, as it will show
+      const blue = await menu.locator('[data-icon="rocket"]').evaluate((el) => getComputedStyle(el).color);
+      await menu.locator('[data-icon="rocket"]').click();
+      await expect
+        .poll(() => tasksServer.workspaceChanges.at(-1))
+        .toMatchObject({
+          method: 'edit_workspace',
+          path: 'work',
+          body: { icon: 'rocket' },
+        });
+      await page.keyboard.press('Escape');
+      // In the sidebar's switcher: its icon, in its color, dimmed as it isn't the current one; the current at full
+      const row = page.locator('#sidebar-workspaces');
+      const work = row.locator('.sidebar-workspace[data-id="work"] .workspace-mark');
+      await expect(work).toHaveAttribute('data-icon', 'rocket');
+      await expect(work.locator('svg')).toBeVisible();
+      expect(await work.evaluate((el) => getComputedStyle(el).color)).toBe(blue);
+      const opacity = (id: string) =>
+        row
+          .locator(`.sidebar-workspace[data-id="${id}"] .workspace-mark`)
+          .evaluate((el) => Number(getComputedStyle(el).opacity));
+      await expect.poll(() => opacity('work')).toBeLessThan(0.7);
+      expect(await opacity('default')).toBe(1);
+      // Pointed at: at full strength
+      await row.locator('.sidebar-workspace[data-id="work"]').hover();
+      await expect.poll(() => opacity('work')).toBe(1);
+    },
+  );
+
   test(
     'a project’s right-click: Add to workspace ▸, Move to ▸, Remove from… (ATM-845)',
     { tag: '@webkit' },

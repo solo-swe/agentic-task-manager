@@ -355,7 +355,7 @@ mod tests {
         let new = NewWorkspace {
             id: "home".into(),
             name: Some("Home".into()),
-            icon: Some("🏠".into()),
+            icon: Some("house".into()),
             color: None,
         };
         let moved = WorkspaceChange {
@@ -369,7 +369,7 @@ mod tests {
             (
                 "POST",
                 "/api/v2/workspaces",
-                json!({"id": "home", "name": "Home", "icon": "🏠"}),
+                json!({"id": "home", "name": "Home", "icon": "house"}),
                 StatusCode::CREATED,
                 json!({"workspace": "home", "created": true}),
                 Call::CreateWorkspace(new),

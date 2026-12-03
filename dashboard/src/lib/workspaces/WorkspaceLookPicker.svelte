@@ -1,12 +1,13 @@
 <script lang="ts">
   // A workspace's mark on the Workspaces screen (ATM-844), a button: a click shows its colors and icons, and a click on
   // one picks it (`onpick`), the menu staying open for the other. Its initial is the mark without an icon; no color
-  // shows it neutral.
+  // shows it neutral. The icons (ATM-885): every workspace icon, Lucide's, in a scrolling grid, each drawn in the
+  // workspace's color, so the choice shows as it will look.
   import { Popover } from 'bits-ui';
   import type { WorkspaceEntry } from '../load';
   import { WORKSPACE_COLORS, workspaceColor } from '../project-colors';
   import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
-  import { WORKSPACE_ICONS } from '../workspace-screen';
+  import { iconLabel, WORKSPACE_ICONS } from './workspace-icons';
 
   let {
     workspace,
@@ -61,22 +62,38 @@
               {/each}
             </div>
             <span class="menu-label">Icon</span>
-            <div class="workspace-icons" role="group" aria-label="Icon">
+            <div
+              class="workspace-icons"
+              role="group"
+              aria-label="Icon"
+              style:--icon-color={workspaceColor(workspace.color) ?? 'var(--text)'}
+            >
               <button
                 class="workspace-icon-choice initial"
                 data-icon=""
                 aria-label="Its initial"
                 title="Its initial"
-                aria-pressed={!workspace.icon}
+                aria-pressed={!WORKSPACE_ICONS.has(workspace.icon ?? '')}
                 onclick={() => onpick({ icon: '' })}>{initial}</button
               >
-              {#each WORKSPACE_ICONS as icon (icon)}
+              {#each WORKSPACE_ICONS as [name, drawing] (name)}
                 <button
                   class="workspace-icon-choice"
-                  data-icon={icon}
-                  aria-label={icon}
-                  aria-pressed={workspace.icon === icon}
-                  onclick={() => onpick({ icon })}>{icon}</button
+                  data-icon={name}
+                  aria-label={iconLabel(name)}
+                  title={iconLabel(name)}
+                  aria-pressed={workspace.icon === name}
+                  onclick={() => onpick({ icon: name })}
+                  ><svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                    >{#each drawing as [tag, attrs], i (i)}<svelte:element this={tag} {...attrs} />{/each}</svg
+                  ></button
                 >
               {/each}
             </div>
@@ -103,7 +120,7 @@
   /* Placed by Bits UI's wrapper under its button */
   .workspace-look-menu {
     position: static;
-    width: 280px;
+    width: 320px;
   }
   .workspace-swatches,
   .workspace-icons {
@@ -113,8 +130,12 @@
   .workspace-swatches {
     grid-template-columns: repeat(9, 1fr);
   }
+  /* Every icon (ATM-885): ten a row, scrolling past about six rows */
   .workspace-icons {
-    grid-template-columns: repeat(7, 1fr);
+    grid-template-columns: repeat(10, 1fr);
+    max-height: 200px;
+    overflow-y: auto;
+    padding-right: var(--space-1);
   }
   .workspace-swatch {
     aspect-ratio: 1;
@@ -139,15 +160,21 @@
     outline: 2px solid var(--accent);
   }
   .workspace-icon-choice {
+    align-items: center;
     aspect-ratio: 1;
     background: none;
     border: 1px solid transparent;
     border-radius: var(--radius-md);
-    color: var(--text);
+    color: var(--icon-color);
     cursor: pointer;
-    font-size: var(--text-xl);
+    display: inline-flex;
+    justify-content: center;
     line-height: 1;
     padding: 0;
+  }
+  .workspace-icon-choice svg {
+    height: 18px;
+    width: 18px;
   }
   .workspace-icon-choice.initial {
     font-size: var(--text-sm);

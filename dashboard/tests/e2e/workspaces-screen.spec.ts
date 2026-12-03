@@ -18,7 +18,7 @@ test.describe('the Workspaces screen', () => {
     await name.fill('Side projects');
     // Its icon by a click on its mark, then on one
     await page.locator('#workspace-draft-look-trigger').click();
-    await page.locator('#workspace-draft-look-menu [data-icon="🧪"]').click();
+    await page.locator('#workspace-draft-look-menu [data-icon="flask-conical"]').click();
     await page.keyboard.press('Escape');
     await page.locator('.workspace-pick').first().click();
     await page.locator('#workspace-draft-create').click();
@@ -26,7 +26,11 @@ test.describe('the Workspaces screen', () => {
     const sent = tasksServer.workspaceChanges.map((c) => [c.method, c.path, c.body]);
     expect(sent).toEqual([
       // The first color no workspace has: none has one here
-      ['POST', '/api/v2/workspaces', { id: 'side-projects', name: 'Side projects', color: 'green', icon: '🧪' }],
+      [
+        'POST',
+        '/api/v2/workspaces',
+        { id: 'side-projects', name: 'Side projects', color: 'green', icon: 'flask-conical' },
+      ],
       ['POST', '/api/v2/workspaces/side-projects/projects', { workspace: 'default', project: tasksServer.projectId }],
     ]);
     expect(tasksServer.workspaceChanges.every((c) => !!c.session)).toBe(true);

@@ -1643,8 +1643,9 @@ reference as before (I11). No route, command or path is added; no agent reads it
 workspaces.** Seven commands (and `choose_folder`, below), in the main window's capability only and refused from any other page (I25, I27), each
 the atm-lib call `atm workspace`'s command of the same work makes, as the user, on their action in the page:
 `create_workspace(workspace, look)` (an ID checked as a file name; a taken one is `Conflict`; a look atm-lib refuses
-leaves no workspace behind), `edit_workspace(workspace, edit)` (name, icon, color, order: one emoji, one of the
-project colors, `before` an existing workspace), `delete_workspace` (never `default`), `add_workspace_project`,
+leaves no workspace behind), `edit_workspace(workspace, edit)` (name, icon, color, order: one of the workspace
+icons, Lucide names on atm's fixed list (ATM-885; the page draws them from its own bundled data, never from the
+file), one of the project colors, `before` an existing workspace), `delete_workspace` (never `default`), `add_workspace_project`,
 `set_up_workspace_project`, `remove_workspace_project` (a project listed in that workspace, by its ID) and
 `prune_workspace`. Their arguments are read with `deny_unknown_fields`. What changes is the state folder's workspace
 files, under its lock, and for one command a project's folder:

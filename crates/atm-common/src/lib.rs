@@ -24,6 +24,7 @@ pub mod sprint_names;
 pub mod subscription;
 pub mod time;
 pub mod vocabulary;
+pub mod workspace_icons;
 
 pub use error::{Error, Result};
 pub use ids::TaskId;

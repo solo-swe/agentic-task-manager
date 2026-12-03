@@ -22463,7 +22463,7 @@
         "docs/help-overhaul-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-03T09:25:57Z",
+      "updated_at": "2026-12-03T10:02:48Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "number": 881,
@@ -22479,7 +22479,7 @@
       "sprint": "UX Improvements",
       "started_at": "2026-12-03T09:24:29Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "a0d2c6ad470bee33bdaff7cf8b6add589ed3c9aa",
+      "commit": "a700b11cc40630892995adf3867e182acadb8cb4",
       "code_reviews": [
         {
           "id": "01a23b39-8ba5-7303-9e67-2735749cea4a",

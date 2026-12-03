@@ -173,7 +173,8 @@ export interface WorkspaceEntry {
   id: string;
   /** How many projects it lists */
   projects: number;
-  /** How it looks, when set (ATM-839): the name it shows, one emoji, one of the project colors by name */
+  /** How it looks, when set (ATM-839): the name it shows, one of the workspace icons (a Lucide name, ATM-885), one of
+   * the project colors by name */
   name?: string;
   icon?: string;
   color?: string;

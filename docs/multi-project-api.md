@@ -708,7 +708,9 @@ into the `default` workspace (ADR-003 §1).
 - An unreadable file is renamed to `default.json.damaged-<UTC time, e.g. 20261025T215138Z>` and replaced by an empty
   registry.
 - Every workspace's file (`workspaces/<id>.json`, `default.json` too) may say how it looks (ATM-839): `name` (its
-  name as shown, 1 to 64 characters; the ID stays), `icon` (one emoji) and `color` (`green`, `blue`, `purple`,
+  name as shown, 1 to 64 characters; the ID stays), `icon` (one of the workspace icons, Lucide's names in
+  `crates/atm-common/schema/workspace-icons.json`, ATM-885; an icon not among them, an emoji from before, isn't given
+  and the workspace shows its initial) and `color` (`green`, `blue`, `purple`,
   `orange`, `pink`, `cyan`, `yellow` or `red`, the projects' palette), each only when set (`atm workspace edit`).
 - **`workspaces/.order.json`** is the workspaces' order (`{"version": 1, "order": [ids]}`, `atm workspace move`); its
   name starts with `.`, so it is never a workspace. A workspace it doesn't list follows those it does; a rename keeps

@@ -82,7 +82,7 @@ impl Workspaces {
         json!({"workspaces": list, "recent": self.recent()})
     }
 
-    /// Change how workspace `id` looks (ATM-839): each of `name`, `icon` (one emoji) and `color` (one of
+    /// Change how workspace `id` looks (ATM-839): each of `name`, `icon` (a Lucide name, ATM-885) and `color` (one of
     /// [`atm_db::registry::WORKSPACE_COLORS`]) given is set, or cleared when empty. `{workspace, name?, icon?, color?}`.
     ///
     /// # Errors
@@ -725,7 +725,7 @@ pub struct NewWorkspace {
     /// The name it shows.
     #[serde(default)]
     pub name: Option<String>,
-    /// One emoji.
+    /// One of the workspace icons, a Lucide name (ATM-885).
     #[serde(default)]
     pub icon: Option<String>,
     /// One of the project colors.
@@ -740,7 +740,7 @@ pub struct NewWorkspace {
 pub struct WorkspaceChange {
     /// The name it shows.
     pub name: Option<String>,
-    /// One emoji.
+    /// One of the workspace icons, a Lucide name (ATM-885).
     pub icon: Option<String>,
     /// One of the project colors.
     pub color: Option<String>,
@@ -1398,12 +1398,12 @@ mod tests {
         let new = |id: &str, color: Option<&str>| NewWorkspace {
             id: id.into(),
             name: Some("Home".into()),
-            icon: Some("🏠".into()),
+            icon: Some("house".into()),
             color: color.map(String::from),
         };
         assert_eq!(
             workspaces.create_with(&new("home", Some("green"))).unwrap(),
-            json!({"workspace": "home", "created": true, "name": "Home", "icon": "🏠", "color": "green"})
+            json!({"workspace": "home", "created": true, "name": "Home", "icon": "house", "color": "green"})
         );
         assert!(matches!(
             workspaces.create_with(&new("home", None)),

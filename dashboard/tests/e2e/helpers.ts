@@ -1710,6 +1710,26 @@ export class TasksServer {
           ? { ok: answer }
           : { error: { kind: 'not_found', message: 'error' in answer ? answer.error : 'refused' } };
       }
+      // A workspace made, changed or deleted in the app (ATM-885's specs pick an icon there), as its route is
+      case 'create_workspace':
+      case 'edit_workspace':
+      case 'delete_workspace': {
+        const w = String(args.workspace ?? '');
+        const given = (command === 'create_workspace' ? args.look : args.edit) as Record<string, unknown> | undefined;
+        this.workspaceChanges.push({ method: command, path: w, body: given ?? {}, session: undefined });
+        const [status, answer] =
+          command === 'create_workspace'
+            ? this.changeWorkspaces('POST', undefined, undefined, { id: w, ...given })
+            : this.changeWorkspaces(command === 'edit_workspace' ? 'PATCH' : 'DELETE', w, undefined, given ?? {});
+        return status < 300
+          ? { ok: answer }
+          : {
+              error: {
+                kind: status === 409 ? 'conflict' : 'not_found',
+                message: 'error' in answer ? answer.error : 'refused',
+              },
+            };
+      }
       default:
         return { error: { kind: 'not_found', message: `no command ${command}` } };
     }

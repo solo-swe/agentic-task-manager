@@ -169,7 +169,7 @@ describe('loadWorkspaces', () => {
       answer({
         workspaces: [
           { id: 'default', projects: 1 },
-          { id: 'work', projects: 2, name: 'Work', icon: '💼', color: 'blue' },
+          { id: 'work', projects: 2, name: 'Work', icon: 'briefcase', color: 'blue' },
           { id: 'odd', projects: 0, name: 7, icon: '', color: { evil: true } },
         ],
         recent: 'work',
@@ -177,7 +177,7 @@ describe('loadWorkspaces', () => {
     );
     expect(workspaces).toEqual([
       { id: 'default', projects: 1 },
-      { id: 'work', projects: 2, name: 'Work', icon: '💼', color: 'blue' },
+      { id: 'work', projects: 2, name: 'Work', icon: 'briefcase', color: 'blue' },
       { id: 'odd', projects: 0 },
     ]);
   });

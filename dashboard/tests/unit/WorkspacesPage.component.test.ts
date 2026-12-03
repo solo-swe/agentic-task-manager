@@ -35,7 +35,7 @@ describe('WorkspacesPage', () => {
   beforeEach(() => {
     dashboard.workspaces = [
       { id: 'default', projects: 2 },
-      { id: 'work', projects: 2, name: 'Work', icon: '💼', color: 'blue' },
+      { id: 'work', projects: 2, name: 'Work', icon: 'briefcase', color: 'blue' },
     ];
     dashboard.workspace = 'default';
     api.members = {
@@ -119,15 +119,33 @@ describe('WorkspacesPage', () => {
       return found!;
     });
     expect(menu.querySelector('.workspace-swatch[data-color="blue"]')).toHaveAttribute('aria-pressed', 'true');
-    expect(menu.querySelector('.workspace-icon-choice[data-icon="💼"]')).toHaveAttribute('aria-pressed', 'true');
+    expect(menu.querySelector('.workspace-icon-choice[data-icon="briefcase"]')).toHaveAttribute('aria-pressed', 'true');
+    // ATM-885: every workspace icon, drawn, named for people, in the workspace's color; its initial first
+    const choices = [...menu.querySelectorAll<HTMLElement>('.workspace-icon-choice')];
+    expect(choices).toHaveLength(101);
+    expect(choices[0].dataset.icon).toBe('');
+    expect(choices.slice(1).every((c) => c.querySelector('svg'))).toBe(true);
+    expect(menu.querySelector('.workspace-icon-choice[data-icon="building-2"]')).toHaveAttribute('title', 'Building 2');
+    expect(menu.querySelector<HTMLElement>('.workspace-icons')!.style.getPropertyValue('--icon-color')).toBe(
+      'var(--accent)',
+    );
     await fireEvent.click(menu.querySelector('.workspace-swatch[data-color=""]')!);
-    await fireEvent.click(menu.querySelector('.workspace-icon-choice[data-icon="🚀"]')!);
+    await fireEvent.click(menu.querySelector('.workspace-icon-choice[data-icon="rocket"]')!);
     await fireEvent.click(menu.querySelector('.workspace-icon-choice[data-icon=""]')!);
     expect(api.editWorkspace.mock.calls).toEqual([
       ['work', { color: '' }],
-      ['work', { icon: '🚀' }],
+      ['work', { icon: 'rocket' }],
       ['work', { icon: '' }],
     ]);
+  });
+
+  it('an icon from before ATM-885 (an emoji) counts as none: its initial is the one picked', async () => {
+    dashboard.workspaces = dashboard.workspaces.map((w) => (w.id === 'work' ? { ...w, icon: '💼' } : w));
+    const { container } = show();
+    expect(container.querySelector('#workspace-look-trigger .workspace-mark')).toHaveTextContent('W');
+    await fireEvent.click(container.querySelector('#workspace-look-trigger')!);
+    const menu = await waitFor(() => document.querySelector<HTMLElement>('#workspace-look-menu')!);
+    expect(menu.querySelector('.workspace-icon-choice[data-icon=""]')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('removes a project after asking, saying its folder and tasks stay', async () => {
@@ -296,7 +314,7 @@ describe('WorkspacesPage: a new workspace', () => {
     await fireEvent.input(container.querySelector('#workspace-draft-name')!, { target: { value: 'Side projects' } });
     await fireEvent.click(container.querySelector('#workspace-draft-look-trigger')!);
     await waitFor(() => expect(document.querySelector('#workspace-draft-look-menu')).not.toBeNull());
-    await fireEvent.click(document.querySelector('#workspace-draft-look-menu [data-icon="🧪"]')!);
+    await fireEvent.click(document.querySelector('#workspace-draft-look-menu [data-icon="flask-conical"]')!);
     await fireEvent.click(document.querySelector('#workspace-draft-look-menu [data-color="pink"]')!);
     await waitFor(() => expect(container.querySelectorAll('.workspace-pick')).toHaveLength(1));
     const card = container.querySelector('.workspace-pick')!;
@@ -308,7 +326,7 @@ describe('WorkspacesPage: a new workspace', () => {
     expect(api.createWorkspace).toHaveBeenCalledWith('side-projects', {
       name: 'Side projects',
       color: 'pink',
-      icon: '🧪',
+      icon: 'flask-conical',
     });
     expect(api.addKnownProject).toHaveBeenCalledWith('side-projects', 'default', 'a');
   });

@@ -738,7 +738,8 @@ impl FileRegistry {
     }
 
     /// How the workspace looks (ATM-839, docs/workspaces-sidebar-design.md §4.1): `{name, icon, color}` from its file,
-    /// each only when set. A workspace without them shows its ID and initial on a neutral color.
+    /// each only when set. A workspace without them shows its ID and initial on a neutral color. An icon that isn't one
+    /// of the workspace icons (an emoji from before ATM-885) isn't given: it shows its initial.
     #[must_use]
     pub fn look(&self) -> Map<String, Value> {
         let registry = read_json(&self.file()).unwrap_or(Value::Null);
@@ -748,6 +749,9 @@ impl FileRegistry {
                 registry
                     .get(*field)
                     .and_then(Value::as_str)
+                    .filter(|v| {
+                        *field != "icon" || atm_common::workspace_icons::is_workspace_icon(v)
+                    })
                     .map(|v| ((*field).to_string(), json!(v)))
             })
             .collect()
@@ -758,7 +762,8 @@ impl FileRegistry {
     ///
     /// # Errors
     /// No such workspace, a name that isn't one (empty is clearing; over 64 characters, or a control character), an
-    /// icon that isn't one emoji, a color that isn't one of [`WORKSPACE_COLORS`], the state folder's lock or the file.
+    /// icon that isn't one of the workspace icons, a color that isn't one of [`WORKSPACE_COLORS`], the state folder's
+    /// lock or the file.
     pub fn edit_look(
         &self,
         name: Option<&str>,
@@ -819,16 +824,12 @@ fn check_workspace_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-/// One emoji, as the switcher shows it: at most 10 characters (a flag is 2, a family with joiners up to about 8), none
-/// of them a letter, a digit, a space or a control character from ASCII, and at least one outside ASCII.
+/// One of the workspace icons (ATM-885: Lucide's, by name, `atm_common::workspace_icons`).
 fn check_workspace_icon(icon: &str) -> Result<()> {
-    let count = icon.chars().count();
-    let plain = icon
-        .chars()
-        .any(|c| c.is_ascii_alphanumeric() || c.is_whitespace() || c.is_control());
-    if count == 0 || count > 10 || plain || icon.is_ascii() {
+    if !atm_common::workspace_icons::is_workspace_icon(icon) {
         return Err(Error::Invalid(format!(
-            "{icon:?} isn't one emoji (the workspace's icon)"
+            "{icon:?} isn't a workspace icon: one of the Lucide names the Workspaces screen offers, such as \
+             briefcase, house or rocket"
         )));
     }
     Ok(())

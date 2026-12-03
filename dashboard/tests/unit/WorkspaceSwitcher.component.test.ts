@@ -17,7 +17,7 @@ vi.mock('../../src/lib/workspaces/switcher', async (actual) => ({
   waitingIn: vi.fn(async (id: string) => waiting.counts[id] ?? 0),
 }));
 
-const WORK: WorkspaceEntry = { id: 'work', projects: 4, name: 'Work', icon: '💼', color: 'blue' };
+const WORK: WorkspaceEntry = { id: 'work', projects: 4, name: 'Work', icon: 'briefcase', color: 'blue' };
 const HOME: WorkspaceEntry = { id: 'home', projects: 1, name: 'Home', color: 'green' };
 /** The switcher, with room for `places` marks */
 const show = (places = 8) => render(WorkspaceSwitcher, { width: places * MARK_STEP });
@@ -51,10 +51,12 @@ describe('WorkspaceSwitcher', () => {
     expect(container.querySelector('#sidebar-workspace-new')).not.toBeNull();
   });
 
-  it('a mark is its emoji, or its name’s initial on its color', () => {
+  it('a mark is its icon, drawn in its color (ATM-885), or its name’s initial on its color', () => {
     const { container } = show();
     const mark = (id: string) => container.querySelector(`.sidebar-workspace[data-id="${id}"] .workspace-mark`)!;
-    expect(mark('work')).toHaveTextContent('💼');
+    expect(mark('work')).toHaveAttribute('data-icon', 'briefcase');
+    expect(mark('work').querySelector('svg')).toHaveAttribute('stroke', 'currentColor');
+    expect(mark('work')).toHaveAttribute('style', expect.stringContaining('--mark-color: var(--accent)'));
     expect(mark('home')).toHaveTextContent('H');
     expect(mark('home')).toHaveAttribute('data-color', 'green');
     expect(mark('default')).toHaveTextContent('D');
