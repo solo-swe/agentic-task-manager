@@ -22517,13 +22517,15 @@
       "description": "Asked by Hakan: improve what a user meets the first time they open atm (the app, or the dashboard in a browser), with a guided tour.\n\n## To design first\n- **The first run:**\n  - what a user sees with no projects, one project, or many;\n  - in the app, the layout choice and Connect your agents;\n  - how the first project gets in (a folder in the app; `atm db init`, or an agent's skill, from the command line).\n- **The tour:**\n  - a few steps that point at the real UI: the project chooser or New Tab, the board, a task's details, what needs you, code reviews, the Workspaces menu, Help;\n  - skippable, resumable, and offered again from Help;\n  - a different path for each layout, and for the webapp.\n- **Where it is kept:**\n  - that it was seen, per user, with the app's settings;\n  - a new version can point at what's new without replaying the tour.\n- **Accessibility:** focus moves to each step, Escape ends it, and it works with reduced motion.\n- **Whether a library is needed:** none is added without Hakan's approval. Bits UI's popovers may be enough.\n\nWrite this as a short design (`docs/oobe-design.md`) with wireframes, for Hakan's review, then split the build into tasks.\n\n## Tests\nThe design's review. The tasks it becomes carry component and e2e tests for each step, skipping, resuming and the seen flag, in both layouts and the webapp.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
-      "dependencies": [],
+      "status": "todo",
+      "dependencies": [
+        "01a23b6d-bf82-77b7-afb4-fcfb296d5407"
+      ],
       "files": [
         "docs/oobe-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-03T10:23:19Z",
+      "updated_at": "2026-12-03T17:03:18Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "number": 882,
@@ -22534,8 +22536,6 @@
         }
       ],
       "sprint": "UX Improvements",
-      "started_at": "2026-12-03T10:23:11Z",
-      "started_by": "claude:c8e6a7cf",
       "commit": "d64b48a71aeb3c4678a1c9af344cd9984e3d923d",
       "code_reviews": [
         {
@@ -22555,6 +22555,12 @@
           "kind": "note",
           "text": "Approved: in CR-263 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-03T17:03:18Z",
+          "kind": "answer",
+          "text": "The design is approved; what is left is its build tasks (§6): (1) the welcome, (2) the tour’s frame, (3) the three paths (after 2), (4) new steps in a version (after 3), each feature P2 (4: P3), labels ux and onboarding. Create them, and where: a new planned sprint First run after UX Improvements (suggested), UX Improvements, or the backlog? Or wait for the levels design (ATM-888), which may reshape the tour per level? → Wait for the levels design (ATM-888): ATM-882 depends on it; its build tasks are made once the levels are settled.",
+          "by": "claude:c8e6a7cf"
         }
       ],
       "reviews": [
@@ -22564,11 +22570,20 @@
           "outcome": "approved"
         }
       ],
-      "waiting_on": "user",
-      "questions": [
-        "The design is approved; what is left is its build tasks (§6): (1) the welcome, (2) the tour’s frame, (3) the three paths (after 2), (4) new steps in a version (after 3), each feature P2 (4: P3), labels ux and onboarding. Create them, and where: a new planned sprint First run after UX Improvements (suggested), UX Improvements, or the backlog? Or wait for the levels design (ATM-888), which may reshape the tour per level?"
+      "blocks": [
+        {
+          "from": "2026-12-03T10:23:19Z",
+          "to": "2026-12-03T17:03:18Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-03T10:23:19Z"
+      "attempts": [
+        {
+          "from": "2026-12-03T10:23:11Z",
+          "to": "2026-12-03T10:23:19Z",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a23aa5-6acf-75d7-856b-bcd29c40fbed",
