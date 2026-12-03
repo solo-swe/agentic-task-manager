@@ -1820,8 +1820,9 @@
       },
       {
         "id": "UX Improvements",
-        "state": "planned",
-        "goal": "Comments never lost, a better Help, a first-run tour, and hints about features users may miss"
+        "state": "active",
+        "goal": "Comments never lost, a better Help, a first-run tour, and hints about features users may miss",
+        "start": "2026-12-03T08:45:58Z"
       }
     ],
     "releases": [
@@ -2210,7 +2211,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 886,
+    "next_number": 888,
     "review": "async"
   },
   "tasks": [
@@ -22629,6 +22630,79 @@
       ],
       "from": [
         "IN-24"
+      ]
+    },
+    {
+      "id": "01a23b14-c289-7711-bcdd-8ac483439708",
+      "name": "Review Submit popup fails again after drafting comments and choosing Request changes (tab-focused app)",
+      "type": "bugfix",
+      "priority": "P0",
+      "labels": [
+        "reviews",
+        "app"
+      ],
+      "description": "From ATM-IN-27 (Hakan): the review Submit popup sometimes doesn't show again, mostly in the app's tab-focused layout. It seems to fail when you first add comments yourself and then try *Request changes*, and to start working once an agent has replied.\n\nATM-863 (CR-244) made Submit and Poke Bits UI popovers drawn outside the title bar; that review never reproduced the closing itself.\n\n## Change\nFind the root cause first, then fix it. Suspects:\n- **Drafts:** comments written first are drafts (ATM-612), which change what the Submit form holds.\n- **A redraw:** an agent's reply redraws the page, which may reset the popover's state.\n- **Request changes:** its required reason and focus may behave differently from Approve.\n\nThe outcome note names the cause.\n\n## Tests\nAn e2e spec tagged `@webkit` in the app's tab-focused layout that reproduces the sequence (draft comments, then Request changes) and fails before the fix. A unit test of the cause, where it is in a module.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/ReviewPage.svelte",
+        "dashboard/tests/e2e/reviews.spec.ts"
+      ],
+      "created_at": "2026-12-03T08:45:45Z",
+      "updated_at": "2026-12-03T08:45:45Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "UX Improvements",
+          "from": "2026-12-03T08:45:45Z"
+        }
+      ],
+      "sprint": "UX Improvements",
+      "review": "async",
+      "related": [
+        "01a2359d-107c-7730-baa4-6cf89592508c"
+      ],
+      "number": 886,
+      "from": [
+        "IN-27"
+      ]
+    },
+    {
+      "id": "01a23b14-c289-7711-bcdd-8ac571714242",
+      "name": "Every page has the same footer and styling (the review page has none)",
+      "type": "polish",
+      "priority": "P2",
+      "labels": [
+        "ux"
+      ],
+      "description": "From ATM-IN-26 (Hakan): the review page has no footer (copyright, Help link, ...). `App.svelte` leaves `<Footer />` out of both review branches: the app's review tab and the browser's review window.\n\n## Change\n- Go through every page: the project tabs, Board, New Tab, Workspaces, the review page (app and browser), the task page and Help. List which lack the footer or differ from the shared layout and tokens.\n- Give each the same footer; in the app, follow the rule for the status bar that stands in for it.\n- Fix the styling gaps found; larger ones become their own tasks.\n\n## Tests\nAn e2e check that each page has the footer. Screenshots in the release task.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/App.svelte",
+        "dashboard/src/lib/shell/Footer.svelte",
+        "dashboard/src/app.css"
+      ],
+      "created_at": "2026-12-03T08:45:45Z",
+      "updated_at": "2026-12-03T08:45:45Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "UX Improvements",
+          "from": "2026-12-03T08:45:45Z"
+        }
+      ],
+      "sprint": "UX Improvements",
+      "review": "async",
+      "number": 887,
+      "from": [
+        "IN-26"
       ]
     }
   ]

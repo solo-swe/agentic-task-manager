@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 26,
+  "next": 28,
   "items": [
     {
       "id": "IN-1",
@@ -354,6 +354,50 @@
         "ATM-884"
       ],
       "decided_at": "2026-12-03T07:21:23Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-26",
+      "text": "CR page lacks the footer with copyright notice, Help link, ... We need to scan the pages and make sure all lives within the same styling, with same footer as well.",
+      "state": "injected",
+      "created_at": "2026-12-03T07:54:15Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-03T08:45:54Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-03T08:45:54Z",
+          "body": "Became ATM-887 in the sprint UX Improvements: every page gets the same footer and styling, starting with the review page, which has none."
+        }
+      ],
+      "tasks": [
+        "ATM-887"
+      ],
+      "decided_at": "2026-12-03T08:45:54Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-27",
+      "text": "The CR submit popup not showing is happening again, for some reason not always. I am feeling like when an agent responds it starts working, but when I first enter comments and try to request changes, then it doesn't work. Can you dig into this and find the root cause please. I am mostly on the Tab focused layout on app.",
+      "state": "injected",
+      "created_at": "2026-12-03T08:30:37Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-03T08:45:54Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-03T08:45:54Z",
+          "body": "Became ATM-886 (P0) in the sprint UX Improvements: find the root cause of the Submit popup failing after drafting comments and choosing Request changes, related to ATM-863."
+        }
+      ],
+      "tasks": [
+        "ATM-886"
+      ],
+      "decided_at": "2026-12-03T08:45:54Z",
       "decided_by": "claude:c8e6a7cf"
     }
   ]
