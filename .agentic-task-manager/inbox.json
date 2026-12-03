@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 23,
+  "next": 24,
   "items": [
     {
       "id": "IN-1",
@@ -289,6 +289,14 @@
       ],
       "decided_at": "2026-12-02T07:17:02Z",
       "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-23",
+      "text": "When writing a comment, for many reasons it is possible to click away before saving or sending the comment. For instance, I can jump on to another tab, check a document and then come back to continue the comment that I was typing. Currently, when I try doing this, I loose my unsaved command. ATM should autosave comments. We already have draft/unsent comments in atm, just use that and never let a halfway comment to be lost again.",
+      "state": "created",
+      "created_at": "2026-12-03T05:12:51Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-03T05:12:51Z"
     }
   ]
 }
