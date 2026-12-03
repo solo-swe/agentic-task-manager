@@ -22464,14 +22464,16 @@
       "requirements": [],
       "use_cases": [],
       "status": "in_review",
-      "dependencies": [],
+      "dependencies": [
+        "01a23b6d-bf82-77b7-afb4-fcfb296d5407"
+      ],
       "files": [
         "docs/help.md",
         "dashboard/src/lib/dialogs/HelpDialog.svelte",
         "docs/help-overhaul-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-03T10:02:48Z",
+      "updated_at": "2026-12-03T17:03:39Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "number": 881,
