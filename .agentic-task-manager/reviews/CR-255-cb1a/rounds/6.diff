@@ -1,0 +1,273 @@
+diff --git a/dashboard/src/lib/app-tabs.svelte.ts b/dashboard/src/lib/app-tabs.svelte.ts
+index 6443ce40..020bec95 100644
+--- a/dashboard/src/lib/app-tabs.svelte.ts
++++ b/dashboard/src/lib/app-tabs.svelte.ts
+@@ -4,7 +4,7 @@
+ // (sessionStorage is the window's own).
+ //
+ // Tabs per workspace (ATM-842, docs/workspaces-sidebar-design.md §3): a tab is in the workspace its address names. In
+-// the tab-focused layout the window shows one workspace's tabs at a time (`perWorkspace`), and switching shows the
++// the app, in either layout, the window shows one workspace's tabs at a time (`perWorkspace`), and switching shows the
+ // other's, as it left them, closing nothing. **Pinned tabs belong to the workspace:** the app shares them between its
+ // windows (`onPins` reports a change, `syncPins` takes one from another window). **Open tabs belong to the window.**
+ import { addressParams, namesNewTab, withWorkspace, workspaceOf } from './address';
+@@ -77,8 +77,11 @@ export class AppTabs implements TabHistory {
+   active = $state('');
+   /** The workspace the window shows (ATM-842) */
+   workspace = $state(DEFAULT_WORKSPACE);
+-  /** Whether only the workspace's tabs are shown and switched among: the tab-focused layout (ATM-842) */
++  /** Whether only the workspace's tabs are shown and switched among: the app's, in either layout (ATM-842; the
++   * project-focused strip too, CR-255) */
+   perWorkspace = $state(false);
++  /** The tab-focused layout: a blank tab is New Tab there, All projects' Overview project-focused (ATM-844) */
++  tabFocused = $state(false);
+   #next = 1;
+   #storage: Storage | null;
+   /** The tab each workspace showed when the window left it (nothing drawn reads it: a plain record) */
+@@ -344,6 +347,22 @@ export class AppTabs implements TabHistory {
+     this.#save();
+   }
+ 
++  /** Move tab `id` to place `to` among the tabs shown (the strip's drag, ATM-842: the workspace's tabs), taking the
++   * place of the one shown there, within its own section */
++  moveShown(id: string, to: number) {
++    const shown = this.shown;
++    const from = shown.findIndex((t) => t.id === id);
++    if (from < 0 || shown.length === 0) return;
++    const target = shown[Math.max(0, Math.min(to, shown.length - 1))];
++    if (target.id === id) return;
++    const at = this.tabs.findIndex((t) => t.id === id);
++    const [tab] = this.tabs.splice(at, 1);
++    const there = this.tabs.indexOf(target);
++    this.tabs.splice(there, 0, tab);
++    // Past the target when moving right, before it when moving left; then within its section as `move` keeps it
++    this.move(id, to > from ? there + 1 : there);
++  }
++
+   /** How many tabs are pinned: they are the first ones */
+   get pinnedCount(): number {
+     return this.tabs.filter((t) => t.pinned).length;
+@@ -412,14 +431,14 @@ export class AppTabs implements TabHistory {
+ 
+   /** Where a tab with nothing chosen yet starts in this layout */
+   get #blank(): string {
+-    return this.perWorkspace ? NEW_TAB : ALL_PROJECTS;
++    return this.tabFocused ? NEW_TAB : ALL_PROJECTS;
+   }
+ 
+   /** Project-focused, New Tab's chooser is the tab-focused layout's (ATM-844): each tab at it (kept from that layout, or
+    * left there when the layout changed) goes to All projects' Overview in its workspace, as + opens there. The active
+    * one's new address, to go to; none when it didn't move */
+   leaveNewTabs(): string | null {
+-    if (this.perWorkspace) return null;
++    if (this.tabFocused) return null;
+     let moved = false;
+     for (const tab of this.tabs) {
+       if (!namesNewTab(tab.address)) continue;
+diff --git a/dashboard/src/lib/shell/AppTitleBar.svelte b/dashboard/src/lib/shell/AppTitleBar.svelte
+index 14f77caa..a910f78d 100644
+--- a/dashboard/src/lib/shell/AppTitleBar.svelte
++++ b/dashboard/src/lib/shell/AppTitleBar.svelte
+@@ -113,13 +113,13 @@
+   {:else}
+     <!-- The window's tabs (T-514), each an address (lib/app-tabs.svelte.ts), in the reusable strip (ui/TitleBarTabs) -->
+     <TitleBarTabs
+-      tabs={appTabs.tabs}
++      tabs={appTabs.shown}
+       active={appTabs.active}
+       idPrefix="app-tab-"
+       onselect={tabs.select}
+       onclose={(id) => tabs.close(id)}
+       onnew={() => tabs.open()}
+-      onmove={tabs.move}
++      onmove={(id, to) => appTabs.moveShown(id, to)}
+       name={(tab) => titleOf(tab).title}
+       compact={(tab) => !!tab.pinned}
+     >
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index e80cf103..51d3da3f 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -873,9 +873,9 @@ export class DashboardState {
+     if (landing && recent !== DEFAULT_WORKSPACE) navigate(withWorkspace(currentAddress(), recent), { replace: true });
+   }
+ 
+-  /** Show workspace `id`: in the app, tab-focused, its own tabs as the window left them (ATM-842); else (project-focused
+-   * and the webapp, docs/workspaces-sidebar-design.md §7) the page it last showed here, or its landing page, a new
+-   * history entry. Never this page carried over: a project of this workspace isn't the other's */
++  /** Show workspace `id`: in the app, in either layout, its own tabs as the window left them (ATM-842); in the webapp
++   * (docs/workspaces-sidebar-design.md §7) the page it last showed here, or its landing page, a new history entry.
++   * Never this page carried over: a project of this workspace isn't the other's */
+   openWorkspace(id: string) {
+     if (id === this.workspace) return;
+     if (inApp && appTabs.perWorkspace) {
+diff --git a/dashboard/src/routes/+layout.svelte b/dashboard/src/routes/+layout.svelte
+index 9f577018..754b115e 100644
+--- a/dashboard/src/routes/+layout.svelte
++++ b/dashboard/src/routes/+layout.svelte
+@@ -123,7 +123,8 @@
+       // As the app starts, the window's tabs as they were when it last quit (T-518): the active one is shown, and a
+       // link the app was started with opens in a new tab of them
+       void Promise.all([restoredTabs(), sharedPins()]).then(([restored, pins]) => {
+-        appTabs.perWorkspace = dashboard.layout === 'tab';
++        appTabs.perWorkspace = true;
++        appTabs.tabFocused = dashboard.layout === 'tab';
+         const restoredAt = appTabs.start(addressOf(location), restored, pins);
+         // Project-focused, a tab kept at New Tab (from the tab-focused layout) starts at All projects' Overview (ATM-844)
+         const back = appTabs.leaveNewTabs() ?? restoredAt;
+@@ -166,10 +167,11 @@
+       void saveTabs({ ...appTabs.kept, open_close_on_quit: dashboard.layout === 'tab' });
+   });
+ 
+-  // Tab-focused, the window shows one workspace's tabs at a time (ATM-842); project-focused, all of them
++  // The window shows one workspace's tabs at a time, in either layout (ATM-842); a blank tab is the layout's own
+   $effect(() => {
+     if (!inApp) return;
+-    appTabs.perWorkspace = dashboard.layout === 'tab';
++    appTabs.perWorkspace = true;
++    appTabs.tabFocused = dashboard.layout === 'tab';
+     // Changed to project-focused: a tab at New Tab goes to All projects' Overview, as + opens there (ATM-844)
+     const moved = untrack(() => appTabs.leaveNewTabs());
+     if (moved) navigate(moved, { replace: true });
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 0ca23864..9739c154 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -2073,13 +2073,10 @@ test.describe('the dashboard in the atm app', () => {
+     await expect.poll(() => tasksServer.savedTabs?.workspace).toBe('default');
+   });
+ 
+-  // docs/workspaces-sidebar-design.md §7: project-focused, a switch shows the other workspace's landing page (or the page
+-  // it last showed), never this page carried over; the strip's tabs of the other workspace keep their projects' names;
+-  // the title bar has no switcher of its own
+-  test('project-focused, a workspace switch shows its own page and back again; tabs keep their names', async ({
+-    page,
+-    tasksServer,
+-  }) => {
++  // docs/workspaces-sidebar-design.md §3, §7: project-focused, as tab-focused, each workspace has its own tabs: a switch
++  // shows the other's (a workspace with none, All projects' Overview there), and back the first ones as they were; the
++  // title bar has no switcher of its own
++  test('project-focused, a workspace switch shows its own tabs and back again', async ({ page, tasksServer }) => {
+     await tasksServer.asApp({ layout: 'project' });
+     tasksServer.use('standard');
+     tasksServer.workspaces(['work']);
+@@ -2090,18 +2087,19 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(strip).toHaveCount(2);
+     await expect(strip.nth(0)).toContainText('Standard Project');
+     await expect(page.locator('#workspace-selector')).toHaveCount(0);
+-    // To work: its landing page (no projects there), not the project's page under work's address
++    // To work: none of default's tabs; one at All projects there (no projects in it: how to add one)
+     await tasksServer.chooseMenu({ kind: 'workspace', id: 'work' });
+-    await expect.poll(() => addressOf(page)).toBe('/w/work');
++    await expect.poll(() => addressOf(page)).toMatch(/^\/w\/work(\/projects)?$/);
++    await expect(strip).toHaveCount(1);
++    await expect(strip.nth(0)).not.toContainText('Standard Project');
+     await expect(page.locator('#landing')).toBeVisible();
+-    // default's other tab is still named by its project, not its ID
+-    await expect(strip.nth(0)).toContainText('Standard Project');
+-    await expect(strip.nth(0)).not.toContainText(tasksServer.projectId);
+-    // Back: the page default showed, and it stays there
++    // Back: default's two tabs, the second shown, as they were
+     await tasksServer.chooseMenu({ kind: 'workspace', id: 'default' });
+     await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
++    await expect(strip).toHaveCount(2);
++    await expect(strip.nth(0)).toContainText('Standard Project');
++    await expect(strip.nth(1)).toHaveClass(/selected/);
+     await expect(page.getByRole('link', { name: 'Fix session timeout' })).toBeVisible();
+-    await expect(strip.nth(1)).toContainText('Standard Project');
+   });
+ 
+   test(
+diff --git a/dashboard/tests/unit/app-tabs.test.ts b/dashboard/tests/unit/app-tabs.test.ts
+index 5ab9feec..5e3a230f 100644
+--- a/dashboard/tests/unit/app-tabs.test.ts
++++ b/dashboard/tests/unit/app-tabs.test.ts
+@@ -314,6 +314,7 @@ describe('tabs per workspace (ATM-842)', () => {
+   function window_(pins: Record<string, string[]> = {}) {
+     const tabs = new AppTabs();
+     tabs.perWorkspace = true;
++    tabs.tabFocused = true;
+     tabs.start('/board', null, pins);
+     tabs.open('/projects/a');
+     return tabs;
+@@ -330,9 +331,31 @@ describe('tabs per workspace (ATM-842)', () => {
+     expect(tabs.switchTo('work')).toBe('/w/work/board');
+     expect(tabs.tabs).toHaveLength(4);
+     expect(tabs.switchTo('work')).toBeNull();
+-    // Project-focused: every tab
++    // Project-focused, the same, a workspace with no tabs starting at All projects' Overview (CR-255)
++    tabs.tabFocused = false;
++    expect(tabs.switchTo('lab')).toBe('/w/lab/projects');
++    expect(shown(tabs)).toEqual(['/w/lab/projects']);
++    expect(tabs.switchTo('default')).toBe('/projects/a');
++    expect(shown(tabs)).toEqual(['/board', '/projects/a']);
++    // Without tabs per workspace: every tab
+     tabs.perWorkspace = false;
+-    expect(tabs.shown).toHaveLength(4);
++    expect(tabs.shown).toHaveLength(5);
++  });
++
++  it('a drag along the strip moves a tab among those shown, the other workspaces’ in place', () => {
++    const tabs = window_();
++    tabs.switchTo('work');
++    tabs.open('/w/work/board');
++    tabs.open('/w/work/list');
++    tabs.switchTo('default');
++    // default's: /board, /projects/a; work's in between in the list
++    const [board] = tabs.shown;
++    tabs.moveShown(board.id, 1);
++    expect(shown(tabs)).toEqual(['/projects/a', '/board']);
++    tabs.moveShown(board.id, 0);
++    expect(shown(tabs)).toEqual(['/board', '/projects/a']);
++    tabs.switchTo('work');
++    expect(shown(tabs)).toEqual(['/w/work/new', '/w/work/board', '/w/work/list']);
+   });
+ 
+   it('a new tab, a step and a close stay within the workspace; its last tab closed opens New Tab there', () => {
+@@ -387,6 +410,7 @@ describe('tabs per workspace (ATM-842)', () => {
+     // No open tab after a quit, none pinned in its workspace: New Tab in it
+     const empty = new AppTabs();
+     empty.perWorkspace = true;
++    empty.tabFocused = true;
+     expect(empty.start('/', { addresses: [], active: 0, workspace: 'lab' }, { default: ['/timeline'] })).toBe(
+       '/w/lab/new',
+     );
+@@ -395,10 +419,11 @@ describe('tabs per workspace (ATM-842)', () => {
+   it('project-focused, tabs at New Tab go to All projects’ Overview in their workspace; tab-focused they stay', () => {
+     const tabs = new AppTabs();
+     tabs.perWorkspace = true;
++    tabs.tabFocused = true;
+     tabs.start('/', { addresses: ['/new', '/board', '/w/work/new'], active: 0, workspace: 'default' }, null);
+     expect(tabs.leaveNewTabs()).toBeNull();
+     expect(addresses(tabs)).toEqual(['/new', '/board', '/w/work/new']);
+-    tabs.perWorkspace = false;
++    tabs.tabFocused = false;
+     // The active one moved: its address, to go to, its history's entry too (Back doesn't return to New Tab)
+     expect(tabs.leaveNewTabs()).toBe('/projects');
+     expect(addresses(tabs)).toEqual(['/projects', '/board', '/w/work/projects']);
+diff --git a/docs/workspaces-sidebar-design.md b/docs/workspaces-sidebar-design.md
+index 4441bcc9..fbf7dcc8 100644
+--- a/docs/workspaces-sidebar-design.md
++++ b/docs/workspaces-sidebar-design.md
+@@ -296,8 +296,10 @@ from its windows.
+ | **Project-focused** | the Workspaces menu | yes | the screen (*Configure Workspaces…*), right-click on All projects |
+ | **Webapp** | the title bar's switcher, as now | — (no menu bar) | the screen (*Configure Workspaces…*): known projects only, no folders; right-click on All projects |
+ 
+-- **Project-focused and the webapp work the same** (Hakan, CR-242). Neither has tabs per workspace: switching opens the
+-  workspace's last page, as the webapp does now.
++- **The app keeps tabs per workspace in either layout.** Project-focused, the strip shows the workspace's tabs, as the
++  tab-focused sidebar does (§3), and switching shows the other's as the window left them; a workspace with none yet
++  opens one at All projects' Overview, where + opens one in that layout. The webapp has no tabs: switching opens the
++  page that workspace last showed there, else its landing page.
+ - **The webapp's title bar switcher** (`WorkspaceSelector.svelte`) gains the workspace's icon and color, for quick
+   switching; configuring goes through the project chooser's *Configure Workspaces…*. The app's title bar has no
+   switcher in either layout: the sidebar's icons and the Workspaces menu switch.
+@@ -328,7 +330,7 @@ from its windows.
+   Rejected: switching becomes window juggling, and a workspace can't be looked at in the window you're in.
+ - **A name-and-menu switcher** instead of icons: one button with the current workspace's name, and a menu with the
+   others, *New workspace…* and *Manage…*. Rejected for the sidebar: it hides the other workspaces and their
+-  *waiting on you* counts. It stays as the title bar's switcher in project-focused and the webapp (§7).
++  *waiting on you* counts. It stays as the webapp's title bar switcher (§7).
+ 
+ ## 9. Decided in round 1 (Hakan, CR-242)
+ 

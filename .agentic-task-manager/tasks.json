@@ -21835,7 +21835,7 @@
         "docs/multi-project-api.md"
       ],
       "created_at": "2026-12-02T05:29:54Z",
-      "updated_at": "2026-12-03T00:53:09Z",
+      "updated_at": "2026-12-03T01:02:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21886,7 +21886,7 @@
       ],
       "started_at": "2026-12-02T18:35:24Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "a99b0c25ac1f401e52a2f66581c8d914840d6d7b",
+      "commit": "2da9cc63d9bac2b8591501c828ff543df21a2a75",
       "code_reviews": [
         {
           "id": "01a237c5-234d-72f4-bc10-a492992ccb1a",

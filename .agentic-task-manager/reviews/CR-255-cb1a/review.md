@@ -7,21 +7,19 @@ tasks = ["ATM-844"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T17:19:56Z
-updated = 2026-12-03T00:53:17Z
+updated = 2026-12-03T01:02:29Z
 +++
 
-Round 5: c9, c10, and the project-focused workspace switch reported in chat.
+Round 6: the project-focused layout keeps tabs per workspace, as the tab-focused one does. You found that a workspace switch left the strip's tabs unchanged.
 
 ## What changed
-- **c9, a project added to the first workspace too:** setting up a project in a folder that had none (`set_up_folder`, the app's Add project ▸ a folder) added it to `default` as well as to the workspace chosen. It now joins that workspace only (`crates/atm-lib/src/workspaces.rs`; the app command's doc; design §5.1). `atm db init` on the command line still adds to `default`. Adding a folder that already has a project, or a known project, never touched `default`.
-- **c10, the switcher at the top right:** the app's title bar no longer has the workspace switcher, in either layout (`Header.svelte`). Tab-focused, the sidebar's icons switch; project-focused, the Workspaces menu. The webapp keeps its switcher next to the project chooser. Design §7 says so.
-- **The project-focused switch:**
-  - A switch carried the page shown into the other workspace (`/w/work/projects/<a default project>/…`): a project that workspace doesn't list, so the ID as its name, then the old workspace's data. It now opens the page that workspace last showed in this window, else its landing page (`openWorkspace`, also the webapp's).
-  - While the new list loaded, the page had no projects ("no projects yet"). In the app it now starts from the workspace's list as last kept (`showKnownProjects`).
-  - The strip's tabs of another workspace were named from the shown workspace's projects, so by their IDs. They are now named from their own workspace's kept list (`dashboard.projectIn`, `AppTitleBar.svelte`).
+- **Tabs per workspace in both layouts** (`app-tabs.svelte.ts`, `+layout.svelte`): the app always keeps one set of tabs per workspace (`perWorkspace`). The layout now decides only where a blank tab starts (`tabFocused`): New Tab in the tab-focused layout, All projects' Overview in the project-focused one.
+- **The strip** (`AppTitleBar.svelte`) shows the workspace's own tabs (`appTabs.shown`), as the sidebar does. A switch shows the other workspace's tabs as the window left them, and its active tab. A workspace with no tabs yet opens one at its All projects. Coming back shows the first workspace's tabs and the tab that was active.
+- **Dragging along the strip** moves a tab among the tabs shown (`moveShown`), leaving the other workspaces' tabs where they are.
+- The webapp has no tabs. A switch there opens the page that workspace last showed, else its landing page (round 5).
+- **Design §7** now says this, in place of "neither has tabs per workspace".
 
 ## Tests
-- atm-lib: a folder set up joins the workspace only, not `default`.
-- Unit: the title bar has no switcher in either layout (`AppLayouts`); a switch back opens the page each workspace showed last (`state.test.ts`).
-- e2e: project-focused, a switch to another workspace opens its landing page, the other workspace's tab keeps its project's name, and switching back shows the board again. It failed before the fix (the tab named by the project's ID). The tab-focused switch test now uses the sidebar's switcher.
-- Checks: the check, the unit tests (2679), cargo fmt and clippy, atm-lib's and the app's workspace tests, and the full functional e2e.
+- `app-tabs.test.ts`: in the project-focused layout, a switch shows each workspace's tabs, and a workspace with none starts at `/w/<w>/projects`. A drag moves a tab among those shown, with the other workspace's tabs in place. The tab-focused cases are unchanged.
+- e2e: in the project-focused layout, a switch to work shows only work's tab. Switching back shows default's two tabs, the second still active, with its board.
+- Checks: the check, the unit tests (2680) and the full functional e2e (681).
