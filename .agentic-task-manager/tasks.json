@@ -1823,6 +1823,11 @@
         "state": "active",
         "goal": "Comments never lost, a better Help, a first-run tour, and hints about features users may miss",
         "start": "2026-12-03T08:45:58Z"
+      },
+      {
+        "id": "Gamification",
+        "state": "planned",
+        "goal": "atm opens up with what a user uses: levels, progress and next steps, and the Help, the first run and the hints that follow them"
       }
     ],
     "releases": [
@@ -16506,7 +16511,7 @@
         "docs/feature-hints-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-12-03T17:00:38Z",
+      "updated_at": "2026-12-03T17:08:25Z",
       "created_by": "claude:1638838a",
       "updated_by": "claude:c8e6a7cf",
       "review": "async",
@@ -16521,10 +16526,15 @@
       "sprint_history": [
         {
           "sprint": "UX Improvements",
-          "from": "2026-12-03T06:44:11Z"
+          "from": "2026-12-03T06:44:11Z",
+          "to": "2026-12-03T17:08:25Z"
+        },
+        {
+          "sprint": "Gamification",
+          "from": "2026-12-03T17:08:25Z"
         }
       ],
-      "sprint": "UX Improvements",
+      "sprint": "Gamification",
       "notes": [
         {
           "at": "2026-12-03T17:00:38Z",
@@ -22473,9 +22483,9 @@
         "docs/help-overhaul-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-03T17:05:04Z",
+      "updated_at": "2026-12-03T17:08:25Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:c8e6a7cf",
       "number": 881,
       "components": [
         "docs"
@@ -22483,10 +22493,15 @@
       "sprint_history": [
         {
           "sprint": "UX Improvements",
-          "from": "2026-12-03T06:44:11Z"
+          "from": "2026-12-03T06:44:11Z",
+          "to": "2026-12-03T17:08:25Z"
+        },
+        {
+          "sprint": "Gamification",
+          "from": "2026-12-03T17:08:25Z"
         }
       ],
-      "sprint": "UX Improvements",
+      "sprint": "Gamification",
       "code_reviews": [
         {
           "id": "01a23b39-8ba5-7303-9e67-2735749cea4a",
@@ -22542,17 +22557,22 @@
         "docs/oobe-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-03T17:03:18Z",
+      "updated_at": "2026-12-03T17:08:25Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "number": 882,
       "sprint_history": [
         {
           "sprint": "UX Improvements",
-          "from": "2026-12-03T06:44:11Z"
+          "from": "2026-12-03T06:44:11Z",
+          "to": "2026-12-03T17:08:25Z"
+        },
+        {
+          "sprint": "Gamification",
+          "from": "2026-12-03T17:08:25Z"
         }
       ],
-      "sprint": "UX Improvements",
+      "sprint": "Gamification",
       "commit": "d64b48a71aeb3c4678a1c9af344cd9984e3d923d",
       "code_reviews": [
         {
@@ -22973,23 +22993,28 @@
       "description": "Asked by Hakan (CR-262, then broadened): design **atm's gamification**: how atm makes learning it and using it well feel like progress, with **levels** as its spine. What a user sees grows with what they use, rather than everything at once; the Help (ATM-881), the first run (ATM-882) and the hints (ATM-793) then follow it.\n\n## The levels, as agreed so far\nNamed Level-1, Level-2, …:\n- **Level-1:** creating and executing tasks with atm's skills, and a basic tasks dashboard (board, dependencies, themes).\n- **Level-2:** larger projects, with the backlog and sprints.\n- **Level-3:** code reviews.\n- **Level-4:** several projects (moving between them, the All projects views).\n- **Level-5:** a project's Inbox, and agents of different projects talking to each other.\n- **Level-6:** the app's layouts, project-focused and tab-focused.\n- **Level-7:** workspaces.\n- **Level-8:** progress monitoring and Analysis.\n- **Level-9:** remote projects.\n- **Level-10:** the mobile app.\n- **Level-11:** multi-user workflows.\n\n## To design, beyond the levels\n- **What a level changes:** which views, menus, settings and Help topics show, and how the rest stays reachable; moving up by use, by choice, by a link; existing users.\n- **Progress and its rewards:** what marks progress besides levels: milestones (a first sprint closed, a first review approved, a hundred tasks done by agents), achievements or badges, a profile or *Your atm* page, streaks or not. What feels rewarding to a developer, and what would nag or patronize.\n- **Challenges and next steps:** suggested things to try at each level, a quest-like path, tied to the tour and the hints.\n- **Celebration:** how a milestone or a new level is marked (quiet, one-time), and how it can be turned off.\n- **Team and multi-user:** whether anything is shared or compared once several people work on a project (Level-11), or stays personal.\n- **Where it is kept:** per user, with the app's settings; what, if anything, atm records to work progress out.\n- **How it meets the rest:** the Help by level, the tour per level, the hints.\n\nWrite it as `docs/gamification-design.md` (the levels design so far, `docs/levels-design.md`, becomes its first part), with wireframes, for Hakan's review; then split the build into tasks.\n\n## Tests\nThe design's review; the tasks it becomes carry their own.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "todo",
       "dependencies": [],
       "files": [
         "docs/levels-design.md",
         "docs/gamification-design.md"
       ],
       "created_at": "2026-12-03T10:22:57Z",
-      "updated_at": "2026-12-03T17:06:05Z",
+      "updated_at": "2026-12-03T17:08:25Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
           "sprint": "UX Improvements",
-          "from": "2026-12-03T10:22:57Z"
+          "from": "2026-12-03T10:22:57Z",
+          "to": "2026-12-03T17:08:25Z"
+        },
+        {
+          "sprint": "Gamification",
+          "from": "2026-12-03T17:08:25Z"
         }
       ],
-      "sprint": "UX Improvements",
+      "sprint": "Gamification",
       "review": "async",
       "related": [
         "01a2397a-375d-71c8-ae49-3e0be0cc2361",
@@ -23000,22 +23025,37 @@
       "components": [
         "docs"
       ],
-      "started_at": "2026-12-03T10:23:19Z",
-      "started_by": "claude:c8e6a7cf",
-      "commit": "cfd1308c1e56bad8319ee3f4317ea61be5fa1f3d",
       "code_reviews": [
         {
           "id": "01a23b6e-c5df-774f-ab5d-306231eedb8c",
           "ref": "CR-267"
         }
       ],
-      "review_requested_at": "2026-12-03T10:24:05Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-03T10:24:05Z",
           "kind": "review",
           "text": "CR-267: Levels design: atm opens up with what a user uses",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-03T17:06:17Z",
+          "kind": "rejection",
+          "text": "Back to To Do: broadened to atm’s gamification.",
+          "by": "Hakan Serce"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-03T10:24:05Z",
+          "to": "2026-12-03T17:06:17Z",
+          "outcome": "rejected"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-03T10:23:19Z",
+          "to": "2026-12-03T10:24:05Z",
           "by": "claude:c8e6a7cf"
         }
       ]
