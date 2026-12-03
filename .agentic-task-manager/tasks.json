@@ -2216,7 +2216,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 891,
+    "next_number": 892,
     "review": "async"
   },
   "tasks": [
@@ -23144,7 +23144,7 @@
       "description": "From ATM-IN-29 (Hakan): a tab can be **frozen**: it stays as it is, and a link followed in it (a task, a review, a document, any page) opens in a new tab, which is shown at once. Useful for a project's board kept open, pinned and frozen: no ⌘-click to remember, no going back after forgetting it.\n\n## Change\n- **The toggle:** a small snowflake beside a tab (the title bar's strip, project-focused; the sidebar's rows, tab-focused), shown on hover and kept shown while frozen, and **Freeze / Unfreeze** in a tab's right-click menu. Kept with the tab, pinned ones across restarts (ATM-807).\n- **In a frozen tab** every navigation from the page (a card, a link in text, a review link, a document link, a task page, the Back of a page that would leave) opens a new tab right of it and shows it; the frozen tab's own address and scroll stay. A ⌘-click still opens in the background, as anywhere.\n- **What isn't a link:** switching tabs; the tab's own filters, view switches (Board, List, Dependencies) and search, which change the frozen tab in place (the decision for each kind of control is the task's, said in its review); a task's details opened over the page in the project-focused layout stay over the page.\n- One place decides (`tab-actions.ts` / the navigation the pages use), so every link follows the rule.\n- **Help:** a short section on frozen tabs in the Help (`docs/help.md`, its tabs part; and its topic in the Help overhaul, ATM-881). **A hint** about it: added to the hints design (ATM-793) for when hints are built.\n\n## Tests\n- Unit: the rule for each kind of navigation in a frozen tab and an unfrozen one; freezing kept with the tab.\n- Component: the toggle in both layouts, and the right-click item.\n- e2e (`@webkit`), both layouts: freeze a board tab, click a card, a review link and a document link: each a new tab, shown; the board still there; filters change it in place.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/app-tabs.svelte.ts",
@@ -23157,7 +23157,7 @@
         "dashboard/tests/e2e/app.spec.ts"
       ],
       "created_at": "2026-12-03T17:00:24Z",
-      "updated_at": "2026-12-03T19:30:48Z",
+      "updated_at": "2026-12-03T20:01:31Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23177,7 +23177,61 @@
         "IN-29"
       ],
       "started_at": "2026-12-03T19:30:48Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "837b2d4cf953d1fb26335ceaef1564c1857e8832",
+      "code_reviews": [
+        {
+          "id": "01a23d7f-6e90-7383-83db-9e02515a4e1e",
+          "ref": "CR-269"
+        }
+      ],
+      "review_requested_at": "2026-12-03T20:01:31Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-03T20:01:31Z",
+          "kind": "review",
+          "text": "CR-269: Frozen tabs: links from a frozen tab open in new tabs, shown",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
+    },
+    {
+      "id": "01a23da3-b14c-72b6-87e0-79f0e239dbd9",
+      "name": "The update notice as one line at the bottom, in the theme's colors, with an Update pill and a What's new link",
+      "type": "polish",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "app"
+      ],
+      "description": "Asked by Hakan: the *new version ready* popup (`UpdateNotice.svelte`) becomes a slim, one-line bar at the bottom of the window, in the theme's colors, with a proper **Update** pill button and a **What's new** link.\n\n## Change\n- **Both notices** it shows today:\n  - the dashboard's *A new version of the dashboard is ready* (a reload, `#update-notice`), and\n  - the app's *Agentic Task Manager X is available* (download, install and restart, `#app-update`).\n- **One line**, at the window's bottom, above the status bar or footer, never covering a page's controls. Its colors from the theme's tokens (the accent for the pill, the surface for the bar), so it fits every theme, light and dark.\n- **Its parts:**\n  - the message, short: *atm 0.48.0 is ready* (with the version you have on hover);\n  - **Update**, a pill button in the accent: Reload for the dashboard, Install and restart for the app, Restart now once installed;\n  - **What's new**, a link that opens the What's new dialog at that version (the app's notes when the dialog doesn't have them yet);\n  - × to dismiss, as today (*Not now*).\n- **While updating:** the line keeps its height. The step (downloading, installing, restarting) and a thin progress bar sit in it; an error shows on the same line with Try again.\n- At phone width it wraps to two lines at most, never off the window.\n\n## Tests\n- Component tests for each state: dashboard ready, app available, downloading with progress, installed, error, dismissed.\n- e2e in the browser and both app layouts (`@webkit`): one line at the bottom, Update reloads or installs, What's new opens the dialog, × dismisses.\n- The screenshots of the notice, in the release task.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/shell/UpdateNotice.svelte",
+        "dashboard/src/app.css",
+        "dashboard/tests/unit/UpdateNotice.component.test.ts",
+        "dashboard/tests/e2e/app.spec.ts"
+      ],
+      "created_at": "2026-12-03T20:41:07Z",
+      "updated_at": "2026-12-03T20:41:13Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "UX Improvements",
+          "from": "2026-12-03T20:41:07Z"
+        }
+      ],
+      "sprint": "UX Improvements",
+      "review": "async",
+      "number": 891,
+      "components": [
+        "dashboard"
+      ]
     }
   ]
 }
