@@ -22932,13 +22932,13 @@
       "description": "Asked by Hakan in CR-262 (the Help overhaul's design): split atm into levels a user moves through, each showing what they are ready for, rather than everything at once. Perhaps gamified. This rethinks atm as a whole, so it is its own design; the Help (ATM-881), the first run (ATM-882) and the hints (ATM-793) then follow it.\n\n## The levels, as proposed\n1. Creating and executing tasks with atm's skills, and a basic tasks dashboard: the board, dependencies, themes.\n2. Larger projects: the backlog and sprints.\n3. Code reviews.\n4. Several projects: moving between them, the All projects views.\n5. A project's Inbox, and agents of different projects talking to each other.\n6. The app's layouts: project-focused and tab-focused.\n7. Workspaces.\n8. Progress monitoring and Analysis.\n\n## To design\n- **What a level changes:** which views, menus, settings and Help topics show at each, and how what is hidden stays reachable (a setting showing everything, say).\n- **Moving up:** by choice, by use (the first sprint planned opens level 2), or both; and down again.\n- **Gamified, or not:** progress, a next step to try, milestones. What helps without nagging.\n- **Where it is kept:** per user, with the app's settings, as the tour's progress is (ATM-882's design §3).\n- **How it meets the rest:** the Help's topics by level, the tour per level, hints pointing at the next level's features.\n- **Existing users:** start at the level their use already shows, never lose something they rely on.\n\nWrite it as `docs/levels-design.md`, with wireframes, for Hakan's review, then split the build into tasks.\n\n## Tests\nThe design's review; the tasks it becomes carry their own.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "docs/levels-design.md"
       ],
       "created_at": "2026-12-03T10:22:57Z",
-      "updated_at": "2026-12-03T10:23:19Z",
+      "updated_at": "2026-12-03T10:24:05Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22959,7 +22959,24 @@
         "docs"
       ],
       "started_at": "2026-12-03T10:23:19Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "239e9b44ec2b0c693f84f2d271fcc011fd67f214",
+      "code_reviews": [
+        {
+          "id": "01a23b6e-c5df-774f-ab5d-306231eedb8c",
+          "ref": "CR-267"
+        }
+      ],
+      "review_requested_at": "2026-12-03T10:24:05Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-03T10:24:05Z",
+          "kind": "review",
+          "text": "CR-267: Levels design: atm opens up with what a user uses",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     }
   ]
 }
