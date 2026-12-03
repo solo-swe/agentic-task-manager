@@ -105,6 +105,12 @@ describe('what a right-click is on', () => {
     expect(menuTargetAt(text, '/projects', 'Sprint')).toEqual({ kind: 'selection', text: 'Sprint' });
   });
 
+  it('a workspace’s mark or ⋯ entry, by its ID, whatever WebKit selected under the click (ATM-884)', () => {
+    const mark = on('<button data-workspace-menu="work"><span id="x">💼</span></button>', '#x');
+    expect(menuTargetAt(mark, '/')).toEqual({ kind: 'workspace', id: 'work' });
+    expect(menuTargetAt(mark, '/', 'Work')).toEqual({ kind: 'workspace', id: 'work' });
+  });
+
   it('anything else is the page; nothing at all too', () => {
     expect(menuTargetAt(on('<p id="x">hi</p>', '#x'), '/')).toEqual({ kind: 'page' });
     expect(menuTargetAt(null, '/')).toEqual({ kind: 'page' });
@@ -216,6 +222,21 @@ describe('the menus', () => {
     expect(menuItems(project, d.fake).map((i) => i.label)).toEqual(['Add atm to', 'Remove atm']);
     expect(await run(project, 'remove', d)).toEqual(['remove atm']);
     expect(menuItems(project, deps().fake).map((i) => i.label)).toEqual(['Back', 'Forward', 'Reload']);
+  });
+
+  it('a workspace: its items (ATM-884); none to offer (gone, or no way to change workspaces), the page’s', async () => {
+    const d = deps();
+    d.fake.workspaceItems = (id) =>
+      id === 'gone' ? [] : [{ id: 'edit', label: `Edit ${id}`, run: () => void d.done.push(`edit ${id}`) }];
+    const work: MenuTarget = { kind: 'workspace', id: 'work' };
+    expect(menuItems(work, d.fake).map((i) => i.label)).toEqual(['Edit work']);
+    expect(await run(work, 'edit', d)).toEqual(['edit work']);
+    expect(menuItems({ kind: 'workspace', id: 'gone' }, d.fake).map((i) => i.label)).toEqual([
+      'Back',
+      'Forward',
+      'Reload',
+    ]);
+    expect(menuItems(work, deps().fake).map((i) => i.label)).toEqual(['Back', 'Forward', 'Reload']);
   });
 
   it('a project’s tab: its workspace items as a group of their own before Close; another page’s tab, none', () => {

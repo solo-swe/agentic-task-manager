@@ -2204,11 +2204,19 @@ test.describe('the dashboard in the atm app', () => {
       await page.mouse.wheel(-120, 0);
       await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
       await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'default');
-      // Right-click: default has no Delete; work's Delete asks on the screen
+      // Right-click: the app's own menu (ATM-884); default has no Delete; work's Delete asks on the screen
       await row.locator('.sidebar-workspace[data-id="default"]').click({ button: 'right' });
-      const menu = page.locator('#sidebar-workspace-menu');
-      await expect(menu.locator('.workspace-option')).toHaveText(['Edit workspace…', 'Move left', 'Move right']);
-      await expect(page.locator('#app-context-menu')).toHaveCount(0);
+      const menu = page.locator('#app-context-menu');
+      await expect(menu.locator('.app-context-item')).toHaveText(['Edit workspace…', 'Move left', 'Move right']);
+      await expect(menu.locator('[data-item="left"]')).toHaveAttribute('data-disabled', '');
+      // As every right-click menu: a tab's items' text size and height
+      const look = (item: ReturnType<typeof menu.locator>) =>
+        item.evaluate((el) => [getComputedStyle(el).fontSize, Math.round(el.getBoundingClientRect().height)]);
+      const workspaceLook = await look(menu.locator('[data-item="edit"]'));
+      await page.keyboard.press('Escape');
+      await page.locator('#app-sidebar [role="tab"]').first().click({ button: 'right' });
+      await expect(menu.locator('[data-item="close"]')).toBeVisible();
+      expect(workspaceLook).toEqual(await look(menu.locator('[data-item="close"]')));
       await page.keyboard.press('Escape');
       await row.locator('.sidebar-workspace[data-id="work"]').click({ button: 'right' });
       await menu.locator('[data-item="delete"]').click();

@@ -3,17 +3,16 @@
   // marks at the sidebar's bottom, one per workspace in their order (its emoji, or its initial on its color), the
   // current one filled, its name and project count under the row. Pointing at a mark names it and says what waits on
   // the user there. A click switches to it (the window shows that workspace's tabs, ATM-842); `+` opens the Workspaces
-  // screen on a new one; those that don't fit are in `⋯`. A right-click: Edit workspace…, Move left / right, Delete
-  // workspace… (never `default`). The sidebar's sideways swipe switches too (Sidebar.svelte).
+  // screen on a new one; those that don't fit are in `⋯`. A right-click is the app's own menu (ATM-884): Edit
+  // workspace…, Move left / right, Delete workspace… (never `default`). The sidebar's sideways swipe switches too
+  // (Sidebar.svelte).
   import { DropdownMenu } from 'bits-ui';
-  import { editWorkspace } from '../api/workspace-changes';
   import type { WorkspaceEntry } from '../load';
   import { navigate } from '../navigation';
   import { needsYou } from '../projects';
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
   import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
-  import { stepOrder } from '../workspace-screen';
   import { fitting, markTitle, splitRow, waitingIn } from './switcher';
 
   /** The row's width, in pixels: the sidebar's, less its padding */
@@ -49,58 +48,8 @@
     if (id !== dashboard.workspace) dashboard.openWorkspace(id);
   };
 
-  // The right-click menu, at the point clicked
-  let menuOpen = $state(false);
-  let menuFor = $state<WorkspaceEntry | null>(null);
-  let at = $state({ x: 0, y: 0 });
-  const anchor = {
-    getBoundingClientRect: () => DOMRect.fromRect({ x: at.x, y: at.y, width: 0, height: 0 }),
-  };
-  function oncontextmenu(e: MouseEvent, workspace: WorkspaceEntry) {
-    // The window's own menu (ui/AppContextMenu) leaves a click answered here alone
-    e.preventDefault();
-    at = { x: e.clientX, y: e.clientY };
-    menuFor = workspace;
-    menuOpen = true;
-  }
-  /** Its items: Edit workspace… (the screen, on it), Move left / right, Delete workspace… (the screen, asking; never
-   * `default`) */
-  const menuItems = $derived.by(() => {
-    const target = menuFor;
-    if (!target) return [];
-    const index = ids.indexOf(target.id);
-    const items = [
-      {
-        id: 'edit',
-        label: 'Edit workspace…',
-        disabled: false,
-        run: () => navigate(dashboard.workspacesScreen({ selected: target.id })),
-      },
-      { id: 'left', label: 'Move left', disabled: index <= 0, run: () => void move(target.id, -1) },
-      {
-        id: 'right',
-        label: 'Move right',
-        disabled: index < 0 || index >= ids.length - 1,
-        run: () => void move(target.id, 1),
-      },
-    ];
-    if (target.id !== 'default')
-      items.push({
-        id: 'delete',
-        label: 'Delete workspace…',
-        disabled: false,
-        run: () => navigate(dashboard.workspacesScreen({ selected: target.id, deleting: true })),
-      });
-    return items;
-  });
-  let problem = $state<string | null>(null);
-  async function move(id: string, step: 1 | -1) {
-    const order = stepOrder(ids, id, step);
-    if (!order) return;
-    const result = await editWorkspace(id, { order });
-    problem = result.ok ? null : result.message;
-    await dashboard.reloadWorkspaces();
-  }
+  // A right-click on a mark, or on a workspace in `⋯`, is the app's own right-click menu's (ATM-884,
+  // workspaces/workspace-menu.ts): `data-workspace-menu` names the workspace
 </script>
 
 {#snippet mark(workspace: WorkspaceEntry)}
@@ -109,11 +58,11 @@
     class="sidebar-workspace"
     class:current={isCurrent}
     data-id={workspace.id}
+    data-workspace-menu={workspace.id}
     aria-current={isCurrent ? 'true' : undefined}
     aria-label={markTitle(workspaceName(workspace), waiting(workspace.id))}
     title={markTitle(workspaceName(workspace), waiting(workspace.id))}
     onclick={() => switchTo(workspace.id)}
-    oncontextmenu={(e) => oncontextmenu(e, workspace)}
   >
     <WorkspaceMark {workspace} size={22} />
     {#if waiting(workspace.id)}<span class="sidebar-workspace-dot" aria-hidden="true"></span>{/if}
@@ -150,7 +99,7 @@
                           {...entry}
                           class="workspace-option"
                           data-id={workspace.id}
-                          oncontextmenu={(e) => oncontextmenu(e, workspace)}
+                          data-workspace-menu={workspace.id}
                         >
                           <WorkspaceMark {workspace} size={16} />
                           <span class="workspace-option-name">{workspaceName(workspace)}</span>
@@ -177,28 +126,11 @@
   <p class="sidebar-workspace-caption" id="sidebar-workspace-caption">
     <span class="sidebar-workspace-name">{workspaceName(current)}</span> · {plural(current.projects)}
   </p>
-  {#if problem}<p class="sidebar-workspace-problem" role="alert">{problem}</p>{/if}
+  <!-- A workspace change refused (a move from the right-click menu, say): why, under the row -->
+  {#if dashboard.workspaceNotice}<p class="sidebar-workspace-problem" role="alert">
+      {dashboard.workspaceNotice}
+    </p>{/if}
 </div>
-
-<DropdownMenu.Root bind:open={menuOpen}>
-  <DropdownMenu.Portal>
-    <DropdownMenu.Content customAnchor={anchor} side="top" align="start" preventScroll={false} aria-label="Workspace">
-      {#snippet child({ props, wrapperProps })}
-        <div {...wrapperProps}>
-          <div {...props} class="menu sidebar-workspace-menu" id="sidebar-workspace-menu">
-            {#each menuItems as item (item.id)}
-              <DropdownMenu.Item disabled={item.disabled} onSelect={item.run}>
-                {#snippet child({ props: entry })}
-                  <div {...entry} class="workspace-option" data-item={item.id}>{item.label}</div>
-                {/snippet}
-              </DropdownMenu.Item>
-            {/each}
-          </div>
-        </div>
-      {/snippet}
-    </DropdownMenu.Content>
-  </DropdownMenu.Portal>
-</DropdownMenu.Root>
 
 <style>
   .sidebar-workspaces {

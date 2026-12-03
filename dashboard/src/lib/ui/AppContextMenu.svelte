@@ -8,13 +8,14 @@
   import { appTabs } from '../app-tabs.svelte';
   import { openWindow } from '../api/shell';
   import { menuItems, menuTargetAt, type MenuDeps, type MenuItem } from '../context-menus';
-  import { addKnownProject, loadMembers, removeProject } from '../api/workspace-changes';
+  import { addKnownProject, editWorkspace, loadMembers, removeProject } from '../api/workspace-changes';
   import { pageActions } from '../menu-actions';
   import { currentAddress, navigate } from '../navigation';
   import { dashboard } from '../state.svelte';
   import { tabActions } from '../tab-actions';
   import { closingTabs } from '../workspace-screen';
   import { projectWorkspaceItems, type ProjectMenuDeps } from '../workspaces/project-menu';
+  import { workspaceItems } from '../workspaces/workspace-menu';
 
   const tabs = tabActions();
   const plain = (result: { ok: true } | { ok: false; message: string }) =>
@@ -60,6 +61,18 @@
     // Pin and Unpin: the tab-focused sidebar's sections (ATM-807), the project-focused strip's icons (ATM-808)
     pinTab: (id: string, pinned: boolean) => tabs.place(id, pinned),
     projectItems: (id) => projectWorkspaceItems(id, projectDeps, (at) => dashboard.workspacesScreen(at)),
+    // A workspace's mark in the sidebar (ATM-884): the Workspaces screen on it, or a move a place along
+    workspaceItems: (id) =>
+      workspaceItems(id, {
+        ids: () => dashboard.workspaces.map((w) => w.id),
+        screen: (on, deleting) =>
+          navigate(dashboard.workspacesScreen(deleting ? { selected: on, deleting } : { selected: on })),
+        move: (on, order) =>
+          void editWorkspace(on, { order }).then(async (result) => {
+            dashboard.workspaceNotice = result.ok ? null : result.message;
+            await dashboard.reloadWorkspaces();
+          }),
+      }),
     copy: pageActions.copy,
     canGo: (delta) => appTabs.canGo(delta),
     back: pageActions.back,

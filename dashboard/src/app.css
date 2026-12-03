@@ -1295,18 +1295,14 @@ button.menu-trigger:hover,
 .workspace-option.current .workspace-option-name {
   font-weight: 600;
 }
-/* The sidebar switcher's menus (ATM-843): placed by Bits UI's wrapper, above the sidebar's layers */
+/* The sidebar switcher's `⋯` menu (ATM-843): placed by Bits UI's wrapper, above the sidebar's layers. Its right-click
+   menu is the app's own (ATM-884) */
 .sidebar-workspace-menu {
   gap: var(--space-1);
   min-width: 200px;
   padding: var(--space-2);
   position: static;
   z-index: 200;
-}
-.sidebar-workspace-menu .workspace-option[data-disabled] {
-  color: var(--text-muted);
-  cursor: default;
-  opacity: 0.6;
 }
 /* The Workspaces screen's right side (ATM-844): a workspace, or a new one. Its head (the mark, the name, the actions),
    then its projects as cards across the width */

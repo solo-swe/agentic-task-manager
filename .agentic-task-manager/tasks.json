@@ -22509,13 +22509,13 @@
       "description": "Asked by Hakan: improve what a user meets the first time they open atm (the app, or the dashboard in a browser), with a guided tour.\n\n## To design first\n- **The first run:**\n  - what a user sees with no projects, one project, or many;\n  - in the app, the layout choice and Connect your agents;\n  - how the first project gets in (a folder in the app; `atm db init`, or an agent's skill, from the command line).\n- **The tour:**\n  - a few steps that point at the real UI: the project chooser or New Tab, the board, a task's details, what needs you, code reviews, the Workspaces menu, Help;\n  - skippable, resumable, and offered again from Help;\n  - a different path for each layout, and for the webapp.\n- **Where it is kept:**\n  - that it was seen, per user, with the app's settings;\n  - a new version can point at what's new without replaying the tour.\n- **Accessibility:** focus moves to each step, Escape ends it, and it works with reduced motion.\n- **Whether a library is needed:** none is added without Hakan's approval. Bits UI's popovers may be enough.\n\nWrite this as a short design (`docs/oobe-design.md`) with wireframes, for Hakan's review, then split the build into tasks.\n\n## Tests\nThe design's review. The tasks it becomes carry component and e2e tests for each step, skipping, resuming and the seen flag, in both layouts and the webapp.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "docs/oobe-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-03T09:26:01Z",
+      "updated_at": "2026-12-03T09:27:06Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "number": 882,
@@ -22527,7 +22527,24 @@
       ],
       "sprint": "UX Improvements",
       "started_at": "2026-12-03T09:26:01Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "d64b48a71aeb3c4678a1c9af344cd9984e3d923d",
+      "code_reviews": [
+        {
+          "id": "01a23b3a-9ba9-743d-ba5f-86676837faae",
+          "ref": "CR-263"
+        }
+      ],
+      "review_requested_at": "2026-12-03T09:27:06Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-03T09:27:06Z",
+          "kind": "review",
+          "text": "CR-263: First-run design: a welcome and a guided tour",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a23aa5-6acf-75d7-856b-bcd29c40fbed",
@@ -22600,7 +22617,7 @@
       "description": "From ATM-IN-25 (Hakan): the right-click menu on the sidebar's workspace icons (`#sidebar-workspace-menu`, ATM-843) has a much larger font than the app's other right-click menus (Copy, Reload).\n\n## Cause\nIts items reuse the title bar switcher's `.workspace-option` style, which sets no text size and inherits the base size. The app's right-click menu (`AppContextMenu.svelte`) uses `.app-context-item`: the small text size, its padding, highlight and separators.\n\n## Change\n- The menu looks and behaves like the app's right-click menu: text size, padding, highlight, disabled items, separators.\n- Preferably it *is* that menu: a right-click on a workspace icon gives `context-menus.ts` a workspace target whose items are Edit workspace…, Move left / right and Delete workspace… (not for `default`), so every right-click menu is one component. If that doesn't fit, share the style instead.\n\n## Tests\nA component test of the items. An e2e check, tagged `@webkit`, that its text size and item height match a tab's right-click menu.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte",
@@ -22609,7 +22626,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-03T07:21:10Z",
-      "updated_at": "2026-12-03T07:21:23Z",
+      "updated_at": "2026-12-03T09:27:10Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22626,7 +22643,9 @@
       ],
       "from": [
         "IN-25"
-      ]
+      ],
+      "started_at": "2026-12-03T09:27:10Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23ac7-4f02-70a7-a7bd-0faafddf0c7d",
