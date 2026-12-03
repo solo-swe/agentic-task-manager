@@ -1,6 +1,6 @@
 # Multi-user atm workflows (ATM-838)
 
-**Status:** draft, for review with Hakan. §10 lists the questions to settle; §11 the tasks it would become.
+**Status:** draft, for review with Hakan. §11 lists the questions to settle; §12 the tasks it would become.
 
 Today atm assumes **one person and their agents** per project. This design lets several people, each with their own
 agents, work on one project, without making the one-person case any heavier: someone who never names a second person
@@ -28,13 +28,15 @@ sees no change.
 - **"The user" becomes a person:** `with`, `blocked --on`, questions, and *waiting on* name who. Unnamed, they mean the
   assignee, else anyone, which is today's behavior (§4.3).
 - **Reviews ask named people**, with per-component defaults and an optional "someone other than the author's person"
-  rule (§6).
+  rule (§7).
 - **Claims stay local; assignment coordinates across machines.** The merge driver flags two people starting the same
   task. A project shared through a remote host (ATM-822) gets one set of claims for free (§5).
+- **Offline-first:** each copy is a replica atm always works on; a store that can be shared says when it last synced,
+  what isn't shared yet and what came in, and conflicts are kept for a person, never lost (§6).
 - **The dashboard and the app gain a "me":** a *My work* view, filters by person, and notifications only for what
-  waits on me (§7).
+  waits on me (§8).
 - **atm is not an authentication boundary.** Git identities are self-asserted; the gate stays the git host's review
-  (I21). The rules here keep honest people and their agents from stepping on each other (§8).
+  (I21). The rules here keep honest people and their agents from stepping on each other (§9).
 
 ## 3. Who's who
 
@@ -52,7 +54,7 @@ sees no change.
 - **A person is matched by git's `user.email`**, which is steadier than the name (people change how they write their
   name; the email is what their commits carry). If no email matches, the git name is matched against `name`. If
   neither matches, the actor is recorded as today, an unknown person, and `atm doctor` suggests adding them.
-- **`roles`** are few and optional: `maintainer` may override who decides a review (§6.3) and edit `meta.people`.
+- **`roles`** are few and optional: `maintainer` may override who decides a review (§7.3) and edit `meta.people`.
   Without any `maintainer`, anyone may, as today.
 - **Adding people:** `atm people add <id> --name '…' --email …`, `atm people list`, and the dashboard's project
   settings. The first person is added for you, from git, when a second one is.
@@ -87,7 +89,7 @@ only when the person asks in the conversation, the same way agents create tasks 
 |---|---|
 | unassigned | taken (as today) |
 | assigned to Alice | taken first, before unassigned tasks of the same priority |
-| assigned to Bob | **never taken**; `atm task state <id> in_progress` refuses it too, unless `--take` with a note, which reassigns it and tells Bob (§7.3) |
+| assigned to Bob | **never taken**; `atm task state <id> in_progress` refuses it too, unless `--take` with a note, which reassigns it and tells Bob (§8.3) |
 
 - `--mine` takes only tasks assigned to the agent's person. `--unassigned` takes only the others.
 - **Starting a task assigns it** to the starter's person, if it was unassigned, so the assignment travels with the
@@ -181,34 +183,126 @@ When a team's project lives on one host and everyone's app connects to it over t
 runs against **one clone**, so claims are shared exactly, with no race. That's the strongest setup, and it comes from
 the remote-projects work, not from this design. The merge rules above cover everyone else.
 
-## 6. Reviews between people
+## 6. Offline-first: sync, changes not yet shared, and conflicts
 
-### 6.1 Asking someone
+§5 says how the task file's changes travel today, over git. This section says what atm means by *sync* whatever the
+store is, so the store layer (atm-db's `Store`, with `jsongit` and `memory` behind it, docs/layered-architecture.md
+§3.1) can take another backend later (a server, a hosted database) without the rest of atm changing.
+
+### 6.1 The model: local replicas, operations, a known remote
+
+- **Every person's copy is a replica**, and atm always works on it: reads, changes, claims and loops never wait for a
+  network. Offline is the normal case, not an error.
+- **A change is an operation on a task** (start it, finish it, assign it, add a note, edit a field), with who made it
+  and when. atm already records most of them on the task (its notes, attempts, blocks, reviews, `updated_at`); this
+  makes them explicit, so two replicas' changes can be compared field by field rather than file against file.
+- **The remote state is the last one seen**, with when it was seen. Everything atm says about others' work is "as of
+  the last sync", never presented as live.
+- **Pending changes** are local operations the remote doesn't have yet; **incoming changes** are the remote's that
+  this replica hasn't merged yet.
+
+### 6.2 The store's sync interface
+
+Beside `Store`, a store that can be shared implements `Sync` (atm-db; `memory` doesn't, so a single-person project
+needs nothing):
+
+```rust
+pub trait Sync {
+    /// Where this replica stands: last synced, pending and incoming counts, offline or not (no network call)
+    fn status(&self) -> SyncStatus;
+    /// The remote's changes fetched and merged with the rules (§5.3, §6.4): what changed, and any conflict left
+    fn pull(&mut self) -> Result<Incoming>;
+    /// The pending changes published: what was sent; refused, why (offline, rejected, behind: pull first)
+    fn push(&mut self) -> Result<Pushed>;
+}
+```
+
+| | `jsongit` (today's store) | A server-backed store (later) |
+|---|---|---|
+| last synced | the last fetch's time (`FETCH_HEAD`) | the server's last acknowledged sequence number and time |
+| pending | commits ahead of the branch's upstream touching `tasks.json`, plus uncommitted changes; the signal (§5.2) not yet pushed | the local operation queue |
+| incoming | the base branch's and others' signal refs' changes since the merge base | the server's operations after our sequence number |
+| pull | fetch, merge with atm's driver (§5.3) | apply the remote operations with the same rules |
+| push | the workflow's push (`/atm-push`) for the record, the signal ref at once | send the queue |
+
+The rules for merging (§5.3, §6.4) live above the backend, in atm-lib, applied to operations, so every backend merges
+the same way.
+
+### 6.3 What a person sees
+
+- **A sync line** wherever atm shows a project: the app's status bar and the dashboard's footer (*Synced 4 min ago · 3
+  changes not shared · 2 new from Ada*), `atm project status` (one line), `atm sync status --json`.
+- **Not shared yet:** the tasks changed here since the last push, each with what changed; the dashboard marks them
+  with a small dot. Leaving or closing with pending changes says so once.
+- **Offline:** everything works; the line says *Offline · last synced 2 h ago*, and others' work shows its age (a
+  signal older than a day is *maybe stale*, §5.2).
+- **When it syncs** (jsongit): a pull before `atm loop next` takes a task (at most once every few minutes), before
+  every push, and when the dashboard is shown again; the signal on each start, finish, block, hand-back and
+  assignment; the record with the workflow's push.
+
+### 6.4 Conflicts
+
+Each operation that meets a different one on the same task falls in one class:
+
+| Class | Example | What happens |
+|---|---|---|
+| **Merges** | different fields edited; notes added on both sides (notes are append-only) | both kept, silently |
+| **Resolved by a rule** | both started it (the first wins, §5.3); assigned differently (the later wins) | resolved, with a note naming the other side; the task shows *resolved automatically* until seen |
+| **Needs a person** | the same field changed to different values (description, name, priority, sprint); finished on one side and blocked on the other | the local value stays, the remote one kept beside it as a **conflict** on the task (`conflicts: [{field, mine, theirs, by, at}]`); `atm task conflicts` lists them; the dashboard badges the card and offers *Keep mine*, *Take theirs* or an edit; an agent never resolves one, it tells its person |
+
+A conflict is never lost and never blocks work: loops still take the task, and the conflict stays until a person
+resolves it.
+
+### 6.5 A task you're working on changes elsewhere
+
+A pull may bring a change to a task this replica's agent has claimed. atm tells the agent at its next command, as it
+tells review events (a line on stderr, and the event in `atm watch`), and acts by kind:
+
+| The change | For the agent working on it |
+|---|---|
+| a note or comment added | told; nothing else |
+| its description, files or dependencies changed | told, with the difference (`atm task details` shows it); the skills say to read it again before going on |
+| reassigned to someone else, skipped, or finished elsewhere | the claim ends at the next command (exit 4, *taken elsewhere*); what is committed stays; the agent stops on it and says so |
+| a conflict (§6.4) | told; it goes on with its local value and tells its person |
+
+The person sees the same in the dashboard: a task they work on with an incoming change is marked until opened.
+
+### 6.6 Alternatives considered
+
+- **A CRDT document** (an Automerge file in place of `tasks.json`): merges anything automatically, but changes the
+  file format git and people read, and hides conflicts a person should see.
+- **Last writer wins per file:** simple, loses work.
+- **Locking a task across machines:** needs a server and fails offline; the signal (§5.2) gives most of its value
+  without either.
+
+## 7. Reviews between people
+
+### 7.1 Asking someone
 
 - `atm review create … --reviewer ada [--reviewer bob]`, and the dashboard's review page has a reviewer picker.
 - **Defaults, when no reviewer is named:** the component's reviewers (`meta.components[].reviewers`, CODEOWNERS-like),
   else the task's assignee, else the person at the machine (today's default).
 - **An agent asks for its default reviewers.** Naming someone else is the person's choice, since it puts work on them.
 
-### 6.2 Someone other than the author's person (optional)
+### 7.2 Someone other than the author's person (optional)
 
 `meta.review.other_person: true` makes a person unable to approve a review of work their own agents did: Hakan's
 agent's change needs Ada's approval. **Off by default:** one person reviewing their own agents' work is atm's main
 flow and stays allowed.
 
-### 6.3 Who may decide
+### 7.3 Who may decide
 
 As now (I23), a review is decided by its reviewers. A **maintainer** may override that, saying why, which is recorded
 (today any person may override; with no maintainer named, that stays so).
 
-### 6.4 Comments and replies
+### 7.4 Comments and replies
 
 Comments already name their author. A reply that is a question to a person (`@ada`) puts the review on Ada's
-*Waiting on you* list (§7.1).
+*Waiting on you* list (§8.1).
 
-## 7. The dashboard and the app
+## 8. The dashboard and the app
 
-### 7.1 Me, and *My work*
+### 8.1 Me, and *My work*
 
 The page knows who's looking: the app's `user_identity` matched to a person, or, in the browser, the server's
 (one `atm serve` per user, ADR-003). *My work* is a new page in the sidebar:
@@ -237,7 +331,7 @@ window "My work" device=desktop:
 annotation "Picking another person shows their work: useful for a lead, never a permission" target="person" position=right
 ```
 
-### 7.2 Everywhere else
+### 8.2 Everywhere else
 
 - **Cards** show the assignee's initials, and an agent's person on hover ("claude:0f56, Hakan's agent").
 - **Filters** gain *Person* (assignee, or whose agent worked on it), beside labels and components. ADR-001: filters
@@ -263,12 +357,12 @@ window "Board" device=desktop:
 annotation "Initials; a loop for Hakan's agents won't take this task" target="avatar" position=right
 ```
 
-### 7.3 Notifications
+### 8.3 Notifications
 
 The app notifies only for **what waits on me**: a review I'm asked for, a question to me, a task assigned to me
 taken by someone else (`--take`), a task of mine done or sent back. Not other people's work.
 
-## 8. Security
+## 9. Security
 
 **atm identifies, it doesn't authenticate.** A person's identity is their git email, which anyone can set. Anyone who
 can push to the repository can write `tasks.json` and `reviews/`. The real gate is the git host's review and
@@ -290,7 +384,7 @@ whom* (the roster from the machine, the agent's limits above, each with its scen
 review modes extended to say plainly that identities are self-asserted, and the signal's ref as a new thing atm pushes
 and reads (§5.2).
 
-## 9. Alternatives considered
+## 10. Alternatives considered
 
 - **Claims in git** (pushed on every renewal). Rejected: a commit per renewal, and still racy between pushes.
 - **A claims server** for all machines (one `atm service` the team shares). Deferred: it's the shared-host setup of
@@ -302,7 +396,7 @@ and reads (§5.2).
 - **Rewriting actor strings to include the person** (`claude:0f56a916~hakan`). Rejected: every old record would
   differ from new ones, and the roster gives the same answer without touching history.
 
-## 10. Questions for Hakan
+## 11. Questions for Hakan
 
 1. **Identity:** people matched by git email first, then name (proposed)? Is a `meta.people` roster in `tasks.json`
    the right place, or should it live in a separate file (`people.json`) so it's easy to protect with CODEOWNERS?
@@ -315,8 +409,11 @@ and reads (§5.2).
 6. **Roles:** is `maintainer` enough, or do you see others (an approver for `blocker` tasks only, say)?
 7. **Scope:** is the first version for two or three people on one repository (proposed), or should it also cover a
    team on a shared host from the start (with ATM-822)?
+8. **Sync (§6):** conflicts that need a person kept on the task with *Keep mine / Take theirs* (proposed), or should
+   some fields (priority, sprint) simply take the later change? And should a pull happen on its own in the app
+   (every few minutes, proposed), or only when a loop takes a task and on push?
 
-## 11. Implementation tasks (once the questions are settled)
+## 12. Implementation tasks (once the questions are settled)
 
 1. **People:** `meta.people`, matching by email, `atm people add/list/remove`, `atm doctor`'s suggestions.
 2. **The session roster:** `meta.sessions` written on a session's first write, archived with its tasks.
@@ -328,7 +425,10 @@ and reads (§5.2).
    back and assign; fetched by `loop next`, `task state` and the dashboard; staleness; offline and refused (§5.2).
    With its scenario tests (two clones and a bare remote) and the security doc's entry (a ref atm pushes).
 7. **`atm vcs sync`:** fetch, merge the base into the branch with the driver, refuse other conflicts (§5.2).
-8. **Reviews:** `--reviewer`, component defaults, `review.other_person`, maintainers' overrides.
-9. **The dashboard:** *My work*, the *Person* filter, initials on cards, the reviewer picker.
-10. **The app:** notifications for what waits on me.
-11. **Security:** the invariant, its scenario tests, the §2 paragraph; the agent sandbox, since the skills change.
+8. **Sync (§6):** the `Sync` interface in atm-db and its `jsongit` implementation (status, pull, push); operations
+   compared per field; `conflicts` on a task, `atm task conflicts`, resolving; the sync line in the status bar, footer
+   and `atm project status`, `atm sync status`; telling a working agent of an incoming change (§6.5).
+9. **Reviews:** `--reviewer`, component defaults, `review.other_person`, maintainers' overrides.
+10. **The dashboard:** *My work*, the *Person* filter, initials on cards, the reviewer picker.
+11. **The app:** notifications for what waits on me.
+12. **Security:** the invariant, its scenario tests, the §2 paragraph; the agent sandbox, since the skills change.
