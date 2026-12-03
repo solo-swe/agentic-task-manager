@@ -7,20 +7,21 @@ tasks = ["ATM-844"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T17:19:56Z
-updated = 2026-12-02T22:15:53Z
+updated = 2026-12-03T00:53:17Z
 +++
 
-Round 4: Remove and Delete asked in place, and the project-focused layout's first tab at All projects' Overview, after the review's comments.
+Round 5: c9, c10, and the project-focused workspace switch reported in chat.
 
 ## What changed
-- **Remove and Delete… ask in place:** inside the project's card and under the workspace's head, not in a dialog over the page. Cancel has the focus, Escape is Cancel. The text is the same (folders and tasks stay, the tabs that close). `Dialog.svelte`'s `portal` option, added for these dialogs in round 2, is gone.
-  - The gray screen wasn't reproduced: the dialog opened and removed the project in Chromium and WebKit, in the browser and with the page playing the app, in both layouts.
-- **Project-focused, no New Tab chooser:** a tab at `/new` goes to All projects' Overview in its workspace (`AppTabs.leaveNewTabs`), at the app's start (the tab-focused layout leaves one at New Tab after a quit) and when the layout changes to project-focused. A tab the window opens with none to show starts there too.
-- **Docs:** `workspaces-sidebar-design.md` §5.1 says the confirmations are in place.
+- **c9, a project added to the first workspace too:** setting up a project in a folder that had none (`set_up_folder`, the app's Add project ▸ a folder) added it to `default` as well as to the workspace chosen. It now joins that workspace only (`crates/atm-lib/src/workspaces.rs`; the app command's doc; design §5.1). `atm db init` on the command line still adds to `default`. Adding a folder that already has a project, or a known project, never touched `default`.
+- **c10, the switcher at the top right:** the app's title bar no longer has the workspace switcher, in either layout (`Header.svelte`). Tab-focused, the sidebar's icons switch; project-focused, the Workspaces menu. The webapp keeps its switcher next to the project chooser. Design §7 says so.
+- **The project-focused switch:**
+  - A switch carried the page shown into the other workspace (`/w/work/projects/<a default project>/…`): a project that workspace doesn't list, so the ID as its name, then the old workspace's data. It now opens the page that workspace last showed in this window, else its landing page (`openWorkspace`, also the webapp's).
+  - While the new list loaded, the page had no projects ("no projects yet"). In the app it now starts from the workspace's list as last kept (`showKnownProjects`).
+  - The strip's tabs of another workspace were named from the shown workspace's projects, so by their IDs. They are now named from their own workspace's kept list (`dashboard.projectIn`, `AppTitleBar.svelte`).
 
 ## Tests
-- `workspaces-screen.spec.ts`: removal in the app, in both layouts, in Chromium and WebKit (the app fake answers `workspace_members` and `remove_workspace_project`); the browser's removal checks the confirmation is visible and also runs in WebKit.
-- `app.spec.ts`: a tab kept at New Tab, project-focused, starts at All projects' Overview, as + opens one. The New Tab page's fit is checked in the tab-focused layout only.
-- `app-tabs.test.ts`: `leaveNewTabs`, tab-focused (nothing moves) and project-focused (each tab, its history entry, the active one's address).
-- `WorkspacesPage.component.test.ts`: asked inside the card, no overlay, Cancel focused, Escape and Cancel change nothing.
-- **Checks:** the check, the unit tests (2628) and the full functional e2e (677 passed).
+- atm-lib: a folder set up joins the workspace only, not `default`.
+- Unit: the title bar has no switcher in either layout (`AppLayouts`); a switch back opens the page each workspace showed last (`state.test.ts`).
+- e2e: project-focused, a switch to another workspace opens its landing page, the other workspace's tab keeps its project's name, and switching back shows the board again. It failed before the fix (the tab named by the project's ID). The tab-focused switch test now uses the sidebar's switcher.
+- Checks: the check, the unit tests (2679), cargo fmt and clippy, atm-lib's and the app's workspace tests, and the full functional e2e.
