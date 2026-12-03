@@ -7,7 +7,7 @@ tasks = ["ATM-838"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T01:05:24Z
-updated = 2026-12-02T01:05:24Z
+updated = 2026-12-03T00:37:42Z
 +++
 
 The design for several people, each with their own agents, on one project. Someone who never names a second person sees no change.

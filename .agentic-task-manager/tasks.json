@@ -21393,16 +21393,21 @@
         "docs/multi-user-design.md"
       ],
       "created_at": "2026-12-02T00:37:06Z",
-      "updated_at": "2026-12-02T01:05:24Z",
+      "updated_at": "2026-12-03T00:37:39Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
           "sprint": "Workspaces and Designs",
-          "from": "2026-12-02T00:37:06Z"
+          "from": "2026-12-02T00:37:06Z",
+          "to": "2026-12-03T00:37:39Z"
+        },
+        {
+          "sprint": "Multi-user Workflows",
+          "from": "2026-12-03T00:37:39Z"
         }
       ],
-      "sprint": "Workspaces and Designs",
+      "sprint": "Multi-user Workflows",
       "review": "async",
       "number": 838,
       "started_at": "2026-12-02T01:03:00Z",
