@@ -33,6 +33,10 @@
   Adding a project resulted in adding the same project to the first workspace as well.
   - **claude:c8e6a7cf** · 2026-12-03T00:53:15Z · c11
     Fixed in a99b0c2. Adding a folder that had no project yet set one up there and added it to `default` as well as to the workspace you chose. It now joins only that workspace. Adding a known project, or a folder with a project, never touched `default`. `atm db init` on the command line still adds to `default`.
+    - **Hakan Serce** · 2026-12-03T01:07:16Z · c13
+      How does it now default? I hope not by its name, as I can change the name.
+      - **claude:c8e6a7cf** · 2026-12-03T01:07:29Z · c14
+        By its ID, never its name. `default` is the workspace whose ID is `default`, and atm-lib finds it with `default_workspace()`. That ID never changes: `rename` refuses to rename `default` or to give another workspace that ID, and the Workspaces screen has no delete for it. The name you set on the screen (Edit, the pen) is a separate display name. Changing it leaves the ID alone. Since round 5, adding a project from the app doesn’t touch `default` at all. Only `atm db init` and `atm db migrate` on the command line add a project there, also by that ID.
 
 ## (the review) · round 4 · t6
 - [ ] **Hakan Serce** · 2026-12-03T00:40:49Z · c10

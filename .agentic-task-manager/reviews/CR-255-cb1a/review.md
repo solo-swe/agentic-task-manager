@@ -7,7 +7,7 @@ tasks = ["ATM-844"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T17:19:56Z
-updated = 2026-12-03T01:02:29Z
+updated = 2026-12-03T01:07:29Z
 +++
 
 Round 6: the project-focused layout keeps tabs per workspace, as the tab-focused one does. You found that a workspace switch left the strip's tabs unchanged.
