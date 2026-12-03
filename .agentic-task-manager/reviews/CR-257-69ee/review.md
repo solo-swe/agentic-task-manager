@@ -2,12 +2,12 @@
 id = "01a238e9-b43a-712c-a5ad-11d293c569ee"
 number = 257
 title = "Configure Workspaces, Add project in New Tab, a project’s workspace items"
-status = "open"
+status = "approved"
 tasks = ["ATM-845"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-02T22:39:29Z
-updated = 2026-12-02T22:39:29Z
+updated = 2026-12-03T01:08:09Z
 +++
 
 Configure Workspaces… in the project chooser, Add project… in New Tab, and a project's right-click workspace items (docs/workspaces-sidebar-design.md §5.2–§5.4, §3).

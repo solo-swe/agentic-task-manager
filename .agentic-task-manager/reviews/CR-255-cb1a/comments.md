@@ -29,7 +29,7 @@
     Changed in 7d6736d, but I couldn’t reproduce the gray screen. The removal dialog opened and removed the project in Chromium and in WebKit, in the browser and with the page playing the app, in both layouts (new e2e tests for each). So Remove and Delete… no longer use a dialog over the page: they ask in place, inside the project’s card and under the workspace’s head, with Cancel focused and Escape canceling. Nothing gray is left to get stuck. If removing still fails in the app, a screenshot or the web inspector’s console error would show me what the tests miss.
 
 ## (the review) · round 4 · t5
-- [ ] **Hakan Serce** · 2026-12-03T00:39:16Z · c9
+- [x] **Hakan Serce** · 2026-12-03T00:39:16Z · c9
   Adding a project resulted in adding the same project to the first workspace as well.
   - **claude:c8e6a7cf** · 2026-12-03T00:53:15Z · c11
     Fixed in a99b0c2. Adding a folder that had no project yet set one up there and added it to `default` as well as to the workspace you chose. It now joins only that workspace. Adding a known project, or a folder with a project, never touched `default`. `atm db init` on the command line still adds to `default`.
@@ -39,7 +39,7 @@
         By its ID, never its name. `default` is the workspace whose ID is `default`, and atm-lib finds it with `default_workspace()`. That ID never changes: `rename` refuses to rename `default` or to give another workspace that ID, and the Workspaces screen has no delete for it. The name you set on the screen (Edit, the pen) is a separate display name. Changing it leaves the ID alone. Since round 5, adding a project from the app doesn’t touch `default` at all. Only `atm db init` and `atm db migrate` on the command line add a project there, also by that ID.
 
 ## (the review) · round 4 · t6
-- [ ] **Hakan Serce** · 2026-12-03T00:40:49Z · c10
+- [x] **Hakan Serce** · 2026-12-03T00:40:49Z · c10
   also where did the workspace switcher on the top right screen come from, we don't need it.
   - **claude:c8e6a7cf** · 2026-12-03T00:53:15Z · c12
     It was the old switcher (T-457), which the app showed at its title bar’s right end once there was more than one workspace. Removed in a99b0c2, in both layouts. You switch with the sidebar’s icons in the tab-focused layout and the Workspaces menu in the project-focused one. The webapp keeps its switcher next to the project chooser. This round also fixes switching in the project-focused layout, which you reported in chat. See the round’s summary.
