@@ -1817,6 +1817,11 @@
         "state": "planned",
         "goal": "Test, polish and publish the Android and iOS apps; remote projects are their core (Termux-based local development is out of scope)",
         "due": "2026-12-16"
+      },
+      {
+        "id": "UX Improvements",
+        "state": "planned",
+        "goal": "Comments never lost, a better Help, a first-run tour, and hints about features users may miss"
       }
     ],
     "releases": [
@@ -2205,7 +2210,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 883,
+    "next_number": 884,
     "review": "async"
   },
   "tasks": [
@@ -16500,9 +16505,9 @@
         "docs/feature-hints-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-11-27T23:58:02Z",
+      "updated_at": "2026-12-03T06:44:11Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:1638838a",
+      "updated_by": "claude:c8e6a7cf",
       "review": "async",
       "with": "user",
       "number": 793,
@@ -16511,7 +16516,14 @@
       ],
       "from": [
         "IN-10"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "UX Improvements",
+          "from": "2026-12-03T06:44:11Z"
+        }
+      ],
+      "sprint": "UX Improvements"
     },
     {
       "id": "01a21f71-8b52-7370-aadb-5396c752cb46",
@@ -22450,13 +22462,20 @@
         "docs/help-overhaul-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-03T01:17:21Z",
+      "updated_at": "2026-12-03T06:44:11Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "number": 881,
       "components": [
         "docs"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "UX Improvements",
+          "from": "2026-12-03T06:44:11Z"
+        }
+      ],
+      "sprint": "UX Improvements"
     },
     {
       "id": "01a2397a-375d-71c8-ae49-3e0cee4b4980",
@@ -22476,10 +22495,57 @@
         "docs/oobe-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-03T01:17:20Z",
+      "updated_at": "2026-12-03T06:44:11Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
-      "number": 882
+      "number": 882,
+      "sprint_history": [
+        {
+          "sprint": "UX Improvements",
+          "from": "2026-12-03T06:44:11Z"
+        }
+      ],
+      "sprint": "UX Improvements"
+    },
+    {
+      "id": "01a23aa5-6acf-75d7-856b-bcd29c40fbed",
+      "name": "Comments being written are never lost: kept as drafts as you type",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews",
+        "ux"
+      ],
+      "description": "From ATM-IN-23 (Hakan): a comment or reply half written on a review is lost when you leave the page, for example to look at a document in another tab, and come back.\n\n## Cause\nWhat a box holds is kept only in the page's memory (`dashboard/src/lib/reviews/unsent.ts`, ATM-732). That survives the review being redrawn, but `forgetAllUnsent` drops it when the review's page goes, as it does on a tab switch or a reload.\n\n## Change\n- **Autosave as a draft:** once a comment or reply box has text, save it after a short pause as one of the reviewer's drafts (ATM-612's: `add_review_draft` / `update_review_draft` in the app, the draft routes in the webapp), and update that draft as the text changes.\n- **Back where it was:** opening the review again, in any tab or after a reload, reopens each box with its text, at its file and line or under its comment.\n- **Sent or dropped:** *Comment now* sends it and removes the draft. Cancel, or emptying the box, removes the draft. *Add to my review* keeps it as a normal draft.\n- **How it shows:** an autosaved draft is marked as unfinished, apart from the drafts the reviewer added on purpose, until they choose *Add to my review*. Settle the exact look in the review.\n- Where drafts can't be kept, keep today's in-page memory.\n\n## Tests\n- Unit tests: the save's timing (the pause, an update, the removal on send, cancel and empty).\n- e2e tests: start a comment and a reply, switch tab and come back, then reload, and the text is there. Send it and no draft is left. In both layouts, tagged `@webkit`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/unsent.ts",
+        "dashboard/src/lib/reviews/drafts.ts",
+        "dashboard/src/lib/reviews/ReviewPage.svelte",
+        "dashboard/tests/e2e/reviews.spec.ts"
+      ],
+      "created_at": "2026-12-03T06:44:09Z",
+      "updated_at": "2026-12-03T06:44:10Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "UX Improvements",
+          "from": "2026-12-03T06:44:09Z"
+        }
+      ],
+      "sprint": "UX Improvements",
+      "review": "async",
+      "number": 883,
+      "components": [
+        "dashboard"
+      ],
+      "from": [
+        "IN-23"
+      ]
     }
   ]
 }
