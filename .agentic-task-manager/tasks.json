@@ -20320,7 +20320,7 @@
         "app/src-tauri/src/"
       ],
       "created_at": "2026-12-02T05:29:54Z",
-      "updated_at": "2026-12-03T05:40:41Z",
+      "updated_at": "2026-12-03T05:40:49Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -20362,6 +20362,12 @@
           "at": "2026-12-02T16:03:51Z",
           "kind": "outcome",
           "text": "Approved in CR-248: open tabs per window, pinned tabs per workspace shared by the windows.",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-03T05:40:49Z",
+          "kind": "note",
+          "text": "CI fix in PR #72: 3a702917 skips the pinned tabs integration test on Windows (T-482), as the other page-calling tests are.",
           "by": "claude:c8e6a7cf"
         }
       ],
