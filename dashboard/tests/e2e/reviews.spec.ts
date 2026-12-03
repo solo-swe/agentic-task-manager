@@ -2897,6 +2897,21 @@ test.describe('the diff viewer on a review’s page', () => {
       });
   });
 
+  // ATM-887 (inbox IN-26): the review's window has the footer every page has, at its bottom, nothing scrolling
+  test('in the browser, a review’s page has the footer at the window’s bottom @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openReviews(page, tasksServer);
+    await page.goto(reviewPath(tasksServer, '/CR-2'));
+    const footer = page.locator('#review-window #site-footer');
+    await expect(footer).toBeVisible();
+    await expect(footer.locator('#footer-help')).toBeVisible();
+    const [bottom, height] = await footer.evaluate((el) => [el.getBoundingClientRect().bottom, innerHeight]);
+    expect(Math.abs(bottom - height)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.scrollingElement!.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
+  });
+
   // ATM-883 (inbox IN-23): a comment or reply half written was lost when the page was left (another tab, a reload)
   for (const [where, layout] of [
     ['the browser', null],

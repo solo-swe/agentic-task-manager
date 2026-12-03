@@ -103,6 +103,8 @@
   {#if dashboard.withSidebar}<Sidebar />{/if}
   <AppTitleBar title={reviewWindow.title || dashboard.projectName} end={reviewEnd} />
   <main class="review-tab-main" id="app-main"><ReviewsTab /></main>
+  <!-- As every page: the status bar under it (ATM-887) -->
+  <Footer />
 {:else if dashboard.route.page === 'new'}
   <!-- The new tab (ATM-755): its chooser of scope and item, under the window's sidebar and title bar -->
   {#if dashboard.withSidebar}<Sidebar />{/if}
@@ -120,6 +122,8 @@
   <!-- A review's page in the browser (ATM-574): the whole window -->
   <div class="review-window" id="review-window">
     <main class="review-window-main" id="app-main"><ReviewsTab /></main>
+    <!-- As every page: the footer under it (ATM-887) -->
+    <Footer />
   </div>
 {:else}
   <!-- The atm app's sidebar (T-515): the workspace's projects, left of the page; tab-focused only (ATM-804) -->
@@ -181,15 +185,23 @@
     flex-direction: column;
     background: var(--bg);
   }
-  /* Under the app's title bar, out of the page's padding (body in app.css): the rest of the window */
+  /* Under the app's title bar, out of the page's side padding (body in app.css): the rest of the window but the status
+     bar (24px), which follows it right under, without its top margin, and takes the page's bottom padding (ATM-887) */
   .review-tab-main {
-    height: calc(100vh - 40px);
-    margin: 0 calc(-1 * var(--space-9)) calc(-1 * var(--space-9));
+    height: calc(100vh - 40px - 24px);
+    margin: 0 calc(-1 * var(--space-9));
     min-height: 0;
+  }
+  .review-tab-main + :global(.status-bar) {
+    margin-top: 0;
   }
   .review-window-main {
     flex: 1;
     min-height: 0;
+  }
+  /* The browser's footer at the review window's bottom, in it: none of the page's margins */
+  .review-window > :global(.site-footer) {
+    margin: 0;
   }
   /* A document's own page (ATM-806): the viewer down to the status bar (basis 0, as the boards, T-265), scrolling
      inside it, up to a reading width */

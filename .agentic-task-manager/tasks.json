@@ -22617,7 +22617,7 @@
       "description": "From ATM-IN-25 (Hakan): the right-click menu on the sidebar's workspace icons (`#sidebar-workspace-menu`, ATM-843) has a much larger font than the app's other right-click menus (Copy, Reload).\n\n## Cause\nIts items reuse the title bar switcher's `.workspace-option` style, which sets no text size and inherits the base size. The app's right-click menu (`AppContextMenu.svelte`) uses `.app-context-item`: the small text size, its padding, highlight and separators.\n\n## Change\n- The menu looks and behaves like the app's right-click menu: text size, padding, highlight, disabled items, separators.\n- Preferably it *is* that menu: a right-click on a workspace icon gives `context-menus.ts` a workspace target whose items are Edit workspace…, Move left / right and Delete workspace… (not for `default`), so every right-click menu is one component. If that doesn't fit, share the style instead.\n\n## Tests\nA component test of the items. An e2e check, tagged `@webkit`, that its text size and item height match a tab's right-click menu.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte",
@@ -22626,7 +22626,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-03T07:21:10Z",
-      "updated_at": "2026-12-03T09:27:10Z",
+      "updated_at": "2026-12-03T09:40:16Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22645,7 +22645,24 @@
         "IN-25"
       ],
       "started_at": "2026-12-03T09:27:10Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "2d518c6a37d04d6e8bb8841bbd5b2c0c08948b65",
+      "code_reviews": [
+        {
+          "id": "01a23b46-a9b0-7794-b0d0-0e9d497647b1",
+          "ref": "CR-264"
+        }
+      ],
+      "review_requested_at": "2026-12-03T09:40:16Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-03T09:40:16Z",
+          "kind": "review",
+          "text": "CR-264: Workspace icons get the app’s own right-click menu",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a23ac7-4f02-70a7-a7bd-0faafddf0c7d",
@@ -22659,7 +22676,7 @@
       "description": "From ATM-IN-24 (Hakan): a workspace's icon is an emoji, which doesn't match atm's other icons (Lucide's line icons). Make it a Lucide icon instead.\n\n## Change\n- **The icon is a Lucide icon**, by its name (`briefcase`, `house`, `flask-conical`), drawn with its lines in the workspace's color. Without an icon, the initial on the color stays.\n- **Every Lucide icon to choose from**, not a short list: the Workspaces screen's icon picker shows them all in a scrolling grid, with a search by name and Lucide's tags, drawn in the chosen color as you pick.\n- **Other workspaces dimmed:** in the sidebar's switcher (ATM-843), the current workspace's icon is at full strength and the others slightly dimmed, at full strength on hover and focus. The same in the rail and the overflow menu.\n- **Stored and checked:**\n  - atm-db and atm-lib accept an icon that is a Lucide name: lowercase letters, digits and `-`, checked against the names atm knows.\n  - The schema, `atm workspace edit --icon`, `docs/agent/commands.md` and the app's and server's checks follow.\n  - A workspace that has an emoji keeps it and still shows it (no migration needed), or is shown its initial. Decide in the review.\n- **Where icons are text:** the app's menus (Select Workspace ▸) and the webapp's switcher label a workspace by its name where a Lucide icon can't be drawn.\n- **Size:** every icon in the single-file page grows it: measure with `pnpm run size` first. Ways to compare:\n  - bundle every icon's data, compactly, into the page;\n  - load the full set only when the picker opens: one more file `atm serve` and the app serve, under the same policy;\n  - bundle only the icons in use, and the picker's set on demand.\n\n  A new route or file served is an entry point for `docs/security-architecture.md`. Say which way, and its cost, in the review before building it.\n\n## Tests\n- atm-db and atm-lib unit tests: a Lucide name, an unknown name, an emoji kept, clearing it. A CLI scenario.\n- Component tests: the picker's search, choosing an icon, the color on its lines, the dimmed switcher.\n- e2e tests: pick an icon on the Workspaces screen, and see it in the sidebar's switcher (`@webkit`).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [],
       "files": [
         "crates/atm-db/src/registry.rs",
@@ -22671,7 +22688,7 @@
         "docs/agent/commands.md"
       ],
       "created_at": "2026-12-03T07:21:10Z",
-      "updated_at": "2026-12-03T07:21:23Z",
+      "updated_at": "2026-12-03T09:41:04Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22689,7 +22706,24 @@
       ],
       "from": [
         "IN-24"
-      ]
+      ],
+      "started_at": "2026-12-03T09:40:20Z",
+      "started_by": "claude:c8e6a7cf",
+      "notes": [
+        {
+          "at": "2026-12-03T09:41:03Z",
+          "kind": "note",
+          "text": "Measured: Lucide has about 1,650 icons; all of them as data is about 450 KB (about 105 KB gzipped), against a 1.34 MB page today. Any workspace icon must be drawable at load, so bundling only the icons in use at build time can’t work.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "waiting_on": "user",
+      "questions": [
+        "Size: (a, recommended) every icon in a separate file, assets/lucide/icons.js, built with the dashboard and served under /assets/ as CompMD’s runtime is (.js is already allowed; a new served file noted in the security doc), loaded only when a workspace has a Lucide icon or the picker opens: the page stays as it is. Or (b) every icon inside the page: +450 KB (+33%) for everyone. Which?",
+        "Workspaces that have an emoji today: (a, recommended) keep showing their emoji, no migration; the picker offers only Lucide icons from now on. Or (b) show their initial until a Lucide icon is picked. Which?",
+        "Search by Lucide’s tags (heart finds favorite, love) needs their tags data, which the lucide package doesn’t ship: a new dev dependency (lucide-static, used only at build time, nothing at run time). Approve it, or search by name only?"
+      ],
+      "blocked_at": "2026-12-03T09:41:04Z"
     },
     {
       "id": "01a23b14-c289-7711-bcdd-8ac483439708",
@@ -22779,7 +22813,7 @@
       "description": "From ATM-IN-26 (Hakan): the review page has no footer (copyright, Help link, ...). `App.svelte` leaves `<Footer />` out of both review branches: the app's review tab and the browser's review window.\n\n## Change\n- Go through every page: the project tabs, Board, New Tab, Workspaces, the review page (app and browser), the task page and Help. List which lack the footer or differ from the shared layout and tokens.\n- Give each the same footer; in the app, follow the rule for the status bar that stands in for it.\n- Fix the styling gaps found; larger ones become their own tasks.\n\n## Tests\nAn e2e check that each page has the footer. Screenshots in the release task.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/App.svelte",
@@ -22787,7 +22821,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-03T08:45:45Z",
-      "updated_at": "2026-12-03T08:45:45Z",
+      "updated_at": "2026-12-03T09:41:07Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22801,7 +22835,9 @@
       "number": 887,
       "from": [
         "IN-26"
-      ]
+      ],
+      "started_at": "2026-12-03T09:41:07Z",
+      "started_by": "claude:c8e6a7cf"
     }
   ]
 }

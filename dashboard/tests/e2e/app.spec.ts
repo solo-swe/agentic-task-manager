@@ -728,6 +728,58 @@ test.describe('the dashboard in the atm app', () => {
     await expect(form).toHaveCount(0);
   });
 
+  // ATM-887 (inbox IN-26): every page has the status bar, the review's too, at the window's bottom
+  for (const layout of ['project', 'tab'] as const)
+    test(`every page has the status bar at the window’s bottom, a review’s too (${layout}-focused) @webkit`, async ({
+      page,
+      tasksServer,
+    }) => {
+      await tasksServer.asApp({ layout });
+      tasksServer.use('standard');
+      const header = {
+        id: 'r2',
+        reference: 'CR-2',
+        number: 2,
+        title: 'Trim the names',
+        status: 'waiting',
+        tasks: [],
+        author: 'claude:a',
+        reviewers: [],
+        created: '2026-11-17T10:00:00Z',
+        updated: '2026-11-17T10:00:00Z',
+      };
+      tasksServer
+        .setReviews({ reviews: [{ review: header, branch: null, chains: 0, open: 0, needs_you: true }], you: 'Ana' })
+        .setReview('CR-2', {
+          review: header,
+          summary: '',
+          branch: null,
+          rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
+          chains: [],
+          view: { round: 1, against: null, files: [] },
+          needs_you: true,
+          you: 'Ana',
+        });
+      const id = tasksServer.projectId;
+      for (const address of [
+        `/projects/${id}/kanban`,
+        `/projects/${id}/tasks/T-001`,
+        '/new',
+        '/workspaces',
+        `/projects/${id}/reviews/CR-2`,
+      ]) {
+        await page.goto(address);
+        const bar = page.locator('#status-bar');
+        await expect(bar, address).toBeVisible();
+        await expect(bar.locator('#footer-help'), address).toBeVisible();
+        const [bottom, height] = await bar.evaluate((el) => [el.getBoundingClientRect().bottom, innerHeight]);
+        expect(Math.abs(bottom - height), address).toBeLessThanOrEqual(1);
+      }
+      // The review fills the window down to the bar: nothing scrolls
+      await expect(page.locator('#review-page')).toBeVisible();
+      expect(await page.evaluate(() => document.scrollingElement!.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
+    });
+
   // ATM-886 (inbox IN-27): the review opened with nothing open (Approve and its ▾), then a comment drafted on it: Approve
   // is refused while it would be open, and Submit review takes the ▾'s place. Its form didn't open from there
   test('tab-focused, a draft written on the page turns Approve into Submit review, whose form opens @webkit', async ({
