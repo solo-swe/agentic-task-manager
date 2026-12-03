@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 24,
+  "next": 26,
   "items": [
     {
       "id": "IN-1",
@@ -310,6 +310,50 @@
         "ATM-883"
       ],
       "decided_at": "2026-12-03T06:44:12Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-24",
+      "text": "Workspace icon selection is not matching the style of other icons in ATM.",
+      "state": "injected",
+      "created_at": "2026-12-03T07:16:57Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-03T07:21:24Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-03T07:21:24Z",
+          "body": "Meant the icons themselves (Hakan): workspace icons become Lucide icons. Became ATM-885 in the sprint UX Improvements: every Lucide icon to choose from, with search; its lines in the workspace's color; the other workspaces' icons dimmed in the sidebar's switcher."
+        }
+      ],
+      "tasks": [
+        "ATM-885"
+      ],
+      "decided_at": "2026-12-03T07:21:24Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-25",
+      "text": "Workspace icons right click menu has a very large font compared to right click on other places (like copy, reload menu)",
+      "state": "injected",
+      "created_at": "2026-12-03T07:17:40Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-03T07:21:23Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-03T07:21:23Z",
+          "body": "Became ATM-884 in the sprint UX Improvements: the workspace icons' right-click menu gets the app's right-click menu's look, ideally by being that menu."
+        }
+      ],
+      "tasks": [
+        "ATM-884"
+      ],
+      "decided_at": "2026-12-03T07:21:23Z",
       "decided_by": "claude:c8e6a7cf"
     }
   ]
