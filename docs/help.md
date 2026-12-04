@@ -5,7 +5,7 @@ files; agents and the `atm` command change them.
 
 Jump to: [your projects](#your-projects), [workspaces](#workspaces), [layouts and tabs in the app](#layouts-and-tabs-in-the-app),
 [the views](#views),
-[filters and saved views](#filters-and-saved-views),
+[filters and search](#filters-and-search),
 [statuses](#statuses-and-kinds), [waiting on you](#waiting-on-you), [priorities and labels](#priorities-and-labels),
 [the task details](#the-task-details), [documents](#documents), [workflows and stages](#workflows-and-stages),
 [the archive](#the-archive),
@@ -19,8 +19,9 @@ Jump to: [your projects](#your-projects), [workspaces](#workspaces), [layouts an
   work, what needs you and when it last moved. Click a card to open the project, or its "need you" to see those tasks
   on its board. **Hide inactive projects** hides projects with nothing open and nothing done in the last two weeks.
 - A project appears here once atm has run in it. Projects are grouped in **workspaces** (below).
-- Updating atm (with Homebrew, or the app's own update) updates this dashboard: when a new version is ready, a bar
-  offers to reload.
+- Updating atm (with Homebrew, or the app's own update) updates this dashboard: when a new version is ready, a line at
+  the bottom says so (*atm 0.48.0 is ready*). **Update** reloads the page, or in the app installs the new version and
+  restarts; **What's new** shows what changed; × puts it off.
 
 ## Workspaces
 
@@ -38,7 +39,7 @@ and search cover the workspace shown.
 - **The Workspaces screen** lists every workspace and shows the selected one. Open it from the Workspaces menu,
   **Configure Workspaces…** at the end of the project chooser, **+** after the sidebar's icons (a new workspace) or the
   right-click on an icon (**Edit**, **Move left / right**, **Delete**). There you can:
-  - make a new workspace: its name, then the icon and color it suggests or your own;
+  - make a new workspace: its name, then the icon and color it suggests, or your own from its grid of icons;
   - rename it, change its icon and color, and drag the list to change the order the switcher shows;
   - **Add project…**: one atm knows already, or, in the app, a folder (set up as a project there if it has none,
     after you confirm);
@@ -123,7 +124,8 @@ A project's pages, as the sidebar's items (or a browser's tabs) name them:
   - **Dependencies** — tasks as boxes, in the order their dependencies allow. Drag to move, use the buttons or
     Ctrl/⌘ + scroll to zoom. Click a task for its details.
 - **Code Reviews** — the project's reviews, those waiting on you first; a review opens with its overview, its diffs and
-  its comments.
+  its comments. What you write in a review (a comment, a reply, the summary) is kept as a draft as you type, so closing
+  the tab loses nothing: it is back in its box the next time you open the review. Only what you send counts.
 - **Documents** — the project's documents, as a tree or the most recently changed first, with a search; a click opens
   one in the document viewer.
 - **Analysis**, in two views:
@@ -133,7 +135,7 @@ A project's pages, as the sidebar's items (or a browser's tabs) name them:
     at the end of a bar means someone else completed it, usually a reviewer approving it. Zoom and move the time
     range, or tick **Live** to follow the current time.
 
-## Filters and saved views
+## Filters and search
 
 **Filters** narrows every view by sprint, type, status, priority, stage, label and who started the task (the last
 three appear when the project uses them); the search box matches task keys, names, descriptions, types and labels.

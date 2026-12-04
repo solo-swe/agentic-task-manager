@@ -52,7 +52,7 @@ topic starts with what it is for in a sentence.
 | Sprints and the backlog | (in Priorities, a line) | a sprint's goal, release and due date; planning one and closing it with an agent (`/atm-plan-sprint`, `/atm-close-sprint`); carried tasks; the backlog; the Overview's sprints and the forecast |
 | Task dependencies | (in The task details, a line) | what a task waits for and what waits for it, across projects (`LFB-5` on `ATM-978`); To Do's *ready* and *next*; the Dependencies view |
 | The Omniboard | (All projects, a line) | every project's tasks on one board and list, its filters, a project's chip on each card, opening a task in its project |
-| Filters and saved views | Filters and saved views | |
+| Filters and search | Filters and search (each tab's own since 0.48.0) | |
 | Code reviews | (one line today) | the list, a review's tabs, comments and replies, drafts and Submit review, Poke, rounds, live reviews, what the agent hears |
 | The Inbox | (one line today) | noting things, triage, items from another project, questions on an item |
 | Analysis | (one line today) | Progress and the burndown, Agents and its lanes |
