@@ -23548,7 +23548,7 @@
       "description": "Agreed with Hakan on CR-269 (ATM-890, frozen tabs). Today the window has one dashboard state, and each project one saved view in the browser's storage (`view-store.ts`, `state.svelte.ts` `saveView`/`restoreView`): two tabs of the same project share their filters and search, and a change in one shows in the other, a frozen one too. A filter or search changed in one tab must never change another.\n\n## Change\n- **The filters and the search in the address**, as the Sprint filter already is (`?sprint=`, `sprint-param.ts`): `?status=blocked&label=ux&q=…` on the pages they apply to (Board, List, Dependencies, the Progress tab, All projects' Board and List), read and written by `address.ts`; `PAGE_PATH`'s query and [the API doc](docs/multi-project-api.md) §2.7.\n  - Each tab has its own: a switch of tab shows that tab's, Back and Forward walk them, a link and Copy Link carry them, a new tab starts on the active sprint and nothing else.\n  - A filter or search change replaces the entry (as the Sprint filter's does), or is a step where the Sprint filter's is; one rule for all.\n- **The dashboard state follows the address** on every step and every tab switch, rather than holding one set for the window: nothing crosses to another tab, a frozen tab's filters are its own (ATM-890's same-page rule: a filter change stays in it).\n- **Links with filters are addresses:** the Progress popup's *In review / Blocked / In progress* (`/kanban?status=…`) and the project Overview's status counts (the List, `?status=…`) set nothing before they go; ⌘-click and Copy Link work on them.\n- **The per-project saved view goes, on trial** (Hakan: bring it back if it hurts): no filters, search or options kept across a restart. The display options (Board: group by sprint, show skipped, show all done; List: sort, group by, show closed; Progress: the sprint focused, closed sprints, range; Dependencies: filtered, dim done, auto-fit, zoom and pan; Agents: window, live; the Activity range) become the tab's, in memory: kept while the tab lives (a reload too, with the tab's state), the defaults in a new tab or after a restart. Settings ▸ *Reset view* goes. An old saved view is ignored (and removed). The CHANGELOG and What's new say so.\n- The browser (no app tabs) works the same: the address is the page's, so its own tabs differ too.\n\n## Tests\n- Unit: `address.ts` round trips of every filter group and the search (empty, one, many, unknown values dropped), the state from an address, an old saved view ignored.\n- e2e, browser and both app layouts (`@webkit`): two tabs of one project with different filters and searches, each kept across switches; Back through filter changes; a link with filters opens with them; the Progress popup's and the Overview's links as addresses (⌘-click a new tab with the filter); a frozen tab's filters untouched by another tab's; nothing kept after a restart.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a23cd9-9ec5-7201-8b29-bf7d67bf2261"
       ],
@@ -23566,7 +23566,7 @@
         "WHATS-NEW.md"
       ],
       "created_at": "2026-12-04T06:53:15Z",
-      "updated_at": "2026-12-04T07:33:05Z",
+      "updated_at": "2026-12-04T07:55:23Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23593,15 +23593,35 @@
         }
       ],
       "review_requested_at": "2026-12-04T07:33:05Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-04T07:33:05Z",
           "kind": "review",
           "text": "CR-272: Filters and search are the tab’s, in the address; the per-project saved view goes",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-04T07:55:11Z",
+          "kind": "note",
+          "text": "Approved: in CR-272 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-04T07:55:23Z",
+          "kind": "outcome",
+          "text": "Approved on CR-272: filters and search are the tab’s, in the address; each tab’s view kept for the session; the per-project saved view given up on trial. Left for the release task: its CHANGELOG and What’s new lines.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-04T07:33:05Z",
+          "to": "2026-12-04T07:55:11Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-04T07:55:23Z",
+      "completed_by": "claude:c8e6a7cf"
     }
   ]
 }
