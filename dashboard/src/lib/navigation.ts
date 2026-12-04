@@ -73,9 +73,17 @@ export interface TabHistory {
   go(delta: number): HistoryEntry | null;
   canGo(delta: number): boolean;
   entry(): HistoryEntry | null;
+  /** The active tab's ID */
+  readonly active?: string;
 }
 
 let tabHistory: TabHistory | null = null;
+
+/** The tab shown: the app's active tab's ID; '' in the browser, whose own tab is the page (ATM-894: each tab its own
+ * filters, search and options) */
+export function currentTab(): string {
+  return tabHistory?.active ?? '';
+}
 
 /** In the app: navigate, Back and Forward go through the active tab's history (ATM-694) */
 export function useTabHistory(next: TabHistory | null) {

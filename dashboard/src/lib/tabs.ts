@@ -4,6 +4,7 @@
 // The views are grouped by the sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-752): the page shows the items
 // as its tabs, and an item with more than one view (Tasks, Analysis) its views as sub-tabs under them.
 import { addressParams, formatAddress, type Item, type OverviewTab } from './address';
+import { FILTER_GROUPS } from './filters';
 
 /** A project's views, in their items' order */
 export const VIEWS = [
@@ -119,6 +120,9 @@ export function namesView(address: string): boolean {
 export function withView(address: string, view: ViewId): string {
   const params = addressParams(address);
   params.set('view', view);
+  // The filters and the search (ATM-894) stay on the views they apply to, never another's (the Reviews list reads its
+  // own `q` and `status`)
+  if (!SPRINT_VIEWS.has(view)) for (const key of [...FILTER_GROUPS, 'q']) params.delete(key);
   return formatAddress(params);
 }
 

@@ -149,7 +149,7 @@ test.describe('Project tab', () => {
     await page.goBack();
     // To Do: the List of the to-do tasks, every sprint
     await page.locator('#project-statuses a[data-status="todo"]').click();
-    await expect(page).toHaveURL(/\/list\?sprint=all$/);
+    await expect(page).toHaveURL(/\/list\?sprint=all&status=todo$/);
     await expect(page.locator('.task-card')).toHaveCount(1);
     await expect(page.locator('#filters-toggle .filters-badge')).toHaveText('1');
     await page.goBack();

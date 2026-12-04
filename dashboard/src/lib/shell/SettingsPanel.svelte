@@ -155,17 +155,3 @@
     >
   </div>
 {/if}
-<!-- Forgets the project's saved view (filters, search, tab, each tab's options and zoom): how this page looks,
- so here rather than next to Clear filters -->
-{#if dashboard.route.page === 'project' && dashboard.loaded}
-  <div class="menu-label">This project</div>
-  <button
-    class="panel-button"
-    id="reset-view"
-    title="Forget this project's saved filters, search, tab, options and zoom"
-    onclick={() => {
-      dashboard.resetView();
-      dashboard.settingsOpen = false;
-    }}>Reset this project's view</button
-  >
-{/if}

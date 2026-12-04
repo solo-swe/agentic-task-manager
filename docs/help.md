@@ -80,8 +80,8 @@ kept. A browser always shows the project-focused one, without the app's tabs.
 - **Freeze a tab** to keep it as it is: click the snowflake beside it (shown on hover), or right-click ▸ Freeze. In a
   frozen tab, a link to a task, a review, a document or another project opens in a new tab, shown at once, and the
   frozen tab stays where it was. What stays on its page changes it in place: its views (Board, List, Dependencies),
-  its filters and search, a popup. For now a project's filters and search are shared by its tabs, the frozen one too.
-  A project's board kept pinned and frozen is always one click away, with no ⌘-click to remember.
+  its filters and search, a popup. A project's board kept pinned and frozen is always one click away, with no ⌘-click
+  to remember.
 - At the sidebar's bottom, the **workspaces** (above).
 
 In both layouts:
@@ -139,8 +139,10 @@ three appear when the project uses them); the search box matches task keys, name
 Within a group, any selected value matches; across groups, all must match. Each button says how many tasks it would
 show.
 
-The dashboard remembers your filters, search, tab and options **per project**, so they are back the next time you
-open it. **Reset view** forgets them.
+Your filters and search are **the tab's**: another tab of the project has its own, and changing one never changes
+another. They are in the page's address too, so Back steps through them and a copied link opens with them. A tab
+keeps its filters, search and options while it is open, over a reload too; a new tab, or the app started again,
+opens on the active sprint and the defaults.
 
 ## Statuses and kinds
 

@@ -342,7 +342,11 @@ text the page reads, never a file it looks up.
 | `/w/<w>`, `/w/<w>/…` | any of the above in workspace `<w>` (§2.8, T-457): `/w/<w>` its landing page. Without `/w/<w>`, `default`'s; `/` itself opens the workspace opened last |
 
 What is open over a page is in the query: `?task=T-1` a task's details, `?doc=docs/x.md:L40` (or `#heading`, encoded) a
-document in the viewer, `?sprint=active` the Sprint filter. Settings, Help, What's new and About are the app's own,
+document in the viewer. So are a project's filters and search (ATM-894, `filter-params.ts`), on the pages they apply to
+(Overview, Board, List, Dependencies, Progress, Agents), one parameter per value: `?sprint=active` the Sprint filter
+(T-323: `active`, `backlog`, a sprint's name, `all`), `release`, `component`, `type`, `status`, `priority`, `stage`,
+`label` and `agent` the others (`?status=in_review&status=blocked`), `q` the search. They are the tab's: each tab its
+own, Back walks them, a link carries them; a step to another page leaves them behind. Settings, Help, What's new and About are the app's own,
 above every tab, in no address (ATM-697); an older address's `?about` or `?help` opens its dialog and leaves the
 address. The server ignores the query. The paths are atm-api's `pages.rs` (and `PAGE_PATH` in
 `dashboard/src/lib/address.ts`): a tab is lowercase letters, nothing deeper than a tab but a review under `reviews`

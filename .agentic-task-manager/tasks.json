@@ -23308,7 +23308,7 @@
       "description": "Asked by Hakan: the *new version ready* popup (`UpdateNotice.svelte`) becomes a slim, one-line bar at the bottom of the window, in the theme's colors, with a proper **Update** pill button and a **What's new** link.\n\n## Change\n- **Both notices** it shows today:\n  - the dashboard's *A new version of the dashboard is ready* (a reload, `#update-notice`), and\n  - the app's *Agentic Task Manager X is available* (download, install and restart, `#app-update`).\n- **One line**, at the window's bottom, above the status bar or footer, never covering a page's controls. Its colors from the theme's tokens (the accent for the pill, the surface for the bar), so it fits every theme, light and dark.\n- **Its parts:**\n  - the message, short: *atm 0.48.0 is ready* (with the version you have on hover);\n  - **Update**, a pill button in the accent: Reload for the dashboard, Install and restart for the app, Restart now once installed;\n  - **What's new**, a link that opens the What's new dialog at that version (the app's notes when the dialog doesn't have them yet);\n  - × to dismiss, as today (*Not now*).\n- **While updating:** the line keeps its height. The step (downloading, installing, restarting) and a thin progress bar sit in it; an error shows on the same line with Try again.\n- At phone width it wraps to two lines at most, never off the window.\n\n## Tests\n- Component tests for each state: dashboard ready, app available, downloading with progress, installed, error, dismissed.\n- e2e in the browser and both app layouts (`@webkit`): one line at the bottom, Update reloads or installs, What's new opens the dialog, × dismisses.\n- The screenshots of the notice, in the release task.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/shell/UpdateNotice.svelte",
@@ -23317,7 +23317,7 @@
         "dashboard/tests/e2e/app.spec.ts"
       ],
       "created_at": "2026-12-03T20:41:07Z",
-      "updated_at": "2026-12-04T07:01:33Z",
+      "updated_at": "2026-12-04T07:10:25Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23333,7 +23333,24 @@
         "dashboard"
       ],
       "started_at": "2026-12-04T07:01:33Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "1e7f35c3b57bf7b56f766de4a83373ce600e2a5d",
+      "code_reviews": [
+        {
+          "id": "01a23fe3-d5d0-730c-b652-af5601fd22a6",
+          "ref": "CR-271"
+        }
+      ],
+      "review_requested_at": "2026-12-04T07:10:25Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-04T07:10:25Z",
+          "kind": "review",
+          "text": "CR-271: The update notice: one line at the bottom, an Update pill and What’s new",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a23f0f-f0ee-7104-89c9-e08bf2f12941",
@@ -23472,7 +23489,7 @@
       "description": "Agreed with Hakan on CR-269 (ATM-890, frozen tabs). Today the window has one dashboard state, and each project one saved view in the browser's storage (`view-store.ts`, `state.svelte.ts` `saveView`/`restoreView`): two tabs of the same project share their filters and search, and a change in one shows in the other, a frozen one too. A filter or search changed in one tab must never change another.\n\n## Change\n- **The filters and the search in the address**, as the Sprint filter already is (`?sprint=`, `sprint-param.ts`): `?status=blocked&label=ux&q=…` on the pages they apply to (Board, List, Dependencies, the Progress tab, All projects' Board and List), read and written by `address.ts`; `PAGE_PATH`'s query and [the API doc](docs/multi-project-api.md) §2.7.\n  - Each tab has its own: a switch of tab shows that tab's, Back and Forward walk them, a link and Copy Link carry them, a new tab starts on the active sprint and nothing else.\n  - A filter or search change replaces the entry (as the Sprint filter's does), or is a step where the Sprint filter's is; one rule for all.\n- **The dashboard state follows the address** on every step and every tab switch, rather than holding one set for the window: nothing crosses to another tab, a frozen tab's filters are its own (ATM-890's same-page rule: a filter change stays in it).\n- **Links with filters are addresses:** the Progress popup's *In review / Blocked / In progress* (`/kanban?status=…`) and the project Overview's status counts (the List, `?status=…`) set nothing before they go; ⌘-click and Copy Link work on them.\n- **The per-project saved view goes, on trial** (Hakan: bring it back if it hurts): no filters, search or options kept across a restart. The display options (Board: group by sprint, show skipped, show all done; List: sort, group by, show closed; Progress: the sprint focused, closed sprints, range; Dependencies: filtered, dim done, auto-fit, zoom and pan; Agents: window, live; the Activity range) become the tab's, in memory: kept while the tab lives (a reload too, with the tab's state), the defaults in a new tab or after a restart. Settings ▸ *Reset view* goes. An old saved view is ignored (and removed). The CHANGELOG and What's new say so.\n- The browser (no app tabs) works the same: the address is the page's, so its own tabs differ too.\n\n## Tests\n- Unit: `address.ts` round trips of every filter group and the search (empty, one, many, unknown values dropped), the state from an address, an old saved view ignored.\n- e2e, browser and both app layouts (`@webkit`): two tabs of one project with different filters and searches, each kept across switches; Back through filter changes; a link with filters opens with them; the Progress popup's and the Overview's links as addresses (⌘-click a new tab with the filter); a frozen tab's filters untouched by another tab's; nothing kept after a restart.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a23cd9-9ec5-7201-8b29-bf7d67bf2261"
       ],
@@ -23490,7 +23507,7 @@
         "WHATS-NEW.md"
       ],
       "created_at": "2026-12-04T06:53:15Z",
-      "updated_at": "2026-12-04T06:53:21Z",
+      "updated_at": "2026-12-04T07:10:29Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23506,7 +23523,9 @@
         "dashboard",
         "api",
         "docs"
-      ]
+      ],
+      "started_at": "2026-12-04T07:10:29Z",
+      "started_by": "claude:c8e6a7cf"
     }
   ]
 }

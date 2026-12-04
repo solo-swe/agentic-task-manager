@@ -59,11 +59,28 @@ export interface Prefs {
   frozenTabs: string[];
 }
 
-function storage(): Storage | null {
+/** Where a value is kept: the browser's, across restarts (`local`), or the window's, over a reload only (`session`) */
+export type Kept = 'local' | 'session';
+
+function storage(kept: Kept = 'local'): Storage | null {
   try {
-    return window.localStorage;
+    return kept === 'session' ? window.sessionStorage : window.localStorage;
   } catch {
     return null;
+  }
+}
+
+/** Removes every key of the browser's storage that starts with `prefix` (an old format's, given up) */
+export function forgetStored(prefix: string): void {
+  try {
+    const s = storage();
+    if (!s) return;
+    const keys = Array.from({ length: s.length }, (_, i) => s.key(i)).filter(
+      (k): k is string => !!k?.startsWith(prefix),
+    );
+    for (const key of keys) s.removeItem(key);
+  } catch {
+    // Storage blocked: nothing to forget
   }
 }
 
@@ -83,9 +100,9 @@ export function storageAvailable(): boolean {
 }
 
 /** The JSON object stored under `key`, or {} when it is missing, unreadable or not an object. */
-export function readStored(key: string): Record<string, unknown> {
+export function readStored(key: string, kept: Kept = 'local'): Record<string, unknown> {
   try {
-    const raw = storage()?.getItem(key);
+    const raw = storage(kept)?.getItem(key);
     const value: unknown = raw ? JSON.parse(raw) : {};
     return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
   } catch {
@@ -94,10 +111,10 @@ export function readStored(key: string): Record<string, unknown> {
 }
 
 /** Stores `value` as JSON under `key`, or removes the key for null; silently does nothing without storage. */
-export function writeStored(key: string, value: object | null): void {
+export function writeStored(key: string, value: object | null, kept: Kept = 'local'): void {
   try {
-    if (value === null) storage()?.removeItem(key);
-    else storage()?.setItem(key, JSON.stringify(value));
+    if (value === null) storage(kept)?.removeItem(key);
+    else storage(kept)?.setItem(key, JSON.stringify(value));
   } catch {
     // Quota exceeded or storage blocked: preferences are a convenience, not state we must keep.
   }

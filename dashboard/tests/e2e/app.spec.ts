@@ -74,7 +74,6 @@ test.describe('the dashboard in the atm app', () => {
     await expect(sheet.locator('#mode-control')).toBeVisible();
     await expect(sheet.locator('#theme-select')).toBeVisible();
     await expect(sheet.locator('#doc-style-select')).toBeVisible();
-    await expect(sheet.locator('#reset-view')).toBeVisible();
     // The badge's switch, remembered
     const badge = sheet.locator('#needs-you-badge-check');
     await expect(badge).toBeChecked();
@@ -905,6 +904,50 @@ test.describe('the dashboard in the atm app', () => {
     await layoutTo('tab');
     await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Documents']);
     await expect(page.locator('#app-sidebar-pinned .app-sidebar-tab-freeze.on')).toHaveCount(1);
+  });
+
+  // ATM-894: the filters and the search are the tab's, in its address: two tabs of one project never share them
+  test('tab-focused, two tabs of one project keep their own filters and search; the Progress popup’s link carries its filter @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    const id = tasksServer.projectId;
+    tasksServer.restoredTabs = { addresses: [`/projects/${id}/kanban`, `/projects/${id}/list`], active: 0 };
+    await page.goto('/');
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
+    const chips = page.locator('.filter-chip');
+    // The first tab: Type Feature and a search
+    await page.locator('#task-search').fill('editor');
+    await page.locator('#filters-toggle').click();
+    await page.locator('.filter-btn[data-filter="type"][data-value="feature"]').click();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => addressOf(page)).toMatch(/type=feature&q=editor/);
+    // The second: nothing of it; a filter of its own
+    await tabs.nth(1).click();
+    await expect(page.locator('#panel-list')).toBeVisible();
+    await expect(chips).toHaveCount(0);
+    await expect(page.locator('#task-search')).toHaveValue('');
+    await page.locator('#filters-toggle').click();
+    await page.locator('.filter-btn[data-filter="type"][data-value="bugfix"]').click();
+    await expect(chips).toHaveText(['Type: Bugfix']);
+    // Back to the first: its own, untouched
+    await tabs.nth(0).click();
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+    await expect(chips).toHaveText(['Type: Feature']);
+    await expect(page.locator('#task-search')).toHaveValue('editor');
+    // The Progress popup's In progress, ⌘-clicked: a tab of its own, with the filter in it
+    await page.locator('#progress-card').click();
+    await page.locator('#progress-panel .go-to-link[data-go="active"]').click({ modifiers: ['ControlOrMeta'] });
+    await expect(tabs).toHaveCount(3);
+    await tabs.nth(1).click();
+    await expect.poll(() => addressOf(page)).toMatch(/\/kanban\?sprint=all&status=in_progress/);
+    await expect(chips).toHaveText(['Status: In Progress']);
+    // And the first still its own
+    await tabs.nth(0).click();
+    await expect(chips).toHaveText(['Type: Feature']);
   });
 
   // ATM-889 (inbox IN-28): Reopen Closed Tab (⇧⌘T), the last closed first, where it was, with its history

@@ -584,10 +584,11 @@ test.describe('Kanban: group by sprint', () => {
 
   test('a view saved before sprints keeps its grouping', async ({ page, tasksServer }) => {
     await openKanban(page, tasksServer, 'kanban');
+    // The tab's view (ATM-894: the window's session), as an older page wrote it
     await page.evaluate(() => {
-      for (const key of Object.keys(localStorage).filter((k) => k.startsWith('atm-dashboard:view:'))) {
-        const view = JSON.parse(localStorage.getItem(key)!);
-        localStorage.setItem(key, JSON.stringify({ ...view, kanban: { groupByPhase: true } }));
+      for (const key of Object.keys(sessionStorage).filter((k) => k.startsWith('atm-dashboard:tab-view:'))) {
+        const view = JSON.parse(sessionStorage.getItem(key)!);
+        sessionStorage.setItem(key, JSON.stringify({ ...view, kanban: { groupByPhase: true } }));
       }
     });
     await page.reload();

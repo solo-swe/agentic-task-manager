@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setApiWorkspace } from '../../src/lib/api/workspace';
+import { useTabHistory } from '../../src/lib/navigation';
 import { DashboardState } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
 import { asTaskViews, v1Tasks } from './api.helpers';
@@ -604,13 +605,18 @@ describe('DashboardState update notice', () => {
   });
 });
 
-describe('DashboardState saved view', () => {
+// ATM-894: each tab's view of a project, kept for the window's session; the filters and search in the address win
+describe('DashboardState: the tab’s view', () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     history.replaceState(null, '', '/');
     vi.stubGlobal('fetch', server());
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useTabHistory(null);
+  });
 
   async function changeEverything() {
     const s = new DashboardState();
@@ -631,7 +637,7 @@ describe('DashboardState saved view', () => {
     return s;
   }
 
-  it('brings back every selection on the next visit; the tab is the address’s, the Overview without one (ATM-751)', async () => {
+  it('brings back every selection over a reload (the session’s); the page is the address’s, the Overview without one (ATM-751)', async () => {
     const first = await changeEverything();
     history.replaceState(null, '', '/');
     const next = new DashboardState();
@@ -639,9 +645,11 @@ describe('DashboardState saved view', () => {
     expect({ ...next.currentView(), tab: 'agents' }).toEqual(first.currentView());
     expect(next.tab).toBe('project');
     expect([...next.filters.type]).toEqual(['feature']);
+    // Nothing kept in the browser's storage: a restart opens on the defaults
+    expect(Object.keys(localStorage).filter((k) => k.includes(':view:'))).toEqual([]);
   });
 
-  it('a tab in the address wins over the saved one', async () => {
+  it('a page in the address wins over the one kept', async () => {
     await changeEverything();
     history.replaceState(null, '', '/?view=kanban');
     const next = new DashboardState();
@@ -650,17 +658,35 @@ describe('DashboardState saved view', () => {
     expect(next.query).toBe('login');
   });
 
-  it('reset forgets the saved view and goes back to the defaults', async () => {
-    const s = await changeEverything();
-    s.resetView();
-    expect(s.query).toBe('');
-    expect(s.filters.type.size).toBe(0);
-    expect(s.tab).toBe('project');
-    expect([s.kanbanShowAllDone, s.agentsWindow, s.graphView, s.graphFiltered]).toEqual([false, null, null, 'hide']);
+  it('another tab has its own: the defaults, not this one’s', async () => {
+    await changeEverything();
+    useTabHistory({ active: 't2', push() {}, replace() {}, go: () => null, canGo: () => false, entry: () => null });
     history.replaceState(null, '', '/');
+    const other = new DashboardState();
+    await other.load();
+    expect(other.query).toBe('');
+    expect(other.filters.type.size).toBe(0);
+    expect([other.kanbanShowAllDone, other.agentsWindow, other.graphView]).toEqual([false, null, null]);
+  });
+
+  it('the filters and search the address names win over the tab’s, unknown values dropped', async () => {
+    await changeEverything();
+    history.replaceState(null, '', '/?view=kanban&sprint=all&status=blocked&status=nope&q=auth');
     const next = new DashboardState();
     await next.load();
-    expect(next.tab).toBe('project');
+    expect([...next.filters.status]).toEqual(['blocked']);
+    expect(next.filters.type.size).toBe(0);
+    expect(next.filters.sprint.size).toBe(0);
+    expect(next.query).toBe('auth');
+  });
+
+  it('a project’s view kept in the browser’s storage by an older atm is ignored and removed', async () => {
+    localStorage.setItem('atm-dashboard:view:id:abc', JSON.stringify({ query: 'old', filters: { type: ['feature'] } }));
+    const s = new DashboardState();
+    await s.load();
+    expect(s.query).toBe('');
+    expect(s.filters.type.size).toBe(0);
+    expect(localStorage.getItem('atm-dashboard:view:id:abc')).toBeNull();
   });
 });
 

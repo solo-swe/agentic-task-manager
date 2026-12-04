@@ -1904,15 +1904,16 @@ export async function openDashboard(
   }
   tasksServer.use(data);
   if (!graphAutoFit) {
-    // The project's saved view (view-store.ts projectKey: the server's project id)
+    // The browser tab's view of the project (view-store.ts projectKey: the tab, '' in a browser, and the server's
+    // project id), in the window's session (ATM-894)
     await page.addInitScript((key) => {
       try {
-        const view = JSON.parse(localStorage.getItem(key) || '{}');
-        if (!('graphAutoFit' in view)) localStorage.setItem(key, JSON.stringify({ ...view, graphAutoFit: false }));
+        const view = JSON.parse(sessionStorage.getItem(key) || '{}');
+        if (!('graphAutoFit' in view)) sessionStorage.setItem(key, JSON.stringify({ ...view, graphAutoFit: false }));
       } catch {
         // storage unavailable: the dashboard falls back to its defaults
       }
-    }, `atm-dashboard:view:id:${tasksServer.projectId}`);
+    }, `atm-dashboard:tab-view:|id:${tasksServer.projectId}`);
   }
   await page.goto(tab ? `/projects/${encodeURIComponent(tasksServer.projectId)}/${tab}` : '/');
 }

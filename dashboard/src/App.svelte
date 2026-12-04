@@ -86,10 +86,10 @@
     applyAppearance(document.documentElement, dashboard.theme, dashboard.mode, dashboard.docSize, dashboard.layout),
   );
 
-  // Remember the view per project (FR-5): every change to filters, tab, panel or board options is saved
+  // Remember the tab's view of the project (FR-5, ATM-894): every change to filters, panel or board options is kept
   $effect(() => dashboard.saveView());
-  // The Sprint filter in the address (?sprint=, T-323)
-  $effect(() => dashboard.syncSprintParam());
+  // The filters and the search in the address (T-323, ATM-894)
+  $effect(() => dashboard.syncFilterParams());
 </script>
 
 <!-- A review's tab, at the title bar's right end: the ⋯ settings, as every tab has (ATM-691) -->

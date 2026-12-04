@@ -55,11 +55,9 @@ describe('SettingsSheet', () => {
     expect(dashboard.needsYouNotify).toBe(false);
   });
 
-  it('resets the project’s view and closes', () => {
+  it('has no Reset view: views are the tab’s, for the session (ATM-894)', () => {
     dashboard.settingsOpen = true;
     render(SettingsSheet);
-    fireEvent.click(screen.getByRole('button', { name: "Reset this project's view" }));
-    flushSync();
-    expect(dashboard.settingsOpen).toBe(false);
+    expect(screen.queryByRole('button', { name: /Reset this project/ })).toBeNull();
   });
 });

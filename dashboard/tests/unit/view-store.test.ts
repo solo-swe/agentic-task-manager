@@ -6,6 +6,7 @@ import { sprintModel, withKinds, withLinks } from './views';
 import {
   clearView,
   defaultView,
+  forgetSavedViews,
   projectKey,
   readView,
   sanitizeView,
@@ -17,17 +18,30 @@ const task = (phase: number, type: string, status: string) =>
   ({ id: `T-${phase}${type}`, phase, type, status }) as Task;
 
 describe('projectKey', () => {
-  it('uses meta.id, else the project name, else a shared default', () => {
-    expect(projectKey({ id: 'a1b2c3d4', project: 'Shop' })).toBe('atm-dashboard:view:id:a1b2c3d4');
-    expect(projectKey({ project: 'Shop' })).toBe('atm-dashboard:view:project:Shop');
-    expect(projectKey({ id: '', project: '' })).toBe('atm-dashboard:view:default');
-    expect(projectKey({ id: 7 })).toBe('atm-dashboard:view:default');
-    expect(projectKey(undefined)).toBe('atm-dashboard:view:default');
+  it('the tab’s (ATM-894; the browser’s own is ""), then meta.id, else the project name, else a shared default', () => {
+    expect(projectKey({ id: 'a1b2c3d4', project: 'Shop' })).toBe('atm-dashboard:tab-view:|id:a1b2c3d4');
+    expect(projectKey({ id: 'a1b2c3d4' }, 't3')).toBe('atm-dashboard:tab-view:t3|id:a1b2c3d4');
+    expect(projectKey({ project: 'Shop' }, 't3')).toBe('atm-dashboard:tab-view:t3|project:Shop');
+    expect(projectKey({ id: '', project: '' })).toBe('atm-dashboard:tab-view:|default');
+    expect(projectKey({ id: 7 })).toBe('atm-dashboard:tab-view:|default');
+    expect(projectKey(undefined)).toBe('atm-dashboard:tab-view:|default');
+  });
+
+  it('the per-project views kept until 0.48.0 are removed; nothing else', () => {
+    localStorage.setItem('atm-dashboard:view:id:p1', '{}');
+    localStorage.setItem('atm-dashboard:view:project:Shop', '{}');
+    localStorage.setItem(PREFS_KEY, '{}');
+    forgetSavedViews();
+    expect(Object.keys(localStorage)).toEqual([PREFS_KEY]);
+    localStorage.clear();
   });
 });
 
-describe('reading and writing', () => {
-  beforeEach(() => localStorage.clear());
+describe('reading and writing: the window’s session, not the browser’s storage', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
   const key = projectKey({ id: 'p1' });
 
   it('round-trips a view', () => {
@@ -68,23 +82,23 @@ describe('reading and writing', () => {
 
   it('the graph auto-fits the matches by default; a view saved before T-341 auto-fits unless the graph was moved', () => {
     expect([readView(key).graphAutoFit, readView(key).graphFitTarget]).toEqual([true, 'matches']);
-    localStorage.setItem(key, JSON.stringify({ graph: { k: 1, x: 5, y: 5 }, graphFitTarget: 'bogus' }));
+    sessionStorage.setItem(key, JSON.stringify({ graph: { k: 1, x: 5, y: 5 }, graphFitTarget: 'bogus' }));
     expect([readView(key).graphAutoFit, readView(key).graphFitTarget]).toEqual([false, 'matches']);
-    localStorage.setItem(key, JSON.stringify({ graph: { k: 1, x: 5, y: 5 }, graphAutoFit: true }));
+    sessionStorage.setItem(key, JSON.stringify({ graph: { k: 1, x: 5, y: 5 }, graphAutoFit: true }));
     expect(readView(key).graphAutoFit).toBe(true);
-    localStorage.setItem(key, JSON.stringify({ graph: null }));
+    sessionStorage.setItem(key, JSON.stringify({ graph: null }));
     expect(readView(key).graphAutoFit).toBe(true);
   });
 
   it('an old view\'s "Active phases only" is dropped quietly; the burndown range defaults to the sprint (T-240, T-243)', () => {
-    localStorage.setItem(key, JSON.stringify({ progressActive: { only: false }, progressRange: 'decade' }));
+    sessionStorage.setItem(key, JSON.stringify({ progressActive: { only: false }, progressRange: 'decade' }));
     const view = readView(key);
     expect(view).not.toHaveProperty('progressActive');
     expect(view.progressRange).toBe('sprint');
   });
 
   it('a view saved before sprints: its phase filter and focused phase are dropped, "finished phases" means closed sprints, the phase range is the sprint range (SR-7.1, SR-7.4)', () => {
-    localStorage.setItem(
+    sessionStorage.setItem(
       key,
       JSON.stringify({
         filters: { phase: ['1'], type: ['test'] },
@@ -105,25 +119,25 @@ describe('reading and writing', () => {
 
   it('opens on the active sprint: by default, and for a view saved before version 2 without a Sprint filter (T-323)', () => {
     expect(defaultView().filters.sprint).toEqual([':active']);
-    localStorage.setItem(key, JSON.stringify({ filters: { sprint: [], type: ['test'] } }));
+    sessionStorage.setItem(key, JSON.stringify({ filters: { sprint: [], type: ['test'] } }));
     expect(readView(key).filters.sprint).toEqual([':active']);
-    localStorage.setItem(key, JSON.stringify({ filters: { sprint: ['Phase 1'] } }));
+    sessionStorage.setItem(key, JSON.stringify({ filters: { sprint: ['Phase 1'] } }));
     expect(readView(key).filters.sprint).toEqual(['Phase 1']);
     // Since version 2, no Sprint filter is a choice: all tasks
-    localStorage.setItem(key, JSON.stringify({ version: 2, filters: { sprint: [] } }));
+    sessionStorage.setItem(key, JSON.stringify({ version: 2, filters: { sprint: [] } }));
     expect(readView(key).filters.sprint).toEqual([]);
   });
 
   it("the Progress tab's burndown: the active sprint by default and before version 2; all sprints a choice since", () => {
     expect(defaultView().progressSprint).toBe(':active');
-    localStorage.setItem(key, JSON.stringify({ progressSprint: null }));
+    sessionStorage.setItem(key, JSON.stringify({ progressSprint: null }));
     expect(readView(key).progressSprint).toBe(':active');
-    localStorage.setItem(key, JSON.stringify({ version: 2, progressSprint: null }));
+    sessionStorage.setItem(key, JSON.stringify({ version: 2, progressSprint: null }));
     expect(readView(key).progressSprint).toBeNull();
   });
 
   it('a view saved before sprints keeps "group by phase" as "group by sprint" (SR-7.3)', () => {
-    localStorage.setItem(key, JSON.stringify({ kanban: { groupByPhase: true } }));
+    sessionStorage.setItem(key, JSON.stringify({ kanban: { groupByPhase: true } }));
     expect(readView(key).kanban.groupBySprint).toBe(true);
   });
 
@@ -134,9 +148,9 @@ describe('reading and writing', () => {
 
   it('nothing stored, or junk, gives the defaults', () => {
     expect(readView(key)).toEqual(defaultView());
-    localStorage.setItem(key, '{not json');
+    sessionStorage.setItem(key, '{not json');
     expect(readView(key)).toEqual(defaultView());
-    localStorage.setItem(
+    sessionStorage.setItem(
       key,
       JSON.stringify({ tab: 'nope', filters: { sprint: [1, '2'], type: 'x' }, kanban: 3, progressSprint: 1 }),
     );
@@ -148,14 +162,14 @@ describe('reading and writing', () => {
 
   it('a malformed graph position is ignored', () => {
     for (const graph of [{ k: 0, x: 0, y: 0 }, { k: 1, x: 'a', y: 0 }, { k: 1, x: 0 }, 'x']) {
-      localStorage.setItem(key, JSON.stringify({ graph }));
+      sessionStorage.setItem(key, JSON.stringify({ graph }));
       expect(readView(key).graph).toBeNull();
     }
   });
 
   it('a malformed agents time range is ignored', () => {
     for (const agents of [{ start: 5, end: 5 }, { start: 'a', end: 9 }, { start: 1 }, 'x']) {
-      localStorage.setItem(key, JSON.stringify({ agents }));
+      sessionStorage.setItem(key, JSON.stringify({ agents }));
       expect(readView(key).agents).toBeNull();
     }
   });
@@ -163,7 +177,7 @@ describe('reading and writing', () => {
   it('clearView forgets the project', () => {
     writeView(key, { ...defaultView(), tab: 'graph' });
     clearView(key);
-    expect(localStorage.getItem(key)).toBeNull();
+    expect(sessionStorage.getItem(key)).toBeNull();
     expect(readView(key).tab).toBe('project');
   });
 

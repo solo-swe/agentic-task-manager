@@ -3,7 +3,10 @@
   import { fromServed, type SprintForecast } from '../forecast';
   import { formatWhen } from '../format';
   import { notDone, RESOLUTION_LABELS } from '../relations';
+  import { currentAddress, navigate } from '../navigation';
   import { dashboard } from '../state.svelte';
+  import { withTask } from '../routes';
+  import { withView } from '../tabs';
   import { progressOf } from '../stats';
   import { kindStyle, phaseColor, typeStyle } from '../theme';
   import { kindOf, statusLabel as vocabStatusLabel } from '../vocab';
@@ -62,11 +65,22 @@
     { kind: 'blocked', label: 'Blocked' },
     { kind: 'active', label: 'In progress' },
   ] as const;
-  function showStatuses(statuses: string[]) {
+  /** The Board on those statuses, every sprint, nothing else: an address (ATM-894), so the link carries its filter, to
+   * a new tab too */
+  const statusesHref = (statuses: string[]) =>
+    dashboard.statusesAddress(withView(withTask(currentAddress(), null), 'kanban'), statuses);
+  function showStatuses(e: MouseEvent, statuses: string[]) {
+    open = false;
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (dashboard.route.page === 'project') {
+      navigate(statusesHref(statuses));
+      return;
+    }
+    // All projects' filters aren't in the address: set in place, as before
     dashboard.selectTab('kanban');
     dashboard.clearFilters();
     for (const status of statuses) dashboard.toggleFilter('status', status);
-    open = false;
   }
   const statusesOfKind = (kind: string) => dashboard.vocab.statuses.filter((s) => s.kind === kind).map((s) => s.id);
 </script>
@@ -142,14 +156,15 @@
           <ul class="status-legend">
             {#each p.byStatus as s (s.status)}
               <li>
-                <button
+                <a
                   class="status-legend-link"
                   data-status={s.status}
+                  href={statusesHref([s.status])}
                   title="Show {statusLabel(s.status)} tasks on the Kanban"
-                  onclick={() => showStatuses([s.status])}
+                  onclick={(e) => showStatuses(e, [s.status])}
                   ><span class="legend-dot" style="background:{statusStyle(s.status).color}"></span>{statusLabel(
                     s.status,
-                  )}<strong>{s.count}</strong></button
+                  )}<strong>{s.count}</strong></a
                 >
               </li>
             {/each}
@@ -239,12 +254,16 @@
             }}>Progress tab</button
           >
           {#each GO_TO as item (item.kind)}
-            <button
-              class="go-to-link"
-              data-go={item.kind}
-              disabled={countOfKind(item.kind) === 0}
-              onclick={() => showStatuses(statusesOfKind(item.kind))}>{item.label} ({countOfKind(item.kind)})</button
-            >
+            {#if countOfKind(item.kind) === 0}
+              <button class="go-to-link" data-go={item.kind} disabled>{item.label} (0)</button>
+            {:else}
+              <a
+                class="go-to-link"
+                data-go={item.kind}
+                href={statusesHref(statusesOfKind(item.kind))}
+                onclick={(e) => showStatuses(e, statusesOfKind(item.kind))}>{item.label} ({countOfKind(item.kind)})</a
+              >
+            {/if}
           {/each}
         </div>
       </div>
