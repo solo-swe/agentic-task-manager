@@ -23469,7 +23469,7 @@
       "description": "Asked by Hakan: in tab-focused, hiding the sidebar leaves a rail of the tabs' icons (ATM-771, [the layout design](docs/tab-focused-layout-design.md) §5.1), but the rail's icons sit at other heights than the sidebar's rows. So when the sidebar opens (the toggle, or a hover over the rail) everything moves down, and the row under the pointer is no longer the one meant. Chrome's vertical tabs are the model: expanded or collapsed, nothing moves vertically.\n\n## Change\n- **Every row keeps its height and place** in both states: the rail is the sidebar with its labels hidden, row for row, not a list of its own.\n  - **New Tab** becomes a **+** icon in its row's place.\n  - The **Pinned** heading becomes a **P** mark at the heading's height.\n  - Each pinned tab's icon on its row's line; the line and the **Open** heading keep their height too (a short rule, or an **O** mark, matching P).\n  - Each open tab's icon on its row's line, the project's color mark and a badge as a dot where the row has them.\n  - The top controls (traffic lights, Back, Forward, the toggle) and the workspace switcher at the bottom stay where they are.\n- **The hover preview** (the whole sidebar over the page) opens with every row exactly over its rail icon, and the toggle's change of width moves nothing vertically.\n- Scrolling: a long list scrolled in one state shows the same rows in the other (one scroll position).\n- The layout design §5.1 and the Help's tab-focused part say so.\n\n## Tests\n- Component tests: the rail's rows and the sidebar's share their order and parts (+, P, the line or O, the tabs).\n- e2e (`@webkit`, tab-focused): each row's top is the same, to the pixel, shown and hidden and in the hover preview: New Tab and +, the Pinned heading and P, every pinned and open tab, after scrolling a long list too.\n- The screenshots of the rail, in the release task.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/shell/Sidebar.svelte",
@@ -23479,7 +23479,7 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-04T03:45:58Z",
-      "updated_at": "2026-12-04T07:42:28Z",
+      "updated_at": "2026-12-04T07:53:53Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23505,15 +23505,35 @@
         }
       ],
       "review_requested_at": "2026-12-04T07:42:28Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-04T07:42:28Z",
           "kind": "review",
           "text": "CR-273: The hidden sidebar is the sidebar itself, its labels hidden: no row moves",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-04T07:53:42Z",
+          "kind": "note",
+          "text": "Approved: in CR-273 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-04T07:53:53Z",
+          "kind": "outcome",
+          "text": "Approved on CR-273: the hidden sidebar is the sidebar itself, its labels hidden, row for row (+, P, O, the icons): showing or hiding it moves no row; one scroll position.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-04T07:42:28Z",
+          "to": "2026-12-04T07:53:42Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-04T07:53:53Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23fd4-1ec5-74ff-9516-4b407c634d83",
