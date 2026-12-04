@@ -1,0 +1,234 @@
+diff --git a/dashboard/src/lib/frozen.ts b/dashboard/src/lib/frozen.ts
+index 760604fc..f779f7e6 100644
+--- a/dashboard/src/lib/frozen.ts
++++ b/dashboard/src/lib/frozen.ts
+@@ -5,8 +5,8 @@
+ // review's). A step that changes any of the three leaves it (CR-269: the Progress tab from a board, the Inbox, a
+ // sprint's board from the Timeline); what stays is the page's own controls: its views (Board, List, Dependencies;
+ // Progress, Agents; a review's sub-tabs), its filters, search and options (the query), and what opens over it (a
+-// task's details, the document viewer). A step that is a link whatever its address (the Progress popup's, which
+-// change the filters: they aren't in the address) says so itself: `navigate(…, { link: true })`.
++// task's details, the document viewer). Only the page decides: a filter change on the page shown stays, wherever it
++// comes from (the Progress popup's Blocked on the board too).
+ import { addressParams, itemOf as sidebarItemOf } from './address';
+ 
+ /** Where an address is: its workspace and its scope (a project, All projects, New Tab, the Workspaces screen) */
+diff --git a/dashboard/src/lib/navigation.ts b/dashboard/src/lib/navigation.ts
+index 854300b8..48ef7c06 100644
+--- a/dashboard/src/lib/navigation.ts
++++ b/dashboard/src/lib/navigation.ts
+@@ -82,9 +82,8 @@ export function useTabHistory(next: TabHistory | null) {
+   tabHistory = next;
+ }
+ 
+-/** What may take a step elsewhere instead (ATM-890: a frozen tab opens it in a new tab); true when it did. `link`: the
+- * step says it is a link whatever its address (CR-269) */
+-type Elsewhere = (address: string, from: string, link: boolean) => boolean;
++/** What may take a step elsewhere instead (ATM-890: a frozen tab opens it in a new tab); true when it did */
++type Elsewhere = (address: string, from: string) => boolean;
+ let elsewhere: Elsewhere | null = null;
+ 
+ /** In the app: each step (not a change in place) is first offered to `take`, which opens it elsewhere or leaves it */
+@@ -173,20 +172,14 @@ export function originOf(address: string, shown: string, shownState: EntryState)
+ 
+ /** Go to `address`: a new history entry, reached from the one shown, or with `replace` this one changed (no new
+  * entry for Back; it keeps where it was reached from). `fresh`: a new entry with no way back in its tab (another of
+- * the app's tabs shown). `link`: a link whatever its address, which a frozen tab opens elsewhere even to its own page
+- * (CR-269: the Progress popup's, which change the filters, not the address) */
++ * the app's tabs shown) */
+ export function navigate(
+   address: string,
+-  {
+-    replace = false,
+-    fresh = false,
+-    state = {},
+-    link = false,
+-  }: { replace?: boolean; fresh?: boolean; state?: EntryState; link?: boolean } = {},
++  { replace = false, fresh = false, state = {} }: { replace?: boolean; fresh?: boolean; state?: EntryState } = {},
+ ) {
+-  // A step out of a frozen tab (ATM-890) opens in a new tab instead; a change in place stays
+-  if (!replace && !fresh && elsewhere?.(address, currentAddress(), link)) return;
+   if (address === currentAddress() && !replace) return;
++  // A step out of a frozen tab (ATM-890) opens in a new tab instead; a change in place stays
++  if (!replace && !fresh && elsewhere?.(address, currentAddress())) return;
+   const { atmFrom, atmSteps, atmPrev } = router.state();
+   const where: EntryState = fresh
+     ? {}
+diff --git a/dashboard/src/lib/progress/ProgressWidget.svelte b/dashboard/src/lib/progress/ProgressWidget.svelte
+index b1545bf5..11a86713 100644
+--- a/dashboard/src/lib/progress/ProgressWidget.svelte
++++ b/dashboard/src/lib/progress/ProgressWidget.svelte
+@@ -46,10 +46,10 @@
+     return index < 0 ? 'var(--text-muted)' : phaseColor(index);
+   };
+   const rowLabel = (key: string) => (key === BACKLOG ? 'Backlog' : key);
+-  // Its Go to's and rings are links (CR-269): in a frozen tab they open in a new tab, shown, before they change the
+-  // filters or the sprint shown, which then are the new tab's
++  // Its Go to's and rings go first, then set the filters or the sprint shown (CR-269): a frozen tab decides by the page
++  // (lib/frozen.ts), and in a new tab they are set there
+   function openSprint(key: string) {
+-    dashboard.selectTab('progress', { link: true });
++    dashboard.selectTab('progress');
+     dashboard.progressSprint = key;
+     open = false;
+   }
+@@ -63,7 +63,7 @@
+     { kind: 'active', label: 'In progress' },
+   ] as const;
+   function showStatuses(statuses: string[]) {
+-    dashboard.selectTab('kanban', { link: true });
++    dashboard.selectTab('kanban');
+     dashboard.clearFilters();
+     for (const status of statuses) dashboard.toggleFilter('status', status);
+     open = false;
+@@ -234,7 +234,7 @@
+             class="go-to-link"
+             data-go="progress"
+             onclick={() => {
+-              dashboard.selectTab('progress', { link: true });
++              dashboard.selectTab('progress');
+               open = false;
+             }}>Progress tab</button
+           >
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index d1cb3637..547b6edc 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -1175,10 +1175,11 @@ export class DashboardState {
+   /** The List of the project's tasks in `status`, in every sprint, as the Overview counts them (its status counts'
+    * links, ATM-756): the other filters and the search cleared, in place */
+   showStatus(status: string) {
++    // The step first, then the filter (CR-269): a frozen Overview opens the List in a new tab, and the filter is set there
++    navigate(statusListAddress(currentAddress()));
+     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a fresh set, never changed
+     this.filters = { ...emptyFilters(), status: new Set([status]) };
+     this.query = '';
+-    navigate(statusListAddress(currentAddress()));
+   }
+ 
+   /** The other filters and the search cleared, the sprints kept (the scope bar's "filtered ✕") */
+@@ -1325,9 +1326,8 @@ export class DashboardState {
+     navigate(withDoc(currentAddress(), null), { replace: true });
+   }
+ 
+-  /** Tab `tab` of the page. As a `link` (the Progress popup's, CR-269), a frozen tab opens it in a new tab, even its own */
+-  selectTab(tab: ViewId, { link = false }: { link?: boolean } = {}) {
+-    if (tab !== this.tab || link) navigate(withView(currentAddress(), tab), { link });
++  selectTab(tab: ViewId) {
++    if (tab !== this.tab) navigate(withView(currentAddress(), tab));
+     this.tab = tab;
+   }
+ 
+diff --git a/dashboard/src/routes/+layout.svelte b/dashboard/src/routes/+layout.svelte
+index f1d05aad..21e9e482 100644
+--- a/dashboard/src/routes/+layout.svelte
++++ b/dashboard/src/routes/+layout.svelte
+@@ -87,7 +87,7 @@
+   if (inApp) useTabHistory(appTabs);
+   // A frozen tab (ATM-890) stays as it is: a step out of it opens in a new tab, shown
+   if (inApp)
+-    useElsewhere((address, from, link) => {
++    useElsewhere((address, from) => {
+       if (dashboard.layout === 'project') {
+         // Roughly one tab per project (ATM-892): a step to another project that has a tab goes to that tab
+         const home = appTabs.projectTab(address);
+@@ -95,8 +95,8 @@
+         tabs.open(address);
+         return true;
+       }
+-      // Tab-focused only: project-focused has no freezing (ATM-892). A link (CR-269) leaves whatever its address
+-      if (!appTabs.current?.frozen || !(link || leavesFrozen(from, address))) return false;
++      // Tab-focused only: project-focused has no freezing (ATM-892). Only the page decides (lib/frozen.ts, CR-269)
++      if (!appTabs.current?.frozen || !leavesFrozen(from, address)) return false;
+       tabs.open(address);
+       return true;
+     });
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index b536c411..f0f95011 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -794,18 +794,30 @@ test.describe('the dashboard in the atm app', () => {
+       await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
+       await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
+       await expect(tabs).toHaveCount(before);
+-      // Frozen again, the Progress popup's In progress (CR-269): a link even to the board shown, so a new tab, shown,
+-      // the board filtered there (the filters are the project's, so last: every tab of it shows them)
++      // Frozen again, the Progress popup's In progress on the board shown (CR-269): a filter on the page, so in place.
++      // Last, as the filters are still the project's (ATM-894 makes them the tab's)
+       await tasksServer.chooseMenu({ kind: 'back' });
+       await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+       await tabs.nth(0).click({ button: 'right' });
+       await page.locator('#app-context-menu [data-item="freeze"]').click();
+       await page.locator('#progress-card').click();
+       await panel.locator('.go-to-link[data-go="active"]').click();
+-      await expect(tabs).toHaveCount(before + 1);
+-      await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'false');
+-      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+       await expect(page.locator('#kanban .kanban-card')).toHaveCount(1);
++      await expect(tabs).toHaveCount(before);
++      await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
++      // The Overview's status counts: the List, another page, a new tab, shown; the frozen Overview where it was
++      // (the Overview from the frozen board is another page: a new tab of its own, beside it, frozen in turn)
++      await tasksServer.chooseMenu({ kind: 'show_project' });
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/project`));
++      await expect(tabs).toHaveCount(before + 1);
++      const overview = addressOf(page);
++      await tabs.nth(1).click({ button: 'right' });
++      await page.locator('#app-context-menu [data-item="freeze"]').click();
++      await page.locator('#project-statuses .vocab-link').first().click();
++      await expect(tabs).toHaveCount(before + 2);
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/list`));
++      await tabs.nth(1).click();
++      await expect.poll(() => addressOf(page)).toBe(overview);
+     });
+ 
+   // ATM-892 (docs/tab-focused-layout-design.md §4, §7): project-focused, roughly one tab per project, no pinning or
+diff --git a/dashboard/tests/unit/navigation.test.ts b/dashboard/tests/unit/navigation.test.ts
+index 02a22d4d..cbf46a60 100644
+--- a/dashboard/tests/unit/navigation.test.ts
++++ b/dashboard/tests/unit/navigation.test.ts
+@@ -234,28 +234,6 @@ describe('a tab’s own history (the app)', () => {
+     nav.useElsewhere(null);
+   });
+ 
+-  // CR-269: a step that is a link whatever its address (the Progress popup's) says so; even to the address shown it is
+-  // offered, and with no taker taking it, the same address is no step at all
+-  it('a link is offered as one, even to the address shown; untaken, the same address adds nothing', async () => {
+-    const { nav, tabs } = await app();
+-    const offered: [string, string, boolean][] = [];
+-    let take = false;
+-    nav.useElsewhere((address, from, link) => {
+-      offered.push([address, from, link]);
+-      return take;
+-    });
+-    const here = tabs.current!.address;
+-    nav.navigate(here, { link: true });
+-    expect(offered).toEqual([[here, here, true]]);
+-    expect(tabs.current!.history.entries).toHaveLength(1);
+-    nav.navigate('/projects/abc/list');
+-    expect(offered.at(-1)).toEqual(['/projects/abc/list', here, false]);
+-    take = true;
+-    nav.navigate('/projects/abc/progress', { link: true });
+-    expect(tabs.current!.address).toBe('/projects/abc/list');
+-    nav.useElsewhere(null);
+-  });
+-
+   it('a step adds to the active tab’s history; Back and Forward walk it; the page’s own entry is always replaced', async () => {
+     const { nav, tabs, went, shown } = await app();
+     expect(nav.canGo(-1)).toBe(false);
+diff --git a/docs/help.md b/docs/help.md
+index 0004f081..aeadb380 100644
+--- a/docs/help.md
++++ b/docs/help.md
+@@ -79,8 +79,9 @@ kept. A browser always shows the project-focused one, without the app's tabs.
+   the whole sidebar over the page.
+ - **Freeze a tab** to keep it as it is: click the snowflake beside it (shown on hover), or right-click ▸ Freeze. In a
+   frozen tab, a link to a task, a review, a document or another project opens in a new tab, shown at once, and the
+-  frozen tab stays where it was. Its own controls still change it: its project's pages, its filters and search. A
+-  project's board kept pinned and frozen is always one click away, with no ⌘-click to remember.
++  frozen tab stays where it was. What stays on its page changes it in place: its views (Board, List, Dependencies),
++  its filters and search, a popup. For now a project's filters and search are shared by its tabs, the frozen one too.
++  A project's board kept pinned and frozen is always one click away, with no ⌘-click to remember.
+ - At the sidebar's bottom, the **workspaces** (above).
+ 
+ In both layouts:

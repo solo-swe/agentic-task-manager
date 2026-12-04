@@ -2,12 +2,12 @@
 id = "01a23d63-379d-7087-a757-fd59341eeb70"
 number = 268
 title = "Reopen Closed Tab (⇧⌘T): the tabs closed, each workspace’s last 25"
-status = "open"
+status = "approved"
 tasks = ["ATM-889"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-03T19:30:42Z
-updated = 2026-12-03T19:30:42Z
+updated = 2026-12-04T03:48:04Z
 +++
 
 Reopen Closed Tab, as Chrome's ⇧⌘T.

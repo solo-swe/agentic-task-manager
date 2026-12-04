@@ -2,12 +2,12 @@
 id = "01a23b46-a9b0-7794-b0d0-0e9d497647b1"
 number = 264
 title = "Workspace icons get the app’s own right-click menu"
-status = "open"
+status = "approved"
 tasks = ["ATM-884"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-03T09:40:16Z
-updated = 2026-12-03T09:40:16Z
+updated = 2026-12-04T03:46:48Z
 +++
 
 A workspace icon's right-click menu is now the app's own right-click menu (the one tabs, cards and selected text get), so it looks and works the same: text size, padding, highlight, disabled items, the line before Delete.

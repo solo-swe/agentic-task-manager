@@ -1,0 +1,1257 @@
+diff --git a/dashboard/src/lib/app-tabs.svelte.ts b/dashboard/src/lib/app-tabs.svelte.ts
+index 3721aa83..cd0881ac 100644
+--- a/dashboard/src/lib/app-tabs.svelte.ts
++++ b/dashboard/src/lib/app-tabs.svelte.ts
+@@ -307,6 +307,28 @@ export class AppTabs implements TabHistory {
+     return tab ? tab.history.entries[tab.history.at] : null;
+   }
+ 
++  /** The tab shown that holds the project `address` names, the active one first (ATM-892: project-focused keeps
++   * roughly one tab per project); none for an address of no project (All projects, New Tab) */
++  projectTab(address: string): AppTab | undefined {
++    const project = tabProject(address);
++    if (!project) return undefined;
++    const theirs = this.shown.filter((t) => tabProject(t.address) === project);
++    return theirs.find((t) => t.id === this.active) ?? theirs[0];
++  }
++
++  /** Tab `id`, active or not, a step on to `address` in its own history (ATM-892: a link opened in its project's tab,
++   * which may be in the background) */
++  visit(id: string, address: string) {
++    const tab = this.tabs.find((t) => t.id === id);
++    if (!tab) return;
++    const entries = [...tab.history.entries.slice(0, tab.history.at + 1), { address, state: {} }].slice(-HISTORY_LIMIT);
++    tab.history = { entries, at: entries.length - 1 };
++    tab.address = address;
++    if (tab.pinned) this.#reportPins();
++    if (tab.frozen) this.#keepFrozen();
++    this.#save();
++  }
++
+   /** A new tab at `address`, after the active one, and active, its history starting there (Back disabled until it
+    * moves). Its address, to go to */
+   open(address: string): string;
+diff --git a/dashboard/src/lib/context-menus.ts b/dashboard/src/lib/context-menus.ts
+index c376455b..7930b948 100644
+--- a/dashboard/src/lib/context-menus.ts
++++ b/dashboard/src/lib/context-menus.ts
+@@ -77,7 +77,10 @@ export interface MenuDeps {
+   closeTab(id: string): void;
+   /** A new window at `address`; whether it opened */
+   openWindow(address: string): Promise<boolean>;
+-  /** Pin tab `id`, or unpin it (ATM-807, ATM-808): in the app, in either layout */
++  /** Whether the app shows the tab-focused layout: only there a tab can be pinned, frozen or duplicated; project-focused
++   * keeps roughly one tab per project (ATM-892, docs/tab-focused-layout-design.md §4) */
++  tabFocused?(): boolean;
++  /** Pin tab `id`, or unpin it (ATM-807, ATM-808): tab-focused only */
+   pinTab?(id: string, pinned: boolean): void;
+   /** Freeze tab `id`, or unfreeze it (ATM-890): frozen, its links open in new tabs */
+   freezeTab?(id: string, frozen: boolean): void;
+@@ -135,9 +138,11 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
+       const tabs = deps.tabs();
+       const tab = tabs.find((t) => t.id === target.id);
+       if (!tab) return [];
+-      // Close Other Tabs leaves the pinned ones, as browsers do
+-      const others = tabs.filter((t) => t.id !== tab.id && !t.pinned);
+-      const { pinTab, freezeTab } = deps;
++      // Project-focused (ATM-892): no pinning, freezing or duplicating; the pinned tabs are ordinary tabs there
++      const tabFocused = deps.tabFocused?.() ?? true;
++      // Close Other Tabs leaves the pinned ones, as browsers do (tab-focused)
++      const others = tabs.filter((t) => t.id !== tab.id && !(tabFocused && t.pinned));
++      const { pinTab, freezeTab } = tabFocused ? deps : {};
+       const pinning: MenuItem[] = pinTab
+         ? [
+             tab.pinned
+@@ -157,7 +162,7 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
+         ...pinning,
+         ...freezing,
+         { id: 'new-tab', label: 'New Tab', run: () => deps.openTab() },
+-        { id: 'duplicate', label: 'Duplicate', run: () => deps.openTab(tab.address) },
++        ...(tabFocused ? [{ id: 'duplicate', label: 'Duplicate', run: () => deps.openTab(tab.address) }] : []),
+         {
+           id: 'to-window',
+           label: 'Move to New Window',
+diff --git a/dashboard/src/lib/frozen.ts b/dashboard/src/lib/frozen.ts
+index 1b208b95..760604fc 100644
+--- a/dashboard/src/lib/frozen.ts
++++ b/dashboard/src/lib/frozen.ts
+@@ -1,10 +1,13 @@
+-// Frozen tabs (ATM-890): a tab frozen stays as it is; a link followed in it opens in a new tab, shown at once. What
+-// counts as leaving the tab: going to another place (another workspace, another project, All projects or another
+-// page of the app's own, New Tab, the Workspaces screen) or to an item's own page (a task, a document, a review). What
+-// stays in the tab, its own controls: another of its project's pages (Board, List, Dependencies, the Inbox, Code
+-// Reviews, …), its filters, search and options (the query), and what opens over its page (a task's details, the
+-// document viewer).
+-import { addressParams } from './address';
++// Frozen tabs (ATM-890): a tab frozen stays as it is; a link followed in it opens in a new tab, shown at once.
++// Tab-focused only (ATM-892). A frozen tab is its page: its scope (its workspace and project, All projects, New Tab,
++// the Workspaces screen), its item (the sidebar's: Overview, Inbox, Tasks, Timeline, Code Reviews, Documents,
++// Analysis; docs/sidebar-overhaul-design.md) and the item's own page if it shows one (a task's, a document's, a
++// review's). A step that changes any of the three leaves it (CR-269: the Progress tab from a board, the Inbox, a
++// sprint's board from the Timeline); what stays is the page's own controls: its views (Board, List, Dependencies;
++// Progress, Agents; a review's sub-tabs), its filters, search and options (the query), and what opens over it (a
++// task's details, the document viewer). A step that is a link whatever its address (the Progress popup's, which
++// change the filters: they aren't in the address) says so itself: `navigate(…, { link: true })`.
++import { addressParams, itemOf as sidebarItemOf } from './address';
+ 
+ /** Where an address is: its workspace and its scope (a project, All projects, New Tab, the Workspaces screen) */
+ function scopeOf(params: URLSearchParams): string {
+@@ -23,7 +26,7 @@ function scopeOf(params: URLSearchParams): string {
+ }
+ 
+ /** The item's own page an address names, if any: a task's, a document's, a review's (its sub-tabs are its one page) */
+-function itemOf(params: URLSearchParams): string | null {
++function itemPageOf(params: URLSearchParams): string | null {
+   for (const key of ['taskpage', 'docpage', 'review'] as const) {
+     const value = params.get(key);
+     if (value !== null) return `${key}:${value}`;
+@@ -34,7 +37,5 @@ function itemOf(params: URLSearchParams): string | null {
+ /** Whether going from `from` to `to` leaves a frozen tab (and so opens in a new tab), rather than changing it in place */
+ export function leavesFrozen(from: string, to: string): boolean {
+   const [a, b] = [addressParams(from), addressParams(to)];
+-  if (scopeOf(a) !== scopeOf(b)) return true;
+-  const item = itemOf(b);
+-  return item !== null && item !== itemOf(a);
++  return scopeOf(a) !== scopeOf(b) || sidebarItemOf(from) !== sidebarItemOf(to) || itemPageOf(a) !== itemPageOf(b);
+ }
+diff --git a/dashboard/src/lib/navigation.ts b/dashboard/src/lib/navigation.ts
+index 07c01fa1..854300b8 100644
+--- a/dashboard/src/lib/navigation.ts
++++ b/dashboard/src/lib/navigation.ts
+@@ -82,11 +82,13 @@ export function useTabHistory(next: TabHistory | null) {
+   tabHistory = next;
+ }
+ 
+-/** What may take a step elsewhere instead (ATM-890: a frozen tab opens it in a new tab); true when it did */
+-let elsewhere: ((address: string, from: string) => boolean) | null = null;
++/** What may take a step elsewhere instead (ATM-890: a frozen tab opens it in a new tab); true when it did. `link`: the
++ * step says it is a link whatever its address (CR-269) */
++type Elsewhere = (address: string, from: string, link: boolean) => boolean;
++let elsewhere: Elsewhere | null = null;
+ 
+ /** In the app: each step (not a change in place) is first offered to `take`, which opens it elsewhere or leaves it */
+-export function useElsewhere(take: ((address: string, from: string) => boolean) | null) {
++export function useElsewhere(take: Elsewhere | null) {
+   elsewhere = take;
+ }
+ 
+@@ -171,14 +173,20 @@ export function originOf(address: string, shown: string, shownState: EntryState)
+ 
+ /** Go to `address`: a new history entry, reached from the one shown, or with `replace` this one changed (no new
+  * entry for Back; it keeps where it was reached from). `fresh`: a new entry with no way back in its tab (another of
+- * the app's tabs shown) */
++ * the app's tabs shown). `link`: a link whatever its address, which a frozen tab opens elsewhere even to its own page
++ * (CR-269: the Progress popup's, which change the filters, not the address) */
+ export function navigate(
+   address: string,
+-  { replace = false, fresh = false, state = {} }: { replace?: boolean; fresh?: boolean; state?: EntryState } = {},
++  {
++    replace = false,
++    fresh = false,
++    state = {},
++    link = false,
++  }: { replace?: boolean; fresh?: boolean; state?: EntryState; link?: boolean } = {},
+ ) {
+-  if (address === currentAddress() && !replace) return;
+   // A step out of a frozen tab (ATM-890) opens in a new tab instead; a change in place stays
+-  if (!replace && !fresh && elsewhere?.(address, currentAddress())) return;
++  if (!replace && !fresh && elsewhere?.(address, currentAddress(), link)) return;
++  if (address === currentAddress() && !replace) return;
+   const { atmFrom, atmSteps, atmPrev } = router.state();
+   const where: EntryState = fresh
+     ? {}
+diff --git a/dashboard/src/lib/progress/ProgressWidget.svelte b/dashboard/src/lib/progress/ProgressWidget.svelte
+index 567be556..b1545bf5 100644
+--- a/dashboard/src/lib/progress/ProgressWidget.svelte
++++ b/dashboard/src/lib/progress/ProgressWidget.svelte
+@@ -46,9 +46,11 @@
+     return index < 0 ? 'var(--text-muted)' : phaseColor(index);
+   };
+   const rowLabel = (key: string) => (key === BACKLOG ? 'Backlog' : key);
++  // Its Go to's and rings are links (CR-269): in a frozen tab they open in a new tab, shown, before they change the
++  // filters or the sprint shown, which then are the new tab's
+   function openSprint(key: string) {
++    dashboard.selectTab('progress', { link: true });
+     dashboard.progressSprint = key;
+-    dashboard.selectTab('progress');
+     open = false;
+   }
+ 
+@@ -61,9 +63,9 @@
+     { kind: 'active', label: 'In progress' },
+   ] as const;
+   function showStatuses(statuses: string[]) {
++    dashboard.selectTab('kanban', { link: true });
+     dashboard.clearFilters();
+     for (const status of statuses) dashboard.toggleFilter('status', status);
+-    dashboard.selectTab('kanban');
+     open = false;
+   }
+   const statusesOfKind = (kind: string) => dashboard.vocab.statuses.filter((s) => s.kind === kind).map((s) => s.id);
+@@ -232,7 +234,7 @@
+             class="go-to-link"
+             data-go="progress"
+             onclick={() => {
+-              dashboard.selectTab('progress');
++              dashboard.selectTab('progress', { link: true });
+               open = false;
+             }}>Progress tab</button
+           >
+diff --git a/dashboard/src/lib/shell/AppTitleBar.svelte b/dashboard/src/lib/shell/AppTitleBar.svelte
+index a607af8e..49b6af34 100644
+--- a/dashboard/src/lib/shell/AppTitleBar.svelte
++++ b/dashboard/src/lib/shell/AppTitleBar.svelte
+@@ -121,24 +121,19 @@
+       onnew={() => tabs.open()}
+       onmove={(id, to) => appTabs.moveShown(id, to)}
+       name={(tab) => titleOf(tab).title}
+-      compact={(tab) => !!tab.pinned}
+-      frozen={(tab) => !!tab.frozen}
+-      onfreeze={(id, on) => tabs.freeze(id, on)}
+     >
+       {#snippet label(tab)}
+         {@const shown = titleOf(tab)}
+-        <!-- A pinned tab (ATM-808, docs/tab-focused-layout-design.md §7): its icon only, its title on hover and for
+-             screen readers -->
+-        <span class="app-tab-icon" title={tab.pinned ? shown.title : hoverOf(tab)}
+-          ><Icon name={shown.icon} size={15} /></span
+-        >
++        <span class="app-tab-icon" title={hoverOf(tab)}><Icon name={shown.icon} size={15} /></span>
+         {#if tab.id === appTabs.active}
+           <!-- The tab shown: its title is the page's heading. No project chooser in the label: project-focused, it is
+              on the tab's line (ATM-804) -->
+-          <h1 id="dashboard-title" class:pinned-title={tab.pinned} title={hoverOf(tab)}>{shown.title}</h1>
++          <h1 id="dashboard-title" title={hoverOf(tab)}>{shown.title}</h1>
+         {:else}
+-          <span class="app-tab-name" class:pinned-title={tab.pinned} title={hoverOf(tab)}>{shown.title}</span>
++          <span class="app-tab-name" title={hoverOf(tab)}>{shown.title}</span>
+         {/if}
++        <!-- Project-focused has no pinning or freezing (ATM-892, docs/tab-focused-layout-design.md §4, §7): the shared
++             list's pinned and frozen tabs are drawn here as every tab -->
+       {/snippet}
+     </TitleBarTabs>
+   {/if}
+@@ -270,16 +265,6 @@
+     text-overflow: ellipsis;
+     white-space: nowrap;
+   }
+-  /* A pinned tab's title: for screen readers only (ATM-808) */
+-  .pinned-title {
+-    clip-path: inset(50%);
+-    flex: 0 0 1px;
+-    height: 1px;
+-    overflow: hidden;
+-    position: absolute;
+-    white-space: nowrap;
+-    width: 1px;
+-  }
+   .window-buttons {
+     align-self: stretch;
+     align-items: center;
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index 51d3da3f..d1cb3637 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -1325,8 +1325,9 @@ export class DashboardState {
+     navigate(withDoc(currentAddress(), null), { replace: true });
+   }
+ 
+-  selectTab(tab: ViewId) {
+-    if (tab !== this.tab) navigate(withView(currentAddress(), tab));
++  /** Tab `tab` of the page. As a `link` (the Progress popup's, CR-269), a frozen tab opens it in a new tab, even its own */
++  selectTab(tab: ViewId, { link = false }: { link?: boolean } = {}) {
++    if (tab !== this.tab || link) navigate(withView(currentAddress(), tab), { link });
+     this.tab = tab;
+   }
+ 
+diff --git a/dashboard/src/lib/tab-actions.ts b/dashboard/src/lib/tab-actions.ts
+index a9315452..7688f809 100644
+--- a/dashboard/src/lib/tab-actions.ts
++++ b/dashboard/src/lib/tab-actions.ts
+@@ -4,7 +4,7 @@
+ // goes to the address it answers; closing the last tab closes the window.
+ import { appTabs, type AppTabs } from './app-tabs.svelte';
+ import { closeWindow, openWindow } from './api/shell';
+-import { rememberScroll, showTab } from './navigation';
++import { navigate, rememberScroll, showTab } from './navigation';
+ import { forgetTab } from './tab-parked';
+ import type { Layout } from './appearance';
+ import { dashboard } from './state.svelte';
+@@ -32,8 +32,9 @@ export function inBackground(e: MouseEvent): boolean {
+ 
+ export interface TabActions {
+   /** A new tab at `address`, right of this one, shown; in the `background`, this one stays shown (ATM-698: ⌘-click and
+-   * a middle click; ⇧⌘-click brings it forward). Without an address, the new tab's chooser of scope and item (`/new`:
+-   * ATM-755), or project-focused All projects' Overview (ATM-804), at the end of the strip (ATM-785) */
++   * a middle click; ⇧⌘-click brings it forward). Project-focused, a project that has a tab opens in it instead
++   * (ATM-892). Without an address, the new tab's chooser of scope and item (`/new`: ATM-755), or project-focused All
++   * projects' Overview (ATM-804), at the end of the strip (ATM-785) */
+   open(address?: string, background?: boolean): void;
+   select(id: string): void;
+   /** Close tab `id`, the active one by default */
+@@ -60,6 +61,8 @@ export interface TabWindow {
+   openWindow(address: string): Promise<boolean>;
+   /** The layout shown, which says where a new tab opens */
+   layout?(): Layout;
++  /** A step in the tab shown to `address` (a link followed in place) */
++  navigate?(address: string): void;
+ }
+ 
+ /** A tab shown as it was left, its history as it was (ATM-694): a switch adds to no history */
+@@ -69,6 +72,7 @@ const window_: TabWindow = {
+   closeWindow,
+   openWindow,
+   layout: () => dashboard.layout,
++  navigate: (address) => navigate(address),
+ };
+ 
+ /** The actions on `tabs`, in `win` */
+@@ -86,8 +90,18 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
+     open: (address, background = false) => {
+       // A new tab (+, File ▸ New Tab, ⌘T): the chooser, or All projects project-focused, at the end of the strip
+       // (ATM-785, ATM-804)
+-      if (address === undefined) go(leaving(() => tabs.append(newTabAddress(win.layout?.() ?? 'tab'))));
+-      else if (background) void tabs.open(address, true);
++      if (address === undefined) {
++        go(leaving(() => tabs.append(newTabAddress(win.layout?.() ?? 'tab'))));
++        return;
++      }
++      // Project-focused, roughly one tab per project (ATM-892, docs/tab-focused-layout-design.md §4): a project with a
++      // tab opens there: this tab, in place; another, a step in its history, brought forward unless in the background
++      const home = win.layout?.() === 'project' ? tabs.projectTab(address) : undefined;
++      if (home && home.id === tabs.active) win.navigate?.(address);
++      else if (home) {
++        tabs.visit(home.id, address);
++        if (!background) go(leaving(() => tabs.select(home.id)) ?? undefined);
++      } else if (background) void tabs.open(address, true);
+       else go(leaving(() => tabs.open(address)));
+     },
+     select: (id) => go(id === tabs.active ? undefined : (leaving(() => tabs.select(id)) ?? undefined)),
+diff --git a/dashboard/src/lib/ui/AppContextMenu.svelte b/dashboard/src/lib/ui/AppContextMenu.svelte
+index cd0243e6..f179f0fe 100644
+--- a/dashboard/src/lib/ui/AppContextMenu.svelte
++++ b/dashboard/src/lib/ui/AppContextMenu.svelte
+@@ -58,7 +58,9 @@
+     openTab: (address, background) => tabs.open(address, background),
+     closeTab: (id) => tabs.close(id),
+     openWindow,
+-    // Pin and Unpin: the tab-focused sidebar's sections (ATM-807), the project-focused strip's icons (ATM-808)
++    // Pinning, freezing and duplicating are tab-focused's only (ATM-892)
++    tabFocused: () => dashboard.layout === 'tab',
++    // Pin and Unpin: the tab-focused sidebar's sections (ATM-807)
+     pinTab: (id: string, pinned: boolean) => tabs.place(id, pinned),
+     // Freeze and Unfreeze (ATM-890)
+     freezeTab: (id: string, frozen: boolean) => tabs.freeze(id, frozen),
+diff --git a/dashboard/src/routes/+layout.svelte b/dashboard/src/routes/+layout.svelte
+index e9f5fc0c..f1d05aad 100644
+--- a/dashboard/src/routes/+layout.svelte
++++ b/dashboard/src/routes/+layout.svelte
+@@ -87,8 +87,16 @@
+   if (inApp) useTabHistory(appTabs);
+   // A frozen tab (ATM-890) stays as it is: a step out of it opens in a new tab, shown
+   if (inApp)
+-    useElsewhere((address, from) => {
+-      if (!appTabs.current?.frozen || !leavesFrozen(from, address)) return false;
++    useElsewhere((address, from, link) => {
++      if (dashboard.layout === 'project') {
++        // Roughly one tab per project (ATM-892): a step to another project that has a tab goes to that tab
++        const home = appTabs.projectTab(address);
++        if (!home || home.id === appTabs.active) return false;
++        tabs.open(address);
++        return true;
++      }
++      // Tab-focused only: project-focused has no freezing (ATM-892). A link (CR-269) leaves whatever its address
++      if (!appTabs.current?.frozen || !(link || leavesFrozen(from, address))) return false;
+       tabs.open(address);
+       return true;
+     });
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 81d1cf89..b536c411 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -728,8 +728,9 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(form).toHaveCount(0);
+   });
+ 
+-  // ATM-890 (inbox IN-29): a frozen tab stays as it is; a link followed in it opens in a new tab, shown
+-  for (const layout of ['project', 'tab'] as const)
++  // ATM-890 (inbox IN-29): a frozen tab stays as it is; a link followed in it opens in a new tab, shown. Tab-focused
++  // only: project-focused has no freezing (ATM-892)
++  for (const layout of ['tab'] as const)
+     test(`a frozen board tab: a card’s review link and a task page open in new tabs, shown; its own controls change it in place (${layout}-focused) @webkit`, async ({
+       page,
+       tasksServer,
+@@ -771,17 +772,19 @@ test.describe('the dashboard in the atm app', () => {
+       await tabs.nth(0).click();
+       await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+       await expect(page.locator('#panel-kanban')).toBeVisible();
+-      // A card: tab-focused, its task page, in a new tab; project-focused, its details over the board, in place
++      // A card: its task page, in a new tab
+       await page.locator('#kanban .kanban-card[data-id="T-001"]').click();
+-      if (layout === 'tab') {
+-        await expect(tabs).toHaveCount(3);
+-        await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/tasks/T-001`));
+-      } else {
+-        await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+-        await expect(tabs).toHaveCount(2);
+-        await page.keyboard.press('Escape');
+-        await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
+-      }
++      await expect(tabs).toHaveCount(3);
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/tasks/T-001`));
++      // The Progress popup's Progress tab (CR-269): another page, a new tab, shown; the frozen board where it was
++      const panel = page.locator('#progress-panel');
++      await tabs.nth(0).click();
++      await page.locator('#progress-card').click();
++      await panel.locator('.go-to-link[data-go="progress"]').click();
++      await expect(tabs).toHaveCount(4);
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/progress`));
++      await tabs.nth(0).click();
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+       // Unfrozen (right-click ▸ Unfreeze): a link moves the tab again
+       await tabs.nth(0).click();
+       await tabs.nth(0).click({ button: 'right' });
+@@ -791,8 +794,107 @@ test.describe('the dashboard in the atm app', () => {
+       await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
+       await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
+       await expect(tabs).toHaveCount(before);
++      // Frozen again, the Progress popup's In progress (CR-269): a link even to the board shown, so a new tab, shown,
++      // the board filtered there (the filters are the project's, so last: every tab of it shows them)
++      await tasksServer.chooseMenu({ kind: 'back' });
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
++      await tabs.nth(0).click({ button: 'right' });
++      await page.locator('#app-context-menu [data-item="freeze"]').click();
++      await page.locator('#progress-card').click();
++      await panel.locator('.go-to-link[data-go="active"]').click();
++      await expect(tabs).toHaveCount(before + 1);
++      await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'false');
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
++      await expect(page.locator('#kanban .kanban-card')).toHaveCount(1);
+     });
+ 
++  // ATM-892 (docs/tab-focused-layout-design.md §4, §7): project-focused, roughly one tab per project, no pinning or
++  // freezing; the tabs are tab-focused's, its pins and freezes hidden, not lost
++  test('project-focused: pinned, frozen tabs show as plain tabs; no Pin, Freeze or Duplicate; a project’s tab is reused @webkit', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'tab' });
++    tasksServer.addProject('second', 'minimal', 'Second Project');
++    const data = loadFixture('standard');
++    Object.assign(
++      data.tasks.find((t) => t.id === 'T-004')!,
++      {
++        status: 'in_review',
++        code_reviews: [{ id: 'r2', ref: 'CR-2' }],
++      },
++    );
++    tasksServer.use(data);
++    tasksServer.setDocument(projectDocument('README.md', '# Read me\n'));
++    const board = `/projects/${tasksServer.projectId}/kanban`;
++    tasksServer.restoredTabs = { addresses: [board, '/projects/second/kanban'], active: 0 };
++    await page.goto('/');
++    await expect(page.locator('#panel-kanban')).toBeVisible();
++    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
++    const menu = page.locator('#app-context-menu');
++    // Tab-focused: the board pinned and frozen
++    await tabs.nth(0).click({ button: 'right' });
++    await menu.locator('[data-item="pin"]').click();
++    await tabs.nth(0).click({ button: 'right' });
++    await menu.locator('[data-item="freeze"]').click();
++    await expect(page.locator('#app-sidebar-pinned .app-sidebar-tab-freeze.on')).toHaveCount(1);
++    const layoutTo = async (layout: 'project' | 'tab') => {
++      await tasksServer.chooseMenu({ kind: 'settings' });
++      await page.locator(`#settings-sheet #layout-control [data-layout="${layout}"]`).click();
++      await page.keyboard.press('Escape');
++    };
++
++    // Project-focused: two plain tabs, titled, no snowflake
++    await layoutTo('project');
++    const strip = page.locator('.title-bar-tab');
++    await expect(strip).toHaveCount(2);
++    await expect(strip.nth(0)).not.toHaveClass(/compact/);
++    await expect(strip.nth(0).locator('#dashboard-title')).toHaveText('Standard Project - Tasks');
++    await expect(strip.nth(0).locator('#dashboard-title')).toBeVisible();
++    await expect(page.locator('.title-bar-tab-freeze')).toHaveCount(0);
++    // Its right-click: no pinning, freezing or duplicating
++    await tabs.nth(0).click({ button: 'right' });
++    await expect(menu.locator('[data-item="new-tab"]')).toBeVisible();
++    await expect(menu.locator('[data-item="unpin"], [data-item="unfreeze"], [data-item="duplicate"]')).toHaveCount(0);
++    await page.keyboard.press('Escape');
++    // Not frozen here: a card's review link moves the tab, in place
++    await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
++    await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
++    await expect(tabs).toHaveCount(2);
++    await tasksServer.chooseMenu({ kind: 'back' });
++    await expect(page.locator('#panel-kanban')).toBeVisible();
++    // ⌘-click a card of its own project: in this tab (its details over the board), no new tab
++    await page.locator('.kanban-card[data-id="T-001"] .card-link').click({ modifiers: ['ControlOrMeta'] });
++    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
++    await expect(tabs).toHaveCount(2);
++    await page.keyboard.press('Escape');
++    // The chevron to a project that has a tab: that tab, shown; no third one
++    await page.locator('#in-tab-scope #project-selector').click();
++    await page.locator('#project-option-second').click();
++    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
++    await expect(tabs).toHaveCount(2);
++    await expect(page.locator('#dashboard-title')).toHaveText(/^Minimal Project - /);
++    // A review from outside (a deep link, CR-270): its project's tab, shown, at the review; no tab of its own
++    await tasksServer.pushLink(`/projects/${tasksServer.projectId}/reviews/CR-2`);
++    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
++    await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
++    await expect(tabs).toHaveCount(2);
++    // A document ⌘-clicked on the Documents page: in the project's tab, the viewer over the page (from the board: the
++    // review's page has no item tabs)
++    await tasksServer.chooseMenu({ kind: 'back' });
++    await page.locator('#item-documents').click();
++    await page.locator('[data-path="README.md"]').click({ modifiers: ['ControlOrMeta'] });
++    await expect.poll(() => addressOf(page)).toMatch(/\/documents\?(.*&)?doc=README\.md/);
++    await expect(page.locator('#doc-viewer')).toBeVisible();
++    await expect(tabs).toHaveCount(2);
++    await page.keyboard.press('Escape');
++
++    // Back in tab-focused: still pinned and frozen, where project-focused left it (its Documents)
++    await layoutTo('tab');
++    await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Documents']);
++    await expect(page.locator('#app-sidebar-pinned .app-sidebar-tab-freeze.on')).toHaveCount(1);
++  });
++
+   // ATM-889 (inbox IN-28): Reopen Closed Tab (⇧⌘T), the last closed first, where it was, with its history
+   for (const layout of ['project', 'tab'] as const)
+     test(`Reopen Closed Tab brings back closed tabs in turn, where they were, with their Back (${layout}-focused)`, async ({
+@@ -975,11 +1077,12 @@ test.describe('the dashboard in the atm app', () => {
+       });
+   });
+ 
++  // Tab-focused: the same review open in two tabs (project-focused keeps one tab per project, ATM-892)
+   test('a Submit review form left open is there again on its tab; Settings stays open across a switch', async ({
+     page,
+     tasksServer,
+   }) => {
+-    await tasksServer.asApp();
++    await tasksServer.asApp({ layout: 'tab' });
+     tasksServer.use('standard');
+     const header = {
+       id: 'r2',
+@@ -1007,13 +1110,13 @@ test.describe('the dashboard in the atm app', () => {
+       });
+     tasksServer.link(`/projects/${tasksServer.projectId}/reviews/CR-2`);
+     await page.goto('/');
+-    const tabs = page.locator('#app-titlebar [role="tab"]');
++    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
+     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+ 
+     // Half written, then another tab shown and back: the form as it was
+     await page.getByRole('button', { name: 'Other decisions' }).click();
+     await page.getByLabel('Summary').fill('Half written');
+-    await page.locator('#app-tab-new').click();
++    await page.locator('#app-sidebar-new').click();
+     await expect(tabs).toHaveCount(2);
+     await expect(page.locator('#review-page')).toHaveCount(0);
+     await tabs.nth(0).click();
+@@ -1113,7 +1216,7 @@ test.describe('the dashboard in the atm app', () => {
+     });
+   }
+ 
+-  test('a review opens in a tab of its own (ATM-574), labeled by it, under the window’s own title bar', async ({
++  test('a review opens in its project’s tab, ⌘-click too (ATM-892), labeled by it, under the window’s own title bar', async ({
+     page,
+     tasksServer,
+   }) => {
+@@ -1159,15 +1262,11 @@ test.describe('the dashboard in the atm app', () => {
+     await page.locator('#app-back').click();
+     await expect(page.locator('#review-list')).toBeVisible();
+ 
+-    // ⌘-click: a tab of its own, in the background, this tab still the list (ATM-698, as browsers do)
++    // ⌘-click: project-focused keeps roughly one tab per project (ATM-892), so its own project's review opens in this
++    // tab, as a plain click does (tab-focused, a tab of its own in the background: kanban.spec)
+     await page.locator('.review-row[data-review="CR-2"] .review-link').click({ modifiers: ['ControlOrMeta'] });
+-    await expect(tabs).toHaveCount(2);
+-    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+-    await expect(page.locator('#review-list')).toBeVisible();
+-    await tabs.nth(1).click();
+-    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+-    // Opened on its own: no back button in the page either (the sidebar's Code Reviews is the way to the list)
++    await expect(tabs).toHaveCount(1);
+     await expect(page.locator('.review-back')).toHaveCount(0);
+     // The tab is the review's (ATM-754): its project and reference, its title on hover, the item's icon
+     await expect(page.locator('#dashboard-title')).toHaveText('Standard Project - CR-2');
+@@ -1188,25 +1287,16 @@ test.describe('the dashboard in the atm app', () => {
+     });
+     expect(colors.top).toBe(colors.tab);
+     expect(colors.bar).not.toBe(colors.tab);
+-    // The first tab still shows the reviews
+-    await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project');
+-    await tabs.nth(0).click();
+-    await expect(page.locator('#review-list')).toBeVisible();
+-    // And the review's tab keeps its name while another is shown
+-    await expect(page.locator('#app-tab-t2-label')).toContainText('Standard Project - CR-2');
+     expect(tasksServer.httpRequests).toEqual([]);
+ 
+-    // From the review's tab, + : a new tab of its own on All projects (ATM-804), the review's tab left as it was
+-    await tabs.nth(1).click();
+-    await expect(page.locator('#review-page')).toBeVisible();
++    // From the review's tab, + : a new tab of its own on All projects (ATM-804), the review's tab left as it was, and
++    // keeping its name while another is shown
+     await page.locator('#app-tab-new').click();
+-    await expect(tabs).toHaveCount(3);
+-    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
++    await expect(tabs).toHaveCount(2);
++    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+     await expect(page.locator('#dashboard-title')).toHaveText('All - Overview');
+     await expect.poll(() => addressOf(page)).toMatch(/^\/projects(\?|$)/);
+-    // The other tabs are as they were
+-    await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project');
+-    await expect(page.locator('#app-tab-t2-label')).toContainText('Standard Project - CR-2');
++    await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project - CR-2');
+   });
+ 
+   test('tabs are addresses (T-514): + opens All projects, a click goes back, × closes, the menu steps', async ({
+@@ -1283,16 +1373,17 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'false');
+   });
+ 
+-  // ATM-698 (docs/tabs-and-navigation-design.md §4.5): clicks as in a browser, on every card and row
++  // ATM-698 (docs/tabs-and-navigation-design.md §4.5): clicks as in a browser, on every card and row. Tab-focused:
++  // project-focused opens its own project's items in its tab (ATM-892, above)
+   test('⌘-click and a middle click on a card or row open a tab in the background; ⇧⌘-click brings it forward', async ({
+     page,
+     tasksServer,
+   }) => {
+-    await tasksServer.asApp();
++    await tasksServer.asApp({ layout: 'tab' });
+     tasksServer.use('standard');
+     tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
+     await page.goto('/');
+-    const tabs = page.locator('#app-titlebar [role="tab"]');
++    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
+     await expect(page.locator('#panel-kanban')).toBeVisible();
+     const card = page.locator('.kanban-card[data-id="T-004"] .card-link');
+     await card.click({ button: 'middle' });
+@@ -1301,21 +1392,18 @@ test.describe('the dashboard in the atm app', () => {
+     await card.click({ modifiers: ['ControlOrMeta', 'Shift'] });
+     await expect(tabs).toHaveCount(3);
+     await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+-    await expect.poll(() => addressOf(page)).toContain('task=T-004');
+-    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+-    await page.keyboard.press('Escape');
+-    await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
+-    // A list row's name, the same: a real link to its details
++    await expect.poll(() => addressOf(page)).toContain('T-004');
++    // A list row's name, the same: a real link to its task
+     await tabs.nth(0).click({ timeout: 5000 });
+     await page.locator('#tab-list').click();
+     const row = page.locator('.task-card[data-id="T-004"] a.task-name');
+-    await expect(row).toHaveAttribute('href', /\/list\?(.*&)?task=T-004$/);
++    await expect(row).toHaveAttribute('href', /T-004/);
+     await row.click({ modifiers: ['ControlOrMeta'] });
+     await expect(tabs).toHaveCount(4);
+     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+     // A plain click opens it here
+     await row.click();
+-    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
++    await expect.poll(() => addressOf(page)).toContain('T-004');
+     await expect(tabs).toHaveCount(4);
+   });
+ 
+@@ -1347,10 +1435,13 @@ test.describe('the dashboard in the atm app', () => {
+     await expect
+       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+       .toBe(`atm://projects/${tasksServer.projectId}/kanban?sprint=active&task=T-004`);
++    // Open in New Tab, project-focused, on its own project: in this tab, its details over the board (ATM-892)
+     await card.click({ button: 'right' });
+     await item('open-tab').click();
+-    await expect(tabs).toHaveCount(2);
+-    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
++    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
++    await expect(tabs).toHaveCount(1);
++    await page.keyboard.press('Escape');
++    await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
+     await card.click({ button: 'right' });
+     await item('open-window').click();
+     await expect.poll(() => tasksServer.openedWindows.length).toBe(1);
+@@ -1374,14 +1465,11 @@ test.describe('the dashboard in the atm app', () => {
+     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(selected);
+     await page.keyboard.press('Escape');
+ 
+-    // A tab: its items (Pin and Freeze first, ATM-808, ATM-890), its project's workspace items before Close (ATM-845);
+-    // Close Other Tabs leaves it alone
+-    await tabs.nth(1).click({ button: 'right' });
++    // A tab: its items, its project's workspace items before Close (ATM-845); project-focused, no Pin, Freeze or
++    // Duplicate (ATM-892: tab-focused's, context-menus.test.ts). Close Other Tabs leaves it alone
++    await tabs.nth(0).click({ button: 'right' });
+     await expect(items).toHaveText([
+-      'Pin',
+-      'Freeze',
+       'New Tab',
+-      'Duplicate',
+       'Move to New Window',
+       'Copy Link',
+       /^Add to workspace/,
+@@ -1390,11 +1478,8 @@ test.describe('the dashboard in the atm app', () => {
+       'Close',
+       'Close Other Tabs',
+     ]);
+-    await item('duplicate').click();
+-    await expect(tabs).toHaveCount(3);
+-    // The tab duplicated was the card's, its details over its page: the copy shows them too
+-    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+-    await page.keyboard.press('Escape');
++    await item('new-tab').click();
++    await expect(tabs).toHaveCount(2);
+     await tabs.nth(0).click({ button: 'right' });
+     await item('close-others').click();
+     await expect(tabs).toHaveCount(1);
+@@ -2236,36 +2321,6 @@ test.describe('the dashboard in the atm app', () => {
+     await expect.poll(() => tasksServer.savedTabs?.active).toBe(0);
+   });
+ 
+-  // ATM-808 (docs/tab-focused-layout-design.md §7): project-focused, pinned tabs are first in the strip, as icons
+-  test('project-focused, right-click ▸ Pin puts a tab first in the strip as its icon; kept pinned for the next start; Unpin', async ({
+-    page,
+-    tasksServer,
+-  }) => {
+-    await tasksServer.asApp();
+-    tasksServer.use('standard');
+-    const board = `/projects/${tasksServer.projectId}/kanban`;
+-    tasksServer.restoredTabs = { addresses: [board, `/projects/${tasksServer.projectId}/list`], active: 0 };
+-    await page.goto('/');
+-    const strip = page.locator('.title-bar-tab');
+-    await expect(strip).toHaveCount(2);
+-    await strip.nth(1).locator('[role="tab"]').click({ button: 'right' });
+-    await page.locator('#app-context-menu [data-item="pin"]').click();
+-    // First, compact: its icon, no ×; its name still its tab's
+-    await expect(strip.nth(0)).toHaveClass(/compact/);
+-    await expect(strip.nth(0).locator('.title-bar-tab-close')).toHaveCount(0);
+-    await expect(strip.nth(0).locator('[role="tab"]')).toHaveAccessibleName('Standard Project - Tasks');
+-    expect((await strip.nth(0).boundingBox())!.width).toBeLessThan((await strip.nth(1).boundingBox())!.width / 2);
+-    // Kept pinned, as its workspace's (ATM-842: the app shares them between windows); the window keeps its open one,
+-    // which, project-focused, doesn't close on quit
+-    await expect.poll(() => tasksServer.pins).toEqual({ default: [`/projects/${tasksServer.projectId}/list`] });
+-    await expect.poll(() => tasksServer.savedTabs?.addresses.map((a) => a.split('?')[0])).toEqual([board]);
+-    expect(tasksServer.savedTabs?.open_close_on_quit).toBe(false);
+-    await strip.nth(0).locator('[role="tab"]').click({ button: 'right' });
+-    await page.locator('#app-context-menu [data-item="unpin"]').click();
+-    await expect(page.locator('.title-bar-tab.compact')).toHaveCount(0);
+-    await expect.poll(() => tasksServer.pins).toEqual({});
+-  });
+-
+   test('tabs come back pinned, in either layout; tab-focused tells the app its open tabs close on quit (ATM-808)', async ({
+     page,
+     tasksServer,
+@@ -2281,11 +2336,15 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Tasks']);
+     await expect(page.locator('#app-sidebar-open .app-sidebar-name')).toHaveText(['Standard Project - Code Reviews']);
+     await expect.poll(() => tasksServer.savedTabs).toMatchObject({ addresses: [reviews], open_close_on_quit: true });
+-    // Project-focused: the strip's first tab, compact; the open ones stay on quit
++    // Project-focused: the strip's first tab, a plain tab with its title (no pinning there, ATM-892); the open ones stay
++    // on quit
+     await tasksServer.chooseMenu({ kind: 'settings' });
+     await page.locator('#settings-sheet #layout-control [data-layout="project"]').click();
+     await page.keyboard.press('Escape');
+-    await expect(page.locator('.title-bar-tab').nth(0)).toHaveClass(/compact/);
++    const first = page.locator('.title-bar-tab').nth(0);
++    await expect(first).not.toHaveClass(/compact/);
++    await expect(first.locator('.app-tab-name')).toHaveText('Standard Project - Tasks');
++    await expect(first.locator('.app-tab-name')).toBeVisible();
+     await expect.poll(() => tasksServer.savedTabs).toMatchObject({ addresses: [reviews], open_close_on_quit: false });
+   });
+ 
+diff --git a/dashboard/tests/e2e/kanban.spec.ts b/dashboard/tests/e2e/kanban.spec.ts
+index c2e7c5a3..6803ec42 100644
+--- a/dashboard/tests/e2e/kanban.spec.ts
++++ b/dashboard/tests/e2e/kanban.spec.ts
+@@ -485,16 +485,17 @@ test.describe('Kanban: a card’s code review link', () => {
+     await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
+   });
+ 
++  // Tab-focused: project-focused opens its own project's review in its tab (ATM-892, app.spec)
+   test('in the app: ⌘-click opens the review in a tab of its own; right-click, the review’s link menu', async ({
+     page,
+     tasksServer,
+   }) => {
+-    await tasksServer.asApp();
++    await tasksServer.asApp({ layout: 'tab' });
+     tasksServer.use(withReview());
+     tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
+     await page.goto('/');
+     await expect(page.locator('#panel-kanban')).toBeVisible();
+-    const tabs = page.locator('#app-titlebar [role="tab"]');
++    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
+     // A tab's name is its label's (aria-labelledby)
+     const named = (n: number) => page.locator(`#app-tab-t${n}-label`);
+     await link(page).click({ modifiers: [modifier] });
+diff --git a/dashboard/tests/unit/AppTitleBar.component.test.ts b/dashboard/tests/unit/AppTitleBar.component.test.ts
+index cc87edc3..98192b8d 100644
+--- a/dashboard/tests/unit/AppTitleBar.component.test.ts
++++ b/dashboard/tests/unit/AppTitleBar.component.test.ts
+@@ -85,21 +85,23 @@ describe('AppTitleBar (T-513)', () => {
+     dashboard.projects = [];
+   });
+ 
+-  it('project-focused, a pinned tab is first and compact: its icon, its title for screen readers and on hover, no × (ATM-808)', () => {
++  it('project-focused has no pinning or freezing (ATM-892): a pinned, frozen tab is drawn as every tab, no snowflake', () => {
+     app({ system_menu_bar: true, system_window_buttons: true });
+     dashboard.layoutChoice = 'project';
+     appTabs.open('/projects/fixture/reviews');
+-    appTabs.place(appTabs.tabs.find((t) => t.address === '/projects/fixture/reviews')!.id, true);
++    const kept = appTabs.tabs.find((t) => t.address === '/projects/fixture/reviews')!.id;
++    appTabs.place(kept, true);
++    appTabs.freeze(kept, true);
+     const { container } = render(AppTitleBar, { title: 'Standard Project' });
+     const [pinned, open] = [...container.querySelectorAll<HTMLElement>('.title-bar-tab')];
+-    appTabs.place(appTabs.tabs[0].id, false);
+-    expect(pinned).toHaveClass('compact');
+-    expect(open).not.toHaveClass('compact');
+-    expect(pinned.querySelector('.title-bar-tab-close')).toBeNull();
+-    expect(open.querySelector('.title-bar-tab-close')).not.toBeNull();
+-    expect(pinned.querySelector('.pinned-title')).toHaveTextContent('fixture - Code Reviews');
+-    expect(pinned.querySelector('.app-tab-icon')).toHaveAttribute('title', 'fixture - Code Reviews');
+-    expect(open.querySelector('.pinned-title')).toBeNull();
++    appTabs.freeze(kept, false);
++    appTabs.place(kept, false);
++    for (const tab of [pinned, open]) {
++      expect(tab).not.toHaveClass('compact');
++      expect(tab.querySelector('.title-bar-tab-close')).not.toBeNull();
++    }
++    expect(pinned.querySelector('.app-tab-name, h1')).toHaveTextContent('fixture - Code Reviews');
++    expect(container.querySelector('.title-bar-tab-freeze')).toBeNull();
+   });
+ 
+   it('tab-focused, no strip: the bar shows the active tab’s title and icon (ATM-807)', async () => {
+diff --git a/dashboard/tests/unit/app-tabs.test.ts b/dashboard/tests/unit/app-tabs.test.ts
+index 6bf19665..1cbf3327 100644
+--- a/dashboard/tests/unit/app-tabs.test.ts
++++ b/dashboard/tests/unit/app-tabs.test.ts
+@@ -700,6 +700,101 @@ describe('what the tabs do (T-514)', () => {
+     expect([newTabAddress('project'), newTabAddress('tab')]).toEqual(['/projects', '/new']);
+   });
+ 
++  // ATM-892 (docs/tab-focused-layout-design.md §4): project-focused, roughly one tab per project
++  describe('project-focused, a project that has a tab opens in it', () => {
++    function focused(layout: Layout) {
++      const went: string[] = [];
++      const navigated: string[] = [];
++      const tabs = new AppTabs();
++      tabs.start('/projects/a/kanban');
++      const actions = tabActions(tabs, {
++        go: (address) => went.push(address),
++        closeWindow: vi.fn(),
++        openWindow: vi.fn(async () => true),
++        layout: () => layout,
++        navigate: (address) => navigated.push(address),
++      });
++      return { tabs, actions, went, navigated };
++    }
++
++    it('its own project: in place, in the tab shown, ⌘-click (background) or not', () => {
++      const { tabs, actions, went, navigated } = focused('project');
++      actions.open('/projects/a/kanban?task=ATM-1', true);
++      actions.open('/projects/a/reviews/CR-2');
++      expect(navigated).toEqual(['/projects/a/kanban?task=ATM-1', '/projects/a/reviews/CR-2']);
++      expect(went).toEqual([]);
++      expect(tabs.tabs).toHaveLength(1);
++    });
++
++    it('another project with a tab: a step in that tab’s history, in the background or brought forward', () => {
++      const { tabs, actions, went, navigated } = focused('project');
++      actions.open('/projects/b/kanban');
++      const [a, b] = tabs.tabs.map((t) => t.id);
++      actions.select(a);
++      went.length = 0;
++      // In the background: b moves, a stays shown
++      actions.open('/projects/b/list?task=B-1', true);
++      expect(tabs.active).toBe(a);
++      expect(tabs.tabs.find((t) => t.id === b)?.history.entries.map((e) => e.address)).toEqual([
++        '/projects/b/kanban',
++        '/projects/b/list?task=B-1',
++      ]);
++      expect(went).toEqual([]);
++      // Brought forward: b shown, at its new address
++      actions.open('/projects/b/reviews/CR-3');
++      expect(tabs.active).toBe(b);
++      expect(went).toEqual(['/projects/b/reviews/CR-3']);
++      expect(tabs.tabs).toHaveLength(2);
++      expect(navigated).toEqual([]);
++    });
++
++    it('a project with no tab, All projects, or tab-focused: a new tab, as before', () => {
++      const project = focused('project');
++      project.actions.open('/projects/c/kanban');
++      project.actions.open('/projects', true);
++      project.actions.open('/projects');
++      expect(addresses(project.tabs)).toEqual(['/projects/a/kanban', '/projects/c/kanban', '/projects', '/projects']);
++      const tab = focused('tab');
++      tab.actions.open('/projects/a/kanban?task=ATM-1', true);
++      tab.actions.open('/projects/a/list');
++      expect(addresses(tab.tabs)).toEqual(['/projects/a/kanban', '/projects/a/list', '/projects/a/kanban?task=ATM-1']);
++      expect(tab.navigated).toEqual([]);
++    });
++
++    it('the tab it picks: the active one first among a project’s tabs, else the first; only among those shown', () => {
++      const tabs = new AppTabs();
++      tabs.start('/projects/a/kanban');
++      tabs.open('/projects/a/list');
++      const [first, second] = tabs.tabs.map((t) => t.id);
++      expect(tabs.projectTab('/projects/a/inbox')?.id).toBe(second);
++      tabs.open('/projects/b');
++      expect(tabs.projectTab('/projects/a/inbox')?.id).toBe(first);
++      expect(tabs.projectTab('/projects')).toBeUndefined();
++      expect(tabs.projectTab('/projects/z')).toBeUndefined();
++      tabs.perWorkspace = true;
++      tabs.workspace = 'work';
++      expect(tabs.projectTab('/projects/a/inbox')).toBeUndefined();
++    });
++
++    it('a visit to a gone tab does nothing; a pinned or frozen tab’s visit is kept as such', () => {
++      let frozen: string[] = [];
++      const tabs = new AppTabs(null, { get: () => frozen, set: (a) => (frozen = a) });
++      const pins: string[][] = [];
++      tabs.onPins((_, addresses) => pins.push(addresses));
++      tabs.start('/projects/a/kanban');
++      tabs.visit('gone', '/projects/x');
++      expect(addresses(tabs)).toEqual(['/projects/a/kanban']);
++      const id = tabs.tabs[0].id;
++      tabs.place(id, true);
++      tabs.freeze(id, true);
++      tabs.open('/projects/b');
++      tabs.visit(id, '/projects/a/list');
++      expect(tabs.tabs[0]).toMatchObject({ pinned: true, frozen: true, address: '/projects/a/list' });
++      expect(frozen).toEqual(['/projects/a/list']);
++      expect(pins.at(-1)).toEqual(['/projects/a/list']);
++    });
++  });
++
+   it('closing the last tab closes the window', () => {
+     const { actions, win } = setup();
+     actions.close();
+diff --git a/dashboard/tests/unit/context-menus.test.ts b/dashboard/tests/unit/context-menus.test.ts
+index 6aa999a6..6adf6081 100644
+--- a/dashboard/tests/unit/context-menus.test.ts
++++ b/dashboard/tests/unit/context-menus.test.ts
+@@ -215,6 +215,35 @@ describe('the menus', () => {
+     expect(menuItems({ kind: 'tab', id: 't1' }, alone.fake).find((i) => i.id === 'close-others')?.disabled).toBe(true);
+   });
+ 
++  // ATM-892 (docs/tab-focused-layout-design.md §4): project-focused keeps roughly one tab per project
++  it('project-focused, a tab’s menu has no Pin, Unpin, Freeze, Unfreeze or Duplicate; Close Other Tabs closes pinned ones too', async () => {
++    const d = deps([
++      tab('t1', '/projects/a/kanban'),
++      { ...tab('t2', '/b'), pinned: true, frozen: true } as AppTab,
++      tab('t3', '/c'),
++    ]);
++    d.fake.pinTab = () => {};
++    d.fake.freezeTab = () => {};
++    d.fake.tabFocused = () => false;
++    for (const id of ['t1', 't2']) {
++      expect(menuItems({ kind: 'tab', id }, d.fake).map((i) => i.label)).toEqual([
++        'New Tab',
++        'Move to New Window',
++        'Copy Link',
++        'Close',
++        'Close Other Tabs',
++      ]);
++    }
++    expect(await run({ kind: 'tab', id: 't1' }, 'close-others', d)).toEqual(['close t2', 'close t3']);
++    // Tab-focused: all of them again
++    d.fake.tabFocused = () => true;
++    expect(
++      menuItems({ kind: 'tab', id: 't2' }, d.fake)
++        .map((i) => i.id)
++        .slice(0, 4),
++    ).toEqual(['unpin', 'unfreeze', 'new-tab', 'duplicate']);
++  });
++
+   it('a tab that won’t open in a window stays; the only tab has no others to close; a gone tab has no menu', async () => {
+     const d = deps();
+     d.fake.openWindow = async () => false;
+diff --git a/dashboard/tests/unit/frozen.test.ts b/dashboard/tests/unit/frozen.test.ts
+index 84229ad0..fbc80965 100644
+--- a/dashboard/tests/unit/frozen.test.ts
++++ b/dashboard/tests/unit/frozen.test.ts
+@@ -1,33 +1,44 @@
+ import { describe, expect, it } from 'vitest';
+ import { leavesFrozen } from '../../src/lib/frozen';
+ 
+-// Frozen tabs (lib/frozen.ts, ATM-890): which steps leave a frozen tab (a new tab, shown) and which change it in place
++// Frozen tabs (lib/frozen.ts, ATM-890, CR-269): which steps leave a frozen tab (a new tab, shown) and which change it in
++// place. A frozen tab is its page: its scope, its item and the item's own page
+ 
+ describe('leavesFrozen', () => {
+   const board = '/projects/atm/kanban';
+ 
+   it.each([
+-    ['another of the project’s pages', board, '/projects/atm/list'],
+-    ['its Code Reviews list', board, '/projects/atm/reviews'],
+-    ['its Inbox', board, '/projects/atm/inbox'],
++    ['another of the Tasks views (List)', board, '/projects/atm/list'],
++    ['the Dependencies view', board, '/projects/atm/graph'],
++    ['Analysis’s other view (Progress to Agents)', '/projects/atm/progress', '/projects/atm/agents'],
+     ['a filter or search (the query)', board, '/projects/atm/kanban?sprint=Next&q=tabs'],
+     ['a task’s details over the page', board, '/projects/atm/kanban?task=ATM-7'],
+     ['a document over the page', board, '/projects/atm/kanban?doc=docs/x.md'],
+-    ['All projects’ other tabs', '/projects', '/board'],
++    ['All projects’ Board to its List', '/board', '/list'],
+     ['a review’s own sub-tab', '/projects/atm/reviews/CR-7', '/projects/atm/reviews/CR-7/diffs'],
+-    ['the same address in another workspace’s form', '/w/work/projects/atm/kanban', '/w/work/projects/atm/list'],
++    ['the Code Reviews list’s filter', '/projects/atm/reviews', '/projects/atm/reviews?status=waiting'],
++    ['the same steps in another workspace’s form', '/w/work/projects/atm/kanban', '/w/work/projects/atm/list'],
++    ['the same address (a link to the page shown)', board, board],
+   ])('stays in place: %s', (_, from, to) => {
+     expect(leavesFrozen(from, to)).toBe(false);
+   });
+ 
+   it.each([
++    ['the Progress tab (the Progress popup’s link, CR-269)', board, '/projects/atm/progress?sprint=s1'],
++    ['its Inbox', board, '/projects/atm/inbox'],
++    ['its Code Reviews list', board, '/projects/atm/reviews'],
++    ['its Overview', board, '/projects/atm/project'],
++    ['a sprint’s board from the Timeline', '/projects/atm/timeline', '/projects/atm/kanban?sprint=s1'],
+     ['a task’s own page', board, '/projects/atm/tasks/ATM-7'],
+     ['a review', board, '/projects/atm/reviews/CR-7'],
++    ['a review from the Code Reviews list', '/projects/atm/reviews', '/projects/atm/reviews/CR-7'],
+     ['another review from a review', '/projects/atm/reviews/CR-7', '/projects/atm/reviews/CR-8'],
++    ['the list from a review', '/projects/atm/reviews/CR-7', '/projects/atm/reviews'],
+     ['a document’s own page', board, '/projects/atm/documents/docs/x.md'],
+     ['another project', board, '/projects/other/kanban'],
+     ['All projects', board, '/projects'],
+     ['a project from All projects', '/projects', board],
++    ['All projects’ cards to its Board', '/projects', '/board'],
+     ['New Tab', board, '/new'],
+     ['the Workspaces screen', board, '/workspaces'],
+     ['another workspace', board, '/w/work/projects/atm/kanban'],
+diff --git a/dashboard/tests/unit/navigation.test.ts b/dashboard/tests/unit/navigation.test.ts
+index cbf46a60..02a22d4d 100644
+--- a/dashboard/tests/unit/navigation.test.ts
++++ b/dashboard/tests/unit/navigation.test.ts
+@@ -234,6 +234,28 @@ describe('a tab’s own history (the app)', () => {
+     nav.useElsewhere(null);
+   });
+ 
++  // CR-269: a step that is a link whatever its address (the Progress popup's) says so; even to the address shown it is
++  // offered, and with no taker taking it, the same address is no step at all
++  it('a link is offered as one, even to the address shown; untaken, the same address adds nothing', async () => {
++    const { nav, tabs } = await app();
++    const offered: [string, string, boolean][] = [];
++    let take = false;
++    nav.useElsewhere((address, from, link) => {
++      offered.push([address, from, link]);
++      return take;
++    });
++    const here = tabs.current!.address;
++    nav.navigate(here, { link: true });
++    expect(offered).toEqual([[here, here, true]]);
++    expect(tabs.current!.history.entries).toHaveLength(1);
++    nav.navigate('/projects/abc/list');
++    expect(offered.at(-1)).toEqual(['/projects/abc/list', here, false]);
++    take = true;
++    nav.navigate('/projects/abc/progress', { link: true });
++    expect(tabs.current!.address).toBe('/projects/abc/list');
++    nav.useElsewhere(null);
++  });
++
+   it('a step adds to the active tab’s history; Back and Forward walk it; the page’s own entry is always replaced', async () => {
+     const { nav, tabs, went, shown } = await app();
+     expect(nav.canGo(-1)).toBe(false);
+diff --git a/docs/help.md b/docs/help.md
+index 7d9dd358..0004f081 100644
+--- a/docs/help.md
++++ b/docs/help.md
+@@ -33,8 +33,8 @@ and search cover the workspace shown.
+   there. With the sidebar hidden, its rail shows the current workspace's icon. In a browser, the switcher next to the
+   project chooser.
+ - **Each workspace keeps its own tabs** in the app: switching shows the other workspace's tabs as you left them and
+-  closes nothing. Pinned tabs belong to the workspace, so every window shows the same ones; open tabs belong to the
+-  window.
++  closes nothing. Tab-focused, pinned tabs belong to the workspace, so every window shows the same ones; open tabs
++  belong to the window.
+ - **The Workspaces screen** lists every workspace and shows the selected one. Open it from the Workspaces menu,
+   **Configure Workspaces…** at the end of the project chooser, **+** after the sidebar's icons (a new workspace) or the
+   right-click on an icon (**Edit**, **Move left / right**, **Delete**). There you can:
+@@ -63,7 +63,9 @@ kept. A browser always shows the project-focused one, without the app's tabs.
+   count of new ones), **Tasks**, **Code Reviews** (with a count of those waiting on you), **Documents** and
+   **Analysis**. All projects has Overview, Tasks, Code Reviews and Analysis.
+ - **+** (or ⌘T) opens a tab on All projects. A task's details and a document open over the page.
+-- **Pin** a tab (right-click ▸ Pin) to keep it first in the strip, as its icon.
++- **One tab per project:** a tab holds everything about its project. Opening a project that already has a tab, or
++  ⌘-clicking one of its tasks or reviews, goes to that tab. There is no pinning or freezing here: those are
++  tab-focused's, and its pinned tabs show here as ordinary tabs.
+ 
+ **Tab-focused** puts the tabs in a sidebar, the window's full height, and gives the page the rest:
+ 
+@@ -75,6 +77,10 @@ kept. A browser always shows the project-focused one, without the app's tabs.
+   document open as pages of their own in the tab; Back returns to where you were.
+ - **Hidden** (the sidebar button, or View ▸ Show Sidebar), the sidebar leaves a thin rail of icons; point at it to see
+   the whole sidebar over the page.
++- **Freeze a tab** to keep it as it is: click the snowflake beside it (shown on hover), or right-click ▸ Freeze. In a
++  frozen tab, a link to a task, a review, a document or another project opens in a new tab, shown at once, and the
++  frozen tab stays where it was. Its own controls still change it: its project's pages, its filters and search. A
++  project's board kept pinned and frozen is always one click away, with no ⌘-click to remember.
+ - At the sidebar's bottom, the **workspaces** (above).
+ 
+ In both layouts:
+@@ -82,16 +88,12 @@ In both layouts:
+ - **A tab's title** says its project and page, such as *ATM - Tasks* or *All - Code Reviews*; a review or a document
+   open in it names itself (*ATM - CR-134*).
+ - **Each tab keeps its own history:** a link opens in the same tab, and Back and Forward (the arrows in the title bar,
+-  ⌘[ and ⌘]) walk that tab's pages. ⌘-click opens a link in a new tab in the background; right-click offers Open in
+-  New Tab, Open in New Window and Copy Link.
++  ⌘[ and ⌘]) walk that tab's pages. ⌘-click opens a link in a new tab in the background (project-focused, in its
++  project's tab when it has one); right-click offers Open in New Tab, Open in New Window and Copy Link.
++- **The same tabs in both:** switching layouts keeps your tabs and the one shown.
+ - **Each workspace has its own tabs** (above).
+ - **Reopen a closed tab** with ⇧⌘T (File ▸ Reopen Closed Tab): the last one closed comes back where it was, with its
+   history; again for the one before.
+-- **Freeze a tab** to keep it as it is: click the snowflake beside it (shown on hover), or right-click ▸ Freeze. In a
+-  frozen tab, a link to a task, a review, a document or another project opens in a new tab, shown at once, and the
+-  frozen tab stays where it was. Its own controls still change it: its project's pages, its filters and search, a
+-  task's details over the page. A project's board kept pinned and frozen is always one click away, with no ⌘-click to
+-  remember.
+ 
+ ## The top bar
+ 
+diff --git a/docs/tab-focused-layout-design.md b/docs/tab-focused-layout-design.md
+index d2359360..628a6176 100644
+--- a/docs/tab-focused-layout-design.md
++++ b/docs/tab-focused-layout-design.md
+@@ -11,7 +11,9 @@ Builds on [the sidebar overhaul](sidebar-overhaul-design.md) (0.44.0: a scope se
+ - **The app gets a layout setting** (Settings ▸ Appearance ▸ Layout): **Project-focused**, the default, and
+   **Tab-focused**. The webapp has no setting: it is project-focused, as now.
+ - **Project-focused** is the webapp's page in the app's window: tabs in the title bar, each with its project chooser
+-  (the chevron) and its items as tabs under it; no sidebar. **+** opens a tab on All projects.
++  (the chevron) and its items as tabs under it; no sidebar. **+** opens a tab on All projects. It is the simpler
++  layout, for one or two projects or for one tab holding everything about a project: roughly **one tab per project**,
++  and no pinning or freezing (§4).
+ - **Tab-focused** is after Arc's sidebar: the tabs move into the sidebar, which takes the window's full height:
+   **New Tab**, then the **pinned** tabs, then the **open** ones. The page takes the rest of the window, with no tab
+   strip above it. A task and a document are pages of their own, opened in a tab, never popups. Open tabs close when the
+@@ -65,9 +67,18 @@ annotation "A new tab on All projects" target="plus" position=right
+ 
+ - **The webapp's page** in each tab: the project chooser, the items as tabs, the page. What the webapp does, it does
+   (`Header.svelte`, `ItemTabs.svelte`), including the details and the document viewer over the page.
+-- **The tab strip** stays in the title bar, as today, with +, ⌘-click, drag, More ⌄, and right-click.
++- **The tab strip** stays in the title bar, as today, with +, drag, More ⌄, and right-click.
+ - **+ opens a tab on All projects' Overview** (IN-9), not the chooser: the chevron picks the project from there.
+ - **No sidebar**, and no sidebar toggle.
++- **Roughly one tab per project.** A tab holds everything about its project: its pages are the item tabs, a task and
++  a document open over the page. So opening a project that already has a tab goes to that tab instead of opening
++  another: the chevron choosing it, *Open in New Tab* on it, and ⌘-click (or *Open in New Tab*) on one of its items,
++  which then opens in that project's tab: as a plain click when it is this tab's project, in the background in the
++  other tab otherwise (⇧⌘-click brings that tab forward). A link to another project with no tab still opens one.
++  It is a soft rule, not a limit: tabs brought over from tab-focused (§7) stay as they are.
++- **No pinning and no freezing:** a workspace has few projects, so one tab each needs neither. A tab's right-click has
++  no *Pin*, *Unpin*, *Freeze* or *Duplicate*, and the strip shows no snowflake and no pin mark. Both are tab-focused's
++  (§5.1).
+ 
+ ## 5. Tab-focused
+ 
+@@ -115,8 +126,9 @@ annotation "Closed when the app quits; the newest at the bottom" target="open" p
+ - **A tab's row:** its item's icon, its title (`ATM - Tasks`, `ATM - CR-171`, `ATM - ATM-790`), the project's color
+   (ATM-795) as a mark at its left edge, a badge where its page has one (Inbox: new items; Code Reviews and a review:
+   waiting on you), and × on hover. The active tab's row is selected.
+-- **Moving tabs:** drag within a section, or between Pinned and Open; right-click ▸ Pin / Unpin, Duplicate, Close,
+-  Close Others, Move to New Window, Copy Link.
++- **Moving tabs:** drag within a section, or between Pinned and Open; right-click ▸ Pin / Unpin, Freeze / Unfreeze
++  (ATM-890), Duplicate, Close, Close Others, Move to New Window, Copy Link. Pinning and freezing are this layout's
++  only (§4).
+ - **New Tab** (and ⌘T, File ▸ New Tab) opens the chooser of scope and item (`/new`), as now, in a new open tab at the
+   bottom of Open (ATM-785's rule).
+ - **Long lists** scroll within their section; Pinned is never scrolled out of reach (it takes at most half the
+@@ -158,9 +170,15 @@ Unchanged: project-focused, the browser's tabs being its tabs. The two new pages
+ 
+ ## 7. Switching layouts
+ 
+-- **The tabs are the same in both:** a list of tabs, each an address and a history (`app-tabs.svelte.ts`). The
+-  layout only decides where they're drawn, with one field more: whether a tab is pinned. Project-focused shows the
+-  pinned ones first in the strip, with no title, only their icons, as browsers draw pinned tabs.
++- **The tabs are the same in both:** one list of tabs per workspace, each an address and a history
++  (`app-tabs.svelte.ts`), so switching layouts keeps where you are. The layout only decides where they're drawn.
++  Tab-focused's own fields, whether a tab is pinned or frozen, are kept but **hidden in project-focused**: there the
++  pinned tabs are ordinary tabs in the strip (in the list's order, pinned first), with their titles and ×, no pin mark
++  and no snowflake, and a frozen tab's links move it as any tab's do. Back in tab-focused, they are pinned and frozen
++  again. (Drawn as icons alone, as browsers draw pinned tabs, a window whose tabs were pinned in tab-focused showed no
++  titles at all in project-focused.)
++- **Closing on quit** is the layout's at the time: project-focused keeps every tab; tab-focused keeps the pinned ones
++  (§5.4).
+ - **The scope selector, the sidebar's items and the item rail** (0.44.0's sidebar) go. Their jobs move to the
+   chevron (project-focused) and to the chooser and the pinned tabs (tab-focused).
+ 
+@@ -169,7 +187,8 @@ Unchanged: project-focused, the browser's tabs being its tabs. The two new pages
+ 1. **The default layout:** project-focused, as IN-9 reads, or tab-focused for new users?
+ 2. **A card's click in tab-focused:** the task's page in place (§5.2, the browser's way), or a new open tab?
+ 3. **Grouping:** one Open section, or open tabs grouped by project (a color mark only, as drawn, or a heading each)?
+-4. **Project-focused's pinned tabs:** shown as icons in the strip (§7), or no pinning there?
++4. **Project-focused's pinned tabs:** settled: no pinning in project-focused; tab-focused's pinned tabs show there
++   as ordinary tabs (§4, §7).
+ 5. **Coming back after a quit** with no pinned tab: New Tab, or All projects' Overview?
+ 
+ ## 9. Tasks it would become
+@@ -183,7 +202,7 @@ Unchanged: project-focused, the browser's tabs being its tabs. The two new pages
+ 5. **Tab-focused's sidebar:** New Tab, Pinned and Open, the rows, drag between sections, the right-click items, the
+    rail when hidden.
+ 6. **Pinning, and open tabs closing on quit:** a tab's `pinned`, the kept windows holding only pinned tabs in
+-   tab-focused.
++   tab-focused; in project-focused, no pinning (§4).
+ 7. **Tab-focused's clicks:** a card, a document link and a review link open pages in the tab.
+ 
+ Each with its unit tests and e2e specs (both layouts, WebKit for the sidebar's layout), review async.
+diff --git a/docs/tabs-and-navigation-design.md b/docs/tabs-and-navigation-design.md
+index 6b7d5f5c..c1767981 100644
+--- a/docs/tabs-and-navigation-design.md
++++ b/docs/tabs-and-navigation-design.md
+@@ -197,6 +197,11 @@ fragment (`links.rs` refuses one), so nothing in an address is a `#` anchor: a c
+ | ‹ › in the title bar | The browser's own buttons | Back and Forward arrows left of the sidebar toggle (Hakan, CR-63), after macOS's window buttons, as Safari, Linear and Notion have them: the active tab's history, each grayed out when there is nowhere to go; a long press or a right-click lists the entries to jump to |
+ | ⌘R, Reload | The browser's | Reloads the page and shows this tab where it was, not the window's first tab |
+ 
++The app's column is as it was before the layouts (ATM-790). Since then, **project-focused** keeps roughly one tab per
++project ([the layout design](tab-focused-layout-design.md) §4): ⌘-click, ⇧⌘-click and *Open in New Tab* on a project
++that already has a tab go to that tab, opening the item there, and a title-bar tab's right-click has no
++**Duplicate**. Tab-focused keeps this table as it is, with Pin and Freeze added to a tab's right-click.
++
+ ## 5. What changes
+ 
+ | Where | Change |
+diff --git a/docs/workspaces-sidebar-design.md b/docs/workspaces-sidebar-design.md
+index fbf7dcc8..965a30b1 100644
+--- a/docs/workspaces-sidebar-design.md
++++ b/docs/workspaces-sidebar-design.md
+@@ -22,8 +22,9 @@ of the UI: "no new workspace UI", CR-135; IN-11 now asks for one).
+   - **right-clicking a project** wherever one is listed: *Add to workspace ▸*, *Move to workspace ▸*, *Remove from
+     this workspace…*.
+ - **A Workspaces menu** in the app's menu bar, in both layouts: switch, new, the Workspaces screen (§6).
+-- **Project-focused works as the webapp does:** the title bar's switcher, and *Configure Workspaces…* in the project
+-  chooser; the app adds the menu. Only tab-focused gets the sidebar's switcher (§7).
++- **Project-focused works as the webapp does:** *Configure Workspaces…* in the project chooser, and the app's
++  Workspaces menu to switch (the app's title bar has no switcher). Only tab-focused gets the sidebar's switcher (§7).
++  Pinning is tab-focused's too: project-focused shows the same tabs with no pins (§7).
+ 
+ ## 2. Today
+ 
+@@ -79,6 +80,8 @@ annotation "Click, or swipe sideways with two fingers on the sidebar" target="sw
+ 
+ - **Each workspace keeps its own tabs:** Pinned (kept when the app quits) and Open (closed when it quits, as now). The
+   app's kept-windows file (T-518) holds the pinned tabs per workspace, and remembers which tab was active in each.
++  These are the tabs of both layouts (one list, [the layout design](tab-focused-layout-design.md) §7): project-focused
++  draws them in its strip with no pins, its pinned ones as ordinary tabs, and keeps every tab when the app quits.
+ - **Switching** shows the other workspace's tabs and its active tab. It closes nothing: Work's open tabs are still
+   there when you come back, until the app quits.
+ - **A window shows one workspace at a time, and switches freely.** ADR-003 §5 says "one window per workspace", which
+@@ -297,7 +300,8 @@ from its windows.
+ | **Webapp** | the title bar's switcher, as now | — (no menu bar) | the screen (*Configure Workspaces…*): known projects only, no folders; right-click on All projects |
+ 
+ - **The app keeps tabs per workspace in either layout.** Project-focused, the strip shows the workspace's tabs, as the
+-  tab-focused sidebar does (§3), and switching shows the other's as the window left them; a workspace with none yet
++  tab-focused sidebar does (§3), but with no pins (its pinned tabs as ordinary ones, roughly one per project), and
++  switching shows the other's as the window left them; a workspace with none yet
+   opens one at All projects' Overview, where + opens one in that layout. The webapp has no tabs: switching opens the
+   page that workspace last showed there, else its landing page.
+ - **The webapp's title bar switcher** (`WorkspaceSelector.svelte`) gains the workspace's icon and color, for quick
+@@ -340,6 +344,7 @@ from its windows.
+    in project-focused and the webapp; the webapp adds known projects only (§5.1, §5.4, §8).
+ 3. **A folder without atm:** *Add project…* offers to set one up there (§5.1).
+ 4. **Several windows** are supported (T-511): pinned tabs belong to the workspace, open tabs to the window (§3).
++   Pinning is tab-focused's; project-focused shows the same tabs without pins.
+ 
+ ## 9a. Decided in round 2 (Hakan, CR-242)
+ 

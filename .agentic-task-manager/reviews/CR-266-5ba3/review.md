@@ -2,12 +2,12 @@
 id = "01a23b5c-a7f6-7447-af0b-8dd92da35ba3"
 number = 266
 title = "Workspace icons: 100 Lucide icons in the workspace’s color, others dimmed"
-status = "open"
+status = "approved"
 tasks = ["ATM-885"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-03T10:04:17Z
-updated = 2026-12-03T10:04:17Z
+updated = 2026-12-04T03:46:56Z
 +++
 
 Workspace icons are Lucide's, as you decided on the task: a curated 100, no emoji, no search.

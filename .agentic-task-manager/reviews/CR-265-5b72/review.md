@@ -2,12 +2,12 @@
 id = "01a23b4c-c6fe-7290-a511-b667ea3c5b72"
 number = 265
 title = "The review page gets the footer every page has"
-status = "open"
+status = "approved"
 tasks = ["ATM-887"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-03T09:46:57Z
-updated = 2026-12-03T09:46:57Z
+updated = 2026-12-04T03:47:35Z
 +++
 
 ## The scan

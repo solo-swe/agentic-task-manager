@@ -1,0 +1,870 @@
+diff --git a/dashboard/src/lib/app-tabs.svelte.ts b/dashboard/src/lib/app-tabs.svelte.ts
+index ac8efdd5..3721aa83 100644
+--- a/dashboard/src/lib/app-tabs.svelte.ts
++++ b/dashboard/src/lib/app-tabs.svelte.ts
+@@ -10,6 +10,7 @@
+ import { addressParams, namesNewTab, withWorkspace, workspaceOf } from './address';
+ import type { KeptTabs } from './api/shell';
+ import type { HistoryEntry, TabHistory } from './navigation';
++import { getPref, setPref } from './prefs';
+ 
+ /** The workspace an address without `/w/<w>` is in */
+ const DEFAULT_WORKSPACE = 'default';
+@@ -31,6 +32,14 @@ export interface AppTab {
+   /** Pinned (ATM-807, docs/tab-focused-layout-design.md §5.1): in the sidebar's Pinned section, before the open tabs.
+    * The pinned tabs always come first in the list */
+   pinned?: boolean;
++  /** Frozen (ATM-890, lib/frozen.ts): it stays as it is; a link followed in it opens in a new tab */
++  frozen?: boolean;
++}
++
++/** Where the frozen tabs' addresses are kept across restarts (ATM-890): the app's prefs; in tests, a stand-in */
++export interface FrozenStore {
++  get(): string[];
++  set(addresses: string[]): void;
+ }
+ 
+ /** A tab's history, starting at `address` */
+@@ -50,6 +59,7 @@ function withHistory(tab: Partial<AppTab> & { id: string; address: string }): Ap
+     address: tab.address,
+     history: usable ? history : historyAt(tab.address),
+     ...(tab.pinned ? { pinned: true } : {}),
++    ...(tab.frozen ? { frozen: true } : {}),
+   };
+ }
+ 
+@@ -104,8 +114,33 @@ export class AppTabs implements TabHistory {
+    * not over a quit */
+   closed = $state<ClosedTab[]>([]);
+ 
+-  constructor(storage: Storage | null = null) {
++  /** Where the frozen tabs' addresses are kept across restarts (ATM-890) */
++  #frozenStore: FrozenStore | null;
++
++  constructor(storage: Storage | null = null, frozenStore: FrozenStore | null = null) {
+     this.#storage = storage;
++    this.#frozenStore = frozenStore;
++  }
++
++  /** Freeze tab `id` (ATM-890: it stays as it is; its links open in new tabs), or unfreeze it */
++  freeze(id: string, frozen: boolean) {
++    const tab = this.tabs.find((t) => t.id === id);
++    if (!tab || !!tab.frozen === frozen) return;
++    if (frozen) tab.frozen = true;
++    else delete tab.frozen;
++    this.#keepFrozen();
++    this.#save();
++  }
++
++  /** The frozen tabs' addresses, kept across restarts: a tab the app brings back at one of them is frozen again */
++  #keepFrozen() {
++    this.#frozenStore?.set(this.tabs.filter((t) => t.frozen).map((t) => t.address));
++  }
++
++  /** The tabs the app brought back (a restart) at a frozen address, frozen again */
++  #refreeze() {
++    const kept = this.#frozenStore?.get() ?? [];
++    for (const tab of this.tabs) if (kept.includes(tab.address)) tab.frozen = true;
+   }
+ 
+   /** Tell `report` whenever a workspace's pinned tabs change in this window: which, and their addresses in order */
+@@ -129,6 +164,7 @@ export class AppTabs implements TabHistory {
+       const shared = Object.entries(pins ?? {}).flatMap(([, addresses]) => addresses.map((a) => tab(a, true)));
+       const kept = restored.addresses.map((a, at) => tab(a, at < (restored.pinned ?? 0)));
+       this.tabs = pinnedFirst([...shared, ...kept]);
++      this.#refreeze();
+       this.workspace = restored.workspace ?? workspaceOf(kept[restored.active]?.address ?? address);
+       const pinnedHere = shared.filter((t) => tabWorkspace(t) === this.workspace);
+       const chosen =
+@@ -345,6 +381,7 @@ export class AppTabs implements TabHistory {
+     const place = this.tabs.indexOf(tab);
+     this.#keepClosed(tab, this.tabs[place + 1]?.id ?? null);
+     this.tabs.splice(place, 1);
++    if (tab.frozen) this.#keepFrozen();
+     this.#reportPins();
+     if (this.tabs.length === 0) {
+       this.#save();
+@@ -382,6 +419,7 @@ export class AppTabs implements TabHistory {
+     this.tabs.splice(place, 0, tab);
+     this.#show(tab);
+     if (tab.pinned) this.#reportPins();
++    if (tab.frozen) this.#keepFrozen();
+     this.#save();
+     return tab.address;
+   }
+@@ -528,11 +566,12 @@ export class AppTabs implements TabHistory {
+   }
+ 
+   /** The active tab moved: tab-focused, a move to another workspace's page takes the window there; a pinned tab's move
+-   * is its workspace's to share */
++   * is its workspace's to share; a frozen one's (its own controls, in place) is where it is kept frozen */
+   #moved() {
+     const tab = this.current;
+     if (tab && this.perWorkspace) this.workspace = tabWorkspace(tab);
+     if (tab?.pinned) this.#reportPins();
++    if (tab?.frozen) this.#keepFrozen();
+     this.#save();
+   }
+ 
+@@ -590,5 +629,11 @@ export function sessionStore(): Storage | null {
+   }
+ }
+ 
++/** The frozen tabs' addresses in the app's prefs (ATM-890) */
++const frozenPrefs: FrozenStore = {
++  get: () => getPref('frozenTabs', []).filter((a): a is string => typeof a === 'string'),
++  set: (addresses) => setPref('frozenTabs', addresses),
++};
++
+ /** The window's tabs (the app's; the browser has none) */
+-export const appTabs = new AppTabs(sessionStore());
++export const appTabs = new AppTabs(sessionStore(), frozenPrefs);
+diff --git a/dashboard/src/lib/context-menus.ts b/dashboard/src/lib/context-menus.ts
+index 6d06851f..c376455b 100644
+--- a/dashboard/src/lib/context-menus.ts
++++ b/dashboard/src/lib/context-menus.ts
+@@ -79,6 +79,8 @@ export interface MenuDeps {
+   openWindow(address: string): Promise<boolean>;
+   /** Pin tab `id`, or unpin it (ATM-807, ATM-808): in the app, in either layout */
+   pinTab?(id: string, pinned: boolean): void;
++  /** Freeze tab `id`, or unfreeze it (ATM-890): frozen, its links open in new tabs */
++  freezeTab?(id: string, frozen: boolean): void;
+   /** Project `id`'s workspace items: Add to, Move to, Remove from (ATM-845, workspaces/project-menu.ts) */
+   projectItems?(id: string): MenuItem[];
+   /** Workspace `id`'s items: Edit, Move left / right, Delete (ATM-884, workspaces/workspace-menu.ts) */
+@@ -135,7 +137,7 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
+       if (!tab) return [];
+       // Close Other Tabs leaves the pinned ones, as browsers do
+       const others = tabs.filter((t) => t.id !== tab.id && !t.pinned);
+-      const { pinTab } = deps;
++      const { pinTab, freezeTab } = deps;
+       const pinning: MenuItem[] = pinTab
+         ? [
+             tab.pinned
+@@ -143,8 +145,17 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
+               : { id: 'pin', label: 'Pin', run: () => pinTab(tab.id, true) },
+           ]
+         : [];
++      // ATM-890: a frozen tab stays as it is, its links opening in new tabs
++      const freezing: MenuItem[] = freezeTab
++        ? [
++            tab.frozen
++              ? { id: 'unfreeze', label: 'Unfreeze', run: () => freezeTab(tab.id, false) }
++              : { id: 'freeze', label: 'Freeze', run: () => freezeTab(tab.id, true) },
++          ]
++        : [];
+       return [
+         ...pinning,
++        ...freezing,
+         { id: 'new-tab', label: 'New Tab', run: () => deps.openTab() },
+         { id: 'duplicate', label: 'Duplicate', run: () => deps.openTab(tab.address) },
+         {
+diff --git a/dashboard/src/lib/frozen.ts b/dashboard/src/lib/frozen.ts
+new file mode 100644
+index 00000000..1b208b95
+--- /dev/null
++++ b/dashboard/src/lib/frozen.ts
+@@ -0,0 +1,40 @@
++// Frozen tabs (ATM-890): a tab frozen stays as it is; a link followed in it opens in a new tab, shown at once. What
++// counts as leaving the tab: going to another place (another workspace, another project, All projects or another
++// page of the app's own, New Tab, the Workspaces screen) or to an item's own page (a task, a document, a review). What
++// stays in the tab, its own controls: another of its project's pages (Board, List, Dependencies, the Inbox, Code
++// Reviews, …), its filters, search and options (the query), and what opens over its page (a task's details, the
++// document viewer).
++import { addressParams } from './address';
++
++/** Where an address is: its workspace and its scope (a project, All projects, New Tab, the Workspaces screen) */
++function scopeOf(params: URLSearchParams): string {
++  const workspace = params.get('workspace') ?? '';
++  const project = params.get('project');
++  const scope = project
++    ? `project:${project}`
++    : params.has('overview')
++      ? 'all'
++      : params.has('new')
++        ? 'new'
++        : params.has('workspaces')
++          ? 'workspaces'
++          : 'other';
++  return `${workspace}|${scope}`;
++}
++
++/** The item's own page an address names, if any: a task's, a document's, a review's (its sub-tabs are its one page) */
++function itemOf(params: URLSearchParams): string | null {
++  for (const key of ['taskpage', 'docpage', 'review'] as const) {
++    const value = params.get(key);
++    if (value !== null) return `${key}:${value}`;
++  }
++  return null;
++}
++
++/** Whether going from `from` to `to` leaves a frozen tab (and so opens in a new tab), rather than changing it in place */
++export function leavesFrozen(from: string, to: string): boolean {
++  const [a, b] = [addressParams(from), addressParams(to)];
++  if (scopeOf(a) !== scopeOf(b)) return true;
++  const item = itemOf(b);
++  return item !== null && item !== itemOf(a);
++}
+diff --git a/dashboard/src/lib/navigation.ts b/dashboard/src/lib/navigation.ts
+index b177d3e9..07c01fa1 100644
+--- a/dashboard/src/lib/navigation.ts
++++ b/dashboard/src/lib/navigation.ts
+@@ -82,6 +82,14 @@ export function useTabHistory(next: TabHistory | null) {
+   tabHistory = next;
+ }
+ 
++/** What may take a step elsewhere instead (ATM-890: a frozen tab opens it in a new tab); true when it did */
++let elsewhere: ((address: string, from: string) => boolean) | null = null;
++
++/** In the app: each step (not a change in place) is first offered to `take`, which opens it elsewhere or leaves it */
++export function useElsewhere(take: ((address: string, from: string) => boolean) | null) {
++  elsewhere = take;
++}
++
+ /** The most scrolled elements an entry remembers */
+ const SCROLL_LIMIT = 20;
+ 
+@@ -169,6 +177,8 @@ export function navigate(
+   { replace = false, fresh = false, state = {} }: { replace?: boolean; fresh?: boolean; state?: EntryState } = {},
+ ) {
+   if (address === currentAddress() && !replace) return;
++  // A step out of a frozen tab (ATM-890) opens in a new tab instead; a change in place stays
++  if (!replace && !fresh && elsewhere?.(address, currentAddress())) return;
+   const { atmFrom, atmSteps, atmPrev } = router.state();
+   const where: EntryState = fresh
+     ? {}
+diff --git a/dashboard/src/lib/prefs.ts b/dashboard/src/lib/prefs.ts
+index f73764ca..5e4b7a53 100644
+--- a/dashboard/src/lib/prefs.ts
++++ b/dashboard/src/lib/prefs.ts
+@@ -55,6 +55,8 @@ export interface Prefs {
+   projectColors: Record<string, number>;
+   /** The projects the Omniboard (its Board and List) leaves out, by id (ATM-796) */
+   boardHidden: string[];
++  /** The frozen tabs' addresses (ATM-890), so a tab that comes back after a restart (a pinned one) is frozen again */
++  frozenTabs: string[];
+ }
+ 
+ function storage(): Storage | null {
+diff --git a/dashboard/src/lib/shell/AppTitleBar.svelte b/dashboard/src/lib/shell/AppTitleBar.svelte
+index a910f78d..a607af8e 100644
+--- a/dashboard/src/lib/shell/AppTitleBar.svelte
++++ b/dashboard/src/lib/shell/AppTitleBar.svelte
+@@ -122,6 +122,8 @@
+       onmove={(id, to) => appTabs.moveShown(id, to)}
+       name={(tab) => titleOf(tab).title}
+       compact={(tab) => !!tab.pinned}
++      frozen={(tab) => !!tab.frozen}
++      onfreeze={(id, on) => tabs.freeze(id, on)}
+     >
+       {#snippet label(tab)}
+         {@const shown = titleOf(tab)}
+diff --git a/dashboard/src/lib/shell/Sidebar.svelte b/dashboard/src/lib/shell/Sidebar.svelte
+index 7fc8721c..79b393f0 100644
+--- a/dashboard/src/lib/shell/Sidebar.svelte
++++ b/dashboard/src/lib/shell/Sidebar.svelte
+@@ -295,6 +295,19 @@
+         {/if}
+         <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label">{shown.title}</span>
+         {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
++        <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen -->
++        <button
++          class="app-sidebar-tab-freeze"
++          class:on={!!tab.frozen}
++          aria-label={tab.frozen ? `Unfreeze ${shown.title}` : `Freeze ${shown.title}`}
++          aria-pressed={!!tab.frozen}
++          title={tab.frozen ? 'Frozen: links open in new tabs. Click to unfreeze' : 'Freeze: open links in new tabs'}
++          tabindex="-1"
++          onclick={(e) => {
++            e.stopPropagation();
++            tabs.freeze(tab.id, !tab.frozen);
++          }}><Icon name="snowflake" size={13} /></button
++        >
+         <button
+           class="app-sidebar-tab-close"
+           aria-label="Close {shown.title}"
+@@ -568,6 +581,8 @@
+   .app-sidebar-tab {
+     cursor: default;
+     user-select: none;
++    /* The icon, the name, the badge, the snowflake (ATM-890), × */
++    grid-template-columns: auto 1fr auto auto auto;
+   }
+   /* The tab's button covers the row; what is drawn over it lets clicks through to it, but ×, which is its own */
+   .app-sidebar-tab-select {
+@@ -582,10 +597,11 @@
+     outline: 2px solid var(--accent);
+     outline-offset: -2px;
+   }
+-  .app-sidebar-tab > :not(.app-sidebar-tab-select, .app-sidebar-tab-close) {
++  .app-sidebar-tab > :not(.app-sidebar-tab-select, .app-sidebar-tab-close, .app-sidebar-tab-freeze) {
+     pointer-events: none;
+   }
+-  .app-sidebar-tab-close {
++  .app-sidebar-tab-close,
++  .app-sidebar-tab-freeze {
+     position: relative;
+   }
+   .app-sidebar-item:hover,
+@@ -649,25 +665,35 @@
+     color: var(--on-accent);
+     font-size: var(--text-2xs);
+     font-weight: 600;
++    grid-column: 3;
+     padding: 0 var(--space-2);
+   }
+   /* × on hover (and on the row shown, which is where the keyboard is) */
+-  .app-sidebar-tab-close {
++  .app-sidebar-tab-close,
++  .app-sidebar-tab-freeze {
+     align-items: center;
+     background: none;
+     border: none;
+     border-radius: var(--radius-sm);
+     color: var(--text-muted);
+     display: inline-flex;
+-    grid-column: 4;
++    grid-column: 5;
+     padding: var(--space-1);
+     visibility: hidden;
+   }
+-  .app-sidebar-tab:hover .app-sidebar-tab-close,
+-  .app-sidebar-tab:focus-within .app-sidebar-tab-close {
++  .app-sidebar-tab-freeze {
++    grid-column: 4;
++  }
++  .app-sidebar-tab:hover :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze),
++  .app-sidebar-tab:focus-within :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze),
++  .app-sidebar-tab-freeze.on {
+     visibility: visible;
+   }
+-  .app-sidebar-tab-close:hover {
++  .app-sidebar-tab-freeze.on {
++    color: var(--accent);
++  }
++  .app-sidebar-tab-close:hover,
++  .app-sidebar-tab-freeze:hover {
+     background: var(--surface2);
+     color: var(--text);
+   }
+diff --git a/dashboard/src/lib/tab-actions.ts b/dashboard/src/lib/tab-actions.ts
+index 9b999218..a9315452 100644
+--- a/dashboard/src/lib/tab-actions.ts
++++ b/dashboard/src/lib/tab-actions.ts
+@@ -44,6 +44,8 @@ export interface TabActions {
+   move(id: string, to: number): void;
+   /** Tab `id` into the sidebar's Pinned section or its Open one, at place `at` there (ATM-807) */
+   place(id: string, pinned: boolean, at?: number): void;
++  /** Tab `id` frozen, or not (ATM-890): frozen, its links open in new tabs */
++  freeze(id: string, frozen: boolean): void;
+   /** The active tab into a window of its own */
+   toWindow(): void;
+ }
+@@ -100,6 +102,7 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
+     step: (step) => go(leaving(() => tabs.step(step)) ?? undefined),
+     move: (id, to) => tabs.move(id, to),
+     place: (id, pinned, at) => tabs.place(id, pinned, at),
++    freeze: (id, frozen) => tabs.freeze(id, frozen),
+     toWindow: () => {
+       const tab = tabs.current;
+       if (!tab) return;
+diff --git a/dashboard/src/lib/ui/AppContextMenu.svelte b/dashboard/src/lib/ui/AppContextMenu.svelte
+index 46b606c1..cd0243e6 100644
+--- a/dashboard/src/lib/ui/AppContextMenu.svelte
++++ b/dashboard/src/lib/ui/AppContextMenu.svelte
+@@ -60,6 +60,8 @@
+     openWindow,
+     // Pin and Unpin: the tab-focused sidebar's sections (ATM-807), the project-focused strip's icons (ATM-808)
+     pinTab: (id: string, pinned: boolean) => tabs.place(id, pinned),
++    // Freeze and Unfreeze (ATM-890)
++    freezeTab: (id: string, frozen: boolean) => tabs.freeze(id, frozen),
+     projectItems: (id) => projectWorkspaceItems(id, projectDeps, (at) => dashboard.workspacesScreen(at)),
+     // A workspace's mark in the sidebar (ATM-884): the Workspaces screen on it, or a move a place along
+     workspaceItems: (id) =>
+diff --git a/dashboard/src/lib/ui/Icon.svelte b/dashboard/src/lib/ui/Icon.svelte
+index 200bb0eb..aeebcc84 100644
+--- a/dashboard/src/lib/ui/Icon.svelte
++++ b/dashboard/src/lib/ui/Icon.svelte
+@@ -61,6 +61,7 @@
+     Send,
+     Settings,
+     SlidersHorizontal,
++    Snowflake,
+     SquareKanban,
+     Sun,
+     Trash2,
+@@ -128,6 +129,7 @@
+     send: Send,
+     settings: Settings,
+     'sliders-horizontal': SlidersHorizontal,
++    snowflake: Snowflake,
+     'square-kanban': SquareKanban,
+     sun: Sun,
+     'trash-2': Trash2,
+diff --git a/dashboard/src/lib/ui/TitleBarTabs.svelte b/dashboard/src/lib/ui/TitleBarTabs.svelte
+index 8b73f965..f6ef8d5a 100644
+--- a/dashboard/src/lib/ui/TitleBarTabs.svelte
++++ b/dashboard/src/lib/ui/TitleBarTabs.svelte
+@@ -10,6 +10,7 @@
+   // through to it, and controls of the label's own (a chooser, a link) keep their clicks, beside the button, not in it.
+   import { DropdownMenu } from 'bits-ui';
+   import { untrack, type Snippet } from 'svelte';
++  import Icon from './Icon.svelte';
+ 
+   interface Props {
+     /** The tabs, in order */
+@@ -36,6 +37,10 @@
+     name?: (tab: T) => string;
+     /** A tab drawn compact, as browsers draw pinned tabs: its label's own width, no × (ATM-808) */
+     compact?: (tab: T) => boolean;
++    /** Whether a tab is frozen (ATM-890); with `onfreeze`, each tab gets a snowflake toggle */
++    frozen?: (tab: T) => boolean;
++    /** Freeze a tab, or unfreeze it */
++    onfreeze?: (id: string, frozen: boolean) => void;
+   }
+   let {
+     tabs,
+@@ -50,6 +55,8 @@
+     idPrefix = 'title-bar-tab-',
+     name,
+     compact,
++    frozen,
++    onfreeze,
+   }: Props = $props();
+ 
+   const elements: Record<string, HTMLElement> = {};
+@@ -287,6 +294,22 @@
+             onpointercancel={onpointerup}
+           ></button>
+           <div class="title-bar-tab-label" id="{idPrefix}{tab.id}-label">{@render label(tab)}</div>
++          {#if onfreeze && (!compact?.(tab) || frozen?.(tab))}
++            {@const on = !!frozen?.(tab)}
++            <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen -->
++            <button
++              class="title-bar-tab-freeze"
++              class:on
++              title={on ? 'Frozen: links open in new tabs. Click to unfreeze' : 'Freeze: open links in new tabs'}
++              aria-label={on ? 'Unfreeze tab' : 'Freeze tab'}
++              aria-pressed={on}
++              tabindex="-1"
++              onclick={(e) => {
++                e.stopPropagation();
++                onfreeze(tab.id, !on);
++              }}><Icon name="snowflake" size={12} /></button
++            >
++          {/if}
+           {#if onclose && !compact?.(tab)}
+             <button
+               class="title-bar-tab-close"
+@@ -552,4 +575,29 @@
+     background: var(--surface);
+     color: var(--text);
+   }
++  /* The snowflake (ATM-890): on hover; kept, in the accent, while the tab is frozen */
++  .title-bar-tab-freeze {
++    align-items: center;
++    background: none;
++    border: none;
++    border-radius: var(--radius-sm);
++    color: var(--text-muted);
++    display: inline-flex;
++    flex: 0 0 auto;
++    height: 20px;
++    justify-content: center;
++    position: relative;
++    visibility: hidden;
++    width: 20px;
++  }
++  .title-bar-tab:hover .title-bar-tab-freeze,
++  .title-bar-tab-freeze.on {
++    visibility: visible;
++  }
++  .title-bar-tab-freeze.on {
++    color: var(--accent);
++  }
++  .title-bar-tab-freeze:hover {
++    background: var(--surface);
++  }
+ </style>
+diff --git a/dashboard/src/routes/+layout.svelte b/dashboard/src/routes/+layout.svelte
+index 754b115e..e9f5fc0c 100644
+--- a/dashboard/src/routes/+layout.svelte
++++ b/dashboard/src/routes/+layout.svelte
+@@ -47,10 +47,12 @@
+     forward as goForwardInTab,
+     navigate,
+     originOf,
++    useElsewhere,
+     useRouter,
+     useTabHistory,
+     type EntryState,
+   } from '../lib/navigation';
++  import { leavesFrozen } from '../lib/frozen';
+   import { newTabAddress } from '../lib/new-tab-clicks';
+   import AppContextMenu from '../lib/ui/AppContextMenu.svelte';
+   import { inBackground, tabActions, wantsNewTab } from '../lib/tab-actions';
+@@ -83,6 +85,13 @@
+   });
+   // In the app each title-bar tab has its own history (ATM-694): navigate, Back and Forward go through it
+   if (inApp) useTabHistory(appTabs);
++  // A frozen tab (ATM-890) stays as it is: a step out of it opens in a new tab, shown
++  if (inApp)
++    useElsewhere((address, from) => {
++      if (!appTabs.current?.frozen || !leavesFrozen(from, address)) return false;
++      tabs.open(address);
++      return true;
++    });
+ 
+   /** In the app, the mouse's back and forward buttons walk the active tab's history (the page's own is one entry) */
+   function mouseBackForward(e: MouseEvent) {
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index b163125f..81d1cf89 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -728,6 +728,71 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(form).toHaveCount(0);
+   });
+ 
++  // ATM-890 (inbox IN-29): a frozen tab stays as it is; a link followed in it opens in a new tab, shown
++  for (const layout of ['project', 'tab'] as const)
++    test(`a frozen board tab: a card’s review link and a task page open in new tabs, shown; its own controls change it in place (${layout}-focused) @webkit`, async ({
++      page,
++      tasksServer,
++    }) => {
++      await tasksServer.asApp({ layout });
++      const data = loadFixture('standard');
++      Object.assign(
++        data.tasks.find((t) => t.id === 'T-004')!,
++        {
++          status: 'in_review',
++          code_reviews: [{ id: 'r2', ref: 'CR-2' }],
++        },
++      );
++      tasksServer.use(data);
++      const board = `/projects/${tasksServer.projectId}/kanban`;
++      tasksServer.restoredTabs = { addresses: [board], active: 0 };
++      await page.goto('/');
++      await expect(page.locator('#panel-kanban')).toBeVisible();
++      const tabs = page.locator('[role="tab"][id^="app-tab-"]');
++      // Frozen by its snowflake (shown on hover)
++      const row = layout === 'tab' ? page.locator('.app-sidebar-tab').first() : page.locator('.title-bar-tab').first();
++      await row.hover();
++      await row.locator(layout === 'tab' ? '.app-sidebar-tab-freeze' : '.title-bar-tab-freeze').click();
++      const flake = row.locator(layout === 'tab' ? '.app-sidebar-tab-freeze' : '.title-bar-tab-freeze');
++      await expect(flake).toHaveAttribute('aria-pressed', 'true');
++      // Kept shown while frozen, the pointer elsewhere
++      await page.locator('#app-main').hover();
++      await expect(flake).toBeVisible();
++      // Its own controls: the List view, then back to the Board, in place
++      await tasksServer.chooseMenu({ kind: 'show_list' });
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/list`));
++      await tasksServer.chooseMenu({ kind: 'show_kanban' });
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
++      await expect(tabs).toHaveCount(1);
++      // A card's review link: a new tab, shown; the board tab where it was
++      await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
++      await expect(tabs).toHaveCount(2);
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/reviews/CR-2`));
++      await tabs.nth(0).click();
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
++      await expect(page.locator('#panel-kanban')).toBeVisible();
++      // A card: tab-focused, its task page, in a new tab; project-focused, its details over the board, in place
++      await page.locator('#kanban .kanban-card[data-id="T-001"]').click();
++      if (layout === 'tab') {
++        await expect(tabs).toHaveCount(3);
++        await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/tasks/T-001`));
++      } else {
++        await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
++        await expect(tabs).toHaveCount(2);
++        await page.keyboard.press('Escape');
++        await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
++      }
++      // Unfrozen (right-click ▸ Unfreeze): a link moves the tab again
++      await tabs.nth(0).click();
++      await tabs.nth(0).click({ button: 'right' });
++      await page.locator('#app-context-menu [data-item="unfreeze"]').click();
++      const before = await tabs.count();
++      await page.keyboard.press('Escape');
++      await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
++      await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
++      await expect(tabs).toHaveCount(before);
++    });
++
+   // ATM-889 (inbox IN-28): Reopen Closed Tab (⇧⌘T), the last closed first, where it was, with its history
+   for (const layout of ['project', 'tab'] as const)
+     test(`Reopen Closed Tab brings back closed tabs in turn, where they were, with their Back (${layout}-focused)`, async ({
+@@ -1309,11 +1374,12 @@ test.describe('the dashboard in the atm app', () => {
+     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(selected);
+     await page.keyboard.press('Escape');
+ 
+-    // A tab: its seven items (Pin first, ATM-808), its project's workspace items before Close (ATM-845); Close Other
+-    // Tabs leaves it alone
++    // A tab: its items (Pin and Freeze first, ATM-808, ATM-890), its project's workspace items before Close (ATM-845);
++    // Close Other Tabs leaves it alone
+     await tabs.nth(1).click({ button: 'right' });
+     await expect(items).toHaveText([
+       'Pin',
++      'Freeze',
+       'New Tab',
+       'Duplicate',
+       'Move to New Window',
+diff --git a/dashboard/tests/unit/TitleBarTabs.component.test.ts b/dashboard/tests/unit/TitleBarTabs.component.test.ts
+index 9861f571..a3269eb5 100644
+--- a/dashboard/tests/unit/TitleBarTabs.component.test.ts
++++ b/dashboard/tests/unit/TitleBarTabs.component.test.ts
+@@ -12,6 +12,38 @@ const TABS: Tab[] = [
+ const label = createRawSnippet((tab: () => Tab) => ({ render: () => `<span class="name">${tab().name}</span>` }));
+ 
+ describe('TitleBarTabs (a reusable title-bar tab strip)', () => {
++  // ATM-890: a snowflake beside each tab toggles freezing it; a compact (pinned) tab shows it only when frozen
++  it('each tab’s snowflake freezes or unfreezes it, without selecting it; a compact tab shows it only when frozen', async () => {
++    const onfreeze = vi.fn();
++    const onselect = vi.fn();
++    const frozen = new Set(['b']);
++    const { container } = render(TitleBarTabs<Tab>, {
++      tabs: TABS,
++      active: 'a',
++      label,
++      onselect,
++      onfreeze,
++      frozen: (t: Tab) => frozen.has(t.id),
++      compact: (t: Tab) => t.id === 'c',
++    });
++    const flakes = [...container.querySelectorAll<HTMLButtonElement>('.title-bar-tab-freeze')];
++    expect(flakes.map((f) => [f.getAttribute('aria-label'), f.getAttribute('aria-pressed')])).toEqual([
++      ['Freeze tab', 'false'],
++      ['Unfreeze tab', 'true'],
++    ]);
++    expect(flakes[1]).toHaveClass('on');
++    await fireEvent.click(flakes[0]);
++    await fireEvent.click(flakes[1]);
++    expect(onfreeze.mock.calls).toEqual([
++      ['a', true],
++      ['b', false],
++    ]);
++    expect(onselect).not.toHaveBeenCalled();
++    // Without onfreeze: no snowflake
++    const plain = render(TitleBarTabs<Tab>, { tabs: TABS, active: 'a', label, onselect });
++    expect(plain.container.querySelector('.title-bar-tab-freeze')).toBeNull();
++  });
++
+   it('moves a tab dragged with the pointer, without selecting it; a press that stays put is a click (T-532)', async () => {
+     const onmove = vi.fn();
+     const onselect = vi.fn();
+diff --git a/dashboard/tests/unit/app-tabs.test.ts b/dashboard/tests/unit/app-tabs.test.ts
+index 6393ed4c..6bf19665 100644
+--- a/dashboard/tests/unit/app-tabs.test.ts
++++ b/dashboard/tests/unit/app-tabs.test.ts
+@@ -450,6 +450,70 @@ describe('tabs per workspace (ATM-842)', () => {
+   });
+ });
+ 
++// ATM-890 (inbox IN-29): frozen tabs, kept with the tab, and across restarts by their addresses
++describe('frozen tabs (ATM-890)', () => {
++  function store(start: string[] = []) {
++    let kept = start;
++    return { get: () => kept, set: (a: string[]) => void (kept = a), kept: () => kept };
++  }
++
++  it('freezes and unfreezes a tab; its addresses kept; kept over a reload with the tab', () => {
++    const storage = memory();
++    const frozen = store();
++    const tabs = new AppTabs(storage, frozen);
++    tabs.start('/projects/a/kanban');
++    tabs.open('/projects/b');
++    const board = tabs.tabs[0].id;
++    tabs.freeze(board, true);
++    expect(tabs.tabs[0].frozen).toBe(true);
++    expect(frozen.kept()).toEqual(['/projects/a/kanban']);
++    // Again: nothing changes; an unknown tab: nothing
++    tabs.freeze(board, true);
++    tabs.freeze('t99', true);
++    expect(frozen.kept()).toEqual(['/projects/a/kanban']);
++    const reloaded = new AppTabs(storage, store());
++    reloaded.start('/projects/b');
++    expect(reloaded.tabs[0].frozen).toBe(true);
++    tabs.freeze(board, false);
++    expect(tabs.tabs[0].frozen).toBeUndefined();
++    expect(frozen.kept()).toEqual([]);
++  });
++
++  it('a frozen tab changed in place (a filter) is kept at its new address; closed, it is forgotten; reopened, kept again', () => {
++    const frozen = store();
++    const tabs = new AppTabs(null, frozen);
++    tabs.start('/projects/a/kanban');
++    tabs.open('/projects/b');
++    tabs.select(tabs.tabs[0].id);
++    tabs.freeze(tabs.active, true);
++    tabs.replace({ address: '/projects/a/kanban?sprint=Next', state: {} });
++    expect(frozen.kept()).toEqual(['/projects/a/kanban?sprint=Next']);
++    tabs.close(tabs.active);
++    expect(frozen.kept()).toEqual([]);
++    tabs.reopen();
++    expect(tabs.current!.frozen).toBe(true);
++    expect(frozen.kept()).toEqual(['/projects/a/kanban?sprint=Next']);
++  });
++
++  it('tabs the app brings back at a frozen address are frozen again (a restart)', () => {
++    const tabs = new AppTabs(null, store(['/projects/a/kanban']));
++    tabs.start('/projects/a/kanban', { addresses: ['/projects/a/kanban', '/projects/b'], active: 0 });
++    expect(tabs.tabs.map((t) => !!t.frozen)).toEqual([true, false]);
++    // Nothing kept: none frozen
++    const plain = new AppTabs(null, store());
++    plain.start('/a', { addresses: ['/a'], active: 0 });
++    expect(plain.tabs[0].frozen).toBeUndefined();
++  });
++
++  it('the action freezes the tab named', () => {
++    const tabs = new AppTabs(null, store());
++    tabs.start('/projects/a');
++    const actions = tabActions(tabs, { go: vi.fn(), closeWindow: vi.fn(), openWindow: vi.fn(async () => true) });
++    actions.freeze(tabs.active, true);
++    expect(tabs.current!.frozen).toBe(true);
++  });
++});
++
+ // ATM-889 (inbox IN-28): Reopen Closed Tab, as Chrome's ⇧⌘T
+ describe('reopening a closed tab (ATM-889)', () => {
+   it('reopens the last closed first, where it was, with its own history, and shows it; then the one before', () => {
+diff --git a/dashboard/tests/unit/context-menus.test.ts b/dashboard/tests/unit/context-menus.test.ts
+index e1277516..6aa999a6 100644
+--- a/dashboard/tests/unit/context-menus.test.ts
++++ b/dashboard/tests/unit/context-menus.test.ts
+@@ -191,6 +191,23 @@ describe('the menus', () => {
+     expect(menuItems({ kind: 'tab', id: 't1' }, deps().fake).map((i) => i.id)).not.toContain('pin');
+   });
+ 
++  it('a tab’s menu has Freeze, or Unfreeze for a frozen one, after Pin; each does that (ATM-890)', async () => {
++    const frozenTab = { ...tab('t2', '/'), frozen: true } as AppTab;
++    const d = deps([tab('t1', '/projects/a/kanban'), frozenTab]);
++    d.fake.freezeTab = (id, frozen) => void d.done.push(`freeze ${id} ${frozen}`);
++    d.fake.pinTab = () => {};
++    expect(
++      menuItems({ kind: 'tab', id: 't1' }, d.fake)
++        .map((i) => i.label)
++        .slice(0, 2),
++    ).toEqual(['Pin', 'Freeze']);
++    expect(menuItems({ kind: 'tab', id: 't2' }, d.fake)[1].label).toBe('Unfreeze');
++    expect(await run({ kind: 'tab', id: 't1' }, 'freeze', d)).toEqual(['freeze t1 true']);
++    expect(await run({ kind: 'tab', id: 't2' }, 'unfreeze', d)).toEqual(['freeze t1 true', 'freeze t2 false']);
++    // Without a way to freeze: none
++    expect(menuItems({ kind: 'tab', id: 't1' }, deps().fake).map((i) => i.id)).not.toContain('freeze');
++  });
++
+   it('Close Other Tabs leaves the pinned ones, as browsers do', async () => {
+     const d = deps([tab('t1', '/a'), { ...tab('t2', '/b'), pinned: true } as AppTab, tab('t3', '/c')]);
+     expect(await run({ kind: 'tab', id: 't1' }, 'close-others', d)).toEqual(['close t3']);
+diff --git a/dashboard/tests/unit/frozen.test.ts b/dashboard/tests/unit/frozen.test.ts
+new file mode 100644
+index 00000000..84229ad0
+--- /dev/null
++++ b/dashboard/tests/unit/frozen.test.ts
+@@ -0,0 +1,37 @@
++import { describe, expect, it } from 'vitest';
++import { leavesFrozen } from '../../src/lib/frozen';
++
++// Frozen tabs (lib/frozen.ts, ATM-890): which steps leave a frozen tab (a new tab, shown) and which change it in place
++
++describe('leavesFrozen', () => {
++  const board = '/projects/atm/kanban';
++
++  it.each([
++    ['another of the project’s pages', board, '/projects/atm/list'],
++    ['its Code Reviews list', board, '/projects/atm/reviews'],
++    ['its Inbox', board, '/projects/atm/inbox'],
++    ['a filter or search (the query)', board, '/projects/atm/kanban?sprint=Next&q=tabs'],
++    ['a task’s details over the page', board, '/projects/atm/kanban?task=ATM-7'],
++    ['a document over the page', board, '/projects/atm/kanban?doc=docs/x.md'],
++    ['All projects’ other tabs', '/projects', '/board'],
++    ['a review’s own sub-tab', '/projects/atm/reviews/CR-7', '/projects/atm/reviews/CR-7/diffs'],
++    ['the same address in another workspace’s form', '/w/work/projects/atm/kanban', '/w/work/projects/atm/list'],
++  ])('stays in place: %s', (_, from, to) => {
++    expect(leavesFrozen(from, to)).toBe(false);
++  });
++
++  it.each([
++    ['a task’s own page', board, '/projects/atm/tasks/ATM-7'],
++    ['a review', board, '/projects/atm/reviews/CR-7'],
++    ['another review from a review', '/projects/atm/reviews/CR-7', '/projects/atm/reviews/CR-8'],
++    ['a document’s own page', board, '/projects/atm/documents/docs/x.md'],
++    ['another project', board, '/projects/other/kanban'],
++    ['All projects', board, '/projects'],
++    ['a project from All projects', '/projects', board],
++    ['New Tab', board, '/new'],
++    ['the Workspaces screen', board, '/workspaces'],
++    ['another workspace', board, '/w/work/projects/atm/kanban'],
++  ])('leaves: %s', (_, from, to) => {
++    expect(leavesFrozen(from, to)).toBe(true);
++  });
++});
+diff --git a/dashboard/tests/unit/menu-actions.test.ts b/dashboard/tests/unit/menu-actions.test.ts
+index 8447885a..d2a8f8ca 100644
+--- a/dashboard/tests/unit/menu-actions.test.ts
++++ b/dashboard/tests/unit/menu-actions.test.ts
+@@ -189,6 +189,7 @@ describe('the app’s menu on the page (T-512)', () => {
+       step: (s: 1 | -1) => did.push(`step ${s}`),
+       move: () => {},
+       place: () => {},
++      freeze: () => {},
+       toWindow: () => did.push('window'),
+     };
+     for (const kind of [
+diff --git a/dashboard/tests/unit/navigation.test.ts b/dashboard/tests/unit/navigation.test.ts
+index 34d555ee..cbf46a60 100644
+--- a/dashboard/tests/unit/navigation.test.ts
++++ b/dashboard/tests/unit/navigation.test.ts
+@@ -204,6 +204,36 @@ describe('a tab’s own history (the app)', () => {
+     return [h.entries.map((e) => e.address), h.at];
+   };
+ 
++  // ATM-890: a frozen tab's steps out of it are another tab's; changes in place, and a replace, stay
++  it('a step a taker takes (a frozen tab) goes elsewhere; a replace and a fresh step are never offered', async () => {
++    const { nav, tabs, actions, shown } = await app();
++    const offered: [string, string][] = [];
++    const { leavesFrozen } = await import('../../src/lib/frozen');
++    nav.useElsewhere((address, from) => {
++      offered.push([address, from]);
++      if (!tabs.current?.frozen || !leavesFrozen(from, address)) return false;
++      actions.open(address);
++      return true;
++    });
++    tabs.freeze(tabs.active, true);
++    const board = tabs.active;
++    // In place: a filter
++    nav.navigate('/projects/abc/kanban?sprint=Next');
++    expect(tabs.tabs).toHaveLength(1);
++    // Out: a review, in a new tab, shown; the frozen tab where it was
++    nav.navigate('/projects/abc/reviews/CR-7');
++    expect(tabs.tabs).toHaveLength(2);
++    expect(tabs.active).not.toBe(board);
++    expect(shown()).toBe('/projects/abc/reviews/CR-7');
++    expect(tabs.tabs.find((t) => t.id === board)!.address).toBe('/projects/abc/kanban?sprint=Next');
++    // Not offered: a replace, a fresh step
++    offered.length = 0;
++    nav.navigate('/projects/abc/reviews/CR-7/diffs', { replace: true });
++    nav.navigate('/projects/abc/list', { fresh: true });
++    expect(offered).toEqual([]);
++    nav.useElsewhere(null);
++  });
++
+   it('a step adds to the active tab’s history; Back and Forward walk it; the page’s own entry is always replaced', async () => {
+     const { nav, tabs, went, shown } = await app();
+     expect(nav.canGo(-1)).toBe(false);
+diff --git a/docs/help.md b/docs/help.md
+index f2530485..7d9dd358 100644
+--- a/docs/help.md
++++ b/docs/help.md
+@@ -85,6 +85,13 @@ In both layouts:
+   ⌘[ and ⌘]) walk that tab's pages. ⌘-click opens a link in a new tab in the background; right-click offers Open in
+   New Tab, Open in New Window and Copy Link.
+ - **Each workspace has its own tabs** (above).
++- **Reopen a closed tab** with ⇧⌘T (File ▸ Reopen Closed Tab): the last one closed comes back where it was, with its
++  history; again for the one before.
++- **Freeze a tab** to keep it as it is: click the snowflake beside it (shown on hover), or right-click ▸ Freeze. In a
++  frozen tab, a link to a task, a review, a document or another project opens in a new tab, shown at once, and the
++  frozen tab stays where it was. Its own controls still change it: its project's pages, its filters and search, a
++  task's details over the page. A project's board kept pinned and frozen is always one click away, with no ⌘-click to
++  remember.
+ 
+ ## The top bar
+ 
