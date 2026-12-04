@@ -158,6 +158,8 @@ export class DashboardState {
   projectId = $state<string | null>(null);
   /** The server holds a newer dashboard than this page (after a plugin update): a bar offers to reload */
   newVersionReady = $state(false);
+  /** The atm version of that dashboard, when the server says it (ATM-891: "atm 0.48.0 is ready") */
+  newVersion = $state<string | null>(null);
   /** In the atm app, a newer version of the app it can install (T-483): a bar offers it, never installs by itself */
   appUpdate = $state.raw<AppUpdate | null>(null);
   /** Where the offered update's install is (T-526): downloading, installing, restarting, or installed and waiting for
@@ -797,9 +799,10 @@ export class DashboardState {
   private async checkServerBuild() {
     const server = await serverBuild();
     if (server === null) return;
-    this.#serverBuild = server;
+    this.#serverBuild = server.build;
+    this.newVersion = server.version;
     const dismissed = getPref('dismissedBuild', '') || this.#dismissedBuild;
-    this.newVersionReady = newBuildReady(dashboardBuild(), server, dismissed);
+    this.newVersionReady = newBuildReady(dashboardBuild(), server.build, dismissed);
   }
 
   /** In the atm app (T-483): look for a newer version of the app, at most every UPDATE_CHECK_MS (now, `force`d by

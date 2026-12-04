@@ -1757,10 +1757,14 @@ export class TasksServer {
     return this;
   }
 
-  /** Answer __atm/whoami with this dashboard build, as a server restarted on a new plugin version would. */
-  async serverBuild(build: string) {
+  /** Answer __atm/whoami with this dashboard build (and atm version), as a server restarted on a new atm would. */
+  async serverBuild(build: string, version?: string) {
     await this.page.route(/\/__atm\/whoami$/, (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ atm: true, build }) }),
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ atm: true, build, ...(version ? { version } : {}) }),
+      }),
     );
     return this;
   }

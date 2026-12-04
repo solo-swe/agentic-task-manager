@@ -2989,14 +2989,17 @@ test.describe('the dashboard in the atm app', () => {
     tasksServer.updateFails = 'the signature does not verify';
     await page.goto('/');
     const bar = page.locator('#app-update');
-    await expect(bar).toContainText('Agentic Task Manager 9.9.9 is available (you have 0.34.0).');
-    await bar.locator('summary').click();
-    await expect(bar.locator('.app-update-notes p')).toHaveText('- One thing.\n- Another.');
+    // One line (ATM-891): its version, yours on hover; What's new opens its notes over it
+    await expect(bar.locator('.update-message')).toHaveText('atm 9.9.9 is ready');
+    await expect(bar.locator('.update-message')).toHaveAttribute('title', 'You have 0.34.0');
+    await bar.getByRole('button', { name: 'What’s new' }).click();
+    await expect(bar.locator('#update-notes')).toHaveText('- One thing.\n- Another.');
     // Nothing is installed until the click
     expect(tasksServer.updateCalls).toEqual(['check_update']);
 
     await page.locator('#app-update-install').click();
     await expect(bar.locator('.app-update-error')).toHaveText('Couldn’t install it: the signature does not verify');
+    await expect(page.locator('#app-update-install')).toHaveText('Try again');
     expect(tasksServer.updateCalls).toEqual(['check_update', 'install_update']);
 
     // Not now: gone, and not offered again for this version, after a reload too
@@ -3006,6 +3009,28 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#dashboard-title')).toHaveText(/^Standard Project - /);
     await expect.poll(() => tasksServer.updateCalls.filter((c) => c === 'check_update').length).toBe(2);
     await expect(bar).toHaveCount(0);
+  });
+
+  // ATM-891: the same one line in the tab-focused layout, inside the window, over the status bar, not covering it
+  test('tab-focused, the app’s update is one line at the bottom, inside the window, above the status bar @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    tasksServer.update = { version: '9.9.9', current_version: '0.47.0', notes: null };
+    await page.goto('/');
+    const bar = page.locator('#app-update');
+    await expect(bar.locator('.update-message')).toHaveText('atm 9.9.9 is ready');
+    await expect(bar.locator('#app-update-install')).toHaveText('Update');
+    const box = (await bar.boundingBox())!;
+    const pill = (await bar.locator('#app-update-install').boundingBox())!;
+    const status = (await page.locator('.status-bar').boundingBox())!;
+    const viewport = page.viewportSize()!;
+    expect(box.height).toBeLessThan(pill.height * 2);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(status.y);
   });
 
   test('the install shows its download’s progress, then restarts; an app still there offers Restart now (T-526)', async ({
@@ -3025,14 +3050,14 @@ test.describe('the dashboard in the atm app', () => {
     tasksServer.updateInstallHeld = new Promise<void>((resolve) => (finish = resolve));
     await page.goto('/');
     const bar = page.locator('#app-update');
-    await expect(bar).toContainText('Agentic Task Manager 9.9.9 is available (you have 0.36.0).');
+    await expect(bar.locator('.update-message')).toHaveText('atm 9.9.9 is ready');
 
-    // Downloading: how much of how much, on a bar; the buttons wait
+    // Downloading: how much of how much, on a thin bar, on the line; Update gives way to it, × waits
     await page.locator('#app-update-install').click();
     await expect(bar.locator('#app-update-step')).toHaveText('Downloading… 1.0 of 4.0 MB');
     await expect(bar.locator('.app-update-progress')).toHaveAttribute('value', String(MB));
     await expect(bar.locator('.app-update-progress')).toHaveAttribute('max', String(4 * MB));
-    await expect(page.locator('#app-update-install')).toBeDisabled();
+    await expect(page.locator('#app-update-install')).toHaveCount(0);
     await expect(bar.getByRole('button', { name: 'Not now' })).toBeDisabled();
 
     // Installed: the page asks the app to restart
@@ -3043,7 +3068,7 @@ test.describe('the dashboard in the atm app', () => {
 
     // Still here after the wait: installed, Restart now tries again
     await page.clock.runFor(10_000);
-    await expect(bar).toContainText('Agentic Task Manager 9.9.9 is installed: restart to use it.');
+    await expect(bar.locator('.update-message')).toHaveText('atm 9.9.9 is installed');
     await page.locator('#app-update-restart').click();
     await expect(bar.locator('#app-update-step')).toHaveText('Restarting…');
     await expect

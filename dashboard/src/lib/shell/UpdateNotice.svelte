@@ -4,7 +4,13 @@
   // is offered the same way (T-483): installed only on the click, after the app has checked its signature.
   // The install shows how it goes (T-526): the download's progress, then installing and restarting; if the app is
   // still here after the restart, the update is installed and Restart Now tries again.
+  //
+  // One line at the window's bottom, in the theme's colors (ATM-891): the message, an Update pill, What's new and ×.
+  // While it updates, the step, a thin bar and an error stay on the same line. At phone width it wraps, two lines at
+  // most.
   import { dashboard } from '../state.svelte';
+  import { pluginInfo } from '../plugin-info';
+  import { dashboardVersion } from '../release-notes';
   import Icon from '../ui/Icon.svelte';
 
   const MB = 1024 * 1024;
@@ -25,68 +31,89 @@
         return null;
     }
   });
+
+  /** The version's release page, where its notes are when the page can't show them (the new dashboard's) */
+  const releasePage = (version: string | null) =>
+    version && pluginInfo.repository ? `${pluginInfo.repository.replace(/\/$/, '')}/releases/tag/v${version}` : null;
+  let notesOpen = $state(false);
+  const app = $derived(dashboard.appUpdate);
+  const busy = $derived(dashboard.installingUpdate);
+  const installed = $derived(dashboard.updateStep === 'installed');
 </script>
 
-{#if dashboard.appUpdate}
+{#snippet whatsNew(version: string | null, notes: string | null)}
+  {#if notes}
+    <button
+      class="update-whats-new"
+      id="update-whats-new"
+      aria-expanded={notesOpen}
+      aria-controls="update-notes"
+      onclick={() => (notesOpen = !notesOpen)}>What’s new</button
+    >
+  {:else if releasePage(version)}
+    <a
+      class="update-whats-new"
+      id="update-whats-new"
+      href={releasePage(version)}
+      target="_blank"
+      rel="noopener noreferrer">What’s new</a
+    >
+  {/if}
+{/snippet}
+
+{#if app}
   <div class="update-notice app-update" id="app-update" role="status">
-    <div class="app-update-text">
-      {#if dashboard.updateStep === 'installed'}
-        <span>Agentic Task Manager {dashboard.appUpdate.version} is installed: restart to use it.</span>
-      {:else}
-        <span
-          >Agentic Task Manager {dashboard.appUpdate.version} is available (you have {dashboard.appUpdate
-            .current_version}).</span
-        >
-      {/if}
-      {#if step}
-        <span class="app-update-step" id="app-update-step">{step}</span>
-        {#if dashboard.updateStep === 'downloading'}
-          <progress
-            class="app-update-progress"
-            aria-label="Downloading the update"
-            max={download?.total ?? undefined}
-            value={download?.total ? download.downloaded : undefined}
-          ></progress>
-        {/if}
-      {/if}
-      {#if dashboard.appUpdate.notes && !step}
-        <details class="app-update-notes">
-          <summary>What’s new</summary>
-          <p>{dashboard.appUpdate.notes}</p>
-        </details>
-      {/if}
-      {#if dashboard.updateError}
-        <span class="app-update-error" role="alert">Couldn’t install it: {dashboard.updateError}</span>
-      {/if}
-    </div>
-    {#if dashboard.updateStep === 'installed'}
-      <button class="update-reload" id="app-update-restart" onclick={() => dashboard.restartApp()}>
-        <Icon name="refresh-cw" size={14} /> Restart now
-      </button>
-    {:else}
-      <button
-        class="update-reload"
-        id="app-update-install"
-        disabled={dashboard.installingUpdate}
-        onclick={() => dashboard.installAppUpdate()}
-      >
-        <Icon name="refresh-cw" size={14} /> Install and restart
-      </button>
+    {#if notesOpen && app.notes}
+      <div class="update-notes" id="update-notes">{app.notes}</div>
     {/if}
+    <span class="update-message" title="You have {app.current_version}">
+      {installed ? `atm ${app.version} is installed` : `atm ${app.version} is ready`}
+    </span>
+    {#if step}
+      <span class="app-update-step" id="app-update-step">{step}</span>
+      {#if dashboard.updateStep === 'downloading'}
+        <progress
+          class="app-update-progress"
+          aria-label="Downloading the update"
+          max={download?.total ?? undefined}
+          value={download?.total ? download.downloaded : undefined}
+        ></progress>
+      {/if}
+    {:else if dashboard.updateError}
+      <span class="app-update-error" role="alert">Couldn’t install it: {dashboard.updateError}</span>
+    {/if}
+    {#if installed}
+      <button class="update-pill" id="app-update-restart" onclick={() => dashboard.restartApp()}>Restart now</button>
+    {:else if !step}
+      <button
+        class="update-pill"
+        id="app-update-install"
+        title="Install atm {app.version} and restart"
+        disabled={busy}
+        onclick={() => dashboard.installAppUpdate()}>{dashboard.updateError ? 'Try again' : 'Update'}</button
+      >
+    {/if}
+    {#if !step}{@render whatsNew(app.version, app.notes ?? null)}{/if}
     <button
       class="update-dismiss"
       aria-label="Not now"
       title="Not now"
-      disabled={dashboard.installingUpdate}
+      disabled={busy}
       onclick={() => dashboard.dismissAppUpdate()}><Icon name="x" size={14} /></button
     >
   </div>
 {:else if dashboard.newVersionReady}
   <div class="update-notice" id="update-notice" role="status">
-    <span>A new version of the dashboard is ready.</span>
-    <button class="update-reload" id="update-reload" onclick={() => location.reload()}>
-      <Icon name="refresh-cw" size={14} /> Reload
-    </button>
+    <span class="update-message" title={dashboardVersion() ? `You have ${dashboardVersion()}` : undefined}>
+      {dashboard.newVersion ? `atm ${dashboard.newVersion} is ready` : 'A new version of the dashboard is ready'}
+    </span>
+    <button
+      class="update-pill"
+      id="update-reload"
+      title="Reload with the new dashboard"
+      onclick={() => location.reload()}>Update</button
+    >
+    {@render whatsNew(dashboard.newVersion, null)}
     <button class="update-dismiss" aria-label="Not now" title="Not now" onclick={() => dashboard.dismissNewVersion()}
       ><Icon name="x" size={14} /></button
     >

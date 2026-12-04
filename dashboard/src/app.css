@@ -6673,92 +6673,118 @@ svg.graph-minimap.hidden {
   color: var(--text-muted);
 }
 
-/* A newer dashboard is ready after a plugin update (UpdateNotice.svelte). A toast in the bottom right corner, above
-   the footer: in the page flow the sticky title bar covered it, and as a banner it would push the filters down.
-   Over the title and footer bars (40), under menus (50) and dialogs (100). */
+/* A new version is ready (UpdateNotice.svelte, ATM-891): one line at the window's bottom, centered over the footer and
+   the status bar, in the theme's colors: the message, the Update pill, What's new and ×. Fixed, so it never pushes
+   the page; over the title and footer bars (40), under menus (50) and dialogs (100). At phone width it wraps, two
+   lines at most. */
 .update-notice {
   position: fixed;
-  right: 24px;
-  bottom: 64px;
+  left: 50%;
+  bottom: 36px;
+  transform: translateX(-50%);
   z-index: 45;
-  max-width: calc(100vw - 48px);
+  max-width: calc(100vw - 32px);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-5);
-  padding: var(--space-4) var(--space-6);
-  border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border));
-  border-radius: var(--radius-lg);
-  /* Opaque: the toast floats over cards */
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--overlay) 45%, transparent);
+  justify-content: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-radius: var(--radius-pill);
+  /* Opaque: it floats over cards */
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--overlay) 35%, transparent);
   color: var(--text);
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  white-space: nowrap;
 }
-.update-reload {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
+.update-message {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Update, a pill in the accent */
+.update-pill {
   padding: var(--space-1) var(--space-5);
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
+.update-pill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 85%, var(--text));
+}
+/* What's new, a link (the app's notes, or the release page) */
+.update-whats-new {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
 .update-dismiss {
-  margin-left: auto;
+  display: inline-flex;
   padding: var(--space-1);
   border: none;
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--text-muted);
   cursor: pointer;
 }
 .update-dismiss:hover {
+  background: var(--surface2);
   color: var(--text);
 }
-.update-reload:disabled,
+.update-pill:disabled,
 .update-dismiss:disabled {
   opacity: 0.6;
   cursor: progress;
 }
-/* The app's own update (T-483): its version, its What's new folded, and why an install failed */
-.app-update {
-  align-items: flex-start;
-  max-width: min(480px, calc(100vw - 48px));
-}
-.app-update-text {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.app-update-notes summary {
-  color: var(--text-muted);
-  cursor: pointer;
-}
-.app-update-notes p {
-  margin: var(--space-2) 0 0;
+/* The app's notes, opened by What's new: a panel above the line, its width */
+.update-notes {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + var(--space-2));
   max-height: 40vh;
   overflow: auto;
-  white-space: pre-wrap;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--overlay) 35%, transparent);
   font-size: var(--text-sm);
+  white-space: pre-wrap;
 }
+/* Why an install failed, on the line (T-483) */
 .app-update-error {
   color: var(--red);
-  font-size: var(--text-sm);
+  white-space: normal;
 }
-/* The install's step and the download's bar (T-526) */
+/* The install's step and the download's thin bar, on the line (T-526) */
 .app-update-step {
   color: var(--text-muted);
-  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 .app-update-progress {
-  width: 100%;
-  height: 6px;
+  width: 120px;
+  height: 4px;
   accent-color: var(--accent);
+}
+@media (max-width: 600px) {
+  /* Two lines at most: the message and the progress on one, the rest on the next */
+  .update-notice {
+    border-radius: var(--radius-lg);
+    white-space: normal;
+  }
 }
 
 /* Pages without a project: the overview, how to add a project, an unknown project (LandingPage.svelte). A column
