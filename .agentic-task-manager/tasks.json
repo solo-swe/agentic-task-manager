@@ -1820,9 +1820,36 @@
       },
       {
         "id": "UX Improvements",
-        "state": "active",
+        "state": "closed",
         "goal": "Comments never lost, a better Help, a first-run tour, and hints about features users may miss",
-        "start": "2026-12-03T08:45:58Z"
+        "start": "2026-12-03T08:45:58Z",
+        "end": "2026-12-04T11:05:03Z",
+        "report": {
+          "done": [
+            "01a23aa5-6acf-75d7-856b-bcd29c40fbed",
+            "01a23ac7-4f02-70a7-a7bd-0fa9d2f1e992",
+            "01a23ac7-4f02-70a7-a7bd-0faafddf0c7d",
+            "01a23b14-c289-7711-bcdd-8ac483439708",
+            "01a23b14-c289-7711-bcdd-8ac571714242",
+            "01a23cd9-9ec5-7201-8b29-bf7c0553b527",
+            "01a23cd9-9ec5-7201-8b29-bf7d67bf2261",
+            "01a23da3-b14c-72b6-87e0-79f0e239dbd9",
+            "01a23f0f-f0ee-7104-89c9-e08bf2f12941",
+            "01a23f28-a743-761a-9da5-825385747ff7",
+            "01a23fd4-1ec5-74ff-9516-4b407c634d83",
+            "01a2400f-afbe-7734-b742-c78ca0747b80"
+          ],
+          "carried": [],
+          "added": [
+            "01a23cd9-9ec5-7201-8b29-bf7c0553b527",
+            "01a23cd9-9ec5-7201-8b29-bf7d67bf2261",
+            "01a23da3-b14c-72b6-87e0-79f0e239dbd9",
+            "01a23f0f-f0ee-7104-89c9-e08bf2f12941",
+            "01a23f28-a743-761a-9da5-825385747ff7",
+            "01a23fd4-1ec5-74ff-9516-4b407c634d83",
+            "01a2400f-afbe-7734-b742-c78ca0747b80"
+          ]
+        }
       },
       {
         "id": "Gamification",
