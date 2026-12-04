@@ -23308,7 +23308,7 @@
       "description": "Asked by Hakan: the *new version ready* popup (`UpdateNotice.svelte`) becomes a slim, one-line bar at the bottom of the window, in the theme's colors, with a proper **Update** pill button and a **What's new** link.\n\n## Change\n- **Both notices** it shows today:\n  - the dashboard's *A new version of the dashboard is ready* (a reload, `#update-notice`), and\n  - the app's *Agentic Task Manager X is available* (download, install and restart, `#app-update`).\n- **One line**, at the window's bottom, above the status bar or footer, never covering a page's controls. Its colors from the theme's tokens (the accent for the pill, the surface for the bar), so it fits every theme, light and dark.\n- **Its parts:**\n  - the message, short: *atm 0.48.0 is ready* (with the version you have on hover);\n  - **Update**, a pill button in the accent: Reload for the dashboard, Install and restart for the app, Restart now once installed;\n  - **What's new**, a link that opens the What's new dialog at that version (the app's notes when the dialog doesn't have them yet);\n  - × to dismiss, as today (*Not now*).\n- **While updating:** the line keeps its height. The step (downloading, installing, restarting) and a thin progress bar sit in it; an error shows on the same line with Try again.\n- At phone width it wraps to two lines at most, never off the window.\n\n## Tests\n- Component tests for each state: dashboard ready, app available, downloading with progress, installed, error, dismissed.\n- e2e in the browser and both app layouts (`@webkit`): one line at the bottom, Update reloads or installs, What's new opens the dialog, × dismisses.\n- The screenshots of the notice, in the release task.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/shell/UpdateNotice.svelte",
@@ -23317,7 +23317,7 @@
         "dashboard/tests/e2e/app.spec.ts"
       ],
       "created_at": "2026-12-03T20:41:07Z",
-      "updated_at": "2026-12-04T07:10:25Z",
+      "updated_at": "2026-12-04T07:52:37Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23342,15 +23342,35 @@
         }
       ],
       "review_requested_at": "2026-12-04T07:10:25Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-04T07:10:25Z",
           "kind": "review",
           "text": "CR-271: The update notice: one line at the bottom, an Update pill and What’s new",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-04T07:52:25Z",
+          "kind": "note",
+          "text": "Approved: in CR-271 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-04T07:52:37Z",
+          "kind": "outcome",
+          "text": "Approved on CR-271: the update notice is one line at the bottom in the theme’s colors: atm’s version, an Update pill, What’s new (the notes, or the release page), ×; the install’s step and errors on the line.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-04T07:10:25Z",
+          "to": "2026-12-04T07:52:25Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-04T07:52:37Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23f0f-f0ee-7104-89c9-e08bf2f12941",
@@ -23449,7 +23469,7 @@
       "description": "Asked by Hakan: in tab-focused, hiding the sidebar leaves a rail of the tabs' icons (ATM-771, [the layout design](docs/tab-focused-layout-design.md) §5.1), but the rail's icons sit at other heights than the sidebar's rows. So when the sidebar opens (the toggle, or a hover over the rail) everything moves down, and the row under the pointer is no longer the one meant. Chrome's vertical tabs are the model: expanded or collapsed, nothing moves vertically.\n\n## Change\n- **Every row keeps its height and place** in both states: the rail is the sidebar with its labels hidden, row for row, not a list of its own.\n  - **New Tab** becomes a **+** icon in its row's place.\n  - The **Pinned** heading becomes a **P** mark at the heading's height.\n  - Each pinned tab's icon on its row's line; the line and the **Open** heading keep their height too (a short rule, or an **O** mark, matching P).\n  - Each open tab's icon on its row's line, the project's color mark and a badge as a dot where the row has them.\n  - The top controls (traffic lights, Back, Forward, the toggle) and the workspace switcher at the bottom stay where they are.\n- **The hover preview** (the whole sidebar over the page) opens with every row exactly over its rail icon, and the toggle's change of width moves nothing vertically.\n- Scrolling: a long list scrolled in one state shows the same rows in the other (one scroll position).\n- The layout design §5.1 and the Help's tab-focused part say so.\n\n## Tests\n- Component tests: the rail's rows and the sidebar's share their order and parts (+, P, the line or O, the tabs).\n- e2e (`@webkit`, tab-focused): each row's top is the same, to the pixel, shown and hidden and in the hover preview: New Tab and +, the Pinned heading and P, every pinned and open tab, after scrolling a long list too.\n- The screenshots of the rail, in the release task.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/shell/Sidebar.svelte",
@@ -23459,7 +23479,7 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-04T03:45:58Z",
-      "updated_at": "2026-12-04T07:33:09Z",
+      "updated_at": "2026-12-04T07:42:28Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23476,7 +23496,24 @@
         "docs"
       ],
       "started_at": "2026-12-04T07:33:09Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "b0dc0f48cb3ac0510816bec193dcabcf709d57a4",
+      "code_reviews": [
+        {
+          "id": "01a24001-2c85-77a4-a7d1-9977bf4b7d4d",
+          "ref": "CR-273"
+        }
+      ],
+      "review_requested_at": "2026-12-04T07:42:28Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-04T07:42:28Z",
+          "kind": "review",
+          "text": "CR-273: The hidden sidebar is the sidebar itself, its labels hidden: no row moves",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a23fd4-1ec5-74ff-9516-4b407c634d83",
