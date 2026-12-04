@@ -909,6 +909,8 @@ h1 {
   color: inherit;
   font: inherit;
   cursor: pointer;
+  /* Some are links (ATM-894: an address, for ⌘-click): drawn as the buttons beside them */
+  text-decoration: none;
 }
 .status-legend-link {
   display: flex;
@@ -918,6 +920,7 @@ h1 {
 }
 .ring-cell-button:hover,
 .go-to-link:hover:enabled,
+a.go-to-link:hover,
 .finished-chip:hover {
   border-color: var(--accent);
 }

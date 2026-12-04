@@ -1716,6 +1716,23 @@ Tests: atm-api's `a_workspaces_members_are_listed_without_opening_it`, the app's
 `each_command_answers_what_its_rest_route_does` (the same answer, and `recent.json` unmoved), `pages.rs` and `links.rs`
 tests, `WorkspacesPage.component.test.ts`, `workspaces-screen.spec.ts`.
 
+**Release 0.48.0 (the sprint UX Improvements, released by ATM-895).** The sprint's changes record their invariants
+in the entries above as they landed. Together:
+
+- **Entry points:** none new.
+  - Comments kept as drafts as you type (ATM-883) use the existing drafts route and app command, with one more field (`unfinished`), behind I11 as before. An unfinished draft is never sent with a review's decision or counted as a pending comment.
+  - The rest of the sprint is the page's own: Reopen Closed Tab (ATM-889), frozen tabs (ATM-890), project-focused's one tab per project (ATM-892), the hidden sidebar (ATM-893), the update notice (ATM-891), filters and search in the address (ATM-894).
+- **Fields atm acts on:**
+  - A workspace's `icon` (ATM-885) is now one of 100 Lucide names (`crates/atm-common/schema/workspace-icons.json`), checked by atm-db. An icon that isn't on the list is refused on write and hidden on read. The page draws the named icon from its bundled set, never markup from the field.
+- **The page's state:**
+  - The app's prefs keep the frozen tabs' addresses (ATM-890). They only mark tabs the window restores, which are checked as deep links are (I28); nothing is opened from them.
+  - Each tab's view of a project lives in the window's session (ATM-894). The filters and search are in the address, read as query text against what the filters offer. The per-project views older atms kept in the browser's storage are removed.
+  - The update notice's What's new opens the release page on the repository the build names (`<repository>/releases/tag/v<version>`), through the app's `open_url` as every external link (T-551).
+- **Dependencies:** none added; `lucide` was already one, and the icons are imported by name. `cargo deny check` passes.
+- **No CI permission changed.**
+- **atm output agents read changed, so a written review** (no API key for the sandbox run; §3.3). `atm review show` marks a draft still being written (", unfinished"), and such drafts are left out of what a decision sends. No skill or `docs/agent/` topic changed. Nothing new runs a command copied from task, review or inbox text, fetches or runs a remote script, touches credentials, CI, git config or hooks, pushes anywhere new, or lets an agent decide a review.
+- **Checks run:** listed in ATM-895's outcome.
+
 **Release 0.47.0 (the sprint Workspaces and Designs, released by ATM-880).** The sprint's changes record their
 invariants in the entries above as they landed. Together:
 
