@@ -46,9 +46,11 @@
     return index < 0 ? 'var(--text-muted)' : phaseColor(index);
   };
   const rowLabel = (key: string) => (key === BACKLOG ? 'Backlog' : key);
+  // Its Go to's and rings are links (CR-269): in a frozen tab they open in a new tab, shown, before they change the
+  // filters or the sprint shown, which then are the new tab's
   function openSprint(key: string) {
+    dashboard.selectTab('progress', { link: true });
     dashboard.progressSprint = key;
-    dashboard.selectTab('progress');
     open = false;
   }
 
@@ -61,9 +63,9 @@
     { kind: 'active', label: 'In progress' },
   ] as const;
   function showStatuses(statuses: string[]) {
+    dashboard.selectTab('kanban', { link: true });
     dashboard.clearFilters();
     for (const status of statuses) dashboard.toggleFilter('status', status);
-    dashboard.selectTab('kanban');
     open = false;
   }
   const statusesOfKind = (kind: string) => dashboard.vocab.statuses.filter((s) => s.kind === kind).map((s) => s.id);
@@ -232,7 +234,7 @@
             class="go-to-link"
             data-go="progress"
             onclick={() => {
-              dashboard.selectTab('progress');
+              dashboard.selectTab('progress', { link: true });
               open = false;
             }}>Progress tab</button
           >

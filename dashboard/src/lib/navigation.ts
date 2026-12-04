@@ -82,11 +82,13 @@ export function useTabHistory(next: TabHistory | null) {
   tabHistory = next;
 }
 
-/** What may take a step elsewhere instead (ATM-890: a frozen tab opens it in a new tab); true when it did */
-let elsewhere: ((address: string, from: string) => boolean) | null = null;
+/** What may take a step elsewhere instead (ATM-890: a frozen tab opens it in a new tab); true when it did. `link`: the
+ * step says it is a link whatever its address (CR-269) */
+type Elsewhere = (address: string, from: string, link: boolean) => boolean;
+let elsewhere: Elsewhere | null = null;
 
 /** In the app: each step (not a change in place) is first offered to `take`, which opens it elsewhere or leaves it */
-export function useElsewhere(take: ((address: string, from: string) => boolean) | null) {
+export function useElsewhere(take: Elsewhere | null) {
   elsewhere = take;
 }
 
@@ -171,14 +173,20 @@ export function originOf(address: string, shown: string, shownState: EntryState)
 
 /** Go to `address`: a new history entry, reached from the one shown, or with `replace` this one changed (no new
  * entry for Back; it keeps where it was reached from). `fresh`: a new entry with no way back in its tab (another of
- * the app's tabs shown) */
+ * the app's tabs shown). `link`: a link whatever its address, which a frozen tab opens elsewhere even to its own page
+ * (CR-269: the Progress popup's, which change the filters, not the address) */
 export function navigate(
   address: string,
-  { replace = false, fresh = false, state = {} }: { replace?: boolean; fresh?: boolean; state?: EntryState } = {},
+  {
+    replace = false,
+    fresh = false,
+    state = {},
+    link = false,
+  }: { replace?: boolean; fresh?: boolean; state?: EntryState; link?: boolean } = {},
 ) {
-  if (address === currentAddress() && !replace) return;
   // A step out of a frozen tab (ATM-890) opens in a new tab instead; a change in place stays
-  if (!replace && !fresh && elsewhere?.(address, currentAddress())) return;
+  if (!replace && !fresh && elsewhere?.(address, currentAddress(), link)) return;
+  if (address === currentAddress() && !replace) return;
   const { atmFrom, atmSteps, atmPrev } = router.state();
   const where: EntryState = fresh
     ? {}

@@ -234,6 +234,28 @@ describe('a tab’s own history (the app)', () => {
     nav.useElsewhere(null);
   });
 
+  // CR-269: a step that is a link whatever its address (the Progress popup's) says so; even to the address shown it is
+  // offered, and with no taker taking it, the same address is no step at all
+  it('a link is offered as one, even to the address shown; untaken, the same address adds nothing', async () => {
+    const { nav, tabs } = await app();
+    const offered: [string, string, boolean][] = [];
+    let take = false;
+    nav.useElsewhere((address, from, link) => {
+      offered.push([address, from, link]);
+      return take;
+    });
+    const here = tabs.current!.address;
+    nav.navigate(here, { link: true });
+    expect(offered).toEqual([[here, here, true]]);
+    expect(tabs.current!.history.entries).toHaveLength(1);
+    nav.navigate('/projects/abc/list');
+    expect(offered.at(-1)).toEqual(['/projects/abc/list', here, false]);
+    take = true;
+    nav.navigate('/projects/abc/progress', { link: true });
+    expect(tabs.current!.address).toBe('/projects/abc/list');
+    nav.useElsewhere(null);
+  });
+
   it('a step adds to the active tab’s history; Back and Forward walk it; the page’s own entry is always replaced', async () => {
     const { nav, tabs, went, shown } = await app();
     expect(nav.canGo(-1)).toBe(false);

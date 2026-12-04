@@ -1325,8 +1325,9 @@ export class DashboardState {
     navigate(withDoc(currentAddress(), null), { replace: true });
   }
 
-  selectTab(tab: ViewId) {
-    if (tab !== this.tab) navigate(withView(currentAddress(), tab));
+  /** Tab `tab` of the page. As a `link` (the Progress popup's, CR-269), a frozen tab opens it in a new tab, even its own */
+  selectTab(tab: ViewId, { link = false }: { link?: boolean } = {}) {
+    if (tab !== this.tab || link) navigate(withView(currentAddress(), tab), { link });
     this.tab = tab;
   }
 

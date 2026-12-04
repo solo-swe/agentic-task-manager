@@ -776,6 +776,15 @@ test.describe('the dashboard in the atm app', () => {
       await page.locator('#kanban .kanban-card[data-id="T-001"]').click();
       await expect(tabs).toHaveCount(3);
       await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/tasks/T-001`));
+      // The Progress popup's Progress tab (CR-269): another page, a new tab, shown; the frozen board where it was
+      const panel = page.locator('#progress-panel');
+      await tabs.nth(0).click();
+      await page.locator('#progress-card').click();
+      await panel.locator('.go-to-link[data-go="progress"]').click();
+      await expect(tabs).toHaveCount(4);
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/progress`));
+      await tabs.nth(0).click();
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
       // Unfrozen (right-click ▸ Unfreeze): a link moves the tab again
       await tabs.nth(0).click();
       await tabs.nth(0).click({ button: 'right' });
@@ -785,6 +794,18 @@ test.describe('the dashboard in the atm app', () => {
       await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
       await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
       await expect(tabs).toHaveCount(before);
+      // Frozen again, the Progress popup's In progress (CR-269): a link even to the board shown, so a new tab, shown,
+      // the board filtered there (the filters are the project's, so last: every tab of it shows them)
+      await tasksServer.chooseMenu({ kind: 'back' });
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+      await tabs.nth(0).click({ button: 'right' });
+      await page.locator('#app-context-menu [data-item="freeze"]').click();
+      await page.locator('#progress-card').click();
+      await panel.locator('.go-to-link[data-go="active"]').click();
+      await expect(tabs).toHaveCount(before + 1);
+      await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'false');
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+      await expect(page.locator('#kanban .kanban-card')).toHaveCount(1);
     });
 
   // ATM-892 (docs/tab-focused-layout-design.md §4, §7): project-focused, roughly one tab per project, no pinning or
@@ -804,6 +825,7 @@ test.describe('the dashboard in the atm app', () => {
       },
     );
     tasksServer.use(data);
+    tasksServer.setDocument(projectDocument('README.md', '# Read me\n'));
     const board = `/projects/${tasksServer.projectId}/kanban`;
     tasksServer.restoredTabs = { addresses: [board, '/projects/second/kanban'], active: 0 };
     await page.goto('/');
@@ -852,10 +874,24 @@ test.describe('the dashboard in the atm app', () => {
     await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
     await expect(tabs).toHaveCount(2);
     await expect(page.locator('#dashboard-title')).toHaveText(/^Minimal Project - /);
+    // A review from outside (a deep link, CR-270): its project's tab, shown, at the review; no tab of its own
+    await tasksServer.pushLink(`/projects/${tasksServer.projectId}/reviews/CR-2`);
+    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
+    await expect(tabs).toHaveCount(2);
+    // A document ⌘-clicked on the Documents page: in the project's tab, the viewer over the page (from the board: the
+    // review's page has no item tabs)
+    await tasksServer.chooseMenu({ kind: 'back' });
+    await page.locator('#item-documents').click();
+    await page.locator('[data-path="README.md"]').click({ modifiers: ['ControlOrMeta'] });
+    await expect.poll(() => addressOf(page)).toMatch(/\/documents\?(.*&)?doc=README\.md/);
+    await expect(page.locator('#doc-viewer')).toBeVisible();
+    await expect(tabs).toHaveCount(2);
+    await page.keyboard.press('Escape');
 
-    // Back in tab-focused: still pinned and frozen
+    // Back in tab-focused: still pinned and frozen, where project-focused left it (its Documents)
     await layoutTo('tab');
-    await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Tasks']);
+    await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Documents']);
     await expect(page.locator('#app-sidebar-pinned .app-sidebar-tab-freeze.on')).toHaveCount(1);
   });
 
