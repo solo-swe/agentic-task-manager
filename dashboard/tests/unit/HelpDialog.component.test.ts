@@ -90,7 +90,7 @@ describe('docs/help.md', () => {
     const slugs = [...dialog.querySelectorAll('h1, h2, h3, h4, h5, h6')].map((h) => slug(h.textContent ?? ''));
     for (const id of [
       'views',
-      'filters-and-saved-views',
+      'filters-and-search',
       'statuses-and-kinds',
       'waiting-on-you',
       'priorities-and-labels',

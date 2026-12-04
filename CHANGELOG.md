@@ -4,6 +4,55 @@ All notable changes to atm and its task dashboard. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0, with the Claude Code plugin).
 
+## [0.48.0] - 2026-12-04
+
+The sprint *UX Improvements*: comments kept as drafts as you type, Lucide workspace icons and their right-click menu,
+the review page's footer, Reopen Closed Tab, frozen tabs, project-focused's one tab per project, a hidden sidebar that
+moves no row, a one-line update notice, and filters and search that are each tab's own, in its address.
+
+### Added
+- **Comments are never lost** (ATM-883): a comment, a reply or a review's summary being written is kept as a draft as
+  you type (`unfinished: true`, after 800 ms), and comes back in its box when the review is opened again, in any tab.
+  An unfinished draft is never sent with a decision or counted among the pending comments; `atm review show` marks it
+  (", unfinished").
+- **Reopen Closed Tab** (ATM-889): ⇧⌘T and File ▸ Reopen Closed Tab bring back the tabs closed in the workspace shown,
+  the last first (25 kept), where they were, with their history; kept over a reload.
+- **Frozen tabs** (ATM-890, tab-focused): a snowflake beside each tab, or right-click ▸ Freeze. A frozen tab is its
+  page (its project, its sidebar item, a task, document or review it shows): a step to another page opens a new tab,
+  shown; its views (Board, List, Dependencies), filters, search and popups stay in it (CR-269). Kept across a restart
+  by address (the app's prefs, `frozenTabs`).
+- **Filters and search in the address** (ATM-894): every filter group and the search, beside the Sprint filter, one
+  parameter per value (`?sprint=active&status=blocked&label=ux&q=login`), on the pages they apply to. Each tab has its
+  own; Back walks them; a link and Copy Link carry them. The Overview's status counts and the Progress popup's links
+  are addresses (`/kanban?sprint=all&status=…`), so ⌘-click opens them with their filter.
+
+### Changed
+- **Workspace icons** (ATM-885): 100 Lucide icons (`crates/atm-common/schema/workspace-icons.json`), drawn in the
+  workspace's color, picked from a grid on the Workspaces screen; an emoji or another name is refused. The sidebar's
+  switcher dims the other workspaces' marks.
+- **The workspace icons' right-click menu** (ATM-884) is the app's own (Edit, Move left / right, Delete), as every other
+  right-click menu.
+- **Project-focused keeps roughly one tab per project** (ATM-892): a link, the chevron, ⌘-click or Open in New Tab on a
+  project that has a tab goes to that tab; no Pin, Freeze or Duplicate there, and tab-focused's pinned and frozen tabs
+  show as plain tabs (one tab list for both layouts). The designs are aligned on it.
+- **The hidden sidebar** (ATM-893, tab-focused) is the sidebar itself with its labels hidden, row for row: New Tab as
+  +, Pinned and Open as P and O, each tab's icon on its row's line, so showing or hiding it moves no row; the sidebar
+  shown over it opens scrolled as it is.
+- **The update notice** (ATM-891) is one line at the window's bottom in the theme's colors: *atm 0.48.0 is ready* (the
+  version from the server's whoami), an Update pill (reload, or install and restart; Restart now; Try again), What's
+  new (the app update's notes, or the release page) and ×; the install's step, progress and errors on the line.
+- **Each tab's view is the tab's, for the session** (ATM-894): its filters, search and every page's options are kept per
+  tab and project in the window's session (over a reload, not a restart). The per-project view kept across restarts in
+  the browser's storage is given up, on trial, and removed; Settings ▸ *Reset view* is gone.
+
+### Fixed
+- **The review's Submit popup** (ATM-886, tab-focused) opens again after comments were drafted and Approve turned into
+  Submit review.
+- **The review page has the footer and status bar** (ATM-887) every page has, in the browser and both app layouts.
+- **Pinned tabs in project-focused** no longer showed as bare icons, every title lost (now plain tabs, ATM-892).
+- **A filter value no task has yet** (To Do once everything is done) is no longer dropped when the page follows the
+  address (ATM-894).
+
 ## [0.47.0] - 2026-12-02
 
 The sprint *Workspaces and Designs*: workspaces in the app (each with its icon, color, order and its own tabs, the

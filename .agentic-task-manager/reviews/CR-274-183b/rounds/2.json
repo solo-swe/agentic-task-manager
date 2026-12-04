@@ -1,0 +1,37 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "range",
+    "base": "2923be6489e1b77c4f17f228c65280b5a6681e9d",
+    "head": "73ec3643ca58743f11dc374f767b1aaf576d8e64"
+  },
+  "files": [
+    {
+      "path": "dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-help-linux.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-light-help-linux.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "dashboard/tests/unit/HelpDialog.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/help-overhaul-design.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/help.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-12-04T08:49:41Z"
+}

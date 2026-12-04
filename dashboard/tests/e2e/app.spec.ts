@@ -74,7 +74,6 @@ test.describe('the dashboard in the atm app', () => {
     await expect(sheet.locator('#mode-control')).toBeVisible();
     await expect(sheet.locator('#theme-select')).toBeVisible();
     await expect(sheet.locator('#doc-style-select')).toBeVisible();
-    await expect(sheet.locator('#reset-view')).toBeVisible();
     // The badge's switch, remembered
     const badge = sheet.locator('#needs-you-badge-check');
     await expect(badge).toBeChecked();
@@ -728,11 +727,417 @@ test.describe('the dashboard in the atm app', () => {
     await expect(form).toHaveCount(0);
   });
 
+  // ATM-890 (inbox IN-29): a frozen tab stays as it is; a link followed in it opens in a new tab, shown. Tab-focused
+  // only: project-focused has no freezing (ATM-892)
+  for (const layout of ['tab'] as const)
+    test(`a frozen board tab: a card’s review link and a task page open in new tabs, shown; its own controls change it in place (${layout}-focused) @webkit`, async ({
+      page,
+      tasksServer,
+    }) => {
+      await tasksServer.asApp({ layout });
+      const data = loadFixture('standard');
+      Object.assign(
+        data.tasks.find((t) => t.id === 'T-004')!,
+        {
+          status: 'in_review',
+          code_reviews: [{ id: 'r2', ref: 'CR-2' }],
+        },
+      );
+      tasksServer.use(data);
+      const board = `/projects/${tasksServer.projectId}/kanban`;
+      tasksServer.restoredTabs = { addresses: [board], active: 0 };
+      await page.goto('/');
+      await expect(page.locator('#panel-kanban')).toBeVisible();
+      const tabs = page.locator('[role="tab"][id^="app-tab-"]');
+      // Frozen by its snowflake (shown on hover)
+      const row = layout === 'tab' ? page.locator('.app-sidebar-tab').first() : page.locator('.title-bar-tab').first();
+      await row.hover();
+      await row.locator(layout === 'tab' ? '.app-sidebar-tab-freeze' : '.title-bar-tab-freeze').click();
+      const flake = row.locator(layout === 'tab' ? '.app-sidebar-tab-freeze' : '.title-bar-tab-freeze');
+      await expect(flake).toHaveAttribute('aria-pressed', 'true');
+      // Kept shown while frozen, the pointer elsewhere
+      await page.locator('#app-main').hover();
+      await expect(flake).toBeVisible();
+      // Its own controls: the List view, then back to the Board, in place
+      await tasksServer.chooseMenu({ kind: 'show_list' });
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/list`));
+      await tasksServer.chooseMenu({ kind: 'show_kanban' });
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+      await expect(tabs).toHaveCount(1);
+      // A card's review link: a new tab, shown; the board tab where it was
+      await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
+      await expect(tabs).toHaveCount(2);
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/reviews/CR-2`));
+      await tabs.nth(0).click();
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+      await expect(page.locator('#panel-kanban')).toBeVisible();
+      // A card: its task page, in a new tab
+      await page.locator('#kanban .kanban-card[data-id="T-001"]').click();
+      await expect(tabs).toHaveCount(3);
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/tasks/T-001`));
+      // The Progress popup's Progress tab (CR-269): another page, a new tab, shown; the frozen board where it was
+      const panel = page.locator('#progress-panel');
+      await tabs.nth(0).click();
+      await page.locator('#progress-card').click();
+      await panel.locator('.go-to-link[data-go="progress"]').click();
+      await expect(tabs).toHaveCount(4);
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/progress`));
+      await tabs.nth(0).click();
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+      // Unfrozen (right-click ▸ Unfreeze): a link moves the tab again
+      await tabs.nth(0).click();
+      await tabs.nth(0).click({ button: 'right' });
+      await page.locator('#app-context-menu [data-item="unfreeze"]').click();
+      const before = await tabs.count();
+      await page.keyboard.press('Escape');
+      await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
+      await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
+      await expect(tabs).toHaveCount(before);
+      // Frozen again, the Progress popup's In progress on the board shown (CR-269): a filter on the page, so in place.
+      // Last, as the filters are still the project's (ATM-894 makes them the tab's)
+      await tasksServer.chooseMenu({ kind: 'back' });
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+      await tabs.nth(0).click({ button: 'right' });
+      await page.locator('#app-context-menu [data-item="freeze"]').click();
+      await page.locator('#progress-card').click();
+      await panel.locator('.go-to-link[data-go="active"]').click();
+      await expect(page.locator('#kanban .kanban-card')).toHaveCount(1);
+      await expect(tabs).toHaveCount(before);
+      await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+      // The Overview's status counts: the List, another page, a new tab, shown; the frozen Overview where it was
+      // (the Overview from the frozen board is another page: a new tab of its own, beside it, frozen in turn)
+      await tasksServer.chooseMenu({ kind: 'show_project' });
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/project`));
+      await expect(tabs).toHaveCount(before + 1);
+      const overview = addressOf(page);
+      await tabs.nth(1).click({ button: 'right' });
+      await page.locator('#app-context-menu [data-item="freeze"]').click();
+      await page.locator('#project-statuses .vocab-link').first().click();
+      await expect(tabs).toHaveCount(before + 2);
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/list`));
+      await tabs.nth(1).click();
+      await expect.poll(() => addressOf(page)).toBe(overview);
+    });
+
+  // ATM-892 (docs/tab-focused-layout-design.md §4, §7): project-focused, roughly one tab per project, no pinning or
+  // freezing; the tabs are tab-focused's, its pins and freezes hidden, not lost
+  test('project-focused: pinned, frozen tabs show as plain tabs; no Pin, Freeze or Duplicate; a project’s tab is reused @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const data = loadFixture('standard');
+    Object.assign(
+      data.tasks.find((t) => t.id === 'T-004')!,
+      {
+        status: 'in_review',
+        code_reviews: [{ id: 'r2', ref: 'CR-2' }],
+      },
+    );
+    tasksServer.use(data);
+    tasksServer.setDocument(projectDocument('README.md', '# Read me\n'));
+    const board = `/projects/${tasksServer.projectId}/kanban`;
+    tasksServer.restoredTabs = { addresses: [board, '/projects/second/kanban'], active: 0 };
+    await page.goto('/');
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
+    const menu = page.locator('#app-context-menu');
+    // Tab-focused: the board pinned and frozen
+    await tabs.nth(0).click({ button: 'right' });
+    await menu.locator('[data-item="pin"]').click();
+    await tabs.nth(0).click({ button: 'right' });
+    await menu.locator('[data-item="freeze"]').click();
+    await expect(page.locator('#app-sidebar-pinned .app-sidebar-tab-freeze.on')).toHaveCount(1);
+    const layoutTo = async (layout: 'project' | 'tab') => {
+      await tasksServer.chooseMenu({ kind: 'settings' });
+      await page.locator(`#settings-sheet #layout-control [data-layout="${layout}"]`).click();
+      await page.keyboard.press('Escape');
+    };
+
+    // Project-focused: two plain tabs, titled, no snowflake
+    await layoutTo('project');
+    const strip = page.locator('.title-bar-tab');
+    await expect(strip).toHaveCount(2);
+    await expect(strip.nth(0)).not.toHaveClass(/compact/);
+    await expect(strip.nth(0).locator('#dashboard-title')).toHaveText('Standard Project - Tasks');
+    await expect(strip.nth(0).locator('#dashboard-title')).toBeVisible();
+    await expect(page.locator('.title-bar-tab-freeze')).toHaveCount(0);
+    // Its right-click: no pinning, freezing or duplicating
+    await tabs.nth(0).click({ button: 'right' });
+    await expect(menu.locator('[data-item="new-tab"]')).toBeVisible();
+    await expect(menu.locator('[data-item="unpin"], [data-item="unfreeze"], [data-item="duplicate"]')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    // Not frozen here: a card's review link moves the tab, in place
+    await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
+    await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
+    await expect(tabs).toHaveCount(2);
+    await tasksServer.chooseMenu({ kind: 'back' });
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+    // ⌘-click a card of its own project: in this tab (its details over the board), no new tab
+    await page.locator('.kanban-card[data-id="T-001"] .card-link').click({ modifiers: ['ControlOrMeta'] });
+    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+    await expect(tabs).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    // The chevron to a project that has a tab: that tab, shown; no third one
+    await page.locator('#in-tab-scope #project-selector').click();
+    await page.locator('#project-option-second').click();
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs).toHaveCount(2);
+    await expect(page.locator('#dashboard-title')).toHaveText(/^Minimal Project - /);
+    // A review from outside (a deep link, CR-270): its project's tab, shown, at the review; no tab of its own
+    await tasksServer.pushLink(`/projects/${tasksServer.projectId}/reviews/CR-2`);
+    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
+    await expect(tabs).toHaveCount(2);
+    // A document ⌘-clicked on the Documents page: in the project's tab, the viewer over the page (from the board: the
+    // review's page has no item tabs)
+    await tasksServer.chooseMenu({ kind: 'back' });
+    await page.locator('#item-documents').click();
+    await page.locator('[data-path="README.md"]').click({ modifiers: ['ControlOrMeta'] });
+    await expect.poll(() => addressOf(page)).toMatch(/\/documents\?(.*&)?doc=README\.md/);
+    await expect(page.locator('#doc-viewer')).toBeVisible();
+    await expect(tabs).toHaveCount(2);
+    await page.keyboard.press('Escape');
+
+    // Back in tab-focused: still pinned and frozen, where project-focused left it (its Documents)
+    await layoutTo('tab');
+    await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Documents']);
+    await expect(page.locator('#app-sidebar-pinned .app-sidebar-tab-freeze.on')).toHaveCount(1);
+  });
+
+  // ATM-894: the filters and the search are the tab's, in its address: two tabs of one project never share them
+  test('tab-focused, two tabs of one project keep their own filters and search; the Progress popup’s link carries its filter @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    const id = tasksServer.projectId;
+    tasksServer.restoredTabs = { addresses: [`/projects/${id}/kanban`, `/projects/${id}/list`], active: 0 };
+    await page.goto('/');
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
+    const chips = page.locator('.filter-chip');
+    // The first tab: Type Feature and a search
+    await page.locator('#task-search').fill('editor');
+    await page.locator('#filters-toggle').click();
+    await page.locator('.filter-btn[data-filter="type"][data-value="feature"]').click();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => addressOf(page)).toMatch(/type=feature&q=editor/);
+    // The second: nothing of it; a filter of its own
+    await tabs.nth(1).click();
+    await expect(page.locator('#panel-list')).toBeVisible();
+    await expect(chips).toHaveCount(0);
+    await expect(page.locator('#task-search')).toHaveValue('');
+    await page.locator('#filters-toggle').click();
+    await page.locator('.filter-btn[data-filter="type"][data-value="bugfix"]').click();
+    await expect(chips).toHaveText(['Type: Bugfix']);
+    // Back to the first: its own, untouched
+    await tabs.nth(0).click();
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+    await expect(chips).toHaveText(['Type: Feature']);
+    await expect(page.locator('#task-search')).toHaveValue('editor');
+    // The Progress popup's In progress, ⌘-clicked: a tab of its own, with the filter in it
+    await page.locator('#progress-card').click();
+    await page.locator('#progress-panel .go-to-link[data-go="active"]').click({ modifiers: ['ControlOrMeta'] });
+    await expect(tabs).toHaveCount(3);
+    await tabs.nth(1).click();
+    await expect.poll(() => addressOf(page)).toMatch(/\/kanban\?sprint=all&status=in_progress/);
+    await expect(chips).toHaveText(['Status: In Progress']);
+    // And the first still its own
+    await tabs.nth(0).click();
+    await expect(chips).toHaveText(['Type: Feature']);
+  });
+
+  // ATM-889 (inbox IN-28): Reopen Closed Tab (⇧⌘T), the last closed first, where it was, with its history
+  for (const layout of ['project', 'tab'] as const)
+    test(`Reopen Closed Tab brings back closed tabs in turn, where they were, with their Back (${layout}-focused)`, async ({
+      page,
+      tasksServer,
+    }) => {
+      await tasksServer.asApp({ layout });
+      tasksServer.addProject('second', 'minimal', 'Second Project');
+      tasksServer.use('standard');
+      const id = tasksServer.projectId;
+      tasksServer.restoredTabs = {
+        addresses: [`/projects/${id}/kanban`, `/projects/${id}/list`, '/projects/second/kanban'],
+        active: 1,
+      };
+      await page.goto('/');
+      const tabs = page.locator('[role="tab"][id^="app-tab-"]');
+      const titles = () => tabs.evaluateAll((all) => all.map((t) => t.textContent?.replace(/\s+/g, ' ').trim() ?? ''));
+      await expect(tabs).toHaveCount(3);
+      // The list tab moves on to its board: a step in its own history
+      await tasksServer.chooseMenu({ kind: 'show_kanban' });
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${id}/kanban`));
+      const before = await titles();
+      // Close it, then the last tab
+      await tasksServer.chooseMenu({ kind: 'close_tab' });
+      await expect(tabs).toHaveCount(2);
+      await tabs.nth(1).click();
+      await tasksServer.chooseMenu({ kind: 'close_tab' });
+      await expect(tabs).toHaveCount(1);
+      // ⇧⌘T: the last closed first, then the one before, each where it was and shown
+      await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
+      await expect(tabs).toHaveCount(2);
+      await expect(page.locator('#dashboard-title')).toHaveText(/^Minimal Project - /);
+      await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
+      await expect(tabs).toHaveCount(3);
+      expect(await titles()).toEqual(before);
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${id}/kanban`));
+      // With its own Back: to the list it was on
+      await tasksServer.chooseMenu({ kind: 'back' });
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${id}/list`));
+      // Close Other Tabs, then ⇧⌘T: the others back, the last closed first
+      await tabs.nth(0).click({ button: 'right' });
+      await page.locator('#app-context-menu [data-item="close-others"]').click();
+      await expect(tabs).toHaveCount(1);
+      await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
+      await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
+      await expect(tabs).toHaveCount(3);
+      // Nothing left to reopen: nothing happens
+      await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
+      await expect(tabs).toHaveCount(3);
+    });
+
+  // ATM-887 (inbox IN-26): every page has the status bar, the review's too, at the window's bottom
+  for (const layout of ['project', 'tab'] as const)
+    test(`every page has the status bar at the window’s bottom, a review’s too (${layout}-focused) @webkit`, async ({
+      page,
+      tasksServer,
+    }) => {
+      await tasksServer.asApp({ layout });
+      tasksServer.use('standard');
+      const header = {
+        id: 'r2',
+        reference: 'CR-2',
+        number: 2,
+        title: 'Trim the names',
+        status: 'waiting',
+        tasks: [],
+        author: 'claude:a',
+        reviewers: [],
+        created: '2026-11-17T10:00:00Z',
+        updated: '2026-11-17T10:00:00Z',
+      };
+      tasksServer
+        .setReviews({ reviews: [{ review: header, branch: null, chains: 0, open: 0, needs_you: true }], you: 'Ana' })
+        .setReview('CR-2', {
+          review: header,
+          summary: '',
+          branch: null,
+          rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
+          chains: [],
+          view: { round: 1, against: null, files: [] },
+          needs_you: true,
+          you: 'Ana',
+        });
+      const id = tasksServer.projectId;
+      for (const address of [
+        `/projects/${id}/kanban`,
+        `/projects/${id}/tasks/T-001`,
+        '/new',
+        '/workspaces',
+        `/projects/${id}/reviews/CR-2`,
+      ]) {
+        await page.goto(address);
+        const bar = page.locator('#status-bar');
+        await expect(bar, address).toBeVisible();
+        await expect(bar.locator('#footer-help'), address).toBeVisible();
+        const [bottom, height] = await bar.evaluate((el) => [el.getBoundingClientRect().bottom, innerHeight]);
+        expect(Math.abs(bottom - height), address).toBeLessThanOrEqual(1);
+      }
+      // The review fills the window down to the bar: nothing scrolls
+      await expect(page.locator('#review-page')).toBeVisible();
+      expect(await page.evaluate(() => document.scrollingElement!.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
+    });
+
+  // ATM-886 (inbox IN-27): the review opened with nothing open (Approve and its ▾), then a comment drafted on it: Approve
+  // is refused while it would be open, and Submit review takes the ▾'s place. Its form didn't open from there
+  test('tab-focused, a draft written on the page turns Approve into Submit review, whose form opens @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    const header = {
+      id: 'r2',
+      reference: 'CR-2',
+      number: 2,
+      title: 'Trim the names',
+      status: 'waiting',
+      tasks: [],
+      author: 'claude:a',
+      reviewers: [],
+      created: '2026-11-17T10:00:00Z',
+      updated: '2026-11-17T10:00:00Z',
+    };
+    const reviewAt = (more: Record<string, unknown>) => ({
+      review: header,
+      summary: '',
+      branch: null,
+      rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
+      chains: [],
+      view: { round: 1, against: null, files: [] },
+      needs_you: true,
+      you: 'Ana',
+      ...more,
+    });
+    tasksServer
+      .setReviews({ reviews: [{ review: header, branch: null, chains: 0, open: 0, needs_you: true }], you: 'Ana' })
+      .setReview('CR-2', reviewAt({ drafts: [] }));
+    await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2`);
+    const bar = page.locator('#app-titlebar');
+    await expect(bar.locator('#review-approve')).toBeVisible();
+    // A comment drafted (the page as atm then serves it): Approve refused while the draft would be open
+    const draft = {
+      id: 'd1',
+      at: '2026-11-17T10:30:00Z',
+      body: 'Later, maybe.',
+      kind: 'comment',
+      path: null,
+      lines: null,
+      side: 'new',
+      quote: null,
+      round: 1,
+      placed: null,
+      drifted: null,
+    };
+    tasksServer.setReview(
+      'CR-2',
+      reviewAt({
+        drafts: [draft],
+        can: { approve: { ok: false, why: 'CR-2 can’t be approved while comments would be open: your draft' } },
+      }),
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const toggle = bar.locator('.review-submit-toggle');
+    await expect(toggle).toBeVisible();
+    await expect(bar.locator('#review-approve')).toHaveCount(0);
+    await toggle.click();
+    const form = page.locator('section.review-submit[aria-label="Submit"]');
+    await expect(form).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(form).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await page.locator('#review-summary-body').fill('Two notes.');
+    await form.locator('[data-decision="request_changes"]').click();
+    await expect
+      .poll(() => tasksServer.reviewChanges.at(-1))
+      .toMatchObject({
+        method: 'submit_review_decision',
+        path: 'CR-2',
+        body: { decision: { decision: 'request_changes', body: 'Two notes.' } },
+      });
+  });
+
+  // Tab-focused: the same review open in two tabs (project-focused keeps one tab per project, ATM-892)
   test('a Submit review form left open is there again on its tab; Settings stays open across a switch', async ({
     page,
     tasksServer,
   }) => {
-    await tasksServer.asApp();
+    await tasksServer.asApp({ layout: 'tab' });
     tasksServer.use('standard');
     const header = {
       id: 'r2',
@@ -760,13 +1165,13 @@ test.describe('the dashboard in the atm app', () => {
       });
     tasksServer.link(`/projects/${tasksServer.projectId}/reviews/CR-2`);
     await page.goto('/');
-    const tabs = page.locator('#app-titlebar [role="tab"]');
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
 
     // Half written, then another tab shown and back: the form as it was
     await page.getByRole('button', { name: 'Other decisions' }).click();
     await page.getByLabel('Summary').fill('Half written');
-    await page.locator('#app-tab-new').click();
+    await page.locator('#app-sidebar-new').click();
     await expect(tabs).toHaveCount(2);
     await expect(page.locator('#review-page')).toHaveCount(0);
     await tabs.nth(0).click();
@@ -866,7 +1271,7 @@ test.describe('the dashboard in the atm app', () => {
     });
   }
 
-  test('a review opens in a tab of its own (ATM-574), labeled by it, under the window’s own title bar', async ({
+  test('a review opens in its project’s tab, ⌘-click too (ATM-892), labeled by it, under the window’s own title bar', async ({
     page,
     tasksServer,
   }) => {
@@ -912,15 +1317,11 @@ test.describe('the dashboard in the atm app', () => {
     await page.locator('#app-back').click();
     await expect(page.locator('#review-list')).toBeVisible();
 
-    // ⌘-click: a tab of its own, in the background, this tab still the list (ATM-698, as browsers do)
+    // ⌘-click: project-focused keeps roughly one tab per project (ATM-892), so its own project's review opens in this
+    // tab, as a plain click does (tab-focused, a tab of its own in the background: kanban.spec)
     await page.locator('.review-row[data-review="CR-2"] .review-link').click({ modifiers: ['ControlOrMeta'] });
-    await expect(tabs).toHaveCount(2);
-    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#review-list')).toBeVisible();
-    await tabs.nth(1).click();
-    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
-    // Opened on its own: no back button in the page either (the sidebar's Code Reviews is the way to the list)
+    await expect(tabs).toHaveCount(1);
     await expect(page.locator('.review-back')).toHaveCount(0);
     // The tab is the review's (ATM-754): its project and reference, its title on hover, the item's icon
     await expect(page.locator('#dashboard-title')).toHaveText('Standard Project - CR-2');
@@ -941,25 +1342,16 @@ test.describe('the dashboard in the atm app', () => {
     });
     expect(colors.top).toBe(colors.tab);
     expect(colors.bar).not.toBe(colors.tab);
-    // The first tab still shows the reviews
-    await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project');
-    await tabs.nth(0).click();
-    await expect(page.locator('#review-list')).toBeVisible();
-    // And the review's tab keeps its name while another is shown
-    await expect(page.locator('#app-tab-t2-label')).toContainText('Standard Project - CR-2');
     expect(tasksServer.httpRequests).toEqual([]);
 
-    // From the review's tab, + : a new tab of its own on All projects (ATM-804), the review's tab left as it was
-    await tabs.nth(1).click();
-    await expect(page.locator('#review-page')).toBeVisible();
+    // From the review's tab, + : a new tab of its own on All projects (ATM-804), the review's tab left as it was, and
+    // keeping its name while another is shown
     await page.locator('#app-tab-new').click();
-    await expect(tabs).toHaveCount(3);
-    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#dashboard-title')).toHaveText('All - Overview');
     await expect.poll(() => addressOf(page)).toMatch(/^\/projects(\?|$)/);
-    // The other tabs are as they were
-    await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project');
-    await expect(page.locator('#app-tab-t2-label')).toContainText('Standard Project - CR-2');
+    await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project - CR-2');
   });
 
   test('tabs are addresses (T-514): + opens All projects, a click goes back, × closes, the menu steps', async ({
@@ -1036,16 +1428,17 @@ test.describe('the dashboard in the atm app', () => {
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'false');
   });
 
-  // ATM-698 (docs/tabs-and-navigation-design.md §4.5): clicks as in a browser, on every card and row
+  // ATM-698 (docs/tabs-and-navigation-design.md §4.5): clicks as in a browser, on every card and row. Tab-focused:
+  // project-focused opens its own project's items in its tab (ATM-892, above)
   test('⌘-click and a middle click on a card or row open a tab in the background; ⇧⌘-click brings it forward', async ({
     page,
     tasksServer,
   }) => {
-    await tasksServer.asApp();
+    await tasksServer.asApp({ layout: 'tab' });
     tasksServer.use('standard');
     tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
     await page.goto('/');
-    const tabs = page.locator('#app-titlebar [role="tab"]');
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
     await expect(page.locator('#panel-kanban')).toBeVisible();
     const card = page.locator('.kanban-card[data-id="T-004"] .card-link');
     await card.click({ button: 'middle' });
@@ -1054,21 +1447,18 @@ test.describe('the dashboard in the atm app', () => {
     await card.click({ modifiers: ['ControlOrMeta', 'Shift'] });
     await expect(tabs).toHaveCount(3);
     await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-    await expect.poll(() => addressOf(page)).toContain('task=T-004');
-    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
-    // A list row's name, the same: a real link to its details
+    await expect.poll(() => addressOf(page)).toContain('T-004');
+    // A list row's name, the same: a real link to its task
     await tabs.nth(0).click({ timeout: 5000 });
     await page.locator('#tab-list').click();
     const row = page.locator('.task-card[data-id="T-004"] a.task-name');
-    await expect(row).toHaveAttribute('href', /\/list\?(.*&)?task=T-004$/);
+    await expect(row).toHaveAttribute('href', /T-004/);
     await row.click({ modifiers: ['ControlOrMeta'] });
     await expect(tabs).toHaveCount(4);
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
     // A plain click opens it here
     await row.click();
-    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+    await expect.poll(() => addressOf(page)).toContain('T-004');
     await expect(tabs).toHaveCount(4);
   });
 
@@ -1100,10 +1490,13 @@ test.describe('the dashboard in the atm app', () => {
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
       .toBe(`atm://projects/${tasksServer.projectId}/kanban?sprint=active&task=T-004`);
+    // Open in New Tab, project-focused, on its own project: in this tab, its details over the board (ATM-892)
     await card.click({ button: 'right' });
     await item('open-tab').click();
-    await expect(tabs).toHaveCount(2);
-    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+    await expect(tabs).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
     await card.click({ button: 'right' });
     await item('open-window').click();
     await expect.poll(() => tasksServer.openedWindows.length).toBe(1);
@@ -1127,13 +1520,11 @@ test.describe('the dashboard in the atm app', () => {
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(selected);
     await page.keyboard.press('Escape');
 
-    // A tab: its seven items (Pin first, ATM-808), its project's workspace items before Close (ATM-845); Close Other
-    // Tabs leaves it alone
-    await tabs.nth(1).click({ button: 'right' });
+    // A tab: its items, its project's workspace items before Close (ATM-845); project-focused, no Pin, Freeze or
+    // Duplicate (ATM-892: tab-focused's, context-menus.test.ts). Close Other Tabs leaves it alone
+    await tabs.nth(0).click({ button: 'right' });
     await expect(items).toHaveText([
-      'Pin',
       'New Tab',
-      'Duplicate',
       'Move to New Window',
       'Copy Link',
       /^Add to workspace/,
@@ -1142,11 +1533,8 @@ test.describe('the dashboard in the atm app', () => {
       'Close',
       'Close Other Tabs',
     ]);
-    await item('duplicate').click();
-    await expect(tabs).toHaveCount(3);
-    // The tab duplicated was the card's, its details over its page: the copy shows them too
-    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
-    await page.keyboard.press('Escape');
+    await item('new-tab').click();
+    await expect(tabs).toHaveCount(2);
     await tabs.nth(0).click({ button: 'right' });
     await item('close-others').click();
     await expect(tabs).toHaveCount(1);
@@ -1744,14 +2132,20 @@ test.describe('the dashboard in the atm app', () => {
     await expect(sidebar).toBeVisible();
     await expect(rail).toHaveCount(0);
     await page.locator('#app-sidebar-toggle').click();
-    // Hidden: the rail at the window's left edge under the title bar, which keeps the window's width; the page beside it
+    // Hidden: the rail at the window's left edge, from its top as the sidebar (ATM-893), its top under the title bar,
+    // which keeps the window's width; the page beside it
     await expect(sidebar).toHaveCount(0);
     await expect(rail).toBeVisible();
     const strip = await box(rail);
     const barBox = await box(bar);
-    expect([Math.round(strip.x), Math.round(strip.width)]).toEqual([0, 44]);
-    expect(Math.round(strip.y)).toBe(Math.round(barBox.y + barBox.height));
+    expect([Math.round(strip.x), Math.round(strip.width), Math.round(strip.y)]).toEqual([0, 44, 0]);
     expect(Math.round(barBox.x)).toBe(0);
+    expect(
+      await page.evaluate(
+        ([x, y]) => !!document.elementFromPoint(x, y)?.closest('#app-titlebar'),
+        [22, barBox.height / 2],
+      ),
+    ).toBe(true);
     const main = await box(page.locator('#app-main'));
     expect(main.x).toBeGreaterThanOrEqual(strip.x + strip.width);
     // The tabs' icons, the shown one marked
@@ -1787,6 +2181,56 @@ test.describe('the dashboard in the atm app', () => {
     await expect(rail).toHaveCount(0);
     await page.mouse.move(600, 400);
     await expect(sidebar).toBeVisible();
+  });
+
+  // ATM-893: hidden or shown, every row of the sidebar is at the same height, to the pixel: New Tab and +, Pinned and P,
+  // each pinned and open tab, Open and O; in the sidebar shown over the rail too, and after scrolling a long list
+  test('tab-focused, showing or hiding the sidebar moves no row up or down; the rail’s rows are the sidebar’s @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    const id = tasksServer.projectId;
+    const views = ['kanban', 'list', 'inbox', 'project', 'timeline', 'documents', 'progress', 'reviews', 'graph'];
+    const addresses = [...views, ...views].map((v, i) => `/projects/${id}/${v}${i >= views.length ? '?q=x' : ''}`);
+    tasksServer.restoredTabs = { addresses, active: 0, pinned: 2 };
+    await page.setViewportSize({ width: 1200, height: 640 });
+    await page.goto('/');
+    await expect(page.locator('#app-sidebar')).toBeVisible();
+    // Each row's top, by what it is: the sidebar's rows and the rail's, in order
+    const tops = (nav: string) =>
+      page.locator(nav).evaluate((el) => {
+        const rows = [
+          el.querySelector('.app-sidebar-new'),
+          el.querySelectorAll('.app-sidebar-heading')[0],
+          ...el.querySelectorAll('.app-sidebar-section.pinned .app-sidebar-tab'),
+          el.querySelectorAll('.app-sidebar-heading')[1],
+          ...el.querySelectorAll('.app-sidebar-section:not(.pinned) .app-sidebar-tab'),
+        ];
+        return rows.map((r) => Math.round(r!.getBoundingClientRect().top));
+      });
+    const shown = await tops('#app-sidebar');
+    // New Tab, the two headings, every tab
+    expect(shown).toHaveLength(3 + views.length * 2);
+    await page.locator('#app-sidebar-toggle').click();
+    const rail = page.locator('#app-sidebar-rail');
+    await expect(rail).toBeVisible();
+    expect(await tops('#app-sidebar-rail')).toEqual(shown);
+    // + and P, O for New Tab and the headings
+    await expect(rail.locator('.app-sidebar-new')).toHaveAttribute('aria-label', 'New Tab');
+    await expect(rail.locator('.app-sidebar-heading')).toHaveText(['P', 'O']);
+    // Scrolled: the open list, in the rail; the sidebar shown over it is scrolled the same, every row over its icon
+    await rail.locator('.app-sidebar-section:not(.pinned)').evaluate((el) => (el.scrollTop = 120));
+    const scrolled = await tops('#app-sidebar-rail');
+    // The pointer from the page onto the rail (an entry, then its rest: ATM-771's delay)
+    const peek = page.locator('#app-sidebar.peeking');
+    await expect(async () => {
+      await page.mouse.move(600, 300);
+      await rail.locator('.app-sidebar-heading').nth(0).hover();
+      await expect(peek).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    expect(await tops('#app-sidebar.peeking')).toEqual(scrolled);
   });
 
   test('Progress and Activity are the tab’s: at the right of its subtitle line, not in the title bar; they give way on a narrow tab (T-530)', async ({
@@ -1988,36 +2432,6 @@ test.describe('the dashboard in the atm app', () => {
     await expect.poll(() => tasksServer.savedTabs?.active).toBe(0);
   });
 
-  // ATM-808 (docs/tab-focused-layout-design.md §7): project-focused, pinned tabs are first in the strip, as icons
-  test('project-focused, right-click ▸ Pin puts a tab first in the strip as its icon; kept pinned for the next start; Unpin', async ({
-    page,
-    tasksServer,
-  }) => {
-    await tasksServer.asApp();
-    tasksServer.use('standard');
-    const board = `/projects/${tasksServer.projectId}/kanban`;
-    tasksServer.restoredTabs = { addresses: [board, `/projects/${tasksServer.projectId}/list`], active: 0 };
-    await page.goto('/');
-    const strip = page.locator('.title-bar-tab');
-    await expect(strip).toHaveCount(2);
-    await strip.nth(1).locator('[role="tab"]').click({ button: 'right' });
-    await page.locator('#app-context-menu [data-item="pin"]').click();
-    // First, compact: its icon, no ×; its name still its tab's
-    await expect(strip.nth(0)).toHaveClass(/compact/);
-    await expect(strip.nth(0).locator('.title-bar-tab-close')).toHaveCount(0);
-    await expect(strip.nth(0).locator('[role="tab"]')).toHaveAccessibleName('Standard Project - Tasks');
-    expect((await strip.nth(0).boundingBox())!.width).toBeLessThan((await strip.nth(1).boundingBox())!.width / 2);
-    // Kept pinned, as its workspace's (ATM-842: the app shares them between windows); the window keeps its open one,
-    // which, project-focused, doesn't close on quit
-    await expect.poll(() => tasksServer.pins).toEqual({ default: [`/projects/${tasksServer.projectId}/list`] });
-    await expect.poll(() => tasksServer.savedTabs?.addresses.map((a) => a.split('?')[0])).toEqual([board]);
-    expect(tasksServer.savedTabs?.open_close_on_quit).toBe(false);
-    await strip.nth(0).locator('[role="tab"]').click({ button: 'right' });
-    await page.locator('#app-context-menu [data-item="unpin"]').click();
-    await expect(page.locator('.title-bar-tab.compact')).toHaveCount(0);
-    await expect.poll(() => tasksServer.pins).toEqual({});
-  });
-
   test('tabs come back pinned, in either layout; tab-focused tells the app its open tabs close on quit (ATM-808)', async ({
     page,
     tasksServer,
@@ -2033,11 +2447,15 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Tasks']);
     await expect(page.locator('#app-sidebar-open .app-sidebar-name')).toHaveText(['Standard Project - Code Reviews']);
     await expect.poll(() => tasksServer.savedTabs).toMatchObject({ addresses: [reviews], open_close_on_quit: true });
-    // Project-focused: the strip's first tab, compact; the open ones stay on quit
+    // Project-focused: the strip's first tab, a plain tab with its title (no pinning there, ATM-892); the open ones stay
+    // on quit
     await tasksServer.chooseMenu({ kind: 'settings' });
     await page.locator('#settings-sheet #layout-control [data-layout="project"]').click();
     await page.keyboard.press('Escape');
-    await expect(page.locator('.title-bar-tab').nth(0)).toHaveClass(/compact/);
+    const first = page.locator('.title-bar-tab').nth(0);
+    await expect(first).not.toHaveClass(/compact/);
+    await expect(first.locator('.app-tab-name')).toHaveText('Standard Project - Tasks');
+    await expect(first.locator('.app-tab-name')).toBeVisible();
     await expect.poll(() => tasksServer.savedTabs).toMatchObject({ addresses: [reviews], open_close_on_quit: false });
   });
 
@@ -2125,11 +2543,19 @@ test.describe('the dashboard in the atm app', () => {
       await page.mouse.wheel(-120, 0);
       await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
       await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'default');
-      // Right-click: default has no Delete; work's Delete asks on the screen
+      // Right-click: the app's own menu (ATM-884); default has no Delete; work's Delete asks on the screen
       await row.locator('.sidebar-workspace[data-id="default"]').click({ button: 'right' });
-      const menu = page.locator('#sidebar-workspace-menu');
-      await expect(menu.locator('.workspace-option')).toHaveText(['Edit workspace…', 'Move left', 'Move right']);
-      await expect(page.locator('#app-context-menu')).toHaveCount(0);
+      const menu = page.locator('#app-context-menu');
+      await expect(menu.locator('.app-context-item')).toHaveText(['Edit workspace…', 'Move left', 'Move right']);
+      await expect(menu.locator('[data-item="left"]')).toHaveAttribute('data-disabled', '');
+      // As every right-click menu: a tab's items' text size and height
+      const look = (item: ReturnType<typeof menu.locator>) =>
+        item.evaluate((el) => [getComputedStyle(el).fontSize, Math.round(el.getBoundingClientRect().height)]);
+      const workspaceLook = await look(menu.locator('[data-item="edit"]'));
+      await page.keyboard.press('Escape');
+      await page.locator('#app-sidebar [role="tab"]').first().click({ button: 'right' });
+      await expect(menu.locator('[data-item="close"]')).toBeVisible();
+      expect(workspaceLook).toEqual(await look(menu.locator('[data-item="close"]')));
       await page.keyboard.press('Escape');
       await row.locator('.sidebar-workspace[data-id="work"]').click({ button: 'right' });
       await menu.locator('[data-item="delete"]').click();
@@ -2138,6 +2564,50 @@ test.describe('the dashboard in the atm app', () => {
       // + opens the screen on a new workspace
       await page.locator('#sidebar-workspace-new').click();
       await expect.poll(() => addressOf(page)).toMatch(/\/workspaces\?draft$/);
+    },
+  );
+
+  // ATM-885 (inbox IN-24): a workspace's icon is a Lucide one, picked on the Workspaces screen, drawn in its color; in
+  // the switcher the others are dimmed
+  test(
+    'tab-focused, an icon picked on the Workspaces screen shows in the sidebar’s switcher, the other workspaces dimmed',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await tasksServer.asApp({ layout: 'tab' });
+      tasksServer.use('standard');
+      tasksServer.workspaces(['work']);
+      tasksServer.workspaceLooks.set('work', { name: 'Work', color: 'blue' });
+      tasksServer.restoredTabs = { addresses: ['/workspaces?w=work'], active: 0, workspace: 'default' };
+      await page.goto('/');
+      await page.locator('#workspace-look-trigger').click();
+      const menu = page.locator('#workspace-look-menu');
+      await expect(menu.locator('.workspace-icon-choice')).toHaveCount(101);
+      // Each drawn in the workspace's color, as it will show
+      const blue = await menu.locator('[data-icon="rocket"]').evaluate((el) => getComputedStyle(el).color);
+      await menu.locator('[data-icon="rocket"]').click();
+      await expect
+        .poll(() => tasksServer.workspaceChanges.at(-1))
+        .toMatchObject({
+          method: 'edit_workspace',
+          path: 'work',
+          body: { icon: 'rocket' },
+        });
+      await page.keyboard.press('Escape');
+      // In the sidebar's switcher: its icon, in its color, dimmed as it isn't the current one; the current at full
+      const row = page.locator('#sidebar-workspaces');
+      const work = row.locator('.sidebar-workspace[data-id="work"] .workspace-mark');
+      await expect(work).toHaveAttribute('data-icon', 'rocket');
+      await expect(work.locator('svg')).toBeVisible();
+      expect(await work.evaluate((el) => getComputedStyle(el).color)).toBe(blue);
+      const opacity = (id: string) =>
+        row
+          .locator(`.sidebar-workspace[data-id="${id}"] .workspace-mark`)
+          .evaluate((el) => Number(getComputedStyle(el).opacity));
+      await expect.poll(() => opacity('work')).toBeLessThan(0.7);
+      expect(await opacity('default')).toBe(1);
+      // Pointed at: at full strength
+      await row.locator('.sidebar-workspace[data-id="work"]').hover();
+      await expect.poll(() => opacity('work')).toBe(1);
     },
   );
 
@@ -2618,14 +3088,17 @@ test.describe('the dashboard in the atm app', () => {
     tasksServer.updateFails = 'the signature does not verify';
     await page.goto('/');
     const bar = page.locator('#app-update');
-    await expect(bar).toContainText('Agentic Task Manager 9.9.9 is available (you have 0.34.0).');
-    await bar.locator('summary').click();
-    await expect(bar.locator('.app-update-notes p')).toHaveText('- One thing.\n- Another.');
+    // One line (ATM-891): its version, yours on hover; What's new opens its notes over it
+    await expect(bar.locator('.update-message')).toHaveText('atm 9.9.9 is ready');
+    await expect(bar.locator('.update-message')).toHaveAttribute('title', 'You have 0.34.0');
+    await bar.getByRole('button', { name: 'What’s new' }).click();
+    await expect(bar.locator('#update-notes')).toHaveText('- One thing.\n- Another.');
     // Nothing is installed until the click
     expect(tasksServer.updateCalls).toEqual(['check_update']);
 
     await page.locator('#app-update-install').click();
     await expect(bar.locator('.app-update-error')).toHaveText('Couldn’t install it: the signature does not verify');
+    await expect(page.locator('#app-update-install')).toHaveText('Try again');
     expect(tasksServer.updateCalls).toEqual(['check_update', 'install_update']);
 
     // Not now: gone, and not offered again for this version, after a reload too
@@ -2635,6 +3108,28 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#dashboard-title')).toHaveText(/^Standard Project - /);
     await expect.poll(() => tasksServer.updateCalls.filter((c) => c === 'check_update').length).toBe(2);
     await expect(bar).toHaveCount(0);
+  });
+
+  // ATM-891: the same one line in the tab-focused layout, inside the window, over the status bar, not covering it
+  test('tab-focused, the app’s update is one line at the bottom, inside the window, above the status bar @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    tasksServer.update = { version: '9.9.9', current_version: '0.47.0', notes: null };
+    await page.goto('/');
+    const bar = page.locator('#app-update');
+    await expect(bar.locator('.update-message')).toHaveText('atm 9.9.9 is ready');
+    await expect(bar.locator('#app-update-install')).toHaveText('Update');
+    const box = (await bar.boundingBox())!;
+    const pill = (await bar.locator('#app-update-install').boundingBox())!;
+    const status = (await page.locator('.status-bar').boundingBox())!;
+    const viewport = page.viewportSize()!;
+    expect(box.height).toBeLessThan(pill.height * 2);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(status.y);
   });
 
   test('the install shows its download’s progress, then restarts; an app still there offers Restart now (T-526)', async ({
@@ -2654,14 +3149,14 @@ test.describe('the dashboard in the atm app', () => {
     tasksServer.updateInstallHeld = new Promise<void>((resolve) => (finish = resolve));
     await page.goto('/');
     const bar = page.locator('#app-update');
-    await expect(bar).toContainText('Agentic Task Manager 9.9.9 is available (you have 0.36.0).');
+    await expect(bar.locator('.update-message')).toHaveText('atm 9.9.9 is ready');
 
-    // Downloading: how much of how much, on a bar; the buttons wait
+    // Downloading: how much of how much, on a thin bar, on the line; Update gives way to it, × waits
     await page.locator('#app-update-install').click();
     await expect(bar.locator('#app-update-step')).toHaveText('Downloading… 1.0 of 4.0 MB');
     await expect(bar.locator('.app-update-progress')).toHaveAttribute('value', String(MB));
     await expect(bar.locator('.app-update-progress')).toHaveAttribute('max', String(4 * MB));
-    await expect(page.locator('#app-update-install')).toBeDisabled();
+    await expect(page.locator('#app-update-install')).toHaveCount(0);
     await expect(bar.getByRole('button', { name: 'Not now' })).toBeDisabled();
 
     // Installed: the page asks the app to restart
@@ -2672,7 +3167,7 @@ test.describe('the dashboard in the atm app', () => {
 
     // Still here after the wait: installed, Restart now tries again
     await page.clock.runFor(10_000);
-    await expect(bar).toContainText('Agentic Task Manager 9.9.9 is installed: restart to use it.');
+    await expect(bar.locator('.update-message')).toHaveText('atm 9.9.9 is installed');
     await page.locator('#app-update-restart').click();
     await expect(bar.locator('#app-update-step')).toHaveText('Restarting…');
     await expect

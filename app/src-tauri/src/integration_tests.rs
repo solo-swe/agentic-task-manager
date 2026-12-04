@@ -1691,10 +1691,10 @@ fn cli_steps<'a>(cli: &'a atm_lib::Workspaces, project: &'a Path, gone: &'a Path
     vec![
         (
             "create_workspace",
-            json!({"workspace": "home", "look": {"name": "Home", "icon": "🏠", "color": "green"}}),
+            json!({"workspace": "home", "look": {"name": "Home", "icon": "house", "color": "green"}}),
             Box::new(|| {
                 assert!(cli.create("home").expect("made"));
-                cli.edit("home", Some("Home"), Some("🏠"), Some("green"))
+                cli.edit("home", Some("Home"), Some("house"), Some("green"))
                     .expect("its look");
             }),
         ),
@@ -1970,12 +1970,12 @@ fn the_workspace_commands_answer_and_only_from_the_apps_page() {
     let made = call(
         window,
         "create_workspace",
-        &json!({"workspace": "home", "look": {"icon": "🏠"}}),
+        &json!({"workspace": "home", "look": {"icon": "house"}}),
     )
     .expect("made");
     assert_eq!(
         made,
-        json!({"workspace": "home", "created": true, "icon": "🏠"})
+        json!({"workspace": "home", "created": true, "icon": "house"})
     );
     let edited = call(
         window,

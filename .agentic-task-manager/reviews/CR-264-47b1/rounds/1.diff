@@ -1,0 +1,510 @@
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 09441b0b..44ab817c 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -1295,7 +1295,8 @@ button.menu-trigger:hover,
+ .workspace-option.current .workspace-option-name {
+   font-weight: 600;
+ }
+-/* The sidebar switcher's menus (ATM-843): placed by Bits UI's wrapper, above the sidebar's layers */
++/* The sidebar switcher's `⋯` menu (ATM-843): placed by Bits UI's wrapper, above the sidebar's layers. Its right-click
++   menu is the app's own (ATM-884) */
+ .sidebar-workspace-menu {
+   gap: var(--space-1);
+   min-width: 200px;
+@@ -1303,11 +1304,6 @@ button.menu-trigger:hover,
+   position: static;
+   z-index: 200;
+ }
+-.sidebar-workspace-menu .workspace-option[data-disabled] {
+-  color: var(--text-muted);
+-  cursor: default;
+-  opacity: 0.6;
+-}
+ /* The Workspaces screen's right side (ATM-844): a workspace, or a new one. Its head (the mark, the name, the actions),
+    then its projects as cards across the width */
+ .workspace-head {
+diff --git a/dashboard/src/lib/context-menus.ts b/dashboard/src/lib/context-menus.ts
+index fdf42344..6d06851f 100644
+--- a/dashboard/src/lib/context-menus.ts
++++ b/dashboard/src/lib/context-menus.ts
+@@ -20,6 +20,9 @@ export type MenuTarget =
+   /** A project where it is listed (New Tab's chooser, All projects' cards and chips: `data-project-menu`), by its ID
+    * (ATM-845) */
+   | { kind: 'project'; id: string }
++  /** A workspace's mark in the sidebar's switcher, or its entry in the switcher's `⋯` (`data-workspace-menu`), by its
++   * ID (ATM-884) */
++  | { kind: 'workspace'; id: string }
+   /** Anywhere else */
+   | { kind: 'page' };
+ 
+@@ -30,6 +33,9 @@ export const TAB_ID_PREFIX = 'app-tab-';
+ export function menuTargetAt(target: Element | null, address: string, selected = ''): MenuTarget {
+   if (target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'))
+     return { kind: 'text' };
++  // A workspace's mark or entry (ATM-884), before any selection: WebKit selects the word a right-click lands on
++  const workspace = target?.closest<HTMLElement>('[data-workspace-menu]')?.dataset.workspaceMenu;
++  if (workspace) return { kind: 'workspace', id: workspace };
+   // A project's button (New Tab's row, a chip): WebKit selects the word a right-click lands on, which isn't a
+   // selection the user made
+   const button = target?.closest('button');
+@@ -75,6 +81,8 @@ export interface MenuDeps {
+   pinTab?(id: string, pinned: boolean): void;
+   /** Project `id`'s workspace items: Add to, Move to, Remove from (ATM-845, workspaces/project-menu.ts) */
+   projectItems?(id: string): MenuItem[];
++  /** Workspace `id`'s items: Edit, Move left / right, Delete (ATM-884, workspaces/workspace-menu.ts) */
++  workspaceItems?(id: string): MenuItem[];
+   copy(text: string): Promise<void>;
+   canGo(delta: -1 | 1): boolean;
+   back(): void;
+@@ -163,6 +171,10 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
+       const items = deps.projectItems?.(target.id) ?? [];
+       return items.length ? items : pageItems(deps);
+     }
++    case 'workspace': {
++      const items = deps.workspaceItems?.(target.id) ?? [];
++      return items.length ? items : pageItems(deps);
++    }
+     case 'page':
+       return pageItems(deps);
+   }
+diff --git a/dashboard/src/lib/ui/AppContextMenu.svelte b/dashboard/src/lib/ui/AppContextMenu.svelte
+index 6d3576b3..46b606c1 100644
+--- a/dashboard/src/lib/ui/AppContextMenu.svelte
++++ b/dashboard/src/lib/ui/AppContextMenu.svelte
+@@ -8,13 +8,14 @@
+   import { appTabs } from '../app-tabs.svelte';
+   import { openWindow } from '../api/shell';
+   import { menuItems, menuTargetAt, type MenuDeps, type MenuItem } from '../context-menus';
+-  import { addKnownProject, loadMembers, removeProject } from '../api/workspace-changes';
++  import { addKnownProject, editWorkspace, loadMembers, removeProject } from '../api/workspace-changes';
+   import { pageActions } from '../menu-actions';
+   import { currentAddress, navigate } from '../navigation';
+   import { dashboard } from '../state.svelte';
+   import { tabActions } from '../tab-actions';
+   import { closingTabs } from '../workspace-screen';
+   import { projectWorkspaceItems, type ProjectMenuDeps } from '../workspaces/project-menu';
++  import { workspaceItems } from '../workspaces/workspace-menu';
+ 
+   const tabs = tabActions();
+   const plain = (result: { ok: true } | { ok: false; message: string }) =>
+@@ -60,6 +61,18 @@
+     // Pin and Unpin: the tab-focused sidebar's sections (ATM-807), the project-focused strip's icons (ATM-808)
+     pinTab: (id: string, pinned: boolean) => tabs.place(id, pinned),
+     projectItems: (id) => projectWorkspaceItems(id, projectDeps, (at) => dashboard.workspacesScreen(at)),
++    // A workspace's mark in the sidebar (ATM-884): the Workspaces screen on it, or a move a place along
++    workspaceItems: (id) =>
++      workspaceItems(id, {
++        ids: () => dashboard.workspaces.map((w) => w.id),
++        screen: (on, deleting) =>
++          navigate(dashboard.workspacesScreen(deleting ? { selected: on, deleting } : { selected: on })),
++        move: (on, order) =>
++          void editWorkspace(on, { order }).then(async (result) => {
++            dashboard.workspaceNotice = result.ok ? null : result.message;
++            await dashboard.reloadWorkspaces();
++          }),
++      }),
+     copy: pageActions.copy,
+     canGo: (delta) => appTabs.canGo(delta),
+     back: pageActions.back,
+diff --git a/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte b/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte
+index 01c63c71..0927f905 100644
+--- a/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte
++++ b/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte
+@@ -3,17 +3,16 @@
+   // marks at the sidebar's bottom, one per workspace in their order (its emoji, or its initial on its color), the
+   // current one filled, its name and project count under the row. Pointing at a mark names it and says what waits on
+   // the user there. A click switches to it (the window shows that workspace's tabs, ATM-842); `+` opens the Workspaces
+-  // screen on a new one; those that don't fit are in `⋯`. A right-click: Edit workspace…, Move left / right, Delete
+-  // workspace… (never `default`). The sidebar's sideways swipe switches too (Sidebar.svelte).
++  // screen on a new one; those that don't fit are in `⋯`. A right-click is the app's own menu (ATM-884): Edit
++  // workspace…, Move left / right, Delete workspace… (never `default`). The sidebar's sideways swipe switches too
++  // (Sidebar.svelte).
+   import { DropdownMenu } from 'bits-ui';
+-  import { editWorkspace } from '../api/workspace-changes';
+   import type { WorkspaceEntry } from '../load';
+   import { navigate } from '../navigation';
+   import { needsYou } from '../projects';
+   import { dashboard } from '../state.svelte';
+   import Icon from '../ui/Icon.svelte';
+   import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
+-  import { stepOrder } from '../workspace-screen';
+   import { fitting, markTitle, splitRow, waitingIn } from './switcher';
+ 
+   /** The row's width, in pixels: the sidebar's, less its padding */
+@@ -49,58 +48,8 @@
+     if (id !== dashboard.workspace) dashboard.openWorkspace(id);
+   };
+ 
+-  // The right-click menu, at the point clicked
+-  let menuOpen = $state(false);
+-  let menuFor = $state<WorkspaceEntry | null>(null);
+-  let at = $state({ x: 0, y: 0 });
+-  const anchor = {
+-    getBoundingClientRect: () => DOMRect.fromRect({ x: at.x, y: at.y, width: 0, height: 0 }),
+-  };
+-  function oncontextmenu(e: MouseEvent, workspace: WorkspaceEntry) {
+-    // The window's own menu (ui/AppContextMenu) leaves a click answered here alone
+-    e.preventDefault();
+-    at = { x: e.clientX, y: e.clientY };
+-    menuFor = workspace;
+-    menuOpen = true;
+-  }
+-  /** Its items: Edit workspace… (the screen, on it), Move left / right, Delete workspace… (the screen, asking; never
+-   * `default`) */
+-  const menuItems = $derived.by(() => {
+-    const target = menuFor;
+-    if (!target) return [];
+-    const index = ids.indexOf(target.id);
+-    const items = [
+-      {
+-        id: 'edit',
+-        label: 'Edit workspace…',
+-        disabled: false,
+-        run: () => navigate(dashboard.workspacesScreen({ selected: target.id })),
+-      },
+-      { id: 'left', label: 'Move left', disabled: index <= 0, run: () => void move(target.id, -1) },
+-      {
+-        id: 'right',
+-        label: 'Move right',
+-        disabled: index < 0 || index >= ids.length - 1,
+-        run: () => void move(target.id, 1),
+-      },
+-    ];
+-    if (target.id !== 'default')
+-      items.push({
+-        id: 'delete',
+-        label: 'Delete workspace…',
+-        disabled: false,
+-        run: () => navigate(dashboard.workspacesScreen({ selected: target.id, deleting: true })),
+-      });
+-    return items;
+-  });
+-  let problem = $state<string | null>(null);
+-  async function move(id: string, step: 1 | -1) {
+-    const order = stepOrder(ids, id, step);
+-    if (!order) return;
+-    const result = await editWorkspace(id, { order });
+-    problem = result.ok ? null : result.message;
+-    await dashboard.reloadWorkspaces();
+-  }
++  // A right-click on a mark, or on a workspace in `⋯`, is the app's own right-click menu's (ATM-884,
++  // workspaces/workspace-menu.ts): `data-workspace-menu` names the workspace
+ </script>
+ 
+ {#snippet mark(workspace: WorkspaceEntry)}
+@@ -109,11 +58,11 @@
+     class="sidebar-workspace"
+     class:current={isCurrent}
+     data-id={workspace.id}
++    data-workspace-menu={workspace.id}
+     aria-current={isCurrent ? 'true' : undefined}
+     aria-label={markTitle(workspaceName(workspace), waiting(workspace.id))}
+     title={markTitle(workspaceName(workspace), waiting(workspace.id))}
+     onclick={() => switchTo(workspace.id)}
+-    oncontextmenu={(e) => oncontextmenu(e, workspace)}
+   >
+     <WorkspaceMark {workspace} size={22} />
+     {#if waiting(workspace.id)}<span class="sidebar-workspace-dot" aria-hidden="true"></span>{/if}
+@@ -150,7 +99,7 @@
+                           {...entry}
+                           class="workspace-option"
+                           data-id={workspace.id}
+-                          oncontextmenu={(e) => oncontextmenu(e, workspace)}
++                          data-workspace-menu={workspace.id}
+                         >
+                           <WorkspaceMark {workspace} size={16} />
+                           <span class="workspace-option-name">{workspaceName(workspace)}</span>
+@@ -177,29 +126,12 @@
+   <p class="sidebar-workspace-caption" id="sidebar-workspace-caption">
+     <span class="sidebar-workspace-name">{workspaceName(current)}</span> · {plural(current.projects)}
+   </p>
+-  {#if problem}<p class="sidebar-workspace-problem" role="alert">{problem}</p>{/if}
++  <!-- A workspace change refused (a move from the right-click menu, say): why, under the row -->
++  {#if dashboard.workspaceNotice}<p class="sidebar-workspace-problem" role="alert">
++      {dashboard.workspaceNotice}
++    </p>{/if}
+ </div>
+ 
+-<DropdownMenu.Root bind:open={menuOpen}>
+-  <DropdownMenu.Portal>
+-    <DropdownMenu.Content customAnchor={anchor} side="top" align="start" preventScroll={false} aria-label="Workspace">
+-      {#snippet child({ props, wrapperProps })}
+-        <div {...wrapperProps}>
+-          <div {...props} class="menu sidebar-workspace-menu" id="sidebar-workspace-menu">
+-            {#each menuItems as item (item.id)}
+-              <DropdownMenu.Item disabled={item.disabled} onSelect={item.run}>
+-                {#snippet child({ props: entry })}
+-                  <div {...entry} class="workspace-option" data-item={item.id}>{item.label}</div>
+-                {/snippet}
+-              </DropdownMenu.Item>
+-            {/each}
+-          </div>
+-        </div>
+-      {/snippet}
+-    </DropdownMenu.Content>
+-  </DropdownMenu.Portal>
+-</DropdownMenu.Root>
+-
+ <style>
+   .sidebar-workspaces {
+     border-top: 1px solid var(--border);
+diff --git a/dashboard/src/lib/workspaces/workspace-menu.ts b/dashboard/src/lib/workspaces/workspace-menu.ts
+new file mode 100644
+index 00000000..6137369d
+--- /dev/null
++++ b/dashboard/src/lib/workspaces/workspace-menu.ts
+@@ -0,0 +1,35 @@
++// A workspace's right-click items (ATM-843, ATM-884): a mark at the sidebar's bottom, or a workspace in its `⋯`. Shown
++// by the app's own right-click menu (ui/AppContextMenu.svelte, lib/context-menus.ts), so it looks and works as every
++// other right-click menu: Edit workspace… (the Workspaces screen, on it), Move left / right (a place along the
++// switcher's order), Delete workspace… (the screen, asking; never `default`).
++import type { MenuItem } from '../context-menus';
++import { stepOrder } from '../workspace-screen';
++
++/** What the items act on: the workspaces' order, the screen, and a move (in tests, stand-ins) */
++export interface WorkspaceMenuDeps {
++  /** The workspaces' IDs, in the switcher's order */
++  ids(): readonly string[];
++  /** The Workspaces screen on workspace `id`; `deleting`, asking to delete it */
++  screen(id: string, deleting: boolean): void;
++  /** Workspace `id` moved before workspace `before` (null: last) */
++  move(id: string, order: { before: string | null }): void;
++}
++
++/** Workspace `id`'s items; none for a workspace the order doesn't have */
++export function workspaceItems(id: string, deps: WorkspaceMenuDeps): MenuItem[] {
++  const ids = deps.ids();
++  if (!ids.includes(id)) return [];
++  const step = (by: 1 | -1) => stepOrder(ids, id, by);
++  const along = (by: 1 | -1) => () => {
++    const order = step(by);
++    if (order) deps.move(id, order);
++  };
++  const items: MenuItem[] = [
++    { id: 'edit', label: 'Edit workspace…', run: () => deps.screen(id, false) },
++    { id: 'left', label: 'Move left', disabled: !step(-1), run: along(-1) },
++    { id: 'right', label: 'Move right', disabled: !step(1), run: along(1) },
++  ];
++  if (id !== 'default')
++    items.push({ id: 'delete', label: 'Delete workspace…', separated: true, run: () => deps.screen(id, true) });
++  return items;
++}
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index e5628f73..e9a61c75 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -2204,11 +2204,19 @@ test.describe('the dashboard in the atm app', () => {
+       await page.mouse.wheel(-120, 0);
+       await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+       await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'default');
+-      // Right-click: default has no Delete; work's Delete asks on the screen
++      // Right-click: the app's own menu (ATM-884); default has no Delete; work's Delete asks on the screen
+       await row.locator('.sidebar-workspace[data-id="default"]').click({ button: 'right' });
+-      const menu = page.locator('#sidebar-workspace-menu');
+-      await expect(menu.locator('.workspace-option')).toHaveText(['Edit workspace…', 'Move left', 'Move right']);
+-      await expect(page.locator('#app-context-menu')).toHaveCount(0);
++      const menu = page.locator('#app-context-menu');
++      await expect(menu.locator('.app-context-item')).toHaveText(['Edit workspace…', 'Move left', 'Move right']);
++      await expect(menu.locator('[data-item="left"]')).toHaveAttribute('data-disabled', '');
++      // As every right-click menu: a tab's items' text size and height
++      const look = (item: ReturnType<typeof menu.locator>) =>
++        item.evaluate((el) => [getComputedStyle(el).fontSize, Math.round(el.getBoundingClientRect().height)]);
++      const workspaceLook = await look(menu.locator('[data-item="edit"]'));
++      await page.keyboard.press('Escape');
++      await page.locator('#app-sidebar [role="tab"]').first().click({ button: 'right' });
++      await expect(menu.locator('[data-item="close"]')).toBeVisible();
++      expect(workspaceLook).toEqual(await look(menu.locator('[data-item="close"]')));
+       await page.keyboard.press('Escape');
+       await row.locator('.sidebar-workspace[data-id="work"]').click({ button: 'right' });
+       await menu.locator('[data-item="delete"]').click();
+diff --git a/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts b/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts
+index bdaccdd3..0fe66403 100644
+--- a/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts
++++ b/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts
+@@ -123,55 +123,32 @@ describe('WorkspaceSwitcher', () => {
+     expect(mark('home').querySelector('.sidebar-workspace-dot')).not.toBeNull();
+   });
+ 
+-  /** Right-click workspace `id`'s mark: the menu's items */
+-  async function rightClick(container: HTMLElement, id: string) {
+-    await fireEvent.contextMenu(container.querySelector(`.sidebar-workspace[data-id="${id}"]`)!);
+-    return await waitFor(() => {
+-      const items = [...document.querySelectorAll<HTMLElement>('#sidebar-workspace-menu .workspace-option')];
+-      expect(items.length).toBeGreaterThan(0);
+-      return items;
+-    });
+-  }
+-  const labels = (items: HTMLElement[]) =>
+-    items.map((i) => `${i.textContent}${i.hasAttribute('data-disabled') ? ' (off)' : ''}`);
+-
+-  it('right-click: Edit, Move left / right (off at the ends), Delete; default has no Delete', async () => {
+-    const { container } = show();
+-    expect(labels(await rightClick(container, 'home'))).toEqual([
+-      'Edit workspace…',
+-      'Move left',
+-      'Move right (off)',
+-      'Delete workspace…',
+-    ]);
++  // ATM-884: a right-click is the app's own menu's, which finds the workspace by `data-workspace-menu`
++  it('each mark, and each workspace in ⋯, names its workspace for the app’s right-click menu; it has no menu of its own', async () => {
++    const { container } = show(3);
++    const named = [...container.querySelectorAll<HTMLElement>('[data-workspace-menu]')].map(
++      (m) => m.dataset.workspaceMenu,
++    );
++    expect(named).toEqual(['work']);
++    await fireEvent.click(container.querySelector('#sidebar-workspace-more')!);
++    await waitFor(() =>
++      expect(
++        [...document.querySelectorAll<HTMLElement>('#sidebar-workspace-more-menu [data-workspace-menu]')].map(
++          (m) => m.dataset.workspaceMenu,
++        ),
++      ).toEqual(['default', 'home']),
++    );
+     await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+-    await waitFor(() => expect(document.querySelector('#sidebar-workspace-menu')).toBeNull());
+-    expect(labels(await rightClick(container, 'default'))).toEqual([
+-      'Edit workspace…',
+-      'Move left (off)',
+-      'Move right',
+-    ]);
++    const right = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
++    container.querySelector('.sidebar-workspace[data-id="work"]')!.dispatchEvent(right);
++    expect(right.defaultPrevented).toBe(false);
++    expect(document.querySelector('#sidebar-workspace-menu')).toBeNull();
+   });
+ 
+-  it('right-click’s items: the screen on it, a move a place along, the screen asking to delete it', async () => {
+-    const { container } = show();
+-    const choose = async (id: string, item: string) => {
+-      const items = await rightClick(container, id);
+-      await fireEvent.click(items.find((i) => i.dataset.item === item)!);
+-    };
+-    await choose('home', 'edit');
+-    expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=home');
+-    await choose('home', 'left');
+-    await waitFor(() => expect(api.editWorkspace).toHaveBeenCalledWith('home', { order: { before: 'work' } }));
+-    expect(dashboard.reloadWorkspaces).toHaveBeenCalled();
+-    await choose('work', 'delete');
+-    expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=work&delete');
+-  });
+-
+-  it('a move refused says why', async () => {
+-    api.editWorkspace.mockResolvedValueOnce({ ok: false, message: 'locked' } as never);
+-    const { container } = show();
+-    const items = await rightClick(container, 'work');
+-    await fireEvent.click(items.find((i) => i.dataset.item === 'right')!);
+-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('locked'));
++  it('a workspace change refused (a move from the menu) says why under the row', async () => {
++    dashboard.workspaceNotice = 'locked';
++    show();
++    expect(screen.getByRole('alert')).toHaveTextContent('locked');
++    dashboard.workspaceNotice = null;
+   });
+ });
+diff --git a/dashboard/tests/unit/context-menus.test.ts b/dashboard/tests/unit/context-menus.test.ts
+index f0f417ea..e1277516 100644
+--- a/dashboard/tests/unit/context-menus.test.ts
++++ b/dashboard/tests/unit/context-menus.test.ts
+@@ -105,6 +105,12 @@ describe('what a right-click is on', () => {
+     expect(menuTargetAt(text, '/projects', 'Sprint')).toEqual({ kind: 'selection', text: 'Sprint' });
+   });
+ 
++  it('a workspace’s mark or ⋯ entry, by its ID, whatever WebKit selected under the click (ATM-884)', () => {
++    const mark = on('<button data-workspace-menu="work"><span id="x">💼</span></button>', '#x');
++    expect(menuTargetAt(mark, '/')).toEqual({ kind: 'workspace', id: 'work' });
++    expect(menuTargetAt(mark, '/', 'Work')).toEqual({ kind: 'workspace', id: 'work' });
++  });
++
+   it('anything else is the page; nothing at all too', () => {
+     expect(menuTargetAt(on('<p id="x">hi</p>', '#x'), '/')).toEqual({ kind: 'page' });
+     expect(menuTargetAt(null, '/')).toEqual({ kind: 'page' });
+@@ -218,6 +224,21 @@ describe('the menus', () => {
+     expect(menuItems(project, deps().fake).map((i) => i.label)).toEqual(['Back', 'Forward', 'Reload']);
+   });
+ 
++  it('a workspace: its items (ATM-884); none to offer (gone, or no way to change workspaces), the page’s', async () => {
++    const d = deps();
++    d.fake.workspaceItems = (id) =>
++      id === 'gone' ? [] : [{ id: 'edit', label: `Edit ${id}`, run: () => void d.done.push(`edit ${id}`) }];
++    const work: MenuTarget = { kind: 'workspace', id: 'work' };
++    expect(menuItems(work, d.fake).map((i) => i.label)).toEqual(['Edit work']);
++    expect(await run(work, 'edit', d)).toEqual(['edit work']);
++    expect(menuItems({ kind: 'workspace', id: 'gone' }, d.fake).map((i) => i.label)).toEqual([
++      'Back',
++      'Forward',
++      'Reload',
++    ]);
++    expect(menuItems(work, deps().fake).map((i) => i.label)).toEqual(['Back', 'Forward', 'Reload']);
++  });
++
+   it('a project’s tab: its workspace items as a group of their own before Close; another page’s tab, none', () => {
+     const d = withProjectItems();
+     expect(menuItems({ kind: 'tab', id: 't1' }, d.fake).map((i) => [i.label, !!i.separated])).toEqual([
+diff --git a/dashboard/tests/unit/workspace-menu.test.ts b/dashboard/tests/unit/workspace-menu.test.ts
+new file mode 100644
+index 00000000..33e5d553
+--- /dev/null
++++ b/dashboard/tests/unit/workspace-menu.test.ts
+@@ -0,0 +1,61 @@
++import { describe, expect, it, vi } from 'vitest';
++import { workspaceItems, type WorkspaceMenuDeps } from '../../src/lib/workspaces/workspace-menu';
++
++// A workspace's right-click items (lib/workspaces/workspace-menu.ts, ATM-884), on stand-ins that record what they did
++
++function deps(ids = ['default', 'work', 'home']) {
++  const calls: string[] = [];
++  const d: WorkspaceMenuDeps = {
++    ids: () => ids,
++    screen: vi.fn((id: string, deleting: boolean) => void calls.push(`screen ${id}${deleting ? ' deleting' : ''}`)),
++    move: vi.fn((id: string, order: { before: string | null }) => void calls.push(`move ${id} before ${order.before}`)),
++  };
++  return { d, calls };
++}
++const labels = (items: ReturnType<typeof workspaceItems>) =>
++  items.map((i) => `${i.separated ? '— ' : ''}${i.label}${i.disabled ? ' (off)' : ''}`);
++
++describe('workspaceItems', () => {
++  it('Edit, Move left / right (off at the ends), then Delete apart; default has no Delete', () => {
++    const { d } = deps();
++    expect(labels(workspaceItems('work', d))).toEqual([
++      'Edit workspace…',
++      'Move left',
++      'Move right',
++      '— Delete workspace…',
++    ]);
++    expect(labels(workspaceItems('home', d))).toEqual([
++      'Edit workspace…',
++      'Move left',
++      'Move right (off)',
++      '— Delete workspace…',
++    ]);
++    expect(labels(workspaceItems('default', d))).toEqual(['Edit workspace…', 'Move left (off)', 'Move right']);
++    // The only one: neither move
++    expect(labels(workspaceItems('default', deps(['default']).d))).toEqual([
++      'Edit workspace…',
++      'Move left (off)',
++      'Move right (off)',
++    ]);
++  });
++
++  it('each does what it says: the screen on it, a move a place along, the screen asking to delete it', () => {
++    const { d, calls } = deps();
++    const run = (id: string, item: string) =>
++      workspaceItems(id, d)
++        .find((i) => i.id === item)!
++        .run();
++    run('home', 'edit');
++    run('home', 'left');
++    run('default', 'right');
++    run('work', 'delete');
++    expect(calls).toEqual(['screen home', 'move home before work', 'move default before home', 'screen work deleting']);
++    // A move off the end does nothing
++    run('home', 'right');
++    expect(calls).toHaveLength(4);
++  });
++
++  it('a workspace the order doesn’t have (deleted meanwhile): no items', () => {
++    expect(workspaceItems('gone', deps().d)).toEqual([]);
++  });
++});

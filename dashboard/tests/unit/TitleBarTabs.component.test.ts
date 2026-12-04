@@ -12,6 +12,38 @@ const TABS: Tab[] = [
 const label = createRawSnippet((tab: () => Tab) => ({ render: () => `<span class="name">${tab().name}</span>` }));
 
 describe('TitleBarTabs (a reusable title-bar tab strip)', () => {
+  // ATM-890: a snowflake beside each tab toggles freezing it; a compact (pinned) tab shows it only when frozen
+  it('each tab’s snowflake freezes or unfreezes it, without selecting it; a compact tab shows it only when frozen', async () => {
+    const onfreeze = vi.fn();
+    const onselect = vi.fn();
+    const frozen = new Set(['b']);
+    const { container } = render(TitleBarTabs<Tab>, {
+      tabs: TABS,
+      active: 'a',
+      label,
+      onselect,
+      onfreeze,
+      frozen: (t: Tab) => frozen.has(t.id),
+      compact: (t: Tab) => t.id === 'c',
+    });
+    const flakes = [...container.querySelectorAll<HTMLButtonElement>('.title-bar-tab-freeze')];
+    expect(flakes.map((f) => [f.getAttribute('aria-label'), f.getAttribute('aria-pressed')])).toEqual([
+      ['Freeze tab', 'false'],
+      ['Unfreeze tab', 'true'],
+    ]);
+    expect(flakes[1]).toHaveClass('on');
+    await fireEvent.click(flakes[0]);
+    await fireEvent.click(flakes[1]);
+    expect(onfreeze.mock.calls).toEqual([
+      ['a', true],
+      ['b', false],
+    ]);
+    expect(onselect).not.toHaveBeenCalled();
+    // Without onfreeze: no snowflake
+    const plain = render(TitleBarTabs<Tab>, { tabs: TABS, active: 'a', label, onselect });
+    expect(plain.container.querySelector('.title-bar-tab-freeze')).toBeNull();
+  });
+
   it('moves a tab dragged with the pointer, without selecting it; a press that stays put is a click (T-532)', async () => {
     const onmove = vi.fn();
     const onselect = vi.fn();

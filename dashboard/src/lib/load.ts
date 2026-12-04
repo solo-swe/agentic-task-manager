@@ -173,7 +173,8 @@ export interface WorkspaceEntry {
   id: string;
   /** How many projects it lists */
   projects: number;
-  /** How it looks, when set (ATM-839): the name it shows, one emoji, one of the project colors by name */
+  /** How it looks, when set (ATM-839): the name it shows, one of the workspace icons (a Lucide name, ATM-885), one of
+   * the project colors by name */
   name?: string;
   icon?: string;
   color?: string;
@@ -221,15 +222,22 @@ export const WHOAMI_URL = '/__atm/whoami';
  * The build of the dashboard the server holds now (its /__atm/whoami), or null when it doesn't say (a server or dev
  * server without it, or any failure): a new plugin version restarts the server with a new build.
  */
-export async function serverBuild(fetchFn: Fetch = browserFetch): Promise<string | null> {
+export async function serverBuild(fetchFn: Fetch = browserFetch): Promise<ServerBuild | null> {
   try {
     const resp = await fetchFn(WHOAMI_URL, { cache: 'no-store' });
     if (!resp.ok) return null;
-    const info = (await resp.json()) as { build?: unknown };
-    return typeof info.build === 'string' && info.build ? info.build : null;
+    const info = (await resp.json()) as { build?: unknown; version?: unknown };
+    if (typeof info.build !== 'string' || !info.build) return null;
+    return { build: info.build, version: typeof info.version === 'string' && info.version ? info.version : null };
   } catch {
     return null;
   }
+}
+
+/** The dashboard the server holds: its build, and the atm version it is (ATM-891: the update bar names it) */
+export interface ServerBuild {
+  build: string;
+  version: string | null;
 }
 
 /**

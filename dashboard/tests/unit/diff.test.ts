@@ -5,12 +5,14 @@ import {
   fenced,
   finalBlocks,
   foldKey,
+  foldOver,
   isDiffMode,
   linesOf,
   linesUnder,
   nextChange,
   parseHunks,
   renderedParts,
+  rowsOf,
   splitBlocks,
   unifiedBlocks,
 } from '../../src/lib/reviews/diff';
@@ -82,6 +84,33 @@ describe('the split view', () => {
       [5, 5, 'five'],
       [6, 6, 'six'],
     ]);
+  });
+});
+
+describe('where lines are among the blocks (ATM-883: a comment box opened again at them)', () => {
+  const hunks = parseHunks(PATCH);
+  it('the block and its rows from the first line to the last, on its side', () => {
+    const blocks = splitBlocks(hunks, NEW);
+    expect(rowsOf(blocks, { side: 'new', lines: [8, 9] })).toEqual({ block: 3, from: 1, to: 2 });
+    expect(rowsOf(blocks, { side: 'new', lines: [3, 3] })).toEqual({ block: 1, from: 1, to: 1 });
+    // The old side: line 8 there is the changed row; its added partner has no old line
+    expect(rowsOf(blocks, { side: 'old', lines: [8, 9] })).toEqual({ block: 3, from: 1, to: 3 });
+    // A last line past the block's end: to its last row
+    expect(rowsOf(blocks, { side: 'new', lines: [9, 40] })).toEqual({ block: 3, from: 2, to: 3 });
+    expect(rowsOf(unifiedBlocks(hunks, NEW), { side: 'new', lines: [9, 9] })).toMatchObject({ block: 3 });
+  });
+
+  it('folded: the fold holding the first line; nowhere: null', () => {
+    const blocks = splitBlocks(hunks, NEW);
+    expect(rowsOf(blocks, { side: 'new', lines: [5, 6] })).toBe('folded');
+    expect(foldOver(blocks, { side: 'new', lines: [6, 6] })).toEqual({ oldFrom: 5, newFrom: 5, count: 2 });
+    expect(foldOver(blocks, { side: 'old', lines: [10, 10] })).toEqual({ oldFrom: 10, newFrom: 11, count: 1 });
+    expect(foldOver(blocks, { side: 'new', lines: [3, 3] })).toBeNull();
+    // Opened, the rows hold it
+    const open = splitBlocks(hunks, NEW, new Set([5]));
+    expect(rowsOf(open, { side: 'new', lines: [5, 6] })).toMatchObject({ block: 1 });
+    // A line no row or fold holds (past the file)
+    expect(rowsOf(blocks, { side: 'new', lines: [99, 99] })).toBeNull();
   });
 });
 

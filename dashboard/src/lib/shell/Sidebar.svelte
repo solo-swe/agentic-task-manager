@@ -56,6 +56,29 @@
     if (!hovering) clearTimeout(hoverTimer);
   }
   const peeking = $derived(!dashboard.sidebarOpen && (hovering || focused));
+  // One scroll position (ATM-893): the sidebar shown over the rail opens scrolled as the rail is, and leaves the rail
+  // scrolled as it was
+  let railEl = $state<HTMLElement>();
+  let sidebarEl = $state<HTMLElement>();
+  const scrolled = (nav: HTMLElement) => [
+    nav.querySelector<HTMLElement>('.app-sidebar-section.pinned'),
+    nav.querySelector<HTMLElement>('.app-sidebar-section:not(.pinned)'),
+  ];
+  function copyScroll(from: HTMLElement, to: HTMLElement) {
+    const [a, b] = [scrolled(from), scrolled(to)];
+    a.forEach((section, at) => {
+      if (section && b[at]) b[at].scrollTop = section.scrollTop;
+    });
+  }
+  $effect(() => {
+    if (!peeking || !railEl || !sidebarEl) return;
+    const [rail, sidebar] = [railEl, sidebarEl];
+    copyScroll(rail, sidebar);
+    // Back, while the sidebar is still there to read (a removed one reads as at its top)
+    return () => {
+      if (sidebar.isConnected) copyScroll(sidebar, rail);
+    };
+  });
   // A focus a click gives isn't the keyboard's: it would hold the sidebar shown after the pointer left
   let byPointer = false;
   function onfocusin() {
@@ -295,6 +318,19 @@
         {/if}
         <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label">{shown.title}</span>
         {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
+        <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen -->
+        <button
+          class="app-sidebar-tab-freeze"
+          class:on={!!tab.frozen}
+          aria-label={tab.frozen ? `Unfreeze ${shown.title}` : `Freeze ${shown.title}`}
+          aria-pressed={!!tab.frozen}
+          title={tab.frozen ? 'Frozen: links open in new tabs. Click to unfreeze' : 'Freeze: open links in new tabs'}
+          tabindex="-1"
+          onclick={(e) => {
+            e.stopPropagation();
+            tabs.freeze(tab.id, !tab.frozen);
+          }}><Icon name="snowflake" size={13} /></button
+        >
         <button
           class="app-sidebar-tab-close"
           aria-label="Close {shown.title}"
@@ -313,6 +349,40 @@
   </div>
 {/snippet}
 
+<!-- A section of the hidden sidebar (ATM-893): the same rows as `section`'s, in the same boxes, each its icon only (its
+     project's mark, a dot for its badge); a click shows the tab -->
+{#snippet railSection(list: AppTab[], pinned: boolean)}
+  <div class="app-sidebar-section" class:pinned data-rail-section={pinned ? 'pinned' : 'open'}>
+    {#each list as tab (tab.id)}
+      {@const shown = shownOf(tab)}
+      {@const badge = tabBadge(tab.address, dashboard.projects)}
+      {@const color = colorOf(tab)}
+      <button
+        class="app-sidebar-tab app-sidebar-rail-item"
+        class:current={tab.id === appTabs.active}
+        aria-current={tab.id === appTabs.active ? 'page' : undefined}
+        aria-label={badge ? `${shown.title} (${badge} waiting for you)` : shown.title}
+        title={shown.title}
+        data-tab={tab.id}
+        style:--project-color={color}
+        onclick={() => tabs.select(tab.id)}
+      >
+        {#if color}<span class="app-sidebar-tab-mark" aria-hidden="true"></span>{/if}
+        <span class="app-sidebar-icon"><Icon name={shown.icon} size={16} /></span>
+        <span class="app-sidebar-name" aria-hidden="true">{shown.title}</span>
+        {#if badge}<span class="app-sidebar-badge" aria-hidden="true">{badge}</span>{/if}
+        <!-- The row's own buttons, unseen and without width: they give it the sidebar row's height -->
+        <span class="app-sidebar-tab-freeze" aria-hidden="true"><Icon name="snowflake" size={13} /></span>
+        <span class="app-sidebar-tab-close" aria-hidden="true"><Icon name="x" size={14} /></span>
+      </button>
+    {/each}
+    {#if pinned && list.length === 0}
+      <!-- Its line kept, as the sidebar's hint takes it -->
+      <p class="app-sidebar-empty" aria-hidden="true">Drag a tab here, or right-click it ▸ Pin</p>
+    {/if}
+  </div>
+{/snippet}
+
 <!-- The rail and the sidebar it shows: the pointer leaving both, or the focus, hides it again (ATM-771) -->
 <div
   class="app-sidebar-zone"
@@ -325,40 +395,42 @@
   onkeydown={onzonekeydown}
 >
   {#if !dashboard.sidebarOpen}
-    <!-- Hidden: a rail at the window's left edge, under the title bar, the tabs' icons in a column, pinned first -->
-    <nav class="app-sidebar-rail" id="app-sidebar-rail" aria-label="Sidebar, hidden: point at it to show it">
-      {#each [sections.pinned, sections.open] as list, at (at)}
-        {#if list.length}
-          <ul class="app-sidebar-rail-list" class:pinned={at === 0}>
-            {#each list as tab (tab.id)}
-              {@const shown = shownOf(tab)}
-              {@const badge = tabBadge(tab.address, dashboard.projects)}
-              <li>
-                <button
-                  class="app-sidebar-rail-item"
-                  class:current={tab.id === appTabs.active}
-                  aria-current={tab.id === appTabs.active ? 'page' : undefined}
-                  aria-label={badge ? `${shown.title} (${badge} waiting for you)` : shown.title}
-                  title={shown.title}
-                  data-tab={tab.id}
-                  style:--project-color={colorOf(tab)}
-                  onclick={() => tabs.select(tab.id)}
-                  ><Icon name={shown.icon} size={18} />{#if badge}<span class="app-sidebar-rail-badge">{badge}</span
-                    >{/if}</button
-                >
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      {/each}
-      <!-- The workspace shown, at the rail's bottom (ATM-843) -->
+    <!-- Hidden: the sidebar itself, its labels hidden, row for row (ATM-893): New Tab as +, Pinned as P, Open as O,
+         each tab's icon on its row's line, so showing the sidebar (the toggle, or a hover) moves no row up or down.
+         From the window's top, as the sidebar: its top strip under the title bar, which keeps the window's width -->
+    <nav
+      class="app-sidebar collapsed"
+      id="app-sidebar-rail"
+      aria-label="Sidebar, hidden: point at it to show it"
+      bind:this={railEl}
+    >
+      <div class="app-sidebar-top" aria-hidden="true"></div>
+      <button class="app-sidebar-item app-sidebar-new" title="New Tab" aria-label="New Tab" onclick={() => tabs.open()}
+        ><span class="app-sidebar-icon"><Icon name="plus" size={16} /></span><span
+          class="app-sidebar-name"
+          aria-hidden="true">New Tab</span
+        ></button
+      >
+      <h2 class="app-sidebar-heading" title="Pinned" aria-label="Pinned"><span aria-hidden="true">P</span></h2>
+      {@render railSection(sections.pinned, true)}
+      <h2 class="app-sidebar-heading open" title="Open" aria-label="Open"><span aria-hidden="true">O</span></h2>
+      {@render railSection(sections.open, false)}
+      <!-- The workspace shown, at its bottom (ATM-843) -->
       <span class="app-sidebar-rail-workspace" id="app-sidebar-rail-workspace" title={workspaceName(currentWorkspace)}
         ><WorkspaceMark workspace={currentWorkspace} size={22} /></span
       >
     </nav>
   {/if}
   {#if dashboard.sidebarOpen || peeking}
-    <nav class="app-sidebar" class:peeking id="app-sidebar" aria-label="Tabs" style:width="{width}px" {onwheel}>
+    <nav
+      class="app-sidebar"
+      class:peeking
+      id="app-sidebar"
+      aria-label="Tabs"
+      style:width="{width}px"
+      {onwheel}
+      bind:this={sidebarEl}
+    >
       <!-- Its top strip, the title bar's height (T-535): room for macOS's traffic lights, then the sidebar button,
            Back and Forward (Hakan, ATM-833); its free space drags the window, as the title bar's does -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -421,75 +493,77 @@
     /* Over the title bar too (its z-index is 50), as the sidebar is a column of the window's full height */
     z-index: 60;
   }
-  /* Hidden: a thin rail at the window's left edge, under the title bar (which keeps the window's width), the icons in
-     a column */
-  .app-sidebar-rail {
-    align-items: center;
-    background: var(--surface2);
-    border-right: 1px solid var(--border);
-    bottom: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    left: 0;
-    overflow-y: auto;
-    padding: var(--space-3) 0;
-    position: fixed;
-    top: 40px;
+  /* Hidden (ATM-771, ATM-893): the sidebar itself, 44 px wide, its labels hidden. Every row keeps the box it has in
+     the sidebar (the same paddings, the same line, the label still in it, unseen), so each sits at the same height:
+     showing the sidebar moves nothing up or down. Its top strip is under the title bar, which keeps the window's width */
+  .app-sidebar.collapsed {
+    overflow: hidden;
+    padding-left: var(--space-1);
+    padding-right: var(--space-1);
     width: 44px;
-    z-index: 30;
   }
-  .app-sidebar-rail-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    list-style: none;
-    margin: 0;
-    padding: 0;
+  .app-sidebar.collapsed .app-sidebar-item,
+  .app-sidebar.collapsed .app-sidebar-tab {
+    gap: 0;
+    grid-template-columns: auto 0;
+    justify-content: center;
+    padding-left: var(--space-2);
+    padding-right: var(--space-2);
   }
-  /* The line between the pinned tabs' icons and the open ones' */
-  .app-sidebar-rail-list.pinned {
-    border-bottom: 1px solid var(--border);
-    padding-bottom: var(--space-3);
+  /* The icon in the first cell; the label and the row's buttons in the second, together: unseen, without width, still
+     giving the row its line and its height */
+  .app-sidebar.collapsed .app-sidebar-icon {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .app-sidebar.collapsed :is(.app-sidebar-name, .app-sidebar-tab-freeze, .app-sidebar-tab-close) {
+    grid-column: 2;
+    grid-row: 1;
+    overflow: hidden;
+    padding-left: 0;
+    padding-right: 0;
+    visibility: hidden;
+    width: 0;
+  }
+  /* The headings' P and O: the same line as Pinned and Open, centered */
+  .app-sidebar.collapsed .app-sidebar-heading {
+    margin-left: 0;
+    margin-right: 0;
+    text-align: center;
+  }
+  /* The empty Pinned's hint: its one line kept, unseen */
+  .app-sidebar.collapsed .app-sidebar-empty {
+    overflow: hidden;
+    visibility: hidden;
+    white-space: nowrap;
+  }
+  .app-sidebar.collapsed .app-sidebar-section {
+    scrollbar-width: none;
   }
   .app-sidebar-rail-item {
-    align-items: center;
-    background: none;
-    border: none;
-    border-left: 2px solid var(--project-color, transparent);
-    border-radius: var(--radius-md);
-    color: var(--text-muted);
-    display: inline-flex;
-    justify-content: center;
-    padding: var(--space-2);
-    position: relative;
+    width: 100%;
   }
-  .app-sidebar-rail-item:hover,
   .app-sidebar-rail-item.current {
     background: var(--surface);
   }
-  .app-sidebar-rail-item.current {
-    color: var(--accent);
+  /* Its badge: a dot on the icon's corner */
+  .app-sidebar.collapsed .app-sidebar-badge {
+    font-size: 0;
+    grid-column: auto;
+    height: 8px;
+    padding: 0;
+    position: absolute;
+    right: var(--space-1);
+    top: var(--space-1);
+    width: 8px;
   }
-  /* The workspace shown, at the rail's bottom (ATM-843) */
+  /* The workspace shown, at its bottom (ATM-843) */
   .app-sidebar-rail-workspace {
+    align-self: center;
     border-top: 1px solid var(--border);
     display: inline-flex;
     margin-top: auto;
     padding-top: var(--space-3);
-  }
-  /* Its badge on the icon's corner */
-  .app-sidebar-rail-badge {
-    background: var(--accent);
-    border-radius: var(--radius-pill);
-    color: var(--on-accent);
-    font-size: var(--text-2xs);
-    font-weight: 600;
-    line-height: 1.4;
-    padding: 0 var(--space-1);
-    position: absolute;
-    right: calc(-1 * var(--space-1));
-    top: calc(-1 * var(--space-1));
   }
   /* Its top strip: the title bar's height and color, the buttons on its middle line */
   .app-sidebar-top {
@@ -544,7 +618,11 @@
     color: var(--text-muted);
     font-size: var(--text-xs);
     margin: 0;
+    overflow: hidden;
     padding: var(--space-2) var(--space-3);
+    /* One line, whatever the width, as the hidden sidebar keeps it (ATM-893) */
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .app-sidebar-item,
   .app-sidebar-tab {
@@ -568,6 +646,8 @@
   .app-sidebar-tab {
     cursor: default;
     user-select: none;
+    /* The icon, the name, the badge, the snowflake (ATM-890), × */
+    grid-template-columns: auto 1fr auto auto auto;
   }
   /* The tab's button covers the row; what is drawn over it lets clicks through to it, but ×, which is its own */
   .app-sidebar-tab-select {
@@ -582,10 +662,11 @@
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
-  .app-sidebar-tab > :not(.app-sidebar-tab-select, .app-sidebar-tab-close) {
+  .app-sidebar-tab > :not(.app-sidebar-tab-select, .app-sidebar-tab-close, .app-sidebar-tab-freeze) {
     pointer-events: none;
   }
-  .app-sidebar-tab-close {
+  .app-sidebar-tab-close,
+  .app-sidebar-tab-freeze {
     position: relative;
   }
   .app-sidebar-item:hover,
@@ -649,25 +730,35 @@
     color: var(--on-accent);
     font-size: var(--text-2xs);
     font-weight: 600;
+    grid-column: 3;
     padding: 0 var(--space-2);
   }
   /* × on hover (and on the row shown, which is where the keyboard is) */
-  .app-sidebar-tab-close {
+  .app-sidebar-tab-close,
+  .app-sidebar-tab-freeze {
     align-items: center;
     background: none;
     border: none;
     border-radius: var(--radius-sm);
     color: var(--text-muted);
     display: inline-flex;
-    grid-column: 4;
+    grid-column: 5;
     padding: var(--space-1);
     visibility: hidden;
   }
-  .app-sidebar-tab:hover .app-sidebar-tab-close,
-  .app-sidebar-tab:focus-within .app-sidebar-tab-close {
+  .app-sidebar-tab-freeze {
+    grid-column: 4;
+  }
+  .app-sidebar-tab:hover :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze),
+  .app-sidebar-tab:focus-within :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze),
+  .app-sidebar-tab-freeze.on {
     visibility: visible;
   }
-  .app-sidebar-tab-close:hover {
+  .app-sidebar-tab-freeze.on {
+    color: var(--accent);
+  }
+  .app-sidebar-tab-close:hover,
+  .app-sidebar-tab-freeze:hover {
     background: var(--surface2);
     color: var(--text);
   }

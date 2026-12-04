@@ -233,12 +233,28 @@ describe('the hidden sidebar’s rail (ATM-771, ATM-807)', () => {
   const railItems = (container: HTMLElement) =>
     [...container.querySelectorAll<HTMLElement>('.app-sidebar-rail-item')].map((b) => b.getAttribute('title'));
 
-  it('hidden: a rail of the tabs’ icons, pinned first, with their badges and no labels; the page leaves its room', () => {
+  it('hidden: the sidebar’s rows, its labels hidden (ATM-893): +, P, the pinned tabs, O, the open ones; the page leaves its room', () => {
     const { container } = render(Sidebar);
     expect(container.querySelector('#app-sidebar')).toBeNull();
     expect(railItems(container)).toEqual(['ALP - Code Reviews', 'ALP - Tasks']);
-    const icons = [...rail(container)!.querySelectorAll('.app-sidebar-rail-list')].map((l) => l.textContent);
-    expect(icons.join('').replace(/\d/g, '').trim()).toBe('');
+    // In the sidebar's order and boxes: New Tab as +, the headings as P and O, each section's rows
+    const parts = [
+      ...rail(container)!.querySelectorAll<HTMLElement>('.app-sidebar-new, .app-sidebar-heading, .app-sidebar-tab'),
+    ].map((el) => el.getAttribute('aria-label'));
+    expect(parts).toEqual([
+      'New Tab',
+      'Pinned',
+      expect.stringMatching(/^ALP - /),
+      'Open',
+      expect.stringMatching(/^ALP - /),
+    ]);
+    expect([...rail(container)!.querySelectorAll('.app-sidebar-heading')].map((h) => h.textContent)).toEqual([
+      'P',
+      'O',
+    ]);
+    // The labels are there, for each row's line, but hidden
+    for (const name of rail(container)!.querySelectorAll('.app-sidebar-name'))
+      expect(name).toHaveAttribute('aria-hidden', 'true');
     // The workspace shown, at its bottom (ATM-843)
     const workspace = container.querySelector('#app-sidebar-rail-workspace')!;
     expect(workspace).toHaveAttribute('title', 'default');
@@ -248,6 +264,20 @@ describe('the hidden sidebar’s rail (ATM-771, ATM-807)', () => {
     expect(reviews).toHaveAttribute('aria-current', 'page');
     expect(document.documentElement.style.getPropertyValue('--sidebar-offset')).toBe('0px');
     expect(document.documentElement.style.getPropertyValue('--sidebar-rail')).toBe('44px');
+  });
+
+  it('the rail’s rows are the sidebar’s, in its order (ATM-893): the same tabs, pinned then open', () => {
+    dashboard.sidebarOpen = true;
+    const shown = render(Sidebar);
+    const rows = [...shown.container.querySelectorAll<HTMLElement>('#app-sidebar .app-sidebar-tab')].map(
+      (r) => r.dataset.tab,
+    );
+    shown.unmount();
+    dashboard.sidebarOpen = false;
+    const { container } = render(Sidebar);
+    expect([...rail(container)!.querySelectorAll<HTMLElement>('.app-sidebar-tab')].map((r) => r.dataset.tab)).toEqual(
+      rows,
+    );
   });
 
   it('a click on an icon shows its tab', async () => {

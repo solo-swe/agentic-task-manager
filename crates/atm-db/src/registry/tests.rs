@@ -519,31 +519,35 @@ fn a_workspaces_look_is_set_cleared_and_checked() {
     work.create().unwrap();
     assert!(work.look().is_empty(), "none until set");
     let look = work
-        .edit_look(Some("Work"), Some("💼"), Some("blue"))
+        .edit_look(Some("Work"), Some("briefcase"), Some("blue"))
         .unwrap();
     assert_eq!(
         Value::Object(look),
-        json!({"name": "Work", "icon": "💼", "color": "blue"})
+        json!({"name": "Work", "icon": "briefcase", "color": "blue"})
     );
     // One field changed, the others kept; its projects kept too
     let project = a_project(home, "atm");
     work.add_project(Some(&project), home).unwrap();
-    work.edit_look(None, Some("🧪"), None).unwrap();
+    work.edit_look(None, Some("flask-conical"), None).unwrap();
     assert_eq!(
         Value::Object(work.look()),
-        json!({"name": "Work", "icon": "🧪", "color": "blue"})
+        json!({"name": "Work", "icon": "flask-conical", "color": "blue"})
     );
     assert_eq!(work.entries().len(), 1);
     // Empty clears
     work.edit_look(Some(""), None, Some("")).unwrap();
-    assert_eq!(Value::Object(work.look()), json!({"icon": "🧪"}));
-    // Flags, joined emoji and a skin tone are one emoji each
-    for icon in ["🇹🇷", "👩‍💻", "👍🏽", "❤️"] {
-        work.edit_look(None, Some(icon), None).unwrap();
-    }
-    // Refused, nothing written
-    for icon in ["W", "ab", "💼 x", " ", "💼💼💼💼💼💼💼💼💼💼💼", "\u{7}"]
-    {
+    assert_eq!(Value::Object(work.look()), json!({"icon": "flask-conical"}));
+    work.edit_look(None, Some("heart"), None).unwrap();
+    // Refused, nothing written (ATM-885): only the workspace icons, Lucide's names; an emoji is none
+    for icon in [
+        "W",
+        "Heart",
+        "alarm-clock-off",
+        "💼",
+        "heart x",
+        " ",
+        "\u{7}",
+    ] {
         assert!(
             matches!(
                 work.edit_look(None, Some(icon), None),
@@ -565,7 +569,17 @@ fn a_workspaces_look_is_set_cleared_and_checked() {
             "{name:?}"
         );
     }
-    assert_eq!(Value::Object(work.look()), json!({"icon": "❤️"}));
+    assert_eq!(Value::Object(work.look()), json!({"icon": "heart"}));
+    // An emoji kept from before ATM-885 isn't given: the workspace shows its initial
+    let file = home.join(WORKSPACES_DIR).join("work.json");
+    let mut kept: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    kept["icon"] = json!("💼");
+    std::fs::write(&file, kept.to_string()).unwrap();
+    assert_eq!(Value::Object(work.look()), json!({}));
+    // Clearing it still clears it
+    work.edit_look(None, Some(""), None).unwrap();
+    let after: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert!(after.get("icon").is_none());
     // default's name is its own to change; an unknown workspace isn't there
     FileRegistry::at(home)
         .edit_look(Some("Everything"), None, None)

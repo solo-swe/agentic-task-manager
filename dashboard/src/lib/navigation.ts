@@ -73,13 +73,30 @@ export interface TabHistory {
   go(delta: number): HistoryEntry | null;
   canGo(delta: number): boolean;
   entry(): HistoryEntry | null;
+  /** The active tab's ID */
+  readonly active?: string;
 }
 
 let tabHistory: TabHistory | null = null;
 
+/** The tab shown: the app's active tab's ID; '' in the browser, whose own tab is the page (ATM-894: each tab its own
+ * filters, search and options) */
+export function currentTab(): string {
+  return tabHistory?.active ?? '';
+}
+
 /** In the app: navigate, Back and Forward go through the active tab's history (ATM-694) */
 export function useTabHistory(next: TabHistory | null) {
   tabHistory = next;
+}
+
+/** What may take a step elsewhere instead (ATM-890: a frozen tab opens it in a new tab); true when it did */
+type Elsewhere = (address: string, from: string) => boolean;
+let elsewhere: Elsewhere | null = null;
+
+/** In the app: each step (not a change in place) is first offered to `take`, which opens it elsewhere or leaves it */
+export function useElsewhere(take: Elsewhere | null) {
+  elsewhere = take;
 }
 
 /** The most scrolled elements an entry remembers */
@@ -169,6 +186,8 @@ export function navigate(
   { replace = false, fresh = false, state = {} }: { replace?: boolean; fresh?: boolean; state?: EntryState } = {},
 ) {
   if (address === currentAddress() && !replace) return;
+  // A step out of a frozen tab (ATM-890) opens in a new tab instead; a change in place stays
+  if (!replace && !fresh && elsewhere?.(address, currentAddress())) return;
   const { atmFrom, atmSteps, atmPrev } = router.state();
   const where: EntryState = fresh
     ? {}

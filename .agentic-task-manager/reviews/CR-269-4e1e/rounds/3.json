@@ -1,0 +1,55 @@
+{
+  "number": 3,
+  "kind": {
+    "kind": "commits",
+    "base": "f512e976c96da3cd41377c3047e23d34fece9a9d",
+    "head": "8b2e70b0ff9d102632feacb23911ead995ffc16c",
+    "commits": [
+      "8b2e70b0ff9d102632feacb23911ead995ffc16c"
+    ]
+  },
+  "files": [
+    {
+      "path": "dashboard/src/lib/frozen.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/navigation.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/progress/ProgressWidget.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/state.svelte.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/routes/+layout.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/app.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/navigation.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/help.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-12-04T06:58:25Z"
+}

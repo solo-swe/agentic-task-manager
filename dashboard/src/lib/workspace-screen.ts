@@ -31,13 +31,6 @@ export function draftProblem(name: string, workspaces: readonly WorkspaceEntry[]
   return null;
 }
 
-/** The icons a workspace's mark can be picked from, one click each (its initial is the mark without one) */
-export const WORKSPACE_ICONS = [
-  '💼', '🏠', '🧪', '🚀', '📚', '🎨', '🔧', '🌱',
-  '🔬', '🎮', '🎵', '📦', '🧭', '⭐', '🔥', '💡',
-  '🏢', '🧩', '📝', '🌍', '🐛', '🎯', '📁', '🤖',
-] as const; // prettier-ignore
-
 /** The color a new workspace is suggested: the first no workspace has, else the first */
 export function firstUnusedColor(workspaces: readonly WorkspaceEntry[]): string {
   const used = new Set(workspaces.map((w) => w.color));

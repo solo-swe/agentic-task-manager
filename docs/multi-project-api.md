@@ -342,7 +342,11 @@ text the page reads, never a file it looks up.
 | `/w/<w>`, `/w/<w>/…` | any of the above in workspace `<w>` (§2.8, T-457): `/w/<w>` its landing page. Without `/w/<w>`, `default`'s; `/` itself opens the workspace opened last |
 
 What is open over a page is in the query: `?task=T-1` a task's details, `?doc=docs/x.md:L40` (or `#heading`, encoded) a
-document in the viewer, `?sprint=active` the Sprint filter. Settings, Help, What's new and About are the app's own,
+document in the viewer. So are a project's filters and search (ATM-894, `filter-params.ts`), on the pages they apply to
+(Overview, Board, List, Dependencies, Progress, Agents), one parameter per value: `?sprint=active` the Sprint filter
+(T-323: `active`, `backlog`, a sprint's name, `all`), `release`, `component`, `type`, `status`, `priority`, `stage`,
+`label` and `agent` the others (`?status=in_review&status=blocked`), `q` the search. They are the tab's: each tab its
+own, Back walks them, a link carries them; a step to another page leaves them behind. Settings, Help, What's new and About are the app's own,
 above every tab, in no address (ATM-697); an older address's `?about` or `?help` opens its dialog and leaves the
 address. The server ignores the query. The paths are atm-api's `pages.rs` (and `PAGE_PATH` in
 `dashboard/src/lib/address.ts`): a tab is lowercase letters, nothing deeper than a tab but a review under `reviews`
@@ -468,7 +472,7 @@ that copy (or nobody yet).
 | `PATCH reviews/<CR>/comments/<c>` | `{body}` or `{resolved}` | one's own text, or a top-level comment's box (`edit`, `resolve`) | `200`, `{review, comment}` |
 | `POST reviews/<CR>/comments/<c>/replies` | `{body}` | a reply (`reply`) | `201`, `{review, comment, reply_to}` |
 | `POST reviews/<CR>/pokes` | `{body?}` | a poke (`poke`, ATM-611): the user's nudge on the whole review, which its agent hears through its watch (`kind: "poke"`) and answers; never open; refused for an agent and on an ended review | `201`, `{review, poke}` |
-| `POST reviews/<CR>/drafts` | a comment's `{path?, lines?, side?, quote?, round?, body}`, or `{reply_to, body}` | a draft of the user's (`draft add`, ATM-612), kept in their state folder, never in the repository; sent with their next decision; refused for an agent and on an ended review | `201`, the draft: `{id: d1, at, body, kind: comment\|reply, …}` |
+| `POST reviews/<CR>/drafts` | a comment's `{path?, lines?, side?, quote?, round?, body}`, or `{reply_to, body}`; either with `unfinished?` | a draft of the user's (`draft add`, ATM-612), kept in their state folder, never in the repository; sent with their next decision; refused for an agent and on an ended review. `unfinished: true` (ATM-883): what a comment or reply box held as it was typed, kept so leaving the page never loses it; never sent with a decision, counted, or in an approval's way; the page opens its box again with it, and removes it once the box is sent, added to the review or canceled | `201`, the draft: `{id: d1, at, body, kind: comment\|reply, unfinished?, …}` |
 | `PATCH reviews/<CR>/drafts/<d>` | `{body}` | a draft's text (`draft edit`) | `200`, the draft |
 | `DELETE reviews/<CR>/drafts/<d>` | `{}` | a draft thrown away (`draft remove`) | `200`, `{review, draft, removed}` |
 
@@ -708,7 +712,9 @@ into the `default` workspace (ADR-003 §1).
 - An unreadable file is renamed to `default.json.damaged-<UTC time, e.g. 20261025T215138Z>` and replaced by an empty
   registry.
 - Every workspace's file (`workspaces/<id>.json`, `default.json` too) may say how it looks (ATM-839): `name` (its
-  name as shown, 1 to 64 characters; the ID stays), `icon` (one emoji) and `color` (`green`, `blue`, `purple`,
+  name as shown, 1 to 64 characters; the ID stays), `icon` (one of the workspace icons, Lucide's names in
+  `crates/atm-common/schema/workspace-icons.json`, ATM-885; an icon not among them, an emoji from before, isn't given
+  and the workspace shows its initial) and `color` (`green`, `blue`, `purple`,
   `orange`, `pink`, `cyan`, `yellow` or `red`, the projects' palette), each only when set (`atm workspace edit`).
 - **`workspaces/.order.json`** is the workspaces' order (`{"version": 1, "order": [ids]}`, `atm workspace move`); its
   name starts with `.`, so it is never a workspace. A workspace it doesn't list follows those it does; a rename keeps

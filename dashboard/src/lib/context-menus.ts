@@ -20,6 +20,9 @@ export type MenuTarget =
   /** A project where it is listed (New Tab's chooser, All projects' cards and chips: `data-project-menu`), by its ID
    * (ATM-845) */
   | { kind: 'project'; id: string }
+  /** A workspace's mark in the sidebar's switcher, or its entry in the switcher's `⋯` (`data-workspace-menu`), by its
+   * ID (ATM-884) */
+  | { kind: 'workspace'; id: string }
   /** Anywhere else */
   | { kind: 'page' };
 
@@ -30,6 +33,9 @@ export const TAB_ID_PREFIX = 'app-tab-';
 export function menuTargetAt(target: Element | null, address: string, selected = ''): MenuTarget {
   if (target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'))
     return { kind: 'text' };
+  // A workspace's mark or entry (ATM-884), before any selection: WebKit selects the word a right-click lands on
+  const workspace = target?.closest<HTMLElement>('[data-workspace-menu]')?.dataset.workspaceMenu;
+  if (workspace) return { kind: 'workspace', id: workspace };
   // A project's button (New Tab's row, a chip): WebKit selects the word a right-click lands on, which isn't a
   // selection the user made
   const button = target?.closest('button');
@@ -71,10 +77,17 @@ export interface MenuDeps {
   closeTab(id: string): void;
   /** A new window at `address`; whether it opened */
   openWindow(address: string): Promise<boolean>;
-  /** Pin tab `id`, or unpin it (ATM-807, ATM-808): in the app, in either layout */
+  /** Whether the app shows the tab-focused layout: only there a tab can be pinned, frozen or duplicated; project-focused
+   * keeps roughly one tab per project (ATM-892, docs/tab-focused-layout-design.md §4) */
+  tabFocused?(): boolean;
+  /** Pin tab `id`, or unpin it (ATM-807, ATM-808): tab-focused only */
   pinTab?(id: string, pinned: boolean): void;
+  /** Freeze tab `id`, or unfreeze it (ATM-890): frozen, its links open in new tabs */
+  freezeTab?(id: string, frozen: boolean): void;
   /** Project `id`'s workspace items: Add to, Move to, Remove from (ATM-845, workspaces/project-menu.ts) */
   projectItems?(id: string): MenuItem[];
+  /** Workspace `id`'s items: Edit, Move left / right, Delete (ATM-884, workspaces/workspace-menu.ts) */
+  workspaceItems?(id: string): MenuItem[];
   copy(text: string): Promise<void>;
   canGo(delta: -1 | 1): boolean;
   back(): void;
@@ -125,9 +138,11 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
       const tabs = deps.tabs();
       const tab = tabs.find((t) => t.id === target.id);
       if (!tab) return [];
-      // Close Other Tabs leaves the pinned ones, as browsers do
-      const others = tabs.filter((t) => t.id !== tab.id && !t.pinned);
-      const { pinTab } = deps;
+      // Project-focused (ATM-892): no pinning, freezing or duplicating; the pinned tabs are ordinary tabs there
+      const tabFocused = deps.tabFocused?.() ?? true;
+      // Close Other Tabs leaves the pinned ones, as browsers do (tab-focused)
+      const others = tabs.filter((t) => t.id !== tab.id && !(tabFocused && t.pinned));
+      const { pinTab, freezeTab } = tabFocused ? deps : {};
       const pinning: MenuItem[] = pinTab
         ? [
             tab.pinned
@@ -135,10 +150,19 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
               : { id: 'pin', label: 'Pin', run: () => pinTab(tab.id, true) },
           ]
         : [];
+      // ATM-890: a frozen tab stays as it is, its links opening in new tabs
+      const freezing: MenuItem[] = freezeTab
+        ? [
+            tab.frozen
+              ? { id: 'unfreeze', label: 'Unfreeze', run: () => freezeTab(tab.id, false) }
+              : { id: 'freeze', label: 'Freeze', run: () => freezeTab(tab.id, true) },
+          ]
+        : [];
       return [
         ...pinning,
+        ...freezing,
         { id: 'new-tab', label: 'New Tab', run: () => deps.openTab() },
-        { id: 'duplicate', label: 'Duplicate', run: () => deps.openTab(tab.address) },
+        ...(tabFocused ? [{ id: 'duplicate', label: 'Duplicate', run: () => deps.openTab(tab.address) }] : []),
         {
           id: 'to-window',
           label: 'Move to New Window',
@@ -161,6 +185,10 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
     }
     case 'project': {
       const items = deps.projectItems?.(target.id) ?? [];
+      return items.length ? items : pageItems(deps);
+    }
+    case 'workspace': {
+      const items = deps.workspaceItems?.(target.id) ?? [];
       return items.length ? items : pageItems(deps);
     }
     case 'page':

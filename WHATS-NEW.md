@@ -2,6 +2,15 @@
 
 The short version, for people using atm. The full list of changes, for developers, is in CHANGELOG.md.
 
+## [0.48.0] - 2026-12-04
+
+- What you write in a review is kept as you type, so a comment is never lost, even if you close the tab.
+- Each tab keeps its own filters and search, and a copied link opens with them. Filters no longer come back after a restart: tell us if you miss that.
+- Reopen a tab you closed with ⇧⌘T, and freeze a tab to keep it where it is: its links open in new tabs.
+- In the project-focused layout, a project's links stay in its own tab instead of opening more tabs.
+- The hidden sidebar keeps every tab in place, so showing it never moves what you were about to click.
+- Updates arrive as one slim line at the bottom, with an Update button and a What's new link.
+
 ## [0.47.0] - 2026-12-02
 
 - Workspaces in the app: give each one an icon and a color, and switch with a click on the sidebar or the Workspaces menu.

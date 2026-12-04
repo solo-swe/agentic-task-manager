@@ -17,7 +17,7 @@ vi.mock('../../src/lib/workspaces/switcher', async (actual) => ({
   waitingIn: vi.fn(async (id: string) => waiting.counts[id] ?? 0),
 }));
 
-const WORK: WorkspaceEntry = { id: 'work', projects: 4, name: 'Work', icon: '💼', color: 'blue' };
+const WORK: WorkspaceEntry = { id: 'work', projects: 4, name: 'Work', icon: 'briefcase', color: 'blue' };
 const HOME: WorkspaceEntry = { id: 'home', projects: 1, name: 'Home', color: 'green' };
 /** The switcher, with room for `places` marks */
 const show = (places = 8) => render(WorkspaceSwitcher, { width: places * MARK_STEP });
@@ -51,10 +51,12 @@ describe('WorkspaceSwitcher', () => {
     expect(container.querySelector('#sidebar-workspace-new')).not.toBeNull();
   });
 
-  it('a mark is its emoji, or its name’s initial on its color', () => {
+  it('a mark is its icon, drawn in its color (ATM-885), or its name’s initial on its color', () => {
     const { container } = show();
     const mark = (id: string) => container.querySelector(`.sidebar-workspace[data-id="${id}"] .workspace-mark`)!;
-    expect(mark('work')).toHaveTextContent('💼');
+    expect(mark('work')).toHaveAttribute('data-icon', 'briefcase');
+    expect(mark('work').querySelector('svg')).toHaveAttribute('stroke', 'currentColor');
+    expect(mark('work')).toHaveAttribute('style', expect.stringContaining('--mark-color: var(--accent)'));
     expect(mark('home')).toHaveTextContent('H');
     expect(mark('home')).toHaveAttribute('data-color', 'green');
     expect(mark('default')).toHaveTextContent('D');
@@ -123,55 +125,32 @@ describe('WorkspaceSwitcher', () => {
     expect(mark('home').querySelector('.sidebar-workspace-dot')).not.toBeNull();
   });
 
-  /** Right-click workspace `id`'s mark: the menu's items */
-  async function rightClick(container: HTMLElement, id: string) {
-    await fireEvent.contextMenu(container.querySelector(`.sidebar-workspace[data-id="${id}"]`)!);
-    return await waitFor(() => {
-      const items = [...document.querySelectorAll<HTMLElement>('#sidebar-workspace-menu .workspace-option')];
-      expect(items.length).toBeGreaterThan(0);
-      return items;
-    });
-  }
-  const labels = (items: HTMLElement[]) =>
-    items.map((i) => `${i.textContent}${i.hasAttribute('data-disabled') ? ' (off)' : ''}`);
-
-  it('right-click: Edit, Move left / right (off at the ends), Delete; default has no Delete', async () => {
-    const { container } = show();
-    expect(labels(await rightClick(container, 'home'))).toEqual([
-      'Edit workspace…',
-      'Move left',
-      'Move right (off)',
-      'Delete workspace…',
-    ]);
+  // ATM-884: a right-click is the app's own menu's, which finds the workspace by `data-workspace-menu`
+  it('each mark, and each workspace in ⋯, names its workspace for the app’s right-click menu; it has no menu of its own', async () => {
+    const { container } = show(3);
+    const named = [...container.querySelectorAll<HTMLElement>('[data-workspace-menu]')].map(
+      (m) => m.dataset.workspaceMenu,
+    );
+    expect(named).toEqual(['work']);
+    await fireEvent.click(container.querySelector('#sidebar-workspace-more')!);
+    await waitFor(() =>
+      expect(
+        [...document.querySelectorAll<HTMLElement>('#sidebar-workspace-more-menu [data-workspace-menu]')].map(
+          (m) => m.dataset.workspaceMenu,
+        ),
+      ).toEqual(['default', 'home']),
+    );
     await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    await waitFor(() => expect(document.querySelector('#sidebar-workspace-menu')).toBeNull());
-    expect(labels(await rightClick(container, 'default'))).toEqual([
-      'Edit workspace…',
-      'Move left (off)',
-      'Move right',
-    ]);
+    const right = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    container.querySelector('.sidebar-workspace[data-id="work"]')!.dispatchEvent(right);
+    expect(right.defaultPrevented).toBe(false);
+    expect(document.querySelector('#sidebar-workspace-menu')).toBeNull();
   });
 
-  it('right-click’s items: the screen on it, a move a place along, the screen asking to delete it', async () => {
-    const { container } = show();
-    const choose = async (id: string, item: string) => {
-      const items = await rightClick(container, id);
-      await fireEvent.click(items.find((i) => i.dataset.item === item)!);
-    };
-    await choose('home', 'edit');
-    expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=home');
-    await choose('home', 'left');
-    await waitFor(() => expect(api.editWorkspace).toHaveBeenCalledWith('home', { order: { before: 'work' } }));
-    expect(dashboard.reloadWorkspaces).toHaveBeenCalled();
-    await choose('work', 'delete');
-    expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=work&delete');
-  });
-
-  it('a move refused says why', async () => {
-    api.editWorkspace.mockResolvedValueOnce({ ok: false, message: 'locked' } as never);
-    const { container } = show();
-    const items = await rightClick(container, 'work');
-    await fireEvent.click(items.find((i) => i.dataset.item === 'right')!);
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('locked'));
+  it('a workspace change refused (a move from the menu) says why under the row', async () => {
+    dashboard.workspaceNotice = 'locked';
+    show();
+    expect(screen.getByRole('alert')).toHaveTextContent('locked');
+    dashboard.workspaceNotice = null;
   });
 });

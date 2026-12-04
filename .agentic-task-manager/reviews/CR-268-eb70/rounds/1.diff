@@ -1,0 +1,445 @@
+diff --git a/app/src-tauri/src/menu.rs b/app/src-tauri/src/menu.rs
+index 2a4a708b..9693a334 100644
+--- a/app/src-tauri/src/menu.rs
++++ b/app/src-tauri/src/menu.rs
+@@ -34,6 +34,8 @@ pub enum MenuAction {
+     NewTab,
+     NewWindow,
+     CloseTab,
++    /// The tab closed last in the window's workspace, opened again (ATM-889)
++    ReopenClosedTab,
+     CopyLink,
+     Find,
+     ShowGraph,
+@@ -71,7 +73,7 @@ pub enum MenuAction {
+ }
+ 
+ /// The actions without an ID, every one of them (the tests check each has an item).
+-pub const ACTIONS: [MenuAction; 33] = [
++pub const ACTIONS: [MenuAction; 34] = [
+     MenuAction::About,
+     MenuAction::CheckForUpdates,
+     MenuAction::Settings,
+@@ -79,6 +81,7 @@ pub const ACTIONS: [MenuAction; 33] = [
+     MenuAction::NewTab,
+     MenuAction::NewWindow,
+     MenuAction::CloseTab,
++    MenuAction::ReopenClosedTab,
+     MenuAction::CopyLink,
+     MenuAction::Find,
+     MenuAction::ShowGraph,
+@@ -288,6 +291,11 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
+         item(A::NewTab, "New Tab", Some("CmdOrCtrl+T")),
+         item(A::NewWindow, "New Window", Some("CmdOrCtrl+N")),
+         item(A::CloseTab, "Close Tab", Some("CmdOrCtrl+W")),
++        item(
++            A::ReopenClosedTab,
++            "Reopen Closed Tab",
++            Some("CmdOrCtrl+Shift+T"),
++        ),
+         MenuEntry::Separator,
+         item(
+             A::CopyLink,
+diff --git a/dashboard/src/lib/api/menu.ts b/dashboard/src/lib/api/menu.ts
+index 85177afc..805cda46 100644
+--- a/dashboard/src/lib/api/menu.ts
++++ b/dashboard/src/lib/api/menu.ts
+@@ -14,6 +14,8 @@ export type MenuAction =
+         | 'new_tab'
+         | 'new_window'
+         | 'close_tab'
++        // ATM-889: the tab closed last, opened again (⇧⌘T)
++        | 'reopen_closed_tab'
+         | 'copy_link'
+         | 'find'
+         | 'show_graph'
+diff --git a/dashboard/src/lib/app-tabs.svelte.ts b/dashboard/src/lib/app-tabs.svelte.ts
+index 020bec95..ac8efdd5 100644
+--- a/dashboard/src/lib/app-tabs.svelte.ts
++++ b/dashboard/src/lib/app-tabs.svelte.ts
+@@ -61,6 +61,16 @@ function pinnedFirst(tabs: AppTab[]): AppTab[] {
+ /** How many entries a tab's history keeps: the oldest go first */
+ const HISTORY_LIMIT = 50;
+ 
++/** How many closed tabs each workspace keeps to reopen (ATM-889): the oldest go first */
++export const CLOSED_LIMIT = 25;
++
++/** A tab closed, to reopen (ATM-889): the tab as it was (its address, its history, pinned or not), and the tab it was
++ * before in the list, to go back there */
++interface ClosedTab {
++  tab: AppTab;
++  before: string | null;
++}
++
+ /** Where the tabs are kept over a reload */
+ const STORE = 'atm-app-tabs';
+ 
+@@ -90,6 +100,9 @@ export class AppTabs implements TabHistory {
+   #reported: Record<string, string> = {};
+   /** Told when a workspace's pinned tabs change here (their addresses, in order), for the app to share them */
+   #onPins: ((workspace: string, addresses: string[]) => void) | null = null;
++  /** The tabs closed in this window, the latest last (ATM-889): each workspace's last CLOSED_LIMIT, kept over a reload,
++   * not over a quit */
++  closed = $state<ClosedTab[]>([]);
+ 
+   constructor(storage: Storage | null = null) {
+     this.#storage = storage;
+@@ -138,12 +151,22 @@ export class AppTabs implements TabHistory {
+         tabs: AppTab[];
+         active: string;
+         workspace?: string;
++        closed?: ClosedTab[];
+       } | null;
+       if (kept && kept.tabs.length > 0 && kept.tabs.some((t) => t.id === kept.active)) {
+         this.tabs = pinnedFirst(kept.tabs.map(withHistory));
+         this.active = kept.active;
+         this.workspace = kept.workspace ?? workspaceOf(this.current?.address ?? address);
+-        this.#next = Math.max(...kept.tabs.map((t) => Number(t.id.replace(/\D/g, '')) || 0)) + 1;
++        this.closed = Array.isArray(kept.closed)
++          ? kept.closed
++              .filter((c) => c?.tab?.id && typeof c.tab.address === 'string')
++              .map((c) => ({
++                tab: withHistory(c.tab),
++                before: typeof c.before === 'string' ? c.before : null,
++              }))
++          : [];
++        const ids = [...kept.tabs, ...this.closed.map((c) => c.tab)].map((t) => Number(t.id.replace(/\D/g, '')) || 0);
++        this.#next = Math.max(...ids) + 1;
+         this.#rememberPins();
+         this.follow(address);
+         // The pins as the app has them now (another window may have changed them meanwhile)
+@@ -319,7 +342,9 @@ export class AppTabs implements TabHistory {
+     if (!tab) return undefined;
+     const shownBefore = this.shown;
+     const at = shownBefore.findIndex((t) => t.id === id);
+-    this.tabs.splice(this.tabs.indexOf(tab), 1);
++    const place = this.tabs.indexOf(tab);
++    this.#keepClosed(tab, this.tabs[place + 1]?.id ?? null);
++    this.tabs.splice(place, 1);
+     this.#reportPins();
+     if (this.tabs.length === 0) {
+       this.#save();
+@@ -334,6 +359,50 @@ export class AppTabs implements TabHistory {
+     return this.select(shown[Math.min(Math.max(at, 0), shown.length - 1)].id);
+   }
+ 
++  /** Whether a tab closed in the workspace shown can be reopened (ATM-889) */
++  get canReopen(): boolean {
++    return this.#lastClosed() >= 0;
++  }
++
++  /** The tab closed last in the workspace shown, opened again where it was (before the tab it was before, if that is
++   * still there; else at its section's end), pinned if it was, with its own history, and shown (ATM-889: ⇧⌘T). Its
++   * address, to go to; none when nothing closed is left */
++  reopen(): string | undefined {
++    const at = this.#lastClosed();
++    if (at < 0) return undefined;
++    const [{ tab: was, before }] = this.closed.splice(at, 1);
++    // A new ID: IDs are never reused in the window; a tab closed before it, to go back before it, follows
++    const tab: AppTab = { ...was, id: `t${this.#next++}` };
++    for (const c of this.closed) if (c.before === was.id) c.before = tab.id;
++    const next = before ? this.tabs.findIndex((t) => t.id === before) : -1;
++    const count = this.pinnedCount;
++    const end = tab.pinned ? count : this.tabs.length;
++    // Within its own section: a pinned one among the pinned, an open one among the open
++    const place = next < 0 ? end : tab.pinned ? Math.min(next, count) : Math.max(next, count);
++    this.tabs.splice(place, 0, tab);
++    this.#show(tab);
++    if (tab.pinned) this.#reportPins();
++    this.#save();
++    return tab.address;
++  }
++
++  /** Where in `closed` the last tab closed in the workspace shown is; −1 for none */
++  #lastClosed(): number {
++    for (let i = this.closed.length - 1; i >= 0; i--)
++      if (!this.perWorkspace || tabWorkspace(this.closed[i].tab) === this.workspace) return i;
++    return -1;
++  }
++
++  /** Tab `tab`, being closed, kept to reopen: a copy as it is, with the tab after it; its workspace keeps its latest */
++  #keepClosed(tab: AppTab, before: string | null) {
++    const copy = JSON.parse(JSON.stringify(tab)) as AppTab;
++    const closed = [...this.closed, { tab: copy, before }];
++    const there = tabWorkspace(copy);
++    const same = closed.filter((c) => tabWorkspace(c.tab) === there);
++    const over = same.length - CLOSED_LIMIT;
++    this.closed = over > 0 ? closed.filter((c) => !same.slice(0, over).includes(c)) : closed;
++  }
++
+   /** Move tab `id` to place `to` (a drag along the strip), within its own section: a pinned tab stays among the pinned,
+    * an open one among the open */
+   move(id: string, to: number) {
+@@ -498,7 +567,7 @@ export class AppTabs implements TabHistory {
+     try {
+       this.#storage?.setItem(
+         STORE,
+-        JSON.stringify({ tabs: this.tabs, active: this.active, workspace: this.workspace }),
++        JSON.stringify({ tabs: this.tabs, active: this.active, workspace: this.workspace, closed: this.closed }),
+       );
+     } catch {
+       // a full or blocked storage: the tabs last until the page goes
+diff --git a/dashboard/src/lib/menu-actions.ts b/dashboard/src/lib/menu-actions.ts
+index 61e9bb44..d624d9af 100644
+--- a/dashboard/src/lib/menu-actions.ts
++++ b/dashboard/src/lib/menu-actions.ts
+@@ -167,6 +167,9 @@ export function runMenuAction(
+     case 'close_tab':
+       tabs?.close();
+       return;
++    case 'reopen_closed_tab':
++      tabs?.reopen();
++      return;
+     case 'next_tab':
+       tabs?.step(1);
+       return;
+diff --git a/dashboard/src/lib/tab-actions.ts b/dashboard/src/lib/tab-actions.ts
+index 2cff666e..9b999218 100644
+--- a/dashboard/src/lib/tab-actions.ts
++++ b/dashboard/src/lib/tab-actions.ts
+@@ -1,4 +1,5 @@
+-// What the atm app's tabs do (T-514): the tab strip's clicks and the menu's items (File ▸ New Tab, Close Tab; Window ▸
++// What the atm app's tabs do (T-514): the tab strip's clicks and the menu's items (File ▸ New Tab, Close Tab, Reopen
++// Closed Tab; Window ▸
+ // Next Tab, Previous Tab, Move Tab to New Window) both come here. Each changes the tab list (app-tabs.svelte.ts) and
+ // goes to the address it answers; closing the last tab closes the window.
+ import { appTabs, type AppTabs } from './app-tabs.svelte';
+@@ -37,6 +38,8 @@ export interface TabActions {
+   select(id: string): void;
+   /** Close tab `id`, the active one by default */
+   close(id?: string): void;
++  /** The tab closed last in the workspace shown, opened again and shown (ATM-889: ⇧⌘T); nothing when none is left */
++  reopen(): void;
+   step(step: 1 | -1): void;
+   move(id: string, to: number): void;
+   /** Tab `id` into the sidebar's Pinned section or its Open one, at place `at` there (ATM-807) */
+@@ -91,6 +94,9 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
+       forgetTab(id);
+       go(tabs.close(id));
+     },
++    reopen: () => {
++      if (tabs.canReopen) go(leaving(() => tabs.reopen()));
++    },
+     step: (step) => go(leaving(() => tabs.step(step)) ?? undefined),
+     move: (id, to) => tabs.move(id, to),
+     place: (id, pinned, at) => tabs.place(id, pinned, at),
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index d3d79d1d..b163125f 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -728,6 +728,57 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(form).toHaveCount(0);
+   });
+ 
++  // ATM-889 (inbox IN-28): Reopen Closed Tab (⇧⌘T), the last closed first, where it was, with its history
++  for (const layout of ['project', 'tab'] as const)
++    test(`Reopen Closed Tab brings back closed tabs in turn, where they were, with their Back (${layout}-focused)`, async ({
++      page,
++      tasksServer,
++    }) => {
++      await tasksServer.asApp({ layout });
++      tasksServer.addProject('second', 'minimal', 'Second Project');
++      tasksServer.use('standard');
++      const id = tasksServer.projectId;
++      tasksServer.restoredTabs = {
++        addresses: [`/projects/${id}/kanban`, `/projects/${id}/list`, '/projects/second/kanban'],
++        active: 1,
++      };
++      await page.goto('/');
++      const tabs = page.locator('[role="tab"][id^="app-tab-"]');
++      const titles = () => tabs.evaluateAll((all) => all.map((t) => t.textContent?.replace(/\s+/g, ' ').trim() ?? ''));
++      await expect(tabs).toHaveCount(3);
++      // The list tab moves on to its board: a step in its own history
++      await tasksServer.chooseMenu({ kind: 'show_kanban' });
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${id}/kanban`));
++      const before = await titles();
++      // Close it, then the last tab
++      await tasksServer.chooseMenu({ kind: 'close_tab' });
++      await expect(tabs).toHaveCount(2);
++      await tabs.nth(1).click();
++      await tasksServer.chooseMenu({ kind: 'close_tab' });
++      await expect(tabs).toHaveCount(1);
++      // ⇧⌘T: the last closed first, then the one before, each where it was and shown
++      await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
++      await expect(tabs).toHaveCount(2);
++      await expect(page.locator('#dashboard-title')).toHaveText(/^Minimal Project - /);
++      await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
++      await expect(tabs).toHaveCount(3);
++      expect(await titles()).toEqual(before);
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${id}/kanban`));
++      // With its own Back: to the list it was on
++      await tasksServer.chooseMenu({ kind: 'back' });
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${id}/list`));
++      // Close Other Tabs, then ⇧⌘T: the others back, the last closed first
++      await tabs.nth(0).click({ button: 'right' });
++      await page.locator('#app-context-menu [data-item="close-others"]').click();
++      await expect(tabs).toHaveCount(1);
++      await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
++      await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
++      await expect(tabs).toHaveCount(3);
++      // Nothing left to reopen: nothing happens
++      await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
++      await expect(tabs).toHaveCount(3);
++    });
++
+   // ATM-887 (inbox IN-26): every page has the status bar, the review's too, at the window's bottom
+   for (const layout of ['project', 'tab'] as const)
+     test(`every page has the status bar at the window’s bottom, a review’s too (${layout}-focused) @webkit`, async ({
+diff --git a/dashboard/tests/unit/app-tabs.test.ts b/dashboard/tests/unit/app-tabs.test.ts
+index 5e3a230f..6393ed4c 100644
+--- a/dashboard/tests/unit/app-tabs.test.ts
++++ b/dashboard/tests/unit/app-tabs.test.ts
+@@ -450,6 +450,124 @@ describe('tabs per workspace (ATM-842)', () => {
+   });
+ });
+ 
++// ATM-889 (inbox IN-28): Reopen Closed Tab, as Chrome's ⇧⌘T
++describe('reopening a closed tab (ATM-889)', () => {
++  it('reopens the last closed first, where it was, with its own history, and shows it; then the one before', () => {
++    const tabs = new AppTabs();
++    tabs.start('/projects/a');
++    tabs.open('/projects/b');
++    tabs.push({ address: '/projects/b/list', state: {} });
++    tabs.open('/projects/c');
++    expect(tabs.canReopen).toBe(false);
++    expect(tabs.reopen()).toBeUndefined();
++    const b = tabs.tabs[1].id;
++    tabs.close(b);
++    tabs.close(tabs.tabs.find((t) => t.address === '/projects/c')!.id);
++    expect(addresses(tabs)).toEqual(['/projects/a']);
++    expect(tabs.canReopen).toBe(true);
++    // c first, at the end (the tab it was before is gone); then b before it, with its history
++    expect(tabs.reopen()).toBe('/projects/c');
++    expect(addresses(tabs)).toEqual(['/projects/a', '/projects/c']);
++    expect(tabs.reopen()).toBe('/projects/b/list');
++    expect(addresses(tabs)).toEqual(['/projects/a', '/projects/b/list', '/projects/c']);
++    expect(tabs.current!.history.entries.map((e) => e.address)).toEqual(['/projects/b', '/projects/b/list']);
++    expect(tabs.canGo(-1)).toBe(true);
++    // A new ID: never one used before in the window
++    expect(tabs.current!.id).not.toBe(b);
++    expect(tabs.canReopen).toBe(false);
++  });
++
++  it('a pinned tab comes back pinned, among the pinned; an open one among the open', () => {
++    const tabs = new AppTabs();
++    const reported: string[][] = [];
++    tabs.onPins((_w, a) => reported.push(a));
++    tabs.start('/projects/a');
++    tabs.open('/projects/b');
++    tabs.place(tabs.tabs[1].id, true);
++    tabs.open('/projects/c');
++    expect(addresses(tabs)).toEqual(['/projects/b', '/projects/c', '/projects/a']);
++    tabs.close(tabs.tabs[0].id);
++    expect(tabs.reopen()).toBe('/projects/b');
++    expect(tabs.tabs.map((t) => `${t.address}${t.pinned ? '*' : ''}`)).toEqual([
++      '/projects/b*',
++      '/projects/c',
++      '/projects/a',
++    ]);
++    // An open one: back among the open, before the tab it was before
++    tabs.close(tabs.tabs.find((t) => t.address === '/projects/c')!.id);
++    expect(tabs.reopen()).toBe('/projects/c');
++    expect(tabs.tabs.map((t) => `${t.address}${t.pinned ? '*' : ''}`)).toEqual([
++      '/projects/b*',
++      '/projects/c',
++      '/projects/a',
++    ]);
++    expect(reported.at(-1)).toEqual(['/projects/b']);
++  });
++
++  it('keeps each workspace’s last 25, and reopens the workspace shown’s own', () => {
++    const tabs = new AppTabs();
++    tabs.perWorkspace = true;
++    tabs.tabFocused = true;
++    tabs.start('/board');
++    for (let i = 1; i <= 30; i++) {
++      tabs.open(`/projects/p${i}`);
++      tabs.close(tabs.current!.id);
++    }
++    expect(tabs.closed).toHaveLength(25);
++    expect(tabs.closed[0].tab.address).toBe('/projects/p6');
++    tabs.switchTo('work');
++    tabs.open('/w/work/list');
++    tabs.close(tabs.current!.id);
++    // Work's own first; then none left there, though default has some
++    expect(tabs.reopen()).toBe('/w/work/list');
++    expect(tabs.canReopen).toBe(false);
++    tabs.switchTo('default');
++    expect(tabs.reopen()).toBe('/projects/p30');
++    expect(tabs.closed).toHaveLength(24);
++  });
++
++  it('kept over a reload of the page; not when the app starts the tabs again', () => {
++    const storage = memory();
++    const tabs = new AppTabs(storage);
++    tabs.start('/projects/a');
++    tabs.open('/projects/b');
++    tabs.close(tabs.current!.id);
++    const reloaded = new AppTabs(storage);
++    reloaded.start('/projects/a');
++    expect(reloaded.reopen()).toBe('/projects/b');
++    // A new ID past every one kept, the closed ones' too
++    expect(Number(reloaded.current!.id.slice(1))).toBeGreaterThan(2);
++    const started = new AppTabs(storage);
++    started.start('/projects/a', { addresses: ['/projects/a'], active: 0 });
++    expect(started.canReopen).toBe(false);
++    // Something unreadable kept: none to reopen
++    storage.setItem(
++      'atm-app-tabs',
++      JSON.stringify({ tabs: [{ id: 't1', address: '/a' }], active: 't1', closed: [{ tab: null }, 7] }),
++    );
++    const odd = new AppTabs(storage);
++    odd.start('/a');
++    expect(odd.canReopen).toBe(false);
++  });
++
++  it('the action reopens and goes there; with nothing closed, nothing happens', () => {
++    const went: string[] = [];
++    const tabs = new AppTabs();
++    tabs.start('/projects/a');
++    const actions = tabActions(tabs, {
++      go: (address) => went.push(address),
++      closeWindow: vi.fn(),
++      openWindow: vi.fn(async () => true),
++    });
++    actions.reopen();
++    expect(went).toEqual([]);
++    actions.open('/projects/b');
++    actions.close();
++    actions.reopen();
++    expect(went).toEqual(['/projects/b', '/projects/a', '/projects/b']);
++  });
++});
++
+ describe('what the tabs do (T-514)', () => {
+   function setup() {
+     const went: string[] = [];
+diff --git a/dashboard/tests/unit/menu-actions.test.ts b/dashboard/tests/unit/menu-actions.test.ts
+index 44e1d385..8447885a 100644
+--- a/dashboard/tests/unit/menu-actions.test.ts
++++ b/dashboard/tests/unit/menu-actions.test.ts
+@@ -185,14 +185,22 @@ describe('the app’s menu on the page (T-512)', () => {
+       open: () => did.push('open'),
+       select: () => {},
+       close: () => did.push('close'),
++      reopen: () => did.push('reopen'),
+       step: (s: 1 | -1) => did.push(`step ${s}`),
+       move: () => {},
+       place: () => {},
+       toWindow: () => did.push('window'),
+     };
+-    for (const kind of ['new_tab', 'close_tab', 'next_tab', 'previous_tab', 'move_tab_to_new_window'] as const)
++    for (const kind of [
++      'new_tab',
++      'close_tab',
++      'reopen_closed_tab',
++      'next_tab',
++      'previous_tab',
++      'move_tab_to_new_window',
++    ] as const)
+       runMenuAction({ kind }, target(), page(), tabs);
+-    expect(did).toEqual(['open', 'close', 'step 1', 'step -1', 'window']);
++    expect(did).toEqual(['open', 'close', 'reopen', 'step 1', 'step -1', 'window']);
+   });
+ 
+   it('shows shortcuts as Windows and Linux write them', () => {

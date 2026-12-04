@@ -45,6 +45,7 @@ import {
 import {
   emptyFilters,
   FILTER_GROUPS,
+  filterOptions,
   filtersFrom,
   filterTasks,
   searchTasks,
@@ -56,7 +57,7 @@ import {
 } from './filters';
 import { dialogOf, withDialog, type DialogId } from './dialogs';
 import { docOf, documentPageAddress, withDoc, type DocumentRef } from './documents';
-import { back, closeTo, currentAddress, entryState, navigate, rememberScroll, showTab } from './navigation';
+import { back, closeTo, currentAddress, currentTab, entryState, navigate, rememberScroll, showTab } from './navigation';
 import { appTabs } from './app-tabs.svelte';
 
 /** How many of the document viewer's own history entries lead to this one (0: not the viewer's) */
@@ -99,12 +100,21 @@ import { latest, type Ticket } from './latest';
 import type { ListGroupBy } from './list-groups';
 import { loadProjectSources, type ProjectSource } from './overview-data';
 import { scopeOf } from './scope';
-import { sprintParamOf, statusListAddress, withSprintParam } from './sprint-param';
+import { statusListAddress } from './sprint-param';
+import { filterParamsOf, sameFilters, statusesAddress, withFilterParams, withoutFilterParams } from './filter-params';
 import type { Release } from './releases';
 import { NO_SPRINTS, type SprintModel } from './sprints';
 import { DEFAULT_VOCABULARY, type Vocabulary } from './vocab';
 import { loadWorktrees, mergeWorktrees, type Worktree, type WorktreesResult } from './worktrees';
-import { clearView, defaultView, projectKey, readView, sanitizeView, writeView, type SavedView } from './view-store';
+import {
+  defaultView,
+  forgetSavedViews,
+  projectKey,
+  readView,
+  sanitizeView,
+  writeView,
+  type SavedView,
+} from './view-store';
 
 /** A project as last loaded, kept to show it again at once (T-525) */
 interface KeptProject {
@@ -132,11 +142,6 @@ function savedBoardHidden(): string[] {
   return Array.isArray(hidden) ? hidden.filter((id): id is string => typeof id === 'string') : [];
 }
 
-/** Two Sprint filter selections hold the same values, in any order */
-function sameSelection(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((v) => b.includes(v));
-}
-
 function releaseNotesUnseen(): boolean {
   const version = dashboardVersion();
   const lastSeen = getPref('lastSeenVersion', '');
@@ -158,6 +163,8 @@ export class DashboardState {
   projectId = $state<string | null>(null);
   /** The server holds a newer dashboard than this page (after a plugin update): a bar offers to reload */
   newVersionReady = $state(false);
+  /** The atm version of that dashboard, when the server says it (ATM-891: "atm 0.48.0 is ready") */
+  newVersion = $state<string | null>(null);
   /** In the atm app, a newer version of the app it can install (T-483): a bar offers it, never installs by itself */
   appUpdate = $state.raw<AppUpdate | null>(null);
   /** Where the offered update's install is (T-526): downloading, installing, restarting, or installed and waiting for
@@ -455,6 +462,13 @@ export class DashboardState {
   /** ?sprint= in the address (syncSprintParam): not until the project's view is restored, then replaced once, then
    * pushed */
   #sprintParam: 'pending' | 'restored' | 'synced' = 'pending';
+  /** The old per-project views are removed on the first load (ATM-894) */
+  #savedViewsForgotten = false;
+  /** The addresses the filters and search wrote (syncFilterParams) whose echo hasn't come yet: an echo arrives after
+   * them, maybe after a newer change (a search typed since), so it isn't followed back into them */
+  // Nothing drawn reads it: a plain set
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  #filterEchoes = new Set<string>();
   // The build the server last said it holds, and the one dismissed in this page (for when storage is unavailable)
   #serverBuild: string | null = null;
   #dismissedBuild = '';
@@ -519,6 +533,11 @@ export class DashboardState {
   }
 
   async load() {
+    // The per-project views older atms kept in the browser's storage: given up, on trial (ATM-894)
+    if (!this.#savedViewsForgotten) {
+      this.#savedViewsForgotten = true;
+      forgetSavedViews();
+    }
     try {
       await this.fetchAndApply();
       this.loadError = null;
@@ -729,8 +748,8 @@ export class DashboardState {
   /** Where project `id` (the overview for null) is, from here: what openProject goes to, and the app opens in a new
    * tab (T-515) */
   projectAddress(id: string | null): string {
-    // Another project's sprints are not this one's: its own saved Sprint filter applies
-    return withSprintParam(withProject(currentAddress(), id, this.overviewTab), null);
+    // Another project's filters and sprints are not this one's (ATM-894): it opens on the tab's own, or the defaults
+    return withoutFilterParams(withProject(currentAddress(), id, this.overviewTab));
   }
 
   /** The address changed (a link, Back, or the dashboard's own move): pick up the dialog, the document, the tab and
@@ -787,9 +806,15 @@ export class DashboardState {
       if (task === null) this.detailOpen = false;
       else this.openAddressed(task);
     }
-    // Back, or a link to another sprint of the project shown (T-323)
-    const linked = this.#sprintParam === 'pending' ? null : sprintParamOf(address, this.sprints);
-    if (linked && !sameSelection(linked, [...this.filters.sprint])) this.setSprintScope(linked);
+    if (this.#sprintParam === 'pending') return;
+    // Another of the app's tabs of the project shown: its own view (ATM-894)
+    this.followTab();
+    // Back, a tab's own address, or a link to other filters of the project shown (T-323, ATM-894); never the echo of
+    // the address the filters wrote themselves, which arrives after them (a search typed since would be undone)
+    if (this.#filterEchoes.delete(address)) return;
+    // A step of its own (Back, a link, another tab): what was waiting for an echo is past
+    this.#filterEchoes.clear();
+    this.followFilterParams(address);
   }
 
   /** Whether the server now holds a newer dashboard than this page (the plugin was updated): offer a reload, unless
@@ -797,9 +822,10 @@ export class DashboardState {
   private async checkServerBuild() {
     const server = await serverBuild();
     if (server === null) return;
-    this.#serverBuild = server;
+    this.#serverBuild = server.build;
+    this.newVersion = server.version;
     const dismissed = getPref('dismissedBuild', '') || this.#dismissedBuild;
-    this.newVersionReady = newBuildReady(dashboardBuild(), server, dismissed);
+    this.newVersionReady = newBuildReady(dashboardBuild(), server.build, dismissed);
   }
 
   /** In the atm app (T-483): look for a newer version of the app, at most every UPDATE_CHECK_MS (now, `force`d by
@@ -1175,10 +1201,13 @@ export class DashboardState {
   /** The List of the project's tasks in `status`, in every sprint, as the Overview counts them (its status counts'
    * links, ATM-756): the other filters and the search cleared, in place */
   showStatus(status: string) {
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a fresh set, never changed
-    this.filters = { ...emptyFilters(), status: new Set([status]) };
-    this.query = '';
-    navigate(statusListAddress(currentAddress()));
+    // The filter in the address (ATM-894): one step, which a frozen Overview opens in a new tab with its filter
+    navigate(this.statusesAddress(statusListAddress(currentAddress()), [status]));
+  }
+
+  /** `address` on the tasks in `statuses`, every sprint, nothing else (the Overview's and the Progress popup's links) */
+  statusesAddress(address: string, statuses: readonly string[]): string {
+    return statusesAddress(address, statuses, this.sprints.sprints.length > 0);
   }
 
   /** The other filters and the search cleared, the sprints kept (the scope bar's "filtered ✕") */
@@ -1364,40 +1393,70 @@ export class DashboardState {
     if (this.viewKey) writeView(this.viewKey, view);
   }
 
-  /** Forget this project's saved view and return to the defaults. */
-  resetView() {
-    if (this.viewKey) clearView(this.viewKey);
-    this.applyView(defaultView(), true);
-  }
-
-  /** After the first load: bring back this project's view: its filters, sorts and each tab's settings. The tab is the
-   * address's: one without a tab is the project's Overview (ATM-751), not the tab seen last */
+  /** This tab's view of the project shown (ATM-894): its filters, search, sorts and each page's settings, kept for the
+   * window's session; the defaults when it has none. The page is the address's: one without a tab is the project's
+   * Overview (ATM-751), not the one seen last. Then the filters and search the address names win (a link, Back) */
   private restoreView() {
-    // The server's project id is meta.id (or stands in for it), so views saved before 0.15.0 are found again
-    this.viewKey = projectKey(this.projectId ? { id: this.projectId } : this.meta);
+    // The server's project id is meta.id (or stands in for it)
+    this.viewKey = projectKey(this.projectId ? { id: this.projectId } : this.meta, currentTab());
     this.applyView(sanitizeView(readView(this.viewKey), this.tasks, this.vocab, this.sprints), false);
-    // A ?sprint= in the link wins over the saved Sprint filter (T-323)
-    const linked = sprintParamOf(currentAddress(), this.sprints);
-    if (linked) this.setSprintScope(linked);
+    this.followFilterParams(currentAddress());
     this.#sprintParam = 'restored';
   }
 
+  /** Another tab of the project shown (ATM-894): its own view, kept apart from this one's */
+  private followTab() {
+    const key = projectKey(this.projectId ? { id: this.projectId } : this.meta, currentTab());
+    if (!this.viewKey || key === this.viewKey) return;
+    this.viewKey = key;
+    this.applyView(sanitizeView(readView(key), this.tasks, this.vocab, this.sprints), false);
+  }
+
+  /** The filters and search `address` names, when it names them (a link, Back, a tab's own address): the state's.
+   * Each group keeps the values the Filters offer (filters.ts filterOptions: a status no task has yet is one, a type no
+   * task has any more isn't); unknown sprints are dropped (filter-params.ts). A project without sprints keeps its
+   * Sprint filter, which the address never names */
+  private followFilterParams(address: string) {
+    const linked = filterParamsOf(address, this.sprints);
+    if (!linked) return;
+    const offered = filterOptions(this.tasks, this.vocab, this.sprints, this.components);
+    const filters = Object.fromEntries(
+      FILTER_GROUPS.map((g) => {
+        if (g === 'sprint') return [g, this.sprints.sprints.length ? linked.filters.sprint : this.filters.sprint];
+        const values = offered[g].map((o) => o.value);
+        // A fresh set, never changed
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity
+        return [g, new Set([...linked.filters[g]].filter((v) => values.includes(v)))];
+      }),
+    ) as unknown as Filters;
+    if (sameFilters({ filters, query: linked.query }, { filters: this.filters, query: this.query })) return;
+    this.filters = filters;
+    this.query = linked.query;
+  }
+
   /**
-   * The Sprint filter into the address (?sprint=, T-323), so it shares the sprint shown and Back returns to the
-   * previous one; App runs it on every change. The first write after a project's view is restored replaces the entry.
+   * The filters and the search into the address (ATM-894; the Sprint filter first, T-323), so a tab's are its own, a
+   * link shares them and Back returns to the previous ones; App runs it on every change. A filter change is a step, the
+   * search's (a step a key would be too many) changes the entry; the first write after a view is restored too.
    */
-  syncSprintParam() {
-    const selection = [...this.filters.sprint];
-    if (this.#sprintParam === 'pending' || this.route.page !== 'project' || !this.sprints.sprints.length) return;
-    // Only on the views it filters (ATM-784): a review's page, the Inbox and the Documents never gain it, nor a task's
-    // page (ATM-805), whose tab reads as the default view
+  syncFilterParams() {
+    const current = { filters: this.filters, query: this.query };
+    if (this.#sprintParam === 'pending' || this.route.page !== 'project') return;
+    // Only on the views they filter (ATM-784): a review's page, the Inbox and the Documents never gain them, nor a
+    // task's page (ATM-805), whose tab reads as the default view
     if (!SPRINT_VIEWS.has(this.tab) || taskPageOf(currentAddress())) return;
-    const linked = sprintParamOf(currentAddress(), this.sprints);
-    if (linked && sameSelection(linked, selection)) {
+    const sprints = this.sprints.sprints.length > 0;
+    const address = withFilterParams(currentAddress(), current.filters, current.query, sprints);
+    if (address === currentAddress()) {
       this.#sprintParam = 'synced';
       return;
     }
-    navigate(withSprintParam(currentAddress(), selection), { replace: this.#sprintParam === 'restored' });
+    const linked = filterParamsOf(currentAddress(), this.sprints);
+    const searchOnly = linked !== null && sameFilters({ ...linked, query: current.query }, current);
+    // A few at most wait for their echo; one that never came (another step first) is forgotten
+    if (this.#filterEchoes.size > 8) this.#filterEchoes.clear();
+    this.#filterEchoes.add(address);
+    navigate(address, { replace: this.#sprintParam === 'restored' || searchOnly });
     this.#sprintParam = 'synced';
   }
 

@@ -139,7 +139,13 @@ export interface PlacedChain extends Chain {
 
 /** One of the user's drafts on the review (ATM-612), as the page has it: a comment placed in the round shown as a chain
  * is, or a reply */
-export type PlacedDraft = { id: string; at: string; body: string } & (
+export type PlacedDraft = {
+  id: string;
+  at: string;
+  body: string;
+  /** What a box held as it was typed (ATM-883): not shown, counted or sent as a draft; its box opens again with it */
+  unfinished?: boolean;
+} & (
   | {
       kind: 'comment';
       path: string | null;

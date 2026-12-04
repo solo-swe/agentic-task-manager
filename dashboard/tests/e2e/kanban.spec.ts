@@ -485,16 +485,17 @@ test.describe('Kanban: a card’s code review link', () => {
     await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
   });
 
+  // Tab-focused: project-focused opens its own project's review in its tab (ATM-892, app.spec)
   test('in the app: ⌘-click opens the review in a tab of its own; right-click, the review’s link menu', async ({
     page,
     tasksServer,
   }) => {
-    await tasksServer.asApp();
+    await tasksServer.asApp({ layout: 'tab' });
     tasksServer.use(withReview());
     tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
     await page.goto('/');
     await expect(page.locator('#panel-kanban')).toBeVisible();
-    const tabs = page.locator('#app-titlebar [role="tab"]');
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
     // A tab's name is its label's (aria-labelledby)
     const named = (n: number) => page.locator(`#app-tab-t${n}-label`);
     await link(page).click({ modifiers: [modifier] });
@@ -583,10 +584,11 @@ test.describe('Kanban: group by sprint', () => {
 
   test('a view saved before sprints keeps its grouping', async ({ page, tasksServer }) => {
     await openKanban(page, tasksServer, 'kanban');
+    // The tab's view (ATM-894: the window's session), as an older page wrote it
     await page.evaluate(() => {
-      for (const key of Object.keys(localStorage).filter((k) => k.startsWith('atm-dashboard:view:'))) {
-        const view = JSON.parse(localStorage.getItem(key)!);
-        localStorage.setItem(key, JSON.stringify({ ...view, kanban: { groupByPhase: true } }));
+      for (const key of Object.keys(sessionStorage).filter((k) => k.startsWith('atm-dashboard:tab-view:'))) {
+        const view = JSON.parse(sessionStorage.getItem(key)!);
+        sessionStorage.setItem(key, JSON.stringify({ ...view, kanban: { groupByPhase: true } }));
       }
     });
     await page.reload();

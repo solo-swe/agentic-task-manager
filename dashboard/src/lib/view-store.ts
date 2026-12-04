@@ -1,20 +1,25 @@
-// The saved view of each project: filters, tab, panel and board options, remembered between visits (FR-5).
-// Per project, not per browser: dashboards of different projects served from the same origin (localhost:8000)
-// share localStorage, so each project's view lives under its own key. Theme, mode, auto-refresh and the last-seen
+// Each tab's view of a project: its filters, search, panel and board options (FR-5). The tab's own (ATM-894): two tabs
+// of a project never share them, a change in one never shows in another. Kept for the window's session (over a reload,
+// not a restart), under the tab and the project; the filters and the search are in the address too (filter-params.ts),
+// which wins when it names them (a link, Back). The per-project view kept across restarts in the browser's storage
+// (until 0.48.0) is given up, on trial: `forgetSavedViews` removes it. Theme, mode, auto-refresh and the last-seen
 // version stay per browser (prefs.ts).
 import { BURNDOWN_RANGES, type BurndownRange } from './burndown';
 import { ACTIVE, FILTER_GROUPS, filterValues, type FilterGroup, type ListSort } from './filters';
 import { sprintKey } from './forecast';
 import { ACTIVITY_PRESETS, type ActivityRange } from './insights';
 import { LIST_GROUP_BYS, type ListGroupBy } from './list-groups';
-import { getPref, readStored, writeStored } from './prefs';
+import { forgetStored, getPref, readStored, writeStored } from './prefs';
 import { NO_SPRINTS, type SprintModel } from './sprints';
 import { DEFAULT_VIEW, VIEWS, type ViewId } from './tabs';
 import type { ViewWindow } from './time-window';
 import type { Task } from './types';
 import { DEFAULT_VOCABULARY, type Vocabulary } from './vocab';
 
+/** The per-project views kept across restarts until 0.48.0, in the browser's storage: forgotten (ATM-894) */
 export const VIEW_KEY_PREFIX = 'atm-dashboard:view:';
+/** A tab's view of a project, in the window's session */
+export const TAB_VIEW_KEY_PREFIX = 'atm-dashboard:tab-view:';
 /** 2: the view opens on the active sprint (T-323); before it, no Sprint filter was the default, not a choice */
 const VIEW_VERSION = 2;
 
@@ -60,11 +65,17 @@ export interface ProjectMeta {
   project?: unknown;
 }
 
-/** The key a project's view is stored under: meta.id (written by /atm-create-tasks), else the project name. */
-export function projectKey(meta: ProjectMeta | undefined): string {
+/** The key tab `tab`'s view of a project is kept under (the browser's own tab is ''): the project by meta.id (written
+ * by /atm-create-tasks), else its name. */
+export function projectKey(meta: ProjectMeta | undefined, tab = ''): string {
   const id = typeof meta?.id === 'string' && meta.id ? meta.id : null;
   const name = typeof meta?.project === 'string' && meta.project ? meta.project : null;
-  return VIEW_KEY_PREFIX + (id ? 'id:' + id : name ? 'project:' + name : 'default');
+  return `${TAB_VIEW_KEY_PREFIX}${tab}|${id ? 'id:' + id : name ? 'project:' + name : 'default'}`;
+}
+
+/** The per-project views kept until 0.48.0, removed: nothing reads them any more (ATM-894) */
+export function forgetSavedViews(): void {
+  forgetStored(VIEW_KEY_PREFIX);
 }
 
 export function defaultView(): SavedView {
@@ -125,7 +136,7 @@ function activityRange(value: unknown): ActivityRange {
 
 /** The stored view for `key`, with every missing or malformed field replaced by its default. */
 export function readView(key: string): SavedView {
-  const stored = readStored(key);
+  const stored = readStored(key, 'session');
   const view = defaultView();
   const filters = (stored.filters ?? {}) as Record<string, unknown>;
   const kanban = (stored.kanban ?? {}) as Record<string, unknown>;
@@ -185,11 +196,11 @@ export function readView(key: string): SavedView {
 }
 
 export function writeView(key: string, view: SavedView): void {
-  writeStored(key, view);
+  writeStored(key, view, 'session');
 }
 
 export function clearView(key: string): void {
-  writeStored(key, null);
+  writeStored(key, null, 'session');
 }
 
 /**

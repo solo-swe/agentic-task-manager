@@ -698,6 +698,7 @@ pub(super) fn draft() -> Draft {
             quote: None,
             round: Some(1),
         },
+        unfinished: false,
     }
 }
 

@@ -1561,15 +1561,17 @@ describe('serve', () => {
       JSON.parse(atm(['workspace', 'projects', w, '--json'], root).stdout).projects.map((p) => p.id);
 
     // Made with its look, as `atm workspace create` and `edit` would
-    let r = await send('POST', workspaces, { id: 'home', name: 'Home', icon: '🏠', color: 'green' });
+    // (the icon one of the Lucide names atm lists, ATM-885)
+    let r = await send('POST', workspaces, { id: 'home', name: 'Home', icon: 'house', color: 'green' });
     assert.equal(r.status, 201, await r.clone().text());
     assert.deepEqual(
       listed().find((w) => w.id === 'home'),
-      { id: 'home', projects: 0, name: 'Home', icon: '🏠', color: 'green' },
+      { id: 'home', projects: 0, name: 'Home', icon: 'house', color: 'green' },
     );
-    // Taken: a conflict; a look atm refuses: nothing left behind
+    // Taken: a conflict; a look atm refuses (a color, an emoji for an icon): nothing left behind
     assert.equal((await send('POST', workspaces, { id: 'home' })).status, 409);
     assert.equal((await send('POST', workspaces, { id: 'odd', color: 'teal' })).status, 400);
+    assert.equal((await send('POST', workspaces, { id: 'odd', icon: '🏠' })).status, 400);
     assert.equal(
       listed().some((w) => w.id === 'odd'),
       false,

@@ -167,6 +167,9 @@ export function runMenuAction(
     case 'close_tab':
       tabs?.close();
       return;
+    case 'reopen_closed_tab':
+      tabs?.reopen();
+      return;
     case 'next_tab':
       tabs?.step(1);
       return;

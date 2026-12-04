@@ -1,0 +1,1401 @@
+diff --git a/dashboard/src/App.svelte b/dashboard/src/App.svelte
+index 9f314ecd..4236f115 100644
+--- a/dashboard/src/App.svelte
++++ b/dashboard/src/App.svelte
+@@ -86,10 +86,10 @@
+     applyAppearance(document.documentElement, dashboard.theme, dashboard.mode, dashboard.docSize, dashboard.layout),
+   );
+ 
+-  // Remember the view per project (FR-5): every change to filters, tab, panel or board options is saved
++  // Remember the tab's view of the project (FR-5, ATM-894): every change to filters, panel or board options is kept
+   $effect(() => dashboard.saveView());
+-  // The Sprint filter in the address (?sprint=, T-323)
+-  $effect(() => dashboard.syncSprintParam());
++  // The filters and the search in the address (T-323, ATM-894)
++  $effect(() => dashboard.syncFilterParams());
+ </script>
+ 
+ <!-- A review's tab, at the title bar's right end: the ⋯ settings, as every tab has (ATM-691) -->
+diff --git a/dashboard/src/lib/filter-params.ts b/dashboard/src/lib/filter-params.ts
+new file mode 100644
+index 00000000..0471d4f0
+--- /dev/null
++++ b/dashboard/src/lib/filter-params.ts
+@@ -0,0 +1,74 @@
++// The filters and the search in the address (ATM-894), as the Sprint filter was first (T-323, sprint-param.ts): each
++// tab has its own, Back walks them, a link carries them. `?sprint=active&status=blocked&label=ux&q=login`: one
++// parameter per value, as HTML forms send a list (a value may hold a comma); `q` the search. On a project's pages
++// the filters apply to (tabs.ts SPRINT_VIEWS); a step to another page leaves them behind (tabs.ts withView).
++import { addressParams, formatAddress } from './address';
++import { emptyFilters, FILTER_GROUPS, type FilterGroup, type Filters } from './filters';
++import { sprintParamOf, sprintParamValues } from './sprint-param';
++import type { SprintModel } from './sprints';
++
++/** The search's parameter */
++export const QUERY_PARAM = 'q';
++/** Every parameter the filters and the search use */
++export const FILTER_PARAMS: readonly string[] = [...FILTER_GROUPS, QUERY_PARAM];
++
++/** What an address names: the filters (every group, the ones it doesn't name empty) and the search */
++export interface FilterParams {
++  filters: Filters;
++  query: string;
++}
++
++/** The filters and search `address` names; null when it names none (the tab's own are kept). A Sprint filter's
++ * names are matched to the project's sprints (sprint-param.ts); the other groups' values are taken as given, to be
++ * checked against the tasks by whoever applies them */
++export function filterParamsOf(address: string, model: SprintModel): FilterParams | null {
++  const params = addressParams(address);
++  if (!FILTER_PARAMS.some((key) => params.has(key))) return null;
++  const values = (group: FilterGroup) =>
++    group === 'sprint'
++      ? (sprintParamOf(address, model) ?? [])
++      : params
++          .getAll(group)
++          .map((v) => v.trim())
++          .filter(Boolean);
++  // Fresh sets, never changed
++  const filters = Object.fromEntries(FILTER_GROUPS.map((g) => [g, new Set(values(g))])) as unknown as Filters;
++  return { filters, query: params.get(QUERY_PARAM) ?? '' };
++}
++
++/** `address` naming `filters` and `query`: the Sprint filter (all, when none) in a project with `sprints`, each other
++ * group's values, the search when there is one; the other parameters kept */
++export function withFilterParams(address: string, filters: Filters, query: string, sprints = true): string {
++  const params = addressParams(address);
++  for (const key of FILTER_PARAMS) params.delete(key);
++  if (sprints) for (const value of sprintParamValues(filters.sprint)) params.append('sprint', value);
++  for (const group of FILTER_GROUPS)
++    if (group !== 'sprint') for (const value of filters[group]) params.append(group, value);
++  if (query) params.set(QUERY_PARAM, query);
++  return formatAddress(params);
++}
++
++/** `address` on the tasks in `statuses`, every sprint, no other filter or search: the Overview's status counts' and
++ * the Progress popup's links (ATM-894: real addresses, so ⌘-click and Copy Link carry the filter) */
++export function statusesAddress(address: string, statuses: readonly string[], sprints = true): string {
++  return withFilterParams(address, { ...emptyFilters(), status: new Set(statuses) }, '', sprints);
++}
++
++/** `address` without filters or search: a page they don't apply to */
++export function withoutFilterParams(address: string): string {
++  const params = addressParams(address);
++  if (!FILTER_PARAMS.some((key) => params.has(key))) return address;
++  for (const key of FILTER_PARAMS) params.delete(key);
++  return formatAddress(params);
++}
++
++/** Whether two sets of filters and searches are the same */
++export function sameFilters(a: FilterParams, b: FilterParams): boolean {
++  return (
++    a.query === b.query &&
++    FILTER_GROUPS.every(
++      (g: FilterGroup) =>
++        a.filters[g].size === b.filters[g].size && [...a.filters[g]].every((v) => b.filters[g].has(v)),
++    )
++  );
++}
+diff --git a/dashboard/src/lib/navigation.ts b/dashboard/src/lib/navigation.ts
+index 48ef7c06..6e6fdfee 100644
+--- a/dashboard/src/lib/navigation.ts
++++ b/dashboard/src/lib/navigation.ts
+@@ -73,10 +73,18 @@ export interface TabHistory {
+   go(delta: number): HistoryEntry | null;
+   canGo(delta: number): boolean;
+   entry(): HistoryEntry | null;
++  /** The active tab's ID */
++  readonly active?: string;
+ }
+ 
+ let tabHistory: TabHistory | null = null;
+ 
++/** The tab shown: the app's active tab's ID; '' in the browser, whose own tab is the page (ATM-894: each tab its own
++ * filters, search and options) */
++export function currentTab(): string {
++  return tabHistory?.active ?? '';
++}
++
+ /** In the app: navigate, Back and Forward go through the active tab's history (ATM-694) */
+ export function useTabHistory(next: TabHistory | null) {
+   tabHistory = next;
+diff --git a/dashboard/src/lib/prefs.ts b/dashboard/src/lib/prefs.ts
+index 5e4b7a53..2bea6e8a 100644
+--- a/dashboard/src/lib/prefs.ts
++++ b/dashboard/src/lib/prefs.ts
+@@ -59,14 +59,31 @@ export interface Prefs {
+   frozenTabs: string[];
+ }
+ 
+-function storage(): Storage | null {
++/** Where a value is kept: the browser's, across restarts (`local`), or the window's, over a reload only (`session`) */
++export type Kept = 'local' | 'session';
++
++function storage(kept: Kept = 'local'): Storage | null {
+   try {
+-    return window.localStorage;
++    return kept === 'session' ? window.sessionStorage : window.localStorage;
+   } catch {
+     return null;
+   }
+ }
+ 
++/** Removes every key of the browser's storage that starts with `prefix` (an old format's, given up) */
++export function forgetStored(prefix: string): void {
++  try {
++    const s = storage();
++    if (!s) return;
++    const keys = Array.from({ length: s.length }, (_, i) => s.key(i)).filter(
++      (k): k is string => !!k?.startsWith(prefix),
++    );
++    for (const key of keys) s.removeItem(key);
++  } catch {
++    // Storage blocked: nothing to forget
++  }
++}
++
+ /** True only if values can actually be written and read back (not just if localStorage exists). */
+ export function storageAvailable(): boolean {
+   try {
+@@ -83,9 +100,9 @@ export function storageAvailable(): boolean {
+ }
+ 
+ /** The JSON object stored under `key`, or {} when it is missing, unreadable or not an object. */
+-export function readStored(key: string): Record<string, unknown> {
++export function readStored(key: string, kept: Kept = 'local'): Record<string, unknown> {
+   try {
+-    const raw = storage()?.getItem(key);
++    const raw = storage(kept)?.getItem(key);
+     const value: unknown = raw ? JSON.parse(raw) : {};
+     return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+   } catch {
+@@ -94,10 +111,10 @@ export function readStored(key: string): Record<string, unknown> {
+ }
+ 
+ /** Stores `value` as JSON under `key`, or removes the key for null; silently does nothing without storage. */
+-export function writeStored(key: string, value: object | null): void {
++export function writeStored(key: string, value: object | null, kept: Kept = 'local'): void {
+   try {
+-    if (value === null) storage()?.removeItem(key);
+-    else storage()?.setItem(key, JSON.stringify(value));
++    if (value === null) storage(kept)?.removeItem(key);
++    else storage(kept)?.setItem(key, JSON.stringify(value));
+   } catch {
+     // Quota exceeded or storage blocked: preferences are a convenience, not state we must keep.
+   }
+diff --git a/dashboard/src/lib/progress/ProgressWidget.svelte b/dashboard/src/lib/progress/ProgressWidget.svelte
+index 11a86713..85f892f4 100644
+--- a/dashboard/src/lib/progress/ProgressWidget.svelte
++++ b/dashboard/src/lib/progress/ProgressWidget.svelte
+@@ -3,7 +3,10 @@
+   import { fromServed, type SprintForecast } from '../forecast';
+   import { formatWhen } from '../format';
+   import { notDone, RESOLUTION_LABELS } from '../relations';
++  import { currentAddress, navigate } from '../navigation';
+   import { dashboard } from '../state.svelte';
++  import { withTask } from '../routes';
++  import { withView } from '../tabs';
+   import { progressOf } from '../stats';
+   import { kindStyle, phaseColor, typeStyle } from '../theme';
+   import { kindOf, statusLabel as vocabStatusLabel } from '../vocab';
+@@ -62,11 +65,22 @@
+     { kind: 'blocked', label: 'Blocked' },
+     { kind: 'active', label: 'In progress' },
+   ] as const;
+-  function showStatuses(statuses: string[]) {
++  /** The Board on those statuses, every sprint, nothing else: an address (ATM-894), so the link carries its filter, to
++   * a new tab too */
++  const statusesHref = (statuses: string[]) =>
++    dashboard.statusesAddress(withView(withTask(currentAddress(), null), 'kanban'), statuses);
++  function showStatuses(e: MouseEvent, statuses: string[]) {
++    open = false;
++    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
++    e.preventDefault();
++    if (dashboard.route.page === 'project') {
++      navigate(statusesHref(statuses));
++      return;
++    }
++    // All projects' filters aren't in the address: set in place, as before
+     dashboard.selectTab('kanban');
+     dashboard.clearFilters();
+     for (const status of statuses) dashboard.toggleFilter('status', status);
+-    open = false;
+   }
+   const statusesOfKind = (kind: string) => dashboard.vocab.statuses.filter((s) => s.kind === kind).map((s) => s.id);
+ </script>
+@@ -142,14 +156,15 @@
+           <ul class="status-legend">
+             {#each p.byStatus as s (s.status)}
+               <li>
+-                <button
++                <a
+                   class="status-legend-link"
+                   data-status={s.status}
++                  href={statusesHref([s.status])}
+                   title="Show {statusLabel(s.status)} tasks on the Kanban"
+-                  onclick={() => showStatuses([s.status])}
++                  onclick={(e) => showStatuses(e, [s.status])}
+                   ><span class="legend-dot" style="background:{statusStyle(s.status).color}"></span>{statusLabel(
+                     s.status,
+-                  )}<strong>{s.count}</strong></button
++                  )}<strong>{s.count}</strong></a
+                 >
+               </li>
+             {/each}
+@@ -239,12 +254,16 @@
+             }}>Progress tab</button
+           >
+           {#each GO_TO as item (item.kind)}
+-            <button
+-              class="go-to-link"
+-              data-go={item.kind}
+-              disabled={countOfKind(item.kind) === 0}
+-              onclick={() => showStatuses(statusesOfKind(item.kind))}>{item.label} ({countOfKind(item.kind)})</button
+-            >
++            {#if countOfKind(item.kind) === 0}
++              <button class="go-to-link" data-go={item.kind} disabled>{item.label} (0)</button>
++            {:else}
++              <a
++                class="go-to-link"
++                data-go={item.kind}
++                href={statusesHref(statusesOfKind(item.kind))}
++                onclick={(e) => showStatuses(e, statusesOfKind(item.kind))}>{item.label} ({countOfKind(item.kind)})</a
++              >
++            {/if}
+           {/each}
+         </div>
+       </div>
+diff --git a/dashboard/src/lib/shell/ProjectTab.svelte b/dashboard/src/lib/shell/ProjectTab.svelte
+index 0cbd02b5..ab24444d 100644
+--- a/dashboard/src/lib/shell/ProjectTab.svelte
++++ b/dashboard/src/lib/shell/ProjectTab.svelte
+@@ -52,7 +52,7 @@
+   /** The statuses whose counts open the List: to do, in review, blocked */
+   const LISTED_KINDS = new Set(['todo', 'review', 'blocked']);
+   /** A status count clicked: the List of its tasks, with the status in the Filters, in place; ⌘ or Ctrl the link's own
+-   * way (the List, a tab of its own) */
++   * way (a tab of its own, the status in its address too: ATM-894) */
+   function openStatus(e: MouseEvent, status: string) {
+     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+     e.preventDefault();
+@@ -268,7 +268,7 @@
+               <a
+                 class="vocab-item vocab-link"
+                 data-status={s.id}
+-                href={statusListAddress(here)}
++                href={dashboard.statusesAddress(statusListAddress(here), [s.id])}
+                 title="The List of the tasks {s.label.toLowerCase()}"
+                 onclick={(e) => openStatus(e, s.id)}>{text} <strong>{s.count}</strong></a
+               >
+diff --git a/dashboard/src/lib/shell/SettingsPanel.svelte b/dashboard/src/lib/shell/SettingsPanel.svelte
+index 0589c655..dbf5c85b 100644
+--- a/dashboard/src/lib/shell/SettingsPanel.svelte
++++ b/dashboard/src/lib/shell/SettingsPanel.svelte
+@@ -155,17 +155,3 @@
+     >
+   </div>
+ {/if}
+-<!-- Forgets the project's saved view (filters, search, tab, each tab's options and zoom): how this page looks,
+- so here rather than next to Clear filters -->
+-{#if dashboard.route.page === 'project' && dashboard.loaded}
+-  <div class="menu-label">This project</div>
+-  <button
+-    class="panel-button"
+-    id="reset-view"
+-    title="Forget this project's saved filters, search, tab, options and zoom"
+-    onclick={() => {
+-      dashboard.resetView();
+-      dashboard.settingsOpen = false;
+-    }}>Reset this project's view</button
+-  >
+-{/if}
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index 514b070d..4b71319c 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -45,6 +45,7 @@ import {
+ import {
+   emptyFilters,
+   FILTER_GROUPS,
++  filterOptions,
+   filtersFrom,
+   filterTasks,
+   searchTasks,
+@@ -56,7 +57,7 @@ import {
+ } from './filters';
+ import { dialogOf, withDialog, type DialogId } from './dialogs';
+ import { docOf, documentPageAddress, withDoc, type DocumentRef } from './documents';
+-import { back, closeTo, currentAddress, entryState, navigate, rememberScroll, showTab } from './navigation';
++import { back, closeTo, currentAddress, currentTab, entryState, navigate, rememberScroll, showTab } from './navigation';
+ import { appTabs } from './app-tabs.svelte';
+ 
+ /** How many of the document viewer's own history entries lead to this one (0: not the viewer's) */
+@@ -99,12 +100,21 @@ import { latest, type Ticket } from './latest';
+ import type { ListGroupBy } from './list-groups';
+ import { loadProjectSources, type ProjectSource } from './overview-data';
+ import { scopeOf } from './scope';
+-import { sprintParamOf, statusListAddress, withSprintParam } from './sprint-param';
++import { statusListAddress } from './sprint-param';
++import { filterParamsOf, sameFilters, statusesAddress, withFilterParams, withoutFilterParams } from './filter-params';
+ import type { Release } from './releases';
+ import { NO_SPRINTS, type SprintModel } from './sprints';
+ import { DEFAULT_VOCABULARY, type Vocabulary } from './vocab';
+ import { loadWorktrees, mergeWorktrees, type Worktree, type WorktreesResult } from './worktrees';
+-import { clearView, defaultView, projectKey, readView, sanitizeView, writeView, type SavedView } from './view-store';
++import {
++  defaultView,
++  forgetSavedViews,
++  projectKey,
++  readView,
++  sanitizeView,
++  writeView,
++  type SavedView,
++} from './view-store';
+ 
+ /** A project as last loaded, kept to show it again at once (T-525) */
+ interface KeptProject {
+@@ -132,11 +142,6 @@ function savedBoardHidden(): string[] {
+   return Array.isArray(hidden) ? hidden.filter((id): id is string => typeof id === 'string') : [];
+ }
+ 
+-/** Two Sprint filter selections hold the same values, in any order */
+-function sameSelection(a: readonly string[], b: readonly string[]): boolean {
+-  return a.length === b.length && a.every((v) => b.includes(v));
+-}
+-
+ function releaseNotesUnseen(): boolean {
+   const version = dashboardVersion();
+   const lastSeen = getPref('lastSeenVersion', '');
+@@ -457,6 +462,13 @@ export class DashboardState {
+   /** ?sprint= in the address (syncSprintParam): not until the project's view is restored, then replaced once, then
+    * pushed */
+   #sprintParam: 'pending' | 'restored' | 'synced' = 'pending';
++  /** The old per-project views are removed on the first load (ATM-894) */
++  #savedViewsForgotten = false;
++  /** The addresses the filters and search wrote (syncFilterParams) whose echo hasn't come yet: an echo arrives after
++   * them, maybe after a newer change (a search typed since), so it isn't followed back into them */
++  // Nothing drawn reads it: a plain set
++  // eslint-disable-next-line svelte/prefer-svelte-reactivity
++  #filterEchoes = new Set<string>();
+   // The build the server last said it holds, and the one dismissed in this page (for when storage is unavailable)
+   #serverBuild: string | null = null;
+   #dismissedBuild = '';
+@@ -521,6 +533,11 @@ export class DashboardState {
+   }
+ 
+   async load() {
++    // The per-project views older atms kept in the browser's storage: given up, on trial (ATM-894)
++    if (!this.#savedViewsForgotten) {
++      this.#savedViewsForgotten = true;
++      forgetSavedViews();
++    }
+     try {
+       await this.fetchAndApply();
+       this.loadError = null;
+@@ -731,8 +748,8 @@ export class DashboardState {
+   /** Where project `id` (the overview for null) is, from here: what openProject goes to, and the app opens in a new
+    * tab (T-515) */
+   projectAddress(id: string | null): string {
+-    // Another project's sprints are not this one's: its own saved Sprint filter applies
+-    return withSprintParam(withProject(currentAddress(), id, this.overviewTab), null);
++    // Another project's filters and sprints are not this one's (ATM-894): it opens on the tab's own, or the defaults
++    return withoutFilterParams(withProject(currentAddress(), id, this.overviewTab));
+   }
+ 
+   /** The address changed (a link, Back, or the dashboard's own move): pick up the dialog, the document, the tab and
+@@ -789,9 +806,15 @@ export class DashboardState {
+       if (task === null) this.detailOpen = false;
+       else this.openAddressed(task);
+     }
+-    // Back, or a link to another sprint of the project shown (T-323)
+-    const linked = this.#sprintParam === 'pending' ? null : sprintParamOf(address, this.sprints);
+-    if (linked && !sameSelection(linked, [...this.filters.sprint])) this.setSprintScope(linked);
++    if (this.#sprintParam === 'pending') return;
++    // Another of the app's tabs of the project shown: its own view (ATM-894)
++    this.followTab();
++    // Back, a tab's own address, or a link to other filters of the project shown (T-323, ATM-894); never the echo of
++    // the address the filters wrote themselves, which arrives after them (a search typed since would be undone)
++    if (this.#filterEchoes.delete(address)) return;
++    // A step of its own (Back, a link, another tab): what was waiting for an echo is past
++    this.#filterEchoes.clear();
++    this.followFilterParams(address);
+   }
+ 
+   /** Whether the server now holds a newer dashboard than this page (the plugin was updated): offer a reload, unless
+@@ -1178,11 +1201,13 @@ export class DashboardState {
+   /** The List of the project's tasks in `status`, in every sprint, as the Overview counts them (its status counts'
+    * links, ATM-756): the other filters and the search cleared, in place */
+   showStatus(status: string) {
+-    // The step first, then the filter (CR-269): a frozen Overview opens the List in a new tab, and the filter is set there
+-    navigate(statusListAddress(currentAddress()));
+-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a fresh set, never changed
+-    this.filters = { ...emptyFilters(), status: new Set([status]) };
+-    this.query = '';
++    // The filter in the address (ATM-894): one step, which a frozen Overview opens in a new tab with its filter
++    navigate(this.statusesAddress(statusListAddress(currentAddress()), [status]));
++  }
++
++  /** `address` on the tasks in `statuses`, every sprint, nothing else (the Overview's and the Progress popup's links) */
++  statusesAddress(address: string, statuses: readonly string[]): string {
++    return statusesAddress(address, statuses, this.sprints.sprints.length > 0);
+   }
+ 
+   /** The other filters and the search cleared, the sprints kept (the scope bar's "filtered ✕") */
+@@ -1368,40 +1393,70 @@ export class DashboardState {
+     if (this.viewKey) writeView(this.viewKey, view);
+   }
+ 
+-  /** Forget this project's saved view and return to the defaults. */
+-  resetView() {
+-    if (this.viewKey) clearView(this.viewKey);
+-    this.applyView(defaultView(), true);
+-  }
+-
+-  /** After the first load: bring back this project's view: its filters, sorts and each tab's settings. The tab is the
+-   * address's: one without a tab is the project's Overview (ATM-751), not the tab seen last */
++  /** This tab's view of the project shown (ATM-894): its filters, search, sorts and each page's settings, kept for the
++   * window's session; the defaults when it has none. The page is the address's: one without a tab is the project's
++   * Overview (ATM-751), not the one seen last. Then the filters and search the address names win (a link, Back) */
+   private restoreView() {
+-    // The server's project id is meta.id (or stands in for it), so views saved before 0.15.0 are found again
+-    this.viewKey = projectKey(this.projectId ? { id: this.projectId } : this.meta);
++    // The server's project id is meta.id (or stands in for it)
++    this.viewKey = projectKey(this.projectId ? { id: this.projectId } : this.meta, currentTab());
+     this.applyView(sanitizeView(readView(this.viewKey), this.tasks, this.vocab, this.sprints), false);
+-    // A ?sprint= in the link wins over the saved Sprint filter (T-323)
+-    const linked = sprintParamOf(currentAddress(), this.sprints);
+-    if (linked) this.setSprintScope(linked);
++    this.followFilterParams(currentAddress());
+     this.#sprintParam = 'restored';
+   }
+ 
++  /** Another tab of the project shown (ATM-894): its own view, kept apart from this one's */
++  private followTab() {
++    const key = projectKey(this.projectId ? { id: this.projectId } : this.meta, currentTab());
++    if (!this.viewKey || key === this.viewKey) return;
++    this.viewKey = key;
++    this.applyView(sanitizeView(readView(key), this.tasks, this.vocab, this.sprints), false);
++  }
++
++  /** The filters and search `address` names, when it names them (a link, Back, a tab's own address): the state's.
++   * Each group keeps the values the Filters offer (filters.ts filterOptions: a status no task has yet is one, a type no
++   * task has any more isn't); unknown sprints are dropped (filter-params.ts). A project without sprints keeps its
++   * Sprint filter, which the address never names */
++  private followFilterParams(address: string) {
++    const linked = filterParamsOf(address, this.sprints);
++    if (!linked) return;
++    const offered = filterOptions(this.tasks, this.vocab, this.sprints, this.components);
++    const filters = Object.fromEntries(
++      FILTER_GROUPS.map((g) => {
++        if (g === 'sprint') return [g, this.sprints.sprints.length ? linked.filters.sprint : this.filters.sprint];
++        const values = offered[g].map((o) => o.value);
++        // A fresh set, never changed
++        // eslint-disable-next-line svelte/prefer-svelte-reactivity
++        return [g, new Set([...linked.filters[g]].filter((v) => values.includes(v)))];
++      }),
++    ) as unknown as Filters;
++    if (sameFilters({ filters, query: linked.query }, { filters: this.filters, query: this.query })) return;
++    this.filters = filters;
++    this.query = linked.query;
++  }
++
+   /**
+-   * The Sprint filter into the address (?sprint=, T-323), so it shares the sprint shown and Back returns to the
+-   * previous one; App runs it on every change. The first write after a project's view is restored replaces the entry.
++   * The filters and the search into the address (ATM-894; the Sprint filter first, T-323), so a tab's are its own, a
++   * link shares them and Back returns to the previous ones; App runs it on every change. A filter change is a step, the
++   * search's (a step a key would be too many) changes the entry; the first write after a view is restored too.
+    */
+-  syncSprintParam() {
+-    const selection = [...this.filters.sprint];
+-    if (this.#sprintParam === 'pending' || this.route.page !== 'project' || !this.sprints.sprints.length) return;
+-    // Only on the views it filters (ATM-784): a review's page, the Inbox and the Documents never gain it, nor a task's
+-    // page (ATM-805), whose tab reads as the default view
++  syncFilterParams() {
++    const current = { filters: this.filters, query: this.query };
++    if (this.#sprintParam === 'pending' || this.route.page !== 'project') return;
++    // Only on the views they filter (ATM-784): a review's page, the Inbox and the Documents never gain them, nor a
++    // task's page (ATM-805), whose tab reads as the default view
+     if (!SPRINT_VIEWS.has(this.tab) || taskPageOf(currentAddress())) return;
+-    const linked = sprintParamOf(currentAddress(), this.sprints);
+-    if (linked && sameSelection(linked, selection)) {
++    const sprints = this.sprints.sprints.length > 0;
++    const address = withFilterParams(currentAddress(), current.filters, current.query, sprints);
++    if (address === currentAddress()) {
+       this.#sprintParam = 'synced';
+       return;
+     }
+-    navigate(withSprintParam(currentAddress(), selection), { replace: this.#sprintParam === 'restored' });
++    const linked = filterParamsOf(currentAddress(), this.sprints);
++    const searchOnly = linked !== null && sameFilters({ ...linked, query: current.query }, current);
++    // A few at most wait for their echo; one that never came (another step first) is forgotten
++    if (this.#filterEchoes.size > 8) this.#filterEchoes.clear();
++    this.#filterEchoes.add(address);
++    navigate(address, { replace: this.#sprintParam === 'restored' || searchOnly });
+     this.#sprintParam = 'synced';
+   }
+ 
+diff --git a/dashboard/src/lib/tabs.ts b/dashboard/src/lib/tabs.ts
+index 5d017660..7c699894 100644
+--- a/dashboard/src/lib/tabs.ts
++++ b/dashboard/src/lib/tabs.ts
+@@ -4,6 +4,7 @@
+ // The views are grouped by the sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-752): the page shows the items
+ // as its tabs, and an item with more than one view (Tasks, Analysis) its views as sub-tabs under them.
+ import { addressParams, formatAddress, type Item, type OverviewTab } from './address';
++import { FILTER_GROUPS } from './filters';
+ 
+ /** A project's views, in their items' order */
+ export const VIEWS = [
+@@ -119,6 +120,9 @@ export function namesView(address: string): boolean {
+ export function withView(address: string, view: ViewId): string {
+   const params = addressParams(address);
+   params.set('view', view);
++  // The filters and the search (ATM-894) stay on the views they apply to, never another's (the Reviews list reads its
++  // own `q` and `status`)
++  if (!SPRINT_VIEWS.has(view)) for (const key of [...FILTER_GROUPS, 'q']) params.delete(key);
+   return formatAddress(params);
+ }
+ 
+diff --git a/dashboard/src/lib/view-store.ts b/dashboard/src/lib/view-store.ts
+index 6d0013bc..9121ff48 100644
+--- a/dashboard/src/lib/view-store.ts
++++ b/dashboard/src/lib/view-store.ts
+@@ -1,20 +1,25 @@
+-// The saved view of each project: filters, tab, panel and board options, remembered between visits (FR-5).
+-// Per project, not per browser: dashboards of different projects served from the same origin (localhost:8000)
+-// share localStorage, so each project's view lives under its own key. Theme, mode, auto-refresh and the last-seen
++// Each tab's view of a project: its filters, search, panel and board options (FR-5). The tab's own (ATM-894): two tabs
++// of a project never share them, a change in one never shows in another. Kept for the window's session (over a reload,
++// not a restart), under the tab and the project; the filters and the search are in the address too (filter-params.ts),
++// which wins when it names them (a link, Back). The per-project view kept across restarts in the browser's storage
++// (until 0.48.0) is given up, on trial: `forgetSavedViews` removes it. Theme, mode, auto-refresh and the last-seen
+ // version stay per browser (prefs.ts).
+ import { BURNDOWN_RANGES, type BurndownRange } from './burndown';
+ import { ACTIVE, FILTER_GROUPS, filterValues, type FilterGroup, type ListSort } from './filters';
+ import { sprintKey } from './forecast';
+ import { ACTIVITY_PRESETS, type ActivityRange } from './insights';
+ import { LIST_GROUP_BYS, type ListGroupBy } from './list-groups';
+-import { getPref, readStored, writeStored } from './prefs';
++import { forgetStored, getPref, readStored, writeStored } from './prefs';
+ import { NO_SPRINTS, type SprintModel } from './sprints';
+ import { DEFAULT_VIEW, VIEWS, type ViewId } from './tabs';
+ import type { ViewWindow } from './time-window';
+ import type { Task } from './types';
+ import { DEFAULT_VOCABULARY, type Vocabulary } from './vocab';
+ 
++/** The per-project views kept across restarts until 0.48.0, in the browser's storage: forgotten (ATM-894) */
+ export const VIEW_KEY_PREFIX = 'atm-dashboard:view:';
++/** A tab's view of a project, in the window's session */
++export const TAB_VIEW_KEY_PREFIX = 'atm-dashboard:tab-view:';
+ /** 2: the view opens on the active sprint (T-323); before it, no Sprint filter was the default, not a choice */
+ const VIEW_VERSION = 2;
+ 
+@@ -60,11 +65,17 @@ export interface ProjectMeta {
+   project?: unknown;
+ }
+ 
+-/** The key a project's view is stored under: meta.id (written by /atm-create-tasks), else the project name. */
+-export function projectKey(meta: ProjectMeta | undefined): string {
++/** The key tab `tab`'s view of a project is kept under (the browser's own tab is ''): the project by meta.id (written
++ * by /atm-create-tasks), else its name. */
++export function projectKey(meta: ProjectMeta | undefined, tab = ''): string {
+   const id = typeof meta?.id === 'string' && meta.id ? meta.id : null;
+   const name = typeof meta?.project === 'string' && meta.project ? meta.project : null;
+-  return VIEW_KEY_PREFIX + (id ? 'id:' + id : name ? 'project:' + name : 'default');
++  return `${TAB_VIEW_KEY_PREFIX}${tab}|${id ? 'id:' + id : name ? 'project:' + name : 'default'}`;
++}
++
++/** The per-project views kept until 0.48.0, removed: nothing reads them any more (ATM-894) */
++export function forgetSavedViews(): void {
++  forgetStored(VIEW_KEY_PREFIX);
+ }
+ 
+ export function defaultView(): SavedView {
+@@ -125,7 +136,7 @@ function activityRange(value: unknown): ActivityRange {
+ 
+ /** The stored view for `key`, with every missing or malformed field replaced by its default. */
+ export function readView(key: string): SavedView {
+-  const stored = readStored(key);
++  const stored = readStored(key, 'session');
+   const view = defaultView();
+   const filters = (stored.filters ?? {}) as Record<string, unknown>;
+   const kanban = (stored.kanban ?? {}) as Record<string, unknown>;
+@@ -185,11 +196,11 @@ export function readView(key: string): SavedView {
+ }
+ 
+ export function writeView(key: string, view: SavedView): void {
+-  writeStored(key, view);
++  writeStored(key, view, 'session');
+ }
+ 
+ export function clearView(key: string): void {
+-  writeStored(key, null);
++  writeStored(key, null, 'session');
+ }
+ 
+ /**
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index d2edbca4..6c665471 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -74,7 +74,6 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(sheet.locator('#mode-control')).toBeVisible();
+     await expect(sheet.locator('#theme-select')).toBeVisible();
+     await expect(sheet.locator('#doc-style-select')).toBeVisible();
+-    await expect(sheet.locator('#reset-view')).toBeVisible();
+     // The badge's switch, remembered
+     const badge = sheet.locator('#needs-you-badge-check');
+     await expect(badge).toBeChecked();
+@@ -907,6 +906,50 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(page.locator('#app-sidebar-pinned .app-sidebar-tab-freeze.on')).toHaveCount(1);
+   });
+ 
++  // ATM-894: the filters and the search are the tab's, in its address: two tabs of one project never share them
++  test('tab-focused, two tabs of one project keep their own filters and search; the Progress popup’s link carries its filter @webkit', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'tab' });
++    tasksServer.use('standard');
++    const id = tasksServer.projectId;
++    tasksServer.restoredTabs = { addresses: [`/projects/${id}/kanban`, `/projects/${id}/list`], active: 0 };
++    await page.goto('/');
++    await expect(page.locator('#panel-kanban')).toBeVisible();
++    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
++    const chips = page.locator('.filter-chip');
++    // The first tab: Type Feature and a search
++    await page.locator('#task-search').fill('editor');
++    await page.locator('#filters-toggle').click();
++    await page.locator('.filter-btn[data-filter="type"][data-value="feature"]').click();
++    await page.keyboard.press('Escape');
++    await expect.poll(() => addressOf(page)).toMatch(/type=feature&q=editor/);
++    // The second: nothing of it; a filter of its own
++    await tabs.nth(1).click();
++    await expect(page.locator('#panel-list')).toBeVisible();
++    await expect(chips).toHaveCount(0);
++    await expect(page.locator('#task-search')).toHaveValue('');
++    await page.locator('#filters-toggle').click();
++    await page.locator('.filter-btn[data-filter="type"][data-value="bugfix"]').click();
++    await expect(chips).toHaveText(['Type: Bugfix']);
++    // Back to the first: its own, untouched
++    await tabs.nth(0).click();
++    await expect(page.locator('#panel-kanban')).toBeVisible();
++    await expect(chips).toHaveText(['Type: Feature']);
++    await expect(page.locator('#task-search')).toHaveValue('editor');
++    // The Progress popup's In progress, ⌘-clicked: a tab of its own, with the filter in it
++    await page.locator('#progress-card').click();
++    await page.locator('#progress-panel .go-to-link[data-go="active"]').click({ modifiers: ['ControlOrMeta'] });
++    await expect(tabs).toHaveCount(3);
++    await tabs.nth(1).click();
++    await expect.poll(() => addressOf(page)).toMatch(/\/kanban\?sprint=all&status=in_progress/);
++    await expect(chips).toHaveText(['Status: In Progress']);
++    // And the first still its own
++    await tabs.nth(0).click();
++    await expect(chips).toHaveText(['Type: Feature']);
++  });
++
+   // ATM-889 (inbox IN-28): Reopen Closed Tab (⇧⌘T), the last closed first, where it was, with its history
+   for (const layout of ['project', 'tab'] as const)
+     test(`Reopen Closed Tab brings back closed tabs in turn, where they were, with their Back (${layout}-focused)`, async ({
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index d5c241a2..344a79c9 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1904,15 +1904,16 @@ export async function openDashboard(
+   }
+   tasksServer.use(data);
+   if (!graphAutoFit) {
+-    // The project's saved view (view-store.ts projectKey: the server's project id)
++    // The browser tab's view of the project (view-store.ts projectKey: the tab, '' in a browser, and the server's
++    // project id), in the window's session (ATM-894)
+     await page.addInitScript((key) => {
+       try {
+-        const view = JSON.parse(localStorage.getItem(key) || '{}');
+-        if (!('graphAutoFit' in view)) localStorage.setItem(key, JSON.stringify({ ...view, graphAutoFit: false }));
++        const view = JSON.parse(sessionStorage.getItem(key) || '{}');
++        if (!('graphAutoFit' in view)) sessionStorage.setItem(key, JSON.stringify({ ...view, graphAutoFit: false }));
+       } catch {
+         // storage unavailable: the dashboard falls back to its defaults
+       }
+-    }, `atm-dashboard:view:id:${tasksServer.projectId}`);
++    }, `atm-dashboard:tab-view:|id:${tasksServer.projectId}`);
+   }
+   await page.goto(tab ? `/projects/${encodeURIComponent(tasksServer.projectId)}/${tab}` : '/');
+ }
+diff --git a/dashboard/tests/e2e/kanban.spec.ts b/dashboard/tests/e2e/kanban.spec.ts
+index 6803ec42..8b882cc7 100644
+--- a/dashboard/tests/e2e/kanban.spec.ts
++++ b/dashboard/tests/e2e/kanban.spec.ts
+@@ -584,10 +584,11 @@ test.describe('Kanban: group by sprint', () => {
+ 
+   test('a view saved before sprints keeps its grouping', async ({ page, tasksServer }) => {
+     await openKanban(page, tasksServer, 'kanban');
++    // The tab's view (ATM-894: the window's session), as an older page wrote it
+     await page.evaluate(() => {
+-      for (const key of Object.keys(localStorage).filter((k) => k.startsWith('atm-dashboard:view:'))) {
+-        const view = JSON.parse(localStorage.getItem(key)!);
+-        localStorage.setItem(key, JSON.stringify({ ...view, kanban: { groupByPhase: true } }));
++      for (const key of Object.keys(sessionStorage).filter((k) => k.startsWith('atm-dashboard:tab-view:'))) {
++        const view = JSON.parse(sessionStorage.getItem(key)!);
++        sessionStorage.setItem(key, JSON.stringify({ ...view, kanban: { groupByPhase: true } }));
+       }
+     });
+     await page.reload();
+diff --git a/dashboard/tests/e2e/project.spec.ts b/dashboard/tests/e2e/project.spec.ts
+index 6ebe401d..e698a383 100644
+--- a/dashboard/tests/e2e/project.spec.ts
++++ b/dashboard/tests/e2e/project.spec.ts
+@@ -149,7 +149,7 @@ test.describe('Project tab', () => {
+     await page.goBack();
+     // To Do: the List of the to-do tasks, every sprint
+     await page.locator('#project-statuses a[data-status="todo"]').click();
+-    await expect(page).toHaveURL(/\/list\?sprint=all$/);
++    await expect(page).toHaveURL(/\/list\?sprint=all&status=todo$/);
+     await expect(page.locator('.task-card')).toHaveCount(1);
+     await expect(page.locator('#filters-toggle .filters-badge')).toHaveText('1');
+     await page.goBack();
+diff --git a/dashboard/tests/e2e/refresh.spec.ts b/dashboard/tests/e2e/refresh.spec.ts
+index c03d9f62..834d7df4 100644
+--- a/dashboard/tests/e2e/refresh.spec.ts
++++ b/dashboard/tests/e2e/refresh.spec.ts
+@@ -143,7 +143,6 @@ test('the ⋯ settings menu: auto-refresh, mode and theme; closes on Escape and
+     'Theme',
+     'Document style',
+     'Text size',
+-    'This project',
+   ]);
+   await expect(button).toHaveAttribute('aria-expanded', 'true');
+   await page.keyboard.press('Escape');
+diff --git a/dashboard/tests/e2e/saved-view.spec.ts b/dashboard/tests/e2e/saved-view.spec.ts
+index f6841e6a..cbde02cd 100644
+--- a/dashboard/tests/e2e/saved-view.spec.ts
++++ b/dashboard/tests/e2e/saved-view.spec.ts
+@@ -10,17 +10,18 @@ import {
+   test,
+ } from './helpers';
+ 
+-// FR-5: the dashboard remembers each project's view (filters, search, tab, the options in each tab and the zoom of
+-// the graph and the Agents timeline) and
+-// restores it when the dashboard is opened again. Projects are told apart by meta.id (else meta.project).
++// FR-5, ATM-894: each tab's view of a project (filters, search, the options in each page and the zoom of the graph and
++// the Agents timeline) is kept for the window's session: over a reload and a visit elsewhere in the tab, never across a
++// restart (the per-project view kept until 0.48.0 is given up, on trial). The filters and the search are in the address
++// too. Projects are told apart by meta.id (else meta.project).
+ const project = (id: string) => {
+   const data = loadFixture('standard');
+   data.meta = { ...data.meta, id };
+   return data;
+ };
+ 
+-test.describe('saved view', () => {
+-  test('filters, search and Kanban options come back after a reload; the tab is the address’s', async ({
++test.describe('the tab’s view', () => {
++  test('filters, search and Kanban options come back in the tab; the page is the address’s; the filters are in it', async ({
+     page,
+     tasksServer,
+   }) => {
+@@ -33,16 +34,17 @@ test.describe('saved view', () => {
+     await filterButton(page, 'type', 'feature').click();
+     await page.locator('#task-search').fill('user');
+     await closeFilters(page);
++    // In the address, as they are chosen (ATM-894)
++    await expect(page).toHaveURL(/\/kanban\?sprint=Phase%201&type=feature&q=user$/);
+     await page.locator('#tab-graph').click();
+ 
+-    // No tab in the address: the project's Overview, not the tab seen last (ATM-751); the rest of the view is back
++    // No page in the address: the project's Overview, not the page seen last (ATM-751); the rest of the view is back
+     await page.goto('/');
+     await expect(page.locator('.filter-chip')).toHaveText(['Sprint: Phase 1', 'Type: Feature']);
+     await expect(page.locator('#task-search')).toHaveValue('user');
+     await expect(matchCount(page)).toHaveText('1 of 12 tasks');
+     await expect(page.locator('#item-overview')).toHaveAttribute('aria-selected', 'true');
+-    // The project's address, with the saved Sprint filter in it (?sprint=, T-323)
+-    await expect(page).toHaveURL(/\/projects\/p1\?sprint=Phase%201$/);
++    await expect(page).toHaveURL(/\/projects\/p1\?sprint=Phase%201&type=feature&q=user$/);
+     await openView(page, 'kanban');
+     await expect(page.locator('#kanban-show-skipped')).toBeChecked();
+     await openFilters(page);
+@@ -52,7 +54,39 @@ test.describe('saved view', () => {
+     await expect(page.locator('#kanban-group-by-sprint')).toBeChecked();
+   });
+ 
+-  test('"Show all" in the Kanban done column is remembered', async ({ page, tasksServer }) => {
++  test('a link with filters opens with them, whatever the tab had; Back walks the filters', async ({
++    page,
++    tasksServer,
++  }) => {
++    await openDashboard(page, tasksServer, project('p1'), { tab: 'kanban' });
++    await page.goto('/projects/p1/list?sprint=all&type=feature&q=user');
++    await expect(page.locator('.filter-chip')).toHaveText(['Type: Feature']);
++    await expect(page.locator('#task-search')).toHaveValue('user');
++    await openFilters(page);
++    await filterButton(page, 'type', 'bugfix').click();
++    await closeFilters(page);
++    await expect(page.locator('.filter-chip')).toHaveText(['Type: Feature, Bugfix']);
++    await page.goBack();
++    await expect(page.locator('.filter-chip')).toHaveText(['Type: Feature']);
++  });
++
++  test('a new browser tab (a fresh session) opens on the defaults: nothing kept across a restart', async ({
++    page,
++    context,
++    tasksServer,
++  }) => {
++    await openDashboard(page, tasksServer, project('p1'), { tab: 'kanban' });
++    await openFilters(page);
++    await filterButton(page, 'type', 'feature').click();
++    await closeFilters(page);
++    const fresh = await context.newPage();
++    await fresh.goto(`/projects/p1/kanban`);
++    await expect(fresh.locator('#panel-kanban')).toBeVisible();
++    await expect(fresh.locator('.filter-chip')).toHaveCount(0);
++    expect(await fresh.evaluate(() => Object.keys(localStorage).filter((k) => k.includes(':view:')))).toEqual([]);
++  });
++
++  test('"Show all" in the Kanban done column is kept over a reload', async ({ page, tasksServer }) => {
+     const data = loadFixture('kanban');
+     data.meta = { ...data.meta, id: 'kan' };
+     await openDashboard(page, tasksServer, data, { tab: 'kanban' });
+@@ -63,7 +97,7 @@ test.describe('saved view', () => {
+     await expect(done.getByRole('button', { name: 'Show the latest 20' })).toBeVisible();
+   });
+ 
+-  test('graying out filtered tasks in the graph is remembered', async ({ page, tasksServer }) => {
++  test('graying out filtered tasks in the graph is kept over a reload', async ({ page, tasksServer }) => {
+     await openDashboard(page, tasksServer, project('p1'), { tab: 'graph' });
+     await page.locator('#task-search').fill('editor');
+     await page.locator('#graph-filtered [data-mode="dim"]').click();
+@@ -72,7 +106,7 @@ test.describe('saved view', () => {
+     await expect(page.locator('#dep-graph g.graph-dimmed')).toHaveCount(9);
+   });
+ 
+-  test('the focused phase on the Progress tab is remembered', async ({ page, tasksServer }) => {
++  test('the focused phase on the Progress tab is kept over a reload', async ({ page, tasksServer }) => {
+     await page.clock.setFixedTime(new Date('2026-04-06T12:00:00Z'));
+     const data = loadFixture('progress');
+     data.meta = { ...data.meta, id: 'prog' };
+@@ -85,11 +119,11 @@ test.describe('saved view', () => {
+     await expect(page.locator('#burndown-focus')).toHaveText(focused!);
+   });
+ 
+-  test('each project keeps its own view on the same origin', async ({ page, tasksServer }) => {
++  test('each project keeps its own view in the tab', async ({ page, tasksServer }) => {
+     await openDashboard(page, tasksServer, project('p1'));
+     await openFilters(page);
+     await filterButton(page, 'sprint', 'Phase 2').click();
+-    // Opened fresh (no #sprint= from the other project's address, T-323)
++    // Opened fresh (no filters from the other project's address)
+     tasksServer.use(project('p2'));
+     await page.goto('/');
+     await expect(page.locator('.filter-chip')).toHaveCount(0);
+@@ -98,7 +132,7 @@ test.describe('saved view', () => {
+     await expect(page.locator('.filter-chip')).toHaveText(['Sprint: Phase 2']);
+   });
+ 
+-  test('a #view= link wins over the saved tab', async ({ page, tasksServer }) => {
++  test('a ?view= link wins over the page kept', async ({ page, tasksServer }) => {
+     await openDashboard(page, tasksServer, project('p1'));
+     await openView(page, 'progress');
+     await page.goto('/?view=kanban');
+@@ -106,7 +140,7 @@ test.describe('saved view', () => {
+     await expect(page.locator('#tab-kanban')).toHaveAttribute('aria-selected', 'true');
+   });
+ 
+-  test('values that no longer exist are dropped quietly', async ({ page, tasksServer }) => {
++  test('values that no longer exist are dropped quietly, from the address too', async ({ page, tasksServer }) => {
+     await openDashboard(page, tasksServer, project('p1'));
+     await openFilters(page);
+     await filterButton(page, 'type', 'polish').click();
+@@ -119,33 +153,14 @@ test.describe('saved view', () => {
+     await expect(matchCount(page)).toHaveText('3 of 11 tasks');
+   });
+ 
+-  test('Reset view forgets the saved view', async ({ page, tasksServer }) => {
+-    await openDashboard(page, tasksServer, project('p1'));
+-    await openFilters(page);
+-    await filterButton(page, 'status', 'todo').click();
+-    await page.locator('#task-search').fill('editor');
+-    await closeFilters(page);
+-    await openView(page, 'progress');
+-    // In the ⋯ settings menu, apart from Clear filters (T-323)
+-    await page.locator('#settings-btn').click();
+-    await page.locator('#reset-view').click();
+-    await expect(page.locator('#settings-menu')).toHaveCount(0);
+-    await expect(page.locator('.filter-btn.active')).toHaveCount(0);
+-    await expect(page.locator('#task-search')).toHaveValue('');
+-    // The default tab: the Overview (ATM-751)
+-    await expect(page.locator('#item-overview')).toHaveAttribute('aria-selected', 'true');
+-    await page.goto('/');
+-    await expect(matchCount(page)).toHaveText('12 of 12 tasks');
+-  });
+-
+-  test('the view is kept under the project id the server gives (meta.id, or its stand-in)', async ({
++  test('the view is kept for the tab under the project id the server gives (meta.id, or its stand-in)', async ({
+     page,
+     tasksServer,
+   }) => {
+     await openDashboard(page, tasksServer, 'standard'); // no meta.id: the server's id stands in
+     await openFilters(page);
+     await filterButton(page, 'sprint', 'Phase 0').click();
+-    const stored = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes(':view:')));
+-    expect(stored).toEqual([`atm-dashboard:view:id:${tasksServer.projectId}`]);
++    const stored = await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.includes(':tab-view:')));
++    expect(stored).toEqual([`atm-dashboard:tab-view:|id:${tasksServer.projectId}`]);
+   });
+ });
+diff --git a/dashboard/tests/unit/ProjectTab.component.test.ts b/dashboard/tests/unit/ProjectTab.component.test.ts
+index 5fc69dc9..f97da39e 100644
+--- a/dashboard/tests/unit/ProjectTab.component.test.ts
++++ b/dashboard/tests/unit/ProjectTab.component.test.ts
+@@ -58,8 +58,11 @@ describe('ProjectTab’s links (ATM-756)', () => {
+     expect(linked.map((l) => kinds.get(l.dataset.status!))).toEqual(
+       dashboard.vocab.statuses.filter((s) => ['todo', 'review', 'blocked'].includes(s.kind)).map((s) => s.kind),
+     );
+-    for (const link of linked)
++    // Each its status in its address (ATM-894): ⌘-click and Copy Link carry it
++    for (const link of linked) {
+       expect(parts(link.getAttribute('href'))).toEqual({ path: '/projects/fixture/list', sprint: ['all'] });
++      expect(new URL(link.href).searchParams.getAll('status')).toEqual([link.dataset.status]);
++    }
+     const text = [...container.querySelectorAll('#project-statuses span[data-status]')].map((s) =>
+       kinds.get((s as HTMLElement).dataset.status!),
+     );
+@@ -67,7 +70,7 @@ describe('ProjectTab’s links (ATM-756)', () => {
+     expect(text).toContain('done');
+   });
+ 
+-  it('a status count clicked: the List, with that status alone in the Filters and no search; ⌘-click left to the link', async () => {
++  it('a status count clicked: one step to the List with that status alone, every sprint, no search; ⌘-click left to the link', async () => {
+     dashboard.query = 'something';
+     const { container } = render(ProjectTab);
+     const review = dashboard.vocab.statuses.find((s) => s.kind === 'review')!.id;
+@@ -75,10 +78,8 @@ describe('ProjectTab’s links (ATM-756)', () => {
+     await fireEvent.click(link, { metaKey: true });
+     expect(navigate).not.toHaveBeenCalled();
+     await fireEvent.click(link);
+-    expect([...dashboard.filters.status]).toEqual([review]);
+-    expect(dashboard.filters.sprint.size).toBe(0);
+-    expect(dashboard.query).toBe('');
+-    expect(navigate).toHaveBeenCalledWith('/projects/fixture/list?sprint=all');
++    // The filter is the address's (ATM-894): the page follows it, nothing is set before the step
++    expect(navigate).toHaveBeenCalledWith(`/projects/fixture/list?sprint=all&status=${review}`);
+   });
+ 
+   it('the addresses keep the workspace and leave out what is open over the page', () => {
+diff --git a/dashboard/tests/unit/SettingsSheet.component.test.ts b/dashboard/tests/unit/SettingsSheet.component.test.ts
+index 1c4bc21b..2beb4e82 100644
+--- a/dashboard/tests/unit/SettingsSheet.component.test.ts
++++ b/dashboard/tests/unit/SettingsSheet.component.test.ts
+@@ -55,11 +55,9 @@ describe('SettingsSheet', () => {
+     expect(dashboard.needsYouNotify).toBe(false);
+   });
+ 
+-  it('resets the project’s view and closes', () => {
++  it('has no Reset view: views are the tab’s, for the session (ATM-894)', () => {
+     dashboard.settingsOpen = true;
+     render(SettingsSheet);
+-    fireEvent.click(screen.getByRole('button', { name: "Reset this project's view" }));
+-    flushSync();
+-    expect(dashboard.settingsOpen).toBe(false);
++    expect(screen.queryByRole('button', { name: /Reset this project/ })).toBeNull();
+   });
+ });
+diff --git a/dashboard/tests/unit/filter-params.test.ts b/dashboard/tests/unit/filter-params.test.ts
+new file mode 100644
+index 00000000..2185bc42
+--- /dev/null
++++ b/dashboard/tests/unit/filter-params.test.ts
+@@ -0,0 +1,99 @@
++import { describe, expect, it } from 'vitest';
++import {
++  filterParamsOf,
++  sameFilters,
++  statusesAddress,
++  withFilterParams,
++  withoutFilterParams,
++} from '../../src/lib/filter-params';
++import { ACTIVE, BACKLOG, emptyFilters, FILTER_GROUPS, type Filters } from '../../src/lib/filters';
++import { NO_SPRINTS } from '../../src/lib/sprints';
++import { withView } from '../../src/lib/tabs';
++import { sprintModel } from './views';
++
++// The filters and the search in the address (lib/filter-params.ts, ATM-894)
++
++const model = sprintModel({ sprints: [{ id: 'Phase 1' }, { id: 'Phase 2' }] } as never, []);
++const filters = (given: Partial<Record<keyof Filters, string[]>>): Filters =>
++  ({ ...emptyFilters(), ...Object.fromEntries(Object.entries(given).map(([g, v]) => [g, new Set(v)])) }) as Filters;
++const plain = (f: Filters) => Object.fromEntries(FILTER_GROUPS.map((g) => [g, [...f[g]].sort()]));
++
++describe('filterParamsOf and withFilterParams', () => {
++  it('round-trip every group and the search: none, one, many values; one parameter per value', () => {
++    const cases: Filters[] = [
++      filters({}),
++      filters({ sprint: [ACTIVE], status: ['blocked'] }),
++      filters({
++        sprint: ['Phase 1', BACKLOG],
++        release: ['1.0'],
++        component: ['api', 'ui'],
++        type: ['feature'],
++        status: ['todo', 'in_review'],
++        priority: ['P0'],
++        stage: ['coding'],
++        label: ['ux', 'a,b'],
++        agent: ['claude:x'],
++      }),
++    ];
++    for (const f of cases) {
++      const address = withFilterParams('/projects/p/kanban?task=T-1', f, 'log in');
++      const back = filterParamsOf(address, model)!;
++      expect(plain(back.filters)).toEqual(plain(f));
++      expect(back.query).toBe('log in');
++      expect(address).toContain('task=T-1');
++    }
++    expect(withFilterParams('/projects/p/list', filters({ label: ['a,b'] }), '')).toBe(
++      '/projects/p/list?sprint=all&label=a,b',
++    );
++  });
++
++  it('an address naming none: null, the tab’s own are kept', () => {
++    expect(filterParamsOf('/projects/p/kanban', model)).toBeNull();
++    expect(filterParamsOf('/projects/p/kanban?task=T-1&doc=a.md', model)).toBeNull();
++  });
++
++  it('naming one group: that one, the others empty; the search alone too', () => {
++    const only = filterParamsOf('/projects/p/kanban?status=blocked', model)!;
++    expect(plain(only.filters)).toEqual(plain(filters({ status: ['blocked'] })));
++    expect(filterParamsOf('/projects/p/kanban?q=auth', model)!.query).toBe('auth');
++  });
++
++  it('sprint names are matched to the project’s sprints, unknown ones dropped; blank values dropped', () => {
++    const f = filterParamsOf('/projects/p/kanban?sprint=phase%201&sprint=Gone&label=%20&label=ux', model)!.filters;
++    expect([...f.sprint]).toEqual(['Phase 1']);
++    expect([...f.label]).toEqual(['ux']);
++  });
++
++  it('a project without sprints: no Sprint parameter written', () => {
++    expect(withFilterParams('/projects/p/kanban', filters({ sprint: [ACTIVE], type: ['bug'] }), '', false)).toBe(
++      '/projects/p/kanban?type=bug',
++    );
++    expect(filterParamsOf('/projects/p/kanban?type=bug', NO_SPRINTS)!.filters.sprint.size).toBe(0);
++  });
++});
++
++describe('the links and the other pages', () => {
++  it('statusesAddress: those statuses, every sprint, nothing else', () => {
++    expect(statusesAddress('/projects/p/kanban?q=x&type=bug', ['in_review', 'blocked'])).toBe(
++      '/projects/p/kanban?sprint=all&status=in_review&status=blocked',
++    );
++  });
++
++  it('withoutFilterParams: the filters and search gone, the rest kept; an address without them unchanged', () => {
++    expect(withoutFilterParams('/projects/p/kanban?sprint=all&q=x&task=T-1')).toBe('/projects/p/kanban?task=T-1');
++    expect(withoutFilterParams('/projects/p/kanban?task=T-1')).toBe('/projects/p/kanban?task=T-1');
++  });
++
++  it('a step to a view they don’t apply to leaves them behind; between the views they apply to they stay', () => {
++    const board = '/projects/p/kanban?sprint=all&status=blocked&q=x';
++    expect(withView(board, 'reviews')).toBe('/projects/p/reviews');
++    expect(withView(board, 'list')).toBe('/projects/p/list?sprint=all&status=blocked&q=x');
++  });
++
++  it('sameFilters: the same values in any order and the same search', () => {
++    const a = { filters: filters({ status: ['a', 'b'] }), query: 'x' };
++    expect(sameFilters(a, { filters: filters({ status: ['b', 'a'] }), query: 'x' })).toBe(true);
++    expect(sameFilters(a, { filters: filters({ status: ['a'] }), query: 'x' })).toBe(false);
++    expect(sameFilters(a, { filters: filters({ status: ['a', 'b'] }), query: 'y' })).toBe(false);
++  });
++});
+diff --git a/dashboard/tests/unit/state.test.ts b/dashboard/tests/unit/state.test.ts
+index 89ddc68e..9b45c29f 100644
+--- a/dashboard/tests/unit/state.test.ts
++++ b/dashboard/tests/unit/state.test.ts
+@@ -1,5 +1,6 @@
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import { setApiWorkspace } from '../../src/lib/api/workspace';
++import { useTabHistory } from '../../src/lib/navigation';
+ import { DashboardState } from '../../src/lib/state.svelte';
+ import standard from '../fixtures/standard.json';
+ import { asTaskViews, v1Tasks } from './api.helpers';
+@@ -604,13 +605,18 @@ describe('DashboardState update notice', () => {
+   });
+ });
+ 
+-describe('DashboardState saved view', () => {
++// ATM-894: each tab's view of a project, kept for the window's session; the filters and search in the address win
++describe('DashboardState: the tab’s view', () => {
+   beforeEach(() => {
+     localStorage.clear();
++    sessionStorage.clear();
+     history.replaceState(null, '', '/');
+     vi.stubGlobal('fetch', server());
+   });
+-  afterEach(() => vi.unstubAllGlobals());
++  afterEach(() => {
++    vi.unstubAllGlobals();
++    useTabHistory(null);
++  });
+ 
+   async function changeEverything() {
+     const s = new DashboardState();
+@@ -631,7 +637,7 @@ describe('DashboardState saved view', () => {
+     return s;
+   }
+ 
+-  it('brings back every selection on the next visit; the tab is the address’s, the Overview without one (ATM-751)', async () => {
++  it('brings back every selection over a reload (the session’s); the page is the address’s, the Overview without one (ATM-751)', async () => {
+     const first = await changeEverything();
+     history.replaceState(null, '', '/');
+     const next = new DashboardState();
+@@ -639,9 +645,11 @@ describe('DashboardState saved view', () => {
+     expect({ ...next.currentView(), tab: 'agents' }).toEqual(first.currentView());
+     expect(next.tab).toBe('project');
+     expect([...next.filters.type]).toEqual(['feature']);
++    // Nothing kept in the browser's storage: a restart opens on the defaults
++    expect(Object.keys(localStorage).filter((k) => k.includes(':view:'))).toEqual([]);
+   });
+ 
+-  it('a tab in the address wins over the saved one', async () => {
++  it('a page in the address wins over the one kept', async () => {
+     await changeEverything();
+     history.replaceState(null, '', '/?view=kanban');
+     const next = new DashboardState();
+@@ -650,17 +658,35 @@ describe('DashboardState saved view', () => {
+     expect(next.query).toBe('login');
+   });
+ 
+-  it('reset forgets the saved view and goes back to the defaults', async () => {
+-    const s = await changeEverything();
+-    s.resetView();
+-    expect(s.query).toBe('');
+-    expect(s.filters.type.size).toBe(0);
+-    expect(s.tab).toBe('project');
+-    expect([s.kanbanShowAllDone, s.agentsWindow, s.graphView, s.graphFiltered]).toEqual([false, null, null, 'hide']);
++  it('another tab has its own: the defaults, not this one’s', async () => {
++    await changeEverything();
++    useTabHistory({ active: 't2', push() {}, replace() {}, go: () => null, canGo: () => false, entry: () => null });
+     history.replaceState(null, '', '/');
++    const other = new DashboardState();
++    await other.load();
++    expect(other.query).toBe('');
++    expect(other.filters.type.size).toBe(0);
++    expect([other.kanbanShowAllDone, other.agentsWindow, other.graphView]).toEqual([false, null, null]);
++  });
++
++  it('the filters and search the address names win over the tab’s, unknown values dropped', async () => {
++    await changeEverything();
++    history.replaceState(null, '', '/?view=kanban&sprint=all&status=blocked&status=nope&q=auth');
+     const next = new DashboardState();
+     await next.load();
+-    expect(next.tab).toBe('project');
++    expect([...next.filters.status]).toEqual(['blocked']);
++    expect(next.filters.type.size).toBe(0);
++    expect(next.filters.sprint.size).toBe(0);
++    expect(next.query).toBe('auth');
++  });
++
++  it('a project’s view kept in the browser’s storage by an older atm is ignored and removed', async () => {
++    localStorage.setItem('atm-dashboard:view:id:abc', JSON.stringify({ query: 'old', filters: { type: ['feature'] } }));
++    const s = new DashboardState();
++    await s.load();
++    expect(s.query).toBe('');
++    expect(s.filters.type.size).toBe(0);
++    expect(localStorage.getItem('atm-dashboard:view:id:abc')).toBeNull();
+   });
+ });
+ 
+diff --git a/dashboard/tests/unit/view-store.test.ts b/dashboard/tests/unit/view-store.test.ts
+index 5bb298fe..9fc63701 100644
+--- a/dashboard/tests/unit/view-store.test.ts
++++ b/dashboard/tests/unit/view-store.test.ts
+@@ -6,6 +6,7 @@ import { sprintModel, withKinds, withLinks } from './views';
+ import {
+   clearView,
+   defaultView,
++  forgetSavedViews,
+   projectKey,
+   readView,
+   sanitizeView,
+@@ -17,17 +18,30 @@ const task = (phase: number, type: string, status: string) =>
+   ({ id: `T-${phase}${type}`, phase, type, status }) as Task;
+ 
+ describe('projectKey', () => {
+-  it('uses meta.id, else the project name, else a shared default', () => {
+-    expect(projectKey({ id: 'a1b2c3d4', project: 'Shop' })).toBe('atm-dashboard:view:id:a1b2c3d4');
+-    expect(projectKey({ project: 'Shop' })).toBe('atm-dashboard:view:project:Shop');
+-    expect(projectKey({ id: '', project: '' })).toBe('atm-dashboard:view:default');
+-    expect(projectKey({ id: 7 })).toBe('atm-dashboard:view:default');
+-    expect(projectKey(undefined)).toBe('atm-dashboard:view:default');
++  it('the tab’s (ATM-894; the browser’s own is ""), then meta.id, else the project name, else a shared default', () => {
++    expect(projectKey({ id: 'a1b2c3d4', project: 'Shop' })).toBe('atm-dashboard:tab-view:|id:a1b2c3d4');
++    expect(projectKey({ id: 'a1b2c3d4' }, 't3')).toBe('atm-dashboard:tab-view:t3|id:a1b2c3d4');
++    expect(projectKey({ project: 'Shop' }, 't3')).toBe('atm-dashboard:tab-view:t3|project:Shop');
++    expect(projectKey({ id: '', project: '' })).toBe('atm-dashboard:tab-view:|default');
++    expect(projectKey({ id: 7 })).toBe('atm-dashboard:tab-view:|default');
++    expect(projectKey(undefined)).toBe('atm-dashboard:tab-view:|default');
++  });
++
++  it('the per-project views kept until 0.48.0 are removed; nothing else', () => {
++    localStorage.setItem('atm-dashboard:view:id:p1', '{}');
++    localStorage.setItem('atm-dashboard:view:project:Shop', '{}');
++    localStorage.setItem(PREFS_KEY, '{}');
++    forgetSavedViews();
++    expect(Object.keys(localStorage)).toEqual([PREFS_KEY]);
++    localStorage.clear();
+   });
+ });
+ 
+-describe('reading and writing', () => {
+-  beforeEach(() => localStorage.clear());
++describe('reading and writing: the window’s session, not the browser’s storage', () => {
++  beforeEach(() => {
++    localStorage.clear();
++    sessionStorage.clear();
++  });
+   const key = projectKey({ id: 'p1' });
+ 
+   it('round-trips a view', () => {
+@@ -68,23 +82,23 @@ describe('reading and writing', () => {
+ 
+   it('the graph auto-fits the matches by default; a view saved before T-341 auto-fits unless the graph was moved', () => {
+     expect([readView(key).graphAutoFit, readView(key).graphFitTarget]).toEqual([true, 'matches']);
+-    localStorage.setItem(key, JSON.stringify({ graph: { k: 1, x: 5, y: 5 }, graphFitTarget: 'bogus' }));
++    sessionStorage.setItem(key, JSON.stringify({ graph: { k: 1, x: 5, y: 5 }, graphFitTarget: 'bogus' }));
+     expect([readView(key).graphAutoFit, readView(key).graphFitTarget]).toEqual([false, 'matches']);
+-    localStorage.setItem(key, JSON.stringify({ graph: { k: 1, x: 5, y: 5 }, graphAutoFit: true }));
++    sessionStorage.setItem(key, JSON.stringify({ graph: { k: 1, x: 5, y: 5 }, graphAutoFit: true }));
+     expect(readView(key).graphAutoFit).toBe(true);
+-    localStorage.setItem(key, JSON.stringify({ graph: null }));
++    sessionStorage.setItem(key, JSON.stringify({ graph: null }));
+     expect(readView(key).graphAutoFit).toBe(true);
+   });
+ 
+   it('an old view\'s "Active phases only" is dropped quietly; the burndown range defaults to the sprint (T-240, T-243)', () => {
+-    localStorage.setItem(key, JSON.stringify({ progressActive: { only: false }, progressRange: 'decade' }));
++    sessionStorage.setItem(key, JSON.stringify({ progressActive: { only: false }, progressRange: 'decade' }));
+     const view = readView(key);
+     expect(view).not.toHaveProperty('progressActive');
+     expect(view.progressRange).toBe('sprint');
+   });
+ 
+   it('a view saved before sprints: its phase filter and focused phase are dropped, "finished phases" means closed sprints, the phase range is the sprint range (SR-7.1, SR-7.4)', () => {
+-    localStorage.setItem(
++    sessionStorage.setItem(
+       key,
+       JSON.stringify({
+         filters: { phase: ['1'], type: ['test'] },
+@@ -105,25 +119,25 @@ describe('reading and writing', () => {
+ 
+   it('opens on the active sprint: by default, and for a view saved before version 2 without a Sprint filter (T-323)', () => {
+     expect(defaultView().filters.sprint).toEqual([':active']);
+-    localStorage.setItem(key, JSON.stringify({ filters: { sprint: [], type: ['test'] } }));
++    sessionStorage.setItem(key, JSON.stringify({ filters: { sprint: [], type: ['test'] } }));
+     expect(readView(key).filters.sprint).toEqual([':active']);
+-    localStorage.setItem(key, JSON.stringify({ filters: { sprint: ['Phase 1'] } }));
++    sessionStorage.setItem(key, JSON.stringify({ filters: { sprint: ['Phase 1'] } }));
+     expect(readView(key).filters.sprint).toEqual(['Phase 1']);
+     // Since version 2, no Sprint filter is a choice: all tasks
+-    localStorage.setItem(key, JSON.stringify({ version: 2, filters: { sprint: [] } }));
++    sessionStorage.setItem(key, JSON.stringify({ version: 2, filters: { sprint: [] } }));
+     expect(readView(key).filters.sprint).toEqual([]);
+   });
+ 
+   it("the Progress tab's burndown: the active sprint by default and before version 2; all sprints a choice since", () => {
+     expect(defaultView().progressSprint).toBe(':active');
+-    localStorage.setItem(key, JSON.stringify({ progressSprint: null }));
++    sessionStorage.setItem(key, JSON.stringify({ progressSprint: null }));
+     expect(readView(key).progressSprint).toBe(':active');
+-    localStorage.setItem(key, JSON.stringify({ version: 2, progressSprint: null }));
++    sessionStorage.setItem(key, JSON.stringify({ version: 2, progressSprint: null }));
+     expect(readView(key).progressSprint).toBeNull();
+   });
+ 
+   it('a view saved before sprints keeps "group by phase" as "group by sprint" (SR-7.3)', () => {
+-    localStorage.setItem(key, JSON.stringify({ kanban: { groupByPhase: true } }));
++    sessionStorage.setItem(key, JSON.stringify({ kanban: { groupByPhase: true } }));
+     expect(readView(key).kanban.groupBySprint).toBe(true);
+   });
+ 
+@@ -134,9 +148,9 @@ describe('reading and writing', () => {
+ 
+   it('nothing stored, or junk, gives the defaults', () => {
+     expect(readView(key)).toEqual(defaultView());
+-    localStorage.setItem(key, '{not json');
++    sessionStorage.setItem(key, '{not json');
+     expect(readView(key)).toEqual(defaultView());
+-    localStorage.setItem(
++    sessionStorage.setItem(
+       key,
+       JSON.stringify({ tab: 'nope', filters: { sprint: [1, '2'], type: 'x' }, kanban: 3, progressSprint: 1 }),
+     );
+@@ -148,14 +162,14 @@ describe('reading and writing', () => {
+ 
+   it('a malformed graph position is ignored', () => {
+     for (const graph of [{ k: 0, x: 0, y: 0 }, { k: 1, x: 'a', y: 0 }, { k: 1, x: 0 }, 'x']) {
+-      localStorage.setItem(key, JSON.stringify({ graph }));
++      sessionStorage.setItem(key, JSON.stringify({ graph }));
+       expect(readView(key).graph).toBeNull();
+     }
+   });
+ 
+   it('a malformed agents time range is ignored', () => {
+     for (const agents of [{ start: 5, end: 5 }, { start: 'a', end: 9 }, { start: 1 }, 'x']) {
+-      localStorage.setItem(key, JSON.stringify({ agents }));
++      sessionStorage.setItem(key, JSON.stringify({ agents }));
+       expect(readView(key).agents).toBeNull();
+     }
+   });
+@@ -163,7 +177,7 @@ describe('reading and writing', () => {
+   it('clearView forgets the project', () => {
+     writeView(key, { ...defaultView(), tab: 'graph' });
+     clearView(key);
+-    expect(localStorage.getItem(key)).toBeNull();
++    expect(sessionStorage.getItem(key)).toBeNull();
+     expect(readView(key).tab).toBe('project');
+   });
+ 
+diff --git a/docs/help.md b/docs/help.md
+index aeadb380..a1e834d6 100644
+--- a/docs/help.md
++++ b/docs/help.md
+@@ -80,8 +80,8 @@ kept. A browser always shows the project-focused one, without the app's tabs.
+ - **Freeze a tab** to keep it as it is: click the snowflake beside it (shown on hover), or right-click ▸ Freeze. In a
+   frozen tab, a link to a task, a review, a document or another project opens in a new tab, shown at once, and the
+   frozen tab stays where it was. What stays on its page changes it in place: its views (Board, List, Dependencies),
+-  its filters and search, a popup. For now a project's filters and search are shared by its tabs, the frozen one too.
+-  A project's board kept pinned and frozen is always one click away, with no ⌘-click to remember.
++  its filters and search, a popup. A project's board kept pinned and frozen is always one click away, with no ⌘-click
++  to remember.
+ - At the sidebar's bottom, the **workspaces** (above).
+ 
+ In both layouts:
+@@ -139,8 +139,10 @@ three appear when the project uses them); the search box matches task keys, name
+ Within a group, any selected value matches; across groups, all must match. Each button says how many tasks it would
+ show.
+ 
+-The dashboard remembers your filters, search, tab and options **per project**, so they are back the next time you
+-open it. **Reset view** forgets them.
++Your filters and search are **the tab's**: another tab of the project has its own, and changing one never changes
++another. They are in the page's address too, so Back steps through them and a copied link opens with them. A tab
++keeps its filters, search and options while it is open, over a reload too; a new tab, or the app started again,
++opens on the active sprint and the defaults.
+ 
+ ## Statuses and kinds
+ 
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index c9221e43..55544f36 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -342,7 +342,11 @@ text the page reads, never a file it looks up.
+ | `/w/<w>`, `/w/<w>/…` | any of the above in workspace `<w>` (§2.8, T-457): `/w/<w>` its landing page. Without `/w/<w>`, `default`'s; `/` itself opens the workspace opened last |
+ 
+ What is open over a page is in the query: `?task=T-1` a task's details, `?doc=docs/x.md:L40` (or `#heading`, encoded) a
+-document in the viewer, `?sprint=active` the Sprint filter. Settings, Help, What's new and About are the app's own,
++document in the viewer. So are a project's filters and search (ATM-894, `filter-params.ts`), on the pages they apply to
++(Overview, Board, List, Dependencies, Progress, Agents), one parameter per value: `?sprint=active` the Sprint filter
++(T-323: `active`, `backlog`, a sprint's name, `all`), `release`, `component`, `type`, `status`, `priority`, `stage`,
++`label` and `agent` the others (`?status=in_review&status=blocked`), `q` the search. They are the tab's: each tab its
++own, Back walks them, a link carries them; a step to another page leaves them behind. Settings, Help, What's new and About are the app's own,
+ above every tab, in no address (ATM-697); an older address's `?about` or `?help` opens its dialog and leaves the
+ address. The server ignores the query. The paths are atm-api's `pages.rs` (and `PAGE_PATH` in
+ `dashboard/src/lib/address.ts`): a tab is lowercase letters, nothing deeper than a tab but a review under `reviews`

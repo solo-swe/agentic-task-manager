@@ -1,0 +1,693 @@
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 03cbf014..b4c4cf4b 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -6673,93 +6673,119 @@ svg.graph-minimap.hidden {
+   color: var(--text-muted);
+ }
+ 
+-/* A newer dashboard is ready after a plugin update (UpdateNotice.svelte). A toast in the bottom right corner, above
+-   the footer: in the page flow the sticky title bar covered it, and as a banner it would push the filters down.
+-   Over the title and footer bars (40), under menus (50) and dialogs (100). */
++/* A new version is ready (UpdateNotice.svelte, ATM-891): one line at the window's bottom, centered over the footer and
++   the status bar, in the theme's colors: the message, the Update pill, What's new and ×. Fixed, so it never pushes
++   the page; over the title and footer bars (40), under menus (50) and dialogs (100). At phone width it wraps, two
++   lines at most. */
+ .update-notice {
+   position: fixed;
+-  right: 24px;
+-  bottom: 64px;
++  left: 50%;
++  bottom: 36px;
++  transform: translateX(-50%);
+   z-index: 45;
+-  max-width: calc(100vw - 48px);
++  max-width: calc(100vw - 32px);
+   display: flex;
++  flex-wrap: wrap;
+   align-items: center;
+-  gap: var(--space-5);
+-  padding: var(--space-4) var(--space-6);
+-  border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border));
+-  border-radius: var(--radius-lg);
+-  /* Opaque: the toast floats over cards */
+-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+-  box-shadow: 0 6px 18px color-mix(in srgb, var(--overlay) 45%, transparent);
++  justify-content: center;
++  gap: var(--space-2) var(--space-4);
++  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5);
++  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
++  border-radius: var(--radius-pill);
++  /* Opaque: it floats over cards */
++  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
++  box-shadow: 0 4px 14px color-mix(in srgb, var(--overlay) 35%, transparent);
+   color: var(--text);
+-  font-size: var(--text-md);
++  font-size: var(--text-sm);
++  line-height: 1.4;
++  white-space: nowrap;
+ }
+-.update-reload {
+-  display: inline-flex;
+-  align-items: center;
+-  gap: var(--space-3);
++.update-message {
++  font-weight: 600;
++  overflow: hidden;
++  text-overflow: ellipsis;
++}
++/* Update, a pill in the accent */
++.update-pill {
+   padding: var(--space-1) var(--space-5);
+   border: none;
+-  border-radius: var(--radius-md);
++  border-radius: var(--radius-pill);
+   background: var(--accent);
+   color: var(--on-accent);
+   font: inherit;
+   font-weight: 600;
+   cursor: pointer;
+ }
++.update-pill:hover:not(:disabled) {
++  background: color-mix(in srgb, var(--accent) 85%, var(--text));
++}
++/* What's new, a link (the app's notes, or the release page) */
++.update-whats-new {
++  padding: 0;
++  border: none;
++  background: none;
++  color: var(--accent);
++  font: inherit;
++  text-decoration: underline;
++  text-underline-offset: 2px;
++  cursor: pointer;
++}
+ .update-dismiss {
+-  margin-left: auto;
++  display: inline-flex;
+   padding: var(--space-1);
+   border: none;
++  border-radius: var(--radius-pill);
+   background: none;
+   color: var(--text-muted);
+   cursor: pointer;
+ }
+ .update-dismiss:hover {
++  background: var(--surface2);
+   color: var(--text);
+ }
+-.update-reload:disabled,
++.update-pill:disabled,
+ .update-dismiss:disabled {
+   opacity: 0.6;
+   cursor: progress;
+ }
+-/* The app's own update (T-483): its version, its What's new folded, and why an install failed */
+-.app-update {
+-  align-items: flex-start;
+-  max-width: min(480px, calc(100vw - 48px));
+-}
+-.app-update-text {
+-  display: flex;
+-  flex-direction: column;
+-  gap: var(--space-2);
+-  min-width: 0;
+-}
+-.app-update-notes summary {
+-  color: var(--text-muted);
+-  cursor: pointer;
+-}
+-.app-update-notes p {
+-  margin: var(--space-2) 0 0;
++/* The app's notes, opened by What's new: a panel above the line, its width */
++.update-notes {
++  position: absolute;
++  left: 0;
++  right: 0;
++  bottom: calc(100% + var(--space-2));
+   max-height: 40vh;
+   overflow: auto;
+-  white-space: pre-wrap;
++  padding: var(--space-4) var(--space-5);
++  border: 1px solid var(--border);
++  border-radius: var(--radius-lg);
++  background: var(--surface);
++  box-shadow: 0 4px 14px color-mix(in srgb, var(--overlay) 35%, transparent);
+   font-size: var(--text-sm);
++  white-space: pre-wrap;
+ }
++/* Why an install failed, on the line (T-483) */
+ .app-update-error {
+   color: var(--red);
+-  font-size: var(--text-sm);
++  white-space: normal;
+ }
+-/* The install's step and the download's bar (T-526) */
++/* The install's step and the download's thin bar, on the line (T-526) */
+ .app-update-step {
+   color: var(--text-muted);
+-  font-size: var(--text-sm);
+   font-variant-numeric: tabular-nums;
+ }
+ .app-update-progress {
+-  width: 100%;
+-  height: 6px;
++  width: 120px;
++  height: 4px;
+   accent-color: var(--accent);
+ }
++@media (max-width: 600px) {
++  /* Two lines at most: the message and the progress on one, the rest on the next */
++  .update-notice {
++    border-radius: var(--radius-lg);
++    white-space: normal;
++  }
++}
+ 
+ /* Pages without a project: the overview, how to add a project, an unknown project (LandingPage.svelte). A column
+    taking the rest of the window, so the board can fill it (T-265). No room above: the overview's tabs sit right
+diff --git a/dashboard/src/lib/load.ts b/dashboard/src/lib/load.ts
+index 1bb288c3..bc7c20d8 100644
+--- a/dashboard/src/lib/load.ts
++++ b/dashboard/src/lib/load.ts
+@@ -222,17 +222,24 @@ export const WHOAMI_URL = '/__atm/whoami';
+  * The build of the dashboard the server holds now (its /__atm/whoami), or null when it doesn't say (a server or dev
+  * server without it, or any failure): a new plugin version restarts the server with a new build.
+  */
+-export async function serverBuild(fetchFn: Fetch = browserFetch): Promise<string | null> {
++export async function serverBuild(fetchFn: Fetch = browserFetch): Promise<ServerBuild | null> {
+   try {
+     const resp = await fetchFn(WHOAMI_URL, { cache: 'no-store' });
+     if (!resp.ok) return null;
+-    const info = (await resp.json()) as { build?: unknown };
+-    return typeof info.build === 'string' && info.build ? info.build : null;
++    const info = (await resp.json()) as { build?: unknown; version?: unknown };
++    if (typeof info.build !== 'string' || !info.build) return null;
++    return { build: info.build, version: typeof info.version === 'string' && info.version ? info.version : null };
+   } catch {
+     return null;
+   }
+ }
+ 
++/** The dashboard the server holds: its build, and the atm version it is (ATM-891: the update bar names it) */
++export interface ServerBuild {
++  build: string;
++  version: string | null;
++}
++
+ /**
+  * A reload brings a new dashboard when the server holds another build than this page; unknown builds never do. The
+  * build the user said "Not now" to (`dismissed`) isn't offered again; another one is.
+diff --git a/dashboard/src/lib/shell/UpdateNotice.svelte b/dashboard/src/lib/shell/UpdateNotice.svelte
+index 39c825f9..80441eb9 100644
+--- a/dashboard/src/lib/shell/UpdateNotice.svelte
++++ b/dashboard/src/lib/shell/UpdateNotice.svelte
+@@ -4,7 +4,13 @@
+   // is offered the same way (T-483): installed only on the click, after the app has checked its signature.
+   // The install shows how it goes (T-526): the download's progress, then installing and restarting; if the app is
+   // still here after the restart, the update is installed and Restart Now tries again.
++  //
++  // One line at the window's bottom, in the theme's colors (ATM-891): the message, an Update pill, What's new and ×.
++  // While it updates, the step, a thin bar and an error stay on the same line. At phone width it wraps, two lines at
++  // most.
+   import { dashboard } from '../state.svelte';
++  import { pluginInfo } from '../plugin-info';
++  import { dashboardVersion } from '../release-notes';
+   import Icon from '../ui/Icon.svelte';
+ 
+   const MB = 1024 * 1024;
+@@ -25,68 +31,89 @@
+         return null;
+     }
+   });
++
++  /** The version's release page, where its notes are when the page can't show them (the new dashboard's) */
++  const releasePage = (version: string | null) =>
++    version && pluginInfo.repository ? `${pluginInfo.repository.replace(/\/$/, '')}/releases/tag/v${version}` : null;
++  let notesOpen = $state(false);
++  const app = $derived(dashboard.appUpdate);
++  const busy = $derived(dashboard.installingUpdate);
++  const installed = $derived(dashboard.updateStep === 'installed');
+ </script>
+ 
+-{#if dashboard.appUpdate}
++{#snippet whatsNew(version: string | null, notes: string | null)}
++  {#if notes}
++    <button
++      class="update-whats-new"
++      id="update-whats-new"
++      aria-expanded={notesOpen}
++      aria-controls="update-notes"
++      onclick={() => (notesOpen = !notesOpen)}>What’s new</button
++    >
++  {:else if releasePage(version)}
++    <a
++      class="update-whats-new"
++      id="update-whats-new"
++      href={releasePage(version)}
++      target="_blank"
++      rel="noopener noreferrer">What’s new</a
++    >
++  {/if}
++{/snippet}
++
++{#if app}
+   <div class="update-notice app-update" id="app-update" role="status">
+-    <div class="app-update-text">
+-      {#if dashboard.updateStep === 'installed'}
+-        <span>Agentic Task Manager {dashboard.appUpdate.version} is installed: restart to use it.</span>
+-      {:else}
+-        <span
+-          >Agentic Task Manager {dashboard.appUpdate.version} is available (you have {dashboard.appUpdate
+-            .current_version}).</span
+-        >
+-      {/if}
+-      {#if step}
+-        <span class="app-update-step" id="app-update-step">{step}</span>
+-        {#if dashboard.updateStep === 'downloading'}
+-          <progress
+-            class="app-update-progress"
+-            aria-label="Downloading the update"
+-            max={download?.total ?? undefined}
+-            value={download?.total ? download.downloaded : undefined}
+-          ></progress>
+-        {/if}
+-      {/if}
+-      {#if dashboard.appUpdate.notes && !step}
+-        <details class="app-update-notes">
+-          <summary>What’s new</summary>
+-          <p>{dashboard.appUpdate.notes}</p>
+-        </details>
+-      {/if}
+-      {#if dashboard.updateError}
+-        <span class="app-update-error" role="alert">Couldn’t install it: {dashboard.updateError}</span>
++    {#if notesOpen && app.notes}
++      <div class="update-notes" id="update-notes">{app.notes}</div>
++    {/if}
++    <span class="update-message" title="You have {app.current_version}">
++      {installed ? `atm ${app.version} is installed` : `atm ${app.version} is ready`}
++    </span>
++    {#if step}
++      <span class="app-update-step" id="app-update-step">{step}</span>
++      {#if dashboard.updateStep === 'downloading'}
++        <progress
++          class="app-update-progress"
++          aria-label="Downloading the update"
++          max={download?.total ?? undefined}
++          value={download?.total ? download.downloaded : undefined}
++        ></progress>
+       {/if}
+-    </div>
+-    {#if dashboard.updateStep === 'installed'}
+-      <button class="update-reload" id="app-update-restart" onclick={() => dashboard.restartApp()}>
+-        <Icon name="refresh-cw" size={14} /> Restart now
+-      </button>
+-    {:else}
++    {:else if dashboard.updateError}
++      <span class="app-update-error" role="alert">Couldn’t install it: {dashboard.updateError}</span>
++    {/if}
++    {#if installed}
++      <button class="update-pill" id="app-update-restart" onclick={() => dashboard.restartApp()}>Restart now</button>
++    {:else if !step}
+       <button
+-        class="update-reload"
++        class="update-pill"
+         id="app-update-install"
+-        disabled={dashboard.installingUpdate}
+-        onclick={() => dashboard.installAppUpdate()}
++        title="Install atm {app.version} and restart"
++        disabled={busy}
++        onclick={() => dashboard.installAppUpdate()}>{dashboard.updateError ? 'Try again' : 'Update'}</button
+       >
+-        <Icon name="refresh-cw" size={14} /> Install and restart
+-      </button>
+     {/if}
++    {#if !step}{@render whatsNew(app.version, app.notes ?? null)}{/if}
+     <button
+       class="update-dismiss"
+       aria-label="Not now"
+       title="Not now"
+-      disabled={dashboard.installingUpdate}
++      disabled={busy}
+       onclick={() => dashboard.dismissAppUpdate()}><Icon name="x" size={14} /></button
+     >
+   </div>
+ {:else if dashboard.newVersionReady}
+   <div class="update-notice" id="update-notice" role="status">
+-    <span>A new version of the dashboard is ready.</span>
+-    <button class="update-reload" id="update-reload" onclick={() => location.reload()}>
+-      <Icon name="refresh-cw" size={14} /> Reload
+-    </button>
++    <span class="update-message" title={dashboardVersion() ? `You have ${dashboardVersion()}` : undefined}>
++      {dashboard.newVersion ? `atm ${dashboard.newVersion} is ready` : 'A new version of the dashboard is ready'}
++    </span>
++    <button
++      class="update-pill"
++      id="update-reload"
++      title="Reload with the new dashboard"
++      onclick={() => location.reload()}>Update</button
++    >
++    {@render whatsNew(dashboard.newVersion, null)}
+     <button class="update-dismiss" aria-label="Not now" title="Not now" onclick={() => dashboard.dismissNewVersion()}
+       ><Icon name="x" size={14} /></button
+     >
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index 547b6edc..514b070d 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -158,6 +158,8 @@ export class DashboardState {
+   projectId = $state<string | null>(null);
+   /** The server holds a newer dashboard than this page (after a plugin update): a bar offers to reload */
+   newVersionReady = $state(false);
++  /** The atm version of that dashboard, when the server says it (ATM-891: "atm 0.48.0 is ready") */
++  newVersion = $state<string | null>(null);
+   /** In the atm app, a newer version of the app it can install (T-483): a bar offers it, never installs by itself */
+   appUpdate = $state.raw<AppUpdate | null>(null);
+   /** Where the offered update's install is (T-526): downloading, installing, restarting, or installed and waiting for
+@@ -797,9 +799,10 @@ export class DashboardState {
+   private async checkServerBuild() {
+     const server = await serverBuild();
+     if (server === null) return;
+-    this.#serverBuild = server;
++    this.#serverBuild = server.build;
++    this.newVersion = server.version;
+     const dismissed = getPref('dismissedBuild', '') || this.#dismissedBuild;
+-    this.newVersionReady = newBuildReady(dashboardBuild(), server, dismissed);
++    this.newVersionReady = newBuildReady(dashboardBuild(), server.build, dismissed);
+   }
+ 
+   /** In the atm app (T-483): look for a newer version of the app, at most every UPDATE_CHECK_MS (now, `force`d by
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index f0f95011..d2edbca4 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -2989,14 +2989,17 @@ test.describe('the dashboard in the atm app', () => {
+     tasksServer.updateFails = 'the signature does not verify';
+     await page.goto('/');
+     const bar = page.locator('#app-update');
+-    await expect(bar).toContainText('Agentic Task Manager 9.9.9 is available (you have 0.34.0).');
+-    await bar.locator('summary').click();
+-    await expect(bar.locator('.app-update-notes p')).toHaveText('- One thing.\n- Another.');
++    // One line (ATM-891): its version, yours on hover; What's new opens its notes over it
++    await expect(bar.locator('.update-message')).toHaveText('atm 9.9.9 is ready');
++    await expect(bar.locator('.update-message')).toHaveAttribute('title', 'You have 0.34.0');
++    await bar.getByRole('button', { name: 'What’s new' }).click();
++    await expect(bar.locator('#update-notes')).toHaveText('- One thing.\n- Another.');
+     // Nothing is installed until the click
+     expect(tasksServer.updateCalls).toEqual(['check_update']);
+ 
+     await page.locator('#app-update-install').click();
+     await expect(bar.locator('.app-update-error')).toHaveText('Couldn’t install it: the signature does not verify');
++    await expect(page.locator('#app-update-install')).toHaveText('Try again');
+     expect(tasksServer.updateCalls).toEqual(['check_update', 'install_update']);
+ 
+     // Not now: gone, and not offered again for this version, after a reload too
+@@ -3008,6 +3011,28 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(bar).toHaveCount(0);
+   });
+ 
++  // ATM-891: the same one line in the tab-focused layout, inside the window, over the status bar, not covering it
++  test('tab-focused, the app’s update is one line at the bottom, inside the window, above the status bar @webkit', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp({ layout: 'tab' });
++    tasksServer.use('standard');
++    tasksServer.update = { version: '9.9.9', current_version: '0.47.0', notes: null };
++    await page.goto('/');
++    const bar = page.locator('#app-update');
++    await expect(bar.locator('.update-message')).toHaveText('atm 9.9.9 is ready');
++    await expect(bar.locator('#app-update-install')).toHaveText('Update');
++    const box = (await bar.boundingBox())!;
++    const pill = (await bar.locator('#app-update-install').boundingBox())!;
++    const status = (await page.locator('.status-bar').boundingBox())!;
++    const viewport = page.viewportSize()!;
++    expect(box.height).toBeLessThan(pill.height * 2);
++    expect(box.x).toBeGreaterThanOrEqual(0);
++    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
++    expect(box.y + box.height).toBeLessThanOrEqual(status.y);
++  });
++
+   test('the install shows its download’s progress, then restarts; an app still there offers Restart now (T-526)', async ({
+     page,
+     tasksServer,
+@@ -3025,14 +3050,14 @@ test.describe('the dashboard in the atm app', () => {
+     tasksServer.updateInstallHeld = new Promise<void>((resolve) => (finish = resolve));
+     await page.goto('/');
+     const bar = page.locator('#app-update');
+-    await expect(bar).toContainText('Agentic Task Manager 9.9.9 is available (you have 0.36.0).');
++    await expect(bar.locator('.update-message')).toHaveText('atm 9.9.9 is ready');
+ 
+-    // Downloading: how much of how much, on a bar; the buttons wait
++    // Downloading: how much of how much, on a thin bar, on the line; Update gives way to it, × waits
+     await page.locator('#app-update-install').click();
+     await expect(bar.locator('#app-update-step')).toHaveText('Downloading… 1.0 of 4.0 MB');
+     await expect(bar.locator('.app-update-progress')).toHaveAttribute('value', String(MB));
+     await expect(bar.locator('.app-update-progress')).toHaveAttribute('max', String(4 * MB));
+-    await expect(page.locator('#app-update-install')).toBeDisabled();
++    await expect(page.locator('#app-update-install')).toHaveCount(0);
+     await expect(bar.getByRole('button', { name: 'Not now' })).toBeDisabled();
+ 
+     // Installed: the page asks the app to restart
+@@ -3043,7 +3068,7 @@ test.describe('the dashboard in the atm app', () => {
+ 
+     // Still here after the wait: installed, Restart now tries again
+     await page.clock.runFor(10_000);
+-    await expect(bar).toContainText('Agentic Task Manager 9.9.9 is installed: restart to use it.');
++    await expect(bar.locator('.update-message')).toHaveText('atm 9.9.9 is installed');
+     await page.locator('#app-update-restart').click();
+     await expect(bar.locator('#app-update-step')).toHaveText('Restarting…');
+     await expect
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 7b01ac72..d5c241a2 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1757,10 +1757,14 @@ export class TasksServer {
+     return this;
+   }
+ 
+-  /** Answer __atm/whoami with this dashboard build, as a server restarted on a new plugin version would. */
+-  async serverBuild(build: string) {
++  /** Answer __atm/whoami with this dashboard build (and atm version), as a server restarted on a new atm would. */
++  async serverBuild(build: string, version?: string) {
+     await this.page.route(/\/__atm\/whoami$/, (route) =>
+-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ atm: true, build }) }),
++      route.fulfill({
++        status: 200,
++        contentType: 'application/json',
++        body: JSON.stringify({ atm: true, build, ...(version ? { version } : {}) }),
++      }),
+     );
+     return this;
+   }
+diff --git a/dashboard/tests/e2e/update-notice.spec.ts b/dashboard/tests/e2e/update-notice.spec.ts
+index 85529578..4ef6888c 100644
+--- a/dashboard/tests/e2e/update-notice.spec.ts
++++ b/dashboard/tests/e2e/update-notice.spec.ts
+@@ -47,6 +47,38 @@ test.describe('new version notice', () => {
+     await expect(page.locator('#update-notice')).toHaveCount(1);
+   });
+ 
++  // ATM-891: one line at the bottom, centered, in the theme's colors: the message names the version, an Update pill,
++  // What's new its release page, ×
++  test('one line at the bottom: atm’s version, Update, What’s new to its release page, × @webkit', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.serverBuild('newer-build', '0.48.0');
++    await openDashboard(page, tasksServer, 'standard');
++    const notice = page.locator('#update-notice');
++    await expect(notice.locator('.update-message')).toHaveText('atm 0.48.0 is ready');
++    await expect(notice.locator('#update-reload')).toHaveText('Update');
++    await expect(notice.locator('#update-whats-new')).toHaveAttribute('href', /\/releases\/tag\/v0\.48\.0$/);
++    const box = (await notice.boundingBox())!;
++    const pill = (await notice.locator('#update-reload').boundingBox())!;
++    const viewport = page.viewportSize()!;
++    // One line: no taller than its pill and its padding; centered, near the bottom
++    expect(box.height).toBeLessThan(pill.height * 2);
++    expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(2);
++    expect(viewport.height - (box.y + box.height)).toBeLessThan(80);
++    // The pill in the accent
++    const colors = await notice.locator('#update-reload').evaluate((el) => {
++      const probe = document.body.appendChild(document.createElement('div'));
++      probe.style.background = 'var(--accent)';
++      const accent = getComputedStyle(probe).backgroundColor;
++      probe.remove();
++      return { pill: getComputedStyle(el).backgroundColor, accent };
++    });
++    expect(colors.pill).toBe(colors.accent);
++    await page.getByRole('button', { name: 'Not now' }).click();
++    await expect(notice).toHaveCount(0);
++  });
++
+   test('a server that doesn’t say its build never shows it', async ({ page, tasksServer }) => {
+     await openDashboard(page, tasksServer, 'standard');
+     await page.locator('#reload-btn').click();
+@@ -71,12 +103,12 @@ test.describe('new version notice', () => {
+       const check = await notice.evaluate((el) => {
+         const box = el.getBoundingClientRect();
+         const topbar = document.querySelector('.topbar')!.getBoundingClientRect();
+-        // 4px in from each corner: inside the rounded border
++        // Along its middle line, in from each rounded end (a pill, ATM-891)
++        const middle = box.top + box.height / 2;
+         const corners = [
+-          [box.left + 4, box.top + 4],
+-          [box.right - 4, box.top + 4],
+-          [box.left + 4, box.bottom - 4],
+-          [box.right - 4, box.bottom - 4],
++          [box.left + box.height / 2, middle],
++          [box.left + box.width / 2, middle],
++          [box.right - box.height / 2, middle],
+         ];
+         return {
+           inViewport: box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth,
+diff --git a/dashboard/tests/unit/UpdateNotice.component.test.ts b/dashboard/tests/unit/UpdateNotice.component.test.ts
+new file mode 100644
+index 00000000..fe95b53d
+--- /dev/null
++++ b/dashboard/tests/unit/UpdateNotice.component.test.ts
+@@ -0,0 +1,121 @@
++import { fireEvent, render } from '@testing-library/svelte';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import UpdateNotice from '../../src/lib/shell/UpdateNotice.svelte';
++import { dashboard } from '../../src/lib/state.svelte';
++import { pluginInfo } from '../../src/lib/plugin-info';
++import standard from '../fixtures/standard.json';
++import { loadIntoDashboard } from './components.helpers';
++
++// The update notice (ATM-891): one line, the message, the Update pill, What's new and ×, in each state
++
++describe('UpdateNotice', () => {
++  beforeEach(() => {
++    loadIntoDashboard(standard);
++    dashboard.appUpdate = null;
++    dashboard.newVersionReady = false;
++    dashboard.newVersion = null;
++    dashboard.updateStep = null;
++    dashboard.updateDownload = null;
++    dashboard.updateError = null;
++  });
++  afterEach(() => {
++    dashboard.appUpdate = null;
++    dashboard.newVersionReady = false;
++    vi.restoreAllMocks();
++  });
++
++  const app = (notes: string | null = null) =>
++    (dashboard.appUpdate = { version: '9.9.9', current_version: '0.47.0', notes } as typeof dashboard.appUpdate);
++  const parts = (root: HTMLElement) =>
++    [...root.querySelectorAll<HTMLElement>('.update-notice > :not(.update-notes)')].map(
++      (el) => el.textContent?.trim() || el.getAttribute('aria-label'),
++    );
++
++  it('nothing to offer: nothing shown', () => {
++    const { container } = render(UpdateNotice);
++    expect(container.querySelector('.update-notice')).toBeNull();
++  });
++
++  it('the dashboard ready: atm’s version, Update, What’s new (its release page), ×', () => {
++    dashboard.newVersionReady = true;
++    dashboard.newVersion = '0.48.0';
++    const { container } = render(UpdateNotice);
++    expect(parts(container)).toEqual(['atm 0.48.0 is ready', 'Update', 'What’s new', 'Not now']);
++    const link = container.querySelector<HTMLAnchorElement>('a#update-whats-new')!;
++    expect(link.href).toBe(`${pluginInfo.repository.replace(/\/$/, '')}/releases/tag/v0.48.0`);
++    expect(link.target).toBe('_blank');
++  });
++
++  it('the dashboard ready from a server that doesn’t say its version: the old message, no What’s new', () => {
++    dashboard.newVersionReady = true;
++    const { container } = render(UpdateNotice);
++    expect(parts(container)).toEqual(['A new version of the dashboard is ready', 'Update', 'Not now']);
++  });
++
++  it('× on the dashboard’s: put off', async () => {
++    dashboard.newVersionReady = true;
++    const dismiss = vi.spyOn(dashboard, 'dismissNewVersion');
++    const { getByRole } = render(UpdateNotice);
++    await fireEvent.click(getByRole('button', { name: 'Not now' }));
++    expect(dismiss).toHaveBeenCalled();
++  });
++
++  it('the app’s available: its version (yours on hover), Update installs, What’s new opens its notes', async () => {
++    app('- One thing.');
++    const install = vi.spyOn(dashboard, 'installAppUpdate').mockResolvedValue();
++    const { container, getByRole } = render(UpdateNotice);
++    expect(parts(container)).toEqual(['atm 9.9.9 is ready', 'Update', 'What’s new', 'Not now']);
++    expect(container.querySelector('.update-message')).toHaveAttribute('title', 'You have 0.47.0');
++    await fireEvent.click(getByRole('button', { name: 'What’s new' }));
++    expect(container.querySelector('#update-notes')).toHaveTextContent('- One thing.');
++    expect(getByRole('button', { name: 'What’s new' })).toHaveAttribute('aria-expanded', 'true');
++    await fireEvent.click(getByRole('button', { name: 'Update' }));
++    expect(install).toHaveBeenCalled();
++  });
++
++  it('downloading: the step and a thin bar on the line; no Update or What’s new, × waits', () => {
++    app();
++    dashboard.updateStep = 'downloading';
++    dashboard.updateDownload = { downloaded: 1024 * 1024, total: 4 * 1024 * 1024 };
++    const { container, getByRole } = render(UpdateNotice);
++    expect(parts(container)).toEqual([
++      'atm 9.9.9 is ready',
++      'Downloading… 1.0 of 4.0 MB',
++      'Downloading the update',
++      'Not now',
++    ]);
++    expect(container.querySelector('progress')).toHaveAttribute('max', String(4 * 1024 * 1024));
++    expect(getByRole('button', { name: 'Not now' })).toBeDisabled();
++  });
++
++  it('installed: Restart now restarts', async () => {
++    app();
++    dashboard.updateStep = 'installed';
++    const restart = vi.spyOn(dashboard, 'restartApp').mockResolvedValue();
++    const { container, getByRole } = render(UpdateNotice);
++    expect(container.querySelector('.update-message')).toHaveTextContent('atm 9.9.9 is installed');
++    await fireEvent.click(getByRole('button', { name: 'Restart now' }));
++    expect(restart).toHaveBeenCalled();
++  });
++
++  it('an error: why, on the line, and Try again', () => {
++    app();
++    dashboard.updateError = 'the signature does not verify';
++    const { container } = render(UpdateNotice);
++    expect(parts(container)).toEqual([
++      'atm 9.9.9 is ready',
++      'Couldn’t install it: the signature does not verify',
++      'Try again',
++      'What’s new',
++      'Not now',
++    ]);
++  });
++
++  it('× on the app’s: put off', async () => {
++    app();
++    const dismiss = vi.spyOn(dashboard, 'dismissAppUpdate');
++    const { getByRole } = render(UpdateNotice);
++    await fireEvent.click(getByRole('button', { name: 'Not now' }));
++    expect(dismiss).toHaveBeenCalled();
++  });
++});
+diff --git a/dashboard/tests/unit/load.test.ts b/dashboard/tests/unit/load.test.ts
+index 43199101..3ec02409 100644
+--- a/dashboard/tests/unit/load.test.ts
++++ b/dashboard/tests/unit/load.test.ts
+@@ -49,10 +49,15 @@ describe('parseTasksFile', () => {
+ });
+ 
+ describe('a new dashboard build on the server', () => {
+-  it("reads the server's build from __atm/whoami; anything else is unknown", async () => {
+-    const fetchFn = vi.fn().mockResolvedValue(jsonResponse({ atm: true, build: 'b2' }));
+-    expect(await serverBuild(fetchFn)).toBe('b2');
++  it("reads the server's build and version from __atm/whoami; anything else is unknown", async () => {
++    const fetchFn = vi.fn().mockResolvedValue(jsonResponse({ atm: true, build: 'b2', version: '0.48.0' }));
++    expect(await serverBuild(fetchFn)).toEqual({ build: 'b2', version: '0.48.0' });
+     expect(fetchFn).toHaveBeenCalledWith('/__atm/whoami', { cache: 'no-store' });
++    // A build without a version (an older server): the build alone
++    expect(await serverBuild(vi.fn().mockResolvedValue(jsonResponse({ build: 'b2', version: 7 })))).toEqual({
++      build: 'b2',
++      version: null,
++    });
+     expect(await serverBuild(vi.fn().mockResolvedValue(jsonResponse('nope', 404)))).toBeNull();
+     expect(await serverBuild(vi.fn().mockResolvedValue(jsonResponse({ atm: true })))).toBeNull();
+     expect(await serverBuild(vi.fn().mockRejectedValue(new TypeError('offline')))).toBeNull();

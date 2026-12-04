@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 23,
+  "next": 30,
   "items": [
     {
       "id": "IN-1",
@@ -288,6 +288,160 @@
         "ATM-865"
       ],
       "decided_at": "2026-12-02T07:17:02Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-23",
+      "text": "When writing a comment, for many reasons it is possible to click away before saving or sending the comment. For instance, I can jump on to another tab, check a document and then come back to continue the comment that I was typing. Currently, when I try doing this, I loose my unsaved command. ATM should autosave comments. We already have draft/unsent comments in atm, just use that and never let a halfway comment to be lost again.",
+      "state": "injected",
+      "created_at": "2026-12-03T05:12:51Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-03T06:44:12Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-03T06:44:12Z",
+          "body": "Became ATM-883 in the sprint UX Improvements: a comment or reply being written is saved as one of your drafts as you type, so leaving the page or reloading never loses it."
+        }
+      ],
+      "tasks": [
+        "ATM-883"
+      ],
+      "decided_at": "2026-12-03T06:44:12Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-24",
+      "text": "Workspace icon selection is not matching the style of other icons in ATM.",
+      "state": "injected",
+      "created_at": "2026-12-03T07:16:57Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-03T07:21:24Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-03T07:21:24Z",
+          "body": "Meant the icons themselves (Hakan): workspace icons become Lucide icons. Became ATM-885 in the sprint UX Improvements: every Lucide icon to choose from, with search; its lines in the workspace's color; the other workspaces' icons dimmed in the sidebar's switcher."
+        }
+      ],
+      "tasks": [
+        "ATM-885"
+      ],
+      "decided_at": "2026-12-03T07:21:24Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-25",
+      "text": "Workspace icons right click menu has a very large font compared to right click on other places (like copy, reload menu)",
+      "state": "injected",
+      "created_at": "2026-12-03T07:17:40Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-03T07:21:23Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-03T07:21:23Z",
+          "body": "Became ATM-884 in the sprint UX Improvements: the workspace icons' right-click menu gets the app's right-click menu's look, ideally by being that menu."
+        }
+      ],
+      "tasks": [
+        "ATM-884"
+      ],
+      "decided_at": "2026-12-03T07:21:23Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-26",
+      "text": "CR page lacks the footer with copyright notice, Help link, ... We need to scan the pages and make sure all lives within the same styling, with same footer as well.",
+      "state": "injected",
+      "created_at": "2026-12-03T07:54:15Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-03T08:45:54Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-03T08:45:54Z",
+          "body": "Became ATM-887 in the sprint UX Improvements: every page gets the same footer and styling, starting with the review page, which has none."
+        }
+      ],
+      "tasks": [
+        "ATM-887"
+      ],
+      "decided_at": "2026-12-03T08:45:54Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-27",
+      "text": "The CR submit popup not showing is happening again, for some reason not always. I am feeling like when an agent responds it starts working, but when I first enter comments and try to request changes, then it doesn't work. Can you dig into this and find the root cause please. I am mostly on the Tab focused layout on app.",
+      "state": "injected",
+      "created_at": "2026-12-03T08:30:37Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-03T08:45:54Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-03T08:45:54Z",
+          "body": "Became ATM-886 (P0) in the sprint UX Improvements: find the root cause of the Submit popup failing after drafting comments and choosing Request changes, related to ATM-863."
+        }
+      ],
+      "tasks": [
+        "ATM-886"
+      ],
+      "decided_at": "2026-12-03T08:45:54Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-28",
+      "text": "Implement Reopen closed tab (with an undo history), Cmd/Ctrl+Shit+T as the shortkey similar to Chrome, also in menu.",
+      "state": "injected",
+      "created_at": "2026-12-03T16:53:03Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-03T17:00:33Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-03T17:00:33Z",
+          "body": "Became ATM-889 in the sprint UX Improvements: Reopen Closed Tab (⇧⌘T and the menu), from a history of closed tabs per window and workspace."
+        }
+      ],
+      "tasks": [
+        "ATM-889"
+      ],
+      "decided_at": "2026-12-03T17:00:33Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-29",
+      "text": "Can we also introduce freezing a tab, with a small snowflake toggle next to tabs. A frozen tab doesn't open links on the same tab, the tab stays the same way, and any link click (reviews, tasks, documents) open the link on a new tab and then directly jump to it. Changing tabs don't count as links. \nThis concept is very useful, in a scenario when have, for instance, each project Kanban boards open up top as frozen & pinned tabs, and then we don't need to worry about cmd+click and then go to tab separately, or forgetting cmd+click and then having to go back to tasks after you realize. \n\nwe should have a help section talking about frozen tabs concept, and we should also have a hint about this as well (when we implement showing hints).",
+      "state": "injected",
+      "created_at": "2026-12-03T16:59:02Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-03T17:00:34Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-03T17:00:34Z",
+          "body": "Became ATM-890 in the sprint UX Improvements: frozen tabs (a snowflake toggle; a frozen tab's links open in a new tab, shown), with a Help section; its hint goes into the hints design (ATM-793)."
+        }
+      ],
+      "tasks": [
+        "ATM-890"
+      ],
+      "decided_at": "2026-12-03T17:00:34Z",
       "decided_by": "claude:c8e6a7cf"
     }
   ]

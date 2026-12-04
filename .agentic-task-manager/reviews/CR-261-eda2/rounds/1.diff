@@ -1,0 +1,1653 @@
+diff --git a/crates/atm-api/src/routes/test_support.rs b/crates/atm-api/src/routes/test_support.rs
+index c8a7fc2a..c72d4f4d 100644
+--- a/crates/atm-api/src/routes/test_support.rs
++++ b/crates/atm-api/src/routes/test_support.rs
+@@ -698,6 +698,7 @@ pub(super) fn draft() -> Draft {
+             quote: None,
+             round: Some(1),
+         },
++        unfinished: false,
+     }
+ }
+ 
+diff --git a/crates/atm-cli/src/commands/review/talk.rs b/crates/atm-cli/src/commands/review/talk.rs
+index dc0a8f43..a0d13ea7 100644
+--- a/crates/atm-cli/src/commands/review/talk.rs
++++ b/crates/atm-cli/src/commands/review/talk.rs
+@@ -315,7 +315,13 @@ pub(super) fn draft_line(draft: &atm_lib::review_drafts::Draft) -> String {
+         } => path.clone(),
+         Place::Comment { .. } => "the review".into(),
+     };
+-    format!("{} ({place}): {}", draft.id, draft.body.replace('\n', " "))
++    // Kept as it was typed on the page (ATM-883): never sent with a decision
++    let unfinished = if draft.unfinished { ", unfinished" } else { "" };
++    format!(
++        "{} ({place}{unfinished}): {}",
++        draft.id,
++        draft.body.replace('\n', " ")
++    )
+ }
+ 
+ /// Run a draft command.
+@@ -342,6 +348,7 @@ pub(super) fn run_draft(command: DraftCommand, ctx: Context, cwd: &Path) -> Resu
+                 quote,
+                 round,
+                 body: text_of(body, cwd)?,
++                unfinished: false,
+             };
+             if ctx.dry(&format!("draft on {review}")) {
+                 return Ok(0);
+diff --git a/crates/atm-lib/src/review_drafts.rs b/crates/atm-lib/src/review_drafts.rs
+index 81b9b16c..5e15147f 100644
+--- a/crates/atm-lib/src/review_drafts.rs
++++ b/crates/atm-lib/src/review_drafts.rs
+@@ -35,6 +35,10 @@ pub struct NewDraft {
+     #[serde(default)]
+     pub round: Option<u32>,
+     pub body: String,
++    /// What a box held as it was being written, kept as it is typed (ATM-883), so leaving the page never loses it: not
++    /// sent with a decision, counted or shown as a draft; the page opens its box again with it
++    #[serde(default)]
++    pub unfinished: bool,
+ }
+ 
+ /// `PATCH …/reviews/<CR>/drafts/<d>`: a draft's text.
+@@ -70,13 +74,16 @@ pub struct Draft {
+     pub body: String,
+     #[serde(flatten)]
+     pub place: Place,
++    /// Kept as it was typed, its box not done with ([`NewDraft::unfinished`]): never sent
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub unfinished: bool,
+ }
+ 
+ impl Draft {
+-    /// It would start a chain, open once sent: what an approval can't be made with.
++    /// It would start a chain, open once sent: what an approval can't be made with. An unfinished one is never sent.
+     #[must_use]
+     pub fn is_top_level(&self) -> bool {
+-        matches!(self.place, Place::Comment { .. })
++        !self.unfinished && matches!(self.place, Place::Comment { .. })
+     }
+ }
+ 
+@@ -277,6 +284,7 @@ pub fn add_draft_in(
+             at: atm_common::time::now_iso(),
+             body,
+             place,
++            unfinished: new.unfinished,
+         };
+         kept.drafts.push(draft.clone());
+         Drafts::write(&file, kept)?;
+@@ -370,7 +378,7 @@ fn no_draft(review: &reviews::Review, id: &str) -> Error {
+ 
+ /// Every draft on `review` sent, in the order written, each as the comment or reply it is: their IDs. A draft sent
+ /// is gone from the drafts at once, so one that can't be sent (its comment gone, a refusal) leaves it and those after
+-/// it to send again, the error naming it.
++/// it to send again, the error naming it. An unfinished one (ATM-883) stays, unsent: its box is still being written.
+ ///
+ /// # Errors
+ /// What sending a comment or a reply refuses, naming the draft, or drafts that can't be kept.
+@@ -392,7 +400,8 @@ fn send_kept(
+     kept: &mut Kept,
+ ) -> Result<Vec<CommentId>> {
+     let mut sent = Vec::new();
+-    while let Some(draft) = kept.drafts.first().cloned() {
++    while let Some(at) = kept.drafts.iter().position(|d| !d.unfinished) {
++        let draft = kept.drafts[at].clone();
+         let result = match draft.place {
+             Place::Comment {
+                 path,
+@@ -427,7 +436,7 @@ fn send_kept(
+             ))
+         })?;
+         sent.push(id);
+-        kept.drafts.remove(0);
++        kept.drafts.remove(at);
+         Drafts::write(file, kept)?;
+     }
+     Ok(sent)
+diff --git a/crates/atm-lib/src/review_drafts/tests.rs b/crates/atm-lib/src/review_drafts/tests.rs
+index 769ac9bd..66367a08 100644
+--- a/crates/atm-lib/src/review_drafts/tests.rs
++++ b/crates/atm-lib/src/review_drafts/tests.rs
+@@ -442,6 +442,92 @@ fn a_decision_refused_sends_no_draft_and_a_comment_needs_words_or_drafts() {
+     );
+ }
+ 
++/// ATM-883: what a box holds as it is typed is kept as an unfinished draft: listed (the page opens its box again with
++/// it), edited and removed as any draft, but never sent with a decision, and never in an approval's way
++#[test]
++fn an_unfinished_draft_is_kept_and_listed_but_never_sent_nor_in_an_approvals_way() {
++    let unfinished = |new: NewDraft| NewDraft {
++        unfinished: true,
++        ..new
++    };
++    for (decision, body, status) in [
++        (
++            DecisionKind::RequestChanges,
++            Some("Two things."),
++            Status::ChangesRequested,
++        ),
++        // Publish comments: only the finished draft sent
++        (DecisionKind::Comment, None, Status::Waiting),
++        // Approve: the unfinished comment would be open if sent, but it isn't sent
++        (DecisionKind::Approve, None, Status::Approved),
++    ] {
++        let s = setup(Status::Waiting);
++        let hakan = open(&s.repo, "Hakan");
++        let c1 = comment(&s, "claude:1");
++        Reviews::new(&mut reviews::store(&hakan).unwrap())
++            .resolve(&cr(), &c1, true, &"Hakan".into())
++            .unwrap();
++        let typing = super::add_draft_in(
++            &hakan,
++            &cr(),
++            unfinished(on_lines("Half a thou")),
++            &s.drafts,
++        )
++        .unwrap();
++        let replying =
++            super::add_draft_in(&hakan, &cr(), unfinished(reply(&c1.0, "Mayb")), &s.drafts)
++                .unwrap();
++        super::add_draft_in(&hakan, &cr(), reply(&c1.0, "Thanks."), &s.drafts).unwrap();
++        assert!(typing.unfinished && replying.unfinished);
++        // Edited as it is typed: still unfinished
++        let typed = super::update_draft_in(
++            &hakan,
++            &cr(),
++            &typing.id,
++            &DraftUpdate {
++                body: "Half a thought.".into(),
++            },
++            &s.drafts,
++        )
++        .unwrap();
++        assert!(typed.unfinished);
++        assert_eq!(decide(&s, decision, body).unwrap(), status, "{decision:?}");
++        let bodies: Vec<String> = review(&s).comments().map(|c| c.body.clone()).collect();
++        assert!(bodies.contains(&"Thanks.".to_string()), "{decision:?}");
++        assert!(
++            !bodies.iter().any(|b| b.starts_with("Half") || b == "Mayb"),
++            "{decision:?}: {bodies:?}"
++        );
++        // Both still there, as they were, for the page to open their boxes again
++        let left = super::list_drafts_in(&hakan, &cr(), &s.drafts).unwrap();
++        assert_eq!(left, vec![typed, replying], "{decision:?}");
++    }
++    // Only unfinished ones: Publish comments has nothing to send
++    let s = setup(Status::Waiting);
++    super::add_draft_in(
++        &open(&s.repo, "Hakan"),
++        &cr(),
++        unfinished(on_lines("x")),
++        &s.drafts,
++    )
++    .unwrap();
++    assert_eq!(
++        decide(&s, DecisionKind::Comment, None)
++            .unwrap_err()
++            .to_string(),
++        "a comment on the review needs its text, or drafts to send"
++    );
++    // Kept without the field when finished, so a drafts file from before reads the same
++    let s = setup(Status::Waiting);
++    let finished =
++        super::add_draft_in(&open(&s.repo, "Hakan"), &cr(), on_lines("x"), &s.drafts).unwrap();
++    assert!(
++        !serde_json::to_string(&finished)
++            .unwrap()
++            .contains("unfinished")
++    );
++}
++
+ #[test]
+ fn a_draft_that_cant_be_sent_stays_with_those_after_it() {
+     let s = setup(Status::Waiting);
+diff --git a/crates/atm-lib/src/review_requests.rs b/crates/atm-lib/src/review_requests.rs
+index d28baad9..20e596c8 100644
+--- a/crates/atm-lib/src/review_requests.rs
++++ b/crates/atm-lib/src/review_requests.rs
+@@ -388,6 +388,9 @@ pub fn submit_decision_with(
+         Vec::new()
+     } else {
+         crate::review_drafts::list_drafts_in(project, review, drafts)?
++            .into_iter()
++            .filter(|d| !d.unfinished)
++            .collect()
+     };
+     let publish_only = verdict == Verdict::Comment && body.is_none();
+     if publish_only && pending.is_empty() {
+diff --git a/dashboard/src/lib/api/review-changes.ts b/dashboard/src/lib/api/review-changes.ts
+index b032c81e..0bbf87f7 100644
+--- a/dashboard/src/lib/api/review-changes.ts
++++ b/dashboard/src/lib/api/review-changes.ts
+@@ -188,8 +188,9 @@ export type Draft = { id: string; at: string; body: string } & (
+   | { kind: 'reply'; to: string }
+ );
+ 
+-/** A new draft: a comment's place and text, or the comment it answers and its text */
+-export type NewDraft = NewComment | { reply_to: string; body: string };
++/** A new draft: a comment's place and text, or the comment it answers and its text; `unfinished`, what a box held as it
++ * was typed (ATM-883), never sent */
++export type NewDraft = (NewComment | { reply_to: string; body: string }) & { unfinished?: boolean };
+ 
+ export function addDraft(project: string, review: string, draft: NewDraft): Promise<ChangeResult> {
+   return send(project, {
+diff --git a/dashboard/src/lib/reviews/ChainBox.svelte b/dashboard/src/lib/reviews/ChainBox.svelte
+index 9f803db7..90d64c75 100644
+--- a/dashboard/src/lib/reviews/ChainBox.svelte
++++ b/dashboard/src/lib/reviews/ChainBox.svelte
+@@ -244,7 +244,7 @@
+             bind:value={draft}
+             rows="3"
+             placeholder="Reply…"
+-            {@attach keepsUnsent(`reply:${c.id}`, focusOnShow)}
++            {@attach keepsUnsent(`reply:${c.id}`, focusOnShow, () => ({ kind: 'reply', to: c.id }))}
+             onkeydown={(e) => {
+               if (e.key === 'Escape') closeReply();
+               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submitReply();
+diff --git a/dashboard/src/lib/reviews/DiffView.svelte b/dashboard/src/lib/reviews/DiffView.svelte
+index 6950759a..1d947166 100644
+--- a/dashboard/src/lib/reviews/DiffView.svelte
++++ b/dashboard/src/lib/reviews/DiffView.svelte
+@@ -13,8 +13,10 @@
+     changedLines,
+     finalBlocks,
+     foldKey,
++    foldOver,
+     nextChange,
+     parseHunks,
++    rowsOf,
+     splitBlocks,
+     unifiedBlocks,
+     type Block,
+@@ -23,7 +25,7 @@
+     type UnifiedRow,
+   } from './diff';
+   import type { Chain, Picked, Side } from './types';
+-  import { forgetUnsent, keepsUnsent } from './unsent';
++  import { forgetUnsent, keepsUnsent, unsent } from './unsent';
+ 
+   /** How many rows of a file are drawn at a time (ATM-587): 300 made a frame of about 120 ms when scrolled into a
+    * long file, 100 about 30 */
+@@ -326,6 +328,39 @@
+   // after the document, where a comment on its first lines was written a document away (ATM-627)
+   let renderedPick = $state<Picked | null>(null);
+   const composing = $derived(shownView === 'rendered' ? renderedPick : dragging ? null : pickedLines);
++  /** Where the comment being typed goes, for the page to keep it as it is typed (ATM-883) */
++  const typedAt = () => (composing ? { kind: 'comment' as const, path, picked: composing } : null);
++
++  // A comment being typed on this file when the page was last left (ATM-883), or before its box was made again: its
++  // box opens again at its lines, with its text, once the file's rows are there (the run folded over them opened)
++  let resumed = '';
++  $effect(() => {
++    const [ready, shown, rendered] = [loaded, blocks, shownView === 'rendered'];
++    const kept = unsent(`comment:${path}`);
++    if (!ready || !oncomment || !kept?.picked || resumed === path || picked || renderedPick) return;
++    const at = kept.picked;
++    untrack(() => {
++      if (rendered) {
++        renderedPick = at;
++      } else {
++        const found = rowsOf(shown, at);
++        if (found === 'folded') {
++          const fold = foldOver(shown, at);
++          if (fold) expanded = new Set([...expanded, foldKey(fold)]);
++          return; // placed once the fold is open
++        }
++        if (!found) {
++          resumed = path;
++          return;
++        }
++        // Picked in its side's column in split; unified has the one column, the new side's
++        const column = mode === 'split' ? at.side : 'new';
++        picked = { block: found.block, side: column, at: found.from, from: found.from, to: found.to };
++      }
++      draft = kept.text;
++      resumed = path;
++    });
++  });
+ 
+   function cancel() {
+     forgetUnsent(`comment:${path}`);
+@@ -460,7 +495,7 @@
+       rows="3"
+       placeholder="Leave a comment…"
+       bind:value={draft}
+-      {@attach keepsUnsent(`comment:${path}`, shownView === 'rendered' ? focusWhenPlaced : focusOnShow)}
++      {@attach keepsUnsent(`comment:${path}`, shownView === 'rendered' ? focusWhenPlaced : focusOnShow, typedAt)}
+       onkeydown={(e) => {
+         if (e.key === 'Escape') cancel();
+         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit();
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index cd788256..252653c4 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -13,12 +13,13 @@
+   import { park, unpark } from '../tab-parked';
+   import ChainBox from './ChainBox.svelte';
+   import ComposerActions from './ComposerActions.svelte';
+-  import { setDraftActions, withDrafts, type DraftActions } from './drafts';
++  import { Autosaver, type AutosaveStore } from './autosave';
++  import { setDraftActions, unfinishedBoxes, withDrafts, type DraftActions } from './drafts';
+   import { focusOnShow } from './focus';
+   import { setCommentEdits, setDocumentLinks, setTaskLinks } from './links';
+   import type { TaskLinks } from '../compmd';
+   import ReviewFile, { holdNearCards, whenIdle } from './ReviewFile.svelte';
+-  import { forgetAllUnsent } from './unsent';
++  import { autosaveUnsent, forgetUnsent, keepsUnsent, leaveUnsent, openUnsent, resumeUnsent, unsent } from './unsent';
+   import { isDiffMode, type DiffMode } from './diff';
+   import { seenAtFirst, setUnseenMarks, unseenOf, withSeen, type Seen } from './unseen';
+   import {
+@@ -79,6 +80,7 @@
+     onclose,
+     onpoke,
+     ondrafts,
++    onautosave,
+     onedit,
+     ondocument,
+     appTab,
+@@ -131,6 +133,9 @@
+     /** What writing, changing and removing a draft does (ATM-612): every box that writes a comment or a reply then
+      * offers *Add to my review*; without it, they send at once */
+     ondrafts?: Omit<DraftActions, 'pending'>;
++    /** Keeping what a box holds as it is typed, as an unfinished draft (ATM-883), so leaving the page never loses it;
++     * without it, it is kept while the page is shown only */
++    onautosave?: AutosaveStore;
+     /** One's own comment's text changed (ATM-638); why it wasn't, if it wasn't (its box keeps it) */
+     onedit?: (comment: string, body: string) => Promise<string | null>;
+     /** A link in the summary or a comment to a document of the project that isn't a file of the round's: the task
+@@ -149,7 +154,18 @@
+   // The user's drafts among the chains (ATM-612): placed where the server placed them, marked, counted open (each would
+   // be an open comment once sent, which an approval can't be made with)
+   const allChains = $derived(withDrafts(page.chains, page.drafts, page.you, view.round));
+-  const pendingDrafts = $derived(page.drafts?.length ?? 0);
++  // Not the unfinished ones (ATM-883): boxes still being written, never sent with a decision
++  const pendingDrafts = $derived(page.drafts?.filter((d) => !d.unfinished).length ?? 0);
++  // What was being typed in its boxes when the page was last left (ATM-883): each box opens again with it, and goes on
++  // being kept as it is typed; a box kept twice keeps its latest
++  openUnsent(untrack(() => page.review.id));
++  const autosaver = untrack(() => (onautosave ? new Autosaver(onautosave) : null));
++  autosaveUnsent(autosaver);
++  if (autosaver) {
++    const { open, extra } = untrack(() => unfinishedBoxes(page.drafts));
++    for (const box of open) resumeUnsent(box.key, box.id, box.place, box.text);
++    for (const id of extra) void untrack(() => onautosave)?.remove(id);
++  }
+   // Editing one's own comments (ATM-638): each comment says whether it may be (atm's `editable`, ATM-723)
+   if (untrack(() => onedit))
+     setCommentEdits({
+@@ -424,8 +440,9 @@
+ 
+   let writing: (() => void) | null = null;
+   onDestroy(() => writing?.());
+-  // What was written and not sent is this review's (ATM-732): the next review's page starts with none
+-  onDestroy(forgetAllUnsent);
++  // What was written and not sent is this review's (ATM-732): another review's page starts with none (`openUnsent`);
++  // what waits to be kept is kept now (ATM-883)
++  onDestroy(() => leaveUnsent(autosaver));
+   /** A link in the summary or a comment to a document of the project (ATM-586): a file the round changed opens its diff
+    * here, the review being about it; anything else, or a document's heading or text, the document viewer */
+   function openLink(ref: DocumentRef) {
+@@ -740,10 +757,18 @@
+     width = treeWidth(width + by, pageWidth());
+   }
+ 
+-  // A chain on the review as a whole: kept, with what was written, until the page says it is saved
+-  let composing = $state(false);
+-  let draft = $state('');
++  // A chain on the review as a whole: kept, with what was written, until the page says it is saved; open again with
++  // what was being typed when the page was last left (ATM-883)
++  const typed = unsent('review-comment')?.text ?? '';
++  let composing = $state(!!typed);
++  let draft = $state(typed);
+   let refused = $state<string | null>(null);
++  const onTheReview = () => ({ kind: 'comment' as const, path: null, picked: null });
++  function closeComment() {
++    forgetUnsent('review-comment');
++    composing = false;
++    draft = '';
++  }
+   /** Sent at once, or kept as a draft (`asDraft`, ATM-612) */
+   async function saveComment(asDraft = false) {
+     const body = draft.trim();
+@@ -757,8 +782,7 @@
+       refused = problem;
+       return;
+     }
+-    composing = false;
+-    draft = '';
++    closeComment();
+   }
+ 
+   // Poke (ATM-611): a nudge with an optional message; the box closes once it is sent, and keeps it with why if not
+@@ -1340,7 +1364,7 @@
+                 rows="4"
+                 aria-label="Comment"
+                 placeholder="Leave a comment on the review…"
+-                {@attach focusOnShow}></textarea>
++                {@attach keepsUnsent('review-comment', focusOnShow, onTheReview)}></textarea>
+               {#if refused}<p class="review-refused" role="alert">Not saved: {refused}</p>{/if}
+               <div class="review-actions">
+                 <ComposerActions
+@@ -1348,7 +1372,7 @@
+                   ready={!!draft.trim() && !busy}
+                   drafting={!!ondrafts && pendingDrafts > 0}
+                   now={() => void saveComment(false)}
+-                  oncancel={() => (composing = false)}
++                  oncancel={closeComment}
+                   ondraft={ondrafts ? () => void saveComment(true) : undefined}
+                 />
+               </div>
+diff --git a/dashboard/src/lib/reviews/autosave.ts b/dashboard/src/lib/reviews/autosave.ts
+new file mode 100644
+index 00000000..e552b88b
+--- /dev/null
++++ b/dashboard/src/lib/reviews/autosave.ts
+@@ -0,0 +1,118 @@
++import type { Picked } from './types';
++
++// What a comment or reply box holds, kept as it is typed (ATM-883): saved after a pause as one of the user's drafts,
++// marked unfinished (never sent with a decision, counted or shown as a draft), and updated as the text changes, so
++// leaving the page (another tab, a reload) never loses it: the page opens the box again with it. The box sent (Comment
++// now), added to the review as a draft, canceled or emptied, its unfinished draft goes. One saver per review's page;
++// each box by what it is for (`unsent.ts`'s keys: `comment:<file>`, `reply:<comment id>`, `review-comment`).
++
++/** Where a box's comment goes: on lines of a file (`picked`), a whole file or the review (`path` null), or a reply */
++export type BoxPlace = { kind: 'comment'; path: string | null; picked: Picked | null } | { kind: 'reply'; to: string };
++
++/** How the page keeps unfinished drafts: each answers quietly (no reload, nothing busy) */
++export interface AutosaveStore {
++  /** A new unfinished draft: its ID, or null when it wasn't kept */
++  add(place: BoxPlace, body: string): Promise<string | null>;
++  /** Its text now; false when it wasn't kept */
++  update(id: string, body: string): Promise<boolean>;
++  remove(id: string): Promise<void>;
++}
++
++/** The pause after the last keystroke before what was typed is saved */
++export const AUTOSAVE_MS = 800;
++
++interface Box {
++  place: BoxPlace;
++  /** The text to keep, and the text kept (what the draft holds) */
++  text: string;
++  saved: string;
++  /** The unfinished draft holding it, once there is one */
++  id: string | null;
++  timer: ReturnType<typeof setTimeout> | null;
++  /** Its saves, one after another: an update never overtakes the add that gives its ID */
++  queue: Promise<void>;
++}
++
++export class Autosaver {
++  readonly #store: AutosaveStore;
++  readonly #delay: number;
++  readonly #boxes = new Map<string, Box>();
++
++  constructor(store: AutosaveStore, delay = AUTOSAVE_MS) {
++    this.#store = store;
++    this.#delay = delay;
++  }
++
++  /** An unfinished draft found as the page opens (`id`, holding `text`): box `key` goes on keeping it */
++  resume(key: string, id: string, place: BoxPlace, text: string): void {
++    this.#boxes.set(key, { place, text, saved: text, id, timer: null, queue: Promise.resolve() });
++  }
++
++  /** The draft box `key` is kept in, if any */
++  draftOf(key: string): string | null {
++    return this.#boxes.get(key)?.id ?? null;
++  }
++
++  /** Box `key` holds `text` now, for `place`: saved once typing pauses; emptied, its draft goes */
++  changed(key: string, place: BoxPlace, text: string): void {
++    if (!text.trim()) return this.drop(key);
++    let box = this.#boxes.get(key);
++    if (!box) {
++      box = { place, text: '', saved: '', id: null, timer: null, queue: Promise.resolve() };
++      this.#boxes.set(key, box);
++    }
++    box.place = place;
++    if (text === box.text) return;
++    box.text = text;
++    if (box.timer) clearTimeout(box.timer);
++    const it = box;
++    box.timer = setTimeout(() => this.#save(it), this.#delay);
++  }
++
++  /** Box `key` sent, added to the review, canceled or emptied: nothing more saved, its unfinished draft removed */
++  drop(key: string): void {
++    const box = this.#boxes.get(key);
++    if (!box) return;
++    this.#boxes.delete(key);
++    if (box.timer) clearTimeout(box.timer);
++    box.timer = null;
++    this.#then(box, async () => {
++      if (box.id) await this.#store.remove(box.id);
++      box.id = null;
++    });
++  }
++
++  /** The page goes: what waits for its pause is saved now; done once every save is */
++  async flush(): Promise<void> {
++    const boxes = [...this.#boxes.values()];
++    for (const box of boxes)
++      if (box.timer) {
++        clearTimeout(box.timer);
++        this.#save(box);
++      }
++    await Promise.all(boxes.map((b) => b.queue));
++  }
++
++  #save(box: Box): void {
++    box.timer = null;
++    this.#then(box, async () => {
++      // Dropped meanwhile (sent, canceled): not added again
++      if (![...this.#boxes.values()].includes(box)) return;
++      const text = box.text;
++      if (text === box.saved) return;
++      if (box.id && (await this.#store.update(box.id, text))) {
++        box.saved = text;
++        return;
++      }
++      // None yet, or its draft is gone (sent from another tab, removed in a terminal): a new one
++      box.id = await this.#store.add(box.place, text);
++      if (box.id) box.saved = text;
++    });
++  }
++
++  #then(box: Box, step: () => Promise<void>): void {
++    box.queue = box.queue.then(step).catch(() => {
++      // Not kept this time: the next pause tries again, and the box keeps its text in the page meanwhile
++    });
++  }
++}
+diff --git a/dashboard/src/lib/reviews/diff.ts b/dashboard/src/lib/reviews/diff.ts
+index 354af974..92a4d8fd 100644
+--- a/dashboard/src/lib/reviews/diff.ts
++++ b/dashboard/src/lib/reviews/diff.ts
+@@ -85,6 +85,46 @@ export interface Fold {
+ 
+ export type Block<R> = { type: 'rows'; rows: R[] } | { type: 'fold'; fold: Fold };
+ 
++/** Lines of one side, first and last, as a comment is anchored on them */
++interface Lines {
++  side: 'old' | 'new';
++  lines: [number, number];
++}
++
++/**
++ * Where lines are among the blocks shown (ATM-883: a comment box opened again at them): the block and its rows from the
++ * first line to the last (to the last of the block, if it ends sooner); `folded` when a fold holds the first; null when
++ * no row is on it (a side the view doesn't have)
++ */
++export function rowsOf(
++  blocks: Block<{ old: number | null; new: number | null }>[],
++  at: Lines,
++): { block: number; from: number; to: number } | 'folded' | null {
++  const [first, last] = at.lines;
++  for (const [b, block] of blocks.entries()) {
++    if (block.type !== 'rows') continue;
++    const from = block.rows.findIndex((r) => r[at.side] === first);
++    if (from < 0) continue;
++    let to = from;
++    block.rows.forEach((r, i) => {
++      const n = r[at.side];
++      if (i > from && n !== null && n <= last) to = i;
++    });
++    return { block: b, from, to };
++  }
++  return foldOver(blocks, at) ? 'folded' : null;
++}
++
++/** The fold that holds the first of `at`'s lines, if one does */
++export function foldOver(blocks: Block<unknown>[], at: Lines): Fold | null {
++  for (const block of blocks) {
++    if (block.type !== 'fold') continue;
++    const start = at.side === 'old' ? block.fold.oldFrom : block.fold.newFrom;
++    if (at.lines[0] >= start && at.lines[0] < start + block.fold.count) return block.fold;
++  }
++  return null;
++}
++
+ /** A file's lines (1-based), from its text; none for a side that doesn't exist */
+ export function linesOf(text: string | null): string[] {
+   if (text === null) return [];
+diff --git a/dashboard/src/lib/reviews/drafts.ts b/dashboard/src/lib/reviews/drafts.ts
+index 82df240a..0c6a954d 100644
+--- a/dashboard/src/lib/reviews/drafts.ts
++++ b/dashboard/src/lib/reviews/drafts.ts
+@@ -1,4 +1,5 @@
+ import { getContext, setContext } from 'svelte';
++import type { BoxPlace } from './autosave';
+ import type { Picked, PlacedChain, PlacedDraft, ReviewComment } from './types';
+ 
+ // A reviewer's drafts (ATM-612): comments and replies only they see, sent together with their decision, as GitHub's
+@@ -48,6 +49,8 @@ export function withDrafts(
+   you: string,
+   round: number,
+ ): PlacedChain[] {
++  // An unfinished one (ATM-883) is a box being written, opened again as one: not a draft shown
++  drafts = drafts?.filter((d) => !d.unfinished);
+   if (!drafts?.length) return chains;
+   const replies = new Map<string, PlacedDraft[]>();
+   for (const d of drafts) if (d.kind === 'reply') replies.set(d.to, [...(replies.get(d.to) ?? []), d]);
+@@ -74,3 +77,36 @@ export function withDrafts(
+   );
+   return [...withReplies, ...own];
+ }
++
++/** The box an unfinished draft (ATM-883) was typed in, by `unsent.ts`'s key, and where its comment goes */
++export function boxOf(d: PlacedDraft): { key: string; place: BoxPlace } {
++  if (d.kind === 'reply') return { key: `reply:${d.to}`, place: { kind: 'reply', to: d.to } };
++  const picked = d.lines ? { side: d.side, lines: d.lines, quote: d.quote ?? '' } : null;
++  return d.path
++    ? { key: `comment:${d.path}`, place: { kind: 'comment', path: d.path, picked } }
++    : { key: 'review-comment', place: { kind: 'comment', path: null, picked: null } };
++}
++
++/**
++ * The unfinished drafts to open boxes with, one a box (its latest), and those a box has twice (two tabs typing in
++ * the same box, an update that failed and was added again) to remove
++ */
++export function unfinishedBoxes(drafts: PlacedDraft[] | undefined): {
++  open: { id: string; key: string; place: BoxPlace; text: string }[];
++  extra: string[];
++} {
++  const latest = new Map<string, { id: string; key: string; place: BoxPlace; text: string; at: string }>();
++  const extra: string[] = [];
++  for (const d of drafts ?? []) {
++    if (!d.unfinished) continue;
++    const { key, place } = boxOf(d);
++    const was = latest.get(key);
++    if (was && was.at > d.at) {
++      extra.push(d.id);
++      continue;
++    }
++    if (was) extra.push(was.id);
++    latest.set(key, { id: d.id, key, place, text: d.body, at: d.at });
++  }
++  return { open: [...latest.values()].map((b) => ({ id: b.id, key: b.key, place: b.place, text: b.text })), extra };
++}
+diff --git a/dashboard/src/lib/reviews/types.ts b/dashboard/src/lib/reviews/types.ts
+index 72926445..2f63c7ce 100644
+--- a/dashboard/src/lib/reviews/types.ts
++++ b/dashboard/src/lib/reviews/types.ts
+@@ -139,7 +139,13 @@ export interface PlacedChain extends Chain {
+ 
+ /** One of the user's drafts on the review (ATM-612), as the page has it: a comment placed in the round shown as a chain
+  * is, or a reply */
+-export type PlacedDraft = { id: string; at: string; body: string } & (
++export type PlacedDraft = {
++  id: string;
++  at: string;
++  body: string;
++  /** What a box held as it was typed (ATM-883): not shown, counted or sent as a draft; its box opens again with it */
++  unfinished?: boolean;
++} & (
+   | {
+       kind: 'comment';
+       path: string | null;
+diff --git a/dashboard/src/lib/reviews/unsent.ts b/dashboard/src/lib/reviews/unsent.ts
+index c4d45a99..e5c0fb75 100644
+--- a/dashboard/src/lib/reviews/unsent.ts
++++ b/dashboard/src/lib/reviews/unsent.ts
+@@ -1,26 +1,38 @@
+ // What is being written and not sent yet, kept outside the box it is written in (ATM-732): a comment or reply box in
+ // the diff view sits in a run of rows that an update of the review may cut again (a chain arriving above it), which
+ // makes the box again. Its text, its cursor and whether it had the focus are kept here as they change, by what the box
+-// is for (`comment:<file>`, `reply:<comment id>`), so the box made again comes back as it was. One review's page at a
+-// time: the page forgets them all when it goes (`forgetAllUnsent`).
++// is for (`comment:<file>`, `reply:<comment id>`, `review-comment`), so the box made again comes back as it was. One
++// review at a time: another review's page opening forgets them all (`openUnsent`).
++//
++// And kept beyond the page (ATM-883): where the page keeps drafts, a box that says where its comment goes (`place`)
++// is saved as an unfinished draft as it is typed (`autosave.ts`), and the page opens it again from there
++// (`resumeUnsent`). A box sent, added to the review, canceled or emptied (`forgetUnsent`) drops its unfinished draft.
++
++import type { Autosaver, BoxPlace } from './autosave';
++import type { Picked } from './types';
+ 
+ export interface Unsent {
+   text: string;
+   start: number;
+   end: number;
+   focused: boolean;
++  /** The lines a file's comment is on, to open its box there again */
++  picked?: Picked | null;
+ }
+ 
+ const kept = new Map<string, Unsent>();
++/** The review's page's saver, while it has one */
++let saver: Autosaver | null = null;
+ 
+ /** What is kept for `key`, if anything */
+ export function unsent(key: string): Unsent | undefined {
+   return kept.get(key);
+ }
+ 
+-/** The box for `key` was sent or closed: nothing kept for it */
++/** The box for `key` was sent or closed: nothing kept for it, and its unfinished draft gone */
+ export function forgetUnsent(key: string) {
+   kept.delete(key);
++  saver?.drop(key);
+ }
+ 
+ /** Every key kept, for a component to find its own among (a chain's replies) */
+@@ -28,9 +40,46 @@ export function unsentKeys(): string[] {
+   return [...kept.keys()];
+ }
+ 
+-/** The review's page went: nothing written on it is kept for the next */
++/** The review's page saves what is typed with `autosaver` (ATM-883); none: kept in the page only */
++export function autosaveUnsent(autosaver: Autosaver | null) {
++  saver = autosaver;
++}
++
++/** An unfinished draft (`id`) found as the page opens: its box opens again with its text, and goes on keeping it */
++export function resumeUnsent(key: string, id: string, place: BoxPlace, text: string) {
++  if (!kept.has(key))
++    kept.set(key, {
++      text,
++      start: text.length,
++      end: text.length,
++      focused: false,
++      picked: place.kind === 'comment' ? place.picked : null,
++    });
++  saver?.resume(key, id, place, text);
++}
++
++/** The review whose page the boxes kept are of */
++let keptOf: string | null = null;
++
++/** Review `id`'s page opens: what was kept for another review's goes (ATM-675: nothing typed on one review stays for
++ * the next); its own stays (ATM-883: its page shown again, in a tab switched back to, before its last save is in) */
++export function openUnsent(id: string) {
++  if (keptOf !== id) kept.clear();
++  keptOf = id;
++}
++
++/** The review's page went: what waits to be saved is saved now, by its own saver (`owner`), never the next page's */
++export function leaveUnsent(owner: Autosaver | null) {
++  if (!owner) return;
++  void owner.flush();
++  if (saver === owner) saver = null;
++}
++
++/** Nothing kept, for any review */
+ export function forgetAllUnsent() {
+   kept.clear();
++  keptOf = null;
++  saver = null;
+ }
+ 
+ /**
+@@ -39,8 +88,13 @@ export function forgetAllUnsent() {
+  * focus only if it had it (so a box remade under a reader writing elsewhere doesn't take it from them); a box just
+  * opened is focused by `focus` (its text is the component's, bound to the box, and comes back through `unsent`). A
+  * box removed while it had the focus keeps that: a blur only counts once the box is still on the page after it.
++ * `place`: where its comment goes, for the page to save it as it is typed (ATM-883); none, or null, kept here only.
+  */
+-export function keepsUnsent(key: string, focus?: (el: HTMLElement) => void | (() => void)) {
++export function keepsUnsent(
++  key: string,
++  focus?: (el: HTMLElement) => void | (() => void),
++  place?: () => BoxPlace | null,
++) {
+   return (el: HTMLTextAreaElement) => {
+     const was = kept.get(key);
+     let unfocus: void | (() => void);
+@@ -50,6 +104,8 @@ export function keepsUnsent(key: string, focus?: (el: HTMLElement) => void | (()
+     } else unfocus = focus?.(el);
+     const save = () => {
+       if (!el.isConnected) return;
++      const where = place?.() ?? null;
++      if (where) saver?.changed(key, where, el.value);
+       if (!el.value) {
+         kept.delete(key);
+         return;
+@@ -59,6 +115,7 @@ export function keepsUnsent(key: string, focus?: (el: HTMLElement) => void | (()
+         start: el.selectionStart,
+         end: el.selectionEnd,
+         focused: document.activeElement === el,
++        picked: where?.kind === 'comment' ? where.picked : null,
+       });
+     };
+     const blur = () =>
+diff --git a/dashboard/src/lib/shell/ReviewsTab.svelte b/dashboard/src/lib/shell/ReviewsTab.svelte
+index fe603f2a..c4f19a17 100644
+--- a/dashboard/src/lib/shell/ReviewsTab.svelte
++++ b/dashboard/src/lib/shell/ReviewsTab.svelte
+@@ -379,6 +379,31 @@
+             edit: (id, body) => change(updateDraft(project, review, id, body)),
+             remove: (id) => change(removeDraft(project, review, id)),
+           }}
++          onautosave={{
++            // Quietly, as it is typed (ATM-883): nothing busy, no reload
++            add: async (place, body) => {
++              const result = await addDraft(
++                project,
++                review,
++                place.kind === 'reply'
++                  ? { reply_to: place.to, body, unfinished: true }
++                  : {
++                      path: place.path,
++                      lines: place.picked?.lines ?? null,
++                      side: place.picked?.side ?? 'new',
++                      quote: place.picked?.quote ?? null,
++                      round: place.path ? page.view.round : null,
++                      body,
++                      unfinished: true,
++                    },
++              );
++              return result.ok && typeof result.body.id === 'string' ? result.body.id : null;
++            },
++            update: async (id, body) => (await updateDraft(project, review, id, body)).ok,
++            remove: async (id) => {
++              await removeDraft(project, review, id);
++            },
++          }}
+           ondocument={(ref) => dashboard.openDocument(ref)}
+         />
+       {/key}
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index a9e11d16..8129cc80 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1499,7 +1499,14 @@ export class TasksServer {
+         this.documentListRequests.push(String(args.q ?? ''));
+         return { ok: this.listedDocuments(String(args.q ?? '')) };
+       case 'document': {
+-        const found = project === this.projectId ? this.documents.get(String(args.path ?? '')) : undefined;
++        // At a revision (a review's sides, ATM-883's specs in the app), as `setRevisionDocument` gave it
++        const path = String(args.path ?? '');
++        const found =
++          project !== this.projectId
++            ? undefined
++            : typeof args.at === 'string'
++              ? this.revisionDocuments.get(`${args.at}:${path}`)
++              : this.documents.get(path);
+         return found ? { ok: found } : { error: { kind: 'not_found', message: 'not in the project' } };
+       }
+       case 'inbox_asked':
+@@ -1531,9 +1538,15 @@ export class TasksServer {
+         const page = this.reviewPages.get(String(args.review));
+         return page ? { ok: page } : { error: { kind: 'not_found', message: `no review ${String(args.review)}` } };
+       }
+-      // A review's decision and its closing (ATM-784), recorded as the routes' changes are, answered as they are
++      // A review's decision and its closing (ATM-784), and its comments, replies and drafts (ATM-883), recorded as the
++      // routes' changes are, answered as they are
+       case 'submit_review_decision':
+       case 'close_review':
++      case 'add_review_comment':
++      case 'reply_to_review_comment':
++      case 'add_review_draft':
++      case 'update_review_draft':
++      case 'remove_review_draft':
+         this.reviewChanges.push({ method: command, path: String(args.review ?? ''), body: args, session: undefined });
+         return this.reviewChangeAnswer.status < 300
+           ? { ok: this.reviewChangeAnswer.body }
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index f502f506..5982375c 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -2897,6 +2897,115 @@ test.describe('the diff viewer on a review’s page', () => {
+       });
+   });
+ 
++  // ATM-883 (inbox IN-23): a comment or reply half written was lost when the page was left (another tab, a reload)
++  for (const [where, layout] of [
++    ['the browser', null],
++    ['the app, project-focused', 'project'],
++    ['the app, tab-focused', 'tab'],
++  ] as const)
++    test(
++      `a comment and a reply being typed are kept as unfinished drafts: back after leaving and a reload; sent, gone (${where})`,
++      WEBKIT_TOO,
++      async ({ page, tasksServer }) => {
++        if (layout) await tasksServer.asApp({ layout });
++        await openReviews(page, tasksServer);
++        const address = reviewPath(tasksServer, '/CR-2?file=src/a.rs');
++        await page.goto(address);
++        const view = diffOf(page, 'src/a.rs');
++        /** What the page asked atm for, each change's draft or body (the routes' bodies, the app commands' arguments) */
++        const asked = () =>
++          tasksServer.reviewChanges.map((c) => {
++            const body = c.body as Record<string, unknown>;
++            return typeof body.draft === 'object' ? body.draft : body;
++          });
++
++        // A comment on line 2, half typed: kept once typing pauses, unfinished, on its lines
++        tasksServer.answerReviewChanges(201, { id: 'd5' });
++        await view.locator('.diff-new').getByRole('button', { name: 'Line 2', exact: true }).first().click();
++        await page.locator('.diff-composer textarea').fill('Half a comment');
++        await expect
++          .poll(asked)
++          .toContainEqual(
++            expect.objectContaining({ path: 'src/a.rs', lines: [2, 2], body: 'Half a comment', unfinished: true }),
++          );
++        // A reply to c1, half typed: its own draft
++        tasksServer.answerReviewChanges(201, { id: 'd6' });
++        await view.locator('[data-chain="t1"]').getByRole('button', { name: 'Reply' }).click();
++        await view.getByLabel('Reply to Ana').fill('Half a reply');
++        await expect
++          .poll(asked)
++          .toContainEqual(expect.objectContaining({ reply_to: 'c1', body: 'Half a reply', unfinished: true }));
++        // Nothing counted as a draft for the decision
++        await expect(page.locator('#review-pending')).toHaveCount(0);
++
++        // atm serves them on the page from now on
++        const unfinished = [
++          {
++            id: 'd5',
++            at: '2026-11-19T10:00:00Z',
++            body: 'Half a comment',
++            kind: 'comment',
++            path: 'src/a.rs',
++            lines: [2, 2],
++            side: 'new',
++            quote: 'line 2',
++            round: 3,
++            placed: [2, 2],
++            drifted: null,
++            unfinished: true,
++          },
++          { id: 'd6', at: '2026-11-19T10:01:00Z', body: 'Half a reply', kind: 'reply', to: 'c1', unfinished: true },
++        ];
++        tasksServer.setReview('CR-2', reviewPage({ drafts: unfinished }));
++
++        if (layout) {
++          // Another tab shown, and back: both boxes as they were
++          await tasksServer.chooseMenu({ kind: 'new_tab' });
++          await expect(page.locator('#review-page')).toHaveCount(0);
++          await tasksServer.chooseMenu({ kind: 'previous_tab' });
++          await expect(view.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
++          await expect(page.locator('.diff-composer textarea')).toHaveValue('Half a comment');
++        }
++
++        // Opened again from nothing (a reload, a new window): each box opens again with its text, where it was
++        await page.goto(address);
++        await expect(view.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
++        await expect(page.locator('.diff-composer textarea')).toHaveValue('Half a comment');
++        await expect(page.locator('.diff-composer')).toContainText('Line 2');
++        // Not shown as drafts, nor counted
++        await expect(page.locator('.chain-draft')).toHaveCount(0);
++        await expect(page.locator('#review-pending')).toHaveCount(0);
++
++        // Typed on: the same draft updated
++        await view.getByLabel('Reply to Ana').fill('Half a reply, finished');
++        await expect.poll(asked).toContainEqual(expect.objectContaining({ body: 'Half a reply, finished' }));
++        const update = tasksServer.reviewChanges.at(-1)!;
++        expect(layout ? update.method : `${update.method} ${update.path}`).toBe(
++          layout ? 'update_review_draft' : 'PATCH /CR-2/drafts/d6',
++        );
++        if (layout) expect(update.body).toMatchObject({ draft: 'd6' });
++
++        // Sent at once: the reply goes, then its unfinished draft
++        tasksServer.answerReviewChanges(201, { comment: 'c9' });
++        await view.locator('.chain-reply').getByRole('button', { name: 'Reply now' }).click();
++        const removed = (id: string) =>
++          tasksServer.reviewChanges.some((c) =>
++            layout
++              ? c.method === 'remove_review_draft' && (c.body as { draft?: string }).draft === id
++              : c.method === 'DELETE' && c.path === `/CR-2/drafts/${id}`,
++          );
++        await expect.poll(() => removed('d6')).toBe(true);
++        expect(
++          tasksServer.reviewChanges.some((c) =>
++            layout ? c.method === 'reply_to_review_comment' : c.path === '/CR-2/comments/c1/replies',
++          ),
++        ).toBe(true);
++        // Canceled: the comment's draft goes too
++        await page.locator('.diff-composer').getByRole('button', { name: 'Cancel' }).click();
++        await expect.poll(() => removed('d5')).toBe(true);
++      },
++    );
++
+   test('a press on a line number picks it, Shift-press extends the pick; Escape drops it', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/unit/DiffView.component.test.ts b/dashboard/tests/unit/DiffView.component.test.ts
+index 7b1f4c94..3ba5269f 100644
+--- a/dashboard/tests/unit/DiffView.component.test.ts
++++ b/dashboard/tests/unit/DiffView.component.test.ts
+@@ -4,6 +4,7 @@ import DiffView from '../../src/lib/reviews/DiffView.svelte';
+ import type { DocumentResult, ProjectDocument } from '../../src/lib/documents';
+ import type { DocumentSource } from '../../src/lib/documents/source';
+ import type { Chain } from '../../src/lib/reviews/types';
++import { forgetAllUnsent, resumeUnsent } from '../../src/lib/reviews/unsent';
+ 
+ // The diff viewer (docs/code-review-design.md §3.7, ATM-573, ATM-574): a round's file, its sides from document sources
+ // made up here (CompMD doesn't load in these tests, so each run of lines shows as written, 20 px a line, with the
+@@ -103,6 +104,8 @@ beforeEach(() => {
+ afterEach(() => {
+   vi.restoreAllMocks();
+   loadCompmd.mockReset();
++  // What a test's boxes kept: the next test's viewer starts with none
++  forgetAllUnsent();
+ });
+ 
+ describe('DiffView: the layout', () => {
+@@ -394,6 +397,56 @@ describe('DiffView: picking lines and commenting', () => {
+     expect(screen.getByRole('button', { name: 'Comment' })).toBeEnabled();
+   });
+ 
++  // ATM-883: a comment typed on this file when the page was last left opens again where it was
++  it('a comment being typed when the page was left opens again at its lines, with its text', async () => {
++    resumeUnsent(
++      'comment:f.txt',
++      'd1',
++      { kind: 'comment', path: 'f.txt', picked: { side: 'new', lines: [8, 9], quote: 'eight a\neight b' } },
++      'Two lines?',
++    );
++    const { container, oncomment } = show();
++    await numbers();
++    expect(await screen.findByRole('textbox', { name: 'Comment on lines 8–9' })).toHaveValue('Two lines?');
++    expect(container.querySelectorAll('.diff-line.picked')).toHaveLength(2);
++    await fireEvent.keyDown(composer()!, { key: 'Enter', metaKey: true });
++    expect(oncomment).toHaveBeenCalledWith({ side: 'new', lines: [8, 9], quote: 'eight a\neight b' }, 'Two lines?');
++  });
++
++  it('on lines folded away, their run is opened for it; on lines the file hasn’t, no box', async () => {
++    resumeUnsent(
++      'comment:f.txt',
++      'd1',
++      { kind: 'comment', path: 'f.txt', picked: { side: 'new', lines: [5, 5], quote: 'five' } },
++      'Folded?',
++    );
++    const { unmount } = show();
++    await numbers();
++    expect(await screen.findByRole('textbox', { name: 'Comment on line 5' })).toHaveValue('Folded?');
++    unmount();
++    forgetAllUnsent();
++    resumeUnsent(
++      'comment:f.txt',
++      'd1',
++      { kind: 'comment', path: 'f.txt', picked: { side: 'new', lines: [40, 40], quote: 'x' } },
++      'Gone',
++    );
++    show();
++    await numbers();
++    expect(composer()).toBeNull();
++    // Nor where comments can't be made
++    forgetAllUnsent();
++    resumeUnsent(
++      'comment:f.txt',
++      'd1',
++      { kind: 'comment', path: 'f.txt', picked: { side: 'new', lines: [3, 3], quote: 'THREE' } },
++      'Read only',
++    );
++    show({ oncomment: undefined });
++    await numbers();
++    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
++  });
++
+   it('without a comment handler, lines are only read: no +, nothing picked', async () => {
+     const { container } = show({ oncomment: undefined });
+     await numbers();
+diff --git a/dashboard/tests/unit/ReviewPage.component.test.ts b/dashboard/tests/unit/ReviewPage.component.test.ts
+index 97612cc9..2dadbe32 100644
+--- a/dashboard/tests/unit/ReviewPage.component.test.ts
++++ b/dashboard/tests/unit/ReviewPage.component.test.ts
+@@ -4,6 +4,7 @@ import type { DocumentResult } from '../../src/lib/documents';
+ import type { DocumentSource } from '../../src/lib/documents/source';
+ import ReviewPage from '../../src/lib/reviews/ReviewPage.svelte';
+ import type { PlacedChain, PlacedDraft, ReviewPageData, ViewFile } from '../../src/lib/reviews/types';
++import { forgetAllUnsent } from '../../src/lib/reviews/unsent';
+ 
+ // A review's page (lib/reviews/ReviewPage.svelte, ATM-574): its data and its sides are given, what the user does is
+ // reported through the handlers (stubs). CompMD doesn't load in these tests (its fallback text shows, 20 px a line);
+@@ -822,6 +823,61 @@ describe('ReviewPage: drafts (ATM-612)', () => {
+     expect(oncomment).not.toHaveBeenCalled();
+   });
+ 
++  // ATM-883: what a box held as it was typed, kept as an unfinished draft
++  describe('unfinished drafts', () => {
++    beforeEach(() => vi.useFakeTimers());
++    afterEach(() => {
++      vi.useRealTimers();
++      forgetAllUnsent();
++    });
++    const store = () => ({
++      add: vi.fn(async () => 'd9'),
++      update: vi.fn(async () => true),
++      remove: vi.fn(async () => {}),
++    });
++
++    it('not counted nor shown as drafts; the comment on the review opens again with its text, and goes on being kept', async () => {
++      const onautosave = store();
++      const unfinished = { ...drafted('d3', null), body: 'Half a thought', unfinished: true };
++      const can = { ...REVIEWER, approve: no('CR-7 can’t be approved while comments are open: d1 (your draft)') };
++      const { container } = show(data({ drafts: [unfinished, drafted('d1')], can }), {
++        ondrafts: handlers(),
++        onautosave,
++      });
++      expect(container.querySelector('#review-pending')).toHaveTextContent('1');
++      expect(container.querySelector('[data-comment="d3"]')).toBeNull();
++      const box = screen.getByLabelText('Comment');
++      expect(box).toHaveValue('Half a thought');
++      await fireEvent.input(box, { target: { value: 'Half a thought, done' } });
++      await vi.advanceTimersByTimeAsync(1000);
++      expect(onautosave.update).toHaveBeenCalledWith('d3', 'Half a thought, done');
++      // Canceled: its draft goes
++      await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
++      await vi.advanceTimersByTimeAsync(0);
++      expect(onautosave.remove).toHaveBeenCalledWith('d3');
++    });
++
++    it('a comment typed on the review is kept after a pause, on the review; sent, its draft goes; two for one box, the older removed', async () => {
++      const onautosave = store();
++      const older = { ...drafted('d4', null), at: '2026-11-19T09:00:00Z', unfinished: true };
++      const newer = { ...drafted('d5', null), at: '2026-11-19T11:00:00Z', unfinished: true };
++      show(data({ drafts: [older, newer] }), { ondrafts: handlers(), onautosave });
++      await vi.advanceTimersByTimeAsync(0);
++      expect(onautosave.remove).toHaveBeenCalledWith('d4');
++      expect(screen.getByLabelText('Comment')).toHaveValue('Draft d5');
++      onautosave.remove.mockClear();
++      await fireEvent.input(screen.getByLabelText('Comment'), { target: { value: '' } });
++      await vi.advanceTimersByTimeAsync(0);
++      expect(onautosave.remove).toHaveBeenCalledWith('d5');
++      await fireEvent.input(screen.getByLabelText('Comment'), { target: { value: 'Fresh' } });
++      await vi.advanceTimersByTimeAsync(1000);
++      expect(onautosave.add).toHaveBeenCalledWith({ kind: 'comment', path: null, picked: null }, 'Fresh');
++      await fireEvent.click(screen.getByRole('button', { name: 'Comment now' }));
++      await vi.advanceTimersByTimeAsync(0);
++      expect(onautosave.remove).toHaveBeenCalledWith('d9');
++    });
++  });
++
+   it('a page with drafts but no way to keep them (an older atm) shows none of the draft actions', async () => {
+     show(data());
+     await fireEvent.click(screen.getByRole('button', { name: /Comment on the review/ }));
+diff --git a/dashboard/tests/unit/autosave.test.ts b/dashboard/tests/unit/autosave.test.ts
+new file mode 100644
+index 00000000..90868f55
+--- /dev/null
++++ b/dashboard/tests/unit/autosave.test.ts
+@@ -0,0 +1,199 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import { Autosaver, type AutosaveStore, type BoxPlace } from '../../src/lib/reviews/autosave';
++
++// ATM-883: what a box holds, kept as an unfinished draft as it is typed
++
++const reply: BoxPlace = { kind: 'reply', to: 'c1' };
++const onLines: BoxPlace = { kind: 'comment', path: 'a.rs', picked: { side: 'new', lines: [2, 3], quote: 'x' } };
++
++/** A store that records what it was asked, answering each add with the next ID (or `refuse`) */
++function fakeStore(refuse = false) {
++  const calls: string[] = [];
++  let n = 0;
++  let updates = true;
++  const store: AutosaveStore = {
++    add: async (place, body) => {
++      calls.push(`add ${place.kind} ${body}`);
++      return refuse ? null : `d${++n}`;
++    },
++    update: async (id, body) => {
++      calls.push(`update ${id} ${body}`);
++      return updates;
++    },
++    remove: async (id) => {
++      calls.push(`remove ${id}`);
++    },
++  };
++  return { store, calls, failUpdates: () => (updates = false) };
++}
++
++/** Every timer due run, and every save they started done */
++async function settle(ms = 1000) {
++  await vi.advanceTimersByTimeAsync(ms);
++}
++
++describe('Autosaver', () => {
++  beforeEach(() => vi.useFakeTimers());
++  afterEach(() => vi.useRealTimers());
++
++  it('saves once typing pauses, not at each keystroke, then updates the same draft', async () => {
++    const { store, calls } = fakeStore();
++    const saver = new Autosaver(store, 800);
++    saver.changed('reply:c1', reply, 'H');
++    await settle(300);
++    saver.changed('reply:c1', reply, 'Hi');
++    await settle(300);
++    saver.changed('reply:c1', reply, 'Hi there');
++    await settle(799);
++    expect(calls).toEqual([]);
++    await settle(1);
++    expect(calls).toEqual(['add reply Hi there']);
++    expect(saver.draftOf('reply:c1')).toBe('d1');
++    saver.changed('reply:c1', reply, 'Hi there, again');
++    await settle();
++    expect(calls).toEqual(['add reply Hi there', 'update d1 Hi there, again']);
++  });
++
++  it('saves nothing for the same text, nor for an empty or blank box', async () => {
++    const { store, calls } = fakeStore();
++    const saver = new Autosaver(store, 800);
++    saver.changed('reply:c1', reply, '   ');
++    await settle();
++    expect(calls).toEqual([]);
++    saver.changed('reply:c1', reply, 'Same');
++    await settle();
++    saver.changed('reply:c1', reply, 'Same');
++    await settle();
++    expect(calls).toEqual(['add reply Same']);
++  });
++
++  it('emptied, sent or canceled (drop): its draft removed, and a pause that was waiting saves nothing', async () => {
++    const { store, calls } = fakeStore();
++    const saver = new Autosaver(store, 800);
++    saver.changed('comment:a.rs', onLines, 'Rename');
++    await settle();
++    saver.changed('comment:a.rs', onLines, '');
++    await settle();
++    expect(calls).toEqual(['add comment Rename', 'remove d1']);
++    expect(saver.draftOf('comment:a.rs')).toBeNull();
++    // Typed again, then dropped before the pause: never added
++    saver.changed('comment:a.rs', onLines, 'Again');
++    saver.drop('comment:a.rs');
++    await settle();
++    expect(calls).toEqual(['add comment Rename', 'remove d1']);
++    // Dropping a box never saved does nothing
++    saver.drop('reply:c9');
++    await settle();
++    expect(calls).toHaveLength(2);
++  });
++
++  it('dropped while its first save is on its way: removed once it is in, never left behind', async () => {
++    let answer: (id: string) => void = () => {};
++    const calls: string[] = [];
++    const store: AutosaveStore = {
++      add: (_place, body) => {
++        calls.push(`add ${body}`);
++        return new Promise((resolve) => (answer = resolve));
++      },
++      update: async () => true,
++      remove: async (id) => void calls.push(`remove ${id}`),
++    };
++    const saver = new Autosaver(store, 800);
++    saver.changed('reply:c1', reply, 'Sent soon');
++    await settle();
++    saver.drop('reply:c1');
++    await settle();
++    expect(calls).toEqual(['add Sent soon']);
++    answer('d4');
++    await settle();
++    expect(calls).toEqual(['add Sent soon', 'remove d4']);
++  });
++
++  it('keeps going on with a draft found as the page opened (resume)', async () => {
++    const { store, calls } = fakeStore();
++    const saver = new Autosaver(store, 800);
++    saver.resume('reply:c1', 'd7', reply, 'Half');
++    expect(saver.draftOf('reply:c1')).toBe('d7');
++    saver.changed('reply:c1', reply, 'Half');
++    await settle();
++    expect(calls).toEqual([]);
++    saver.changed('reply:c1', reply, 'Half done');
++    await settle();
++    expect(calls).toEqual(['update d7 Half done']);
++    saver.drop('reply:c1');
++    await settle();
++    expect(calls).toEqual(['update d7 Half done', 'remove d7']);
++  });
++
++  it('the page leaving (flush): what waits for its pause is saved at once', async () => {
++    const { store, calls } = fakeStore();
++    const saver = new Autosaver(store, 800);
++    saver.changed('reply:c1', reply, 'Quick');
++    saver.changed('comment:a.rs', onLines, 'Also');
++    const done = saver.flush();
++    await vi.advanceTimersByTimeAsync(0);
++    await done;
++    expect(calls.sort()).toEqual(['add comment Also', 'add reply Quick']);
++    // Nothing more once the pauses would have ended
++    await settle();
++    expect(calls).toHaveLength(2);
++  });
++
++  it('a draft gone (sent from another tab) is added again; a store that refuses leaves the box to try again', async () => {
++    const gone = fakeStore();
++    const saver = new Autosaver(gone.store, 800);
++    saver.resume('reply:c1', 'd3', reply, 'Old');
++    gone.failUpdates();
++    saver.changed('reply:c1', reply, 'Newer');
++    await settle();
++    expect(gone.calls).toEqual(['update d3 Newer', 'add reply Newer']);
++    expect(saver.draftOf('reply:c1')).toBe('d1');
++
++    const refusing = fakeStore(true);
++    const again = new Autosaver(refusing.store, 800);
++    again.changed('reply:c1', reply, 'One');
++    await settle();
++    again.changed('reply:c1', reply, 'One two');
++    await settle();
++    expect(refusing.calls).toEqual(['add reply One', 'add reply One two']);
++    expect(again.draftOf('reply:c1')).toBeNull();
++  });
++
++  it('a store that throws keeps the saver going', async () => {
++    const calls: string[] = [];
++    let fail = true;
++    const store: AutosaveStore = {
++      add: async (_place, body) => {
++        calls.push(`add ${body}`);
++        if (fail) throw new Error('offline');
++        return 'd1';
++      },
++      update: async () => true,
++      remove: async () => {},
++    };
++    const saver = new Autosaver(store, 800);
++    saver.changed('reply:c1', reply, 'One');
++    await settle();
++    fail = false;
++    saver.changed('reply:c1', reply, 'One two');
++    await settle();
++    expect(calls).toEqual(['add One', 'add One two']);
++    expect(saver.draftOf('reply:c1')).toBe('d1');
++  });
++
++  it('boxes are kept apart: each its own draft and pause', async () => {
++    const { store, calls } = fakeStore();
++    const saver = new Autosaver(store, 800);
++    saver.changed('reply:c1', reply, 'A');
++    await settle(500);
++    saver.changed('comment:a.rs', onLines, 'B');
++    await settle(300);
++    expect(calls).toEqual(['add reply A']);
++    await settle(500);
++    expect(calls).toEqual(['add reply A', 'add comment B']);
++    saver.drop('reply:c1');
++    await settle();
++    expect(saver.draftOf('comment:a.rs')).toBe('d2');
++    expect(calls.at(-1)).toBe('remove d1');
++  });
++});
+diff --git a/dashboard/tests/unit/diff.test.ts b/dashboard/tests/unit/diff.test.ts
+index 24b36226..331efe4d 100644
+--- a/dashboard/tests/unit/diff.test.ts
++++ b/dashboard/tests/unit/diff.test.ts
+@@ -5,12 +5,14 @@ import {
+   fenced,
+   finalBlocks,
+   foldKey,
++  foldOver,
+   isDiffMode,
+   linesOf,
+   linesUnder,
+   nextChange,
+   parseHunks,
+   renderedParts,
++  rowsOf,
+   splitBlocks,
+   unifiedBlocks,
+ } from '../../src/lib/reviews/diff';
+@@ -85,6 +87,33 @@ describe('the split view', () => {
+   });
+ });
+ 
++describe('where lines are among the blocks (ATM-883: a comment box opened again at them)', () => {
++  const hunks = parseHunks(PATCH);
++  it('the block and its rows from the first line to the last, on its side', () => {
++    const blocks = splitBlocks(hunks, NEW);
++    expect(rowsOf(blocks, { side: 'new', lines: [8, 9] })).toEqual({ block: 3, from: 1, to: 2 });
++    expect(rowsOf(blocks, { side: 'new', lines: [3, 3] })).toEqual({ block: 1, from: 1, to: 1 });
++    // The old side: line 8 there is the changed row; its added partner has no old line
++    expect(rowsOf(blocks, { side: 'old', lines: [8, 9] })).toEqual({ block: 3, from: 1, to: 3 });
++    // A last line past the block's end: to its last row
++    expect(rowsOf(blocks, { side: 'new', lines: [9, 40] })).toEqual({ block: 3, from: 2, to: 3 });
++    expect(rowsOf(unifiedBlocks(hunks, NEW), { side: 'new', lines: [9, 9] })).toMatchObject({ block: 3 });
++  });
++
++  it('folded: the fold holding the first line; nowhere: null', () => {
++    const blocks = splitBlocks(hunks, NEW);
++    expect(rowsOf(blocks, { side: 'new', lines: [5, 6] })).toBe('folded');
++    expect(foldOver(blocks, { side: 'new', lines: [6, 6] })).toEqual({ oldFrom: 5, newFrom: 5, count: 2 });
++    expect(foldOver(blocks, { side: 'old', lines: [10, 10] })).toEqual({ oldFrom: 10, newFrom: 11, count: 1 });
++    expect(foldOver(blocks, { side: 'new', lines: [3, 3] })).toBeNull();
++    // Opened, the rows hold it
++    const open = splitBlocks(hunks, NEW, new Set([5]));
++    expect(rowsOf(open, { side: 'new', lines: [5, 6] })).toMatchObject({ block: 1 });
++    // A line no row or fold holds (past the file)
++    expect(rowsOf(blocks, { side: 'new', lines: [99, 99] })).toBeNull();
++  });
++});
++
+ describe('the unified view', () => {
+   it('lists each hunk’s lines in order, numbered on their side', () => {
+     const blocks = unifiedBlocks(parseHunks(PATCH), NEW);
+diff --git a/dashboard/tests/unit/drafts.test.ts b/dashboard/tests/unit/drafts.test.ts
+index d808e0a4..f00791ca 100644
+--- a/dashboard/tests/unit/drafts.test.ts
++++ b/dashboard/tests/unit/drafts.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vitest';
+-import { withDrafts } from '../../src/lib/reviews/drafts';
++import { boxOf, unfinishedBoxes, withDrafts } from '../../src/lib/reviews/drafts';
+ import type { PlacedChain, PlacedDraft, ReviewComment } from '../../src/lib/reviews/types';
+ 
+ // The user's drafts among a review's chains (lib/reviews/drafts.ts, ATM-612): a draft comment a chain of its own,
+@@ -113,4 +113,47 @@ describe('withDrafts', () => {
+     // The page's own chains are left as they were
+     expect(chains[0].comments[0].replies).toHaveLength(1);
+   });
++
++  it('an unfinished one (ATM-883) is a box being written, not a draft shown', () => {
++    const chains = [chain('t1', [comment('c1')])];
++    expect(withDrafts(chains, [onLines('d1', { unfinished: true })], 'Hakan', 2)).toBe(chains);
++    const shown = withDrafts(chains, [{ ...reply('d2', 'c1'), unfinished: true }, onLines('d3')], 'Hakan', 2);
++    expect(shown.map((c) => c.id)).toEqual(['t1', 'draft-d3']);
++    expect(shown[0].comments[0].replies).toEqual([]);
++  });
++});
++
++describe('the boxes unfinished drafts were typed in (ATM-883)', () => {
++  it('each draft’s box and where its comment goes', () => {
++    expect(boxOf(onLines('d1'))).toEqual({
++      key: 'comment:b.rs',
++      place: { kind: 'comment', path: 'b.rs', picked: { side: 'old', lines: [7, 7], quote: 'x' } },
++    });
++    expect(boxOf(onLines('d2', { lines: null, quote: null }))).toEqual({
++      key: 'comment:b.rs',
++      place: { kind: 'comment', path: 'b.rs', picked: null },
++    });
++    expect(boxOf(onLines('d3', { path: null, lines: null }))).toEqual({
++      key: 'review-comment',
++      place: { kind: 'comment', path: null, picked: null },
++    });
++    expect(boxOf(reply('d4', 'c9'))).toEqual({ key: 'reply:c9', place: { kind: 'reply', to: 'c9' } });
++  });
++
++  it('one a box, its latest; the others in that box to remove; finished drafts left out', () => {
++    const at = (h: number) => `2026-11-19T${String(h).padStart(2, '0')}:00:00Z`;
++    const { open, extra } = unfinishedBoxes([
++      onLines('d1', { unfinished: true, at: at(9), body: 'Older' }),
++      onLines('d2', { unfinished: true, at: at(11), body: 'Newest' }),
++      onLines('d3', { unfinished: true, at: at(10), body: 'Between' }),
++      { ...reply('d4', 'c1'), unfinished: true },
++      onLines('d5'),
++    ]);
++    expect(open.map((b) => [b.id, b.key, b.text])).toEqual([
++      ['d2', 'comment:b.rs', 'Newest'],
++      ['d4', 'reply:c1', 'Reply d4'],
++    ]);
++    expect(extra.sort()).toEqual(['d1', 'd3']);
++    expect(unfinishedBoxes(undefined)).toEqual({ open: [], extra: [] });
++  });
+ });
+diff --git a/dashboard/tests/unit/unsent.test.ts b/dashboard/tests/unit/unsent.test.ts
+index ec49d278..05e48fc6 100644
+--- a/dashboard/tests/unit/unsent.test.ts
++++ b/dashboard/tests/unit/unsent.test.ts
+@@ -1,5 +1,16 @@
+ import { afterEach, describe, expect, it, vi } from 'vitest';
+-import { forgetAllUnsent, forgetUnsent, keepsUnsent, unsent, unsentKeys } from '../../src/lib/reviews/unsent';
++import type { Autosaver, BoxPlace } from '../../src/lib/reviews/autosave';
++import {
++  autosaveUnsent,
++  forgetAllUnsent,
++  forgetUnsent,
++  keepsUnsent,
++  leaveUnsent,
++  openUnsent,
++  resumeUnsent,
++  unsent,
++  unsentKeys,
++} from '../../src/lib/reviews/unsent';
+ 
+ // What is being written and not sent, kept outside its box (lib/reviews/unsent.ts, ATM-732)
+ 
+@@ -25,7 +36,7 @@ describe('keepsUnsent', () => {
+     el.dispatchEvent(new Event('input'));
+     el.setSelectionRange(2, 3);
+     el.dispatchEvent(new Event('select'));
+-    expect(unsent('reply:c1')).toEqual({ text: 'Half', start: 2, end: 3, focused: true });
++    expect(unsent('reply:c1')).toEqual({ text: 'Half', start: 2, end: 3, focused: true, picked: null });
+   });
+ 
+   it('nothing is kept for an empty box; emptied, what was kept goes', () => {
+@@ -99,6 +110,115 @@ describe('keepsUnsent', () => {
+   });
+ });
+ 
++describe('kept as drafts as it is typed (ATM-883)', () => {
++  /** A saver that records what the boxes told it */
++  function fakeSaver() {
++    const told: string[] = [];
++    const saver = {
++      changed: (key: string, place: BoxPlace, text: string) => told.push(`changed ${key} ${place.kind} ${text}`),
++      drop: (key: string) => told.push(`drop ${key}`),
++      resume: (key: string, id: string) => told.push(`resume ${key} ${id}`),
++      flush: async () => void told.push('flush'),
++    } as unknown as Autosaver;
++    return { saver, told };
++  }
++  const onLines: BoxPlace = { kind: 'comment', path: 'a.rs', picked: { side: 'new', lines: [2, 2], quote: 'x' } };
++
++  it('a box that says where its comment goes tells the saver as it is typed, and keeps its lines', () => {
++    const { saver, told } = fakeSaver();
++    autosaveUnsent(saver);
++    const el = box();
++    keepsUnsent('comment:a.rs', undefined, () => onLines)(el);
++    el.value = 'Rename';
++    el.dispatchEvent(new Event('input'));
++    expect(told).toEqual(['changed comment:a.rs comment Rename']);
++    expect(unsent('comment:a.rs')?.picked).toEqual(onLines.kind === 'comment' ? onLines.picked : null);
++    // Emptied: told, with no text (the saver drops it)
++    el.value = '';
++    el.dispatchEvent(new Event('input'));
++    expect(told.at(-1)).toBe('changed comment:a.rs comment ');
++  });
++
++  it('a box saying nowhere (none, or null: nothing picked yet) tells the saver nothing', () => {
++    const { saver, told } = fakeSaver();
++    autosaveUnsent(saver);
++    for (const [key, place] of [
++      ['reply:c1', undefined],
++      ['comment:b.rs', () => null],
++    ] as const) {
++      const el = box();
++      keepsUnsent(key, undefined, place)(el);
++      el.value = 'x';
++      el.dispatchEvent(new Event('input'));
++    }
++    expect(told).toEqual([]);
++  });
++
++  it('forgetting a box drops its draft; without a saver, it is kept in the page only', () => {
++    const { saver, told } = fakeSaver();
++    autosaveUnsent(saver);
++    forgetUnsent('reply:c1');
++    expect(told).toEqual(['drop reply:c1']);
++    autosaveUnsent(null);
++    const el = box();
++    keepsUnsent('reply:c2', undefined, () => ({ kind: 'reply', to: 'c2' }))(el);
++    el.value = 'Only here';
++    el.dispatchEvent(new Event('input'));
++    expect(told).toEqual(['drop reply:c1']);
++    expect(unsent('reply:c2')?.text).toBe('Only here');
++  });
++
++  it('an unfinished draft found on opening seeds its box (its text, cursor at the end, lines), unless the page kept newer', () => {
++    const { saver, told } = fakeSaver();
++    autosaveUnsent(saver);
++    resumeUnsent('comment:a.rs', 'd2', onLines, 'Half a thought');
++    expect(unsent('comment:a.rs')).toEqual({
++      text: 'Half a thought',
++      start: 14,
++      end: 14,
++      focused: false,
++      picked: { side: 'new', lines: [2, 2], quote: 'x' },
++    });
++    // What the page still holds (typed since that draft was saved) wins; the saver goes on with the draft
++    const el = box();
++    keepsUnsent('reply:c1')(el);
++    el.value = 'Newer text';
++    el.dispatchEvent(new Event('input'));
++    resumeUnsent('reply:c1', 'd3', { kind: 'reply', to: 'c1' }, 'Older');
++    expect(unsent('reply:c1')?.text).toBe('Newer text');
++    expect(told).toEqual(['resume comment:a.rs d2', 'resume reply:c1 d3']);
++  });
++
++  it('the same review’s page again keeps what was typed on it; another review’s starts with none', () => {
++    openUnsent('r1');
++    const el = box();
++    keepsUnsent('reply:c1')(el);
++    el.value = 'Mine';
++    el.dispatchEvent(new Event('input'));
++    openUnsent('r1');
++    expect(unsent('reply:c1')?.text).toBe('Mine');
++    openUnsent('r2');
++    expect(unsent('reply:c1')).toBeUndefined();
++  });
++
++  it('the page leaving saves what waits with its own saver, and lets go of it; never the next page’s', () => {
++    const mine = fakeSaver();
++    const next = fakeSaver();
++    autosaveUnsent(mine.saver);
++    leaveUnsent(mine.saver);
++    expect(mine.told).toEqual(['flush']);
++    forgetUnsent('reply:c1');
++    expect(mine.told).toEqual(['flush']);
++    // The next page's saver set before the last one's leave: it stays
++    autosaveUnsent(next.saver);
++    leaveUnsent(mine.saver);
++    forgetUnsent('reply:c1');
++    expect(next.told).toEqual(['drop reply:c1']);
++    leaveUnsent(null);
++    expect(next.told).toEqual(['drop reply:c1']);
++  });
++});
++
+ describe('forgetting', () => {
+   it('one key, or all of them (the review’s page gone)', () => {
+     for (const key of ['reply:c1', 'comment:a.rs']) {
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index 10b7c185..a03a9ba5 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -468,7 +468,7 @@ that copy (or nobody yet).
+ | `PATCH reviews/<CR>/comments/<c>` | `{body}` or `{resolved}` | one's own text, or a top-level comment's box (`edit`, `resolve`) | `200`, `{review, comment}` |
+ | `POST reviews/<CR>/comments/<c>/replies` | `{body}` | a reply (`reply`) | `201`, `{review, comment, reply_to}` |
+ | `POST reviews/<CR>/pokes` | `{body?}` | a poke (`poke`, ATM-611): the user's nudge on the whole review, which its agent hears through its watch (`kind: "poke"`) and answers; never open; refused for an agent and on an ended review | `201`, `{review, poke}` |
+-| `POST reviews/<CR>/drafts` | a comment's `{path?, lines?, side?, quote?, round?, body}`, or `{reply_to, body}` | a draft of the user's (`draft add`, ATM-612), kept in their state folder, never in the repository; sent with their next decision; refused for an agent and on an ended review | `201`, the draft: `{id: d1, at, body, kind: comment\|reply, …}` |
++| `POST reviews/<CR>/drafts` | a comment's `{path?, lines?, side?, quote?, round?, body}`, or `{reply_to, body}`; either with `unfinished?` | a draft of the user's (`draft add`, ATM-612), kept in their state folder, never in the repository; sent with their next decision; refused for an agent and on an ended review. `unfinished: true` (ATM-883): what a comment or reply box held as it was typed, kept so leaving the page never loses it; never sent with a decision, counted, or in an approval's way; the page opens its box again with it, and removes it once the box is sent, added to the review or canceled | `201`, the draft: `{id: d1, at, body, kind: comment\|reply, unfinished?, …}` |
+ | `PATCH reviews/<CR>/drafts/<d>` | `{body}` | a draft's text (`draft edit`) | `200`, the draft |
+ | `DELETE reviews/<CR>/drafts/<d>` | `{}` | a draft thrown away (`draft remove`) | `200`, `{review, draft, removed}` |
+ 
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 7a951d3b..fbdae6b9 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -83,7 +83,7 @@ with the task that adds it.
+ | #   | Invariant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Enforced by                                                                                                                                             |
+ | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+ | I10 | **Loopback only, matching Host**: the server binds 127.0.0.1 and refuses any other Host header (DNS rebinding)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `serve.test.mjs` "a request for another Host is refused"                                                                                                |
+-| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, and the user's workspaces, from atm's own page** (the workspaces, ATM-841: `POST /api/v2/workspaces` `{id, name?, icon?, color?}`, `PATCH` and `DELETE …/workspaces/<w>`, `POST …/<w>/projects` `{workspace, project}`, a project atm knows by its ID, never a path, and `DELETE …/<w>/projects/<p>`; each the atm-lib call `atm workspace` makes, behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`; no route sets a project up or names a folder; no task data changes; the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, `POST …/inbox/<IN>/replies` `{kind, body, answers?}` (ATM-811: as this project's user, never as another project), v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/members` (ATM-844: its file's entries, read-only, not opening it), `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the bundled packs (Mermaid; wireframe, card and columns, ATM-791):`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "workspaces (ATM-841)…" (each route; refused without the token, with another, from another origin, as a form, too large, as a path for a project; no preflight answered; `default` never deleted), atm-api's `routes::workspaces` tests; `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
++| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, and the user's workspaces, from atm's own page** (the workspaces, ATM-841: `POST /api/v2/workspaces` `{id, name?, icon?, color?}`, `PATCH` and `DELETE …/workspaces/<w>`, `POST …/<w>/projects` `{workspace, project}`, a project atm knows by its ID, never a path, and `DELETE …/<w>/projects/<p>`; each the atm-lib call `atm workspace` makes, behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`; no route sets a project up or names a folder; no task data changes; the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, `POST …/inbox/<IN>/replies` `{kind, body, answers?}` (ATM-811: as this project's user, never as another project), v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, and ATM-883's `unfinished` ones, what a comment or reply box held as it was typed, never sent with a decision nor in an approval's way; written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/members` (ATM-844: its file's entries, read-only, not opening it), `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the bundled packs (Mermaid; wireframe, card and columns, ATM-791):`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "workspaces (ATM-841)…" (each route; refused without the token, with another, from another origin, as a form, too large, as a path for a project; no preflight answered; `default` never deleted), atm-api's `routes::workspaces` tests; `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
+ | I12 | **Only the registered projects' data is served**; never git's or atm's own folders, in any case (`.GIT`, and Windows' `.git.`), a logo neither, nor one through a symbolic link, and a logo that can't be read is a 404; a file at a revision is named by a full object ID only (ATM-671): their task data, read from regular files only, never through a symlink (a task folder with a linked file is refused whole, checked on every request), and, for the document viewer, files of their working copy under the checks of I11, never a hidden, ignored or key file, nothing outside the project (a git submodule's checkout is inside it; a file in it is ignored by the submodule's own rules)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `serve.test.mjs` "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "a project's files for the document viewer…" |
+ | I13 | **Every response has `nosniff` and CORP same-origin, but `/assets/`'s, which are `nosniff`, CORP cross-origin and readable from anywhere, each one, a refusal too (I11, ATM-672); a response that can't be built is a bare 500 with them, never a 200 without; the page has the strict CSP** (own scripts by hash, and the CompMD runtime from the asset folder only, `http://<the page's host>/assets/compmd/`, which may compile WebAssembly, `'wasm-unsafe-eval'`; never `'self'`, `'unsafe-eval'` or inline scripts; frames only CompMD's sandbox frames from the same folder, `frame-src`; `connect-src 'self'`, `frame-ancestors 'none'`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `serve.test.mjs` "security headers"; `dashboard/tests/e2e/security.spec.ts`; `security-headers.test.ts`                                                 |
+ 

@@ -11,7 +11,9 @@ Builds on [the sidebar overhaul](sidebar-overhaul-design.md) (0.44.0: a scope se
 - **The app gets a layout setting** (Settings ▸ Appearance ▸ Layout): **Project-focused**, the default, and
   **Tab-focused**. The webapp has no setting: it is project-focused, as now.
 - **Project-focused** is the webapp's page in the app's window: tabs in the title bar, each with its project chooser
-  (the chevron) and its items as tabs under it; no sidebar. **+** opens a tab on All projects.
+  (the chevron) and its items as tabs under it; no sidebar. **+** opens a tab on All projects. It is the simpler
+  layout, for one or two projects or for one tab holding everything about a project: roughly **one tab per project**,
+  and no pinning or freezing (§4).
 - **Tab-focused** is after Arc's sidebar: the tabs move into the sidebar, which takes the window's full height:
   **New Tab**, then the **pinned** tabs, then the **open** ones. The page takes the rest of the window, with no tab
   strip above it. A task and a document are pages of their own, opened in a tab, never popups. Open tabs close when the
@@ -65,9 +67,18 @@ annotation "A new tab on All projects" target="plus" position=right
 
 - **The webapp's page** in each tab: the project chooser, the items as tabs, the page. What the webapp does, it does
   (`Header.svelte`, `ItemTabs.svelte`), including the details and the document viewer over the page.
-- **The tab strip** stays in the title bar, as today, with +, ⌘-click, drag, More ⌄, and right-click.
+- **The tab strip** stays in the title bar, as today, with +, drag, More ⌄, and right-click.
 - **+ opens a tab on All projects' Overview** (IN-9), not the chooser: the chevron picks the project from there.
 - **No sidebar**, and no sidebar toggle.
+- **Roughly one tab per project.** A tab holds everything about its project: its pages are the item tabs, a task and
+  a document open over the page. So opening a project that already has a tab goes to that tab instead of opening
+  another: the chevron choosing it, *Open in New Tab* on it, and ⌘-click (or *Open in New Tab*) on one of its items,
+  which then opens in that project's tab: as a plain click when it is this tab's project, in the background in the
+  other tab otherwise (⇧⌘-click brings that tab forward). A link to another project with no tab still opens one.
+  It is a soft rule, not a limit: tabs brought over from tab-focused (§7) stay as they are.
+- **No pinning and no freezing:** a workspace has few projects, so one tab each needs neither. A tab's right-click has
+  no *Pin*, *Unpin*, *Freeze* or *Duplicate*, and the strip shows no snowflake and no pin mark. Both are tab-focused's
+  (§5.1).
 
 ## 5. Tab-focused
 
@@ -111,12 +122,16 @@ annotation "Closed when the app quits; the newest at the bottom" target="open" p
 ### 5.1 The sidebar
 
 - **Top to bottom:** the window's controls (traffic lights, Back and Forward, the sidebar toggle), **New Tab**,
-  **Pinned**, a line, **Open**. Hidden, it leaves a rail of the tabs' icons, as the sidebar's rail does now (ATM-771).
+  **Pinned**, a line, **Open**. Hidden, it leaves a rail of the tabs' icons (ATM-771): the sidebar itself, its labels
+  hidden, row for row (ATM-893), as Chrome's vertical tabs collapse: New Tab as **+**, Pinned as **P**, Open as **O**,
+  each tab's icon on its row's line. Showing or hiding it (the toggle, or a hover over the rail) moves no row up or
+  down, and the sidebar shown over the rail is scrolled as the rail was.
 - **A tab's row:** its item's icon, its title (`ATM - Tasks`, `ATM - CR-171`, `ATM - ATM-790`), the project's color
   (ATM-795) as a mark at its left edge, a badge where its page has one (Inbox: new items; Code Reviews and a review:
   waiting on you), and × on hover. The active tab's row is selected.
-- **Moving tabs:** drag within a section, or between Pinned and Open; right-click ▸ Pin / Unpin, Duplicate, Close,
-  Close Others, Move to New Window, Copy Link.
+- **Moving tabs:** drag within a section, or between Pinned and Open; right-click ▸ Pin / Unpin, Freeze / Unfreeze
+  (ATM-890), Duplicate, Close, Close Others, Move to New Window, Copy Link. Pinning and freezing are this layout's
+  only (§4).
 - **New Tab** (and ⌘T, File ▸ New Tab) opens the chooser of scope and item (`/new`), as now, in a new open tab at the
   bottom of Open (ATM-785's rule).
 - **Long lists** scroll within their section; Pinned is never scrolled out of reach (it takes at most half the
@@ -158,9 +173,15 @@ Unchanged: project-focused, the browser's tabs being its tabs. The two new pages
 
 ## 7. Switching layouts
 
-- **The tabs are the same in both:** a list of tabs, each an address and a history (`app-tabs.svelte.ts`). The
-  layout only decides where they're drawn, with one field more: whether a tab is pinned. Project-focused shows the
-  pinned ones first in the strip, with no title, only their icons, as browsers draw pinned tabs.
+- **The tabs are the same in both:** one list of tabs per workspace, each an address and a history
+  (`app-tabs.svelte.ts`), so switching layouts keeps where you are. The layout only decides where they're drawn.
+  Tab-focused's own fields, whether a tab is pinned or frozen, are kept but **hidden in project-focused**: there the
+  pinned tabs are ordinary tabs in the strip (in the list's order, pinned first), with their titles and ×, no pin mark
+  and no snowflake, and a frozen tab's links move it as any tab's do. Back in tab-focused, they are pinned and frozen
+  again. (Drawn as icons alone, as browsers draw pinned tabs, a window whose tabs were pinned in tab-focused showed no
+  titles at all in project-focused.)
+- **Closing on quit** is the layout's at the time: project-focused keeps every tab; tab-focused keeps the pinned ones
+  (§5.4).
 - **The scope selector, the sidebar's items and the item rail** (0.44.0's sidebar) go. Their jobs move to the
   chevron (project-focused) and to the chooser and the pinned tabs (tab-focused).
 
@@ -169,7 +190,8 @@ Unchanged: project-focused, the browser's tabs being its tabs. The two new pages
 1. **The default layout:** project-focused, as IN-9 reads, or tab-focused for new users?
 2. **A card's click in tab-focused:** the task's page in place (§5.2, the browser's way), or a new open tab?
 3. **Grouping:** one Open section, or open tabs grouped by project (a color mark only, as drawn, or a heading each)?
-4. **Project-focused's pinned tabs:** shown as icons in the strip (§7), or no pinning there?
+4. **Project-focused's pinned tabs:** settled: no pinning in project-focused; tab-focused's pinned tabs show there
+   as ordinary tabs (§4, §7).
 5. **Coming back after a quit** with no pinned tab: New Tab, or All projects' Overview?
 
 ## 9. Tasks it would become
@@ -183,7 +205,7 @@ Unchanged: project-focused, the browser's tabs being its tabs. The two new pages
 5. **Tab-focused's sidebar:** New Tab, Pinned and Open, the rows, drag between sections, the right-click items, the
    rail when hidden.
 6. **Pinning, and open tabs closing on quit:** a tab's `pinned`, the kept windows holding only pinned tabs in
-   tab-focused.
+   tab-focused; in project-focused, no pinning (§4).
 7. **Tab-focused's clicks:** a card, a document link and a review link open pages in the tab.
 
 Each with its unit tests and e2e specs (both layouts, WebKit for the sidebar's layout), review async.

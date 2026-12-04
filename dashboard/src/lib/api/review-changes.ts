@@ -188,8 +188,9 @@ export type Draft = { id: string; at: string; body: string } & (
   | { kind: 'reply'; to: string }
 );
 
-/** A new draft: a comment's place and text, or the comment it answers and its text */
-export type NewDraft = NewComment | { reply_to: string; body: string };
+/** A new draft: a comment's place and text, or the comment it answers and its text; `unfinished`, what a box held as it
+ * was typed (ATM-883), never sent */
+export type NewDraft = (NewComment | { reply_to: string; body: string }) & { unfinished?: boolean };
 
 export function addDraft(project: string, review: string, draft: NewDraft): Promise<ChangeResult> {
   return send(project, {

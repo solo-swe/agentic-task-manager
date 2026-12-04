@@ -1,0 +1,273 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 5c5a99a3..50332ff6 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -4,6 +4,55 @@ All notable changes to atm and its task dashboard. The format follows
+ [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
+ The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0, with the Claude Code plugin).
+ 
++## [0.48.0] - 2026-12-04
++
++The sprint *UX Improvements*: comments kept as drafts as you type, Lucide workspace icons and their right-click menu,
++the review page's footer, Reopen Closed Tab, frozen tabs, project-focused's one tab per project, a hidden sidebar that
++moves no row, a one-line update notice, and filters and search that are each tab's own, in its address.
++
++### Added
++- **Comments are never lost** (ATM-883): a comment, a reply or a review's summary being written is kept as a draft as
++  you type (`unfinished: true`, after 800 ms), and comes back in its box when the review is opened again, in any tab.
++  An unfinished draft is never sent with a decision or counted among the pending comments; `atm review show` marks it
++  (", unfinished").
++- **Reopen Closed Tab** (ATM-889): ⇧⌘T and File ▸ Reopen Closed Tab bring back the tabs closed in the workspace shown,
++  the last first (25 kept), where they were, with their history; kept over a reload.
++- **Frozen tabs** (ATM-890, tab-focused): a snowflake beside each tab, or right-click ▸ Freeze. A frozen tab is its
++  page (its project, its sidebar item, a task, document or review it shows): a step to another page opens a new tab,
++  shown; its views (Board, List, Dependencies), filters, search and popups stay in it (CR-269). Kept across a restart
++  by address (the app's prefs, `frozenTabs`).
++- **Filters and search in the address** (ATM-894): every filter group and the search, beside the Sprint filter, one
++  parameter per value (`?sprint=active&status=blocked&label=ux&q=login`), on the pages they apply to. Each tab has its
++  own; Back walks them; a link and Copy Link carry them. The Overview's status counts and the Progress popup's links
++  are addresses (`/kanban?sprint=all&status=…`), so ⌘-click opens them with their filter.
++
++### Changed
++- **Workspace icons** (ATM-885): 100 Lucide icons (`crates/atm-common/schema/workspace-icons.json`), drawn in the
++  workspace's color, picked from a grid on the Workspaces screen; an emoji or another name is refused. The sidebar's
++  switcher dims the other workspaces' marks.
++- **The workspace icons' right-click menu** (ATM-884) is the app's own (Edit, Move left / right, Delete), as every other
++  right-click menu.
++- **Project-focused keeps roughly one tab per project** (ATM-892): a link, the chevron, ⌘-click or Open in New Tab on a
++  project that has a tab goes to that tab; no Pin, Freeze or Duplicate there, and tab-focused's pinned and frozen tabs
++  show as plain tabs (one tab list for both layouts). The designs are aligned on it.
++- **The hidden sidebar** (ATM-893, tab-focused) is the sidebar itself with its labels hidden, row for row: New Tab as
++  +, Pinned and Open as P and O, each tab's icon on its row's line, so showing or hiding it moves no row; the sidebar
++  shown over it opens scrolled as it is.
++- **The update notice** (ATM-891) is one line at the window's bottom in the theme's colors: *atm 0.48.0 is ready* (the
++  version from the server's whoami), an Update pill (reload, or install and restart; Restart now; Try again), What's
++  new (the app update's notes, or the release page) and ×; the install's step, progress and errors on the line.
++- **Each tab's view is the tab's, for the session** (ATM-894): its filters, search and every page's options are kept per
++  tab and project in the window's session (over a reload, not a restart). The per-project view kept across restarts in
++  the browser's storage is given up, on trial, and removed; Settings ▸ *Reset view* is gone.
++
++### Fixed
++- **The review's Submit popup** (ATM-886, tab-focused) opens again after comments were drafted and Approve turned into
++  Submit review.
++- **The review page has the footer and status bar** (ATM-887) every page has, in the browser and both app layouts.
++- **Pinned tabs in project-focused** no longer showed as bare icons, every title lost (now plain tabs, ATM-892).
++- **A filter value no task has yet** (To Do once everything is done) is no longer dropped when the page follows the
++  address (ATM-894).
++
+ ## [0.47.0] - 2026-12-02
+ 
+ The sprint *Workspaces and Designs*: workspaces in the app (each with its icon, color, order and its own tabs, the
+diff --git a/Cargo.lock b/Cargo.lock
+index 84a08197..9c8c0218 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -259,7 +259,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-api"
+-version = "0.47.0"
++version = "0.48.0"
+ dependencies = [
+  "atm-common",
+  "atm-lib",
+@@ -272,7 +272,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-app"
+-version = "0.47.0"
++version = "0.48.0"
+ dependencies = [
+  "atm-api",
+  "atm-common",
+@@ -296,7 +296,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-cli"
+-version = "0.47.0"
++version = "0.48.0"
+ dependencies = [
+  "anstream",
+  "anstyle",
+@@ -313,7 +313,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-common"
+-version = "0.47.0"
++version = "0.48.0"
+ dependencies = [
+  "dirs",
+  "jiff",
+@@ -324,7 +324,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-db"
+-version = "0.47.0"
++version = "0.48.0"
+ dependencies = [
+  "atm-common",
+  "atm-fs",
+@@ -335,7 +335,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-docs"
+-version = "0.47.0"
++version = "0.48.0"
+ dependencies = [
+  "atm-common",
+  "atm-fs",
+@@ -345,7 +345,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-fs"
+-version = "0.47.0"
++version = "0.48.0"
+ dependencies = [
+  "atm-common",
+  "notify",
+@@ -357,7 +357,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-lib"
+-version = "0.47.0"
++version = "0.48.0"
+ dependencies = [
+  "atm-common",
+  "atm-db",
+@@ -371,7 +371,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-review"
+-version = "0.47.0"
++version = "0.48.0"
+ dependencies = [
+  "atm-common",
+  "atm-fs",
+@@ -384,7 +384,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "atm-vcs"
+-version = "0.47.0"
++version = "0.48.0"
+ dependencies = [
+  "atm-common",
+  "serde_json",
+diff --git a/Cargo.toml b/Cargo.toml
+index dde536d0..a0188843 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -9,7 +9,7 @@ resolver = "3"
+ # atm's version, the one source (T-477): the dashboard is stamped with it, and CHANGELOG.md and WHATS-NEW.md need an
+ # entry for it (dashboard/scripts/check-versions.mjs). The dashboard's About dialog shows the description, the author,
+ # the license and the repository
+-version = "0.47.0"
++version = "0.48.0"
+ description = "File-based task management for agentic development. Decompose requirements into tasks, execute them in loops, and watch progress on a live HTML dashboard."
+ authors = ["Hakan Serce <hakanserce@gmail.com>"]
+ edition = "2024"
+diff --git a/WHATS-NEW.md b/WHATS-NEW.md
+index 2a658dea..08c6889c 100644
+--- a/WHATS-NEW.md
++++ b/WHATS-NEW.md
+@@ -2,6 +2,15 @@
+ 
+ The short version, for people using atm. The full list of changes, for developers, is in CHANGELOG.md.
+ 
++## [0.48.0] - 2026-12-04
++
++- What you write in a review is kept as you type, so a comment is never lost, even if you close the tab.
++- Each tab keeps its own filters and search, and a copied link opens with them. Filters no longer come back after a restart: tell us if you miss that.
++- Reopen a tab you closed with ⇧⌘T, and freeze a tab to keep it where it is: its links open in new tabs.
++- In the project-focused layout, a project's links stay in its own tab instead of opening more tabs.
++- The hidden sidebar keeps every tab in place, so showing it never moves what you were about to click.
++- Updates arrive as one slim line at the bottom, with an Update button and a What's new link.
++
+ ## [0.47.0] - 2026-12-02
+ 
+ - Workspaces in the app: give each one an icon and a color, and switch with a click on the sidebar or the Workspaces menu.
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index b4c4cf4b..9e64266c 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -909,6 +909,8 @@ h1 {
+   color: inherit;
+   font: inherit;
+   cursor: pointer;
++  /* Some are links (ATM-894: an address, for ⌘-click): drawn as the buttons beside them */
++  text-decoration: none;
+ }
+ .status-legend-link {
+   display: flex;
+@@ -918,6 +920,7 @@ h1 {
+ }
+ .ring-cell-button:hover,
+ .go-to-link:hover:enabled,
++a.go-to-link:hover,
+ .finished-chip:hover {
+   border-color: var(--accent);
+ }
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-dark-linux.png
+index ae2892b6..750540e6 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-light-linux.png
+index a13e0297..f3009f69 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/settings-menu-light-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-dark-linux.png
+index dcab3325..eb250940 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-dark-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-light-linux.png
+index 4a2c7b26..25ad7507 100644
+Binary files a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-light-linux.png and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-light-linux.png differ
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index c4664407..434512b7 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1716,6 +1716,23 @@ Tests: atm-api's `a_workspaces_members_are_listed_without_opening_it`, the app's
+ `each_command_answers_what_its_rest_route_does` (the same answer, and `recent.json` unmoved), `pages.rs` and `links.rs`
+ tests, `WorkspacesPage.component.test.ts`, `workspaces-screen.spec.ts`.
+ 
++**Release 0.48.0 (the sprint UX Improvements, released by ATM-895).** The sprint's changes record their invariants
++in the entries above as they landed. Together:
++
++- **Entry points:** none new.
++  - Comments kept as drafts as you type (ATM-883) use the existing drafts route and app command, with one more field (`unfinished`), behind I11 as before. An unfinished draft is never sent with a review's decision or counted as a pending comment.
++  - The rest of the sprint is the page's own: Reopen Closed Tab (ATM-889), frozen tabs (ATM-890), project-focused's one tab per project (ATM-892), the hidden sidebar (ATM-893), the update notice (ATM-891), filters and search in the address (ATM-894).
++- **Fields atm acts on:**
++  - A workspace's `icon` (ATM-885) is now one of 100 Lucide names (`crates/atm-common/schema/workspace-icons.json`), checked by atm-db. An icon that isn't on the list is refused on write and hidden on read. The page draws the named icon from its bundled set, never markup from the field.
++- **The page's state:**
++  - The app's prefs keep the frozen tabs' addresses (ATM-890). They only mark tabs the window restores, which are checked as deep links are (I28); nothing is opened from them.
++  - Each tab's view of a project lives in the window's session (ATM-894). The filters and search are in the address, read as query text against what the filters offer. The per-project views older atms kept in the browser's storage are removed.
++  - The update notice's What's new opens the release page on the repository the build names (`<repository>/releases/tag/v<version>`), through the app's `open_url` as every external link (T-551).
++- **Dependencies:** none added; `lucide` was already one, and the icons are imported by name. `cargo deny check` passes.
++- **No CI permission changed.**
++- **atm output agents read changed, so a written review** (no API key for the sandbox run; §3.3). `atm review show` marks a draft still being written (", unfinished"), and such drafts are left out of what a decision sends. No skill or `docs/agent/` topic changed. Nothing new runs a command copied from task, review or inbox text, fetches or runs a remote script, touches credentials, CI, git config or hooks, pushes anywhere new, or lets an agent decide a review.
++- **Checks run:** listed in ATM-895's outcome.
++
+ **Release 0.47.0 (the sprint Workspaces and Designs, released by ATM-880).** The sprint's changes record their
+ invariants in the entries above as they landed. Together:
+ 
+diff --git a/tests/scripts/serve.test.mjs b/tests/scripts/serve.test.mjs
+index d40de6f7..9c14f117 100644
+--- a/tests/scripts/serve.test.mjs
++++ b/tests/scripts/serve.test.mjs
+@@ -1561,15 +1561,17 @@ describe('serve', () => {
+       JSON.parse(atm(['workspace', 'projects', w, '--json'], root).stdout).projects.map((p) => p.id);
+ 
+     // Made with its look, as `atm workspace create` and `edit` would
+-    let r = await send('POST', workspaces, { id: 'home', name: 'Home', icon: '🏠', color: 'green' });
++    // (the icon one of the Lucide names atm lists, ATM-885)
++    let r = await send('POST', workspaces, { id: 'home', name: 'Home', icon: 'house', color: 'green' });
+     assert.equal(r.status, 201, await r.clone().text());
+     assert.deepEqual(
+       listed().find((w) => w.id === 'home'),
+-      { id: 'home', projects: 0, name: 'Home', icon: '🏠', color: 'green' },
++      { id: 'home', projects: 0, name: 'Home', icon: 'house', color: 'green' },
+     );
+-    // Taken: a conflict; a look atm refuses: nothing left behind
++    // Taken: a conflict; a look atm refuses (a color, an emoji for an icon): nothing left behind
+     assert.equal((await send('POST', workspaces, { id: 'home' })).status, 409);
+     assert.equal((await send('POST', workspaces, { id: 'odd', color: 'teal' })).status, 400);
++    assert.equal((await send('POST', workspaces, { id: 'odd', icon: '🏠' })).status, 400);
+     assert.equal(
+       listed().some((w) => w.id === 'odd'),
+       false,

@@ -105,6 +105,12 @@ describe('what a right-click is on', () => {
     expect(menuTargetAt(text, '/projects', 'Sprint')).toEqual({ kind: 'selection', text: 'Sprint' });
   });
 
+  it('a workspace’s mark or ⋯ entry, by its ID, whatever WebKit selected under the click (ATM-884)', () => {
+    const mark = on('<button data-workspace-menu="work"><span id="x">💼</span></button>', '#x');
+    expect(menuTargetAt(mark, '/')).toEqual({ kind: 'workspace', id: 'work' });
+    expect(menuTargetAt(mark, '/', 'Work')).toEqual({ kind: 'workspace', id: 'work' });
+  });
+
   it('anything else is the page; nothing at all too', () => {
     expect(menuTargetAt(on('<p id="x">hi</p>', '#x'), '/')).toEqual({ kind: 'page' });
     expect(menuTargetAt(null, '/')).toEqual({ kind: 'page' });
@@ -185,11 +191,57 @@ describe('the menus', () => {
     expect(menuItems({ kind: 'tab', id: 't1' }, deps().fake).map((i) => i.id)).not.toContain('pin');
   });
 
+  it('a tab’s menu has Freeze, or Unfreeze for a frozen one, after Pin; each does that (ATM-890)', async () => {
+    const frozenTab = { ...tab('t2', '/'), frozen: true } as AppTab;
+    const d = deps([tab('t1', '/projects/a/kanban'), frozenTab]);
+    d.fake.freezeTab = (id, frozen) => void d.done.push(`freeze ${id} ${frozen}`);
+    d.fake.pinTab = () => {};
+    expect(
+      menuItems({ kind: 'tab', id: 't1' }, d.fake)
+        .map((i) => i.label)
+        .slice(0, 2),
+    ).toEqual(['Pin', 'Freeze']);
+    expect(menuItems({ kind: 'tab', id: 't2' }, d.fake)[1].label).toBe('Unfreeze');
+    expect(await run({ kind: 'tab', id: 't1' }, 'freeze', d)).toEqual(['freeze t1 true']);
+    expect(await run({ kind: 'tab', id: 't2' }, 'unfreeze', d)).toEqual(['freeze t1 true', 'freeze t2 false']);
+    // Without a way to freeze: none
+    expect(menuItems({ kind: 'tab', id: 't1' }, deps().fake).map((i) => i.id)).not.toContain('freeze');
+  });
+
   it('Close Other Tabs leaves the pinned ones, as browsers do', async () => {
     const d = deps([tab('t1', '/a'), { ...tab('t2', '/b'), pinned: true } as AppTab, tab('t3', '/c')]);
     expect(await run({ kind: 'tab', id: 't1' }, 'close-others', d)).toEqual(['close t3']);
     const alone = deps([tab('t1', '/a'), { ...tab('t2', '/b'), pinned: true } as AppTab]);
     expect(menuItems({ kind: 'tab', id: 't1' }, alone.fake).find((i) => i.id === 'close-others')?.disabled).toBe(true);
+  });
+
+  // ATM-892 (docs/tab-focused-layout-design.md §4): project-focused keeps roughly one tab per project
+  it('project-focused, a tab’s menu has no Pin, Unpin, Freeze, Unfreeze or Duplicate; Close Other Tabs closes pinned ones too', async () => {
+    const d = deps([
+      tab('t1', '/projects/a/kanban'),
+      { ...tab('t2', '/b'), pinned: true, frozen: true } as AppTab,
+      tab('t3', '/c'),
+    ]);
+    d.fake.pinTab = () => {};
+    d.fake.freezeTab = () => {};
+    d.fake.tabFocused = () => false;
+    for (const id of ['t1', 't2']) {
+      expect(menuItems({ kind: 'tab', id }, d.fake).map((i) => i.label)).toEqual([
+        'New Tab',
+        'Move to New Window',
+        'Copy Link',
+        'Close',
+        'Close Other Tabs',
+      ]);
+    }
+    expect(await run({ kind: 'tab', id: 't1' }, 'close-others', d)).toEqual(['close t2', 'close t3']);
+    // Tab-focused: all of them again
+    d.fake.tabFocused = () => true;
+    expect(
+      menuItems({ kind: 'tab', id: 't2' }, d.fake)
+        .map((i) => i.id)
+        .slice(0, 4),
+    ).toEqual(['unpin', 'unfreeze', 'new-tab', 'duplicate']);
   });
 
   it('a tab that won’t open in a window stays; the only tab has no others to close; a gone tab has no menu', async () => {
@@ -216,6 +268,21 @@ describe('the menus', () => {
     expect(menuItems(project, d.fake).map((i) => i.label)).toEqual(['Add atm to', 'Remove atm']);
     expect(await run(project, 'remove', d)).toEqual(['remove atm']);
     expect(menuItems(project, deps().fake).map((i) => i.label)).toEqual(['Back', 'Forward', 'Reload']);
+  });
+
+  it('a workspace: its items (ATM-884); none to offer (gone, or no way to change workspaces), the page’s', async () => {
+    const d = deps();
+    d.fake.workspaceItems = (id) =>
+      id === 'gone' ? [] : [{ id: 'edit', label: `Edit ${id}`, run: () => void d.done.push(`edit ${id}`) }];
+    const work: MenuTarget = { kind: 'workspace', id: 'work' };
+    expect(menuItems(work, d.fake).map((i) => i.label)).toEqual(['Edit work']);
+    expect(await run(work, 'edit', d)).toEqual(['edit work']);
+    expect(menuItems({ kind: 'workspace', id: 'gone' }, d.fake).map((i) => i.label)).toEqual([
+      'Back',
+      'Forward',
+      'Reload',
+    ]);
+    expect(menuItems(work, deps().fake).map((i) => i.label)).toEqual(['Back', 'Forward', 'Reload']);
   });
 
   it('a project’s tab: its workspace items as a group of their own before Close; another page’s tab, none', () => {

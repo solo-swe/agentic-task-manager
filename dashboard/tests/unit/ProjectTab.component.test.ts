@@ -58,8 +58,11 @@ describe('ProjectTab’s links (ATM-756)', () => {
     expect(linked.map((l) => kinds.get(l.dataset.status!))).toEqual(
       dashboard.vocab.statuses.filter((s) => ['todo', 'review', 'blocked'].includes(s.kind)).map((s) => s.kind),
     );
-    for (const link of linked)
+    // Each its status in its address (ATM-894): ⌘-click and Copy Link carry it
+    for (const link of linked) {
       expect(parts(link.getAttribute('href'))).toEqual({ path: '/projects/fixture/list', sprint: ['all'] });
+      expect(new URL(link.href).searchParams.getAll('status')).toEqual([link.dataset.status]);
+    }
     const text = [...container.querySelectorAll('#project-statuses span[data-status]')].map((s) =>
       kinds.get((s as HTMLElement).dataset.status!),
     );
@@ -67,7 +70,7 @@ describe('ProjectTab’s links (ATM-756)', () => {
     expect(text).toContain('done');
   });
 
-  it('a status count clicked: the List, with that status alone in the Filters and no search; ⌘-click left to the link', async () => {
+  it('a status count clicked: one step to the List with that status alone, every sprint, no search; ⌘-click left to the link', async () => {
     dashboard.query = 'something';
     const { container } = render(ProjectTab);
     const review = dashboard.vocab.statuses.find((s) => s.kind === 'review')!.id;
@@ -75,10 +78,8 @@ describe('ProjectTab’s links (ATM-756)', () => {
     await fireEvent.click(link, { metaKey: true });
     expect(navigate).not.toHaveBeenCalled();
     await fireEvent.click(link);
-    expect([...dashboard.filters.status]).toEqual([review]);
-    expect(dashboard.filters.sprint.size).toBe(0);
-    expect(dashboard.query).toBe('');
-    expect(navigate).toHaveBeenCalledWith('/projects/fixture/list?sprint=all');
+    // The filter is the address's (ATM-894): the page follows it, nothing is set before the step
+    expect(navigate).toHaveBeenCalledWith(`/projects/fixture/list?sprint=all&status=${review}`);
   });
 
   it('the addresses keep the workspace and leave out what is open over the page', () => {

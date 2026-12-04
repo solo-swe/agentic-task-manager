@@ -10,6 +10,7 @@
 import { addressParams, namesNewTab, withWorkspace, workspaceOf } from './address';
 import type { KeptTabs } from './api/shell';
 import type { HistoryEntry, TabHistory } from './navigation';
+import { getPref, setPref } from './prefs';
 
 /** The workspace an address without `/w/<w>` is in */
 const DEFAULT_WORKSPACE = 'default';
@@ -31,6 +32,14 @@ export interface AppTab {
   /** Pinned (ATM-807, docs/tab-focused-layout-design.md §5.1): in the sidebar's Pinned section, before the open tabs.
    * The pinned tabs always come first in the list */
   pinned?: boolean;
+  /** Frozen (ATM-890, lib/frozen.ts): it stays as it is; a link followed in it opens in a new tab */
+  frozen?: boolean;
+}
+
+/** Where the frozen tabs' addresses are kept across restarts (ATM-890): the app's prefs; in tests, a stand-in */
+export interface FrozenStore {
+  get(): string[];
+  set(addresses: string[]): void;
 }
 
 /** A tab's history, starting at `address` */
@@ -50,6 +59,7 @@ function withHistory(tab: Partial<AppTab> & { id: string; address: string }): Ap
     address: tab.address,
     history: usable ? history : historyAt(tab.address),
     ...(tab.pinned ? { pinned: true } : {}),
+    ...(tab.frozen ? { frozen: true } : {}),
   };
 }
 
@@ -60,6 +70,16 @@ function pinnedFirst(tabs: AppTab[]): AppTab[] {
 
 /** How many entries a tab's history keeps: the oldest go first */
 const HISTORY_LIMIT = 50;
+
+/** How many closed tabs each workspace keeps to reopen (ATM-889): the oldest go first */
+export const CLOSED_LIMIT = 25;
+
+/** A tab closed, to reopen (ATM-889): the tab as it was (its address, its history, pinned or not), and the tab it was
+ * before in the list, to go back there */
+interface ClosedTab {
+  tab: AppTab;
+  before: string | null;
+}
 
 /** Where the tabs are kept over a reload */
 const STORE = 'atm-app-tabs';
@@ -90,9 +110,37 @@ export class AppTabs implements TabHistory {
   #reported: Record<string, string> = {};
   /** Told when a workspace's pinned tabs change here (their addresses, in order), for the app to share them */
   #onPins: ((workspace: string, addresses: string[]) => void) | null = null;
+  /** The tabs closed in this window, the latest last (ATM-889): each workspace's last CLOSED_LIMIT, kept over a reload,
+   * not over a quit */
+  closed = $state<ClosedTab[]>([]);
 
-  constructor(storage: Storage | null = null) {
+  /** Where the frozen tabs' addresses are kept across restarts (ATM-890) */
+  #frozenStore: FrozenStore | null;
+
+  constructor(storage: Storage | null = null, frozenStore: FrozenStore | null = null) {
     this.#storage = storage;
+    this.#frozenStore = frozenStore;
+  }
+
+  /** Freeze tab `id` (ATM-890: it stays as it is; its links open in new tabs), or unfreeze it */
+  freeze(id: string, frozen: boolean) {
+    const tab = this.tabs.find((t) => t.id === id);
+    if (!tab || !!tab.frozen === frozen) return;
+    if (frozen) tab.frozen = true;
+    else delete tab.frozen;
+    this.#keepFrozen();
+    this.#save();
+  }
+
+  /** The frozen tabs' addresses, kept across restarts: a tab the app brings back at one of them is frozen again */
+  #keepFrozen() {
+    this.#frozenStore?.set(this.tabs.filter((t) => t.frozen).map((t) => t.address));
+  }
+
+  /** The tabs the app brought back (a restart) at a frozen address, frozen again */
+  #refreeze() {
+    const kept = this.#frozenStore?.get() ?? [];
+    for (const tab of this.tabs) if (kept.includes(tab.address)) tab.frozen = true;
   }
 
   /** Tell `report` whenever a workspace's pinned tabs change in this window: which, and their addresses in order */
@@ -116,6 +164,7 @@ export class AppTabs implements TabHistory {
       const shared = Object.entries(pins ?? {}).flatMap(([, addresses]) => addresses.map((a) => tab(a, true)));
       const kept = restored.addresses.map((a, at) => tab(a, at < (restored.pinned ?? 0)));
       this.tabs = pinnedFirst([...shared, ...kept]);
+      this.#refreeze();
       this.workspace = restored.workspace ?? workspaceOf(kept[restored.active]?.address ?? address);
       const pinnedHere = shared.filter((t) => tabWorkspace(t) === this.workspace);
       const chosen =
@@ -138,12 +187,22 @@ export class AppTabs implements TabHistory {
         tabs: AppTab[];
         active: string;
         workspace?: string;
+        closed?: ClosedTab[];
       } | null;
       if (kept && kept.tabs.length > 0 && kept.tabs.some((t) => t.id === kept.active)) {
         this.tabs = pinnedFirst(kept.tabs.map(withHistory));
         this.active = kept.active;
         this.workspace = kept.workspace ?? workspaceOf(this.current?.address ?? address);
-        this.#next = Math.max(...kept.tabs.map((t) => Number(t.id.replace(/\D/g, '')) || 0)) + 1;
+        this.closed = Array.isArray(kept.closed)
+          ? kept.closed
+              .filter((c) => c?.tab?.id && typeof c.tab.address === 'string')
+              .map((c) => ({
+                tab: withHistory(c.tab),
+                before: typeof c.before === 'string' ? c.before : null,
+              }))
+          : [];
+        const ids = [...kept.tabs, ...this.closed.map((c) => c.tab)].map((t) => Number(t.id.replace(/\D/g, '')) || 0);
+        this.#next = Math.max(...ids) + 1;
         this.#rememberPins();
         this.follow(address);
         // The pins as the app has them now (another window may have changed them meanwhile)
@@ -248,6 +307,28 @@ export class AppTabs implements TabHistory {
     return tab ? tab.history.entries[tab.history.at] : null;
   }
 
+  /** The tab shown that holds the project `address` names, the active one first (ATM-892: project-focused keeps
+   * roughly one tab per project); none for an address of no project (All projects, New Tab) */
+  projectTab(address: string): AppTab | undefined {
+    const project = tabProject(address);
+    if (!project) return undefined;
+    const theirs = this.shown.filter((t) => tabProject(t.address) === project);
+    return theirs.find((t) => t.id === this.active) ?? theirs[0];
+  }
+
+  /** Tab `id`, active or not, a step on to `address` in its own history (ATM-892: a link opened in its project's tab,
+   * which may be in the background) */
+  visit(id: string, address: string) {
+    const tab = this.tabs.find((t) => t.id === id);
+    if (!tab) return;
+    const entries = [...tab.history.entries.slice(0, tab.history.at + 1), { address, state: {} }].slice(-HISTORY_LIMIT);
+    tab.history = { entries, at: entries.length - 1 };
+    tab.address = address;
+    if (tab.pinned) this.#reportPins();
+    if (tab.frozen) this.#keepFrozen();
+    this.#save();
+  }
+
   /** A new tab at `address`, after the active one, and active, its history starting there (Back disabled until it
    * moves). Its address, to go to */
   open(address: string): string;
@@ -319,7 +400,10 @@ export class AppTabs implements TabHistory {
     if (!tab) return undefined;
     const shownBefore = this.shown;
     const at = shownBefore.findIndex((t) => t.id === id);
-    this.tabs.splice(this.tabs.indexOf(tab), 1);
+    const place = this.tabs.indexOf(tab);
+    this.#keepClosed(tab, this.tabs[place + 1]?.id ?? null);
+    this.tabs.splice(place, 1);
+    if (tab.frozen) this.#keepFrozen();
     this.#reportPins();
     if (this.tabs.length === 0) {
       this.#save();
@@ -332,6 +416,51 @@ export class AppTabs implements TabHistory {
     const shown = this.shown;
     if (shown.length === 0) return this.append(withWorkspace(this.#blank, this.workspace));
     return this.select(shown[Math.min(Math.max(at, 0), shown.length - 1)].id);
+  }
+
+  /** Whether a tab closed in the workspace shown can be reopened (ATM-889) */
+  get canReopen(): boolean {
+    return this.#lastClosed() >= 0;
+  }
+
+  /** The tab closed last in the workspace shown, opened again where it was (before the tab it was before, if that is
+   * still there; else at its section's end), pinned if it was, with its own history, and shown (ATM-889: ⇧⌘T). Its
+   * address, to go to; none when nothing closed is left */
+  reopen(): string | undefined {
+    const at = this.#lastClosed();
+    if (at < 0) return undefined;
+    const [{ tab: was, before }] = this.closed.splice(at, 1);
+    // A new ID: IDs are never reused in the window; a tab closed before it, to go back before it, follows
+    const tab: AppTab = { ...was, id: `t${this.#next++}` };
+    for (const c of this.closed) if (c.before === was.id) c.before = tab.id;
+    const next = before ? this.tabs.findIndex((t) => t.id === before) : -1;
+    const count = this.pinnedCount;
+    const end = tab.pinned ? count : this.tabs.length;
+    // Within its own section: a pinned one among the pinned, an open one among the open
+    const place = next < 0 ? end : tab.pinned ? Math.min(next, count) : Math.max(next, count);
+    this.tabs.splice(place, 0, tab);
+    this.#show(tab);
+    if (tab.pinned) this.#reportPins();
+    if (tab.frozen) this.#keepFrozen();
+    this.#save();
+    return tab.address;
+  }
+
+  /** Where in `closed` the last tab closed in the workspace shown is; −1 for none */
+  #lastClosed(): number {
+    for (let i = this.closed.length - 1; i >= 0; i--)
+      if (!this.perWorkspace || tabWorkspace(this.closed[i].tab) === this.workspace) return i;
+    return -1;
+  }
+
+  /** Tab `tab`, being closed, kept to reopen: a copy as it is, with the tab after it; its workspace keeps its latest */
+  #keepClosed(tab: AppTab, before: string | null) {
+    const copy = JSON.parse(JSON.stringify(tab)) as AppTab;
+    const closed = [...this.closed, { tab: copy, before }];
+    const there = tabWorkspace(copy);
+    const same = closed.filter((c) => tabWorkspace(c.tab) === there);
+    const over = same.length - CLOSED_LIMIT;
+    this.closed = over > 0 ? closed.filter((c) => !same.slice(0, over).includes(c)) : closed;
   }
 
   /** Move tab `id` to place `to` (a drag along the strip), within its own section: a pinned tab stays among the pinned,
@@ -459,11 +588,12 @@ export class AppTabs implements TabHistory {
   }
 
   /** The active tab moved: tab-focused, a move to another workspace's page takes the window there; a pinned tab's move
-   * is its workspace's to share */
+   * is its workspace's to share; a frozen one's (its own controls, in place) is where it is kept frozen */
   #moved() {
     const tab = this.current;
     if (tab && this.perWorkspace) this.workspace = tabWorkspace(tab);
     if (tab?.pinned) this.#reportPins();
+    if (tab?.frozen) this.#keepFrozen();
     this.#save();
   }
 
@@ -498,7 +628,7 @@ export class AppTabs implements TabHistory {
     try {
       this.#storage?.setItem(
         STORE,
-        JSON.stringify({ tabs: this.tabs, active: this.active, workspace: this.workspace }),
+        JSON.stringify({ tabs: this.tabs, active: this.active, workspace: this.workspace, closed: this.closed }),
       );
     } catch {
       // a full or blocked storage: the tabs last until the page goes
@@ -521,5 +651,11 @@ export function sessionStore(): Storage | null {
   }
 }
 
+/** The frozen tabs' addresses in the app's prefs (ATM-890) */
+const frozenPrefs: FrozenStore = {
+  get: () => getPref('frozenTabs', []).filter((a): a is string => typeof a === 'string'),
+  set: (addresses) => setPref('frozenTabs', addresses),
+};
+
 /** The window's tabs (the app's; the browser has none) */
-export const appTabs = new AppTabs(sessionStore());
+export const appTabs = new AppTabs(sessionStore(), frozenPrefs);

@@ -385,20 +385,20 @@
         [
           "sh",
           "-c",
-          "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --name Work --icon 💼 --tint blue > edited.txt"
+          "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --name Work --icon briefcase --tint blue > edited.txt"
         ]
       ]
     },
     "args": ["workspace", "list"],
     "expect": {
-      "stdout": "default  0 projects  (opened last)\nwork     0 projects  💼 \"Work\" blue\n",
+      "stdout": "default  0 projects  (opened last)\nwork     0 projects  briefcase \"Work\" blue\n",
       "files": {
-        "edited.txt": "work: 💼 \"Work\", blue\n",
+        "edited.txt": "work: briefcase \"Work\", blue\n",
         ".atm-home/workspaces/work.json": {
           "version": 1,
           "projects": [],
           "name": "Work",
-          "icon": "💼",
+          "icon": "briefcase",
           "color": "blue"
         }
       }
@@ -409,21 +409,22 @@
     "setup": {
       "commands": [
         ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace create work"],
-        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --name Work --icon 💼 --tint blue"]
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --name Work --icon rocket --tint blue"]
       ]
     },
     "args": ["workspace", "edit", "work", "--name", "", "--tint", "", "--json"],
     "expect": {
-      "json": { "workspace": "work", "icon": "💼" },
-      "files": { ".atm-home/workspaces/work.json": { "version": 1, "projects": [], "icon": "💼" } }
+      "json": { "workspace": "work", "icon": "rocket" },
+      "files": { ".atm-home/workspaces/work.json": { "version": 1, "projects": [], "icon": "rocket" } }
     }
   },
   {
-    "name": "workspace edit refuses an icon that isn't one emoji, a color that isn't one, and nothing to change (ATM-839)",
+    "name": "workspace edit refuses an icon that isn't a workspace icon (an emoji too), a color that isn't one, and nothing to change (ATM-839, ATM-885)",
     "setup": {
       "commands": [
         ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace create work"],
         ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --icon W 2> icon.txt; true"],
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --icon 💼 2> emoji.txt; true"],
         ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work 2> nothing.txt; true"]
       ]
     },
@@ -434,7 +435,8 @@
         "\"teal\" isn't a workspace color: one of green, blue, purple, orange, pink, cyan, yellow, red"
       ],
       "files": {
-        "icon.txt": "atm: \"W\" isn't one emoji (the workspace's icon)\n",
+        "icon.txt": "atm: \"W\" isn't a workspace icon: one of the Lucide names the Workspaces screen offers, such as briefcase, house or rocket\n",
+        "emoji.txt": "atm: \"💼\" isn't a workspace icon: one of the Lucide names the Workspaces screen offers, such as briefcase, house or rocket\n",
         "nothing.txt": "atm: say what to change: --name, --icon or --tint (an empty value clears one)\n",
         ".atm-home/workspaces/work.json": { "version": 1, "projects": [] }
       }

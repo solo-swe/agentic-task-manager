@@ -38,14 +38,16 @@ pub enum WorkspaceCommand {
         /// Its new ID
         new: String,
     },
-    /// Change how a workspace looks: its display name, its icon (one emoji) and its color; an empty value clears one.
+    /// Change how a workspace looks: its display name, its icon (a Lucide name) and its color; an empty value clears
+    /// one.
     Edit {
         /// The workspace
         workspace: String,
         /// Its name as shown (its ID stays; `atm workspace rename` changes that)
         #[arg(long)]
         name: Option<String>,
-        /// One emoji, shown in the switcher
+        /// One of the Lucide icons the Workspaces screen offers, by name (briefcase, house, rocket, …), shown in the
+        /// switcher
         #[arg(long)]
         icon: Option<String>,
         /// Its color, one of green, blue, purple, orange, pink, cyan, yellow, red (`--tint`: atm's `--color` is the
@@ -116,7 +118,7 @@ fn damaged_notice(workspace: &str, result: &Value) {
     }
 }
 
-/// A workspace's look in words: `work: 💼 "Work", blue`, or `work: as its ID` with nothing set.
+/// A workspace's look in words: `work: briefcase "Work", blue`, or `work: as its ID` with nothing set.
 fn describe_look(id: &str, look: &Value) -> String {
     let mut parts = Vec::new();
     if let Some(icon) = look["icon"].as_str() {

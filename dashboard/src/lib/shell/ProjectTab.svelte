@@ -52,7 +52,7 @@
   /** The statuses whose counts open the List: to do, in review, blocked */
   const LISTED_KINDS = new Set(['todo', 'review', 'blocked']);
   /** A status count clicked: the List of its tasks, with the status in the Filters, in place; ⌘ or Ctrl the link's own
-   * way (the List, a tab of its own) */
+   * way (a tab of its own, the status in its address too: ATM-894) */
   function openStatus(e: MouseEvent, status: string) {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
@@ -268,7 +268,7 @@
               <a
                 class="vocab-item vocab-link"
                 data-status={s.id}
-                href={statusListAddress(here)}
+                href={dashboard.statusesAddress(statusListAddress(here), [s.id])}
                 title="The List of the tasks {s.label.toLowerCase()}"
                 onclick={(e) => openStatus(e, s.id)}>{text} <strong>{s.count}</strong></a
               >

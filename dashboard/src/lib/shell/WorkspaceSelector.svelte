@@ -2,7 +2,7 @@
   // The workspace switcher next to the project selector (ADR-003 §5), only when there is more than one workspace: the
   // workspace shown, and a Bits UI menu of the others (T-431: the arrows, Home and End move, Enter opens, Escape or a
   // click outside closes, and focus goes back to the button). Choosing one opens its landing page, and the server
-  // records it as the last opened. Each workspace by its mark (its emoji or initial, on its color) and its name
+  // records it as the last opened. Each workspace by its mark (its icon or initial, on its color) and its name
   // (ATM-846, docs/workspaces-sidebar-design.md §7).
   import { DropdownMenu } from 'bits-ui';
   import { dashboard } from '../state.svelte';

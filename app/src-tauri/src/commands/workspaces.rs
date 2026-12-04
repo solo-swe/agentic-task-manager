@@ -24,7 +24,7 @@ use super::state::{AppError, AppState, Json};
 pub struct WorkspaceLook {
     /// The name it shows.
     pub name: Option<String>,
-    /// One emoji.
+    /// One of the workspace icons, a Lucide name (ATM-885).
     pub icon: Option<String>,
     /// One of the project colors.
     pub color: Option<String>,
@@ -44,7 +44,7 @@ pub struct WorkspaceOrder {
 pub struct WorkspaceEdit {
     /// The name it shows.
     pub name: Option<String>,
-    /// One emoji.
+    /// One of the workspace icons, a Lucide name (ATM-885).
     pub icon: Option<String>,
     /// One of the project colors.
     pub color: Option<String>,

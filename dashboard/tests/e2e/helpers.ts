@@ -1499,7 +1499,14 @@ export class TasksServer {
         this.documentListRequests.push(String(args.q ?? ''));
         return { ok: this.listedDocuments(String(args.q ?? '')) };
       case 'document': {
-        const found = project === this.projectId ? this.documents.get(String(args.path ?? '')) : undefined;
+        // At a revision (a review's sides, ATM-883's specs in the app), as `setRevisionDocument` gave it
+        const path = String(args.path ?? '');
+        const found =
+          project !== this.projectId
+            ? undefined
+            : typeof args.at === 'string'
+              ? this.revisionDocuments.get(`${args.at}:${path}`)
+              : this.documents.get(path);
         return found ? { ok: found } : { error: { kind: 'not_found', message: 'not in the project' } };
       }
       case 'inbox_asked':
@@ -1531,9 +1538,15 @@ export class TasksServer {
         const page = this.reviewPages.get(String(args.review));
         return page ? { ok: page } : { error: { kind: 'not_found', message: `no review ${String(args.review)}` } };
       }
-      // A review's decision and its closing (ATM-784), recorded as the routes' changes are, answered as they are
+      // A review's decision and its closing (ATM-784), and its comments, replies and drafts (ATM-883), recorded as the
+      // routes' changes are, answered as they are
       case 'submit_review_decision':
       case 'close_review':
+      case 'add_review_comment':
+      case 'reply_to_review_comment':
+      case 'add_review_draft':
+      case 'update_review_draft':
+      case 'remove_review_draft':
         this.reviewChanges.push({ method: command, path: String(args.review ?? ''), body: args, session: undefined });
         return this.reviewChangeAnswer.status < 300
           ? { ok: this.reviewChangeAnswer.body }
@@ -1697,6 +1710,26 @@ export class TasksServer {
           ? { ok: answer }
           : { error: { kind: 'not_found', message: 'error' in answer ? answer.error : 'refused' } };
       }
+      // A workspace made, changed or deleted in the app (ATM-885's specs pick an icon there), as its route is
+      case 'create_workspace':
+      case 'edit_workspace':
+      case 'delete_workspace': {
+        const w = String(args.workspace ?? '');
+        const given = (command === 'create_workspace' ? args.look : args.edit) as Record<string, unknown> | undefined;
+        this.workspaceChanges.push({ method: command, path: w, body: given ?? {}, session: undefined });
+        const [status, answer] =
+          command === 'create_workspace'
+            ? this.changeWorkspaces('POST', undefined, undefined, { id: w, ...given })
+            : this.changeWorkspaces(command === 'edit_workspace' ? 'PATCH' : 'DELETE', w, undefined, given ?? {});
+        return status < 300
+          ? { ok: answer }
+          : {
+              error: {
+                kind: status === 409 ? 'conflict' : 'not_found',
+                message: 'error' in answer ? answer.error : 'refused',
+              },
+            };
+      }
       default:
         return { error: { kind: 'not_found', message: `no command ${command}` } };
     }
@@ -1724,10 +1757,14 @@ export class TasksServer {
     return this;
   }
 
-  /** Answer __atm/whoami with this dashboard build, as a server restarted on a new plugin version would. */
-  async serverBuild(build: string) {
+  /** Answer __atm/whoami with this dashboard build (and atm version), as a server restarted on a new atm would. */
+  async serverBuild(build: string, version?: string) {
     await this.page.route(/\/__atm\/whoami$/, (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ atm: true, build }) }),
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ atm: true, build, ...(version ? { version } : {}) }),
+      }),
     );
     return this;
   }
@@ -1867,15 +1904,16 @@ export async function openDashboard(
   }
   tasksServer.use(data);
   if (!graphAutoFit) {
-    // The project's saved view (view-store.ts projectKey: the server's project id)
+    // The browser tab's view of the project (view-store.ts projectKey: the tab, '' in a browser, and the server's
+    // project id), in the window's session (ATM-894)
     await page.addInitScript((key) => {
       try {
-        const view = JSON.parse(localStorage.getItem(key) || '{}');
-        if (!('graphAutoFit' in view)) localStorage.setItem(key, JSON.stringify({ ...view, graphAutoFit: false }));
+        const view = JSON.parse(sessionStorage.getItem(key) || '{}');
+        if (!('graphAutoFit' in view)) sessionStorage.setItem(key, JSON.stringify({ ...view, graphAutoFit: false }));
       } catch {
         // storage unavailable: the dashboard falls back to its defaults
       }
-    }, `atm-dashboard:view:id:${tasksServer.projectId}`);
+    }, `atm-dashboard:tab-view:|id:${tasksServer.projectId}`);
   }
   await page.goto(tab ? `/projects/${encodeURIComponent(tasksServer.projectId)}/${tab}` : '/');
 }

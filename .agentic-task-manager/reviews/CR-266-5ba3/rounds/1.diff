@@ -1,0 +1,1521 @@
+diff --git a/app/src-tauri/src/commands/workspaces.rs b/app/src-tauri/src/commands/workspaces.rs
+index e4b5d810..67501d84 100644
+--- a/app/src-tauri/src/commands/workspaces.rs
++++ b/app/src-tauri/src/commands/workspaces.rs
+@@ -24,7 +24,7 @@ use super::state::{AppError, AppState, Json};
+ pub struct WorkspaceLook {
+     /// The name it shows.
+     pub name: Option<String>,
+-    /// One emoji.
++    /// One of the workspace icons, a Lucide name (ATM-885).
+     pub icon: Option<String>,
+     /// One of the project colors.
+     pub color: Option<String>,
+@@ -44,7 +44,7 @@ pub struct WorkspaceOrder {
+ pub struct WorkspaceEdit {
+     /// The name it shows.
+     pub name: Option<String>,
+-    /// One emoji.
++    /// One of the workspace icons, a Lucide name (ATM-885).
+     pub icon: Option<String>,
+     /// One of the project colors.
+     pub color: Option<String>,
+diff --git a/app/src-tauri/src/integration_tests.rs b/app/src-tauri/src/integration_tests.rs
+index bd79e5b7..b93968a5 100644
+--- a/app/src-tauri/src/integration_tests.rs
++++ b/app/src-tauri/src/integration_tests.rs
+@@ -1691,10 +1691,10 @@ fn cli_steps<'a>(cli: &'a atm_lib::Workspaces, project: &'a Path, gone: &'a Path
+     vec![
+         (
+             "create_workspace",
+-            json!({"workspace": "home", "look": {"name": "Home", "icon": "🏠", "color": "green"}}),
++            json!({"workspace": "home", "look": {"name": "Home", "icon": "house", "color": "green"}}),
+             Box::new(|| {
+                 assert!(cli.create("home").expect("made"));
+-                cli.edit("home", Some("Home"), Some("🏠"), Some("green"))
++                cli.edit("home", Some("Home"), Some("house"), Some("green"))
+                     .expect("its look");
+             }),
+         ),
+@@ -1970,12 +1970,12 @@ fn the_workspace_commands_answer_and_only_from_the_apps_page() {
+     let made = call(
+         window,
+         "create_workspace",
+-        &json!({"workspace": "home", "look": {"icon": "🏠"}}),
++        &json!({"workspace": "home", "look": {"icon": "house"}}),
+     )
+     .expect("made");
+     assert_eq!(
+         made,
+-        json!({"workspace": "home", "created": true, "icon": "🏠"})
++        json!({"workspace": "home", "created": true, "icon": "house"})
+     );
+     let edited = call(
+         window,
+diff --git a/app/src-tauri/src/menu.rs b/app/src-tauri/src/menu.rs
+index f5e520bd..2a4a708b 100644
+--- a/app/src-tauri/src/menu.rs
++++ b/app/src-tauri/src/menu.rs
+@@ -472,18 +472,15 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
+     menus
+ }
+ 
+-/// A workspace's label in a menu (ATM-846): its icon and name, its ID when it has no name.
++/// A workspace's label in a menu (ATM-846): its name, its ID when it has no name. Its icon is a Lucide line icon
++/// (ATM-885), which a menu's text can't draw.
+ fn workspace_label(entry: &Value) -> Option<(String, String)> {
+     let id = entry["id"].as_str()?;
+     let name = entry["name"]
+         .as_str()
+         .filter(|n| !n.is_empty())
+         .unwrap_or(id);
+-    let label = match entry["icon"].as_str().filter(|i| !i.is_empty()) {
+-        Some(icon) => format!("{icon} {name}"),
+-        None => name.to_owned(),
+-    };
+-    Some((id.to_owned(), label))
++    Some((id.to_owned(), name.to_owned()))
+ }
+ 
+ /// The menus' places: the workspaces, and the projects of `workspace` (else the one opened last).
+@@ -989,10 +986,10 @@ mod tests {
+         }
+     }
+ 
+-    /// A workspace's label is its icon and name; its ID without a name; no icon, its name alone. In the user's order,
+-    /// and again after a rename
++    /// A workspace's label is its name, with an icon too (ATM-885: a line icon, which a menu can't draw); its ID
++    /// without a name. In the user's order, and again after a rename
+     #[test]
+-    fn the_menus_label_each_workspace_by_its_icon_and_name_in_the_users_order() {
++    fn the_menus_label_each_workspace_by_its_name_in_the_users_order() {
+         let home = std::env::temp_dir().join(format!("atm-menu-places-{}", std::process::id()));
+         let _ = std::fs::remove_dir_all(&home);
+         std::fs::create_dir_all(&home).expect("a state folder");
+@@ -1000,7 +997,7 @@ mod tests {
+         workspaces.create("work").expect("work");
+         workspaces.create("home").expect("home");
+         workspaces
+-            .edit("work", Some("Work"), Some("💼"), None)
++            .edit("work", Some("Work"), Some("briefcase"), None)
+             .expect("its look");
+         workspaces
+             .edit("home", Some("Home"), None, None)
+@@ -1014,12 +1011,12 @@ mod tests {
+             [
+                 ("home".to_string(), "Home".to_string()),
+                 ("default".into(), "default".into()),
+-                ("work".into(), "💼 Work".into()),
++                ("work".into(), "Work".into()),
+             ]
+         );
+         workspaces.rename("work", "office").expect("renamed");
+         assert!(
+-            labels(&workspaces).contains(&("office".into(), "💼 Work".into())),
++            labels(&workspaces).contains(&("office".into(), "Work".into())),
+             "{:?}",
+             labels(&workspaces)
+         );
+diff --git a/crates/atm-api/src/routes/workspaces.rs b/crates/atm-api/src/routes/workspaces.rs
+index 0c8e0594..ecf11886 100644
+--- a/crates/atm-api/src/routes/workspaces.rs
++++ b/crates/atm-api/src/routes/workspaces.rs
+@@ -355,7 +355,7 @@ mod tests {
+         let new = NewWorkspace {
+             id: "home".into(),
+             name: Some("Home".into()),
+-            icon: Some("🏠".into()),
++            icon: Some("house".into()),
+             color: None,
+         };
+         let moved = WorkspaceChange {
+@@ -369,7 +369,7 @@ mod tests {
+             (
+                 "POST",
+                 "/api/v2/workspaces",
+-                json!({"id": "home", "name": "Home", "icon": "🏠"}),
++                json!({"id": "home", "name": "Home", "icon": "house"}),
+                 StatusCode::CREATED,
+                 json!({"workspace": "home", "created": true}),
+                 Call::CreateWorkspace(new),
+diff --git a/crates/atm-cli/src/commands/workspace.rs b/crates/atm-cli/src/commands/workspace.rs
+index 00be5185..b523a69a 100644
+--- a/crates/atm-cli/src/commands/workspace.rs
++++ b/crates/atm-cli/src/commands/workspace.rs
+@@ -38,14 +38,16 @@ pub enum WorkspaceCommand {
+         /// Its new ID
+         new: String,
+     },
+-    /// Change how a workspace looks: its display name, its icon (one emoji) and its color; an empty value clears one.
++    /// Change how a workspace looks: its display name, its icon (a Lucide name) and its color; an empty value clears
++    /// one.
+     Edit {
+         /// The workspace
+         workspace: String,
+         /// Its name as shown (its ID stays; `atm workspace rename` changes that)
+         #[arg(long)]
+         name: Option<String>,
+-        /// One emoji, shown in the switcher
++        /// One of the Lucide icons the Workspaces screen offers, by name (briefcase, house, rocket, …), shown in the
++        /// switcher
+         #[arg(long)]
+         icon: Option<String>,
+         /// Its color, one of green, blue, purple, orange, pink, cyan, yellow, red (`--tint`: atm's `--color` is the
+@@ -116,7 +118,7 @@ fn damaged_notice(workspace: &str, result: &Value) {
+     }
+ }
+ 
+-/// A workspace's look in words: `work: 💼 "Work", blue`, or `work: as its ID` with nothing set.
++/// A workspace's look in words: `work: briefcase "Work", blue`, or `work: as its ID` with nothing set.
+ fn describe_look(id: &str, look: &Value) -> String {
+     let mut parts = Vec::new();
+     if let Some(icon) = look["icon"].as_str() {
+diff --git a/crates/atm-common/schema/workspace-icons.json b/crates/atm-common/schema/workspace-icons.json
+new file mode 100644
+index 00000000..ecd4e95e
+--- /dev/null
++++ b/crates/atm-common/schema/workspace-icons.json
+@@ -0,0 +1,105 @@
++{
++  "description": "The icons a workspace can have (ATM-885): Lucide's (https://lucide.dev), by name, in the picker's order. atm accepts only these; the dashboard draws exactly these (dashboard/src/lib/workspaces/workspace-icons.ts, kept equal by its test).",
++  "icons": [
++    "briefcase",
++    "house",
++    "building",
++    "building-2",
++    "factory",
++    "store",
++    "school",
++    "landmark",
++    "warehouse",
++    "castle",
++    "graduation-cap",
++    "book-open",
++    "library",
++    "notebook",
++    "pen-tool",
++    "pencil",
++    "palette",
++    "brush",
++    "camera",
++    "film",
++    "music",
++    "headphones",
++    "mic",
++    "gamepad-2",
++    "puzzle",
++    "trophy",
++    "medal",
++    "target",
++    "rocket",
++    "plane",
++    "car",
++    "bike",
++    "ship",
++    "train-front",
++    "map",
++    "compass",
++    "globe",
++    "mountain",
++    "tree-pine",
++    "leaf",
++    "flower",
++    "sun",
++    "moon",
++    "cloud",
++    "snowflake",
++    "flame",
++    "droplet",
++    "zap",
++    "star",
++    "heart",
++    "smile",
++    "users",
++    "user",
++    "baby",
++    "dog",
++    "cat",
++    "bird",
++    "fish",
++    "paw-print",
++    "coffee",
++    "utensils",
++    "pizza",
++    "apple",
++    "cake",
++    "wine",
++    "shopping-cart",
++    "gift",
++    "wallet",
++    "piggy-bank",
++    "scale",
++    "shield",
++    "lock",
++    "key",
++    "flask-conical",
++    "microscope",
++    "atom",
++    "dna",
++    "brain",
++    "stethoscope",
++    "dumbbell",
++    "code",
++    "terminal",
++    "cpu",
++    "server",
++    "database",
++    "git-branch",
++    "bug",
++    "wrench",
++    "hammer",
++    "lightbulb",
++    "chart-line",
++    "calendar",
++    "mail",
++    "message-circle",
++    "newspaper",
++    "folder",
++    "package",
++    "layers",
++    "flag",
++    "sparkles"
++  ]
++}
+diff --git a/crates/atm-common/src/lib.rs b/crates/atm-common/src/lib.rs
+index ca3a5882..7921d07d 100644
+--- a/crates/atm-common/src/lib.rs
++++ b/crates/atm-common/src/lib.rs
+@@ -24,6 +24,7 @@ pub mod sprint_names;
+ pub mod subscription;
+ pub mod time;
+ pub mod vocabulary;
++pub mod workspace_icons;
+ 
+ pub use error::{Error, Result};
+ pub use ids::TaskId;
+diff --git a/crates/atm-common/src/workspace_icons.rs b/crates/atm-common/src/workspace_icons.rs
+new file mode 100644
+index 00000000..43ce26fd
+--- /dev/null
++++ b/crates/atm-common/src/workspace_icons.rs
+@@ -0,0 +1,71 @@
++//! The icons a workspace can have (ATM-885): about a hundred of Lucide's line icons, by name, from
++//! `crates/atm-common/schema/workspace-icons.json`, the one list atm checks against and the dashboard draws.
++
++use std::sync::LazyLock;
++
++/// The list's one source, shared with the dashboard.
++const WORKSPACE_ICONS_JSON: &str = include_str!("../schema/workspace-icons.json");
++
++static ICONS: LazyLock<Vec<String>> = LazyLock::new(|| {
++    let list: serde_json::Value =
++        serde_json::from_str(WORKSPACE_ICONS_JSON).expect("workspace-icons.json is JSON");
++    list["icons"]
++        .as_array()
++        .expect("workspace-icons.json has its icons")
++        .iter()
++        .map(|v| v.as_str().expect("an icon's name").to_string())
++        .collect()
++});
++
++/// The icons' names, in the picker's order.
++#[must_use]
++pub fn workspace_icons() -> &'static [String] {
++    &ICONS
++}
++
++/// Whether `name` is one of them.
++#[must_use]
++pub fn is_workspace_icon(name: &str) -> bool {
++    ICONS.iter().any(|i| i == name)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn the_list_has_a_hundred_lucide_names_each_once() {
++        let icons = workspace_icons();
++        assert_eq!(icons.len(), 100);
++        let mut sorted: Vec<&String> = icons.iter().collect();
++        sorted.sort();
++        sorted.dedup();
++        assert_eq!(sorted.len(), icons.len(), "a name twice");
++        // Lucide's names: lowercase letters, digits and `-`
++        for icon in icons {
++            assert!(
++                !icon.is_empty()
++                    && icon
++                        .chars()
++                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'),
++                "{icon}"
++            );
++        }
++    }
++
++    #[test]
++    fn a_name_on_the_list_is_one_anything_else_isnt() {
++        assert!(is_workspace_icon("briefcase"));
++        assert!(is_workspace_icon("building-2"));
++        for not in [
++            "",
++            "Briefcase",
++            "brief case",
++            "💼",
++            "alarm-clock-off",
++            "briefcase ",
++        ] {
++            assert!(!is_workspace_icon(not), "{not:?}");
++        }
++    }
++}
+diff --git a/crates/atm-db/src/registry.rs b/crates/atm-db/src/registry.rs
+index e6c5b83f..c210562e 100644
+--- a/crates/atm-db/src/registry.rs
++++ b/crates/atm-db/src/registry.rs
+@@ -738,7 +738,8 @@ impl FileRegistry {
+     }
+ 
+     /// How the workspace looks (ATM-839, docs/workspaces-sidebar-design.md §4.1): `{name, icon, color}` from its file,
+-    /// each only when set. A workspace without them shows its ID and initial on a neutral color.
++    /// each only when set. A workspace without them shows its ID and initial on a neutral color. An icon that isn't one
++    /// of the workspace icons (an emoji from before ATM-885) isn't given: it shows its initial.
+     #[must_use]
+     pub fn look(&self) -> Map<String, Value> {
+         let registry = read_json(&self.file()).unwrap_or(Value::Null);
+@@ -748,6 +749,9 @@ impl FileRegistry {
+                 registry
+                     .get(*field)
+                     .and_then(Value::as_str)
++                    .filter(|v| {
++                        *field != "icon" || atm_common::workspace_icons::is_workspace_icon(v)
++                    })
+                     .map(|v| ((*field).to_string(), json!(v)))
+             })
+             .collect()
+@@ -758,7 +762,8 @@ impl FileRegistry {
+     ///
+     /// # Errors
+     /// No such workspace, a name that isn't one (empty is clearing; over 64 characters, or a control character), an
+-    /// icon that isn't one emoji, a color that isn't one of [`WORKSPACE_COLORS`], the state folder's lock or the file.
++    /// icon that isn't one of the workspace icons, a color that isn't one of [`WORKSPACE_COLORS`], the state folder's
++    /// lock or the file.
+     pub fn edit_look(
+         &self,
+         name: Option<&str>,
+@@ -819,16 +824,12 @@ fn check_workspace_name(name: &str) -> Result<()> {
+     Ok(())
+ }
+ 
+-/// One emoji, as the switcher shows it: at most 10 characters (a flag is 2, a family with joiners up to about 8), none
+-/// of them a letter, a digit, a space or a control character from ASCII, and at least one outside ASCII.
++/// One of the workspace icons (ATM-885: Lucide's, by name, `atm_common::workspace_icons`).
+ fn check_workspace_icon(icon: &str) -> Result<()> {
+-    let count = icon.chars().count();
+-    let plain = icon
+-        .chars()
+-        .any(|c| c.is_ascii_alphanumeric() || c.is_whitespace() || c.is_control());
+-    if count == 0 || count > 10 || plain || icon.is_ascii() {
++    if !atm_common::workspace_icons::is_workspace_icon(icon) {
+         return Err(Error::Invalid(format!(
+-            "{icon:?} isn't one emoji (the workspace's icon)"
++            "{icon:?} isn't a workspace icon: one of the Lucide names the Workspaces screen offers, such as \
++             briefcase, house or rocket"
+         )));
+     }
+     Ok(())
+diff --git a/crates/atm-db/src/registry/tests.rs b/crates/atm-db/src/registry/tests.rs
+index c7704b0d..b970ef45 100644
+--- a/crates/atm-db/src/registry/tests.rs
++++ b/crates/atm-db/src/registry/tests.rs
+@@ -519,31 +519,35 @@ fn a_workspaces_look_is_set_cleared_and_checked() {
+     work.create().unwrap();
+     assert!(work.look().is_empty(), "none until set");
+     let look = work
+-        .edit_look(Some("Work"), Some("💼"), Some("blue"))
++        .edit_look(Some("Work"), Some("briefcase"), Some("blue"))
+         .unwrap();
+     assert_eq!(
+         Value::Object(look),
+-        json!({"name": "Work", "icon": "💼", "color": "blue"})
++        json!({"name": "Work", "icon": "briefcase", "color": "blue"})
+     );
+     // One field changed, the others kept; its projects kept too
+     let project = a_project(home, "atm");
+     work.add_project(Some(&project), home).unwrap();
+-    work.edit_look(None, Some("🧪"), None).unwrap();
++    work.edit_look(None, Some("flask-conical"), None).unwrap();
+     assert_eq!(
+         Value::Object(work.look()),
+-        json!({"name": "Work", "icon": "🧪", "color": "blue"})
++        json!({"name": "Work", "icon": "flask-conical", "color": "blue"})
+     );
+     assert_eq!(work.entries().len(), 1);
+     // Empty clears
+     work.edit_look(Some(""), None, Some("")).unwrap();
+-    assert_eq!(Value::Object(work.look()), json!({"icon": "🧪"}));
+-    // Flags, joined emoji and a skin tone are one emoji each
+-    for icon in ["🇹🇷", "👩‍💻", "👍🏽", "❤️"] {
+-        work.edit_look(None, Some(icon), None).unwrap();
+-    }
+-    // Refused, nothing written
+-    for icon in ["W", "ab", "💼 x", " ", "💼💼💼💼💼💼💼💼💼💼💼", "\u{7}"]
+-    {
++    assert_eq!(Value::Object(work.look()), json!({"icon": "flask-conical"}));
++    work.edit_look(None, Some("heart"), None).unwrap();
++    // Refused, nothing written (ATM-885): only the workspace icons, Lucide's names; an emoji is none
++    for icon in [
++        "W",
++        "Heart",
++        "alarm-clock-off",
++        "💼",
++        "heart x",
++        " ",
++        "\u{7}",
++    ] {
+         assert!(
+             matches!(
+                 work.edit_look(None, Some(icon), None),
+@@ -565,7 +569,17 @@ fn a_workspaces_look_is_set_cleared_and_checked() {
+             "{name:?}"
+         );
+     }
+-    assert_eq!(Value::Object(work.look()), json!({"icon": "❤️"}));
++    assert_eq!(Value::Object(work.look()), json!({"icon": "heart"}));
++    // An emoji kept from before ATM-885 isn't given: the workspace shows its initial
++    let file = home.join(WORKSPACES_DIR).join("work.json");
++    let mut kept: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
++    kept["icon"] = json!("💼");
++    std::fs::write(&file, kept.to_string()).unwrap();
++    assert_eq!(Value::Object(work.look()), json!({}));
++    // Clearing it still clears it
++    work.edit_look(None, Some(""), None).unwrap();
++    let after: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
++    assert!(after.get("icon").is_none());
+     // default's name is its own to change; an unknown workspace isn't there
+     FileRegistry::at(home)
+         .edit_look(Some("Everything"), None, None)
+diff --git a/crates/atm-lib/src/workspaces.rs b/crates/atm-lib/src/workspaces.rs
+index cf56e8dd..1cffda21 100644
+--- a/crates/atm-lib/src/workspaces.rs
++++ b/crates/atm-lib/src/workspaces.rs
+@@ -82,7 +82,7 @@ impl Workspaces {
+         json!({"workspaces": list, "recent": self.recent()})
+     }
+ 
+-    /// Change how workspace `id` looks (ATM-839): each of `name`, `icon` (one emoji) and `color` (one of
++    /// Change how workspace `id` looks (ATM-839): each of `name`, `icon` (a Lucide name, ATM-885) and `color` (one of
+     /// [`atm_db::registry::WORKSPACE_COLORS`]) given is set, or cleared when empty. `{workspace, name?, icon?, color?}`.
+     ///
+     /// # Errors
+@@ -725,7 +725,7 @@ pub struct NewWorkspace {
+     /// The name it shows.
+     #[serde(default)]
+     pub name: Option<String>,
+-    /// One emoji.
++    /// One of the workspace icons, a Lucide name (ATM-885).
+     #[serde(default)]
+     pub icon: Option<String>,
+     /// One of the project colors.
+@@ -740,7 +740,7 @@ pub struct NewWorkspace {
+ pub struct WorkspaceChange {
+     /// The name it shows.
+     pub name: Option<String>,
+-    /// One emoji.
++    /// One of the workspace icons, a Lucide name (ATM-885).
+     pub icon: Option<String>,
+     /// One of the project colors.
+     pub color: Option<String>,
+@@ -1398,12 +1398,12 @@ mod tests {
+         let new = |id: &str, color: Option<&str>| NewWorkspace {
+             id: id.into(),
+             name: Some("Home".into()),
+-            icon: Some("🏠".into()),
++            icon: Some("house".into()),
+             color: color.map(String::from),
+         };
+         assert_eq!(
+             workspaces.create_with(&new("home", Some("green"))).unwrap(),
+-            json!({"workspace": "home", "created": true, "name": "Home", "icon": "🏠", "color": "green"})
++            json!({"workspace": "home", "created": true, "name": "Home", "icon": "house", "color": "green"})
+         );
+         assert!(matches!(
+             workspaces.create_with(&new("home", None)),
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 44ab817c..03cbf014 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -1295,6 +1295,14 @@ button.menu-trigger:hover,
+ .workspace-option.current .workspace-option-name {
+   font-weight: 600;
+ }
++/* Its workspaces are none the current one's: their marks dimmed, as the row's others (ATM-885); at full strength when
++   highlighted */
++.sidebar-workspace-menu .workspace-option .workspace-mark {
++  opacity: 0.55;
++}
++.sidebar-workspace-menu .workspace-option[data-highlighted] .workspace-mark {
++  opacity: 1;
++}
+ /* The sidebar switcher's `⋯` menu (ATM-843): placed by Bits UI's wrapper, above the sidebar's layers. Its right-click
+    menu is the app's own (ATM-884) */
+ .sidebar-workspace-menu {
+diff --git a/dashboard/src/lib/load.ts b/dashboard/src/lib/load.ts
+index 9c07cda5..1bb288c3 100644
+--- a/dashboard/src/lib/load.ts
++++ b/dashboard/src/lib/load.ts
+@@ -173,7 +173,8 @@ export interface WorkspaceEntry {
+   id: string;
+   /** How many projects it lists */
+   projects: number;
+-  /** How it looks, when set (ATM-839): the name it shows, one emoji, one of the project colors by name */
++  /** How it looks, when set (ATM-839): the name it shows, one of the workspace icons (a Lucide name, ATM-885), one of
++   * the project colors by name */
+   name?: string;
+   icon?: string;
+   color?: string;
+diff --git a/dashboard/src/lib/shell/WorkspaceSelector.svelte b/dashboard/src/lib/shell/WorkspaceSelector.svelte
+index 2b452040..49643eb6 100644
+--- a/dashboard/src/lib/shell/WorkspaceSelector.svelte
++++ b/dashboard/src/lib/shell/WorkspaceSelector.svelte
+@@ -2,7 +2,7 @@
+   // The workspace switcher next to the project selector (ADR-003 §5), only when there is more than one workspace: the
+   // workspace shown, and a Bits UI menu of the others (T-431: the arrows, Home and End move, Enter opens, Escape or a
+   // click outside closes, and focus goes back to the button). Choosing one opens its landing page, and the server
+-  // records it as the last opened. Each workspace by its mark (its emoji or initial, on its color) and its name
++  // records it as the last opened. Each workspace by its mark (its icon or initial, on its color) and its name
+   // (ATM-846, docs/workspaces-sidebar-design.md §7).
+   import { DropdownMenu } from 'bits-ui';
+   import { dashboard } from '../state.svelte';
+diff --git a/dashboard/src/lib/ui/WorkspaceMark.svelte b/dashboard/src/lib/ui/WorkspaceMark.svelte
+index 07f225ed..b1163448 100644
+--- a/dashboard/src/lib/ui/WorkspaceMark.svelte
++++ b/dashboard/src/lib/ui/WorkspaceMark.svelte
+@@ -8,25 +8,39 @@
+ </script>
+ 
+ <script lang="ts">
+-  // A workspace's mark (docs/workspaces-sidebar-design.md §4.1, ATM-846): its emoji, or its name's initial, on its color
+-  // (a neutral one without). The title bar's switcher shows it; the sidebar's (ATM-843) can too. Text only: an emoji
+-  // or a letter, never markup.
++  // A workspace's mark (docs/workspaces-sidebar-design.md §4.1, ATM-846, ATM-885): its icon, a Lucide line icon drawn
++  // in its color, or its name's initial, on its color (a neutral one without). The switchers and the Workspaces screen
++  // show it. Drawn from the page's own icons (workspaces/workspace-icons.ts) as elements, never markup; an icon that
++  // isn't one of them (an emoji from before) shows the initial.
+   import { workspaceColor } from '../project-colors';
++  import { workspaceIcon } from '../workspaces/workspace-icons';
+ 
+   let { workspace, size = 18 }: { workspace: WorkspaceEntry; size?: number } = $props();
+ 
+   const color = $derived(workspaceColor(workspace.color));
+-  /** The emoji, else the name's first letter, in capitals */
+-  const mark = $derived(workspace.icon || [...workspaceName(workspace)][0]?.toUpperCase() || '?');
++  const icon = $derived(workspaceIcon(workspace.icon));
++  /** The name's first letter, in capitals */
++  const initial = $derived([...workspaceName(workspace)][0]?.toUpperCase() || '?');
+ </script>
+ 
+ <span
+   class="workspace-mark"
+-  class:emoji={!!workspace.icon}
++  class:drawn={!!icon}
+   data-color={workspace.color ?? null}
++  data-icon={icon ? workspace.icon : null}
+   style:--mark-color={color}
+   style:--mark-size="{size}px"
+-  aria-hidden="true">{mark}</span
++  aria-hidden="true"
++  >{#if icon}<svg
++      class="workspace-mark-icon"
++      viewBox="0 0 24 24"
++      fill="none"
++      stroke="currentColor"
++      stroke-width="2"
++      stroke-linecap="round"
++      stroke-linejoin="round"
++      >{#each icon as [tag, attrs], i (i)}<svelte:element this={tag} {...attrs} />{/each}</svg
++    >{:else}{initial}{/if}</span
+ >
+ 
+ <style>
+@@ -45,7 +59,9 @@
+     line-height: 1;
+     width: var(--mark-size);
+   }
+-  .workspace-mark.emoji {
+-    font-size: calc(var(--mark-size) * 0.7);
++  /* The icon's lines in the workspace's color, inside the mark's frame */
++  .workspace-mark-icon {
++    height: 66%;
++    width: 66%;
+   }
+ </style>
+diff --git a/dashboard/src/lib/workspace-screen.ts b/dashboard/src/lib/workspace-screen.ts
+index d73db407..10669104 100644
+--- a/dashboard/src/lib/workspace-screen.ts
++++ b/dashboard/src/lib/workspace-screen.ts
+@@ -31,13 +31,6 @@ export function draftProblem(name: string, workspaces: readonly WorkspaceEntry[]
+   return null;
+ }
+ 
+-/** The icons a workspace's mark can be picked from, one click each (its initial is the mark without one) */
+-export const WORKSPACE_ICONS = [
+-  '💼', '🏠', '🧪', '🚀', '📚', '🎨', '🔧', '🌱',
+-  '🔬', '🎮', '🎵', '📦', '🧭', '⭐', '🔥', '💡',
+-  '🏢', '🧩', '📝', '🌍', '🐛', '🎯', '📁', '🤖',
+-] as const; // prettier-ignore
+-
+ /** The color a new workspace is suggested: the first no workspace has, else the first */
+ export function firstUnusedColor(workspaces: readonly WorkspaceEntry[]): string {
+   const used = new Set(workspaces.map((w) => w.color));
+diff --git a/dashboard/src/lib/workspaces/WorkspaceLookPicker.svelte b/dashboard/src/lib/workspaces/WorkspaceLookPicker.svelte
+index 497e49bf..77f737bb 100644
+--- a/dashboard/src/lib/workspaces/WorkspaceLookPicker.svelte
++++ b/dashboard/src/lib/workspaces/WorkspaceLookPicker.svelte
+@@ -1,12 +1,13 @@
+ <script lang="ts">
+   // A workspace's mark on the Workspaces screen (ATM-844), a button: a click shows its colors and icons, and a click on
+   // one picks it (`onpick`), the menu staying open for the other. Its initial is the mark without an icon; no color
+-  // shows it neutral.
++  // shows it neutral. The icons (ATM-885): every workspace icon, Lucide's, in a scrolling grid, each drawn in the
++  // workspace's color, so the choice shows as it will look.
+   import { Popover } from 'bits-ui';
+   import type { WorkspaceEntry } from '../load';
+   import { WORKSPACE_COLORS, workspaceColor } from '../project-colors';
+   import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
+-  import { WORKSPACE_ICONS } from '../workspace-screen';
++  import { iconLabel, WORKSPACE_ICONS } from './workspace-icons';
+ 
+   let {
+     workspace,
+@@ -61,22 +62,38 @@
+               {/each}
+             </div>
+             <span class="menu-label">Icon</span>
+-            <div class="workspace-icons" role="group" aria-label="Icon">
++            <div
++              class="workspace-icons"
++              role="group"
++              aria-label="Icon"
++              style:--icon-color={workspaceColor(workspace.color) ?? 'var(--text)'}
++            >
+               <button
+                 class="workspace-icon-choice initial"
+                 data-icon=""
+                 aria-label="Its initial"
+                 title="Its initial"
+-                aria-pressed={!workspace.icon}
++                aria-pressed={!WORKSPACE_ICONS.has(workspace.icon ?? '')}
+                 onclick={() => onpick({ icon: '' })}>{initial}</button
+               >
+-              {#each WORKSPACE_ICONS as icon (icon)}
++              {#each WORKSPACE_ICONS as [name, drawing] (name)}
+                 <button
+                   class="workspace-icon-choice"
+-                  data-icon={icon}
+-                  aria-label={icon}
+-                  aria-pressed={workspace.icon === icon}
+-                  onclick={() => onpick({ icon })}>{icon}</button
++                  data-icon={name}
++                  aria-label={iconLabel(name)}
++                  title={iconLabel(name)}
++                  aria-pressed={workspace.icon === name}
++                  onclick={() => onpick({ icon: name })}
++                  ><svg
++                    viewBox="0 0 24 24"
++                    fill="none"
++                    stroke="currentColor"
++                    stroke-width="2"
++                    stroke-linecap="round"
++                    stroke-linejoin="round"
++                    aria-hidden="true"
++                    >{#each drawing as [tag, attrs], i (i)}<svelte:element this={tag} {...attrs} />{/each}</svg
++                  ></button
+                 >
+               {/each}
+             </div>
+@@ -103,7 +120,7 @@
+   /* Placed by Bits UI's wrapper under its button */
+   .workspace-look-menu {
+     position: static;
+-    width: 280px;
++    width: 320px;
+   }
+   .workspace-swatches,
+   .workspace-icons {
+@@ -113,8 +130,12 @@
+   .workspace-swatches {
+     grid-template-columns: repeat(9, 1fr);
+   }
++  /* Every icon (ATM-885): ten a row, scrolling past about six rows */
+   .workspace-icons {
+-    grid-template-columns: repeat(7, 1fr);
++    grid-template-columns: repeat(10, 1fr);
++    max-height: 200px;
++    overflow-y: auto;
++    padding-right: var(--space-1);
+   }
+   .workspace-swatch {
+     aspect-ratio: 1;
+@@ -139,16 +160,22 @@
+     outline: 2px solid var(--accent);
+   }
+   .workspace-icon-choice {
++    align-items: center;
+     aspect-ratio: 1;
+     background: none;
+     border: 1px solid transparent;
+     border-radius: var(--radius-md);
+-    color: var(--text);
++    color: var(--icon-color);
+     cursor: pointer;
+-    font-size: var(--text-xl);
++    display: inline-flex;
++    justify-content: center;
+     line-height: 1;
+     padding: 0;
+   }
++  .workspace-icon-choice svg {
++    height: 18px;
++    width: 18px;
++  }
+   .workspace-icon-choice.initial {
+     font-size: var(--text-sm);
+     font-weight: 600;
+diff --git a/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte b/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte
+index 0927f905..aa8dc34d 100644
+--- a/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte
++++ b/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   // The sidebar's workspace switcher in the tab-focused layout (ATM-843, docs/workspaces-sidebar-design.md §4): a row of
+-  // marks at the sidebar's bottom, one per workspace in their order (its emoji, or its initial on its color), the
++  // marks at the sidebar's bottom, one per workspace in their order (its icon, or its initial on its color; the others dimmed, ATM-885), the
+   // current one filled, its name and project count under the row. Pointing at a mark names it and says what waits on
+   // the user there. A click switches to it (the window shows that workspace's tabs, ATM-842); `+` opens the Workspaces
+   // screen on a new one; those that don't fit are in `⋯`. A right-click is the app's own menu (ATM-884): Edit
+@@ -160,6 +160,14 @@
+   .sidebar-workspace:hover {
+     background: var(--surface);
+   }
++  /* The other workspaces' marks, slightly dimmed (ATM-885); at full strength when pointed at or focused */
++  .sidebar-workspace[data-id]:not(.current) :global(.workspace-mark) {
++    opacity: 0.55;
++    transition: opacity 0.12s;
++  }
++  .sidebar-workspace[data-id]:not(.current):is(:hover, :focus-visible) :global(.workspace-mark) {
++    opacity: 1;
++  }
+   /* The current one, filled */
+   .sidebar-workspace.current {
+     background: var(--surface);
+diff --git a/dashboard/src/lib/workspaces/workspace-icons.ts b/dashboard/src/lib/workspaces/workspace-icons.ts
+new file mode 100644
+index 00000000..33ed9cb1
+--- /dev/null
++++ b/dashboard/src/lib/workspaces/workspace-icons.ts
+@@ -0,0 +1,222 @@
++// The icons a workspace can have (ATM-885): Lucide's line icons, about a hundred that suit a workspace, by name, in the
++// picker's order. The list is atm's (crates/atm-common/schema/workspace-icons.json: atm accepts only these), this
++// module the page's copy with their drawings, imported by name so only these are bundled (as ui/Icon.svelte does);
++// workspace-icons.test.ts keeps the two equal.
++import {
++  Apple,
++  Atom,
++  Baby,
++  Bike,
++  Bird,
++  BookOpen,
++  Brain,
++  Briefcase,
++  Brush,
++  Bug,
++  Building,
++  Building2,
++  Cake,
++  Calendar,
++  Camera,
++  Car,
++  Castle,
++  Cat,
++  ChartLine,
++  Cloud,
++  Code,
++  Coffee,
++  Compass,
++  Cpu,
++  Database,
++  Dna,
++  Dog,
++  Droplet,
++  Dumbbell,
++  Factory,
++  Film,
++  Fish,
++  Flag,
++  Flame,
++  FlaskConical,
++  Flower,
++  Folder,
++  Gamepad2,
++  Gift,
++  GitBranch,
++  Globe,
++  GraduationCap,
++  Hammer,
++  Headphones,
++  Heart,
++  House,
++  Key,
++  Landmark,
++  Layers,
++  Leaf,
++  Library,
++  Lightbulb,
++  Lock,
++  Mail,
++  Map as MapIcon,
++  Medal,
++  MessageCircle,
++  Mic,
++  Microscope,
++  Moon,
++  Mountain,
++  Music,
++  Newspaper,
++  Notebook,
++  Package,
++  Palette,
++  PawPrint,
++  Pencil,
++  PenTool,
++  PiggyBank,
++  Pizza,
++  Plane,
++  Puzzle,
++  Rocket,
++  Scale,
++  School,
++  Server,
++  Shield,
++  Ship,
++  ShoppingCart,
++  Smile,
++  Snowflake,
++  Sparkles,
++  Star,
++  Stethoscope,
++  Store,
++  Sun,
++  Target,
++  Terminal,
++  TrainFront,
++  TreePine,
++  Trophy,
++  User,
++  Users,
++  Utensils,
++  Wallet,
++  Warehouse,
++  Wine,
++  Wrench,
++  Zap,
++  type IconNode,
++} from 'lucide';
++
++/** Each icon's drawing, by its Lucide name, in the picker's order */
++export const WORKSPACE_ICONS: ReadonlyMap<string, IconNode> = new Map<string, IconNode>([
++  ['briefcase', Briefcase],
++  ['house', House],
++  ['building', Building],
++  ['building-2', Building2],
++  ['factory', Factory],
++  ['store', Store],
++  ['school', School],
++  ['landmark', Landmark],
++  ['warehouse', Warehouse],
++  ['castle', Castle],
++  ['graduation-cap', GraduationCap],
++  ['book-open', BookOpen],
++  ['library', Library],
++  ['notebook', Notebook],
++  ['pen-tool', PenTool],
++  ['pencil', Pencil],
++  ['palette', Palette],
++  ['brush', Brush],
++  ['camera', Camera],
++  ['film', Film],
++  ['music', Music],
++  ['headphones', Headphones],
++  ['mic', Mic],
++  ['gamepad-2', Gamepad2],
++  ['puzzle', Puzzle],
++  ['trophy', Trophy],
++  ['medal', Medal],
++  ['target', Target],
++  ['rocket', Rocket],
++  ['plane', Plane],
++  ['car', Car],
++  ['bike', Bike],
++  ['ship', Ship],
++  ['train-front', TrainFront],
++  ['map', MapIcon],
++  ['compass', Compass],
++  ['globe', Globe],
++  ['mountain', Mountain],
++  ['tree-pine', TreePine],
++  ['leaf', Leaf],
++  ['flower', Flower],
++  ['sun', Sun],
++  ['moon', Moon],
++  ['cloud', Cloud],
++  ['snowflake', Snowflake],
++  ['flame', Flame],
++  ['droplet', Droplet],
++  ['zap', Zap],
++  ['star', Star],
++  ['heart', Heart],
++  ['smile', Smile],
++  ['users', Users],
++  ['user', User],
++  ['baby', Baby],
++  ['dog', Dog],
++  ['cat', Cat],
++  ['bird', Bird],
++  ['fish', Fish],
++  ['paw-print', PawPrint],
++  ['coffee', Coffee],
++  ['utensils', Utensils],
++  ['pizza', Pizza],
++  ['apple', Apple],
++  ['cake', Cake],
++  ['wine', Wine],
++  ['shopping-cart', ShoppingCart],
++  ['gift', Gift],
++  ['wallet', Wallet],
++  ['piggy-bank', PiggyBank],
++  ['scale', Scale],
++  ['shield', Shield],
++  ['lock', Lock],
++  ['key', Key],
++  ['flask-conical', FlaskConical],
++  ['microscope', Microscope],
++  ['atom', Atom],
++  ['dna', Dna],
++  ['brain', Brain],
++  ['stethoscope', Stethoscope],
++  ['dumbbell', Dumbbell],
++  ['code', Code],
++  ['terminal', Terminal],
++  ['cpu', Cpu],
++  ['server', Server],
++  ['database', Database],
++  ['git-branch', GitBranch],
++  ['bug', Bug],
++  ['wrench', Wrench],
++  ['hammer', Hammer],
++  ['lightbulb', Lightbulb],
++  ['chart-line', ChartLine],
++  ['calendar', Calendar],
++  ['mail', Mail],
++  ['message-circle', MessageCircle],
++  ['newspaper', Newspaper],
++  ['folder', Folder],
++  ['package', Package],
++  ['layers', Layers],
++  ['flag', Flag],
++  ['sparkles', Sparkles],
++]);
++
++/** Icon `name`'s drawing; none for a name that isn't a workspace icon (an emoji from before ATM-885, say) */
++export function workspaceIcon(name: string | undefined | null): IconNode | null {
++  return (name && WORKSPACE_ICONS.get(name)) || null;
++}
++
++/** A name for people: `building-2` as `Building 2` */
++export function iconLabel(name: string): string {
++  const words = name.replace(/-/g, ' ');
++  return words[0].toUpperCase() + words.slice(1);
++}
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 3c58fc6a..d3d79d1d 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -2280,6 +2280,50 @@ test.describe('the dashboard in the atm app', () => {
+     },
+   );
+ 
++  // ATM-885 (inbox IN-24): a workspace's icon is a Lucide one, picked on the Workspaces screen, drawn in its color; in
++  // the switcher the others are dimmed
++  test(
++    'tab-focused, an icon picked on the Workspaces screen shows in the sidebar’s switcher, the other workspaces dimmed',
++    { tag: '@webkit' },
++    async ({ page, tasksServer }) => {
++      await tasksServer.asApp({ layout: 'tab' });
++      tasksServer.use('standard');
++      tasksServer.workspaces(['work']);
++      tasksServer.workspaceLooks.set('work', { name: 'Work', color: 'blue' });
++      tasksServer.restoredTabs = { addresses: ['/workspaces?w=work'], active: 0, workspace: 'default' };
++      await page.goto('/');
++      await page.locator('#workspace-look-trigger').click();
++      const menu = page.locator('#workspace-look-menu');
++      await expect(menu.locator('.workspace-icon-choice')).toHaveCount(101);
++      // Each drawn in the workspace's color, as it will show
++      const blue = await menu.locator('[data-icon="rocket"]').evaluate((el) => getComputedStyle(el).color);
++      await menu.locator('[data-icon="rocket"]').click();
++      await expect
++        .poll(() => tasksServer.workspaceChanges.at(-1))
++        .toMatchObject({
++          method: 'edit_workspace',
++          path: 'work',
++          body: { icon: 'rocket' },
++        });
++      await page.keyboard.press('Escape');
++      // In the sidebar's switcher: its icon, in its color, dimmed as it isn't the current one; the current at full
++      const row = page.locator('#sidebar-workspaces');
++      const work = row.locator('.sidebar-workspace[data-id="work"] .workspace-mark');
++      await expect(work).toHaveAttribute('data-icon', 'rocket');
++      await expect(work.locator('svg')).toBeVisible();
++      expect(await work.evaluate((el) => getComputedStyle(el).color)).toBe(blue);
++      const opacity = (id: string) =>
++        row
++          .locator(`.sidebar-workspace[data-id="${id}"] .workspace-mark`)
++          .evaluate((el) => Number(getComputedStyle(el).opacity));
++      await expect.poll(() => opacity('work')).toBeLessThan(0.7);
++      expect(await opacity('default')).toBe(1);
++      // Pointed at: at full strength
++      await row.locator('.sidebar-workspace[data-id="work"]').hover();
++      await expect.poll(() => opacity('work')).toBe(1);
++    },
++  );
++
+   test(
+     'a project’s right-click: Add to workspace ▸, Move to ▸, Remove from… (ATM-845)',
+     { tag: '@webkit' },
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 8129cc80..7b01ac72 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1710,6 +1710,26 @@ export class TasksServer {
+           ? { ok: answer }
+           : { error: { kind: 'not_found', message: 'error' in answer ? answer.error : 'refused' } };
+       }
++      // A workspace made, changed or deleted in the app (ATM-885's specs pick an icon there), as its route is
++      case 'create_workspace':
++      case 'edit_workspace':
++      case 'delete_workspace': {
++        const w = String(args.workspace ?? '');
++        const given = (command === 'create_workspace' ? args.look : args.edit) as Record<string, unknown> | undefined;
++        this.workspaceChanges.push({ method: command, path: w, body: given ?? {}, session: undefined });
++        const [status, answer] =
++          command === 'create_workspace'
++            ? this.changeWorkspaces('POST', undefined, undefined, { id: w, ...given })
++            : this.changeWorkspaces(command === 'edit_workspace' ? 'PATCH' : 'DELETE', w, undefined, given ?? {});
++        return status < 300
++          ? { ok: answer }
++          : {
++              error: {
++                kind: status === 409 ? 'conflict' : 'not_found',
++                message: 'error' in answer ? answer.error : 'refused',
++              },
++            };
++      }
+       default:
+         return { error: { kind: 'not_found', message: `no command ${command}` } };
+     }
+diff --git a/dashboard/tests/e2e/workspaces-screen.spec.ts b/dashboard/tests/e2e/workspaces-screen.spec.ts
+index 5cbfa3fd..b66c553b 100644
+--- a/dashboard/tests/e2e/workspaces-screen.spec.ts
++++ b/dashboard/tests/e2e/workspaces-screen.spec.ts
+@@ -18,7 +18,7 @@ test.describe('the Workspaces screen', () => {
+     await name.fill('Side projects');
+     // Its icon by a click on its mark, then on one
+     await page.locator('#workspace-draft-look-trigger').click();
+-    await page.locator('#workspace-draft-look-menu [data-icon="🧪"]').click();
++    await page.locator('#workspace-draft-look-menu [data-icon="flask-conical"]').click();
+     await page.keyboard.press('Escape');
+     await page.locator('.workspace-pick').first().click();
+     await page.locator('#workspace-draft-create').click();
+@@ -26,7 +26,11 @@ test.describe('the Workspaces screen', () => {
+     const sent = tasksServer.workspaceChanges.map((c) => [c.method, c.path, c.body]);
+     expect(sent).toEqual([
+       // The first color no workspace has: none has one here
+-      ['POST', '/api/v2/workspaces', { id: 'side-projects', name: 'Side projects', color: 'green', icon: '🧪' }],
++      [
++        'POST',
++        '/api/v2/workspaces',
++        { id: 'side-projects', name: 'Side projects', color: 'green', icon: 'flask-conical' },
++      ],
+       ['POST', '/api/v2/workspaces/side-projects/projects', { workspace: 'default', project: tasksServer.projectId }],
+     ]);
+     expect(tasksServer.workspaceChanges.every((c) => !!c.session)).toBe(true);
+diff --git a/dashboard/tests/e2e/workspaces.spec.ts b/dashboard/tests/e2e/workspaces.spec.ts
+index a2521891..ccc9b2ed 100644
+--- a/dashboard/tests/e2e/workspaces.spec.ts
++++ b/dashboard/tests/e2e/workspaces.spec.ts
+@@ -48,18 +48,15 @@ test.describe('workspaces', () => {
+     await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${tasksServer.projectId}(\\?|$)`));
+   });
+ 
+-  // ATM-846: each workspace by its mark (its emoji, else its initial, on its color) and its name
+-  test('the switcher shows each workspace’s emoji or initial, its color and its name', async ({
+-    page,
+-    tasksServer,
+-  }) => {
++  // ATM-846: each workspace by its mark (its icon, ATM-885, else its initial, on its color) and its name
++  test('the switcher shows each workspace’s icon or initial, its color and its name', async ({ page, tasksServer }) => {
+     tasksServer.workspaces(['work', 'home']);
+     await page.route('**/api/v2/workspaces', (route) =>
+       route.fulfill({
+         json: {
+           workspaces: [
+             { id: 'default', projects: 1 },
+-            { id: 'work', projects: 0, name: 'Work', icon: '💼', color: 'blue' },
++            { id: 'work', projects: 0, name: 'Work', icon: 'briefcase', color: 'blue' },
+             { id: 'home', projects: 0, name: 'Home', color: 'green' },
+           ],
+           recent: 'default',
+@@ -71,7 +68,8 @@ test.describe('workspaces', () => {
+     await page.locator('#workspace-selector').click();
+     const option = (id: string) => page.locator(`.workspace-option[data-id="${id}"]`);
+     await expect(option('work').locator('.workspace-option-name')).toHaveText('Work');
+-    await expect(option('work').locator('.workspace-mark')).toHaveText('💼');
++    await expect(option('work').locator('.workspace-mark svg')).toBeVisible();
++    await expect(option('work').locator('.workspace-mark')).toHaveAttribute('data-icon', 'briefcase');
+     await expect(option('home').locator('.workspace-mark')).toHaveText('H');
+     await expect(option('default').locator('.workspace-mark')).toHaveText('D');
+     // Its color: the palette's, not the neutral one the default has
+diff --git a/dashboard/tests/unit/WorkspaceSelector.component.test.ts b/dashboard/tests/unit/WorkspaceSelector.component.test.ts
+index 6ce55384..97594748 100644
+--- a/dashboard/tests/unit/WorkspaceSelector.component.test.ts
++++ b/dashboard/tests/unit/WorkspaceSelector.component.test.ts
+@@ -4,13 +4,15 @@ import WorkspaceSelector from '../../src/lib/shell/WorkspaceSelector.svelte';
+ import { dashboard } from '../../src/lib/state.svelte';
+ 
+ // The title bar's workspace switcher (ADR-003 §5) shows each workspace by its mark and its name (ATM-846,
+-// docs/workspaces-sidebar-design.md §7): its emoji, else its name's initial, on its color, else a neutral one
++// docs/workspaces-sidebar-design.md §7): its icon (a Lucide one, ATM-885), else its name's initial, on its color, else a
++// neutral one
+ describe('WorkspaceSelector', () => {
+   beforeEach(() => {
+     dashboard.workspaces = [
+       { id: 'default', projects: 3 },
+-      { id: 'work', projects: 1, name: 'Work', icon: '💼', color: 'blue' },
+-      { id: 'home', projects: 0, name: 'Home', color: 'teal' },
++      { id: 'work', projects: 1, name: 'Work', icon: 'briefcase', color: 'blue' },
++      // An emoji from before ATM-885: shown as the initial
++      { id: 'home', projects: 0, name: 'Home', icon: '🏠', color: 'teal' },
+     ];
+   });
+   afterEach(() => {
+@@ -22,19 +24,20 @@ describe('WorkspaceSelector', () => {
+   const mark = (el: Element | null) => {
+     const m = el?.querySelector<HTMLElement>('.workspace-mark');
+     return {
+-      text: m?.textContent,
++      // Its icon drawn (by its name), else its text
++      text: m?.querySelector('svg') ? `icon:${m.dataset.icon}` : m?.textContent,
+       color: m?.dataset.color ?? null,
+       painted: m?.style.getPropertyValue('--mark-color'),
+     };
+   };
+ 
+-  it('shows the workspace shown by its emoji, color and name', () => {
++  it('shows the workspace shown by its icon, color and name', () => {
+     dashboard.workspace = 'work';
+     const { container } = render(WorkspaceSelector);
+     const button = container.querySelector('#workspace-selector');
+     expect(button).toHaveAttribute('aria-label', 'Workspace Work: switch workspace');
+     expect(button?.querySelector('.workspace-name')).toHaveTextContent('Work');
+-    expect(mark(button)).toEqual({ text: '💼', color: 'blue', painted: 'var(--accent)' });
++    expect(mark(button)).toEqual({ text: 'icon:briefcase', color: 'blue', painted: 'var(--accent)' });
+   });
+ 
+   it('lists each workspace by its mark and name: without an icon its initial; without a color, or an unknown one, neutral', async () => {
+@@ -48,7 +51,7 @@ describe('WorkspaceSelector', () => {
+     ]);
+     expect(options.map((o) => mark(o))).toEqual([
+       { text: 'D', color: null, painted: '' },
+-      { text: '💼', color: 'blue', painted: 'var(--accent)' },
++      { text: 'icon:briefcase', color: 'blue', painted: 'var(--accent)' },
+       { text: 'H', color: 'teal', painted: '' },
+     ]);
+     // Choosing one opens it
+diff --git a/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts b/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts
+index 0fe66403..8ef90bd4 100644
+--- a/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts
++++ b/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts
+@@ -17,7 +17,7 @@ vi.mock('../../src/lib/workspaces/switcher', async (actual) => ({
+   waitingIn: vi.fn(async (id: string) => waiting.counts[id] ?? 0),
+ }));
+ 
+-const WORK: WorkspaceEntry = { id: 'work', projects: 4, name: 'Work', icon: '💼', color: 'blue' };
++const WORK: WorkspaceEntry = { id: 'work', projects: 4, name: 'Work', icon: 'briefcase', color: 'blue' };
+ const HOME: WorkspaceEntry = { id: 'home', projects: 1, name: 'Home', color: 'green' };
+ /** The switcher, with room for `places` marks */
+ const show = (places = 8) => render(WorkspaceSwitcher, { width: places * MARK_STEP });
+@@ -51,10 +51,12 @@ describe('WorkspaceSwitcher', () => {
+     expect(container.querySelector('#sidebar-workspace-new')).not.toBeNull();
+   });
+ 
+-  it('a mark is its emoji, or its name’s initial on its color', () => {
++  it('a mark is its icon, drawn in its color (ATM-885), or its name’s initial on its color', () => {
+     const { container } = show();
+     const mark = (id: string) => container.querySelector(`.sidebar-workspace[data-id="${id}"] .workspace-mark`)!;
+-    expect(mark('work')).toHaveTextContent('💼');
++    expect(mark('work')).toHaveAttribute('data-icon', 'briefcase');
++    expect(mark('work').querySelector('svg')).toHaveAttribute('stroke', 'currentColor');
++    expect(mark('work')).toHaveAttribute('style', expect.stringContaining('--mark-color: var(--accent)'));
+     expect(mark('home')).toHaveTextContent('H');
+     expect(mark('home')).toHaveAttribute('data-color', 'green');
+     expect(mark('default')).toHaveTextContent('D');
+diff --git a/dashboard/tests/unit/WorkspacesPage.component.test.ts b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+index 67ee7f23..0e70249a 100644
+--- a/dashboard/tests/unit/WorkspacesPage.component.test.ts
++++ b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+@@ -35,7 +35,7 @@ describe('WorkspacesPage', () => {
+   beforeEach(() => {
+     dashboard.workspaces = [
+       { id: 'default', projects: 2 },
+-      { id: 'work', projects: 2, name: 'Work', icon: '💼', color: 'blue' },
++      { id: 'work', projects: 2, name: 'Work', icon: 'briefcase', color: 'blue' },
+     ];
+     dashboard.workspace = 'default';
+     api.members = {
+@@ -119,17 +119,35 @@ describe('WorkspacesPage', () => {
+       return found!;
+     });
+     expect(menu.querySelector('.workspace-swatch[data-color="blue"]')).toHaveAttribute('aria-pressed', 'true');
+-    expect(menu.querySelector('.workspace-icon-choice[data-icon="💼"]')).toHaveAttribute('aria-pressed', 'true');
++    expect(menu.querySelector('.workspace-icon-choice[data-icon="briefcase"]')).toHaveAttribute('aria-pressed', 'true');
++    // ATM-885: every workspace icon, drawn, named for people, in the workspace's color; its initial first
++    const choices = [...menu.querySelectorAll<HTMLElement>('.workspace-icon-choice')];
++    expect(choices).toHaveLength(101);
++    expect(choices[0].dataset.icon).toBe('');
++    expect(choices.slice(1).every((c) => c.querySelector('svg'))).toBe(true);
++    expect(menu.querySelector('.workspace-icon-choice[data-icon="building-2"]')).toHaveAttribute('title', 'Building 2');
++    expect(menu.querySelector<HTMLElement>('.workspace-icons')!.style.getPropertyValue('--icon-color')).toBe(
++      'var(--accent)',
++    );
+     await fireEvent.click(menu.querySelector('.workspace-swatch[data-color=""]')!);
+-    await fireEvent.click(menu.querySelector('.workspace-icon-choice[data-icon="🚀"]')!);
++    await fireEvent.click(menu.querySelector('.workspace-icon-choice[data-icon="rocket"]')!);
+     await fireEvent.click(menu.querySelector('.workspace-icon-choice[data-icon=""]')!);
+     expect(api.editWorkspace.mock.calls).toEqual([
+       ['work', { color: '' }],
+-      ['work', { icon: '🚀' }],
++      ['work', { icon: 'rocket' }],
+       ['work', { icon: '' }],
+     ]);
+   });
+ 
++  it('an icon from before ATM-885 (an emoji) counts as none: its initial is the one picked', async () => {
++    dashboard.workspaces = dashboard.workspaces.map((w) => (w.id === 'work' ? { ...w, icon: '💼' } : w));
++    const { container } = show();
++    expect(container.querySelector('#workspace-look-trigger .workspace-mark')).toHaveTextContent('W');
++    await fireEvent.click(container.querySelector('#workspace-look-trigger')!);
++    const menu = await waitFor(() => document.querySelector<HTMLElement>('#workspace-look-menu')!);
++    expect(menu.querySelector('.workspace-icon-choice[data-icon=""]')).toHaveAttribute('aria-pressed', 'true');
++  });
++
+   it('removes a project after asking, saying its folder and tasks stay', async () => {
+     const { container } = show();
+     await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
+@@ -296,7 +314,7 @@ describe('WorkspacesPage: a new workspace', () => {
+     await fireEvent.input(container.querySelector('#workspace-draft-name')!, { target: { value: 'Side projects' } });
+     await fireEvent.click(container.querySelector('#workspace-draft-look-trigger')!);
+     await waitFor(() => expect(document.querySelector('#workspace-draft-look-menu')).not.toBeNull());
+-    await fireEvent.click(document.querySelector('#workspace-draft-look-menu [data-icon="🧪"]')!);
++    await fireEvent.click(document.querySelector('#workspace-draft-look-menu [data-icon="flask-conical"]')!);
+     await fireEvent.click(document.querySelector('#workspace-draft-look-menu [data-color="pink"]')!);
+     await waitFor(() => expect(container.querySelectorAll('.workspace-pick')).toHaveLength(1));
+     const card = container.querySelector('.workspace-pick')!;
+@@ -308,7 +326,7 @@ describe('WorkspacesPage: a new workspace', () => {
+     expect(api.createWorkspace).toHaveBeenCalledWith('side-projects', {
+       name: 'Side projects',
+       color: 'pink',
+-      icon: '🧪',
++      icon: 'flask-conical',
+     });
+     expect(api.addKnownProject).toHaveBeenCalledWith('side-projects', 'default', 'a');
+   });
+diff --git a/dashboard/tests/unit/load.test.ts b/dashboard/tests/unit/load.test.ts
+index 4272f203..43199101 100644
+--- a/dashboard/tests/unit/load.test.ts
++++ b/dashboard/tests/unit/load.test.ts
+@@ -169,7 +169,7 @@ describe('loadWorkspaces', () => {
+       answer({
+         workspaces: [
+           { id: 'default', projects: 1 },
+-          { id: 'work', projects: 2, name: 'Work', icon: '💼', color: 'blue' },
++          { id: 'work', projects: 2, name: 'Work', icon: 'briefcase', color: 'blue' },
+           { id: 'odd', projects: 0, name: 7, icon: '', color: { evil: true } },
+         ],
+         recent: 'work',
+@@ -177,7 +177,7 @@ describe('loadWorkspaces', () => {
+     );
+     expect(workspaces).toEqual([
+       { id: 'default', projects: 1 },
+-      { id: 'work', projects: 2, name: 'Work', icon: '💼', color: 'blue' },
++      { id: 'work', projects: 2, name: 'Work', icon: 'briefcase', color: 'blue' },
+       { id: 'odd', projects: 0 },
+     ]);
+   });
+diff --git a/dashboard/tests/unit/workspace-icons.test.ts b/dashboard/tests/unit/workspace-icons.test.ts
+new file mode 100644
+index 00000000..b81a2d46
+--- /dev/null
++++ b/dashboard/tests/unit/workspace-icons.test.ts
+@@ -0,0 +1,32 @@
++import { describe, expect, it } from 'vitest';
++import list from '../../../crates/atm-common/schema/workspace-icons.json';
++import { iconLabel, WORKSPACE_ICONS, workspaceIcon } from '../../src/lib/workspaces/workspace-icons';
++
++// The workspace icons (lib/workspaces/workspace-icons.ts, ATM-885): the page's copy of atm's list, with their drawings
++
++describe('the workspace icons', () => {
++  it('are atm’s list exactly, in its order: atm accepts what the page draws, and nothing else', () => {
++    expect([...WORKSPACE_ICONS.keys()]).toEqual(list.icons);
++  });
++
++  it('each is a drawing: SVG elements with their attributes', () => {
++    for (const [name, drawing] of WORKSPACE_ICONS) {
++      expect(drawing.length, name).toBeGreaterThan(0);
++      for (const [tag, attrs] of drawing) {
++        expect(['path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse'], name).toContain(tag);
++        expect(typeof attrs, name).toBe('object');
++      }
++    }
++  });
++
++  it('an icon’s drawing by its name; none for anything else (an emoji from before, nothing)', () => {
++    expect(workspaceIcon('rocket')).toBe(WORKSPACE_ICONS.get('rocket'));
++    for (const not of ['💼', 'Rocket', 'alarm-clock-off', '', undefined, null]) expect(workspaceIcon(not)).toBeNull();
++  });
++
++  it('a name for people', () => {
++    expect(iconLabel('briefcase')).toBe('Briefcase');
++    expect(iconLabel('building-2')).toBe('Building 2');
++    expect(iconLabel('flask-conical')).toBe('Flask conical');
++  });
++});
+diff --git a/docs/help-overhaul-design.md b/docs/help-overhaul-design.md
+index 87142569..f22a9511 100644
+--- a/docs/help-overhaul-design.md
++++ b/docs/help-overhaul-design.md
+@@ -49,6 +49,9 @@ topic starts with what it is for in a sentence.
+ | The app: layouts and tabs | Layouts and tabs in the app | the app's menus, its updates |
+ | The views | The top bar, Views | the Overview in depth, the Timeline |
+ | Tasks and their details | Statuses, Waiting on you, Priorities, Task keys, The task details | |
++| Sprints and the backlog | (in Priorities, a line) | a sprint's goal, release and due date; planning one and closing it with an agent (`/atm-plan-sprint`, `/atm-close-sprint`); carried tasks; the backlog; the Overview's sprints and the forecast |
++| Task dependencies | (in The task details, a line) | what a task waits for and what waits for it, across projects (`LFB-5` on `ATM-978`); To Do's *ready* and *next*; the Dependencies view |
++| The Omniboard | (All projects, a line) | every project's tasks on one board and list, its filters, a project's chip on each card, opening a task in its project |
+ | Filters and saved views | Filters and saved views | |
+ | Code reviews | (one line today) | the list, a review's tabs, comments and replies, drafts and Submit review, Poke, rounds, live reviews, what the agent hears |
+ | The Inbox | (one line today) | noting things, triage, items from another project, questions on an item |
+@@ -117,5 +120,5 @@ The build, in this order (each with its own tests, as each says):
+ 4. **Pictures:** `help-images.spec.ts`, `/assets/help/`, `.webp` on `/assets/`, `localImage` in the Help, the size
+    check, the security doc. Tests: atm-api's assets tests for `.webp`, the size check, e2e: a topic's picture loads, in
+    both themes.
+-5. **The new content**, a topic or two a task: Code reviews; the Inbox and Analysis; Settings and the Keyboard;
+-   Getting started; the rest. Each with its diagrams and pictures.
++5. **The new content**, a topic or two a task: Code reviews; the Inbox and Analysis; Sprints and the backlog, and
++   Task dependencies; the Omniboard; Settings and the Keyboard; Getting started; the rest. Each with its diagrams and pictures.
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index a03a9ba5..c9221e43 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -708,7 +708,9 @@ into the `default` workspace (ADR-003 §1).
+ - An unreadable file is renamed to `default.json.damaged-<UTC time, e.g. 20261025T215138Z>` and replaced by an empty
+   registry.
+ - Every workspace's file (`workspaces/<id>.json`, `default.json` too) may say how it looks (ATM-839): `name` (its
+-  name as shown, 1 to 64 characters; the ID stays), `icon` (one emoji) and `color` (`green`, `blue`, `purple`,
++  name as shown, 1 to 64 characters; the ID stays), `icon` (one of the workspace icons, Lucide's names in
++  `crates/atm-common/schema/workspace-icons.json`, ATM-885; an icon not among them, an emoji from before, isn't given
++  and the workspace shows its initial) and `color` (`green`, `blue`, `purple`,
+   `orange`, `pink`, `cyan`, `yellow` or `red`, the projects' palette), each only when set (`atm workspace edit`).
+ - **`workspaces/.order.json`** is the workspaces' order (`{"version": 1, "order": [ids]}`, `atm workspace move`); its
+   name starts with `.`, so it is never a workspace. A workspace it doesn't list follows those it does; a rename keeps
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index fbdae6b9..c4664407 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1643,8 +1643,9 @@ reference as before (I11). No route, command or path is added; no agent reads it
+ workspaces.** Seven commands (and `choose_folder`, below), in the main window's capability only and refused from any other page (I25, I27), each
+ the atm-lib call `atm workspace`'s command of the same work makes, as the user, on their action in the page:
+ `create_workspace(workspace, look)` (an ID checked as a file name; a taken one is `Conflict`; a look atm-lib refuses
+-leaves no workspace behind), `edit_workspace(workspace, edit)` (name, icon, color, order: one emoji, one of the
+-project colors, `before` an existing workspace), `delete_workspace` (never `default`), `add_workspace_project`,
++leaves no workspace behind), `edit_workspace(workspace, edit)` (name, icon, color, order: one of the workspace
++icons, Lucide names on atm's fixed list (ATM-885; the page draws them from its own bundled data, never from the
++file), one of the project colors, `before` an existing workspace), `delete_workspace` (never `default`), `add_workspace_project`,
+ `set_up_workspace_project`, `remove_workspace_project` (a project listed in that workspace, by its ID) and
+ `prune_workspace`. Their arguments are read with `deny_unknown_fields`. What changes is the state folder's workspace
+ files, under its lock, and for one command a project's folder:
+diff --git a/tests/scripts/scenarios/projects.json b/tests/scripts/scenarios/projects.json
+index 2b0d99cb..1142bca6 100644
+--- a/tests/scripts/scenarios/projects.json
++++ b/tests/scripts/scenarios/projects.json
+@@ -385,20 +385,20 @@
+         [
+           "sh",
+           "-c",
+-          "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --name Work --icon 💼 --tint blue > edited.txt"
++          "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --name Work --icon briefcase --tint blue > edited.txt"
+         ]
+       ]
+     },
+     "args": ["workspace", "list"],
+     "expect": {
+-      "stdout": "default  0 projects  (opened last)\nwork     0 projects  💼 \"Work\" blue\n",
++      "stdout": "default  0 projects  (opened last)\nwork     0 projects  briefcase \"Work\" blue\n",
+       "files": {
+-        "edited.txt": "work: 💼 \"Work\", blue\n",
++        "edited.txt": "work: briefcase \"Work\", blue\n",
+         ".atm-home/workspaces/work.json": {
+           "version": 1,
+           "projects": [],
+           "name": "Work",
+-          "icon": "💼",
++          "icon": "briefcase",
+           "color": "blue"
+         }
+       }
+@@ -409,21 +409,22 @@
+     "setup": {
+       "commands": [
+         ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace create work"],
+-        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --name Work --icon 💼 --tint blue"]
++        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --name Work --icon rocket --tint blue"]
+       ]
+     },
+     "args": ["workspace", "edit", "work", "--name", "", "--tint", "", "--json"],
+     "expect": {
+-      "json": { "workspace": "work", "icon": "💼" },
+-      "files": { ".atm-home/workspaces/work.json": { "version": 1, "projects": [], "icon": "💼" } }
++      "json": { "workspace": "work", "icon": "rocket" },
++      "files": { ".atm-home/workspaces/work.json": { "version": 1, "projects": [], "icon": "rocket" } }
+     }
+   },
+   {
+-    "name": "workspace edit refuses an icon that isn't one emoji, a color that isn't one, and nothing to change (ATM-839)",
++    "name": "workspace edit refuses an icon that isn't a workspace icon (an emoji too), a color that isn't one, and nothing to change (ATM-839, ATM-885)",
+     "setup": {
+       "commands": [
+         ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace create work"],
+         ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --icon W 2> icon.txt; true"],
++        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work --icon 💼 2> emoji.txt; true"],
+         ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace edit work 2> nothing.txt; true"]
+       ]
+     },
+@@ -434,7 +435,8 @@
+         "\"teal\" isn't a workspace color: one of green, blue, purple, orange, pink, cyan, yellow, red"
+       ],
+       "files": {
+-        "icon.txt": "atm: \"W\" isn't one emoji (the workspace's icon)\n",
++        "icon.txt": "atm: \"W\" isn't a workspace icon: one of the Lucide names the Workspaces screen offers, such as briefcase, house or rocket\n",
++        "emoji.txt": "atm: \"💼\" isn't a workspace icon: one of the Lucide names the Workspaces screen offers, such as briefcase, house or rocket\n",
+         "nothing.txt": "atm: say what to change: --name, --icon or --tint (an empty value clears one)\n",
+         ".atm-home/workspaces/work.json": { "version": 1, "projects": [] }
+       }

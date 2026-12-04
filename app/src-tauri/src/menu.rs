@@ -34,6 +34,8 @@ pub enum MenuAction {
     NewTab,
     NewWindow,
     CloseTab,
+    /// The tab closed last in the window's workspace, opened again (ATM-889)
+    ReopenClosedTab,
     CopyLink,
     Find,
     ShowGraph,
@@ -71,7 +73,7 @@ pub enum MenuAction {
 }
 
 /// The actions without an ID, every one of them (the tests check each has an item).
-pub const ACTIONS: [MenuAction; 33] = [
+pub const ACTIONS: [MenuAction; 34] = [
     MenuAction::About,
     MenuAction::CheckForUpdates,
     MenuAction::Settings,
@@ -79,6 +81,7 @@ pub const ACTIONS: [MenuAction; 33] = [
     MenuAction::NewTab,
     MenuAction::NewWindow,
     MenuAction::CloseTab,
+    MenuAction::ReopenClosedTab,
     MenuAction::CopyLink,
     MenuAction::Find,
     MenuAction::ShowGraph,
@@ -288,6 +291,11 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         item(A::NewTab, "New Tab", Some("CmdOrCtrl+T")),
         item(A::NewWindow, "New Window", Some("CmdOrCtrl+N")),
         item(A::CloseTab, "Close Tab", Some("CmdOrCtrl+W")),
+        item(
+            A::ReopenClosedTab,
+            "Reopen Closed Tab",
+            Some("CmdOrCtrl+Shift+T"),
+        ),
         MenuEntry::Separator,
         item(
             A::CopyLink,
@@ -472,18 +480,15 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
     menus
 }
 
-/// A workspace's label in a menu (ATM-846): its icon and name, its ID when it has no name.
+/// A workspace's label in a menu (ATM-846): its name, its ID when it has no name. Its icon is a Lucide line icon
+/// (ATM-885), which a menu's text can't draw.
 fn workspace_label(entry: &Value) -> Option<(String, String)> {
     let id = entry["id"].as_str()?;
     let name = entry["name"]
         .as_str()
         .filter(|n| !n.is_empty())
         .unwrap_or(id);
-    let label = match entry["icon"].as_str().filter(|i| !i.is_empty()) {
-        Some(icon) => format!("{icon} {name}"),
-        None => name.to_owned(),
-    };
-    Some((id.to_owned(), label))
+    Some((id.to_owned(), name.to_owned()))
 }
 
 /// The menus' places: the workspaces, and the projects of `workspace` (else the one opened last).
@@ -989,10 +994,10 @@ mod tests {
         }
     }
 
-    /// A workspace's label is its icon and name; its ID without a name; no icon, its name alone. In the user's order,
-    /// and again after a rename
+    /// A workspace's label is its name, with an icon too (ATM-885: a line icon, which a menu can't draw); its ID
+    /// without a name. In the user's order, and again after a rename
     #[test]
-    fn the_menus_label_each_workspace_by_its_icon_and_name_in_the_users_order() {
+    fn the_menus_label_each_workspace_by_its_name_in_the_users_order() {
         let home = std::env::temp_dir().join(format!("atm-menu-places-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).expect("a state folder");
@@ -1000,7 +1005,7 @@ mod tests {
         workspaces.create("work").expect("work");
         workspaces.create("home").expect("home");
         workspaces
-            .edit("work", Some("Work"), Some("💼"), None)
+            .edit("work", Some("Work"), Some("briefcase"), None)
             .expect("its look");
         workspaces
             .edit("home", Some("Home"), None, None)
@@ -1014,12 +1019,12 @@ mod tests {
             [
                 ("home".to_string(), "Home".to_string()),
                 ("default".into(), "default".into()),
-                ("work".into(), "💼 Work".into()),
+                ("work".into(), "Work".into()),
             ]
         );
         workspaces.rename("work", "office").expect("renamed");
         assert!(
-            labels(&workspaces).contains(&("office".into(), "💼 Work".into())),
+            labels(&workspaces).contains(&("office".into(), "Work".into())),
             "{:?}",
             labels(&workspaces)
         );
