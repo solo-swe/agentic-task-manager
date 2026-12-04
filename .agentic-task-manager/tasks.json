@@ -17595,7 +17595,7 @@
         "docs/multi-user-design.md"
       ],
       "created_at": "2026-12-02T00:37:06Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -17634,7 +17634,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     },
     {
       "id": "01a2353b-14d9-76fc-ad62-95b4d4a6cb50",
@@ -19986,7 +19987,7 @@
         "docs/help-overhaul-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "number": 881,
@@ -20042,7 +20043,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     },
     {
       "id": "01a2397a-375d-71c8-ae49-3e0cee4b4980",
@@ -20064,7 +20066,7 @@
         "docs/oobe-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "number": 882,
@@ -20131,7 +20133,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     },
     {
       "id": "01a23aa5-6acf-75d7-856b-bcd29c40fbed",
@@ -20154,7 +20157,7 @@
         "dashboard/tests/e2e/reviews.spec.ts"
       ],
       "created_at": "2026-12-03T06:44:09Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -20214,7 +20217,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     },
     {
       "id": "01a23ac7-4f02-70a7-a7bd-0fa9d2f1e992",
@@ -20237,7 +20241,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-03T07:21:10Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -20297,7 +20301,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     },
     {
       "id": "01a23ac7-4f02-70a7-a7bd-0faafddf0c7d",
@@ -20323,7 +20328,7 @@
         "docs/agent/commands.md"
       ],
       "created_at": "2026-12-03T07:21:10Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -20410,7 +20415,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     },
     {
       "id": "01a23b14-c289-7711-bcdd-8ac483439708",
@@ -20431,7 +20437,7 @@
         "dashboard/tests/e2e/reviews.spec.ts"
       ],
       "created_at": "2026-12-03T08:45:45Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -20491,7 +20497,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     },
     {
       "id": "01a23b14-c289-7711-bcdd-8ac571714242",
@@ -20512,7 +20519,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-03T08:45:45Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -20569,7 +20576,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     },
     {
       "id": "01a23b6d-bf82-77b7-afb4-fcfb296d5407",
@@ -20591,7 +20599,7 @@
         "docs/gamification-design.md"
       ],
       "created_at": "2026-12-03T10:22:57Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -20653,7 +20661,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     },
     {
       "id": "01a23cd9-9ec5-7201-8b29-bf7c0553b527",
@@ -20676,7 +20685,7 @@
         "dashboard/tests/e2e/app.spec.ts"
       ],
       "created_at": "2026-12-03T17:00:24Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -20749,7 +20758,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     },
     {
       "id": "01a23cd9-9ec5-7201-8b29-bf7d67bf2261",
@@ -20776,7 +20786,7 @@
         "dashboard/tests/e2e/app.spec.ts"
       ],
       "created_at": "2026-12-03T17:00:24Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -20837,7 +20847,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     },
     {
       "id": "01a23da3-b14c-72b6-87e0-79f0e239dbd9",
@@ -20860,7 +20871,7 @@
         "dashboard/tests/e2e/app.spec.ts"
       ],
       "created_at": "2026-12-03T20:41:07Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -20917,7 +20928,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     },
     {
       "id": "01a23f0f-f0ee-7104-89c9-e08bf2f12941",
@@ -20947,7 +20959,7 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-04T03:18:59Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21005,7 +21017,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     },
     {
       "id": "01a23f28-a743-761a-9da5-825385747ff7",
@@ -21030,7 +21043,7 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-04T03:45:58Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21088,7 +21101,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     },
     {
       "id": "01a23fd4-1ec5-74ff-9516-4b407c634d83",
@@ -21121,7 +21135,7 @@
         "WHATS-NEW.md"
       ],
       "created_at": "2026-12-04T06:53:15Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21180,7 +21194,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     },
     {
       "id": "01a2400f-afbe-7734-b742-c78ca0747b80",
@@ -21216,7 +21231,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-04T07:58:19Z",
-      "updated_at": "2026-12-04T09:37:18Z",
+      "updated_at": "2026-12-04T10:07:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21274,7 +21289,8 @@
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
-      }
+      },
+      "merged_at": "2026-12-04T10:05:59Z"
     }
   ]
 }
