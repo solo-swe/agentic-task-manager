@@ -22977,7 +22977,7 @@
       "description": "From ATM-IN-26 (Hakan): the review page has no footer (copyright, Help link, ...). `App.svelte` leaves `<Footer />` out of both review branches: the app's review tab and the browser's review window.\n\n## Change\n- Go through every page: the project tabs, Board, New Tab, Workspaces, the review page (app and browser), the task page and Help. List which lack the footer or differ from the shared layout and tokens.\n- Give each the same footer; in the app, follow the rule for the status bar that stands in for it.\n- Fix the styling gaps found; larger ones become their own tasks.\n\n## Tests\nAn e2e check that each page has the footer. Screenshots in the release task.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/App.svelte",
@@ -22985,7 +22985,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-03T08:45:45Z",
-      "updated_at": "2026-12-03T09:46:57Z",
+      "updated_at": "2026-12-04T03:47:45Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23010,15 +23010,35 @@
         }
       ],
       "review_requested_at": "2026-12-03T09:46:57Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-03T09:46:57Z",
           "kind": "review",
           "text": "CR-265: The review page gets the footer every page has",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-04T03:47:35Z",
+          "kind": "note",
+          "text": "Approved: in CR-265 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-04T03:47:45Z",
+          "kind": "outcome",
+          "text": "Approved on CR-265: the review page has the footer every page has, in the browser and both app layouts.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-03T09:46:57Z",
+          "to": "2026-12-04T03:47:35Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-04T03:47:45Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23b6d-bf82-77b7-afb4-fcfb296d5407",
