@@ -2216,7 +2216,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 893,
+    "next_number": 894,
     "review": "async"
   },
   "tasks": [
@@ -23246,7 +23246,7 @@
       "description": "Asked by Hakan: project-focused is the simpler layout, for one or two projects or one tab holding everything about a project. It has no pinned tabs. Both layouts keep **one shared tab list**, so switching layouts keeps where you are; tab-focused's pins (and freezing) are only hidden in project-focused. The designs are aligned first: [the layout design](docs/tab-focused-layout-design.md) §1, §4, §5.1, §7, §8; [workspaces](docs/workspaces-sidebar-design.md) §1, §3, §7, §9; [tabs](docs/tabs-and-navigation-design.md) §4.5; `docs/help.md`.\n\n## Change (project-focused only)\n- **No pins shown:** pinned tabs are ordinary tabs in the strip (titles, ×, no pin mark), replacing ee282614's pin mark. Back in tab-focused they are pinned again.\n- **No freezing:** no snowflake in the strip; a frozen tab's links move it as any tab's do (the freeze is kept for tab-focused).\n- **A tab's right-click:** no Pin, Unpin, Freeze, Unfreeze or Duplicate; Close Other Tabs closes the pinned ones too (they are ordinary here).\n- **Roughly one tab per project:** opening a project that already has a tab goes to that tab: a link or the chevron to another project with a tab selects it, at that address; ⌘-click and *Open in New Tab* on an item of a project with a tab open it there (this tab: in place; another: in the background, ⇧⌘ brings it forward). A soft rule: tabs brought over from tab-focused stay as they are.\n\n## Tests\nUnit: the tab actions' rule (this project, another with a tab, background and forward, none, All projects, tab-focused untouched); the menu per layout; the strip with pinned and frozen tabs. e2e in project-focused: pinned tabs from tab-focused show as plain tabs; a link to another project with a tab selects it; ⌘-click a card stays in the tab; no Pin, Freeze or Duplicate in the menu; tab-focused's frozen test unchanged.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/tab-actions.ts",
@@ -23261,7 +23261,7 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-04T03:18:59Z",
-      "updated_at": "2026-12-04T03:19:08Z",
+      "updated_at": "2026-12-04T03:36:00Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23279,7 +23279,63 @@
       ],
       "started_at": "2026-12-04T03:19:03Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "24f5b9714df74ab30f1932ce481f435f3c389a4a"
+      "commit": "2ce73d6609e1ad5115fc22d553d8f39613e8a0f7",
+      "code_reviews": [
+        {
+          "id": "01a23f1f-865b-7091-b7b0-2c96dc69f667",
+          "ref": "CR-270"
+        }
+      ],
+      "review_requested_at": "2026-12-04T03:36:00Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-04T03:36:00Z",
+          "kind": "review",
+          "text": "CR-270: Project-focused: roughly one tab per project, no pinning or freezing",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
+    },
+    {
+      "id": "01a23f28-a743-761a-9da5-825385747ff7",
+      "name": "Tab-focused: showing or hiding the sidebar never moves a tab up or down",
+      "type": "polish",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "app",
+        "layout"
+      ],
+      "description": "Asked by Hakan: in tab-focused, hiding the sidebar leaves a rail of the tabs' icons (ATM-771, [the layout design](docs/tab-focused-layout-design.md) §5.1), but the rail's icons sit at other heights than the sidebar's rows. So when the sidebar opens (the toggle, or a hover over the rail) everything moves down, and the row under the pointer is no longer the one meant. Chrome's vertical tabs are the model: expanded or collapsed, nothing moves vertically.\n\n## Change\n- **Every row keeps its height and place** in both states: the rail is the sidebar with its labels hidden, row for row, not a list of its own.\n  - **New Tab** becomes a **+** icon in its row's place.\n  - The **Pinned** heading becomes a **P** mark at the heading's height.\n  - Each pinned tab's icon on its row's line; the line and the **Open** heading keep their height too (a short rule, or an **O** mark, matching P).\n  - Each open tab's icon on its row's line, the project's color mark and a badge as a dot where the row has them.\n  - The top controls (traffic lights, Back, Forward, the toggle) and the workspace switcher at the bottom stay where they are.\n- **The hover preview** (the whole sidebar over the page) opens with every row exactly over its rail icon, and the toggle's change of width moves nothing vertically.\n- Scrolling: a long list scrolled in one state shows the same rows in the other (one scroll position).\n- The layout design §5.1 and the Help's tab-focused part say so.\n\n## Tests\n- Component tests: the rail's rows and the sidebar's share their order and parts (+, P, the line or O, the tabs).\n- e2e (`@webkit`, tab-focused): each row's top is the same, to the pixel, shown and hidden and in the hover preview: New Tab and +, the Pinned heading and P, every pinned and open tab, after scrolling a long list too.\n- The screenshots of the rail, in the release task.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/shell/Sidebar.svelte",
+        "dashboard/tests/unit/Sidebar.component.test.ts",
+        "dashboard/tests/e2e/app.spec.ts",
+        "docs/tab-focused-layout-design.md",
+        "docs/help.md"
+      ],
+      "created_at": "2026-12-04T03:45:58Z",
+      "updated_at": "2026-12-04T03:46:03Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "UX Improvements",
+          "from": "2026-12-04T03:45:58Z"
+        }
+      ],
+      "sprint": "UX Improvements",
+      "review": "async",
+      "number": 893,
+      "components": [
+        "dashboard",
+        "docs"
+      ]
     }
   ]
 }
