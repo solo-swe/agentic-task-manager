@@ -121,8 +121,6 @@
       onnew={() => tabs.open()}
       onmove={(id, to) => appTabs.moveShown(id, to)}
       name={(tab) => titleOf(tab).title}
-      frozen={(tab) => !!tab.frozen}
-      onfreeze={(id, on) => tabs.freeze(id, on)}
     >
       {#snippet label(tab)}
         {@const shown = titleOf(tab)}
@@ -134,9 +132,8 @@
         {:else}
           <span class="app-tab-name" title={hoverOf(tab)}>{shown.title}</span>
         {/if}
-        <!-- A pinned tab: first in the strip, with its title as every tab (as its row in the sidebar's Pinned), and a pin
-             mark. Drawn as its icon alone (ATM-808), a window of pinned tabs lost every title -->
-        {#if tab.pinned}<span class="app-tab-pin" title="Pinned"><Icon name="pin" size={12} /></span>{/if}
+        <!-- Project-focused has no pinning or freezing (ATM-892, docs/tab-focused-layout-design.md §4, §7): the shared
+             list's pinned and frozen tabs are drawn here as every tab -->
       {/snippet}
     </TitleBarTabs>
   {/if}
@@ -267,12 +264,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  /* A pinned tab's mark, after its title */
-  .app-tab-pin {
-    color: var(--text-muted);
-    display: inline-flex;
-    flex: none;
   }
   .window-buttons {
     align-self: stretch;

@@ -215,6 +215,35 @@ describe('the menus', () => {
     expect(menuItems({ kind: 'tab', id: 't1' }, alone.fake).find((i) => i.id === 'close-others')?.disabled).toBe(true);
   });
 
+  // ATM-892 (docs/tab-focused-layout-design.md §4): project-focused keeps roughly one tab per project
+  it('project-focused, a tab’s menu has no Pin, Unpin, Freeze, Unfreeze or Duplicate; Close Other Tabs closes pinned ones too', async () => {
+    const d = deps([
+      tab('t1', '/projects/a/kanban'),
+      { ...tab('t2', '/b'), pinned: true, frozen: true } as AppTab,
+      tab('t3', '/c'),
+    ]);
+    d.fake.pinTab = () => {};
+    d.fake.freezeTab = () => {};
+    d.fake.tabFocused = () => false;
+    for (const id of ['t1', 't2']) {
+      expect(menuItems({ kind: 'tab', id }, d.fake).map((i) => i.label)).toEqual([
+        'New Tab',
+        'Move to New Window',
+        'Copy Link',
+        'Close',
+        'Close Other Tabs',
+      ]);
+    }
+    expect(await run({ kind: 'tab', id: 't1' }, 'close-others', d)).toEqual(['close t2', 'close t3']);
+    // Tab-focused: all of them again
+    d.fake.tabFocused = () => true;
+    expect(
+      menuItems({ kind: 'tab', id: 't2' }, d.fake)
+        .map((i) => i.id)
+        .slice(0, 4),
+    ).toEqual(['unpin', 'unfreeze', 'new-tab', 'duplicate']);
+  });
+
   it('a tab that won’t open in a window stays; the only tab has no others to close; a gone tab has no menu', async () => {
     const d = deps();
     d.fake.openWindow = async () => false;

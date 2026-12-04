@@ -485,16 +485,17 @@ test.describe('Kanban: a card’s code review link', () => {
     await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
   });
 
+  // Tab-focused: project-focused opens its own project's review in its tab (ATM-892, app.spec)
   test('in the app: ⌘-click opens the review in a tab of its own; right-click, the review’s link menu', async ({
     page,
     tasksServer,
   }) => {
-    await tasksServer.asApp();
+    await tasksServer.asApp({ layout: 'tab' });
     tasksServer.use(withReview());
     tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
     await page.goto('/');
     await expect(page.locator('#panel-kanban')).toBeVisible();
-    const tabs = page.locator('#app-titlebar [role="tab"]');
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
     // A tab's name is its label's (aria-labelledby)
     const named = (n: number) => page.locator(`#app-tab-t${n}-label`);
     await link(page).click({ modifiers: [modifier] });

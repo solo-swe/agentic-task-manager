@@ -23261,7 +23261,7 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-04T03:18:59Z",
-      "updated_at": "2026-12-04T03:19:03Z",
+      "updated_at": "2026-12-04T03:19:08Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23278,7 +23278,8 @@
         "docs"
       ],
       "started_at": "2026-12-04T03:19:03Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "24f5b9714df74ab30f1932ce481f435f3c389a4a"
     }
   ]
 }

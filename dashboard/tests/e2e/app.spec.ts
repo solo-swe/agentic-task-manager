@@ -728,8 +728,9 @@ test.describe('the dashboard in the atm app', () => {
     await expect(form).toHaveCount(0);
   });
 
-  // ATM-890 (inbox IN-29): a frozen tab stays as it is; a link followed in it opens in a new tab, shown
-  for (const layout of ['project', 'tab'] as const)
+  // ATM-890 (inbox IN-29): a frozen tab stays as it is; a link followed in it opens in a new tab, shown. Tab-focused
+  // only: project-focused has no freezing (ATM-892)
+  for (const layout of ['tab'] as const)
     test(`a frozen board tab: a card’s review link and a task page open in new tabs, shown; its own controls change it in place (${layout}-focused) @webkit`, async ({
       page,
       tasksServer,
@@ -771,17 +772,10 @@ test.describe('the dashboard in the atm app', () => {
       await tabs.nth(0).click();
       await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
       await expect(page.locator('#panel-kanban')).toBeVisible();
-      // A card: tab-focused, its task page, in a new tab; project-focused, its details over the board, in place
+      // A card: its task page, in a new tab
       await page.locator('#kanban .kanban-card[data-id="T-001"]').click();
-      if (layout === 'tab') {
-        await expect(tabs).toHaveCount(3);
-        await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/tasks/T-001`));
-      } else {
-        await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
-        await expect(tabs).toHaveCount(2);
-        await page.keyboard.press('Escape');
-        await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
-      }
+      await expect(tabs).toHaveCount(3);
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/tasks/T-001`));
       // Unfrozen (right-click ▸ Unfreeze): a link moves the tab again
       await tabs.nth(0).click();
       await tabs.nth(0).click({ button: 'right' });
@@ -792,6 +786,78 @@ test.describe('the dashboard in the atm app', () => {
       await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
       await expect(tabs).toHaveCount(before);
     });
+
+  // ATM-892 (docs/tab-focused-layout-design.md §4, §7): project-focused, roughly one tab per project, no pinning or
+  // freezing; the tabs are tab-focused's, its pins and freezes hidden, not lost
+  test('project-focused: pinned, frozen tabs show as plain tabs; no Pin, Freeze or Duplicate; a project’s tab is reused @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const data = loadFixture('standard');
+    Object.assign(
+      data.tasks.find((t) => t.id === 'T-004')!,
+      {
+        status: 'in_review',
+        code_reviews: [{ id: 'r2', ref: 'CR-2' }],
+      },
+    );
+    tasksServer.use(data);
+    const board = `/projects/${tasksServer.projectId}/kanban`;
+    tasksServer.restoredTabs = { addresses: [board, '/projects/second/kanban'], active: 0 };
+    await page.goto('/');
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
+    const menu = page.locator('#app-context-menu');
+    // Tab-focused: the board pinned and frozen
+    await tabs.nth(0).click({ button: 'right' });
+    await menu.locator('[data-item="pin"]').click();
+    await tabs.nth(0).click({ button: 'right' });
+    await menu.locator('[data-item="freeze"]').click();
+    await expect(page.locator('#app-sidebar-pinned .app-sidebar-tab-freeze.on')).toHaveCount(1);
+    const layoutTo = async (layout: 'project' | 'tab') => {
+      await tasksServer.chooseMenu({ kind: 'settings' });
+      await page.locator(`#settings-sheet #layout-control [data-layout="${layout}"]`).click();
+      await page.keyboard.press('Escape');
+    };
+
+    // Project-focused: two plain tabs, titled, no snowflake
+    await layoutTo('project');
+    const strip = page.locator('.title-bar-tab');
+    await expect(strip).toHaveCount(2);
+    await expect(strip.nth(0)).not.toHaveClass(/compact/);
+    await expect(strip.nth(0).locator('#dashboard-title')).toHaveText('Standard Project - Tasks');
+    await expect(strip.nth(0).locator('#dashboard-title')).toBeVisible();
+    await expect(page.locator('.title-bar-tab-freeze')).toHaveCount(0);
+    // Its right-click: no pinning, freezing or duplicating
+    await tabs.nth(0).click({ button: 'right' });
+    await expect(menu.locator('[data-item="new-tab"]')).toBeVisible();
+    await expect(menu.locator('[data-item="unpin"], [data-item="unfreeze"], [data-item="duplicate"]')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    // Not frozen here: a card's review link moves the tab, in place
+    await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
+    await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
+    await expect(tabs).toHaveCount(2);
+    await tasksServer.chooseMenu({ kind: 'back' });
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+    // ⌘-click a card of its own project: in this tab (its details over the board), no new tab
+    await page.locator('.kanban-card[data-id="T-001"] .card-link').click({ modifiers: ['ControlOrMeta'] });
+    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+    await expect(tabs).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    // The chevron to a project that has a tab: that tab, shown; no third one
+    await page.locator('#in-tab-scope #project-selector').click();
+    await page.locator('#project-option-second').click();
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs).toHaveCount(2);
+    await expect(page.locator('#dashboard-title')).toHaveText(/^Minimal Project - /);
+
+    // Back in tab-focused: still pinned and frozen
+    await layoutTo('tab');
+    await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Tasks']);
+    await expect(page.locator('#app-sidebar-pinned .app-sidebar-tab-freeze.on')).toHaveCount(1);
+  });
 
   // ATM-889 (inbox IN-28): Reopen Closed Tab (⇧⌘T), the last closed first, where it was, with its history
   for (const layout of ['project', 'tab'] as const)
@@ -975,11 +1041,12 @@ test.describe('the dashboard in the atm app', () => {
       });
   });
 
+  // Tab-focused: the same review open in two tabs (project-focused keeps one tab per project, ATM-892)
   test('a Submit review form left open is there again on its tab; Settings stays open across a switch', async ({
     page,
     tasksServer,
   }) => {
-    await tasksServer.asApp();
+    await tasksServer.asApp({ layout: 'tab' });
     tasksServer.use('standard');
     const header = {
       id: 'r2',
@@ -1007,13 +1074,13 @@ test.describe('the dashboard in the atm app', () => {
       });
     tasksServer.link(`/projects/${tasksServer.projectId}/reviews/CR-2`);
     await page.goto('/');
-    const tabs = page.locator('#app-titlebar [role="tab"]');
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
 
     // Half written, then another tab shown and back: the form as it was
     await page.getByRole('button', { name: 'Other decisions' }).click();
     await page.getByLabel('Summary').fill('Half written');
-    await page.locator('#app-tab-new').click();
+    await page.locator('#app-sidebar-new').click();
     await expect(tabs).toHaveCount(2);
     await expect(page.locator('#review-page')).toHaveCount(0);
     await tabs.nth(0).click();
@@ -1113,7 +1180,7 @@ test.describe('the dashboard in the atm app', () => {
     });
   }
 
-  test('a review opens in a tab of its own (ATM-574), labeled by it, under the window’s own title bar', async ({
+  test('a review opens in its project’s tab, ⌘-click too (ATM-892), labeled by it, under the window’s own title bar', async ({
     page,
     tasksServer,
   }) => {
@@ -1159,15 +1226,11 @@ test.describe('the dashboard in the atm app', () => {
     await page.locator('#app-back').click();
     await expect(page.locator('#review-list')).toBeVisible();
 
-    // ⌘-click: a tab of its own, in the background, this tab still the list (ATM-698, as browsers do)
+    // ⌘-click: project-focused keeps roughly one tab per project (ATM-892), so its own project's review opens in this
+    // tab, as a plain click does (tab-focused, a tab of its own in the background: kanban.spec)
     await page.locator('.review-row[data-review="CR-2"] .review-link').click({ modifiers: ['ControlOrMeta'] });
-    await expect(tabs).toHaveCount(2);
-    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#review-list')).toBeVisible();
-    await tabs.nth(1).click();
-    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
-    // Opened on its own: no back button in the page either (the sidebar's Code Reviews is the way to the list)
+    await expect(tabs).toHaveCount(1);
     await expect(page.locator('.review-back')).toHaveCount(0);
     // The tab is the review's (ATM-754): its project and reference, its title on hover, the item's icon
     await expect(page.locator('#dashboard-title')).toHaveText('Standard Project - CR-2');
@@ -1188,25 +1251,16 @@ test.describe('the dashboard in the atm app', () => {
     });
     expect(colors.top).toBe(colors.tab);
     expect(colors.bar).not.toBe(colors.tab);
-    // The first tab still shows the reviews
-    await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project');
-    await tabs.nth(0).click();
-    await expect(page.locator('#review-list')).toBeVisible();
-    // And the review's tab keeps its name while another is shown
-    await expect(page.locator('#app-tab-t2-label')).toContainText('Standard Project - CR-2');
     expect(tasksServer.httpRequests).toEqual([]);
 
-    // From the review's tab, + : a new tab of its own on All projects (ATM-804), the review's tab left as it was
-    await tabs.nth(1).click();
-    await expect(page.locator('#review-page')).toBeVisible();
+    // From the review's tab, + : a new tab of its own on All projects (ATM-804), the review's tab left as it was, and
+    // keeping its name while another is shown
     await page.locator('#app-tab-new').click();
-    await expect(tabs).toHaveCount(3);
-    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#dashboard-title')).toHaveText('All - Overview');
     await expect.poll(() => addressOf(page)).toMatch(/^\/projects(\?|$)/);
-    // The other tabs are as they were
-    await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project');
-    await expect(page.locator('#app-tab-t2-label')).toContainText('Standard Project - CR-2');
+    await expect(page.locator('#app-tab-t1-label')).toContainText('Standard Project - CR-2');
   });
 
   test('tabs are addresses (T-514): + opens All projects, a click goes back, × closes, the menu steps', async ({
@@ -1283,16 +1337,17 @@ test.describe('the dashboard in the atm app', () => {
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'false');
   });
 
-  // ATM-698 (docs/tabs-and-navigation-design.md §4.5): clicks as in a browser, on every card and row
+  // ATM-698 (docs/tabs-and-navigation-design.md §4.5): clicks as in a browser, on every card and row. Tab-focused:
+  // project-focused opens its own project's items in its tab (ATM-892, above)
   test('⌘-click and a middle click on a card or row open a tab in the background; ⇧⌘-click brings it forward', async ({
     page,
     tasksServer,
   }) => {
-    await tasksServer.asApp();
+    await tasksServer.asApp({ layout: 'tab' });
     tasksServer.use('standard');
     tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
     await page.goto('/');
-    const tabs = page.locator('#app-titlebar [role="tab"]');
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
     await expect(page.locator('#panel-kanban')).toBeVisible();
     const card = page.locator('.kanban-card[data-id="T-004"] .card-link');
     await card.click({ button: 'middle' });
@@ -1301,21 +1356,18 @@ test.describe('the dashboard in the atm app', () => {
     await card.click({ modifiers: ['ControlOrMeta', 'Shift'] });
     await expect(tabs).toHaveCount(3);
     await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-    await expect.poll(() => addressOf(page)).toContain('task=T-004');
-    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
-    // A list row's name, the same: a real link to its details
+    await expect.poll(() => addressOf(page)).toContain('T-004');
+    // A list row's name, the same: a real link to its task
     await tabs.nth(0).click({ timeout: 5000 });
     await page.locator('#tab-list').click();
     const row = page.locator('.task-card[data-id="T-004"] a.task-name');
-    await expect(row).toHaveAttribute('href', /\/list\?(.*&)?task=T-004$/);
+    await expect(row).toHaveAttribute('href', /T-004/);
     await row.click({ modifiers: ['ControlOrMeta'] });
     await expect(tabs).toHaveCount(4);
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
     // A plain click opens it here
     await row.click();
-    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+    await expect.poll(() => addressOf(page)).toContain('T-004');
     await expect(tabs).toHaveCount(4);
   });
 
@@ -1347,10 +1399,13 @@ test.describe('the dashboard in the atm app', () => {
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
       .toBe(`atm://projects/${tasksServer.projectId}/kanban?sprint=active&task=T-004`);
+    // Open in New Tab, project-focused, on its own project: in this tab, its details over the board (ATM-892)
     await card.click({ button: 'right' });
     await item('open-tab').click();
-    await expect(tabs).toHaveCount(2);
-    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+    await expect(tabs).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
     await card.click({ button: 'right' });
     await item('open-window').click();
     await expect.poll(() => tasksServer.openedWindows.length).toBe(1);
@@ -1374,14 +1429,11 @@ test.describe('the dashboard in the atm app', () => {
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(selected);
     await page.keyboard.press('Escape');
 
-    // A tab: its items (Pin and Freeze first, ATM-808, ATM-890), its project's workspace items before Close (ATM-845);
-    // Close Other Tabs leaves it alone
-    await tabs.nth(1).click({ button: 'right' });
+    // A tab: its items, its project's workspace items before Close (ATM-845); project-focused, no Pin, Freeze or
+    // Duplicate (ATM-892: tab-focused's, context-menus.test.ts). Close Other Tabs leaves it alone
+    await tabs.nth(0).click({ button: 'right' });
     await expect(items).toHaveText([
-      'Pin',
-      'Freeze',
       'New Tab',
-      'Duplicate',
       'Move to New Window',
       'Copy Link',
       /^Add to workspace/,
@@ -1390,11 +1442,8 @@ test.describe('the dashboard in the atm app', () => {
       'Close',
       'Close Other Tabs',
     ]);
-    await item('duplicate').click();
-    await expect(tabs).toHaveCount(3);
-    // The tab duplicated was the card's, its details over its page: the copy shows them too
-    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
-    await page.keyboard.press('Escape');
+    await item('new-tab').click();
+    await expect(tabs).toHaveCount(2);
     await tabs.nth(0).click({ button: 'right' });
     await item('close-others').click();
     await expect(tabs).toHaveCount(1);
@@ -2236,36 +2285,6 @@ test.describe('the dashboard in the atm app', () => {
     await expect.poll(() => tasksServer.savedTabs?.active).toBe(0);
   });
 
-  // ATM-808 (docs/tab-focused-layout-design.md §7): project-focused, pinned tabs are first in the strip, as icons
-  test('project-focused, right-click ▸ Pin puts a tab first in the strip, its title kept, with a pin mark; kept pinned for the next start; Unpin', async ({
-    page,
-    tasksServer,
-  }) => {
-    await tasksServer.asApp();
-    tasksServer.use('standard');
-    const board = `/projects/${tasksServer.projectId}/kanban`;
-    tasksServer.restoredTabs = { addresses: [board, `/projects/${tasksServer.projectId}/list`], active: 0 };
-    await page.goto('/');
-    const strip = page.locator('.title-bar-tab');
-    await expect(strip).toHaveCount(2);
-    await strip.nth(1).locator('[role="tab"]').click({ button: 'right' });
-    await page.locator('#app-context-menu [data-item="pin"]').click();
-    // First, as wide as the others, its title shown, and a pin mark
-    await expect(strip.nth(0).locator('.app-tab-pin')).toBeVisible();
-    await expect(strip.nth(0).locator('.app-tab-name')).toBeVisible();
-    await expect(strip.nth(0).locator('[role="tab"]')).toHaveAccessibleName('Standard Project - Tasks');
-    expect((await strip.nth(0).boundingBox())!.width).toBe((await strip.nth(1).boundingBox())!.width);
-    // Kept pinned, as its workspace's (ATM-842: the app shares them between windows); the window keeps its open one,
-    // which, project-focused, doesn't close on quit
-    await expect.poll(() => tasksServer.pins).toEqual({ default: [`/projects/${tasksServer.projectId}/list`] });
-    await expect.poll(() => tasksServer.savedTabs?.addresses.map((a) => a.split('?')[0])).toEqual([board]);
-    expect(tasksServer.savedTabs?.open_close_on_quit).toBe(false);
-    await strip.nth(0).locator('[role="tab"]').click({ button: 'right' });
-    await page.locator('#app-context-menu [data-item="unpin"]').click();
-    await expect(page.locator('.app-tab-pin')).toHaveCount(0);
-    await expect.poll(() => tasksServer.pins).toEqual({});
-  });
-
   test('tabs come back pinned, in either layout; tab-focused tells the app its open tabs close on quit (ATM-808)', async ({
     page,
     tasksServer,
@@ -2281,12 +2300,13 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#app-sidebar-pinned .app-sidebar-name')).toHaveText(['Standard Project - Tasks']);
     await expect(page.locator('#app-sidebar-open .app-sidebar-name')).toHaveText(['Standard Project - Code Reviews']);
     await expect.poll(() => tasksServer.savedTabs).toMatchObject({ addresses: [reviews], open_close_on_quit: true });
-    // Project-focused: the strip's first tab, its title shown (not its icon alone); the open ones stay on quit
+    // Project-focused: the strip's first tab, a plain tab with its title (no pinning there, ATM-892); the open ones stay
+    // on quit
     await tasksServer.chooseMenu({ kind: 'settings' });
     await page.locator('#settings-sheet #layout-control [data-layout="project"]').click();
     await page.keyboard.press('Escape');
     const first = page.locator('.title-bar-tab').nth(0);
-    await expect(first.locator('.app-tab-pin')).toBeVisible();
+    await expect(first).not.toHaveClass(/compact/);
     await expect(first.locator('.app-tab-name')).toHaveText('Standard Project - Tasks');
     await expect(first.locator('.app-tab-name')).toBeVisible();
     await expect.poll(() => tasksServer.savedTabs).toMatchObject({ addresses: [reviews], open_close_on_quit: false });

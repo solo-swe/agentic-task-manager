@@ -307,6 +307,28 @@ export class AppTabs implements TabHistory {
     return tab ? tab.history.entries[tab.history.at] : null;
   }
 
+  /** The tab shown that holds the project `address` names, the active one first (ATM-892: project-focused keeps
+   * roughly one tab per project); none for an address of no project (All projects, New Tab) */
+  projectTab(address: string): AppTab | undefined {
+    const project = tabProject(address);
+    if (!project) return undefined;
+    const theirs = this.shown.filter((t) => tabProject(t.address) === project);
+    return theirs.find((t) => t.id === this.active) ?? theirs[0];
+  }
+
+  /** Tab `id`, active or not, a step on to `address` in its own history (ATM-892: a link opened in its project's tab,
+   * which may be in the background) */
+  visit(id: string, address: string) {
+    const tab = this.tabs.find((t) => t.id === id);
+    if (!tab) return;
+    const entries = [...tab.history.entries.slice(0, tab.history.at + 1), { address, state: {} }].slice(-HISTORY_LIMIT);
+    tab.history = { entries, at: entries.length - 1 };
+    tab.address = address;
+    if (tab.pinned) this.#reportPins();
+    if (tab.frozen) this.#keepFrozen();
+    this.#save();
+  }
+
   /** A new tab at `address`, after the active one, and active, its history starting there (Back disabled until it
    * moves). Its address, to go to */
   open(address: string): string;

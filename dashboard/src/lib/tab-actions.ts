@@ -4,7 +4,7 @@
 // goes to the address it answers; closing the last tab closes the window.
 import { appTabs, type AppTabs } from './app-tabs.svelte';
 import { closeWindow, openWindow } from './api/shell';
-import { rememberScroll, showTab } from './navigation';
+import { navigate, rememberScroll, showTab } from './navigation';
 import { forgetTab } from './tab-parked';
 import type { Layout } from './appearance';
 import { dashboard } from './state.svelte';
@@ -32,8 +32,9 @@ export function inBackground(e: MouseEvent): boolean {
 
 export interface TabActions {
   /** A new tab at `address`, right of this one, shown; in the `background`, this one stays shown (ATM-698: ⌘-click and
-   * a middle click; ⇧⌘-click brings it forward). Without an address, the new tab's chooser of scope and item (`/new`:
-   * ATM-755), or project-focused All projects' Overview (ATM-804), at the end of the strip (ATM-785) */
+   * a middle click; ⇧⌘-click brings it forward). Project-focused, a project that has a tab opens in it instead
+   * (ATM-892). Without an address, the new tab's chooser of scope and item (`/new`: ATM-755), or project-focused All
+   * projects' Overview (ATM-804), at the end of the strip (ATM-785) */
   open(address?: string, background?: boolean): void;
   select(id: string): void;
   /** Close tab `id`, the active one by default */
@@ -60,6 +61,8 @@ export interface TabWindow {
   openWindow(address: string): Promise<boolean>;
   /** The layout shown, which says where a new tab opens */
   layout?(): Layout;
+  /** A step in the tab shown to `address` (a link followed in place) */
+  navigate?(address: string): void;
 }
 
 /** A tab shown as it was left, its history as it was (ATM-694): a switch adds to no history */
@@ -69,6 +72,7 @@ const window_: TabWindow = {
   closeWindow,
   openWindow,
   layout: () => dashboard.layout,
+  navigate: (address) => navigate(address),
 };
 
 /** The actions on `tabs`, in `win` */
@@ -86,8 +90,18 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
     open: (address, background = false) => {
       // A new tab (+, File ▸ New Tab, ⌘T): the chooser, or All projects project-focused, at the end of the strip
       // (ATM-785, ATM-804)
-      if (address === undefined) go(leaving(() => tabs.append(newTabAddress(win.layout?.() ?? 'tab'))));
-      else if (background) void tabs.open(address, true);
+      if (address === undefined) {
+        go(leaving(() => tabs.append(newTabAddress(win.layout?.() ?? 'tab'))));
+        return;
+      }
+      // Project-focused, roughly one tab per project (ATM-892, docs/tab-focused-layout-design.md §4): a project with a
+      // tab opens there: this tab, in place; another, a step in its history, brought forward unless in the background
+      const home = win.layout?.() === 'project' ? tabs.projectTab(address) : undefined;
+      if (home && home.id === tabs.active) win.navigate?.(address);
+      else if (home) {
+        tabs.visit(home.id, address);
+        if (!background) go(leaving(() => tabs.select(home.id)) ?? undefined);
+      } else if (background) void tabs.open(address, true);
       else go(leaving(() => tabs.open(address)));
     },
     select: (id) => go(id === tabs.active ? undefined : (leaving(() => tabs.select(id)) ?? undefined)),

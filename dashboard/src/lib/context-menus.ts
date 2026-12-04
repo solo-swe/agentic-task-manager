@@ -77,7 +77,10 @@ export interface MenuDeps {
   closeTab(id: string): void;
   /** A new window at `address`; whether it opened */
   openWindow(address: string): Promise<boolean>;
-  /** Pin tab `id`, or unpin it (ATM-807, ATM-808): in the app, in either layout */
+  /** Whether the app shows the tab-focused layout: only there a tab can be pinned, frozen or duplicated; project-focused
+   * keeps roughly one tab per project (ATM-892, docs/tab-focused-layout-design.md §4) */
+  tabFocused?(): boolean;
+  /** Pin tab `id`, or unpin it (ATM-807, ATM-808): tab-focused only */
   pinTab?(id: string, pinned: boolean): void;
   /** Freeze tab `id`, or unfreeze it (ATM-890): frozen, its links open in new tabs */
   freezeTab?(id: string, frozen: boolean): void;
@@ -135,9 +138,11 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
       const tabs = deps.tabs();
       const tab = tabs.find((t) => t.id === target.id);
       if (!tab) return [];
-      // Close Other Tabs leaves the pinned ones, as browsers do
-      const others = tabs.filter((t) => t.id !== tab.id && !t.pinned);
-      const { pinTab, freezeTab } = deps;
+      // Project-focused (ATM-892): no pinning, freezing or duplicating; the pinned tabs are ordinary tabs there
+      const tabFocused = deps.tabFocused?.() ?? true;
+      // Close Other Tabs leaves the pinned ones, as browsers do (tab-focused)
+      const others = tabs.filter((t) => t.id !== tab.id && !(tabFocused && t.pinned));
+      const { pinTab, freezeTab } = tabFocused ? deps : {};
       const pinning: MenuItem[] = pinTab
         ? [
             tab.pinned
@@ -157,7 +162,7 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
         ...pinning,
         ...freezing,
         { id: 'new-tab', label: 'New Tab', run: () => deps.openTab() },
-        { id: 'duplicate', label: 'Duplicate', run: () => deps.openTab(tab.address) },
+        ...(tabFocused ? [{ id: 'duplicate', label: 'Duplicate', run: () => deps.openTab(tab.address) }] : []),
         {
           id: 'to-window',
           label: 'Move to New Window',

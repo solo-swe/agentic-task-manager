@@ -85,21 +85,23 @@ describe('AppTitleBar (T-513)', () => {
     dashboard.projects = [];
   });
 
-  it('project-focused, a pinned tab is first, with its title and × as every tab, and a pin mark', () => {
+  it('project-focused has no pinning or freezing (ATM-892): a pinned, frozen tab is drawn as every tab, no snowflake', () => {
     app({ system_menu_bar: true, system_window_buttons: true });
     dashboard.layoutChoice = 'project';
     appTabs.open('/projects/fixture/reviews');
-    appTabs.place(appTabs.tabs.find((t) => t.address === '/projects/fixture/reviews')!.id, true);
+    const kept = appTabs.tabs.find((t) => t.address === '/projects/fixture/reviews')!.id;
+    appTabs.place(kept, true);
+    appTabs.freeze(kept, true);
     const { container } = render(AppTitleBar, { title: 'Standard Project' });
     const [pinned, open] = [...container.querySelectorAll<HTMLElement>('.title-bar-tab')];
-    appTabs.place(appTabs.tabs[0].id, false);
+    appTabs.freeze(kept, false);
+    appTabs.place(kept, false);
     for (const tab of [pinned, open]) {
       expect(tab).not.toHaveClass('compact');
       expect(tab.querySelector('.title-bar-tab-close')).not.toBeNull();
     }
     expect(pinned.querySelector('.app-tab-name, h1')).toHaveTextContent('fixture - Code Reviews');
-    expect(pinned.querySelector('.app-tab-pin')).not.toBeNull();
-    expect(open.querySelector('.app-tab-pin')).toBeNull();
+    expect(container.querySelector('.title-bar-tab-freeze')).toBeNull();
   });
 
   it('tab-focused, no strip: the bar shows the active tab’s title and icon (ATM-807)', async () => {
