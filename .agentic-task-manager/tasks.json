@@ -21133,7 +21133,7 @@
       "description": "Ship the sprint *UX Improvements* as 0.48.0, as AGENTS.md's *Versions* and *CI* sections describe: comments kept as drafts as you type, the workspace icons (Lucide) and their right-click menu, the review page's footer, Reopen Closed Tab, frozen tabs, project-focused's one tab per project, the hidden sidebar that moves no row, the one-line update notice, and filters and search per tab in the address.\n\n## Change\n- **The version:** 0.48.0 in `Cargo.toml` (`[workspace.package]`).\n- **`CHANGELOG.md` and `WHATS-NEW.md`:** the `[0.48.0]` entries dated the release day; WHATS-NEW's 3–6 plain-language bullets written from the changelog entry. ATM-894 left its lines here: the filters and search in the address, each tab's view kept for the session, the per-project saved view given up on trial (Settings ▸ Reset view gone).\n- **Screenshots:** regenerate the Linux baselines the sprint changed (`pnpm run test:e2e:visual:update`, Docker): the update notice, the sidebar's rail, the workspace marks and anything else that moved; look at them, commit them; delete baselines whose test is gone.\n- **The security checklist** (`docs/security-architecture.md` §3): the 0.48.0 entry. The drafts route's unfinished drafts (ATM-883, I11 updated in its task), the workspace icon check (ATM-885), the app's prefs for frozen tabs (ATM-890); no skill or agent-facing output changed, so no sandbox run.\n- **Verify:** `pnpm run verify` in `dashboard/` (the screenshots included), `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo deny check`.\n\n## Push\nPushing, the release PR to `main`, merging, tagging and publishing are Hakan's, unless he says to go on.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a23aa5-6acf-75d7-856b-bcd29c40fbed",
         "01a23ac7-4f02-70a7-a7bd-0fa9d2f1e992",
@@ -21156,7 +21156,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-04T07:58:19Z",
-      "updated_at": "2026-12-04T08:20:30Z",
+      "updated_at": "2026-12-04T08:51:03Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21174,7 +21174,7 @@
       ],
       "started_at": "2026-12-04T07:58:23Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "2923be6489e1b77c4f17f228c65280b5a6681e9d",
+      "commit": "73ec3643ca58743f11dc374f767b1aaf576d8e64",
       "code_reviews": [
         {
           "id": "01a24024-0012-73b6-810a-3215328f183b",
@@ -21182,15 +21182,35 @@
         }
       ],
       "review_requested_at": "2026-12-04T08:20:30Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-04T08:20:30Z",
           "kind": "review",
           "text": "CR-274: Release 0.48.0",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-04T08:50:06Z",
+          "kind": "note",
+          "text": "Approved: in CR-274 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-04T08:51:03Z",
+          "kind": "outcome",
+          "text": "Released 0.48.0: version, CHANGELOG, WHATS-NEW, security §3 entry, Help updated, screenshots regenerated. verify (2,787 unit, 84 visual), cargo test, clippy, fmt and deny pass. Approved on CR-274.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-04T08:20:30Z",
+          "to": "2026-12-04T08:50:06Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-04T08:51:03Z",
+      "completed_by": "claude:c8e6a7cf"
     }
   ]
 }
