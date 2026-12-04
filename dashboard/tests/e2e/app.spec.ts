@@ -2132,14 +2132,20 @@ test.describe('the dashboard in the atm app', () => {
     await expect(sidebar).toBeVisible();
     await expect(rail).toHaveCount(0);
     await page.locator('#app-sidebar-toggle').click();
-    // Hidden: the rail at the window's left edge under the title bar, which keeps the window's width; the page beside it
+    // Hidden: the rail at the window's left edge, from its top as the sidebar (ATM-893), its top under the title bar,
+    // which keeps the window's width; the page beside it
     await expect(sidebar).toHaveCount(0);
     await expect(rail).toBeVisible();
     const strip = await box(rail);
     const barBox = await box(bar);
-    expect([Math.round(strip.x), Math.round(strip.width)]).toEqual([0, 44]);
-    expect(Math.round(strip.y)).toBe(Math.round(barBox.y + barBox.height));
+    expect([Math.round(strip.x), Math.round(strip.width), Math.round(strip.y)]).toEqual([0, 44, 0]);
     expect(Math.round(barBox.x)).toBe(0);
+    expect(
+      await page.evaluate(
+        ([x, y]) => !!document.elementFromPoint(x, y)?.closest('#app-titlebar'),
+        [22, barBox.height / 2],
+      ),
+    ).toBe(true);
     const main = await box(page.locator('#app-main'));
     expect(main.x).toBeGreaterThanOrEqual(strip.x + strip.width);
     // The tabs' icons, the shown one marked
@@ -2175,6 +2181,56 @@ test.describe('the dashboard in the atm app', () => {
     await expect(rail).toHaveCount(0);
     await page.mouse.move(600, 400);
     await expect(sidebar).toBeVisible();
+  });
+
+  // ATM-893: hidden or shown, every row of the sidebar is at the same height, to the pixel: New Tab and +, Pinned and P,
+  // each pinned and open tab, Open and O; in the sidebar shown over the rail too, and after scrolling a long list
+  test('tab-focused, showing or hiding the sidebar moves no row up or down; the rail’s rows are the sidebar’s @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp({ layout: 'tab' });
+    tasksServer.use('standard');
+    const id = tasksServer.projectId;
+    const views = ['kanban', 'list', 'inbox', 'project', 'timeline', 'documents', 'progress', 'reviews', 'graph'];
+    const addresses = [...views, ...views].map((v, i) => `/projects/${id}/${v}${i >= views.length ? '?q=x' : ''}`);
+    tasksServer.restoredTabs = { addresses, active: 0, pinned: 2 };
+    await page.setViewportSize({ width: 1200, height: 640 });
+    await page.goto('/');
+    await expect(page.locator('#app-sidebar')).toBeVisible();
+    // Each row's top, by what it is: the sidebar's rows and the rail's, in order
+    const tops = (nav: string) =>
+      page.locator(nav).evaluate((el) => {
+        const rows = [
+          el.querySelector('.app-sidebar-new'),
+          el.querySelectorAll('.app-sidebar-heading')[0],
+          ...el.querySelectorAll('.app-sidebar-section.pinned .app-sidebar-tab'),
+          el.querySelectorAll('.app-sidebar-heading')[1],
+          ...el.querySelectorAll('.app-sidebar-section:not(.pinned) .app-sidebar-tab'),
+        ];
+        return rows.map((r) => Math.round(r!.getBoundingClientRect().top));
+      });
+    const shown = await tops('#app-sidebar');
+    // New Tab, the two headings, every tab
+    expect(shown).toHaveLength(3 + views.length * 2);
+    await page.locator('#app-sidebar-toggle').click();
+    const rail = page.locator('#app-sidebar-rail');
+    await expect(rail).toBeVisible();
+    expect(await tops('#app-sidebar-rail')).toEqual(shown);
+    // + and P, O for New Tab and the headings
+    await expect(rail.locator('.app-sidebar-new')).toHaveAttribute('aria-label', 'New Tab');
+    await expect(rail.locator('.app-sidebar-heading')).toHaveText(['P', 'O']);
+    // Scrolled: the open list, in the rail; the sidebar shown over it is scrolled the same, every row over its icon
+    await rail.locator('.app-sidebar-section:not(.pinned)').evaluate((el) => (el.scrollTop = 120));
+    const scrolled = await tops('#app-sidebar-rail');
+    // The pointer from the page onto the rail (an entry, then its rest: ATM-771's delay)
+    const peek = page.locator('#app-sidebar.peeking');
+    await expect(async () => {
+      await page.mouse.move(600, 300);
+      await rail.locator('.app-sidebar-heading').nth(0).hover();
+      await expect(peek).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    expect(await tops('#app-sidebar.peeking')).toEqual(scrolled);
   });
 
   test('Progress and Activity are the tab’s: at the right of its subtitle line, not in the title bar; they give way on a narrow tab (T-530)', async ({

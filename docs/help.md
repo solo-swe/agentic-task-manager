@@ -75,8 +75,9 @@ kept. A browser always shows the project-focused one, without the app's tabs.
   × closes one. Open tabs close when the app quits; pinned ones come back.
 - **The title bar** carries the tab's search, counts and actions, so the page starts right under it. A task and a
   document open as pages of their own in the tab; Back returns to where you were.
-- **Hidden** (the sidebar button, or View ▸ Show Sidebar), the sidebar leaves a thin rail of icons; point at it to see
-  the whole sidebar over the page.
+- **Hidden** (the sidebar button, or View ▸ Show Sidebar), the sidebar leaves a thin rail of icons, each where its row
+  is (**+** for New Tab, **P** and **O** for Pinned and Open); point at it to see the whole sidebar over the page,
+  every row right over its icon.
 - **Freeze a tab** to keep it as it is: click the snowflake beside it (shown on hover), or right-click ▸ Freeze. In a
   frozen tab, a link to a task, a review, a document or another project opens in a new tab, shown at once, and the
   frozen tab stays where it was. What stays on its page changes it in place: its views (Board, List, Dependencies),

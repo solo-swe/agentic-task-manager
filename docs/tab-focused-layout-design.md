@@ -122,7 +122,10 @@ annotation "Closed when the app quits; the newest at the bottom" target="open" p
 ### 5.1 The sidebar
 
 - **Top to bottom:** the window's controls (traffic lights, Back and Forward, the sidebar toggle), **New Tab**,
-  **Pinned**, a line, **Open**. Hidden, it leaves a rail of the tabs' icons, as the sidebar's rail does now (ATM-771).
+  **Pinned**, a line, **Open**. Hidden, it leaves a rail of the tabs' icons (ATM-771): the sidebar itself, its labels
+  hidden, row for row (ATM-893), as Chrome's vertical tabs collapse: New Tab as **+**, Pinned as **P**, Open as **O**,
+  each tab's icon on its row's line. Showing or hiding it (the toggle, or a hover over the rail) moves no row up or
+  down, and the sidebar shown over the rail is scrolled as the rail was.
 - **A tab's row:** its item's icon, its title (`ATM - Tasks`, `ATM - CR-171`, `ATM - ATM-790`), the project's color
   (ATM-795) as a mark at its left edge, a badge where its page has one (Inbox: new items; Code Reviews and a review:
   waiting on you), and × on hover. The active tab's row is selected.
