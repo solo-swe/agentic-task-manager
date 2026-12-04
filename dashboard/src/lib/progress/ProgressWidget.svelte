@@ -46,10 +46,10 @@
     return index < 0 ? 'var(--text-muted)' : phaseColor(index);
   };
   const rowLabel = (key: string) => (key === BACKLOG ? 'Backlog' : key);
-  // Its Go to's and rings are links (CR-269): in a frozen tab they open in a new tab, shown, before they change the
-  // filters or the sprint shown, which then are the new tab's
+  // Its Go to's and rings go first, then set the filters or the sprint shown (CR-269): a frozen tab decides by the page
+  // (lib/frozen.ts), and in a new tab they are set there
   function openSprint(key: string) {
-    dashboard.selectTab('progress', { link: true });
+    dashboard.selectTab('progress');
     dashboard.progressSprint = key;
     open = false;
   }
@@ -63,7 +63,7 @@
     { kind: 'active', label: 'In progress' },
   ] as const;
   function showStatuses(statuses: string[]) {
-    dashboard.selectTab('kanban', { link: true });
+    dashboard.selectTab('kanban');
     dashboard.clearFilters();
     for (const status of statuses) dashboard.toggleFilter('status', status);
     open = false;
@@ -234,7 +234,7 @@
             class="go-to-link"
             data-go="progress"
             onclick={() => {
-              dashboard.selectTab('progress', { link: true });
+              dashboard.selectTab('progress');
               open = false;
             }}>Progress tab</button
           >

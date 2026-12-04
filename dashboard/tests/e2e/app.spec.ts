@@ -794,18 +794,30 @@ test.describe('the dashboard in the atm app', () => {
       await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
       await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
       await expect(tabs).toHaveCount(before);
-      // Frozen again, the Progress popup's In progress (CR-269): a link even to the board shown, so a new tab, shown,
-      // the board filtered there (the filters are the project's, so last: every tab of it shows them)
+      // Frozen again, the Progress popup's In progress on the board shown (CR-269): a filter on the page, so in place.
+      // Last, as the filters are still the project's (ATM-894 makes them the tab's)
       await tasksServer.chooseMenu({ kind: 'back' });
       await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
       await tabs.nth(0).click({ button: 'right' });
       await page.locator('#app-context-menu [data-item="freeze"]').click();
       await page.locator('#progress-card').click();
       await panel.locator('.go-to-link[data-go="active"]').click();
-      await expect(tabs).toHaveCount(before + 1);
-      await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'false');
-      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
       await expect(page.locator('#kanban .kanban-card')).toHaveCount(1);
+      await expect(tabs).toHaveCount(before);
+      await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+      // The Overview's status counts: the List, another page, a new tab, shown; the frozen Overview where it was
+      // (the Overview from the frozen board is another page: a new tab of its own, beside it, frozen in turn)
+      await tasksServer.chooseMenu({ kind: 'show_project' });
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/project`));
+      await expect(tabs).toHaveCount(before + 1);
+      const overview = addressOf(page);
+      await tabs.nth(1).click({ button: 'right' });
+      await page.locator('#app-context-menu [data-item="freeze"]').click();
+      await page.locator('#project-statuses .vocab-link').first().click();
+      await expect(tabs).toHaveCount(before + 2);
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/list`));
+      await tabs.nth(1).click();
+      await expect.poll(() => addressOf(page)).toBe(overview);
     });
 
   // ATM-892 (docs/tab-focused-layout-design.md §4, §7): project-focused, roughly one tab per project, no pinning or

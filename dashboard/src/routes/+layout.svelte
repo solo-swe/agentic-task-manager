@@ -87,7 +87,7 @@
   if (inApp) useTabHistory(appTabs);
   // A frozen tab (ATM-890) stays as it is: a step out of it opens in a new tab, shown
   if (inApp)
-    useElsewhere((address, from, link) => {
+    useElsewhere((address, from) => {
       if (dashboard.layout === 'project') {
         // Roughly one tab per project (ATM-892): a step to another project that has a tab goes to that tab
         const home = appTabs.projectTab(address);
@@ -95,8 +95,8 @@
         tabs.open(address);
         return true;
       }
-      // Tab-focused only: project-focused has no freezing (ATM-892). A link (CR-269) leaves whatever its address
-      if (!appTabs.current?.frozen || !(link || leavesFrozen(from, address))) return false;
+      // Tab-focused only: project-focused has no freezing (ATM-892). Only the page decides (lib/frozen.ts, CR-269)
+      if (!appTabs.current?.frozen || !leavesFrozen(from, address)) return false;
       tabs.open(address);
       return true;
     });

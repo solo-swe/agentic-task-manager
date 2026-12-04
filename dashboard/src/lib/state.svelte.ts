@@ -1175,10 +1175,11 @@ export class DashboardState {
   /** The List of the project's tasks in `status`, in every sprint, as the Overview counts them (its status counts'
    * links, ATM-756): the other filters and the search cleared, in place */
   showStatus(status: string) {
+    // The step first, then the filter (CR-269): a frozen Overview opens the List in a new tab, and the filter is set there
+    navigate(statusListAddress(currentAddress()));
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a fresh set, never changed
     this.filters = { ...emptyFilters(), status: new Set([status]) };
     this.query = '';
-    navigate(statusListAddress(currentAddress()));
   }
 
   /** The other filters and the search cleared, the sprints kept (the scope bar's "filtered ✕") */
@@ -1325,9 +1326,8 @@ export class DashboardState {
     navigate(withDoc(currentAddress(), null), { replace: true });
   }
 
-  /** Tab `tab` of the page. As a `link` (the Progress popup's, CR-269), a frozen tab opens it in a new tab, even its own */
-  selectTab(tab: ViewId, { link = false }: { link?: boolean } = {}) {
-    if (tab !== this.tab || link) navigate(withView(currentAddress(), tab), { link });
+  selectTab(tab: ViewId) {
+    if (tab !== this.tab) navigate(withView(currentAddress(), tab));
     this.tab = tab;
   }
 

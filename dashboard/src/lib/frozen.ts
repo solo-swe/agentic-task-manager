@@ -5,8 +5,8 @@
 // review's). A step that changes any of the three leaves it (CR-269: the Progress tab from a board, the Inbox, a
 // sprint's board from the Timeline); what stays is the page's own controls: its views (Board, List, Dependencies;
 // Progress, Agents; a review's sub-tabs), its filters, search and options (the query), and what opens over it (a
-// task's details, the document viewer). A step that is a link whatever its address (the Progress popup's, which
-// change the filters: they aren't in the address) says so itself: `navigate(…, { link: true })`.
+// task's details, the document viewer). Only the page decides: a filter change on the page shown stays, wherever it
+// comes from (the Progress popup's Blocked on the board too).
 import { addressParams, itemOf as sidebarItemOf } from './address';
 
 /** Where an address is: its workspace and its scope (a project, All projects, New Tab, the Workspaces screen) */

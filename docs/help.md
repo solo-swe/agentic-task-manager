@@ -79,8 +79,9 @@ kept. A browser always shows the project-focused one, without the app's tabs.
   the whole sidebar over the page.
 - **Freeze a tab** to keep it as it is: click the snowflake beside it (shown on hover), or right-click ▸ Freeze. In a
   frozen tab, a link to a task, a review, a document or another project opens in a new tab, shown at once, and the
-  frozen tab stays where it was. Its own controls still change it: its project's pages, its filters and search. A
-  project's board kept pinned and frozen is always one click away, with no ⌘-click to remember.
+  frozen tab stays where it was. What stays on its page changes it in place: its views (Board, List, Dependencies),
+  its filters and search, a popup. For now a project's filters and search are shared by its tabs, the frozen one too.
+  A project's board kept pinned and frozen is always one click away, with no ⌘-click to remember.
 - At the sidebar's bottom, the **workspaces** (above).
 
 In both layouts:
