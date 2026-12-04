@@ -23132,7 +23132,7 @@
       "description": "From ATM-IN-28 (Hakan): reopen the tab closed last, as Chrome does, with ⇧⌘T (Ctrl+Shift+T elsewhere) and from the menu.\n\n## Change\n- **A history of closed tabs**, per window and workspace (tabs are per workspace, ATM-842): each tab closed (×, ⌘W, Close Other Tabs, a project removed from a workspace) is kept with its address, its own Back and Forward history and whether it was pinned, the latest first, up to 25.\n- **Reopen Closed Tab** (⇧⌘T, and the app's menu next to Close Tab): reopens the last one where it was in the order (pinned again if it was), shows it, and takes it off the history; again for the one before. Nothing to reopen: the item is off.\n- Tabs closed when the app quits aren't in it (pinned ones come back anyway, ATM-807); a workspace switch keeps each workspace's own.\n- Both layouts; the tab-focused sidebar's rows too.\n\n## Tests\n- Unit: the history's order, its limit, per workspace, what a reopened tab gets back (address, history, pinned, place).\n- The menu's item and shortcut (menu.rs tests).\n- e2e in both layouts: close two tabs, ⇧⌘T twice brings them back in order with their Back history; Close Other Tabs then ⇧⌘T.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/app-tabs.svelte.ts",
@@ -23141,7 +23141,7 @@
         "dashboard/tests/e2e/app.spec.ts"
       ],
       "created_at": "2026-12-03T17:00:24Z",
-      "updated_at": "2026-12-03T19:30:42Z",
+      "updated_at": "2026-12-04T03:48:14Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23178,6 +23178,18 @@
           "kind": "review",
           "text": "CR-268: Reopen Closed Tab (⇧⌘T): the tabs closed, each workspace’s last 25",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-04T03:48:04Z",
+          "kind": "note",
+          "text": "Approved: in CR-268 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-04T03:48:14Z",
+          "kind": "outcome",
+          "text": "Approved on CR-268: Reopen Closed Tab (⇧⌘T) brings back each workspace’s last 25 closed tabs, where they were, with their history.",
+          "by": "claude:c8e6a7cf"
         }
       ],
       "started_at": "2026-12-03T19:24:26Z",
@@ -23190,7 +23202,15 @@
         }
       ],
       "review_requested_at": "2026-12-03T19:30:42Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-03T19:30:42Z",
+          "to": "2026-12-04T03:48:04Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-04T03:48:14Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23cd9-9ec5-7201-8b29-bf7d67bf2261",
