@@ -197,6 +197,11 @@ fragment (`links.rs` refuses one), so nothing in an address is a `#` anchor: a c
 | ‹ › in the title bar | The browser's own buttons | Back and Forward arrows left of the sidebar toggle (Hakan, CR-63), after macOS's window buttons, as Safari, Linear and Notion have them: the active tab's history, each grayed out when there is nowhere to go; a long press or a right-click lists the entries to jump to |
 | ⌘R, Reload | The browser's | Reloads the page and shows this tab where it was, not the window's first tab |
 
+The app's column is as it was before the layouts (ATM-790). Since then, **project-focused** keeps roughly one tab per
+project ([the layout design](tab-focused-layout-design.md) §4): ⌘-click, ⇧⌘-click and *Open in New Tab* on a project
+that already has a tab go to that tab, opening the item there, and a title-bar tab's right-click has no
+**Duplicate**. Tab-focused keeps this table as it is, with Pin and Freeze added to a tab's right-click.
+
 ## 5. What changes
 
 | Where | Change |

@@ -33,8 +33,8 @@ and search cover the workspace shown.
   there. With the sidebar hidden, its rail shows the current workspace's icon. In a browser, the switcher next to the
   project chooser.
 - **Each workspace keeps its own tabs** in the app: switching shows the other workspace's tabs as you left them and
-  closes nothing. Pinned tabs belong to the workspace, so every window shows the same ones; open tabs belong to the
-  window.
+  closes nothing. Tab-focused, pinned tabs belong to the workspace, so every window shows the same ones; open tabs
+  belong to the window.
 - **The Workspaces screen** lists every workspace and shows the selected one. Open it from the Workspaces menu,
   **Configure Workspaces…** at the end of the project chooser, **+** after the sidebar's icons (a new workspace) or the
   right-click on an icon (**Edit**, **Move left / right**, **Delete**). There you can:
@@ -63,7 +63,9 @@ kept. A browser always shows the project-focused one, without the app's tabs.
   count of new ones), **Tasks**, **Code Reviews** (with a count of those waiting on you), **Documents** and
   **Analysis**. All projects has Overview, Tasks, Code Reviews and Analysis.
 - **+** (or ⌘T) opens a tab on All projects. A task's details and a document open over the page.
-- **Pin** a tab (right-click ▸ Pin) to keep it first in the strip, as its icon.
+- **One tab per project:** a tab holds everything about its project. Opening a project that already has a tab, or
+  ⌘-clicking one of its tasks or reviews, goes to that tab. There is no pinning or freezing here: those are
+  tab-focused's, and its pinned tabs show here as ordinary tabs.
 
 **Tab-focused** puts the tabs in a sidebar, the window's full height, and gives the page the rest:
 
@@ -75,6 +77,10 @@ kept. A browser always shows the project-focused one, without the app's tabs.
   document open as pages of their own in the tab; Back returns to where you were.
 - **Hidden** (the sidebar button, or View ▸ Show Sidebar), the sidebar leaves a thin rail of icons; point at it to see
   the whole sidebar over the page.
+- **Freeze a tab** to keep it as it is: click the snowflake beside it (shown on hover), or right-click ▸ Freeze. In a
+  frozen tab, a link to a task, a review, a document or another project opens in a new tab, shown at once, and the
+  frozen tab stays where it was. Its own controls still change it: its project's pages, its filters and search. A
+  project's board kept pinned and frozen is always one click away, with no ⌘-click to remember.
 - At the sidebar's bottom, the **workspaces** (above).
 
 In both layouts:
@@ -82,16 +88,12 @@ In both layouts:
 - **A tab's title** says its project and page, such as *ATM - Tasks* or *All - Code Reviews*; a review or a document
   open in it names itself (*ATM - CR-134*).
 - **Each tab keeps its own history:** a link opens in the same tab, and Back and Forward (the arrows in the title bar,
-  ⌘[ and ⌘]) walk that tab's pages. ⌘-click opens a link in a new tab in the background; right-click offers Open in
-  New Tab, Open in New Window and Copy Link.
+  ⌘[ and ⌘]) walk that tab's pages. ⌘-click opens a link in a new tab in the background (project-focused, in its
+  project's tab when it has one); right-click offers Open in New Tab, Open in New Window and Copy Link.
+- **The same tabs in both:** switching layouts keeps your tabs and the one shown.
 - **Each workspace has its own tabs** (above).
 - **Reopen a closed tab** with ⇧⌘T (File ▸ Reopen Closed Tab): the last one closed comes back where it was, with its
   history; again for the one before.
-- **Freeze a tab** to keep it as it is: click the snowflake beside it (shown on hover), or right-click ▸ Freeze. In a
-  frozen tab, a link to a task, a review, a document or another project opens in a new tab, shown at once, and the
-  frozen tab stays where it was. Its own controls still change it: its project's pages, its filters and search, a
-  task's details over the page. A project's board kept pinned and frozen is always one click away, with no ⌘-click to
-  remember.
 
 ## The top bar
 

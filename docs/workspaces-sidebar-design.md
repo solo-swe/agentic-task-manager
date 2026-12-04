@@ -22,8 +22,9 @@ of the UI: "no new workspace UI", CR-135; IN-11 now asks for one).
   - **right-clicking a project** wherever one is listed: *Add to workspace ▸*, *Move to workspace ▸*, *Remove from
     this workspace…*.
 - **A Workspaces menu** in the app's menu bar, in both layouts: switch, new, the Workspaces screen (§6).
-- **Project-focused works as the webapp does:** the title bar's switcher, and *Configure Workspaces…* in the project
-  chooser; the app adds the menu. Only tab-focused gets the sidebar's switcher (§7).
+- **Project-focused works as the webapp does:** *Configure Workspaces…* in the project chooser, and the app's
+  Workspaces menu to switch (the app's title bar has no switcher). Only tab-focused gets the sidebar's switcher (§7).
+  Pinning is tab-focused's too: project-focused shows the same tabs with no pins (§7).
 
 ## 2. Today
 
@@ -79,6 +80,8 @@ annotation "Click, or swipe sideways with two fingers on the sidebar" target="sw
 
 - **Each workspace keeps its own tabs:** Pinned (kept when the app quits) and Open (closed when it quits, as now). The
   app's kept-windows file (T-518) holds the pinned tabs per workspace, and remembers which tab was active in each.
+  These are the tabs of both layouts (one list, [the layout design](tab-focused-layout-design.md) §7): project-focused
+  draws them in its strip with no pins, its pinned ones as ordinary tabs, and keeps every tab when the app quits.
 - **Switching** shows the other workspace's tabs and its active tab. It closes nothing: Work's open tabs are still
   there when you come back, until the app quits.
 - **A window shows one workspace at a time, and switches freely.** ADR-003 §5 says "one window per workspace", which
@@ -297,7 +300,8 @@ from its windows.
 | **Webapp** | the title bar's switcher, as now | — (no menu bar) | the screen (*Configure Workspaces…*): known projects only, no folders; right-click on All projects |
 
 - **The app keeps tabs per workspace in either layout.** Project-focused, the strip shows the workspace's tabs, as the
-  tab-focused sidebar does (§3), and switching shows the other's as the window left them; a workspace with none yet
+  tab-focused sidebar does (§3), but with no pins (its pinned tabs as ordinary ones, roughly one per project), and
+  switching shows the other's as the window left them; a workspace with none yet
   opens one at All projects' Overview, where + opens one in that layout. The webapp has no tabs: switching opens the
   page that workspace last showed there, else its landing page.
 - **The webapp's title bar switcher** (`WorkspaceSelector.svelte`) gains the workspace's icon and color, for quick
@@ -340,6 +344,7 @@ from its windows.
    in project-focused and the webapp; the webapp adds known projects only (§5.1, §5.4, §8).
 3. **A folder without atm:** *Add project…* offers to set one up there (§5.1).
 4. **Several windows** are supported (T-511): pinned tabs belong to the workspace, open tabs to the window (§3).
+   Pinning is tab-focused's; project-focused shows the same tabs without pins.
 
 ## 9a. Decided in round 2 (Hakan, CR-242)
 
