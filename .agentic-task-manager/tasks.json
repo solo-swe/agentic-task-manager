@@ -23237,7 +23237,7 @@
         "dashboard/tests/e2e/app.spec.ts"
       ],
       "created_at": "2026-12-03T17:00:24Z",
-      "updated_at": "2026-12-03T20:01:31Z",
+      "updated_at": "2026-12-04T04:24:34Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23258,7 +23258,7 @@
       ],
       "started_at": "2026-12-03T19:30:48Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "837b2d4cf953d1fb26335ceaef1564c1857e8832",
+      "commit": "f512e976c96da3cd41377c3047e23d34fece9a9d",
       "code_reviews": [
         {
           "id": "01a23d7f-6e90-7383-83db-9e02515a4e1e",
@@ -23326,7 +23326,7 @@
       "description": "Asked by Hakan: project-focused is the simpler layout, for one or two projects or one tab holding everything about a project. It has no pinned tabs. Both layouts keep **one shared tab list**, so switching layouts keeps where you are; tab-focused's pins (and freezing) are only hidden in project-focused. The designs are aligned first: [the layout design](docs/tab-focused-layout-design.md) §1, §4, §5.1, §7, §8; [workspaces](docs/workspaces-sidebar-design.md) §1, §3, §7, §9; [tabs](docs/tabs-and-navigation-design.md) §4.5; `docs/help.md`.\n\n## Change (project-focused only)\n- **No pins shown:** pinned tabs are ordinary tabs in the strip (titles, ×, no pin mark), replacing ee282614's pin mark. Back in tab-focused they are pinned again.\n- **No freezing:** no snowflake in the strip; a frozen tab's links move it as any tab's do (the freeze is kept for tab-focused).\n- **A tab's right-click:** no Pin, Unpin, Freeze, Unfreeze or Duplicate; Close Other Tabs closes the pinned ones too (they are ordinary here).\n- **Roughly one tab per project:** opening a project that already has a tab goes to that tab: a link or the chevron to another project with a tab selects it, at that address; ⌘-click and *Open in New Tab* on an item of a project with a tab open it there (this tab: in place; another: in the background, ⇧⌘ brings it forward). A soft rule: tabs brought over from tab-focused stay as they are.\n\n## Tests\nUnit: the tab actions' rule (this project, another with a tab, background and forward, none, All projects, tab-focused untouched); the menu per layout; the strip with pinned and frozen tabs. e2e in project-focused: pinned tabs from tab-focused show as plain tabs; a link to another project with a tab selects it; ⌘-click a card stays in the tab; no Pin, Freeze or Duplicate in the menu; tab-focused's frozen test unchanged.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/tab-actions.ts",
@@ -23341,7 +23341,7 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-04T03:18:59Z",
-      "updated_at": "2026-12-04T03:36:00Z",
+      "updated_at": "2026-12-04T06:49:54Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -23367,15 +23367,35 @@
         }
       ],
       "review_requested_at": "2026-12-04T03:36:00Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-04T03:36:00Z",
           "kind": "review",
           "text": "CR-270: Project-focused: roughly one tab per project, no pinning or freezing",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-04T06:49:34Z",
+          "kind": "note",
+          "text": "Approved: in CR-270 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-04T06:49:54Z",
+          "kind": "outcome",
+          "text": "Approved on CR-270: project-focused keeps roughly one tab per project (a project’s tab reused for links, ⌘-click, deep links), with no pinning, freezing or duplicating; the designs aligned.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-04T03:36:00Z",
+          "to": "2026-12-04T06:49:34Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-04T06:49:54Z",
+      "completed_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a23f28-a743-761a-9da5-825385747ff7",
