@@ -1810,7 +1810,8 @@
         "id": "Multi-user Workflows",
         "state": "planned",
         "goal": "Several people, each with their own agents, on one project (docs/multi-user-design.md)",
-        "due": "2026-12-13"
+        "due": "2026-12-13",
+        "release": "0.49.0"
       },
       {
         "id": "Mobile Apps",
@@ -2164,6 +2165,10 @@
           "url": "https://github.com/solo-swe/agentic-task-manager/pull/71"
         },
         "released_at": "2026-12-01T23:08:58Z"
+      },
+      {
+        "id": "0.49.0",
+        "state": "planned"
       }
     ],
     "migrations": [
@@ -2243,7 +2248,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 896,
+    "next_number": 899,
     "review": "async"
   },
   "tasks": [
@@ -21318,6 +21323,135 @@
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
       },
       "merged_at": "2026-12-04T10:05:59Z"
+    },
+    {
+      "id": "01a243ce-6167-75c5-9799-c1df8a6c6909",
+      "name": "Upgrade CompMD to its newest release (0.16.0)",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "compmd",
+        "deps"
+      ],
+      "description": "atm is on CompMD 0.14.0; take its newest release, as atm always does for CompMD (no waiting period).\n\n## Change\n- `@compmd/processor`, `@compmd/render`, `@compmd/sandbox` and `@compmd/vite` in `dashboard/package.json` to the newest (0.16.0 now), and the `tauri-plugin-compmd` and `compmd-host` crates in `Cargo.toml` with them (they are released together).\n- The bundled packs in `dashboard/compmd.config.json` (`@comp-markdown/mermaid`, `wireframe`, `card`, `columns`) to their newest.\n- Read each release's notes from the published packages (the READMEs in `node_modules`, the crates), never the local CompMD checkout, and fix what 0.15.0 and 0.16.0 change: the sandbox protocol's versions 5 and 6, the basics (`foldable`, `steps`, `tabs`, `tab`, on by default), the license change to Apache 2.0 (`cargo deny`, the About dialog's notices if they list it).\n- `atm docs compmd` (CompMD's guide for agents) refreshed from the new release, where atm ships a copy.\n\n## Tests\nThe unit tests, the e2e suite and `pnpm run size`; the screenshots that change looked at (regenerated in the release task). `cargo test`, `clippy`, `deny`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/package.json",
+        "pnpm-lock.yaml",
+        "dashboard/compmd.config.json",
+        "Cargo.toml",
+        "Cargo.lock"
+      ],
+      "created_at": "2026-12-05T01:25:28Z",
+      "updated_at": "2026-12-05T01:25:46Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Multi-user Workflows",
+          "from": "2026-12-05T01:25:28Z"
+        }
+      ],
+      "sprint": "Multi-user Workflows",
+      "review": "async",
+      "number": 896,
+      "components": [
+        "dashboard"
+      ]
+    },
+    {
+      "id": "01a243ce-6167-75c5-9799-c1e05efbe36d",
+      "name": "A document renders whatever it imports: CompMD's basics, any pack, from the registry when atm doesn't bundle it",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "documents",
+        "compmd"
+      ],
+      "description": "A CompMD document that uses tabs (a cblo site's pages) shows no tabs in atm, and a document importing a pack atm doesn't bundle shows fallbacks. atm limits CompMD where CompMD doesn't: a document should render whatever it imports, with nothing to do on atm's side.\n\n## Change\n- **The basics** (`foldable`, `steps`, `tabs`, `tab`): on, CompMD's default since 0.15.0 (`basics` left at `true`).\n- **`imports: \"any\"`** in `dashboard/compmd.config.json` (atm has `listed`).\n- **Packs from the registry:** `registries` (`\"*\": \"https://registry.npmjs.org/\"`) with `fetch: \"host\"`, and `@compmd/registry`'s `resolvePacks` before a text is processed, in the document viewer and for task text; `maxPackSize` at CompMD's default.\n- **The registry proxy** at `compmd/registry/`, so npm never learns about readers: served by `atm serve` (atm-api, with `compmd-host` if it offers it, otherwise `registryProxy`'s behavior) and by the app (`tauri-plugin-compmd`, or the app's own handler).\n- `@comp-markdown/mermaid` and `wireframe` stay bundled and ambient: designs use them without importing.\n- `docs/compmd-viewer-design.md` says so.\n\n## Security\nA new entry point (a route that fetches from npm on a document's behalf): `docs/security-architecture.md` (I11, I13 and the threat model), the proxy's limits (the registries named, the size cap, packs in the strict sandbox).\n\n## Tests\nA document with tabs renders tabs (the cblo case); a document importing a pack atm doesn't install renders it through the proxy (a fake registry in the tests); offline or refused, its fallback text shows; the proxy's own unit tests (atm-api) and the app's.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a243ce-6167-75c5-9799-c1df8a6c6909"
+      ],
+      "files": [
+        "dashboard/compmd.config.json",
+        "dashboard/package.json",
+        "dashboard/src/lib/compmd.ts",
+        "crates/atm-api/src/assets.rs",
+        "docs/compmd-viewer-design.md",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-05T01:25:28Z",
+      "updated_at": "2026-12-05T01:25:47Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Multi-user Workflows",
+          "from": "2026-12-05T01:25:28Z"
+        }
+      ],
+      "sprint": "Multi-user Workflows",
+      "review": "async",
+      "number": 897,
+      "from": [
+        "IN-30"
+      ],
+      "components": [
+        "dashboard",
+        "docs"
+      ]
+    },
+    {
+      "id": "01a243ce-6167-75c5-9799-c1e1a72fd4ec",
+      "name": "Images load as they are, in documents and in task text",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "documents",
+        "compmd"
+      ],
+      "description": "atm shows a document's images as their alt text unless they are relative. A document's images load when it is opened, as in any document viewer or editor, and task text's too.\n\n## Change\n- CompMD's `origins: \"any\"` for the document viewer and for task text.\n- `safeTree` (`dashboard/src/lib/compmd.ts`) stops replacing remote images (Markdown's, references', raw `<img>`) with their text; relative ones keep resolving to the files route.\n- The page's Content-Security-Policy (`atm serve`'s, the app's, the dev server's in `build/security-headers.ts`) lets them load (`img-src` with `https:`).\n- Images inside a pack's components (`card`, `gallery`) load too.\n- `docs/compmd-viewer-design.md` (V5) and the task-text rules (`atm docs tasks`, the create-tasks skill's line on images) say so.\n\n## Security\n`docs/security-architecture.md`: the change to the page's policy and what an image request tells a remote site; the skills' and `docs/agent/` wording changes, so the agent sandbox review (§3.3).\n\n## Tests\nEach case renders its image: a relative image, a remote `https:` one, a reference, raw `<img>`, one in a pack's component; in a document and in a task's description. The CSP tests.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a243ce-6167-75c5-9799-c1df8a6c6909"
+      ],
+      "files": [
+        "dashboard/src/lib/compmd.ts",
+        "dashboard/build/security-headers.ts",
+        "crates/atm-api/src",
+        "app/src-tauri",
+        "docs/compmd-viewer-design.md",
+        "docs/security-architecture.md",
+        "docs/agent/tasks.md"
+      ],
+      "created_at": "2026-12-05T01:25:28Z",
+      "updated_at": "2026-12-05T01:25:47Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Multi-user Workflows",
+          "from": "2026-12-05T01:25:28Z"
+        }
+      ],
+      "sprint": "Multi-user Workflows",
+      "review": "async",
+      "number": 898,
+      "from": [
+        "IN-31"
+      ],
+      "components": [
+        "dashboard",
+        "docs"
+      ]
     }
   ]
 }

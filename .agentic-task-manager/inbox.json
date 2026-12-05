@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 30,
+  "next": 32,
   "items": [
     {
       "id": "IN-1",
@@ -442,6 +442,50 @@
         "ATM-890"
       ],
       "decided_at": "2026-12-03T17:00:34Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-30",
+      "text": "Why is ATM docs, not able to display components? We shouldn't need to do anything on ATM end to support any existing documents, yet I am trying to read a cblo website where they are using compmd tabs and I don't see any tabs rendered there.",
+      "state": "injected",
+      "created_at": "2026-12-05T00:11:13Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-05T01:25:41Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-05T01:25:41Z",
+          "body": "Became ATM-897, after ATM-896 (upgrading CompMD). Tabs come with CompMD 0.15.0's basics, which atm didn't have yet, and atm limited documents to its listed packs. Decided: a document renders whatever it imports, from the registry when atm doesn't bundle the pack; mermaid and wireframe stay bundled."
+        }
+      ],
+      "tasks": [
+        "ATM-897"
+      ],
+      "decided_at": "2026-12-05T01:25:41Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-31",
+      "text": "ATM doesn't render images in the documents",
+      "state": "injected",
+      "created_at": "2026-12-05T00:19:43Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-05T01:25:42Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-05T01:25:42Z",
+          "body": "Became ATM-898, after ATM-896 (upgrading CompMD). atm showed every image that isn't relative as its alt text. Decided: images load as they are, in documents and in task text."
+        }
+      ],
+      "tasks": [
+        "ATM-898"
+      ],
+      "decided_at": "2026-12-05T01:25:42Z",
       "decided_by": "claude:c8e6a7cf"
     }
   ]
