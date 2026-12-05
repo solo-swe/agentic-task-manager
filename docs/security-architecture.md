@@ -1504,6 +1504,23 @@ Emacs, Helix), which atm doesn't ship. At atm's boundary nothing changes:
 - `minimumReleaseAgeExclude` names the 0.14.0 packages, released today by CompMD's author.
 - **CompMD's guide for agents** is its `spec/llms.txt` at `v0.14.0` (commit `e492be791bbc`), unchanged since `v0.10.0`.
 
+**CompMD 0.16.0 (ATM-896).** The four `@compmd/*` packages at 0.16.0 (`@compmd/host` and `@compmd/registry` with
+them), the crates at `=0.16.0` (`compmd-pack` with them), and the bundled packs at their newest: Mermaid and wireframe
+0.4.0, card and columns 0.3.0. One package added: `@compmd/textmate` 0.4.0, CompMD's own grammar for highlighting its
+Markdown, with no dependencies. From 0.15.0 CompMD is under the Apache License 2.0 (MIT before), which `deny.toml`
+allows. At atm's boundary:
+- **The serving contract and the plugin:** `compmd-host`'s and `tauri-plugin-compmd`'s code is unchanged since 0.14.0
+  (only their versions and licenses); the routes, the registry client and I26 are as before.
+- **The frames:** they speak the sandbox's protocol version 6. A framed component's error after it drew is reported
+  (W118); CompMD's own grammar highlights Markdown and CompMD blocks. The frames' policies are as before.
+- **The basics** (`@compmd/basics`: `foldable`, `steps`, `tabs`, `tab`), the sandbox's own components, built into the
+  processor, which every document now gets without importing them (`@compmd/vite`'s `basics`, on by default). They
+  are trusted, as the sandbox ships them, and take only a document's params; they reach nothing outside the page.
+- **The policy:** `imports: "listed"` and the packs strict, as before (ATM-897 changes that).
+- `minimumReleaseAgeExclude` names `@compmd/*` and `@comp-markdown/*` whole: CompMD is taken at its newest release,
+  always, as its author is atm's.
+- **CompMD's guide for agents** is its `spec/llms.txt` at `v0.16.0` (commit `c347c3e95a74`), unchanged since `v0.10.0`.
+
 **Three more bundled packs (ATM-791).** `@comp-markdown/wireframe` 0.1.1, `@comp-markdown/card` and
 `@comp-markdown/columns` 0.1.0 join Mermaid in `dashboard/compmd.config.json`: pinned exactly from the lockfile, ambient,
 strict (the default level; `imports: "listed"` unchanged, so text still imports nothing else). Packs' own release

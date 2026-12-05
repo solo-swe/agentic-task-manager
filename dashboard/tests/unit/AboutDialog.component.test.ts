@@ -39,9 +39,10 @@ describe('AboutDialog', () => {
     dashboard.openDialog('about');
     flushSync();
     const dialog = screen.getByRole('dialog', { name: 'About' });
-    expect(dialog).toHaveTextContent(`Rendering CompMD ${compmdVersion} (MIT)`);
+    // Apache 2.0 from CompMD 0.15.0 (ATM-896)
+    expect(dialog).toHaveTextContent(`Rendering CompMD ${compmdVersion} (Apache-2.0)`);
     expect(document.querySelector('#about-compmd')).toHaveTextContent(
-      new RegExp(`^CompMD ${compmdVersion} \\(MIT\\)$`),
+      new RegExp(`^CompMD ${compmdVersion} \\(Apache-2\\.0\\)$`),
     );
     const link = screen.getByRole('link', { name: 'CompMD' });
     expect(link).toHaveAttribute('href', 'https://compmd.dev/');

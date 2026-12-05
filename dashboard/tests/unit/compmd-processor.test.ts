@@ -163,7 +163,11 @@ describe('task text through the real processor', () => {
     '@comp-markdown/columns',
   ];
 
-  it('only the task is host data, no origin is allowed, and only the listed packs, strict, ambient', () => {
+  // CompMD's basics (foldable, steps, tabs, tab), which every document gets without importing them (CompMD 0.15.0,
+  // ATM-896): the sandbox's own components, trusted
+  const BASICS = '@compmd/basics';
+
+  it('only the task is host data, no origin is allowed, and only the listed packs, strict, ambient, with the basics', () => {
     const request = requestFor('');
     expect(Object.keys(request.host)).toEqual(['task']);
     expect(request.allowedOrigins).toEqual([]);
@@ -172,7 +176,21 @@ describe('task text through the real processor', () => {
       packs: Object.fromEntries(BUNDLED.map((pack) => [pack, { level: 'strict' }])),
     });
     expect(Object.keys((request.policy as { packs: object }).packs).sort()).toEqual([...BUNDLED].sort());
-    expect([...(request.ambient ?? [])].sort()).toEqual([...BUNDLED].sort());
+    expect([...(request.ambient ?? [])].sort()).toEqual([...BUNDLED, BASICS].sort());
+  });
+
+  it('tabs render from the basics without importing them (ATM-896)', () => {
+    const document = new OpenDocument(
+      requestFor('::: tabs\n::: tab {label=One}\nfirst\n::: /tab\n::: tab {label=Two}\nsecond\n::: /tab\n::: /tabs\n'),
+    );
+    try {
+      expect(document.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+      expect(document.components.map((c) => (c as { name: string }).name)).toEqual(
+        expect.arrayContaining(['tabs', 'tab']),
+      );
+    } finally {
+      document.free();
+    }
   });
 
   it('a wireframe block is the ambient wireframe pack’s component: a strict built module (ATM-791)', () => {

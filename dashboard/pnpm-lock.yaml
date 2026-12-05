@@ -171,29 +171,29 @@ importers:
   .:
     devDependencies:
       '@comp-markdown/card':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.3.0
+        version: 0.3.0
       '@comp-markdown/columns':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.3.0
+        version: 0.3.0
       '@comp-markdown/mermaid':
-        specifier: 0.1.2
-        version: 0.1.2
+        specifier: 0.4.0
+        version: 0.4.0
       '@comp-markdown/wireframe':
-        specifier: 0.1.1
-        version: 0.1.1
+        specifier: 0.4.0
+        version: 0.4.0
       '@compmd/processor':
-        specifier: 0.14.0
-        version: 0.14.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+        specifier: 0.16.0
+        version: 0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
       '@compmd/render':
-        specifier: 0.14.0
-        version: 0.14.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+        specifier: 0.16.0
+        version: 0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
       '@compmd/sandbox':
-        specifier: 0.14.0
-        version: 0.14.0(@compmd/processor@0.14.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
+        specifier: 0.16.0
+        version: 0.16.0(@compmd/processor@0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
       '@compmd/vite':
-        specifier: 0.14.0
-        version: 0.14.0(@typescript-eslint/types@8.72.1)(svelte@5.57.3(@typescript-eslint/types@8.72.1))(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
+        specifier: 0.16.0
+        version: 0.16.0(@typescript-eslint/types@8.72.1)(svelte@5.57.3(@typescript-eslint/types@8.72.1))(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
       '@dagrejs/dagre':
         specifier: ^3.1.3
         version: 3.1.3
@@ -319,31 +319,31 @@ packages:
   '@cacheable/utils@2.5.0':
     resolution: {integrity: sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA==}
 
-  '@comp-markdown/card@0.1.0':
-    resolution: {integrity: sha512-rSB80IpxzZSws5JbAN4Qm2Zsft/jZdd6r1V2eTGadan945So8PVxYMnTskBs0bcOxElevocfUHRWx61BWOIzfQ==}
+  '@comp-markdown/card@0.3.0':
+    resolution: {integrity: sha512-gjtC7oJBZeAVm6wjf9KpogrfLIrzBBTL7AUenTMVM/5o2l4qVMRiRjmFvpoIyzsA3a9C6VI9XafYakvYr1GR/w==}
 
-  '@comp-markdown/columns@0.1.0':
-    resolution: {integrity: sha512-5Gw1IgAlDwhX4ATkO1X1jmqYjseH78ex2sSkp8D/HcgBZqqM7edGPLuNQr3cv42Ru2uvzaht1XmpPJ6PqlPQsw==}
+  '@comp-markdown/columns@0.3.0':
+    resolution: {integrity: sha512-WuXvwT5/xuaGW8pm2cEiy29+G8tCPuydc0INoJ0Z+0xsnxNuK4ECbhEdZBOP9gSLRzd85XIXw5jo9gpQZ6i2ww==}
 
-  '@comp-markdown/mermaid@0.1.2':
-    resolution: {integrity: sha512-FpJgzLz4AtA9Ty1ZORW6p1IcjtMgoEE/hoj9O2Nh9/Oa3wXd/6B1CcgkMxgZUZIHxTU/JFC6C7VjLU8vawUYtQ==}
+  '@comp-markdown/mermaid@0.4.0':
+    resolution: {integrity: sha512-GG5Hx56g+zqHdTE9D4nFJkaBBg3DQjrfgnlTcRmiK61uRyuc2+KP4uytT0oDQG54OyebYbZjnRLTHbvaHgjA4Q==}
 
-  '@comp-markdown/wireframe@0.1.1':
-    resolution: {integrity: sha512-bEi+9uw9FAhwFUjg76PkT6Evv65Kh1lTkenv41XyEtmRhYdv/wrY+1PrlkaH+6lMsRWGIW/3bxyY2i6DxL++nA==}
+  '@comp-markdown/wireframe@0.4.0':
+    resolution: {integrity: sha512-I0zNCTaxbCi9t/ecWT0N7J3TqMvEZEPcE7gTg+r4+Tb9cdiAkKSEvFkz7qJfqro+hGUuCac9d17Dnv0QgLRHxA==}
 
-  '@compmd/host@0.14.0':
-    resolution: {integrity: sha512-Pj2dFCDw8wAqyKEnmc18nk536q/qzGK4l/+cYgzFPpfDGv0zNQDf5PC1580IQA8NBFHsuU6hMxhV84uX8C2wDQ==}
+  '@compmd/host@0.16.0':
+    resolution: {integrity: sha512-a0n8PVjgBlcYl5rPUnP/15F/GNLqkvNyocUpN8pVdWW/to6TljbNjo78UPdiepPqDZQRwIGuLK7m9CtC/9opaA==}
 
-  '@compmd/processor@0.14.0':
-    resolution: {integrity: sha512-9tkBAK3YH5/WtX0tqXaeHc9Uuz31RozR0JYC2LYrZgIn2hFdRmLj95c//HgSYAc2AT0eH8sWJxGFReNg3B8mdQ==}
+  '@compmd/processor@0.16.0':
+    resolution: {integrity: sha512-0DRdn/MjrCAMU9d9x0FlxwyhdS3jekKEDtTvwTQ4y00L9JZ4d3ZRNFRHNt6JBF0XB6eXyQXGJ2IXoUjRFjI32Q==}
 
-  '@compmd/registry@0.14.0':
-    resolution: {integrity: sha512-3xplYnWylJNW9QviyGWKPZy1W/6MP1+OlZIqCH0dIIL87mjS/otQeB03DQ71XvtVmy5mYB6WvnTnJI6xji0zEg==}
+  '@compmd/registry@0.16.0':
+    resolution: {integrity: sha512-DQHKFvwdAYpmgFu/VOabTyFmBIe4uKfnf8xz0nqY6qT8WJSVREEEIEOvewiYWfhxSoMCQ5VO4rgJzQ6WsxXuiA==}
     peerDependencies:
-      '@compmd/processor': ^0.14.0
+      '@compmd/processor': ^0.16.0
 
-  '@compmd/render@0.14.0':
-    resolution: {integrity: sha512-u4In9fMyUjH27dm2uZusZCQ6QsMP8YIFfNu/x1zNTqRSyL2ObW/iJnUB6LKOPzlsklxnER4Rkk6GrrRas2pRAg==}
+  '@compmd/render@0.16.0':
+    resolution: {integrity: sha512-pH+MQHXxTpXV2uQt55YRcyIWl2ZgvkhLigFWNTvnmveT4g4nnU6rfPoIqxhbHmT0+rLi8iw1G2eFVGcJM7PY6A==}
     peerDependencies:
       react: ^19
       react-dom: ^19
@@ -356,17 +356,20 @@ packages:
       svelte:
         optional: true
 
-  '@compmd/sandbox@0.14.0':
-    resolution: {integrity: sha512-wQQIIssPmJsB2qNAVaxA5ZUzAFkbGABjef+xkKOOaLrtqKv4kQ2BbrxSflhx7HIIAXQ0WIt7jQNg8rCpZahzsw==}
+  '@compmd/sandbox@0.16.0':
+    resolution: {integrity: sha512-B0IGfraV7Iw/CQUcL/1QOr7cDRlaNCOOjcqFUK+1DPJksw+1WKDSFxAKeP/xVIMhWwjyRRum6HknVdWJgeeMLw==}
     peerDependencies:
-      '@compmd/processor': ^0.14.0
+      '@compmd/processor': ^0.16.0
       vite: '>=8'
     peerDependenciesMeta:
       vite:
         optional: true
 
-  '@compmd/vite@0.14.0':
-    resolution: {integrity: sha512-jaLSVgpKFjAd+a/82E5NykY8vszQFxmVOSBJAIX2GuRSSzjEnOCurMzB0Ak2O6uIGBh2nYWnkWQ2aN4u6B6kkA==}
+  '@compmd/textmate@0.4.0':
+    resolution: {integrity: sha512-YVadKfE3465IWW+Hl2OL1t/rdh56Ih3mwy43qBSICPYfEa0Qxb1GlForJP2XFYgX0oZRmoz81lFw1Q7wvk7R2w==}
+
+  '@compmd/vite@0.16.0':
+    resolution: {integrity: sha512-IEVFYcOwiLpLHD23rqFSGumK7WJibZ7uBkVZx64HtZw5DTUBcuW7S7LJQnHIcDHyZnMNWMqHbvIz1JhmEp6D5w==}
     peerDependencies:
       react: ^19
       react-dom: ^19
@@ -2138,41 +2141,42 @@ snapshots:
       hashery: 1.5.1
       keyv: 5.6.0
 
-  '@comp-markdown/card@0.1.0': {}
+  '@comp-markdown/card@0.3.0': {}
 
-  '@comp-markdown/columns@0.1.0': {}
+  '@comp-markdown/columns@0.3.0': {}
 
-  '@comp-markdown/mermaid@0.1.2': {}
+  '@comp-markdown/mermaid@0.4.0': {}
 
-  '@comp-markdown/wireframe@0.1.1': {}
+  '@comp-markdown/wireframe@0.4.0': {}
 
-  '@compmd/host@0.14.0': {}
+  '@compmd/host@0.16.0': {}
 
-  '@compmd/processor@0.14.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))':
+  '@compmd/processor@0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))':
     dependencies:
-      '@compmd/render': 0.14.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+      '@compmd/render': 0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
     transitivePeerDependencies:
       - react
       - react-dom
       - svelte
 
-  '@compmd/registry@0.14.0(@compmd/processor@0.14.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))':
+  '@compmd/registry@0.16.0(@compmd/processor@0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))':
     dependencies:
-      '@compmd/host': 0.14.0
-      '@compmd/processor': 0.14.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+      '@compmd/host': 0.16.0
+      '@compmd/processor': 0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
 
-  '@compmd/render@0.14.0(svelte@5.57.2(@typescript-eslint/types@8.72.1))':
+  '@compmd/render@0.16.0(svelte@5.57.2(@typescript-eslint/types@8.72.1))':
     optionalDependencies:
       svelte: 5.57.2(@typescript-eslint/types@8.72.1)
 
-  '@compmd/render@0.14.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))':
+  '@compmd/render@0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))':
     optionalDependencies:
       svelte: 5.57.3(@typescript-eslint/types@8.72.1)
 
-  '@compmd/sandbox@0.14.0(@compmd/processor@0.14.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))':
+  '@compmd/sandbox@0.16.0(@compmd/processor@0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))':
     dependencies:
-      '@compmd/processor': 0.14.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
-      '@compmd/render': 0.14.0(svelte@5.57.2(@typescript-eslint/types@8.72.1))
+      '@compmd/processor': 0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+      '@compmd/render': 0.16.0(svelte@5.57.2(@typescript-eslint/types@8.72.1))
+      '@compmd/textmate': 0.4.0
       '@shikijs/core': 4.5.0
       '@shikijs/engine-javascript': 4.5.0
       '@shikijs/engine-oniguruma': 4.5.0
@@ -2189,13 +2193,15 @@ snapshots:
       - react
       - react-dom
 
-  '@compmd/vite@0.14.0(@typescript-eslint/types@8.72.1)(svelte@5.57.3(@typescript-eslint/types@8.72.1))(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))':
+  '@compmd/textmate@0.4.0': {}
+
+  '@compmd/vite@0.16.0(@typescript-eslint/types@8.72.1)(svelte@5.57.3(@typescript-eslint/types@8.72.1))(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))':
     dependencies:
-      '@compmd/host': 0.14.0
-      '@compmd/processor': 0.14.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
-      '@compmd/registry': 0.14.0(@compmd/processor@0.14.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))
-      '@compmd/render': 0.14.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
-      '@compmd/sandbox': 0.14.0(@compmd/processor@0.14.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
+      '@compmd/host': 0.16.0
+      '@compmd/processor': 0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+      '@compmd/registry': 0.16.0(@compmd/processor@0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))
+      '@compmd/render': 0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+      '@compmd/sandbox': 0.16.0(@compmd/processor@0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
       semver: 7.8.5
       vite: 8.3.5(@types/node@26.6.6)(yaml@2.9.1)
       yaml: 2.9.1

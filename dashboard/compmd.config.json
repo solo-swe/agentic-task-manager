@@ -1,10 +1,10 @@
 {
   "$schema": "./node_modules/@compmd/vite/compmd.config.schema.json",
   "packs": {
-    "@comp-markdown/mermaid": { "version": "0.1.2", "ambient": true },
-    "@comp-markdown/wireframe": { "version": "0.1.1", "ambient": true },
-    "@comp-markdown/card": { "version": "0.1.0", "ambient": true },
-    "@comp-markdown/columns": { "version": "0.1.0", "ambient": true }
+    "@comp-markdown/mermaid": { "version": "0.4.0", "ambient": true },
+    "@comp-markdown/wireframe": { "version": "0.4.0", "ambient": true },
+    "@comp-markdown/card": { "version": "0.3.0", "ambient": true },
+    "@comp-markdown/columns": { "version": "0.3.0", "ambient": true }
   },
   "imports": "listed"
 }

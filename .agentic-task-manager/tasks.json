@@ -21337,7 +21337,7 @@
       "description": "atm is on CompMD 0.14.0; take its newest release, as atm always does for CompMD (no waiting period).\n\n## Change\n- `@compmd/processor`, `@compmd/render`, `@compmd/sandbox` and `@compmd/vite` in `dashboard/package.json` to the newest (0.16.0 now), and the `tauri-plugin-compmd` and `compmd-host` crates in `Cargo.toml` with them (they are released together).\n- The bundled packs in `dashboard/compmd.config.json` (`@comp-markdown/mermaid`, `wireframe`, `card`, `columns`) to their newest.\n- Read each release's notes from the published packages (the READMEs in `node_modules`, the crates), never the local CompMD checkout, and fix what 0.15.0 and 0.16.0 change: the sandbox protocol's versions 5 and 6, the basics (`foldable`, `steps`, `tabs`, `tab`, on by default), the license change to Apache 2.0 (`cargo deny`, the About dialog's notices if they list it).\n- `atm docs compmd` (CompMD's guide for agents) refreshed from the new release, where atm ships a copy.\n\n## Tests\nThe unit tests, the e2e suite and `pnpm run size`; the screenshots that change looked at (regenerated in the release task). `cargo test`, `clippy`, `deny`.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/package.json",
@@ -21347,7 +21347,7 @@
         "Cargo.lock"
       ],
       "created_at": "2026-12-05T01:25:28Z",
-      "updated_at": "2026-12-05T01:25:46Z",
+      "updated_at": "2026-12-05T04:52:09Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21361,7 +21361,9 @@
       "number": 896,
       "components": [
         "dashboard"
-      ]
+      ],
+      "started_at": "2026-12-05T04:52:09Z",
+      "started_by": "claude:c8e6a7cf"
     },
     {
       "id": "01a243ce-6167-75c5-9799-c1e05efbe36d",

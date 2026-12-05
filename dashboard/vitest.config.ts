@@ -30,6 +30,9 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['tests/unit/**/*.test.ts'],
     setupFiles: ['tests/unit/setup.ts'],
+    // CompMD's sandbox imports its grammar, @compmd/textmate's JSON, with `with { type: "json" }` (CompMD 0.16.0),
+    // which Vitest's module runner drops on the way to Node: both go through Vite instead, as in the build
+    server: { deps: { inline: [/@compmd[+/]sandbox/, /@compmd[+/]textmate/] } },
     coverage: {
       provider: 'v8',
       include: ['src/lib/**'],
