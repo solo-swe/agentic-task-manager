@@ -17625,10 +17625,11 @@
       "status": "in_review",
       "dependencies": [],
       "files": [
-        "docs/multi-user-design.md"
+        "docs/adr/ADR-011-supported-multi-user-workflows.md",
+        "docs/adr/ADR-012-atm-changes-for-multi-user-workflows.md"
       ],
       "created_at": "2026-12-02T00:37:06Z",
-      "updated_at": "2026-12-04T10:07:20Z",
+      "updated_at": "2026-12-05T07:13:06Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -17647,7 +17648,7 @@
       "number": 838,
       "started_at": "2026-12-02T01:03:00Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "465060ca40d7d7d98801bd1294781924d894b8d0",
+      "commit": "b3947df9e0f23850ae89bc6a91fa758059c18ebd",
       "code_reviews": [
         {
           "id": "01a23448-ec56-705f-8df8-6d87b47ee0fb",
