@@ -38,14 +38,15 @@ flowchart LR
   S --> L2[Bob's agents loop over Bob's tasks]
   L1 --> R[Review]
   L2 --> R
-  R --> C[Close the sprint together]
+  R --> C[One person closes the sprint for the team]
 ```
 
 - **W1.1** A task can be assigned to a person at planning, and reassigned later by a person.
 - **W1.2** A person's loop takes only their own tasks, and unassigned ones only if they say so; an unassigned task
   their loop starts is assigned to them first, so it is theirs before any work begins.
 - **W1.3** The dashboard toggles between the whole sprint and one person's view of it (their tasks only).
-- **W1.4** The sprint's progress, review and close stay the team's: one report for all.
+- **W1.4** The sprint's progress and report stay the team's: one report for all. The team may go through it together,
+  but one person closes it (they ask their agent, as today), for everyone: any member of the team, or a maintainer.
 
 ### W2. Individual-owned sprints
 
