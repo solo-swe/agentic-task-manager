@@ -17629,7 +17629,7 @@
         "docs/adr/ADR-012-atm-changes-for-multi-user-workflows.md"
       ],
       "created_at": "2026-12-02T00:37:06Z",
-      "updated_at": "2026-12-05T07:13:07Z",
+      "updated_at": "2026-12-05T07:27:03Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -17648,7 +17648,7 @@
       "number": 838,
       "started_at": "2026-12-02T01:03:00Z",
       "started_by": "claude:c8e6a7cf",
-      "commit": "2ec1aee8d73ea1ae12d60748f49bfa4322ec6979",
+      "commit": "8a1bec0798317473524c13e49ae8209b4cf668cf",
       "code_reviews": [
         {
           "id": "01a23448-ec56-705f-8df8-6d87b47ee0fb",

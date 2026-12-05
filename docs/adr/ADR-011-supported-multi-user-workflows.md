@@ -36,7 +36,7 @@ flowchart LR
   A --> S[Start the sprint]
   S --> L1[Ada's agents loop over Ada's tasks]
   S --> L2[Bob's agents loop over Bob's tasks]
-  L1 --> R[Reviews by named people]
+  L1 --> R[Review]
   L2 --> R
   R --> C[Close the sprint together]
 ```
