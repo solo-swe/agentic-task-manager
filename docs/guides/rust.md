@@ -31,6 +31,19 @@ Written in American English, atm's output, names and comments alike: `labeled`, 
 - **Visibility:** `pub` only for the crate's API; `pub(crate)` for the rest.
 - **IDs are newtypes** (`TaskId`, `SprintId`, `ProjectId`, …), never bare `String` in APIs.
 
+## Naming and types
+
+The rules in [AGENTS.md](../../AGENTS.md) (Naming and types), as they apply in Rust:
+
+- **Structs, enums, associated types and type aliases are concrete nouns:** what the data is, never what
+  happened to it. `ExecutionReport`, not `Ran`; `SearchMatch`, not `Found`; `VerifiedPayload`, not `Validated`.
+- **A newtype wraps a domain value** (an ID, a path, a version), never a `bool` or a status flag:
+  `struct Ran(bool)` is written as a `Result`, an `Option`, or an enum that names the outcomes
+  (`enum TaskOutcome { Completed, Skipped }`). A function that "did or didn't" returns that, not a wrapper.
+- **Typestate is the one place for a past participle:** a zero-sized marker used only as a generic parameter
+  (`struct Authenticated;` in `Connection<Authenticated>`), never a field, a value or a return type on its own.
+- **Doc comments don't restate the name** (`/// Represents a seen item`): see Documentation.
+
 ## Dependencies
 
 - **Ask first.** A new dependency is proposed to the user with the reason and the alternatives before it is added.
@@ -67,7 +80,10 @@ Written in American English, atm's output, names and comments alike: `labeled`, 
 
 ## Documentation
 
-- Every public item gets a `///` doc comment: what it does, and its arguments where not obvious.
+- Every public item gets a `///` doc comment: what it does, and its arguments where not obvious. It never restates
+  the item's name as a sentence (`/// Represents a task outcome` on `TaskOutcome`): it says the domain invariant, the
+  lifecycle constraint or the non-obvious behavior the name can't. When the name says it all, say what a caller
+  must know about it instead (when it is made, what it guarantees, what it refuses).
 - Public functions that can fail have an `# Errors` section; key APIs have a runnable `# Examples` doctest.
 - Each crate's `lib.rs` starts with a `//!` summary pointing to its design documents.
 - No other comments unless the code can't say it: a non-obvious reason, an invariant or a link to a decision.

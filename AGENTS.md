@@ -37,6 +37,21 @@ gray, canceled; ATM-824). `dashboard/tests/unit/american-english.test.ts` fails 
   (atm) and [Tauri](docs/guides/tauri.md) (the atm app). Where the code doesn't follow a guide yet, a task says so;
   follow the guide in new code
 
+## Naming and types
+These hold in every language here (Rust, TypeScript, Svelte); the guides say how each applies them.
+- **Types are concrete nouns.** Name a struct, class, interface, enum or type alias after **what the data is** (a
+  domain entity or an artifact), never after **what happened to it** (a past participle or a verb): `VisitedSet`, not
+  `Seen`; `ExecutionReport`, not `Ran`; `Ast`, not `Parsed`; `VerifiedPayload`, not `Validated`; `BatchSummary`, not
+  `Processed`; `SearchMatch`, not `Found`.
+- **No state-wrapper newtypes.** Never wrap a boolean or a simple status flag in a type named after an adjective
+  (`struct Ran(bool)`). Use the language's own constructs (`Result`, `Option`, `T | null`) or a domain enum that names
+  the outcomes (`enum TaskOutcome { Completed, Skipped }`).
+- **Past participles only for typestate markers:** zero-sized marker types used only as generic parameters in a
+  typestate pattern (`Connection<Authenticated>`), never as data containers or return types.
+- **No tautological doc comments.** A comment that restates the type's name as a sentence (`/// Represents a seen
+  item` on `struct Seen`) is not written. A doc comment says what the name can't: a domain invariant, a lifecycle
+  constraint, non-obvious behavior.
+
 ## Security
 `docs/security-architecture.md` holds the threat model and the invariants every change keeps, each with its check.
 
