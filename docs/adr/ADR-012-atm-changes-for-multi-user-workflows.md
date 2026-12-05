@@ -96,7 +96,8 @@ How the workflows fall out of it:
 
 - `atm task edit <id> --assign <person> | --unassign`, `--add-helper`, `--remove-helper`; the dashboard's card menu
   and task page. An agent assigns only its own person, and only when the person asks in the conversation.
-- **Starting an unassigned task assigns it** to the starter's person (W4.1), so the start travels to other machines
+- **Starting an unassigned task assigns it** to the starter's person, before the work begins, in every workflow (W1.2,
+  W4.1): `atm task state … in_progress` and `atm loop next --claim` write the assignment with the start, so the start travels to other machines
   (§5.2).
 - A loop takes, in order: mine and assigned to me; then mine and unassigned, **only with `--unassigned`** in a sprint
   that has assignments (W1, W3), always in one that has none (W2, W4). It never takes another person's task: `atm task

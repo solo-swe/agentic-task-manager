@@ -42,7 +42,8 @@ flowchart LR
 ```
 
 - **W1.1** A task can be assigned to a person at planning, and reassigned later by a person.
-- **W1.2** A person's loop takes only their own tasks, and unassigned ones only if they say so.
+- **W1.2** A person's loop takes only their own tasks, and unassigned ones only if they say so; an unassigned task
+  their loop starts is assigned to them first, so it is theirs before any work begins.
 - **W1.3** The dashboard toggles between the whole sprint and one person's view of it (their tasks only).
 - **W1.4** The sprint's progress, review and close stay the team's: one report for all.
 
