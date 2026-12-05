@@ -72,8 +72,8 @@ const SCRIPT_FOLDERS: &str = "atm://localhost/assets/compmd/ http://atm.localhos
                                   compmd://localhost/frames/ http://compmd.localhost/frames/";
 
 /// I26 (T-461): the window's CSP is the dashboard server's (I13): no remote, inline or evaluated script, frames only
-/// `CompMD`'s, images only the app's own or `data:`, connections only to Tauri's IPC and `CompMD`'s files; no
-/// global Tauri object
+/// `CompMD`'s, images the app's own, `data:` and a document's from the web (`CompMD`'s image gate decides which show),
+/// connections only to Tauri's IPC and `CompMD`'s files; no global Tauri object
 #[test]
 fn the_windows_csp_is_strict() {
     let conf: Value =
@@ -87,7 +87,8 @@ fn the_windows_csp_is_strict() {
         json!(format!("'wasm-unsafe-eval' {SCRIPT_FOLDERS}"))
     );
     assert_eq!(csp["frame-src"], json!(COMPMD_ORIGINS));
-    assert_eq!(csp["img-src"], json!("'self' data:"));
+    // As atm serve's page (atm-common's page_csp)
+    assert_eq!(csp["img-src"], json!("'self' data: blob: https: http:"));
     // Tauri's IPC, CompMD fetching its WebAssembly, the page fetching the packs' modules, the frames' libraries
     assert_eq!(
         csp["connect-src"],

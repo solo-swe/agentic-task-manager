@@ -249,10 +249,11 @@ Rules for task generation:
   relative links to the project's files, below), and
   ` ```mermaid ` code blocks as diagrams, ` ```wireframe ` code blocks as screen sketches, `::: card` and
   `::: columns` (`atm docs packs`); CompMD's own components (`::: row`, `::: grid`, `::: if`, `::: each`,
-  `:value[…]{of=(…)}`), math (`$x^2$`, and `$$…$$` blocks), and code blocks highlighted by their fence's language.
-  Images show only their alt text (except a relative image in a document the viewer opens); raw HTML beyond
-  `details`, `summary`, `kbd`, `sub`, `sup` and `br` shows as text; imports, data files, URLs and components defined in
-  the text don't render (their fallback text shows)
+  `:value[…]{of=(…)}`) and its basics (`::: tabs` with `::: tab {label=…}`, `::: foldable`, `::: steps`), math
+  (`$x^2$`, and `$$…$$` blocks), and code blocks highlighted by their fence's language. Raw HTML is CompMD's own short
+  list; other tags show as text. An image from the web shows once the reader allows its site (CompMD asks them); a
+  relative image shows only in a document the viewer opens. Imports, data files and URLs don't render (their fallback
+  text shows)
 - **The task's own data:** the dashboard puts its own frontmatter in front of every text (never write one: a text
   starting with `---` shows it as text), which gives the text its task as `md.data.task`: its fields and atm's derived
   values (`{{md.data.task.status}}`, `{{md.data.task.kind}}`). A list can't be written with `{{…}}`: use

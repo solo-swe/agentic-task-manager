@@ -12,6 +12,7 @@ import {
   compmdOrigin,
   compmdRequest,
   dashboardAddress,
+  externalLinks,
   frontmatter,
   FRONTMATTER_LINES,
   gutterRows,
@@ -19,9 +20,7 @@ import {
   loadCompmd,
   resetCompmd,
   safeDecode,
-  safeHref,
   sandboxOptions,
-  secureLinks,
   slug,
   taskData,
   taskOfHref,
@@ -151,7 +150,7 @@ describe('what CompMD is given', () => {
     expect(FRONTMATTER_LINES).toBe(3);
   });
 
-  it('the request: @compmd/vite’s (packs, ambient, policy), the text behind the frontmatter, the task, no origins', () => {
+  it('the request: @compmd/vite’s (packs, ambient, policy), the text behind the frontmatter, the task', () => {
     const request = compmdRequest(base, '# Hello', task, new Date('2026-11-03T10:00:00Z'), 'Europe/Berlin');
     expect(request).toEqual({
       ...base,
@@ -159,12 +158,10 @@ describe('what CompMD is given', () => {
       files: { 'task.comp.md': frontmatter() + '# Hello' },
       now: '2026-11-03T10:00:00.000Z',
       tz: 'Europe/Berlin',
-      allowedOrigins: [],
       host: { task: taskData(task) },
     });
-    // The dashboard's parts win over anything a configuration might hold
-    const overridden = compmdRequest({ ...base, allowedOrigins: ['https://x'], host: { y: 1 } } as never, '', task);
-    expect(overridden.allowedOrigins).toEqual([]);
+    // The task's data is the dashboard's to give
+    const overridden = compmdRequest({ ...base, host: { y: 1 } } as never, '', task);
     expect(Object.keys(overridden.host)).toEqual(['task']);
   });
 
@@ -299,16 +296,6 @@ describe('legibleRows', () => {
 });
 
 describe('links', () => {
-  it('only web and mail addresses and anchors in the page are followed', () => {
-    expect(['https://a', 'http://a', 'mailto:a@b', '#x', ' #x'].map(safeHref)).toEqual([true, true, true, true, true]);
-    expect(['data:text/html,x', 'javascript:alert(1)', 'file:///etc', 'docs/a.md'].map(safeHref)).toEqual([
-      false,
-      false,
-      false,
-      false,
-    ]);
-  });
-
   it('a `#` link names a heading by its slug', () => {
     expect(slug('Statuses and kinds!')).toBe('statuses-and-kinds');
     expect(slug('  Running agents in parallel ')).toBe('running-agents-in-parallel');
@@ -319,22 +306,24 @@ describe('the links CompMD renders', () => {
   function rendered(html: string) {
     const root = document.createElement('div');
     root.innerHTML = html;
-    secureLinks(root);
+    externalLinks(root);
     return root;
   }
 
   // ATM-676 (audit D4): an image map's area and a diagram's SVG link are links too
-  it('an area and an SVG link are made safe as a link is: an unsafe one is its text, a web one a new tab', () => {
+  it('an area and an SVG link open in a new tab as a link does', () => {
     const root = rendered(
-      '<map><area id="bad-area" href="javascript:alert(1)"><area id="web-area" href="https://example.com"></map>' +
-        '<svg><a id="bad-svg" href="javascript:alert(1)"><text>x</text></a>' +
-        '<a id="old-svg" xlink:href="https://example.com"><text>y</text></a></svg>',
+      '<map><area id="web-area" href="https://example.com"></map>' +
+        '<svg><a id="old-svg" xlink:href="https://example.com"><text>y</text></a></svg>',
     );
-    expect(root.querySelector('#bad-area')).toBeNull();
-    expect(root.querySelector('#bad-svg')).toBeNull();
-    expect(root.textContent).toContain('x');
     expect(root.querySelector('#web-area')?.getAttribute('target')).toBe('_blank');
     expect(root.querySelector('#old-svg')?.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
+  it('`#` links and links to the dashboard itself stay, to open here', () => {
+    const root = rendered(`<a id="anchor" href="#routes">r</a><a id="here" href="${location.origin}/board">b</a>`);
+    expect(root.querySelector('#anchor')?.hasAttribute('target')).toBe(false);
+    expect(root.querySelector('#here')?.hasAttribute('target')).toBe(false);
   });
 
   it('a task link or anchor with a malformed % is no task and doesn’t throw (ATM-676, audit D9)', () => {
@@ -389,13 +378,5 @@ describe('the links CompMD renders', () => {
     const a = rendered('<a href="#setup">setup</a>').querySelector('a');
     expect(a?.getAttribute('href')).toBe('#setup');
     expect(a?.hasAttribute('target')).toBe(false);
-  });
-
-  it('any other link becomes its text: javascript:, data:, relative paths', () => {
-    const root = rendered(
-      '<a href="javascript:alert(1)">one</a> <a href="data:text/html,x">two</a> <a href="../api/projects">three</a>',
-    );
-    expect(root.querySelectorAll('a')).toHaveLength(0);
-    expect(root.textContent).toBe('one two three');
   });
 });

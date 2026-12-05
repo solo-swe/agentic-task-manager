@@ -60,8 +60,8 @@ describe('CompMd', () => {
   });
 
   // ATM-586: a code review's summary and comments are the project's text: given onopen, their relative links open the
-  // document viewer, as a task's do; without it (Help, What's new) they stay text
-  it('given onopen, a relative link opens its document; without, it stays text', async () => {
+  // document viewer, as a task's do; without it (Help, What's new) they are the links CompMD rendered
+  it('given onopen, a relative link opens its document; without, it is the link CompMD rendered', async () => {
     loadCompmd.mockImplementation(realCompmd);
     const onopen = vi.fn();
     const text = 'See [the design](docs/design.md#routes) and [lines](src/a.rs#L3-L4).';
@@ -75,8 +75,10 @@ describe('CompMd', () => {
     unmount();
     const plain = render(CompMd, { text });
     await vi.waitFor(() => expect(plain.container.querySelector('.compmd')).toHaveAttribute('data-compmd', 'ready'));
-    expect(plain.container.querySelector('a')).toBeNull();
-    expect(plain.container).toHaveTextContent('See the design and lines.');
+    expect([...plain.container.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
+      'docs/design.md#routes',
+      'src/a.rs#L3-L4',
+    ]);
   });
 
   it('when CompMD can’t load, the text shows as written, with a note saying why', async () => {

@@ -149,8 +149,8 @@ pub fn script_hashes(page: &[u8]) -> Vec<String> {
 /// checked Host header): only its own inline scripts run (by `hashes`), and the `CompMD` runtime from the server's asset
 /// folder, which may compile `WebAssembly`; its only frames are the `CompMD` sandbox's frames from there, it talks only to
 /// this server, and no page may frame it (docs/security-architecture.md I12–I13; `dashboard/tests/e2e/csp.mjs`
-/// builds the same policy).
-#[must_use]
+/// builds the same policy). A document's images load from wherever they are, the web's and the `blob:` URLs `CompMD`
+/// shows the images it fetches as (ATM-896): `CompMD`'s image gate, not this policy, decides which show.
 pub fn page_csp(hashes: &[String], origin: &str) -> String {
     let assets = format!("{origin}{COMPMD_ASSETS}");
     let mut scripts = hashes.to_vec();
@@ -161,7 +161,7 @@ pub fn page_csp(hashes: &[String], origin: &str) -> String {
         format!("script-src {}", scripts.join(" ")),
         format!("frame-src {assets}"),
         "style-src 'unsafe-inline'".into(),
-        "img-src 'self' data:".into(),
+        "img-src 'self' data: blob: https: http:".into(),
         "connect-src 'self'".into(),
         "base-uri 'none'".into(),
         "form-action 'none'".into(),

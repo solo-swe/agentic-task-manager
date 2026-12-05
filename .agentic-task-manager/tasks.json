@@ -21347,7 +21347,7 @@
         "Cargo.lock"
       ],
       "created_at": "2026-12-05T01:25:28Z",
-      "updated_at": "2026-12-05T04:52:09Z",
+      "updated_at": "2026-12-05T06:48:04Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21362,8 +21362,36 @@
       "components": [
         "dashboard"
       ],
-      "started_at": "2026-12-05T04:52:09Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_at": "2026-12-05T06:48:04Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "6c154b5b029e9db3a81b4d368b735306da7a76d0",
+      "code_reviews": [
+        {
+          "id": "01a24493-64d5-7067-8617-1b4886118ef4",
+          "ref": "CR-275"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-05T05:00:40Z",
+          "kind": "review",
+          "text": "CR-275: CompMD 0.16.0: the basics (tabs) on, the packs at their newest",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-05T06:47:44Z",
+          "kind": "note",
+          "text": "Approved: in CR-275 (round 1)",
+          "by": "Hakan Serce"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-05T05:00:40Z",
+          "to": "2026-12-05T06:47:44Z",
+          "outcome": "approved"
+        }
+      ]
     },
     {
       "id": "01a243ce-6167-75c5-9799-c1e05efbe36d",
@@ -21422,7 +21450,7 @@
       "description": "atm shows a document's images as their alt text unless they are relative. A document's images load when it is opened, as in any document viewer or editor, and task text's too.\n\n## Change\n- CompMD's `origins: \"any\"` for the document viewer and for task text.\n- `safeTree` (`dashboard/src/lib/compmd.ts`) stops replacing remote images (Markdown's, references', raw `<img>`) with their text; relative ones keep resolving to the files route.\n- The page's Content-Security-Policy (`atm serve`'s, the app's, the dev server's in `build/security-headers.ts`) lets them load (`img-src` with `https:`).\n- Images inside a pack's components (`card`, `gallery`) load too.\n- `docs/compmd-viewer-design.md` (V5) and the task-text rules (`atm docs tasks`, the create-tasks skill's line on images) say so.\n\n## Security\n`docs/security-architecture.md`: the change to the page's policy and what an image request tells a remote site; the skills' and `docs/agent/` wording changes, so the agent sandbox review (§3.3).\n\n## Tests\nEach case renders its image: a relative image, a remote `https:` one, a reference, raw `<img>`, one in a pack's component; in a document and in a task's description. The CSP tests.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [
         "01a243ce-6167-75c5-9799-c1df8a6c6909"
       ],
@@ -21436,7 +21464,7 @@
         "docs/agent/tasks.md"
       ],
       "created_at": "2026-12-05T01:25:28Z",
-      "updated_at": "2026-12-05T01:25:47Z",
+      "updated_at": "2026-12-05T06:46:13Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21454,7 +21482,12 @@
       "components": [
         "dashboard",
         "docs"
-      ]
+      ],
+      "waiting_on": "user",
+      "questions": [
+        "Waiting for the next CompMD release: the sandbox’s `open()` takes a per-view resolver for relative destinations (images, and links and fonts), which the sandbox passes to the renderer and to frame mode. Then atm gives each view one bound to its document’s folder, at the working copy or a review’s revision (a `blob:` URL in the app), and drops its own `localImage` rewrite. Remote images are already CompMD’s, through its image gate (ATM-896). Answer when that CompMD release is out."
+      ],
+      "blocked_at": "2026-12-05T06:46:13Z"
     }
   ]
 }

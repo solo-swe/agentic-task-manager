@@ -1,7 +1,9 @@
 // CompMD renders all Markdown the dashboard shows (docs/compmd-rendering-design.md): task text in the details panel,
 // and Help and What's new, which come with the plugin. Task text is untrusted: anyone who can change tasks.json wrote
-// it. This module builds what CompMD is given (the frontmatter the dashboard puts in front of every text, and the
-// request, §3 and §3b), loads CompMD from atm serve's asset folder (§2), and makes the rendered links safe (§3).
+// it, so it is CompMD's sandbox that keeps it safe, as CompMD designs it: atm adds no filter of its own over what
+// CompMD renders. This module builds what CompMD is given (the frontmatter the dashboard puts in front of every text,
+// and the request, §3 and §3b), loads CompMD from atm serve's asset folder (§2), and ties the rendered text to the
+// project (its files, its tasks) and to the dashboard (its links).
 // Types only: the processor itself is in the module served from the asset folder, never in the dashboard's bundle
 import type { Request } from '@compmd/processor';
 import { version as compmdVersion } from 'virtual:atm-compmd';
@@ -9,11 +11,6 @@ import type { Task } from './types';
 import { addressOf, isPagePath } from './address';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { inApp } from './api/http';
-
-/** Links that are safe to follow: web and mail addresses, and anchors in the page. */
-export function safeHref(href: string): boolean {
-  return /^(https?:|mailto:|#)/i.test(href.trim());
-}
 
 /** "Filters and saved views" → "filters-and-saved-views": what a `#` link names a heading by (CompMD gives headings no
  * IDs, so a link finds its heading by this) */
@@ -68,7 +65,6 @@ export function compmdRequest(
     files: { [DOCUMENT]: frontmatter(!!task) + text },
     now: now.toISOString(),
     tz: timeZone,
-    allowedOrigins: [] as string[],
     host: task ? { task: taskData(task) } : {},
     // Where each line was drawn, for a caller that reads the view's lines() (a diff's wrapped run, ATM-616); the
     // text's lines then count from the frontmatter's first (FRONTMATTER_LINES before the text's own)
@@ -93,7 +89,6 @@ export function documentRequest(
     files: { [path]: text },
     now: now.toISOString(),
     tz: timeZone,
-    allowedOrigins: [] as string[],
     host: {},
     // Each node carries the source range it came from (spec §12.3): CompMD places each line of the text from it, for
     // the gutter's line numbers (the view's lines(), T-406)
@@ -287,16 +282,8 @@ export interface CompmdModule {
   };
 }
 
-/**
- * Only the packs' components: built modules, which the sandbox loads from the asset folder and a strict frame runs
- * only if they match the hash @compmd/vite took. A component the text defines itself (a `jsx` or `svelte` fence) has
- * no module: it is left out, so it shows its fallback and its code never runs (R5).
- */
-export function packComponents<T>(components: readonly T[]): T[] {
-  return components.filter((component) => !!(component as { module?: unknown }).module);
-}
-
-/** A text processed: its expanded tree, safe to render (safeTree), and the packs' components it can name */
+/** A text processed: its expanded tree, tied to the project (projectTree), and every component it names, as the
+ * processor gives them: the sandbox runs each at its trust level */
 export function processText(
   compmd: CompmdModule,
   text: string,
@@ -310,7 +297,7 @@ export function processText(
     : compmdRequest(compmd.request, text, task, undefined, undefined, origins);
   const document = new compmd.OpenDocument(request);
   try {
-    return { tree: safeTree(document.expanded, links), components: packComponents(document.components) };
+    return { tree: projectTree(document.expanded, links), components: document.components };
   } finally {
     document.free();
   }
@@ -338,7 +325,7 @@ export function resetCompmd() {
   loading = null;
 }
 
-/** How a project's text reaches the project's files (safeTree) */
+/** How a project's text reaches the project's files (projectTree) */
 export interface ProjectLinks {
   localImage?: (url: string) => string | null;
   docLink?: (url: string) => string | null;
@@ -363,7 +350,7 @@ export function taskOfHref(href: string): string | null {
   return href.startsWith('#task=') ? safeDecode(href.slice('#task='.length)) || null : null;
 }
 
-/** A node of CompMD's expanded tree, as far as safeTree reads it (mdast's fields) */
+/** A node of CompMD's expanded tree, as far as projectTree reads it (mdast's fields) */
 interface TreeNode {
   type: string;
   url?: string;
@@ -414,22 +401,6 @@ export function blocksIn<T>(tree: T, [from, to]: readonly [number, number]): T {
   return { ...root, children: kept } as T;
 }
 
-const DATA_IMAGE = /^\s*data:image\//i;
-
-/** The raw HTML tags task text keeps: CompMD's own list (its README: `details`, `summary`, `sub`, `sup`, `kbd`, `br`,
- * and `a` with a safe `href`), less `img`, which shows its text as other images from elsewhere do. Any other tag, or one
- * of these with an attribute that runs code, styles or loads something, shows as text before CompMD sees it (ATM-676,
- * audit D4): defense in depth, CompMD shows other tags as text too */
-const RAW_TAGS = new Set(['details', 'summary', 'sub', 'sup', 'kbd', 'br', 'a']);
-const RAW_TAG = /<\s*\/?\s*([a-zA-Z][\w:-]*)([^>]*)/g;
-const RAW_UNSAFE_ATTRIBUTE = /(?:^|[\s"'/])(?:on\w+|style|src|srcset|formaction|action|xlink:href|xmlns(?::\w+)?)\s*=/i;
-function rawHtmlKept(html: string): boolean {
-  for (const [, name, attributes] of html.matchAll(RAW_TAG)) {
-    if (!RAW_TAGS.has(name.toLowerCase()) || RAW_UNSAFE_ATTRIBUTE.test(attributes)) return false;
-  }
-  return true;
-}
-
 const XLINK = 'http://www.w3.org/1999/xlink';
 /** What a click on rendered text follows (ATM-676, audit D4): HTML's `a` and `area`, and an SVG `a` (a diagram's),
  * by `href` or the older `xlink:href` */
@@ -452,15 +423,13 @@ export function safeDecode(text: string): string | null {
 }
 
 /**
- * The expanded tree with what task text mustn't do taken out before it renders (§3), so the browser never even asks:
- * an image that isn't a `data:` image (Markdown's, a reference's, or raw `<img>`) shows its text, since an image from
- * anywhere else would be a request outside the dashboard (the page's CSP refuses it too, noisily); a link atm
- * wouldn't follow becomes its text. secureLinks checks the rendered links again. For a project's text (task text, a
- * document in the viewer; docs/compmd-viewer-design.md): `localImage` gives a relative image's address on this server
- * (the files route), so it loads from there (V5); `docLink` gives a relative link's viewer link (`#doc=…`), which opens the
- * document viewer (V1a–V1c), so the browser never follows a relative URL itself. Null from either: as without it.
+ * The expanded tree tied to the project, for a project's text (task text, a document in the viewer;
+ * docs/compmd-viewer-design.md): `localImage` gives a relative image's address on this server (the files route), so
+ * it loads from there (V5); `docLink` gives a relative link's viewer link (`#doc=…`), which opens the document viewer
+ * (V1a–V1c); `taskKnown` makes a task key a link to its task (ATM-593). Null from either: the node as CompMD gave it.
+ * Nothing else changes: what the text may show and run is CompMD's to say.
  */
-export function safeTree<T>(tree: T, { localImage, docLink, taskKnown }: ProjectLinks = {}): T {
+export function projectTree<T>(tree: T, { localImage, docLink, taskKnown }: ProjectLinks = {}): T {
   const root = tree as TreeNode;
   const definitions = new Map<string, string>();
   const collect = (node: TreeNode) => {
@@ -468,7 +437,6 @@ export function safeTree<T>(tree: T, { localImage, docLink, taskKnown }: Project
     node.children?.forEach(collect);
   };
   collect(root);
-  const asText = (value: unknown): TreeNode[] => (value ? [{ type: 'text', value: String(value) }] : []);
   /** A text's task keys that name a task the page knows, as links to it; the rest as it was (ATM-593) */
   const withKeys = (node: TreeNode): TreeNode[] => {
     const text = String(node.value ?? '');
@@ -493,28 +461,18 @@ export function safeTree<T>(tree: T, { localImage, docLink, taskKnown }: Project
       case 'text':
         return inLink ? [node] : withKeys(node);
       case 'image': {
-        if (DATA_IMAGE.test(node.url ?? '')) return [node];
         const local = localImage?.(node.url ?? '');
-        return local ? [{ ...node, url: local }] : asText(node.alt);
+        return [local ? { ...node, url: local } : node];
       }
       case 'imageReference': {
-        const url = definitions.get(node.identifier ?? '') ?? '';
-        if (DATA_IMAGE.test(url)) return [node];
-        const local = localImage?.(url);
-        return local ? [{ type: 'image', url: local, alt: node.alt }] : asText(node.alt);
+        const local = localImage?.(definitions.get(node.identifier ?? '') ?? '');
+        return [local ? { type: 'image', url: local, alt: node.alt } : node];
       }
       case 'link': {
         const inside = (node.children ?? []).flatMap((c) => visit(c, true));
-        if (!safeHref(node.url ?? '')) {
-          const viewer = docLink?.(node.url ?? '');
-          if (viewer) return [{ ...node, url: viewer, children: inside }];
-          return (node.children ?? []).flatMap((c) => visit(c, inLink));
-        }
-        return [{ ...node, children: inside }];
+        const viewer = docLink?.(node.url ?? '');
+        return [{ ...node, ...(viewer ? { url: viewer } : {}), children: inside }];
       }
-      case 'html':
-        if (!rawHtmlKept(String(node.value))) return asText(node.value);
-        break;
     }
     return node.children ? [{ ...node, children: node.children.flatMap((c) => visit(c, inLink)) }] : [node];
   };
@@ -540,18 +498,13 @@ export function dashboardAddress(href: string, page: string = location.href): st
 }
 
 /**
- * Makes the links CompMD rendered in `root` safe and opens them as the dashboard always has (§3): only `https:`,
- * `http:`, `mailto:` and `#` stay links (CompMD also allows relative ones, which T-336 will define); any other becomes
- * its text. External links open in a new tab without access to this page; `#` links stay, for the panel to scroll.
+ * The links CompMD rendered in `root` (which links it renders is CompMD's to say) that lead out of the dashboard open
+ * in a new tab, without access to this page; `#` links and links to the dashboard itself stay, to open here.
  */
-export function secureLinks(root: ParentNode) {
+export function externalLinks(root: ParentNode) {
   // An image map's area and a diagram's SVG link too (ATM-676)
   for (const a of root.querySelectorAll(LINK_SELECTOR)) {
     const href = hrefOf(a);
-    if (!safeHref(href)) {
-      a.replaceWith(...a.childNodes);
-      continue;
-    }
     if (href.startsWith('#') || dashboardAddress(href) !== null) continue;
     a.setAttribute('target', '_blank');
     a.setAttribute('rel', 'noopener noreferrer');

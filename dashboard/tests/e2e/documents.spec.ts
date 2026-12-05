@@ -600,29 +600,46 @@ test.describe('the document viewer: lines, images, refreshing', () => {
     expect(await page.locator('#doc-body').evaluate((el) => el.scrollTop)).toBe(before);
   });
 
-  test('a relative image loads from this server’s files route; one from elsewhere shows its alt text', async ({
-    page,
-    tasksServer,
-  }) => {
-    const png = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
-      'base64',
-    );
-    tasksServer.setImage('docs/img/flow.png', 'image/png', png);
-    tasksServer.setDocument(
-      projectDocument(
-        'docs/design.md',
-        '# Design\n\n![the flow](img/flow.png)\n\n![a badge](https://example.com/b.svg)\n',
-      ),
-    );
+  const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+    'base64',
+  );
+  /** Another origin's image (another port: the e2e guard refuses hosts other than localhost), as a site serves it */
+  const REMOTE = 'http://localhost:9/badge.png';
+
+  test('a relative image loads from this server’s files route', async ({ page, tasksServer }) => {
+    tasksServer.setImage('docs/img/flow.png', 'image/png', PNG);
+    tasksServer.setDocument(projectDocument('docs/design.md', '# Design\n\n![the flow](img/flow.png)\n'));
     await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
     await follow(page, '/projects/fixture/list?doc=docs/design.md');
     const img = viewer(page).locator('.compmd-page img');
-    await expect(img).toHaveCount(1);
     await expect(img).toHaveAttribute('src', /api\/v1\/projects\/[^/]+\/files\?path=docs%2Fimg%2Fflow\.png$/);
     await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
     expect(tasksServer.fileRequests).toEqual(['docs/img/flow.png']);
+  });
+
+  // ATM-896: atm lets CompMD decide; its image gate asks the reader about an origin the first time
+  test('an image from elsewhere: CompMD asks the reader about its origin, and shows it once allowed', async ({
+    page,
+    tasksServer,
+  }) => {
+    let requested = 0;
+    await page.route(REMOTE, (route) => {
+      requested += 1;
+      return route.fulfill({ contentType: 'image/png', body: PNG });
+    });
+    tasksServer.setDocument(projectDocument('docs/design.md', `# Design\n\n![a badge](${REMOTE})\n`));
+    await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+    await follow(page, '/projects/fixture/list?doc=docs/design.md');
+    // Asked, and nothing fetched until the reader says so
+    const question = page.getByRole('dialog').filter({ hasText: 'show images from localhost:9' });
+    await expect(question).toBeVisible();
     await expect(viewer(page).locator('.compmd-page')).toContainText('a badge');
+    expect(requested).toBe(0);
+    await question.getByRole('button', { name: 'Allow', exact: true }).click();
+    const img = viewer(page).locator('.compmd-page img');
+    await expect(img).toHaveAttribute('src', REMOTE);
+    await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
   });
 
   test('a link to the dashboard itself opens here, not in a new tab', async ({ page, tasksServer }) => {
@@ -698,7 +715,7 @@ test.describe('the document viewer: links that open it', () => {
     await expect(page.locator('#doc-title')).toHaveText('app.ts');
   });
 
-  test('a link out of the project stays text; one to another site opens in a new tab', async ({
+  test('a link out of the project opens no document; one to another site opens in a new tab', async ({
     page,
     tasksServer,
   }) => {
@@ -708,9 +725,10 @@ test.describe('the document viewer: links that open it', () => {
       withDescription('[secrets](../../etc/passwd) and [the site](https://example.com).'),
     );
     const description = page.locator('#detail-description');
-    await expect(description.locator('a')).toHaveCount(1);
-    await expect(description.locator('a')).toHaveAttribute('target', '_blank');
-    await expect(description).toContainText('secrets');
+    // Both are CompMD's links (ATM-896); neither is a document of the project's
+    await expect(description.locator('a[href="https://example.com"]')).toHaveAttribute('target', '_blank');
+    await expect(description.locator('a[href^="#doc="]')).toHaveCount(0);
+    await expect(page.locator('#doc-viewer')).toHaveCount(0);
     expect(tasksServer.documentRequests).toEqual([]);
   });
 
@@ -912,6 +930,32 @@ test.describe('the document viewer: contents', () => {
   test('no contents for a document with one heading, or for code', async ({ page, tasksServer }) => {
     await open(page, tasksServer, '# Only one\n\nText.\n');
     await expect(page.locator('#doc-toc-button')).toHaveCount(0);
+  });
+});
+
+// ATM-896: CompMD's basics, which every document has without importing them, drawn by the sandbox's own code in the
+// page (trusted), not in a frame
+test.describe('the document viewer: CompMD’s basics', () => {
+  const TABS =
+    '# Install\n\n::: tabs\n::: tab {label=macOS}\nWith Homebrew.\n::: /tab\n' +
+    '::: tab {label=Linux}\nFrom the archive.\n::: /tab\n::: /tabs\n';
+
+  test('tabs render without an import: a tab per label, each showing its own content', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.setDocument(projectDocument('docs/install.md', TABS));
+    await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+    await follow(page, '/projects/fixture/list?doc=docs/install.md');
+    await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+    const page_ = viewer(page).locator('.compmd-page');
+    await expect(page_.getByRole('tab', { name: 'macOS' })).toBeVisible();
+    await expect(page_.getByText('With Homebrew.')).toBeVisible();
+    await expect(page_.getByText('From the archive.')).toBeHidden();
+    await page_.getByRole('tab', { name: 'Linux' }).click();
+    await expect(page_.getByText('From the archive.')).toBeVisible();
+    await expect(page_.getByText('With Homebrew.')).toBeHidden();
+    await expect(page_.getByRole('note')).toHaveCount(0);
   });
 });
 

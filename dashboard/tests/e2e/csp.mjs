@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
 /**
  * The policy for a page (its bytes): its own inline scripts by hash, and the CompMD runtime from `compmdAssets` (the
  * full URL of the asset folder it is served from, ending in `/`), which may compile WebAssembly, with its sandbox's
- * frames from there; nothing else from anywhere (docs/compmd-rendering-design.md §2, §3c)
+ * frames from there; a document's images from the web, which CompMD's image gate decides on; nothing else from
+ * anywhere (docs/compmd-rendering-design.md §2, §3c)
  */
 export function pageCsp(page, compmdAssets) {
   const hashes = [
@@ -20,7 +21,7 @@ export function pageCsp(page, compmdAssets) {
     `script-src ${[...hashes, "'wasm-unsafe-eval'", compmdAssets].join(' ')}`,
     `frame-src ${compmdAssets}`,
     "style-src 'unsafe-inline'",
-    "img-src 'self' data:",
+    "img-src 'self' data: blob: https: http:",
     "connect-src 'self'",
     "base-uri 'none'",
     "form-action 'none'",

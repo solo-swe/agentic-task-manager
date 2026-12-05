@@ -10,8 +10,7 @@ import {
   compmdRequest,
   documentRequest,
   FRONTMATTER_LINES,
-  packComponents,
-  safeTree,
+  projectTree,
   taskOfHref,
   topBlocks,
 } from '../../src/lib/compmd';
@@ -55,12 +54,12 @@ const firstLines = (tree: unknown) =>
   );
 
 describe('a document’s source lines (T-406: CompMD places each line from its origins)', () => {
-  it('a document is processed with origins, a frontmatter counted, and safeTree keeps them', () => {
+  it('a document is processed with origins, a frontmatter counted, and projectTree keeps them', () => {
     const text =
       '---\ntitle: X\n---\n# Title\n\nA paragraph\nover two lines.\n\n- one\n- two\n\n```ts\nconst a = 1;\n```\n';
     const tree = new OpenDocument(documentRequest(base, 'docs/x.md', text, NOW, 'UTC')).expanded;
     expect(firstLines(tree)).toEqual([4, 6, 9, 12]);
-    expect(firstLines(safeTree(tree))).toEqual(firstLines(tree));
+    expect(firstLines(projectTree(tree))).toEqual(firstLines(tree));
   });
 
   it('task text is processed without them', () => {
@@ -77,17 +76,17 @@ describe('a document’s source lines (T-406: CompMD places each line from its o
       if (n.type === 'link') links.push({ url: n.url ?? '', text: textOf(n) });
       n.children?.forEach(walk);
     };
-    walk(safeTree(tree, { taskKnown: known }));
+    walk(projectTree(tree, { taskKnown: known }));
     expect(links).toEqual([
       { url: '#task=ATM-12', text: 'ATM-12' },
       { url: 'https://x.example', text: 'ATM-12 here' },
       { url: '#task=~ATM-13', text: '~ATM-13' },
     ]);
     // The text reads the same
-    expect(textOf(safeTree(tree, { taskKnown: known }))).toBe(textOf(tree));
+    expect(textOf(projectTree(tree, { taskKnown: known }))).toBe(textOf(tree));
     // Without taskKnown, no key is a link
     links.length = 0;
-    walk(safeTree(tree));
+    walk(projectTree(tree));
     expect(links.map((l) => l.url)).toEqual(['https://x.example']);
     expect(taskOfHref('#task=ATM-12')).toBe('ATM-12');
     expect(taskOfHref('#doc=docs/x.md')).toBeNull();
@@ -167,10 +166,9 @@ describe('task text through the real processor', () => {
   // ATM-896): the sandbox's own components, trusted
   const BASICS = '@compmd/basics';
 
-  it('only the task is host data, no origin is allowed, and only the listed packs, strict, ambient, with the basics', () => {
+  it('only the task is host data, and only the listed packs, strict, ambient, with the basics', () => {
     const request = requestFor('');
     expect(Object.keys(request.host)).toEqual(['task']);
-    expect(request.allowedOrigins).toEqual([]);
     expect(request.policy).toMatchObject({
       imports: 'listed',
       packs: Object.fromEntries(BUNDLED.map((pack) => [pack, { level: 'strict' }])),
@@ -185,9 +183,11 @@ describe('task text through the real processor', () => {
     );
     try {
       expect(document.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
-      expect(document.components.map((c) => (c as { name: string }).name)).toEqual(
-        expect.arrayContaining(['tabs', 'tab']),
-      );
+      // For the sandbox, which draws them with its own code
+      expect(document.components).toMatchObject([
+        { name: 'tab', pack: BASICS, trust: { level: 'trusted' } },
+        { name: 'tabs', pack: BASICS, trust: { level: 'trusted' } },
+      ]);
     } finally {
       document.free();
     }
@@ -199,7 +199,7 @@ describe('task text through the real processor', () => {
     );
     try {
       expect(document.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
-      expect(packComponents(document.components)).toMatchObject([
+      expect(document.components).toMatchObject([
         {
           name: 'wireframe',
           trust: { level: 'strict' },
@@ -223,7 +223,7 @@ describe('task text through the real processor', () => {
     try {
       expect(document.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
       // Nothing for the sandbox: they are CompMD definitions, drawn as boxes in the page
-      expect(packComponents(document.components)).toEqual([]);
+      expect(document.components).toEqual([]);
       expect(textOf(document.expanded)).toBe('The harborA walk along the quay.Read the walkIngredientsMethod');
     } finally {
       document.free();
@@ -234,7 +234,7 @@ describe('task text through the real processor', () => {
     const document = new OpenDocument(requestFor('```mermaid {alt="A then B"}\ngraph LR; A --> B\n```\n'));
     try {
       expect(document.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
-      expect(packComponents(document.components)).toMatchObject([
+      expect(document.components).toMatchObject([
         {
           name: 'mermaid',
           trust: { level: 'strict' },
@@ -259,15 +259,12 @@ describe('task text through the real processor', () => {
     expect(textOf(r.expanded)).toContain('a badge');
   });
 
-  it('a component the text defines itself is never given to the sandbox: its code never runs (R5)', () => {
+  it('a component the text defines itself goes to the sandbox as CompMD gives it, which runs it strict', () => {
     const text =
-      '```jsx component=evil\nexport default function Evil() { return <b>x</b>; }\n```\n\n:: evil[the fallback]\n';
+      '```jsx component=mine\nexport default function Mine() { return <b>x</b>; }\n```\n\n:: mine[the fallback]\n';
     const document = new OpenDocument(requestFor(text));
     try {
-      expect(document.components.map((c) => c.name)).toContain('evil');
-      // Not given to the sandbox; and since CompMD 0.9.0 the pack's own components are listed only when the text uses
-      // them, so this text gives the sandbox nothing at all
-      expect(packComponents(document.components).map((c) => c.name)).toEqual([]);
+      expect(document.components).toMatchObject([{ name: 'mine', trust: { level: 'strict' } }]);
     } finally {
       document.free();
     }
@@ -277,8 +274,8 @@ describe('task text through the real processor', () => {
     const uses = new OpenDocument(requestFor('```mermaid\ngraph TD; A-->B\n```\n'));
     const plain = new OpenDocument(requestFor('Just text.\n'));
     try {
-      expect(packComponents(uses.components).map((c) => c.name)).toEqual(['mermaid']);
-      expect(packComponents(plain.components)).toEqual([]);
+      expect(uses.components.map((c) => c.name)).toEqual(['mermaid']);
+      expect(plain.components).toEqual([]);
     } finally {
       uses.free();
       plain.free();
@@ -291,68 +288,16 @@ describe('task text through the real processor', () => {
     expect(r.diagnostics.length).toBeGreaterThan(0);
   });
 
-  it('safeTree: images from anywhere but data: show their text; links atm wouldn’t follow become text', () => {
-    const tree = safeTree(
-      run(
-        '![a chart](https://example.com/c.png) ![ref][r] <img src="https://example.com/x.png"> ' +
-          '![dot](data:image/png;base64,iVBORw0KGgo=) [ok](https://example.com) [bad](javascript:alert(1)) ' +
-          '[rel](../api/projects)\n\n[r]: https://example.com/r.png\n',
-      ).expanded,
-    );
-    const types: string[] = [];
-    const urls: string[] = [];
-    const walk = (node: { type: string; url?: string; children?: unknown[] }) => {
-      types.push(node.type);
-      if (node.url && node.type !== 'definition') urls.push(node.url);
-      (node.children as (typeof node)[] | undefined)?.forEach(walk);
-    };
-    walk(tree as never);
-    expect(types).not.toContain('imageReference');
-    expect(urls).toEqual(['data:image/png;base64,iVBORw0KGgo=', 'https://example.com']);
-    const text = textOf(tree);
-    expect(text).toContain('a chart');
-    expect(text).toContain('ref');
-    expect(text).toContain('<img src="https://example.com/x.png">');
-    expect(text).toContain('bad');
-    expect(text).toContain('rel');
+  it('projectTree changes nothing else: images, links and raw HTML stay as CompMD gave them, for it to render', () => {
+    const tree = run(
+      '![a chart](https://example.com/c.png) ![ref][r] <img src="https://example.com/x.png"> <kbd>K</kbd> ' +
+        '[site](https://example.com) [mail](mailto:a@b.c) [rel](../api/projects)\n\n[r]: https://example.com/r.png\n',
+    ).expanded;
+    expect(projectTree(tree)).toEqual(tree);
   });
 
-  // ATM-676 (audit D4): defense in depth, as CompMD shows other tags as text itself
-  it('safeTree: raw HTML is kept only for CompMD’s own tags, without attributes that run, style or load; any other is text', () => {
-    const htmlOf = (text: string) => {
-      const kept: string[] = [];
-      const walk = (node: { type: string; value?: string; children?: unknown[] }) => {
-        if (node.type === 'html') kept.push(String(node.value));
-        (node.children as (typeof node)[] | undefined)?.forEach(walk);
-      };
-      walk(safeTree(run(text).expanded) as never);
-      return kept;
-    };
-    for (const kept of ['<kbd>K</kbd>', 'a<br>b', 'x<sub>2</sub>', '<a href="https://example.com">s</a>'])
-      expect(htmlOf(`Press ${kept} now.`).length, kept).toBeGreaterThan(0);
-    expect(htmlOf('<details open>\n<summary>More</summary>\n\nHidden.\n\n</details>\n').length).toBeGreaterThan(0);
-    for (const text of [
-      '<area href="javascript:alert(1)">',
-      '<map name="m"><area href="https://evil.example" shape="rect"></map>',
-      '<div style="position:fixed;inset:0">cover</div>',
-      '<img src="https://example.com/x.png">',
-      // (inline, each tag is a node of its own: an `<a href>` inside would be a raw link, which secureLinks checks)
-      '<svg onload="alert(1)"><text>x</text></svg>',
-      '<kbd onclick="alert(1)">K</kbd>',
-      '<sup style="font-size:9em">big</sup>',
-      '<iframe src="https://example.com"></iframe>',
-    ]) {
-      // No opening tag is left (a lone closing one, `</kbd>`, opens nothing)
-      expect(
-        htmlOf(`See ${text} here.`).filter((h) => !/^<\//.test(h)),
-        text,
-      ).toEqual([]);
-      expect(textOf(safeTree(run(`See ${text} here.`).expanded)), text).toContain(text.slice(0, 5));
-    }
-  });
-
-  it('safeTree for a project’s text: a relative link opens the viewer, a relative image loads from this server', () => {
-    const tree = safeTree(
+  it('projectTree for a project’s text: a relative link opens the viewer, a relative image loads from this server', () => {
+    const tree = projectTree(
       run(
         '[design](docs/x.md#L3) [out](../../etc) [site](https://example.com) ![flow](img/f.png) ![far](https://e.com/a.png)\n',
       ).expanded,
@@ -367,9 +312,14 @@ describe('task text through the real processor', () => {
       (node.children as (typeof node)[] | undefined)?.forEach(walk);
     };
     walk(tree as never);
-    expect(urls).toEqual(['link #doc=docs/x.md', 'link https://example.com', 'image api/files?path=img/f.png']);
-    expect(textOf(tree)).toContain('out');
-    expect(textOf(tree)).toContain('far');
+    // What neither resolves stays as written, for CompMD
+    expect(urls).toEqual([
+      'link #doc=docs/x.md',
+      'link ../../etc',
+      'link https://example.com',
+      'image api/files?path=img/f.png',
+      'image https://e.com/a.png',
+    ]);
   });
 
   it('diagnostics give lines in the document: the text’s line plus the frontmatter’s', () => {

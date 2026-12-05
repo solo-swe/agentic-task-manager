@@ -425,9 +425,10 @@ test.describe('task text with CompMD', () => {
       { tab: 'list' },
     );
     await openFromCard(page, 'T-1');
-    await expect(description(page).locator('img, script, b')).toHaveCount(0);
+    // CompMD's own rule (ATM-896: atm adds none): its raw HTML tags without what runs, any other tag as text, a
+    // javascript: link as its text
+    await expect(description(page).locator('script, b, [onerror], [onclick]')).toHaveCount(0);
     await expect(description(page).locator('a')).toHaveCount(0);
-    // The link is text now, in the paragraph with the rest: a click on it does nothing
     await expect(description(page)).toContainText('<b onclick="window.ranClick=1">bold?</b> click');
     await description(page).locator('p').click();
     const ran = await page.evaluate(() => {

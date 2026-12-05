@@ -1,7 +1,6 @@
 // An image the dashboard shows from its server (a project's logo): in the browser its URL is the image; in the atm app
 // there is no server, so the image comes through the app's commands (api/ipc.ts) and shows as a `data:` URL, made
-// once per URL. `data:` is what the page's Content-Security-Policy allows for images besides its own origin
-// (`img-src 'self' data:`, I13), in atm serve's and the app's alike: no `blob:` is needed.
+// once per URL, which the page's Content-Security-Policy allows (`img-src`, I13), in atm serve's and the app's alike.
 import { inApp } from './http';
 import { ipcFetch } from './ipc';
 

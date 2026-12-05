@@ -3,13 +3,12 @@
   import {
     blocksIn,
     dashboardAddress,
+    externalLinks,
     hrefOf,
     linkAt,
     loadCompmd,
     processText,
     safeDecode,
-    safeHref,
-    secureLinks,
     slug,
     taskData,
     taskOfHref,
@@ -221,7 +220,7 @@
         view = sandboxOf(compmd).open(target, { components });
         opened = true;
         view.on('rendered', () => {
-          secureLinks(target);
+          externalLinks(target);
           drawn = true;
           stale = false;
           turnDone?.();
@@ -262,18 +261,14 @@
     view?.destroy();
   });
 
-  /** Links open as the dashboard's always have (§3): `#` ones scroll to the heading in this text (or, a viewer link,
-   * open the document); a link to the dashboard itself here; external ones in a new tab without access to this page;
-   * any other one not at all */
+  /** Links CompMD rendered open as the dashboard's always have (§3): `#` ones scroll to the heading in this text (or,
+   * a viewer link, open the document); a link to the dashboard itself here; any other in a new tab without access to
+   * this page */
   function follow(e: MouseEvent) {
     // An image map's area and a diagram's SVG link too (ATM-676)
     const a = linkAt(e.target);
     if (!a || !host?.contains(a)) return;
     const href = hrefOf(a);
-    if (!safeHref(href)) {
-      e.preventDefault();
-      return;
-    }
     if (href.startsWith('#')) {
       e.preventDefault();
       // A task named in the text (ATM-593): the page showing it says where it opens; ⌘-click, Ctrl-click or a middle
@@ -283,7 +278,7 @@
         tasks?.open(key, e.metaKey || e.ctrlKey || e.button === 1);
         return;
       }
-      // A document of the project (a relative link, made a viewer link by safeTree): the viewer opens it
+      // A document of the project (a relative link, made a viewer link by projectTree): the viewer opens it
       const doc = docOf(href);
       if (doc) {
         onopen?.(doc);
