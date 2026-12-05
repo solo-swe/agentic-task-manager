@@ -91,6 +91,18 @@ How the workflows fall out of it:
   active team sprint is today's behavior, unchanged.
 - `atm sprint add|edit --owner <person|pod>`; `atm sprint list` and `atm project status` show each owner; closing is
   the owner's (a pod's member's, anyone's for a team sprint). A maintainer may close any.
+- **Parallel sprints don't share components (W2.6).** Components (`meta.components`, the parts of the project by
+  their file globs) are already on tasks. `atm sprint start` and `/atm-plan-sprint` compare the sprint's tasks with
+  every other active sprint's: their components, and their `files` where a task has no component. An overlap is
+  reported before the sprint starts, naming the sprints, the components and the tasks, with the ways out:
+  - start it after the other one ends;
+  - move the overlapping tasks into one of the two sprints (`atm sprint move`);
+  - run the two as one pod's sprint (W3), so their people pull and push as one team.
+
+  It is a warning the person decides on (`--overlap-ok` starts it anyway, recorded on the sprint), never a refusal: a
+  shared component can be fine for small changes. `atm project status` keeps warning while two active sprints
+  overlap, and `/atm-plan-sprint` checks while tasks are added, so the overlap shows at planning, not at the merge.
+  A project without components is compared by files only, and says that components would make the check sharper.
 
 #### 3.2 Assignment
 
@@ -337,7 +349,9 @@ reads.
 1. **People and identity:** the working copy's user from the `Vcs` (`user_identity` through it, no `git config` in
    `atm-lib`); `meta.people`, matching by email; `atm people`; `atm doctor`'s suggestions.
 2. **Sessions:** `meta.sessions`, written on a session's first write, archived with its tasks.
-3. **Pods and sprint owners:** `meta.pods`, `atm pods`; a sprint's `owner`; several active sprints, one per owner.
+3. **Pods and sprint owners:** `meta.pods`, `atm pods`; a sprint's `owner`; several active sprints, one per owner;
+   the overlap check between active sprints (components, then files) in `sprint start`, `project status` and
+   `/atm-plan-sprint`, with its suggestions and `--overlap-ok`.
 4. **Assignment:** `assignee` and `helpers`, `atm task edit`, start assigns, `--take`, `holds`.
 5. **What is mine:** the rule (§2) in `atm-lib`; the loop's default selection, `--mine`, `--unassigned`.
 6. **"The user" as a person:** `with`, `--on`, `waiting.on.who`, *Asked of you*; the skills' wording.

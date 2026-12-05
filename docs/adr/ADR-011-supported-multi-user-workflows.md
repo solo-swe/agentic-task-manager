@@ -69,6 +69,11 @@ flowchart LR
 - **W2.3** Inside an owned sprint, tasks need no assignment: everything in it is its owner's.
 - **W2.4** Each owner plans, starts and closes their own sprint; a sprint's report is its own.
 - **W2.5** The project's overview shows every active sprint with its owner; the dashboard opens on the viewer's.
+- **W2.6** Sprints run in parallel only where their work doesn't overlap: **the boundary between them is the
+  component** (the parts of the project, by their files). Two sprints touching the same component, worked apart for
+  days, end in rework rather than a merge. Before a sprint starts beside others, atm checks whether their tasks
+  share components (or files) and, if they do, says which and suggests another way: run the overlapping sprint after
+  the other, move the overlapping tasks to one of them, or work the two together as one pod's sprint (W3).
 
 ### W3. Pod-owned sprints
 
@@ -159,7 +164,7 @@ much their people's work can collide, so each syncs as often as its collisions n
 | | Can collide on | Pull | Push the signal | Push the record | Without syncing, a copy can go |
 |---|---|---|---|---|---|
 | **W1** team sprint | an unassigned task two people start; the plan, if edited by two | before planning, and before a loop starts an unassigned task | on every start, finish, block, hand-back, assignment | with the work (each task's branch); the plan once, right after planning | long, on assigned tasks (nobody else takes them) |
-| **W2** personal sprints | the backlog, when two people pull tasks into their sprints | before planning a sprint | as W1 | with the work | longest: a sprint is one person's |
+| **W2** personal sprints | the backlog, when two people pull tasks into their sprints; **the code, when two sprints share a component** (rework, not a merge: W2.6 keeps them apart) | before planning a sprint | as W1 | with the work | longest, as long as the sprints share no component |
 | **W3** pod sprints | within a pod as W1; across pods as W2 | as W1 inside the pod | as W1 | as W1 | as W1 inside a pod, as W2 across pods |
 | **W4** pull | the shared pool: every start can collide | **before every start** (a fresh signal, at most a minute old) | **on every start, at once** | with the work | only as long as no task is started |
 | **W5** swarm | one task: notes (they merge), its status (only the assignee changes it) | before each helper's step on the task | as W1 | with the work, on each person's branch | long for notes; status is the assignee's |
