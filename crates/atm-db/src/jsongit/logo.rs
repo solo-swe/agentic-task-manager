@@ -36,7 +36,7 @@ fn refused(message: String) -> Error {
 pub struct Logo {
     /// Its path, relative to the project root.
     pub path: String,
-    /// The file.
+    /// Its file on disk, which the bytes are read from.
     pub file: PathBuf,
     /// Its content type.
     pub content_type: &'static str,

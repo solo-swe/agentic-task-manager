@@ -21,7 +21,7 @@
   import ReviewFile, { holdNearCards, whenIdle } from './ReviewFile.svelte';
   import { autosaveUnsent, forgetUnsent, keepsUnsent, leaveUnsent, openUnsent, resumeUnsent, unsent } from './unsent';
   import { isDiffMode, type DiffMode } from './diff';
-  import { seenAtFirst, setUnseenMarks, unseenOf, withSeen, type Seen } from './unseen';
+  import { seenAtFirst, setUnseenMarks, unseenOf, withSeen, type ReadState } from './unseen';
   import {
     chainsOf,
     driftedOf,
@@ -41,7 +41,7 @@
     TREE_WIDTH,
     type ChainFilter,
   } from './page';
-  import { STATUS_LABELS, type PlacedChain, type Picked, type ReviewPageData, type ViewFile } from './types';
+  import { STATUS_LABELS, type PlacedChain, type LineSelection, type ReviewPageData, type ViewFile } from './types';
 
   // A review's page (docs/code-review-design.md §3.11, ATM-574), a page of its own: a top bar (the project's short
   // name, the reference and title, its status, *Submit review*, which is *Approve* once no comment is open) and three
@@ -122,7 +122,11 @@
     onround: (round: number | null, against: number | null) => void;
     onviewed: (file: ViewFile) => void;
     /** A comment made; why it wasn't saved, if it wasn't (its box keeps it) */
-    oncomment: (comment: { path: string | null; picked: Picked | null; body: string }) => Promise<string | null> | void;
+    oncomment: (comment: {
+      path: string | null;
+      picked: LineSelection | null;
+      body: string;
+    }) => Promise<string | null> | void;
     onreply: (to: string, body: string) => void;
     onresolve: (comment: string, resolved: boolean) => void;
     onsubmit: (decision: 'approve' | 'request_changes' | 'comment', body: string) => void;
@@ -196,7 +200,7 @@
   // What came since the page opened (ATM-733): what it showed first is seen; a comment after it is new until it has
   // been in view (ChainBox marks it, through `setUnseenMarks`), a round until the Diffs show it. The page is one
   // review's (ATM-675), so another review starts again
-  let seen = $state.raw<Seen>(
+  let seen = $state.raw<ReadState>(
     untrack(() =>
       seenAtFirst(
         page.chains,
@@ -810,7 +814,7 @@
   }
   // A question left open belongs to its tab (ATM-700, lib/tab-parked.ts): a switch of tab takes the page away, so the
   // forms are parked for the tab as they are, and taken back when it is shown again
-  interface Open {
+  interface ParkedForms {
     submitting: boolean;
     summary: string;
     poking: boolean;
@@ -818,7 +822,7 @@
   }
   const parkedAs = untrack(() => `review-forms:${review.id}`);
   const shownOn = untrack(() => appTab);
-  const kept = unpark<Open>(shownOn, parkedAs);
+  const kept = unpark<ParkedForms>(shownOn, parkedAs);
   if (kept) {
     submitting = kept.submitting;
     summary = kept.summary;

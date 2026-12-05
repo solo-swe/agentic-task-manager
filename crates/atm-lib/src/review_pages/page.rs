@@ -7,13 +7,13 @@ use super::{
 };
 
 /// A store's rounds, and the working copy now as the round after them, not stored (ATM-576)
-pub(super) struct WithNow<'a> {
+pub(super) struct RoundSequence<'a> {
     store: &'a FileStore,
     number: u32,
     patch: Patch,
 }
 
-impl RoundDiffs for WithNow<'_> {
+impl RoundDiffs for RoundSequence<'_> {
     fn diff_of(&self, id: &ReviewId, round: u32) -> Result<Patch> {
         if round == self.number {
             Ok(self.patch.clone())
@@ -102,7 +102,7 @@ pub fn review_page(
             let number = latest + 1;
             let (unstored, patch) = rounds::unstored(number, new, atm_common::time::now_iso());
             review.rounds.push(unstored);
-            let diffs = WithNow {
+            let diffs = RoundSequence {
                 store: &store,
                 number,
                 patch,

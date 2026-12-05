@@ -16,12 +16,12 @@ fn task(v: &Value) -> Map<String, Value> {
 /// A stretch of work: from, to (minutes from 08:00) and who
 type Piece = (i64, i64, Option<String>);
 /// A task's work as the table writes it: (minutes, live, its pieces), or none
-type Seen = Option<(i64, bool, Vec<Piece>)>;
+type TableWork = Option<(i64, bool, Vec<Piece>)>;
 /// A case of the table: its name, the task, the time now (minutes from 08:00) and its work
-type Case = (&'static str, Value, i64, Seen);
+type Case = (&'static str, Value, i64, TableWork);
 
 /// The task's work as (minutes, live, [(from, to, by)] in minutes from 08:00)
-fn work(t: &Value, now: i64) -> Seen {
+fn work(t: &Value, now: i64) -> TableWork {
     let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
     let base = parse_iso("2026-05-01T08:00:00Z").unwrap();
     let w = work_of(&vocab, &task(t), base + now * 60)?;

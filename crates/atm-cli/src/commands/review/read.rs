@@ -154,7 +154,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             let found = store.get_review(&reference(&review))?;
             if let Some(round) = round {
                 // The same views as the page's (ATM-725): the whole change from the review's base, or since round M
-                let since = against.map_or(rounds::Since::Base, rounds::Since::Round);
+                let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
                 let view = rounds::between(&vcs_of(&project)?, &store, &found, since, round)?;
                 let patch = view.diff.patch;
                 if ctx.json {

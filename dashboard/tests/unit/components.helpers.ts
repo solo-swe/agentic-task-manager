@@ -9,7 +9,7 @@ import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
 import { sprintModel, withKinds, withLinks } from './views';
 
 /** What atm serves beside the tasks, as a test gives it */
-export interface Served {
+export interface TaskFileExtras {
   sprints?: SprintModel;
   releases?: Release[];
 }
@@ -24,7 +24,7 @@ export function loadIntoDashboard(
   data: TasksFile,
   archive?: TasksFile,
   vocab: Vocabulary = DEFAULT_VOCABULARY,
-  served: Served = {},
+  served: TaskFileExtras = {},
 ) {
   // atm's answers on each task (its kind, then the links and places it works out over the project, ATM-719)
   const withTheirKinds = { ...data, tasks: withLinks(withKinds(data.tasks ?? [], vocab), data.meta) };

@@ -143,7 +143,7 @@ pub mod comments_md {
 
     /// A line atm couldn't read, kept where it was: after the chain it followed (or at the top).
     #[derive(Debug, Clone, PartialEq, Eq)]
-    pub struct Unread {
+    pub struct UnreadableLine {
         /// The chain it came after, none at the top of the file.
         pub after: Option<ChainId>,
         /// Its line number in the file read (1-based).
@@ -158,7 +158,7 @@ pub mod comments_md {
         /// The chains, in the file's order.
         pub chains: Vec<Chain>,
         /// The lines atm couldn't read, kept.
-        pub unread: Vec<Unread>,
+        pub unread: Vec<UnreadableLine>,
     }
 
     impl CommentsFile {
@@ -437,7 +437,7 @@ pub mod comments_md {
         let mut last_chain: Option<ChainId> = None;
         for (number, line) in text.lines().enumerate().map(|(i, l)| (i + 1, l)) {
             let unread = |file: &mut CommentsFile, after: Option<ChainId>| {
-                file.unread.push(Unread {
+                file.unread.push(UnreadableLine {
                     after,
                     line: number,
                     text: line.to_string(),

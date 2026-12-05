@@ -11,7 +11,7 @@ use atm_common::vocabulary::{Kind, Vocabulary};
 
 /// `--color`: when atm styles its output.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
-pub enum ColorWhen {
+pub enum ColorMode {
     // No doc comments: clap would show them, and the help in its long form (the flag's own help names the values)
     #[default]
     Auto,
@@ -28,11 +28,11 @@ struct Settings {
 static SETTINGS: OnceLock<Settings> = OnceLock::new();
 
 /// Decide, once per process, whether to style and how wide the terminal is. `--json` is never styled.
-pub fn init(when: ColorWhen, json: bool) {
+pub fn init(when: ColorMode, json: bool) {
     let choice = match when {
-        ColorWhen::Auto => anstream::ColorChoice::Auto,
-        ColorWhen::Always => anstream::ColorChoice::Always,
-        ColorWhen::Never => anstream::ColorChoice::Never,
+        ColorMode::Auto => anstream::ColorChoice::Auto,
+        ColorMode::Always => anstream::ColorChoice::Always,
+        ColorMode::Never => anstream::ColorChoice::Never,
     };
     choice.write_global();
     let stdout = std::io::stdout();

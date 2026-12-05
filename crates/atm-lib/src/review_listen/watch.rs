@@ -2,10 +2,10 @@
 
 use std::sync::mpsc::Sender;
 
-use atm_db::subscription::{Keep, OnChange, Subscription, watch_tree_where};
+use atm_db::subscription::{OnChange, PathFilter, Subscription, watch_tree_where};
 
 use super::{
-    Arc, Duration, FileStore, HashMap, HashSet, Instant, Lease, Mine, Path, PathBuf, Project,
+    Arc, Duration, FileStore, HashMap, HashSet, Instant, Lease, Ownership, Path, PathBuf, Project,
     RECHECK, Receiver, Result, Review, ReviewFilter, ReviewHeader, ReviewStore, Status, Value,
     about_my_work, all_reviews, channel, cursor_file, decided, decision_about_my_work, heard,
     inbox_file, is_agent, json, keyed_now, lease_file, old_seen_key, parse_iso, reviews,
@@ -42,7 +42,7 @@ impl Sources {
             .map(|r| r.join(atm_common::TASK_DIR))
             .filter(|dir| dir.is_dir())
             .map(|dir| {
-                let keep: Keep = Arc::new(|paths: &[PathBuf]| {
+                let keep: PathFilter = Arc::new(|paths: &[PathBuf]| {
                     paths
                         .iter()
                         .any(|p| p.file_name().is_some_and(|n| n == atm_common::TASKS_FILE))
@@ -225,7 +225,7 @@ pub(super) fn look(
                 }
                 // Told once it is about the agent's work; until then judged again on each look (ATM-663, R5): the
                 // agent may commit to its file, or start the task it is about, later
-                if let Mine::About(task) = about_my_work(&work, me, &review, chain, comment) {
+                if let Ownership::About(task) = about_my_work(&work, me, &review, chain, comment) {
                     seen.insert(key);
                     let ordinal = comment
                         .id
@@ -257,7 +257,7 @@ pub(super) fn look(
             continue;
         }
         // A decision is kept as seen once told; one not about the agent's work yet is judged again (R5)
-        if let Mine::About(task) = decision_about_my_work(&work, me, &header) {
+        if let Ownership::About(task) = decision_about_my_work(&work, me, &header) {
             statuses.insert(id, status);
             told.push(decision(&header, task.as_deref()));
         }

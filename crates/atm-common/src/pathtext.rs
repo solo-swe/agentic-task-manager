@@ -5,18 +5,18 @@
 use std::path::{Path, PathBuf};
 
 /// A path as atm prints and stores it: `/` between its parts. On Unix the path as it is.
-pub trait Shown {
+pub trait PathText {
     /// The path's text, with `/` between its parts.
     fn shown(&self) -> String;
 }
 
-impl Shown for Path {
+impl PathText for Path {
     fn shown(&self) -> String {
         slashed(&self.display().to_string())
     }
 }
 
-impl Shown for PathBuf {
+impl PathText for PathBuf {
     fn shown(&self) -> String {
         self.as_path().shown()
     }

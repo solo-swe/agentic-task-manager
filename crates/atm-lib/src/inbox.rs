@@ -32,7 +32,7 @@ use atm_common::inbox::{
 use atm_common::time::{now_iso, parse_iso};
 use atm_common::vocabulary::Kind;
 use atm_common::{Error, Result};
-use atm_db::working::Working;
+use atm_db::working::ChangeData;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -52,7 +52,7 @@ pub enum Listing {
 /// An inbox's items as one listing gives them, newest first, and how many there are in each state (of the whole
 /// inbox, or archive, whatever the listing).
 #[derive(Debug, Clone, PartialEq)]
-pub struct Listed {
+pub struct InboxPage {
     pub items: Vec<Value>,
     pub created: usize,
     pub discarded: usize,
@@ -170,7 +170,7 @@ fn with_task_states(project: &Project, mut item: Value) -> Result<Value> {
 ///
 /// # Errors
 /// When the inbox or the task data can't be read.
-pub fn list(project: &Project, which: Listing, archived: bool) -> Result<Listed> {
+pub fn list(project: &Project, which: Listing, archived: bool) -> Result<InboxPage> {
     let mut all = items(&project.store().inbox(archived)?);
     all.sort_by_key(|i| std::cmp::Reverse(number_of(i)));
     let count = |state| all.iter().filter(|i| state_of(i) == Some(state)).count();
@@ -189,7 +189,7 @@ pub fn list(project: &Project, which: Listing, archived: bool) -> Result<Listed>
         })
         .map(|i| with_task_states(project, keyed(key.as_deref(), i)).map(with_thread))
         .collect::<Result<_>>()?;
-    Ok(Listed {
+    Ok(InboxPage {
         items,
         created,
         discarded,
@@ -201,7 +201,7 @@ pub fn list(project: &Project, which: Listing, archived: bool) -> Result<Listed>
 /// --mine`, an agent finding the notes it left in another project's inbox), or, with no `from`, the project's own items
 /// `who` added. The counts stay the whole inbox's.
 #[must_use]
-pub fn added_by(mut listed: Listed, who: &str, from: Option<&str>) -> Listed {
+pub fn added_by(mut listed: InboxPage, who: &str, from: Option<&str>) -> InboxPage {
     listed.items.retain(|i| {
         i.get("created_by").and_then(Value::as_str) == Some(who)
             && i.get("from_project").and_then(Value::as_str) == from
@@ -313,7 +313,7 @@ fn actor(project: &Project) -> String {
 
 /// The item numbered `number` (named `name`) in the change's inbox, in state `from` (one of them), to change in place
 fn item_in<'w>(
-    work: &'w mut Working,
+    work: &'w mut ChangeData,
     (number, name): (u64, &str),
     from: &[InboxState],
     doing: &str,
@@ -780,7 +780,7 @@ pub struct ItemEdit {
 /// one: an agent records it, with the tasks it made (docs/inbox-design.md §7).
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-pub enum Decided {
+pub enum ItemDecisionKind {
     Discarded,
     Restored,
 }
@@ -789,7 +789,7 @@ pub enum Decided {
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ItemDecision {
-    pub decision: Decided,
+    pub decision: ItemDecisionKind,
     #[serde(default)]
     pub reason: Option<String>,
 }
@@ -800,10 +800,14 @@ pub struct ItemDecision {
 /// `Invalid` for a discard without a reason or a restore with one; what [`discard`] and [`restore`] refuse.
 pub fn decide(project: &mut Project, id: &str, decision: &ItemDecision) -> Result<Value> {
     match (decision.decision, decision.reason.as_deref()) {
-        (Decided::Discarded, Some(reason)) => discard(project, id, reason),
-        (Decided::Discarded, None) => Err(Error::Invalid("a discard says why (reason)".into())),
-        (Decided::Restored, None) => restore(project, id),
-        (Decided::Restored, Some(_)) => Err(Error::Invalid("a restore takes no reason".into())),
+        (ItemDecisionKind::Discarded, Some(reason)) => discard(project, id, reason),
+        (ItemDecisionKind::Discarded, None) => {
+            Err(Error::Invalid("a discard says why (reason)".into()))
+        }
+        (ItemDecisionKind::Restored, None) => restore(project, id),
+        (ItemDecisionKind::Restored, Some(_)) => {
+            Err(Error::Invalid("a restore takes no reason".into()))
+        }
     }
 }
 

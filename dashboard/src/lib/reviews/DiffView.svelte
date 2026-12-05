@@ -24,7 +24,7 @@
     type SplitRow,
     type UnifiedRow,
   } from './diff';
-  import type { Chain, Picked, Side } from './types';
+  import type { Chain, LineSelection, Side } from './types';
   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
 
   /** How many rows of a file are drawn at a time (ATM-587): 300 made a frame of about 120 ms when scrolled into a
@@ -83,7 +83,7 @@
     /** The document style the reader picked in Settings, for the rendered view's page (none: the theme's) */
     docStyle?: string | null;
     /** A comment on the lines picked; why it wasn't saved, if it wasn't (the box keeps it) */
-    oncomment?: (picked: Picked, body: string) => Promise<string | null> | void;
+    oncomment?: (picked: LineSelection, body: string) => Promise<string | null> | void;
     onreply?: (to: string, body: string) => void;
     onresolve?: (comment: string, resolved: boolean) => void;
     onviewed?: () => void;
@@ -305,7 +305,7 @@
   }
 
   /** What is picked, as a chain's anchor takes it: the side, its first and last line, and their text */
-  const pickedLines = $derived.by((): Picked | null => {
+  const pickedLines = $derived.by((): LineSelection | null => {
     const p = picked;
     const block = p ? blocks[p.block] : null;
     if (!p || block?.type !== 'rows') return null;
@@ -326,7 +326,7 @@
   // The rendered view's pick: the lines picked by their + (ATM-650) or under the text selected. Its comment box goes
   // where the comment will show (ATM-651): in a balloon in the margin beside its lines, as Word's (RenderedSide); not
   // after the document, where a comment on its first lines was written a document away (ATM-627)
-  let renderedPick = $state<Picked | null>(null);
+  let renderedPick = $state<LineSelection | null>(null);
   const composing = $derived(shownView === 'rendered' ? renderedPick : dragging ? null : pickedLines);
   /** Where the comment being typed goes, for the page to keep it as it is typed (ATM-883) */
   const typedAt = () => (composing ? { kind: 'comment' as const, path, picked: composing } : null);
@@ -417,7 +417,7 @@
     return [first, last];
   }
 
-  const whereLabel = (p: Picked) =>
+  const whereLabel = (p: LineSelection) =>
     (p.lines[0] === p.lines[1] ? `Line ${p.lines[0]}` : `Lines ${p.lines[0]}–${p.lines[1]}`) +
     (p.side === 'old' ? ' (before)' : '');
 
@@ -477,7 +477,7 @@
   {#if renderedPick}{@render composer(renderedPick)}{/if}
 {/snippet}
 
-{#snippet composer(p: Picked)}
+{#snippet composer(p: LineSelection)}
   <form
     class="diff-composer"
     onsubmit={(e) => {

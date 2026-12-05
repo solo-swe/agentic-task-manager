@@ -1,4 +1,4 @@
-import type { Picked } from './types';
+import type { LineSelection } from './types';
 
 // What a comment or reply box holds, kept as it is typed (ATM-883): saved after a pause as one of the user's drafts,
 // marked unfinished (never sent with a decision, counted or shown as a draft), and updated as the text changes, so
@@ -7,7 +7,8 @@ import type { Picked } from './types';
 // each box by what it is for (`unsent.ts`'s keys: `comment:<file>`, `reply:<comment id>`, `review-comment`).
 
 /** Where a box's comment goes: on lines of a file (`picked`), a whole file or the review (`path` null), or a reply */
-export type BoxPlace = { kind: 'comment'; path: string | null; picked: Picked | null } | { kind: 'reply'; to: string };
+export type BoxPlace =
+  { kind: 'comment'; path: string | null; picked: LineSelection | null } | { kind: 'reply'; to: string };
 
 /** How the page keeps unfinished drafts: each answers quietly (no reload, nothing busy) */
 export interface AutosaveStore {

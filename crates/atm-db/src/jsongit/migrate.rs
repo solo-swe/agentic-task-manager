@@ -8,7 +8,7 @@ mod phases;
 
 use std::path::Path;
 
-use atm_common::Shown;
+use atm_common::PathText;
 
 use atm_common::archive::archive_hint;
 use atm_common::home::write_text_atomic;

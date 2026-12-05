@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use atm_common::Shown;
+use atm_common::PathText;
 
 use atm_common::home::write_text_atomic;
 use atm_common::py::to_json;

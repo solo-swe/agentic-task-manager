@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use atm_common::home::write_text_atomic;
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::time::now_iso;
-use atm_common::{Error, Result, Shown};
+use atm_common::{Error, PathText, Result};
 use serde_json::json;
 
 use crate::files::comments_md::{self, CommentsFile};
@@ -41,7 +41,7 @@ const COUNTER_FILE: &str = "counter.json";
 
 /// A review as the folder holds it.
 #[derive(Debug, Clone)]
-struct Held {
+struct StoredReview {
     folder: PathBuf,
     review: Review,
     comments: CommentsFile,
@@ -49,7 +49,7 @@ struct Held {
 
 /// A review's folder atm can't read (ATM-617): listed as such, never left out without a word.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct Unreadable {
+pub struct UnreadableFolder {
     /// The folder's name (`CR-13-3b8e`).
     pub folder: String,
     /// The review it is, by its folder's number (`CR-13`).
@@ -106,7 +106,7 @@ fn folder_name(number: u32, id: &ReviewId) -> String {
 }
 
 /// Give each review its reference: `CR-n`, or `CR-n.1`, `CR-n.2`, … when several share n (by creation, then UUID).
-fn number_references(held: &mut [Held]) {
+fn number_references(held: &mut [StoredReview]) {
     held.sort_by(|a, b| {
         let (a, b) = (&a.review.header, &b.review.header);
         (a.number, &a.created, &a.id).cmp(&(b.number, &b.created, &b.id))
@@ -184,7 +184,7 @@ impl FileStore {
     }
 
     /// One review's folder, read: its header, summary, comments and rounds.
-    fn read_review(folder: &Path) -> Result<Held> {
+    fn read_review(folder: &Path) -> Result<StoredReview> {
         if is_symlink(folder) {
             return Err(Error::Refused(format!(
                 "{} is a symlink; atm reads reviews only from real folders",
@@ -234,7 +234,7 @@ impl FileStore {
             }
         }
         rounds.sort_by_key(|r| r.number);
-        Ok(Held {
+        Ok(StoredReview {
             folder: folder.to_path_buf(),
             review: Review {
                 header,
@@ -247,7 +247,7 @@ impl FileStore {
     }
 
     /// Every review, with its reference given, what couldn't be read (a line each), and the reviews that couldn't.
-    fn read_all(&self) -> Result<(Vec<Held>, Vec<String>, Vec<Unreadable>)> {
+    fn read_all(&self) -> Result<(Vec<StoredReview>, Vec<String>, Vec<UnreadableFolder>)> {
         let mut held = Vec::new();
         let mut problems = Vec::new();
         let mut unreadable = Vec::new();
@@ -276,7 +276,7 @@ impl FileStore {
                 }
                 Err(e) => {
                     problems.push(format!("{name}: {e}"));
-                    unreadable.push(Unreadable {
+                    unreadable.push(UnreadableFolder {
                         folder: name,
                         reference: format!("CR-{number}"),
                         problem: e.to_string(),
@@ -293,7 +293,7 @@ impl FileStore {
     ///
     /// # Errors
     /// The reviews' folder can't be read.
-    pub fn unreadable(&self) -> Result<Vec<Unreadable>> {
+    pub fn unreadable(&self) -> Result<Vec<UnreadableFolder>> {
         Ok(self.read_all()?.2)
     }
 
@@ -347,7 +347,7 @@ impl FileStore {
     }
 
     /// The review a reference names, as the folder holds it.
-    fn find(&self, reference: &ReviewRef) -> Result<Held> {
+    fn find(&self, reference: &ReviewRef) -> Result<StoredReview> {
         let (held, _, unreadable) = self.read_all()?;
         if let Some(found) = held.iter().find(|h| {
             h.review.header.reference == *reference || h.review.header.id.0 == reference.0
@@ -356,7 +356,7 @@ impl FileStore {
         }
         // `CR-8` when CR-8.1 and CR-8.2 share the number
         let prefix = format!("{}.", reference.0);
-        let clashing: Vec<&Held> = held
+        let clashing: Vec<&StoredReview> = held
             .iter()
             .filter(|h| h.review.header.reference.0.starts_with(&prefix))
             .collect();
@@ -381,12 +381,12 @@ impl FileStore {
         )))
     }
 
-    fn by_id(&self, id: &ReviewId) -> Result<Held> {
+    fn by_id(&self, id: &ReviewId) -> Result<StoredReview> {
         self.find(&ReviewRef(id.0.clone()))
     }
 
     /// Write a review's header, summary and comments, each whole.
-    fn write_review(held: &Held) -> Result<()> {
+    fn write_review(held: &StoredReview) -> Result<()> {
         let review_path = held.folder.join(REVIEW_FILE);
         let text = review_md::write(&held.review.header, &held.review.summary)?;
         write_text_atomic(&review_path, &text).map_err(io(&review_path))?;
@@ -490,7 +490,7 @@ impl ReviewStore for FileStore {
         };
         review.push_round(&new.first, &now);
         Self::write_round(&folder, &review.rounds[0], &new.first.patch)?;
-        Self::write_review(&Held {
+        Self::write_review(&StoredReview {
             folder,
             review,
             comments: CommentsFile::default(),
@@ -603,7 +603,7 @@ impl ReviewStore for FileStore {
 
 /// A review found in one of the project's working copies.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Found {
+pub struct ReviewLocation {
     /// Its header.
     pub header: ReviewHeader,
     /// The working copy's branch, none outside git or on a detached HEAD's copy that has none.
@@ -617,7 +617,7 @@ pub struct Found {
 ///
 /// # Errors
 /// The main copy's reviews can't be read.
-pub fn list_everywhere(root: &Path, filter: &ReviewFilter) -> Result<Vec<Found>> {
+pub fn list_everywhere(root: &Path, filter: &ReviewFilter) -> Result<Vec<ReviewLocation>> {
     let mut copies = vec![root.to_path_buf()];
     if let Some(list) = atm_fs::git::git(&["worktree", "list", "--porcelain"], root) {
         for line in list.lines() {
@@ -629,7 +629,7 @@ pub fn list_everywhere(root: &Path, filter: &ReviewFilter) -> Result<Vec<Found>>
             }
         }
     }
-    let mut found: Vec<Found> = Vec::new();
+    let mut found: Vec<ReviewLocation> = Vec::new();
     for (i, copy) in copies.iter().enumerate() {
         let task_dir = copy.join(atm_common::TASK_DIR);
         let headers = match FileStore::open(&task_dir).and_then(|s| s.list_reviews(filter)) {
@@ -640,7 +640,7 @@ pub fn list_everywhere(root: &Path, filter: &ReviewFilter) -> Result<Vec<Found>>
         let branch = atm_fs::git::checked_out_branch(copy);
         for header in headers {
             if !found.iter().any(|f| f.header.id == header.id) {
-                found.push(Found {
+                found.push(ReviewLocation {
                     header,
                     branch: branch.clone(),
                     working_copy: copy.clone(),

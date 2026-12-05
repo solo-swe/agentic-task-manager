@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use atm_common::{Error, Result, Shown, TASK_DIR};
+use atm_common::{Error, PathText, Result, TASK_DIR};
 use serde_json::Value;
 
 use crate::Store;
@@ -74,8 +74,8 @@ pub fn read_settings(dir: &Path) -> Result<ProjectSettings> {
 }
 
 /// A project's store, opened from a folder in it, with where the project is and what its settings say.
-pub struct Opened {
-    /// The store.
+pub struct ProjectStore {
+    /// The store the settings name, opened on the project's root.
     pub store: Box<dyn Store>,
     /// The project's root: its working copy's top folder.
     pub root: PathBuf,
@@ -90,7 +90,7 @@ pub struct Opened {
 /// # Errors
 /// The task folder's checks (a symlink, or one leading outside the project), an unusable settings file, a store atm
 /// doesn't know.
-pub fn open(cwd: &Path, tolerant: bool) -> Result<Opened> {
+pub fn open(cwd: &Path, tolerant: bool) -> Result<ProjectStore> {
     let paths = find_paths(cwd)?;
     // The folder's checks run on every open, so a file linked after the paths were found is refused too
     check_task_folder(&paths.root, &paths.dir)?;
@@ -109,7 +109,7 @@ pub fn open(cwd: &Path, tolerant: bool) -> Result<Opened> {
     } else {
         Box::new(JsonGitStore::new(paths))
     };
-    Ok(Opened {
+    Ok(ProjectStore {
         store,
         root,
         settings,

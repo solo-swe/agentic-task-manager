@@ -70,7 +70,7 @@ pub trait WorkspaceChanges {
 pub struct ProjectList<'a> {
     /// What the list depends on, for its `ETag`.
     pub stamp: Value,
-    /// The list.
+    /// Makes the list, only when it is asked for, so a request `stamp` answers doesn't build it.
     pub projects: Box<dyn FnOnce() -> Vec<Value> + 'a>,
 }
 

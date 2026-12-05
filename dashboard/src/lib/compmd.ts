@@ -239,11 +239,11 @@ export function sandboxOptions(compmd: Pick<CompmdModule, 'sandbox'>, app = inAp
 }
 
 /** What `resolvePacks` gave for a text (@compmd/registry): its request with the fetched releases, and their modules */
-type Resolved = { request: unknown; modules: (place: never) => { code: Blob } | undefined };
+type PackResolution = { request: unknown; modules: (place: never) => { code: Blob } | undefined };
 
 /** Every resolve this page made, newest first: the sandbox is the page's one (ATM-646), and a module's place names
  * its pack's version, so any of them answers for it. Kept to the last RESOLVES_KEPT. */
-const resolves: Resolved[] = [];
+const resolves: PackResolution[] = [];
 const RESOLVES_KEPT = 50;
 
 /** A registry pack's module fetched by one of this page's resolves */
@@ -288,7 +288,7 @@ export interface CompmdModule {
   request: BaseRequest;
   /** The registries a document's other packs come from, with who fetches and the size cap; none without registries */
   registry?: Record<string, unknown>;
-  resolvePacks(request: unknown, options: Record<string, unknown>): Promise<Resolved>;
+  resolvePacks(request: unknown, options: Record<string, unknown>): Promise<PackResolution>;
   defaultCache(): unknown;
   /** No `origin`: the bundle is built for a host that gives it (`out`), the page or CompMD's plugin */
   sandbox: { origin?: string; frames: string; trusted?: Readonly<Record<string, unknown>>; modules: ModuleSource };

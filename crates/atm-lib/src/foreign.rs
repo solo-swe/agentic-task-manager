@@ -39,7 +39,7 @@ pub fn install() {
 
 /// A registered project: its folder as registered, the folder it really is, and where it is registered
 /// (`{workspace, project}` for each workspace that lists it; a dashboard address names a project by these).
-struct Registered {
+struct ProjectRegistration {
     folder: PathBuf,
     real: PathBuf,
     places: Vec<Value>,
@@ -49,7 +49,7 @@ struct Registered {
 struct Registry {
     stamp: Value,
     at: Instant,
-    projects: Arc<Vec<Registered>>,
+    projects: Arc<Vec<ProjectRegistration>>,
 }
 
 /// A registered project's task data, as read.
@@ -130,7 +130,7 @@ fn real(path: &Path) -> PathBuf {
 
 /// The registered projects, every one once (a project in several workspaces is one), as the workspaces' files say
 /// now.
-fn registry() -> Arc<Vec<Registered>> {
+fn registry() -> Arc<Vec<ProjectRegistration>> {
     let home = home();
     let workspaces = Workspaces::at(&home);
     let ids = workspaces.ids();
@@ -147,7 +147,7 @@ fn registry() -> Arc<Vec<Registered>> {
     {
         return Arc::clone(&known.projects);
     }
-    let mut projects: Vec<Registered> = Vec::new();
+    let mut projects: Vec<ProjectRegistration> = Vec::new();
     for workspace in &listed {
         for entry in workspace.entries() {
             let path = folder(&entry);
@@ -155,7 +155,7 @@ fn registry() -> Arc<Vec<Registered>> {
             let place = json!({"workspace": workspace.id(), "project": entry.get("id")});
             match projects.iter_mut().find(|p| p.real == real) {
                 Some(known) => known.places.push(place),
-                None => projects.push(Registered {
+                None => projects.push(ProjectRegistration {
                     folder: path,
                     real,
                     places: vec![place],
@@ -245,20 +245,20 @@ fn snapshot(folder: &Path) -> Option<Arc<Snapshot>> {
 }
 
 /// A registered project, read.
-struct Other {
+struct ForeignProject {
     folder: PathBuf,
     places: Vec<Value>,
     snapshot: Arc<Snapshot>,
 }
 
 /// Every registered project that can be read, but the one at `except`.
-fn registered(except: Option<&Path>) -> Vec<Other> {
+fn registered(except: Option<&Path>) -> Vec<ForeignProject> {
     let except = except.map(real);
     registry()
         .iter()
         .filter(|p| except.as_ref() != Some(&p.real))
         .filter_map(|p| {
-            Some(Other {
+            Some(ForeignProject {
                 folder: p.folder.clone(),
                 places: p.places.clone(),
                 snapshot: snapshot(&p.folder)?,
@@ -268,11 +268,11 @@ fn registered(except: Option<&Path>) -> Vec<Other> {
 }
 
 /// The registered project whose `meta.id` is `id`: where it was found last first, else each in turn.
-fn project_by_id(id: &str) -> Option<Other> {
+fn project_by_id(id: &str) -> Option<ForeignProject> {
     let projects = registry();
-    let found = |p: &Registered| {
+    let found = |p: &ProjectRegistration| {
         let snapshot = snapshot(&p.folder)?;
-        (snapshot.meta_id.as_deref() == Some(id)).then(|| Other {
+        (snapshot.meta_id.as_deref() == Some(id)).then(|| ForeignProject {
             folder: p.folder.clone(),
             places: p.places.clone(),
             snapshot,
@@ -307,7 +307,7 @@ fn name_of(snapshot: &Snapshot) -> String {
 pub fn registered_project(name: &str, except: Option<&Path>) -> Result<PathBuf> {
     let name = name.trim();
     let others = registered(except);
-    let found: Vec<&Other> = others
+    let found: Vec<&ForeignProject> = others
         .iter()
         .filter(|o| {
             o.snapshot
@@ -363,7 +363,7 @@ pub fn projects_with_key(key: &str, except: Option<&Path>) -> Vec<Project> {
         .collect()
 }
 
-fn with_key(key: &str, except: Option<&Path>) -> Vec<Other> {
+fn with_key(key: &str, except: Option<&Path>) -> Vec<ForeignProject> {
     registered(except)
         .into_iter()
         .filter(|o| {
@@ -452,8 +452,8 @@ pub fn referenced(project: &Project) -> Vec<String> {
 /// (docs/cross-project-freshness-design.md §5.3 D: a new reference changes the stamp, so it is never missed).
 #[must_use]
 pub fn named_by(project: &Project) -> Vec<String> {
-    type Named = Mutex<HashMap<PathBuf, (Value, Vec<String>)>>;
-    static NAMED: OnceLock<Named> = OnceLock::new();
+    type NameCache = Mutex<HashMap<PathBuf, (Value, Vec<String>)>>;
+    static NAMED: OnceLock<NameCache> = OnceLock::new();
     let named = NAMED.get_or_init(Default::default);
     let Some(root) = project.root().map(Path::to_path_buf) else {
         return Vec::new();
@@ -526,7 +526,7 @@ pub fn version(ids: &[String]) -> Value {
 /// projects are checked once, and each reference looked up once.
 #[derive(Default)]
 pub struct Lookup {
-    projects: Option<Vec<Other>>,
+    projects: Option<Vec<ForeignProject>>,
     seen: HashMap<String, Value>,
 }
 
@@ -549,7 +549,7 @@ impl Lookup {
 }
 
 /// [`Lookup::view`], among the registered `projects`.
-fn look_up(projects: &[Other], reference: &str) -> Value {
+fn look_up(projects: &[ForeignProject], reference: &str) -> Value {
     let Some((id, uuid)) = reference.split_once(':') else {
         return json!({"project": reference, "found": false, "reason": "unregistered"});
     };

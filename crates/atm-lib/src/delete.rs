@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use atm_common::ids::task_key;
 use atm_common::time::{now, now_iso};
 use atm_common::{Error, Kind, Result, Vocabulary};
-use atm_db::working::Working;
+use atm_db::working::ChangeData;
 use serde_json::{Value, json};
 
 use crate::Project;
@@ -90,11 +90,11 @@ pub fn delete_tasks(project: &mut Project, ids: &[String], force: bool) -> Resul
     }
     let foreign = foreign_dependents(project, &ids)?;
     let by = project.actor().unwrap_or("someone").to_string();
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let archive = work.archive()?.clone();
         let live: Vec<Value> = work.tasks().clone();
         let archived: Vec<Value> = archive["tasks"].as_array().cloned().unwrap_or_default();
-        let found = Found {
+        let found = ProjectTasks {
             live: &live,
             archived: &archived,
         };
@@ -110,12 +110,12 @@ pub fn delete_tasks(project: &mut Project, ids: &[String], force: bool) -> Resul
 }
 
 /// The project's working and archived tasks, as read for one deletion.
-struct Found<'a> {
+struct ProjectTasks<'a> {
     live: &'a [Value],
     archived: &'a [Value],
 }
 
-impl Found<'_> {
+impl ProjectTasks<'_> {
     /// Task `id`, and whether it is archived.
     fn get(&self, id: &str) -> Option<(Value, bool)> {
         let is = |t: &&Value| t.get("id").and_then(Value::as_str) == Some(id);
@@ -166,8 +166,8 @@ fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, 
 /// The tasks to delete, each with its key and whether it is archived; or why none is: an unknown task, or every
 /// refusal (in progress, claimed, waited for here or in `foreign`, history without `force`).
 fn refused_or_gone(
-    work: &Working,
-    found: &Found,
+    work: &ChangeData,
+    found: &ProjectTasks,
     ids: &[String],
     foreign: &[(String, String)],
     force: bool,
@@ -241,7 +241,7 @@ fn refused_or_gone(
 
 /// Remove the `gone` tasks from the working tasks and the archive, and leave their tombstones (`meta.deleted`), their
 /// numbers kept used (`meta.next_number` past the highest).
-fn bury(work: &mut Working, gone: &[(Value, String, bool)], by: &str) -> Result<()> {
+fn bury(work: &mut ChangeData, gone: &[(Value, String, bool)], by: &str) -> Result<()> {
     let gone_ids: Vec<Value> = gone
         .iter()
         .map(|(t, _, _)| t.get("id").cloned().unwrap_or(Value::Null))

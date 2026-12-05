@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use atm_common::{Result, Shown};
+use atm_common::{PathText, Result};
 use atm_db::jsongit::paths::{DASHBOARD_FILE, Paths, find_paths, legacy_files};
 
 /// The JSON-in-git store's own operations, for the project at `root`.
@@ -15,7 +15,7 @@ pub struct StoreMaintenance {
 
 /// What `atm db init` set up in the store's working copy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SetUp {
+pub struct StoreSetup {
     /// Whether the project is in a git repository.
     pub git: bool,
     /// Whether `.gitattributes` gained the merge driver's line (staged).
@@ -74,11 +74,11 @@ impl StoreMaintenance {
     ///
     /// # Errors
     /// The task folder's checks, a `.gitattributes` that can't be written.
-    pub fn set_up(&self) -> Result<SetUp> {
+    pub fn set_up(&self) -> Result<StoreSetup> {
         let paths = self.paths()?;
         let git = atm_vcs::GitVcs::new(&paths.root).in_repository();
         let gitattributes_added = git && atm_db::jsongit::setup::ensure_merge_driver(&paths)?;
-        Ok(SetUp {
+        Ok(StoreSetup {
             git,
             gitattributes_added,
         })

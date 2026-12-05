@@ -1,6 +1,6 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { watchChanges, watchWorkingCopy, type Changed } from '../../src/lib/api/changes';
+import { watchChanges, watchWorkingCopy, type ChangeNotice } from '../../src/lib/api/changes';
 
 describe('the app’s changes (T-506)', () => {
   afterEach(() => clearMocks());
@@ -28,7 +28,7 @@ describe('the app’s changes (T-506)', () => {
   }
 
   /** A message on a channel, as Tauri delivers it (the mocks' runCallback) */
-  function send(channel: number, message: Changed, index = 0) {
+  function send(channel: number, message: ChangeNotice, index = 0) {
     const internals = (window as unknown as { __TAURI_INTERNALS__: { runCallback: (id: number, m: unknown) => void } })
       .__TAURI_INTERNALS__;
     internals.runCallback(channel, { index, message });
@@ -36,7 +36,7 @@ describe('the app’s changes (T-506)', () => {
 
   it('watches the workspace, and the project when one is open; each message reaches the page', async () => {
     const mock = app();
-    const seen: Changed[] = [];
+    const seen: ChangeNotice[] = [];
     const stop = watchChanges('default', 'abcd1234', (c) => seen.push(c));
     await vi.waitFor(() => expect(mock.subscribed).toHaveLength(2));
     expect(mock.subscribed.sort()).toEqual(['subscribe_project default/abcd1234', 'subscribe_workspace default']);
@@ -58,7 +58,7 @@ describe('the app’s changes (T-506)', () => {
     const mock = app();
     let answer = () => {};
     mock.slowly(() => new Promise<void>((resolve) => (answer = resolve)));
-    const seen: Changed[] = [];
+    const seen: ChangeNotice[] = [];
     const stop = watchChanges('default', null, (c) => seen.push(c));
     stop();
     answer();
@@ -69,7 +69,7 @@ describe('the app’s changes (T-506)', () => {
 
   it('a message after the end doesn’t reach the page', async () => {
     const mock = app();
-    const seen: Changed[] = [];
+    const seen: ChangeNotice[] = [];
     const stop = watchChanges('default', 'p1', (c) => seen.push(c));
     await vi.waitFor(() => expect(mock.subscribed).toHaveLength(2));
     stop();

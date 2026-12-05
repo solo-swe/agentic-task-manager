@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 
 /// Where a change runs: its working copy and the branch checked out there.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Here {
+pub struct WorkLocation {
     /// The working copy's folder, for a store that has them.
     pub worktree: Option<String>,
     /// The branch checked out there (a detached `HEAD`'s short SHA), outside git none.
@@ -15,12 +15,12 @@ pub struct Here {
 }
 
 /// The data one change works on, to read and change in place.
-pub struct Working {
+pub struct ChangeData {
     /// The task document (`{meta, tasks}`).
     pub document: Value,
     /// The claims store: `claims`, `completed`, `waiting`, `resolved`, `hints`.
     pub claims_store: Map<String, Value>,
-    here: Here,
+    here: WorkLocation,
     size: u64,
     load_archive: Box<dyn Fn() -> Result<Value>>,
     archive: Option<Value>,
@@ -29,19 +29,19 @@ pub struct Working {
     archive_first: bool,
     deferred: Option<Error>,
     /// The inbox and its archive (docs/inbox-design.md, ATM-759), each read on first use
-    inbox: Lazy,
-    inbox_archive: Lazy,
+    inbox: LazyDocument,
+    inbox_archive: LazyDocument,
     inbox_archive_first: bool,
 }
 
 /// A document a change reads only if it asks for it, and the store writes only if it changed.
-struct Lazy {
+struct LazyDocument {
     load: Box<dyn Fn() -> Result<Value>>,
     value: Option<Value>,
     before: Option<Value>,
 }
 
-impl Lazy {
+impl LazyDocument {
     fn new(load: Box<dyn Fn() -> Result<Value>>) -> Self {
         Self {
             load,
@@ -74,14 +74,14 @@ fn no_inbox() -> Box<dyn Fn() -> Result<Value>> {
     Box::new(|| Ok(atm_common::inbox::empty_inbox()))
 }
 
-impl Working {
+impl ChangeData {
     /// The working copy of a change: the document and claims store as read, where it runs, the task data's size,
     /// and how to read the archive document (only when the change asks for it).
     #[must_use]
     pub fn new(
         document: Value,
         claims_store: Map<String, Value>,
-        here: Here,
+        here: WorkLocation,
         size: u64,
         archive: Box<dyn Fn() -> Result<Value>>,
     ) -> Self {
@@ -97,8 +97,8 @@ impl Working {
             before_store,
             archive_first: false,
             deferred: None,
-            inbox: Lazy::new(no_inbox()),
-            inbox_archive: Lazy::new(no_inbox()),
+            inbox: LazyDocument::new(no_inbox()),
+            inbox_archive: LazyDocument::new(no_inbox()),
             inbox_archive_first: false,
         }
     }
@@ -110,8 +110,8 @@ impl Working {
         inbox: Box<dyn Fn() -> Result<Value>>,
         archive: Box<dyn Fn() -> Result<Value>>,
     ) -> Self {
-        self.inbox = Lazy::new(inbox);
-        self.inbox_archive = Lazy::new(archive);
+        self.inbox = LazyDocument::new(inbox);
+        self.inbox_archive = LazyDocument::new(archive);
         self
     }
 
@@ -170,7 +170,7 @@ impl Working {
 
     /// Where the change runs.
     #[must_use]
-    pub fn here(&self) -> &Here {
+    pub fn here(&self) -> &WorkLocation {
         &self.here
     }
 
@@ -237,12 +237,12 @@ impl Working {
 mod tests {
     use super::*;
 
-    fn working() -> Working {
+    fn working() -> ChangeData {
         let store = json!({"claims": {}, "hints": {}});
-        Working::new(
+        ChangeData::new(
             json!({"meta": {}, "tasks": [{"id": "T-1"}]}),
             store.as_object().unwrap().clone(),
-            Here {
+            WorkLocation {
                 worktree: None,
                 branch: None,
             },

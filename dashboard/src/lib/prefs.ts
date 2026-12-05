@@ -60,9 +60,9 @@ export interface Prefs {
 }
 
 /** Where a value is kept: the browser's, across restarts (`local`), or the window's, over a reload only (`session`) */
-export type Kept = 'local' | 'session';
+export type StorageScope = 'local' | 'session';
 
-function storage(kept: Kept = 'local'): Storage | null {
+function storage(kept: StorageScope = 'local'): Storage | null {
   try {
     return kept === 'session' ? window.sessionStorage : window.localStorage;
   } catch {
@@ -100,7 +100,7 @@ export function storageAvailable(): boolean {
 }
 
 /** The JSON object stored under `key`, or {} when it is missing, unreadable or not an object. */
-export function readStored(key: string, kept: Kept = 'local'): Record<string, unknown> {
+export function readStored(key: string, kept: StorageScope = 'local'): Record<string, unknown> {
   try {
     const raw = storage(kept)?.getItem(key);
     const value: unknown = raw ? JSON.parse(raw) : {};
@@ -111,7 +111,7 @@ export function readStored(key: string, kept: Kept = 'local'): Record<string, un
 }
 
 /** Stores `value` as JSON under `key`, or removes the key for null; silently does nothing without storage. */
-export function writeStored(key: string, value: object | null, kept: Kept = 'local'): void {
+export function writeStored(key: string, value: object | null, kept: StorageScope = 'local'): void {
   try {
     if (value === null) storage(kept)?.removeItem(key);
     else storage(kept)?.setItem(key, JSON.stringify(value));

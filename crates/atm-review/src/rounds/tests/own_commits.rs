@@ -1,6 +1,6 @@
 //! ATM-786: a review's later rounds are its own commits, whatever else was committed on the branch meanwhile.
 
-use super::super::{Since, TaskNames, as_increment, between, from_range};
+use super::super::{RoundStart, TaskNames, as_increment, between, from_range};
 use crate::memory::MemoryStore;
 use crate::model::{Actor, Review, ReviewRef, RoundKind, Status};
 use crate::rules::Reviews;
@@ -110,7 +110,7 @@ fn added(patch: &str) -> Vec<&str> {
         .collect()
 }
 
-fn view(repo: &Repo, store: &MemoryStore, since: Since, to: u32) -> String {
+fn view(repo: &Repo, store: &MemoryStore, since: RoundStart, to: u32) -> String {
     between(&repo.vcs, store, &current(store), since, to)
         .unwrap()
         .diff
@@ -158,8 +158,11 @@ fn a_round_after_another_tasks_commit_is_only_the_reviews_own_commits() {
         .map(|f| f.path.as_str())
         .collect();
     assert_eq!(files, ["a.rs"]);
-    assert_eq!(added(&view(&repo, &store, Since::Round(1), 2)), ["+A2"]);
-    let whole = view(&repo, &store, Since::Base, 2);
+    assert_eq!(
+        added(&view(&repo, &store, RoundStart::Round(1), 2)),
+        ["+A2"]
+    );
+    let whole = view(&repo, &store, RoundStart::Base, 2);
     assert!(
         whole.contains("+A1") && whole.contains("+A2") && !whole.contains("b.rs"),
         "{whole}"
@@ -173,12 +176,15 @@ fn a_round_after_a_round_of_own_commits_is_rebuilt_from_it_too() {
     repo.add(&mut store, (1, 3), &["ATM-1"]);
     // Round 3, from where round 2 ended: B's second commit is left out, and B's first stays out though head has it
     repo.add(&mut store, (3, 5), &["ATM-1"]);
-    let whole = view(&repo, &store, Since::Base, 3);
+    let whole = view(&repo, &store, RoundStart::Base, 3);
     assert!(
         whole.contains("+A3") && whole.contains("+A2") && !whole.contains("b.rs"),
         "{whole}"
     );
-    assert_eq!(added(&view(&repo, &store, Since::Round(2), 3)), ["+A3"]);
+    assert_eq!(
+        added(&view(&repo, &store, RoundStart::Round(2), 3)),
+        ["+A3"]
+    );
 }
 
 #[test]
@@ -201,7 +207,7 @@ fn a_round_of_only_own_commits_after_a_rebuilt_one_is_rebuilt_too() {
         current(&store).rounds[2].kind,
         RoundKind::Commits { .. }
     ));
-    let whole = view(&repo, &store, Since::Base, 3);
+    let whole = view(&repo, &store, RoundStart::Base, 3);
     assert!(whole.contains("+A3") && !whole.contains("b.rs"), "{whole}");
 }
 
@@ -232,7 +238,7 @@ fn a_review_without_tasks_keeps_its_range_whole() {
         current(&store).rounds[1].kind,
         RoundKind::Range { .. }
     ));
-    assert!(view(&repo, &store, Since::Round(1), 2).contains("+B1"));
+    assert!(view(&repo, &store, RoundStart::Round(1), 2).contains("+B1"));
 }
 
 #[test]
@@ -258,7 +264,7 @@ fn a_commit_is_the_reviews_by_its_task_named_as_a_whole_word_key_or_id() {
         panic!("a round of own commits");
     };
     assert_eq!(commits, &[repo.commits[3].clone()]);
-    let since = view(&repo, &store, Since::Round(1), 2);
+    let since = view(&repo, &store, RoundStart::Round(1), 2);
     assert!(since.contains("+C") && !since.contains("+B"), "{since}");
 }
 
@@ -274,7 +280,10 @@ fn a_commit_naming_no_task_is_kept_with_the_reviews() {
     ]);
     let mut store = repo.review((0, 1));
     repo.add(&mut store, (1, 3), &["ATM-1"]);
-    assert_eq!(added(&view(&repo, &store, Since::Round(1), 2)), ["+fixed"]);
+    assert_eq!(
+        added(&view(&repo, &store, RoundStart::Round(1), 2)),
+        ["+fixed"]
+    );
     // With no other work in its range, it is a plain range, as before
     let only = Repo::new(&[
         ("base", &[("a.rs", "1\n")]),

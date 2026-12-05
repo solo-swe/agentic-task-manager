@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 /// Who a task waits on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum On {
+pub enum WaitParty {
     /// Its review waits for a reviewer's decision.
     Reviewer,
     /// Its agent: approved or sent back (it finishes or reworks it), or blocked on a question for an agent.
@@ -24,8 +24,8 @@ pub enum On {
 
 /// Who a task waits on, since when (ISO 8601, when known), and its open questions (blocked).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Waiting {
-    pub on: On,
+pub struct WaitState {
+    pub on: WaitParty,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub since: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -35,7 +35,7 @@ pub struct Waiting {
 /// Why a task needs the user (the dashboard's needs-you chips, the summary's counts).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum NeedsYou {
+pub enum UserNeed {
     /// In review, waiting for the reviewer (or rejected, waiting for what the user does with it).
     Review,
     /// Blocked on a question for the user.
@@ -47,8 +47,8 @@ pub enum NeedsYou {
 /// What [`of`] works out for one task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
-    pub waiting: Option<Waiting>,
-    pub needs_you: Option<NeedsYou>,
+    pub waiting: Option<WaitState>,
+    pub needs_you: Option<UserNeed>,
     /// Whether agent work is left on it: to do or active, sent back or approved but not finished, or a status atm
     /// doesn't know. Not when it waits on a reviewer, the user or a decision.
     pub agent_work: bool,
@@ -89,7 +89,7 @@ pub fn of(vocab: &Vocabulary, task: &Task, context: Context<'_>) -> Answer {
     let state = task.get("review_state").and_then(Value::as_str);
     let with_user = task.get("with").and_then(Value::as_str) == Some("user");
     let waiting = |on, since: Option<String>| {
-        Some(Waiting {
+        Some(WaitState {
             on,
             since,
             questions: Vec::new(),
@@ -99,7 +99,7 @@ pub fn of(vocab: &Vocabulary, task: &Task, context: Context<'_>) -> Answer {
         Some(Kind::Review) => match state {
             back if atm_common::rules::awaits_agent(back) => (
                 waiting(
-                    On::Agent,
+                    WaitParty::Agent,
                     text(task, "reviewed_at").or_else(|| text(task, "updated_at")),
                 ),
                 None,
@@ -107,43 +107,43 @@ pub fn of(vocab: &Vocabulary, task: &Task, context: Context<'_>) -> Answer {
             ),
             Some("rejected") => (
                 waiting(
-                    On::User,
+                    WaitParty::User,
                     text(task, "reviewed_at").or_else(|| text(task, "updated_at")),
                 ),
-                Some(NeedsYou::Review),
+                Some(UserNeed::Review),
                 false,
             ),
             _ => (
                 waiting(
-                    On::Reviewer,
+                    WaitParty::Reviewer,
                     text(task, "review_requested_at").or_else(|| text(task, "updated_at")),
                 ),
-                Some(NeedsYou::Review),
+                Some(UserNeed::Review),
                 false,
             ),
         },
         Some(Kind::Blocked) => {
             let on = match task.get("waiting_on").and_then(Value::as_str) {
-                Some("user") => On::User,
-                Some("agent") => On::Agent,
-                _ => On::Unknown,
+                Some("user") => WaitParty::User,
+                Some("agent") => WaitParty::Agent,
+                _ => WaitParty::Unknown,
             };
-            let blocked = Waiting {
+            let blocked = WaitState {
                 on,
                 since: text(task, "blocked_at"),
                 questions: questions(task),
             };
-            let needs = (on == On::User).then_some(NeedsYou::Blocked);
+            let needs = (on == WaitParty::User).then_some(UserNeed::Blocked);
             (Some(blocked), needs, false)
         }
         Some(Kind::Todo) if !context.waiting_for.is_empty() => {
-            (waiting(On::Dependencies, None), None, true)
+            (waiting(WaitParty::Dependencies, None), None, true)
         }
         Some(Kind::Todo) if with_user => {
             let now = context.ready && context.in_scope;
             (
-                waiting(On::User, None),
-                now.then_some(NeedsYou::Together),
+                waiting(WaitParty::User, None),
+                now.then_some(UserNeed::Together),
                 true,
             )
         }

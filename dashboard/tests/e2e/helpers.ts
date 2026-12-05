@@ -1413,7 +1413,7 @@ export class TasksServer {
   /** Every command the page called, in order, with the project it named (ATM-776) */
   commands: { command: string; project: string | null }[] = [];
 
-  /** A command's answer, a reload command's as the app's `Fresh` (ATM-768): its tag (a hash of the answer and what
+  /** A command's answer, a reload command's as the app's `ReloadAnswer` (ATM-768): its tag (a hash of the answer and what
    * asked for it) and its body, or none when the page's `known` tag is still it */
   private reload(command: string, args: Record<string, unknown>): { ok?: unknown; error?: unknown } {
     const answer = this.answerCommand(command, args);

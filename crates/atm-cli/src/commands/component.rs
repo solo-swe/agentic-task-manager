@@ -6,7 +6,7 @@ use atm_common::Result;
 use atm_common::py::{py_str, truthy};
 use atm_lib::Project;
 use atm_lib::components::{
-    Moved, add_component, edit_component, list_components, rename_component,
+    ComponentMove, add_component, edit_component, list_components, rename_component,
 };
 use clap::Subcommand;
 use serde_json::{Value, json};
@@ -68,7 +68,7 @@ pub enum ComponentCommand {
 }
 
 /// What `--from-label` and `--assign` did, e.g. "6 tasks from the label atm-cli, 2 more by their files".
-fn moved_text(label: Option<&str>, moved: &Moved, assign: bool) -> String {
+fn moved_text(label: Option<&str>, moved: &ComponentMove, assign: bool) -> String {
     let label = label.filter(|l| !l.is_empty());
     let mut parts = Vec::new();
     if let Some(label) = label {

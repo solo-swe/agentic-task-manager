@@ -112,14 +112,14 @@ export function addKnownProject(id: string, from: string, project: string): Prom
 }
 
 /** What adding a folder came to: added (or there already), or a folder with no project yet, which can be set up */
-export type FolderAdded =
+export type FolderAddResult =
   { ok: true; setUp: false } | { ok: true; setUp: true; folder: string } | { ok: false; message: string };
 
 const appsOnly = (): { ok: false; message: string } => ({ ok: false, message: 'A folder is added in the atm app.' });
 
 /** The folder at `path` (absolute) added to workspace `id`, the app's only: its project, or, for a folder with no
  * project yet, `setUp` with the folder, for the page to ask before setting one up there */
-export async function addFolder(id: string, path: string): Promise<FolderAdded> {
+export async function addFolder(id: string, path: string): Promise<FolderAddResult> {
   if (!inApp) return appsOnly();
   if (dotted(id)) return refused();
   const result = await send({

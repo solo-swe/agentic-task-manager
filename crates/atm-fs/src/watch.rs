@@ -30,7 +30,7 @@ pub fn watch_tree(folders: &[PathBuf], on_change: OnChange) -> Result<Subscripti
 }
 
 /// Which changed paths count, for [`watch_tree_where`]: called with every path a settled burst touched.
-pub type Keep = std::sync::Arc<dyn Fn(&[PathBuf]) -> bool + Send + Sync>;
+pub type PathFilter = std::sync::Arc<dyn Fn(&[PathBuf]) -> bool + Send + Sync>;
 
 /// [`watch_tree`], told only of a burst `keep` says counts (given its paths): a working copy, whose `.git/` and ignored
 /// files change all the time without changing the work (ATM-607).
@@ -39,7 +39,7 @@ pub type Keep = std::sync::Arc<dyn Fn(&[PathBuf]) -> bool + Send + Sync>;
 /// The watcher can't be started, or a folder can't be watched.
 pub fn watch_tree_where(
     folders: &[PathBuf],
-    keep: Keep,
+    keep: PathFilter,
     on_change: OnChange,
 ) -> Result<Subscription> {
     let failed = |e: notify::Error| Error::failed(format!("watching for changes: {e}"));
@@ -162,7 +162,7 @@ mod tests {
         let dir = crate::test_dir::TestDir::new();
         std::fs::create_dir_all(dir.path().join(".git")).unwrap();
         let (on_change, received) = told();
-        let keep: Keep = Arc::new(|paths: &[PathBuf]| {
+        let keep: PathFilter = Arc::new(|paths: &[PathBuf]| {
             paths
                 .iter()
                 .any(|p| !p.components().any(|c| c.as_os_str() == ".git"))
@@ -191,7 +191,7 @@ mod tests {
         std::fs::write(&file, "a").unwrap();
         let read = file.clone();
         let (on_change, received) = told();
-        let keep: Keep = Arc::new(move |_: &[PathBuf]| {
+        let keep: PathFilter = Arc::new(move |_: &[PathBuf]| {
             let _ = std::fs::read_to_string(&read);
             true
         });

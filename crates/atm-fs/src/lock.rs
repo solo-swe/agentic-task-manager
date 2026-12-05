@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use atm_common::Shown;
+use atm_common::PathText;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use std::{fs, io};

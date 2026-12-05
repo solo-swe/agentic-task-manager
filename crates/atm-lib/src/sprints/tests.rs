@@ -186,7 +186,7 @@ fn renaming_a_sprint_renames_it_everywhere_it_is_named() {
     let renamed = rename_sprint(&mut p, "old", " Renamed ").unwrap();
     assert_eq!(
         renamed,
-        Renamed {
+        SprintRename {
             from: "Old".into(),
             to: "Renamed".into(),
             tasks: 2,

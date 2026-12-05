@@ -173,7 +173,7 @@ pub struct ReviewHeader {
 /// A whole review: its header, the author's summary, its chains of comments and its rounds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Review {
-    /// The header.
+    /// What lists and the rules read without the comments: status, author, tasks, dates.
     pub header: ReviewHeader,
     /// The author's summary, in Markdown.
     pub summary: String,
@@ -319,7 +319,7 @@ pub struct Anchor {
     pub round: u32,
     /// The file, none for a chain about the whole review.
     pub path: Option<String>,
-    /// The side.
+    /// Which text of the diff the lines are in: the old or the new.
     pub side: Side,
     /// The first and last line (1-based), none for a whole file.
     pub lines: Option<(u32, u32)>,

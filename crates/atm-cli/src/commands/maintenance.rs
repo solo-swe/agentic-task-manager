@@ -5,13 +5,13 @@
 
 use std::path::{Path, PathBuf};
 
-use atm_common::Shown;
+use atm_common::PathText;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use atm_lib::Project;
 
-use crate::process::{Running, is_atm_server, pid_exists};
+use crate::process::{ProcessIdentity, is_atm_server, pid_exists};
 use atm_common::dashboard::{
     PAGE, SCAN_PORTS, SERVER_LOG, SERVER_RECORD, home_id, page_tags, parse_version, whoami,
 };
@@ -347,12 +347,12 @@ fn ensure_server(home: &Path, port: u64) -> Result<(Map<String, Value>, bool)> {
 
 /// What a service command did (ATM-679, audit C11): its lines for people, and the same as one JSON object for
 /// `--json`.
-struct Said {
+struct ServiceReport {
     lines: Vec<String>,
     json: Map<String, Value>,
 }
 
-impl Said {
+impl ServiceReport {
     fn print(&self, json: bool) {
         if json {
             print_json(&Value::Object(self.json.clone()));
@@ -366,7 +366,7 @@ impl Said {
 
 /// Start (or reuse) the server; the URL to show: the project's (at or above `cwd`), or the overview's. `--json`:
 /// `{url, started, listed, migrated}`.
-fn serve_start(cwd: &Path, port: u16, overview: bool) -> Result<(String, Said)> {
+fn serve_start(cwd: &Path, port: u16, overview: bool) -> Result<(String, ServiceReport)> {
     let mut project = None;
     let mut lines = Vec::new();
     let mut migrated = Vec::new();
@@ -411,7 +411,7 @@ fn serve_start(cwd: &Path, port: u16, overview: bool) -> Result<(String, Said)> 
     ));
     let json = json!({ "url": url, "started": started, "listed": listed, "migrated": migrated });
     let json = json.as_object().cloned().unwrap_or_default();
-    Ok((url, Said { lines, json }))
+    Ok((url, ServiceReport { lines, json }))
 }
 
 /// How many checks in a row must miss a process before it counts as gone: a busy machine can make one look miss it.
@@ -420,7 +420,7 @@ const GONE_CHECKS: u32 = 3;
 /// Whether process `pid` ends within `wait`, sending it `signal` again (SIGKILL) each time it is still seen. One that
 /// ended is given a moment more to be reaped by its parent, so that whoever started it sees it gone too; one nobody
 /// reaps (a container without an init) counts as gone then.
-fn wait_gone(server: Running, wait: Duration, kill: bool) -> bool {
+fn wait_gone(server: ProcessIdentity, wait: Duration, kill: bool) -> bool {
     let deadline = Instant::now() + wait;
     let mut missed = 0;
     while missed < GONE_CHECKS {
@@ -442,7 +442,7 @@ fn wait_gone(server: Running, wait: Duration, kill: bool) -> bool {
     let reaped = Instant::now() + REAP_WAIT;
     while Instant::now() < reaped
         && pid_exists(server.pid)
-        && !Running::find(server.pid).is_some_and(|now| now != server)
+        && !ProcessIdentity::find(server.pid).is_some_and(|now| now != server)
     {
         std::thread::sleep(POLL);
     }
@@ -455,7 +455,7 @@ const RECORD_SLACK: i64 = 30;
 
 /// Whether `server` is the process `record` names: the record's server, started when it says (ATM-673, audit C14: its
 /// pid alone may be a later process's)
-fn started_as_recorded(server: Running, record: &Map<String, Value>) -> bool {
+fn started_as_recorded(server: ProcessIdentity, record: &Map<String, Value>) -> bool {
     // To the second: a record written elsewhere may carry fractions of one (`…:05.123Z`)
     let at = record
         .get("started_at")
@@ -475,7 +475,7 @@ fn started_as_recorded(server: Running, record: &Map<String, Value>) -> bool {
 /// C6: anyone may answer whoami on a local port, naming any pid). Its record goes only once it is gone, and only if it
 /// is that server's: a server still running is never forgotten.
 fn stop_server(home: &Path, pid: u32, record: Option<&Map<String, Value>>) -> Result<()> {
-    let Some(server) = Running::find(pid) else {
+    let Some(server) = ProcessIdentity::find(pid) else {
         // Gone already
         if read_record(home).is_some_and(|r| pid_of(&r) == Some(pid)) {
             let _ = std::fs::remove_file(record_path(home));
@@ -557,14 +557,14 @@ fn older_atms_servers(home: &Path, servers: &[Map<String, Value>]) -> Vec<Map<St
 
 /// Stop the server, and any atm server the record doesn't name. `--json`: `{stopped: [{pid, port, recorded}],
 /// stale_record}` (the pid of a record whose server was gone, removed).
-fn serve_stop(home: &Path, port: u16) -> Result<Said> {
+fn serve_stop(home: &Path, port: u16) -> Result<ServiceReport> {
     let record = read_record(home);
     let live = record
         .as_ref()
         .is_some_and(|r| ask(port_of(r)).is_some_and(|i| answers_for(&i, r, home)));
     let recorded = record.as_ref().filter(|_| live).and_then(|r| r.get("pid"));
     let strays = unrecorded_servers(home, &servers_on(port), recorded);
-    let mut said = Said {
+    let mut said = ServiceReport {
         lines: Vec::new(),
         json: Map::new(),
     };
@@ -876,7 +876,7 @@ mod stop_tests {
     #[test]
     fn a_process_asked_to_stop_is_gone() {
         let mut child = sleeping();
-        let found = Running::find(child.id()).expect("it runs");
+        let found = ProcessIdentity::find(child.id()).expect("it runs");
         assert!(found.signal(false));
         assert!(wait_gone(found, STOP_WAIT, false));
         let _ = child.wait();
@@ -888,7 +888,7 @@ mod stop_tests {
     #[test]
     fn a_process_gone_counts_as_gone_without_any_signal() {
         let mut child = sleeping();
-        let found = Running::find(child.id()).expect("it runs");
+        let found = ProcessIdentity::find(child.id()).expect("it runs");
         child.kill().unwrap();
         let _ = child.wait();
         assert!(wait_gone(found, Duration::from_millis(500), true));

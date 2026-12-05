@@ -1,6 +1,6 @@
 use super::*;
 use atm_common::ids::valid_task_uuid;
-use atm_common::keys::{Via, resolve};
+use atm_common::keys::{MatchKind, resolve};
 use serde_json::json;
 
 fn legacy() -> (Value, Value, Map<String, Value>) {
@@ -133,11 +133,11 @@ fn every_old_id_still_finds_its_task() {
         .map(|t| t.as_object().unwrap().clone())
         .collect();
     for (old, number, via) in [
-        ("T-012", 12, Via::EarlierPrefix),
-        ("T-12", 12, Via::EarlierPrefix),
-        ("ATM-12", 12, Via::Key),
-        ("T-P1-03", 14, Via::Alias),
-        ("T-001", 1, Via::EarlierPrefix),
+        ("T-012", 12, MatchKind::EarlierPrefix),
+        ("T-12", 12, MatchKind::EarlierPrefix),
+        ("ATM-12", 12, MatchKind::Key),
+        ("T-P1-03", 14, MatchKind::Alias),
+        ("T-001", 1, MatchKind::EarlierPrefix),
     ] {
         let found = resolve(&document, &archived, old).unwrap();
         assert_eq!(

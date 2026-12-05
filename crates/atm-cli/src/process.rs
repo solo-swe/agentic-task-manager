@@ -70,12 +70,12 @@ pub fn shell_pid() -> u32 {
 /// A process as it was found: its pid and when it started (ATM-673, audit C14). Only that process is ever signaled:
 /// once it ended, a later one given the same pid has another start time, and is left alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Running {
+pub struct ProcessIdentity {
     pub pid: u32,
     started: u64,
 }
 
-impl Running {
+impl ProcessIdentity {
     /// Process `pid` as it runs now, or none
     #[must_use]
     pub fn find(pid: u32) -> Option<Self> {
@@ -153,7 +153,7 @@ mod tests {
     #[test]
     fn this_process_runs_and_started_before_now() {
         let me = std::process::id();
-        assert!(Running::find(me).is_some_and(|r| r.alive()) && pid_exists(me));
+        assert!(ProcessIdentity::find(me).is_some_and(|r| r.alive()) && pid_exists(me));
         assert!(process_started(me).is_some_and(|t| t > 0));
     }
 
@@ -161,16 +161,16 @@ mod tests {
     fn the_shell_is_a_running_process() {
         let parent = shell_pid();
         assert_ne!(parent, 0);
-        assert!(Running::find(parent).is_some());
+        assert!(ProcessIdentity::find(parent).is_some());
     }
 
     /// ATM-673, audit C14: a process is known by its start time too; another start time is another process, never
     /// signaled
     #[test]
     fn a_process_is_its_pid_and_its_start_time() {
-        let me = Running::find(std::process::id()).unwrap();
+        let me = ProcessIdentity::find(std::process::id()).unwrap();
         assert!(me.alive());
-        let later = Running {
+        let later = ProcessIdentity {
             started: me.started + 1,
             ..me
         };

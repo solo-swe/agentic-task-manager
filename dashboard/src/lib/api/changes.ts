@@ -5,18 +5,21 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 
 /** What the app says changed: the workspace, and the project for a project's subscription */
-export interface Changed {
+export interface ChangeNotice {
   workspace: string;
   project: string | null;
 }
 
 /** The app's subscriptions `commands` (each a command and its arguments), ended together by the function returned;
  * called before the app has answered, it ends them as soon as it has */
-function subscribeAll(commands: [string, Record<string, unknown>][], onChange: (changed: Changed) => void): () => void {
+function subscribeAll(
+  commands: [string, Record<string, unknown>][],
+  onChange: (changed: ChangeNotice) => void,
+): () => void {
   let ended = false;
   const ids: number[] = [];
   const subscribe = async (command: string, args: Record<string, unknown>) => {
-    const channel = new Channel<Changed>();
+    const channel = new Channel<ChangeNotice>();
     channel.onmessage = (changed) => {
       if (!ended) onChange(changed);
     };
@@ -40,7 +43,7 @@ function subscribeAll(commands: [string, Record<string, unknown>][], onChange: (
 export function watchChanges(
   workspace: string,
   project: string | null,
-  onChange: (changed: Changed) => void,
+  onChange: (changed: ChangeNotice) => void,
 ): () => void {
   return subscribeAll(
     [

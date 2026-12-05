@@ -27,9 +27,9 @@ pub struct MemoryStore {
 }
 
 /// Removes its listener when the subscription is dropped.
-struct Unlisten(Listeners, u64);
+struct ListenerGuard(Listeners, u64);
 
-impl Drop for Unlisten {
+impl Drop for ListenerGuard {
     fn drop(&mut self) {
         if let Ok(mut listeners) = self.0.lock() {
             listeners.retain(|(id, _)| *id != self.1);
@@ -231,7 +231,7 @@ impl ReviewStore for MemoryStore {
             .lock()
             .map_err(|_| Error::failed("the review store's listeners are poisoned"))?
             .push((id, on_change));
-        Ok(Subscription::new(Unlisten(self.listeners.clone(), id)))
+        Ok(Subscription::new(ListenerGuard(self.listeners.clone(), id)))
     }
 }
 

@@ -243,7 +243,7 @@ fn round_of(review: &Review, number: u32) -> Result<&Round> {
 /// review's base to its result, round N's from round N−1's result to its own. A view adds up those between its start
 /// and its round: the whole change of round N from the base, or what changed since round M.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Since {
+pub enum RoundStart {
     /// The review's base: round 1's (its commit; nothing, for files reviewed whole). The whole change.
     Base,
     /// Round M's result: what rounds M+1 … N changed.
@@ -252,7 +252,7 @@ pub enum Since {
 
 /// A view of a review: from `before` (a commit or a tree) to `after` (a tree), its diff and the files it changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Between {
+pub struct RoundView {
     /// Where it starts: the review's base commit, an earlier round's tree, or the empty tree.
     pub before: Rev,
     /// Where it ends: the round's tree.
@@ -274,9 +274,9 @@ pub fn between<S: RoundDiffs + ?Sized>(
     vcs: &GitVcs,
     store: &S,
     review: &Review,
-    since: Since,
+    since: RoundStart,
     to: u32,
-) -> Result<Between> {
+) -> Result<RoundView> {
     let b = round_of(review, to)?;
     let first = review
         .rounds
@@ -284,30 +284,30 @@ pub fn between<S: RoundDiffs + ?Sized>(
         .min_by_key(|r| r.number)
         .ok_or_else(|| Error::NotFound(format!("{} has no rounds", review.header.reference)))?;
     let from = match since {
-        Since::Base => first,
-        Since::Round(m) if m >= to => {
+        RoundStart::Base => first,
+        RoundStart::Round(m) if m >= to => {
             return Err(Error::Invalid(format!(
                 "round {to} since round {m}: name an earlier round"
             )));
         }
-        Since::Round(m) => round_of(review, m)?,
+        RoundStart::Round(m) => round_of(review, m)?,
     };
     let repo = shared_repository(vcs, from, b)?;
     let after = round_tree(vcs, store, review, to)?;
     let before = match (since, &first.kind) {
         (
-            Since::Base,
+            RoundStart::Base,
             RoundKind::Range { base, .. }
             | RoundKind::Commits { base, .. }
             | RoundKind::Working { base },
         ) => recorded(base)?,
-        (Since::Base, RoundKind::Files) => Rev::object_id(&repo.empty_tree()?)?,
-        (Since::Round(m), _) => round_tree(vcs, store, review, m)?,
+        (RoundStart::Base, RoundKind::Files) => Rev::object_id(&repo.empty_tree()?)?,
+        (RoundStart::Round(m), _) => round_tree(vcs, store, review, m)?,
     };
     // The rounds the view spans: from the first (the base) or from round M, to round N
     let start = match since {
-        Since::Base => first.number,
-        Since::Round(m) => m,
+        RoundStart::Base => first.number,
+        RoundStart::Round(m) => m,
     };
     let spanned: Vec<&Round> = review
         .rounds
@@ -330,7 +330,7 @@ pub fn between<S: RoundDiffs + ?Sized>(
         Vec::new()
     };
     let diff = repo.diff_between(&before, &after, &only, &[TASK_DIR])?;
-    Ok(Between {
+    Ok(RoundView {
         before,
         after,
         diff,
@@ -340,11 +340,11 @@ pub fn between<S: RoundDiffs + ?Sized>(
 /// Whether a comment made on round `made_on` is in the view of round `to` since `since` (ATM-725): the view holds
 /// that round's increment. A comment on a round after it, or (since round M) on round M or before, is on another round.
 #[must_use]
-pub fn in_view(since: Since, to: u32, made_on: u32) -> bool {
+pub fn in_view(since: RoundStart, to: u32, made_on: u32) -> bool {
     made_on <= to
         && match since {
-            Since::Base => true,
-            Since::Round(m) => made_on > m,
+            RoundStart::Base => true,
+            RoundStart::Round(m) => made_on > m,
         }
 }
 
@@ -534,7 +534,7 @@ pub fn compare<S: RoundDiffs + ?Sized>(
     to: u32,
 ) -> Result<Patch> {
     Ok(Patch(
-        between(vcs, store, review, Since::Round(from), to)?
+        between(vcs, store, review, RoundStart::Round(from), to)?
             .diff
             .patch,
     ))
@@ -600,14 +600,14 @@ pub fn hunks(patch: &str) -> Vec<Hunk> {
 
 /// Where an old line is in the new text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Mapped {
+enum LineMapping {
     /// Kept, at this line.
     Kept(u32),
     /// Removed; the new text goes on at this line.
     Removed(u32),
 }
 
-impl Mapped {
+impl LineMapping {
     fn line(self) -> u32 {
         match self {
             Self::Kept(line) | Self::Removed(line) => line,
@@ -616,7 +616,7 @@ impl Mapped {
 }
 
 /// Where old line `line` went: through the hunk it is in, line by line, or moved by the hunks before it.
-fn map_line(hunks: &[Hunk], line: u32) -> Mapped {
+fn map_line(hunks: &[Hunk], line: u32) -> LineMapping {
     let mut delta: i64 = 0;
     for hunk in hunks {
         let inside =
@@ -625,14 +625,14 @@ fn map_line(hunks: &[Hunk], line: u32) -> Mapped {
             let (mut old, mut new) = (hunk.old_start, hunk.new_start);
             for op in hunk.ops.chars() {
                 match op {
-                    ' ' if old == line => return Mapped::Kept(new),
-                    '-' if old == line => return Mapped::Removed(new),
+                    ' ' if old == line => return LineMapping::Kept(new),
+                    '-' if old == line => return LineMapping::Removed(new),
                     ' ' => (old, new) = (old + 1, new + 1),
                     '-' => old += 1,
                     _ => new += 1,
                 }
             }
-            return Mapped::Removed(new);
+            return LineMapping::Removed(new);
         }
         // A hunk of n old lines covers old_start..old_start + n - 1; one of none inserts after old_start
         let before = if hunk.old_len == 0 {
@@ -644,7 +644,7 @@ fn map_line(hunks: &[Hunk], line: u32) -> Mapped {
             delta += i64::from(hunk.new_len) - i64::from(hunk.old_len);
         }
     }
-    Mapped::Kept(u32::try_from(i64::from(line) + delta).unwrap_or(1).max(1))
+    LineMapping::Kept(u32::try_from(i64::from(line) + delta).unwrap_or(1).max(1))
 }
 
 /// Where a chain shows in a later round.
@@ -708,7 +708,7 @@ pub fn follow(
 ) -> Placement {
     // A reversed range is never written (ATM-670): read as its two ends in order, never an empty list to index
     let (first, last) = (lines.0.min(lines.1), lines.0.max(lines.1));
-    let mapped: Vec<Mapped> = (first..=last).map(|line| map_line(hunks, line)).collect();
+    let mapped: Vec<LineMapping> = (first..=last).map(|line| map_line(hunks, line)).collect();
     let (Some(start), Some(end)) = (
         mapped.first().map(|m| m.line()),
         mapped.last().map(|m| m.line()),
@@ -723,7 +723,7 @@ pub fn follow(
             lines,
         };
     };
-    let kept = mapped.iter().all(|m| matches!(m, Mapped::Kept(_)));
+    let kept = mapped.iter().all(|m| matches!(m, LineMapping::Kept(_)));
     if kept && end - start == last - first {
         return Placement::At(moved);
     }

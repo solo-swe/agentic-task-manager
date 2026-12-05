@@ -19,5 +19,5 @@ mod test_dir;
 pub use interface::Store;
 pub use jsongit::JsonGitStore;
 pub use memory::MemoryStore;
-pub use open::{Opened, ProjectSettings, open};
+pub use open::{ProjectSettings, ProjectStore, open};
 pub use subscription::{OnChange, Subscription, poll_stamp};

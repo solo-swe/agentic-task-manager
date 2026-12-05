@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::interface::Store;
 use crate::subscription::{OnChange, Subscription};
-use crate::working::{Here, Working};
+use crate::working::{ChangeData, WorkLocation};
 
 /// Task data held in memory.
 #[derive(Debug, Clone)]
@@ -18,7 +18,7 @@ pub struct MemoryStore {
     claims_store: Map<String, Value>,
     vocabulary: Vocabulary,
     listeners: Listeners,
-    here: Here,
+    here: WorkLocation,
     /// The inbox and its archive (ATM-759)
     inbox: Value,
     inbox_archive: Value,
@@ -48,12 +48,12 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// A memory store's subscription: dropping it takes its callback off the list.
-struct Listening {
+struct MemorySubscription {
     listeners: Weak<Mutex<Vec<(u64, OnChange)>>>,
     id: u64,
 }
 
-impl Drop for Listening {
+impl Drop for MemorySubscription {
     fn drop(&mut self) {
         if let Some(listeners) = self.listeners.upgrade() {
             lock(&listeners).retain(|(id, _)| *id != self.id);
@@ -65,7 +65,7 @@ impl Listeners {
     fn add(&self, on_change: OnChange) -> Subscription {
         let id = self.1.fetch_add(1, Ordering::Relaxed);
         lock(&self.0).push((id, on_change));
-        Subscription::new(Listening {
+        Subscription::new(MemorySubscription {
             listeners: Arc::downgrade(&self.0),
             id,
         })
@@ -96,7 +96,7 @@ impl MemoryStore {
             claims_store,
             vocabulary: Vocabulary::of_meta(meta)?,
             listeners: Listeners::default(),
-            here: Here {
+            here: WorkLocation {
                 worktree: None,
                 branch: None,
             },
@@ -117,7 +117,7 @@ impl MemoryStore {
     /// whose claims store (`with_claims`) another worktree wrote (T-202). Without it, the store is in no working copy.
     #[must_use]
     pub fn with_here(mut self, worktree: &str, branch: &str) -> Self {
-        self.here = Here {
+        self.here = WorkLocation {
             worktree: Some(worktree.into()),
             branch: Some(branch.into()),
         };
@@ -202,10 +202,10 @@ impl Store for MemoryStore {
         })
     }
 
-    fn change(&mut self, change: &mut dyn FnMut(&mut Working) -> Result<()>) -> Result<()> {
+    fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
         let archive = json!({"meta": {}, "tasks": self.archive});
         let (inbox, inbox_archive) = (self.inbox.clone(), self.inbox_archive.clone());
-        let mut work = Working::new(
+        let mut work = ChangeData::new(
             self.document.clone(),
             self.claims_store.clone(),
             self.here.clone(),
@@ -295,7 +295,7 @@ mod tests {
         let mut none = MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
         assert_eq!(
             here(&mut none),
-            Here {
+            WorkLocation {
                 worktree: None,
                 branch: None
             }
@@ -303,7 +303,7 @@ mod tests {
         let mut linked = none.with_here("/wt/agent-2", "agent-2");
         assert_eq!(
             here(&mut linked),
-            Here {
+            WorkLocation {
                 worktree: Some("/wt/agent-2".into()),
                 branch: Some("agent-2".into())
             }

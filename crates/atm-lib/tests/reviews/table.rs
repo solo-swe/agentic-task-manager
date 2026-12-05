@@ -41,7 +41,7 @@ const SCENES: [Scene; 7] = [
 
 /// What happens to the review: its author's round, or Hakan's decision, comment or close
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Happens {
+enum TableEvent {
     Round,
     Approve,
     RequestChanges,
@@ -50,29 +50,29 @@ enum Happens {
     CloseRejecting,
 }
 
-const EVENTS: [Happens; 6] = [
-    Happens::Round,
-    Happens::Approve,
-    Happens::RequestChanges,
-    Happens::Comment,
-    Happens::Close,
-    Happens::CloseRejecting,
+const EVENTS: [TableEvent; 6] = [
+    TableEvent::Round,
+    TableEvent::Approve,
+    TableEvent::RequestChanges,
+    TableEvent::Comment,
+    TableEvent::Close,
+    TableEvent::CloseRejecting,
 ];
 
 /// What a row expects: the review's next status (none: it stays) and the task's state after it, as `status` or
 /// `status/review_state`; or the refusal, by words of it, with nothing written
 #[derive(Debug, Clone, Copy)]
-enum Expect {
+enum Expectation {
     Moves(Option<Status>, &'static str),
     Refused(&'static str),
 }
 
-use Expect::{Moves, Refused};
-use Happens::{Approve, Close, CloseRejecting, Comment, RequestChanges, Round};
+use Expectation::{Moves, Refused};
 use Scene::{Approved, Closed, Draft, Lapsed, SentBack, TakenBack, Waiting};
+use TableEvent::{Approve, Close, CloseRejecting, Comment, RequestChanges, Round};
 
 /// The table: one row per scene and event
-const ROWS: &[(Scene, Happens, Expect)] = &[
+const ROWS: &[(Scene, TableEvent, Expectation)] = &[
     // A draft leaves its task as it was, whatever is done to it
     (Draft, Round, Moves(None, "in_progress")),
     (Draft, Approve, Refused("it can't be approved")),
@@ -234,7 +234,7 @@ fn build(scene: Scene, root: &std::path::Path) -> ReviewRef {
 }
 
 /// Who makes it happen: the author's round, Hakan's decisions
-fn by(happens: Happens) -> &'static str {
+fn by(happens: TableEvent) -> &'static str {
     if happens == Round {
         "claude:1"
     } else {
@@ -243,7 +243,7 @@ fn by(happens: Happens) -> &'static str {
 }
 
 /// The event as `lifecycle::check` takes it
-fn event(happens: Happens) -> Event<'static> {
+fn event(happens: TableEvent) -> Event<'static> {
     let submit = |verdict| Event::Submit {
         verdict,
         overriding: None,
@@ -261,7 +261,7 @@ fn event(happens: Happens) -> Event<'static> {
 
 /// The command that makes it happen, as the CLI and the page run it
 fn apply(
-    happens: Happens,
+    happens: TableEvent,
     root: &std::path::Path,
     reference: &ReviewRef,
 ) -> atm_common::Result<()> {
@@ -314,7 +314,7 @@ fn every_scene_and_event_has_its_row_once() {
 }
 
 /// What `row` gives, against what it expects: each difference, in words
-fn differences(scene: Scene, happens: Happens, expect: Expect) -> Vec<String> {
+fn differences(scene: Scene, happens: TableEvent, expect: Expectation) -> Vec<String> {
     let dir = dir();
     let reference = build(scene, &dir.0);
     let before = (status_of(&dir.0, &reference), standing(&dir.0));

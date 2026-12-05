@@ -59,7 +59,7 @@
   import { draftActions } from './drafts';
   import { focusOnShow } from './focus';
   import { lineCounts } from './page';
-  import type { Chain, PlacedChain, Picked, ViewFile } from './types';
+  import type { Chain, PlacedChain, LineSelection, ViewFile } from './types';
 
   // A file of a review's Diffs tab (ATM-574), as a card in the list of the round's files: its header (fold, status,
   // path, what it adds and removes, Viewed) and its diff. A file marked viewed folds; the fold opens it again. Its
@@ -117,7 +117,7 @@
     onfold: () => void;
     onviewed: () => void;
     /** A comment on lines (`picked`), or on the file as a whole (none: a submodule's move) */
-    oncomment: (picked: Picked | null, body: string) => Promise<string | null> | void;
+    oncomment: (picked: LineSelection | null, body: string) => Promise<string | null> | void;
     onreply: (to: string, body: string) => void;
     onresolve: (comment: string, resolved: boolean) => void;
     onround: (round: number) => void;

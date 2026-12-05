@@ -166,7 +166,7 @@ pub fn watch_state(project: &Project, me: &str) -> Result<WatchState> {
 
 /// When atm last reminded the agent, and what had changed then.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct Reminded {
+pub(super) struct Reminder {
     pub(super) at: i64,
     pub(super) changed: Vec<String>,
 }
@@ -175,7 +175,7 @@ pub(super) struct Reminded {
 /// open; else once every [`REMIND_EVERY_SECS`], and at once when a review changed that the last one didn't name.
 pub(super) fn reminder_for(
     state: &WatchState,
-    last: Option<&Reminded>,
+    last: Option<&Reminder>,
     now: i64,
 ) -> Option<String> {
     if state.running || state.open.is_empty() {
@@ -218,12 +218,12 @@ pub fn reminder(project: &Project, me: &str) -> Option<String> {
     }
     let state = watch_state(project, me).ok()?;
     let file = reminded_file(project.root(), me);
-    let last: Option<Reminded> = std::fs::read_to_string(&file)
+    let last: Option<Reminder> = std::fs::read_to_string(&file)
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok());
     let now = atm_common::time::real_now();
     let line = reminder_for(&state, last.as_ref(), now)?;
-    let reminded = Reminded {
+    let reminded = Reminder {
         at: now,
         changed: state.since_last_watch,
     };

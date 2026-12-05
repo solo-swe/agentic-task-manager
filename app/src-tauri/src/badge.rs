@@ -23,7 +23,7 @@ const MAX_NAME: usize = 80;
 
 /// A project with tasks that need the user, and how many.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Waiting {
+pub struct ProjectNeed {
     pub id: String,
     pub name: String,
     pub count: u32,
@@ -33,7 +33,7 @@ pub struct Waiting {
 /// user, and work done together, and code reviews waiting on them (ATM-606: a task in review through one of those is
 /// counted once, by atm-lib), as the dashboard counts them (`needsYou`); a missing project has none.
 #[must_use]
-pub fn waiting_of(projects: &[Value]) -> Vec<Waiting> {
+pub fn waiting_of(projects: &[Value]) -> Vec<ProjectNeed> {
     let count = |n: &Value, key: &str| n.get(key).and_then(Value::as_u64).unwrap_or(0);
     projects
         .iter()
@@ -43,7 +43,7 @@ pub fn waiting_of(projects: &[Value]) -> Vec<Waiting> {
                 + count(n, "blocked_on_user")
                 + count(n, "together")
                 + count(n, "code_reviews");
-            Some(Waiting {
+            Some(ProjectNeed {
                 id: p.get("id")?.as_str()?.to_owned(),
                 name: p
                     .get("name")
@@ -75,19 +75,19 @@ pub fn notice(name: &str, count: u32) -> String {
 /// The counts seen last, per workspace, so a notification says only what is new; and each window's workspace and its
 /// total, for the badge.
 #[derive(Default)]
-pub struct NeedsYou {
+pub struct BadgeTracker {
     seen: Mutex<HashMap<String, HashMap<String, u32>>>,
-    shown: Mutex<Shown>,
+    shown: Mutex<WindowTotals>,
 }
 
 /// Which workspace each window shows, and each workspace's total as last read.
 #[derive(Default)]
-struct Shown {
+struct WindowTotals {
     windows: HashMap<String, String>,
     totals: HashMap<String, u32>,
 }
 
-impl NeedsYou {
+impl BadgeTracker {
     /// `window` shows `workspace`, `total` things needing the user: what the app's one badge shows, the totals of the
     /// workspaces the windows show, each workspace once (ATM-677, audit A9: the badge is the app's, not the window's
     /// that asked last).
@@ -98,7 +98,7 @@ impl NeedsYou {
             .insert(window.to_owned(), workspace.to_owned());
         shown.totals.insert(workspace.to_owned(), total);
         // A workspace in two windows counts once, as its latest total (the same projects)
-        let Shown { windows, totals } = &mut *shown;
+        let WindowTotals { windows, totals } = &mut *shown;
         totals.retain(|w, _| windows.values().any(|v| v == w));
         totals.values().fold(0, |sum, n| sum.saturating_add(*n))
     }
@@ -109,7 +109,7 @@ impl NeedsYou {
     }
     /// `workspace`'s projects wait as `now` says: what to notify, a notice per project whose count went up since the
     /// last time. The first time for a workspace (the app's start, a switch) only sets what was seen.
-    pub fn update(&self, workspace: &str, now: &[Waiting]) -> Vec<String> {
+    pub fn update(&self, workspace: &str, now: &[ProjectNeed]) -> Vec<String> {
         let mut seen = crate::locked(&self.seen);
         let counts: HashMap<String, u32> = now.iter().map(|w| (w.id.clone(), w.count)).collect();
         let notices = seen.get(workspace).map_or_else(Vec::new, |before| {
@@ -277,12 +277,12 @@ mod tests {
         assert_eq!(
             waiting_of(&projects),
             vec![
-                Waiting {
+                ProjectNeed {
                     id: "a".into(),
                     name: "Alpha".into(),
                     count: 6
                 },
-                Waiting {
+                ProjectNeed {
                     id: "b".into(),
                     name: "Beta".into(),
                     count: 0
@@ -306,12 +306,12 @@ mod tests {
         assert_eq!(
             waiting_of(&projects),
             vec![
-                Waiting {
+                ProjectNeed {
                     id: "a".into(),
                     name: String::new(),
                     count: 3
                 },
-                Waiting {
+                ProjectNeed {
                     id: "b".into(),
                     name: String::new(),
                     count: u32::MAX
@@ -320,8 +320,8 @@ mod tests {
         );
     }
 
-    fn waiting(id: &str, count: u32) -> Waiting {
-        Waiting {
+    fn waiting(id: &str, count: u32) -> ProjectNeed {
+        ProjectNeed {
             id: id.into(),
             name: id.to_uppercase(),
             count,
@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn a_notice_only_for_a_count_that_went_up_and_none_at_the_start() {
-        let seen = NeedsYou::default();
+        let seen = BadgeTracker::default();
         assert_eq!(
             seen.update("default", &[waiting("a", 2)]),
             Vec::<String>::new()
@@ -359,7 +359,7 @@ mod tests {
     /// waiting says nothing
     #[test]
     fn a_project_new_to_the_listing_counts_from_nothing() {
-        let seen = NeedsYou::default();
+        let seen = BadgeTracker::default();
         seen.update("default", &[waiting("a", 2)]);
         assert_eq!(
             seen.update("default", &[waiting("b", 0)]),
@@ -391,7 +391,7 @@ mod tests {
     /// window's no more, and never past what a `u32` holds
     #[test]
     fn the_badge_sums_the_windows_workspaces_each_once() {
-        let needs = NeedsYou::default();
+        let needs = BadgeTracker::default();
         assert_eq!(needs.badge_total("main", "default", 3), 3);
         assert_eq!(needs.badge_total("window-1", "work", 2), 5);
         // Another window on the same workspace: counted once, at its latest total

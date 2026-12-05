@@ -89,7 +89,7 @@ impl Draft {
 
 /// A person's drafts on a review, as kept.
 #[derive(Debug, Default, Serialize, Deserialize)]
-struct Kept {
+struct DraftFile {
     /// The last number given
     next: u32,
     drafts: Vec<Draft>,
@@ -126,7 +126,7 @@ impl Drafts {
             .join(atm_common::home::keyed_file_name(&key, ".json"))
     }
 
-    fn read(file: &Path) -> Result<Kept> {
+    fn read(file: &Path) -> Result<DraftFile> {
         match std::fs::read_to_string(file) {
             Ok(text) => serde_json::from_str(&text).map_err(|e| {
                 Error::failed(format!(
@@ -134,7 +134,7 @@ impl Drafts {
                     file.display()
                 ))
             }),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Kept::default()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(DraftFile::default()),
             Err(e) => Err(Error::failed(format!(
                 "the drafts in {} can't be read: {e}",
                 file.display()
@@ -144,7 +144,7 @@ impl Drafts {
 
     /// The drafts in `file` changed by `change` under the drafts folder's lock (ATM-674, audit R11): read, changed and
     /// written by one command at a time, so two at once (two tabs, the dashboard and a terminal) both keep theirs.
-    fn changing<T>(file: &Path, change: impl FnOnce(&mut Kept) -> Result<T>) -> Result<T> {
+    fn changing<T>(file: &Path, change: impl FnOnce(&mut DraftFile) -> Result<T>) -> Result<T> {
         let dir = file.parent().unwrap_or(file);
         let _lock = atm_db::jsongit::lock::lock(dir, None)?;
         let mut kept = Self::read(file)?;
@@ -152,7 +152,7 @@ impl Drafts {
     }
 
     /// Kept even with none left, so the next draft's number is never one given before.
-    fn write(file: &Path, kept: &Kept) -> Result<()> {
+    fn write(file: &Path, kept: &DraftFile) -> Result<()> {
         let text = serde_json::to_string_pretty(kept)
             .map_err(|e| Error::failed(format!("the drafts can't be written: {e}")))?;
         if let Some(dir) = file.parent() {
@@ -397,7 +397,7 @@ fn send_kept(
     project: &Project,
     review: &ReviewRef,
     file: &Path,
-    kept: &mut Kept,
+    kept: &mut DraftFile,
 ) -> Result<Vec<CommentId>> {
     let mut sent = Vec::new();
     while let Some(at) = kept.drafts.iter().position(|d| !d.unfinished) {

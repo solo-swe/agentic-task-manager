@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use super::{
-    Deserialize, Error, FileStore, Found, Project, Result, Review, ReviewFilter, ReviewHeader,
+    Deserialize, Error, FileStore, Project, Result, Review, ReviewFilter, ReviewHeader,
     ReviewStore, Status, TASK_DIR, Value, json, me, needs, reviews, waiting_for,
 };
 
@@ -82,7 +82,11 @@ pub(super) struct Wholes(HashMap<PathBuf, HashMap<String, Review>>);
 
 impl Wholes {
     /// A review found in one of the working copies, read from that copy (else the project's own store).
-    pub(super) fn of(&mut self, found: &Found, store: &FileStore) -> Result<Review> {
+    pub(super) fn of(
+        &mut self,
+        found: &reviews::ReviewLocation,
+        store: &FileStore,
+    ) -> Result<Review> {
         let copy = self.0.entry(found.working_copy.clone()).or_insert_with(|| {
             FileStore::open(&found.working_copy.join(TASK_DIR))
                 .and_then(|s| s.reviews())

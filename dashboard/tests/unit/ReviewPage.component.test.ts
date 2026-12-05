@@ -37,11 +37,11 @@ const chain = (id: string, path: string | null, more: Partial<PlacedChain> = {},
   ...more,
 });
 
-type Can = ReviewPageData['can'];
+type Permissions = ReviewPageData['can'];
 const yes = { ok: true };
 const no = (why: string) => ({ ok: false, why });
 /** atm's answer (`can`) for a reviewer of a waiting review: every decision, and closing; rounds are its author's */
-const REVIEWER: Can = {
+const REVIEWER: Permissions = {
   approve: yes,
   request_changes: yes,
   comment: yes,
@@ -49,14 +49,14 @@ const REVIEWER: Can = {
   close: yes,
 };
 /** atm's answer for a reviewer of a review sent back, or a live one: never sent back (again) */
-const SENT_BACK: Can = { ...REVIEWER, request_changes: no('CR-7 is changes requested: it can’t be sent back') };
-const LIVE: Can = { ...REVIEWER, request_changes: no('CR-7 is live: it can’t be sent back') };
+const SENT_BACK: Permissions = { ...REVIEWER, request_changes: no('CR-7 is changes requested: it can’t be sent back') };
+const LIVE: Permissions = { ...REVIEWER, request_changes: no('CR-7 is live: it can’t be sent back') };
 /** atm's answer while a comment is open */
 const OPEN_WHY = 'CR-7 can’t be approved while comments are open: c-t1';
 /** atm's answer on an ended review: nothing */
-const ENDED: Can = Object.fromEntries(
+const ENDED: Permissions = Object.fromEntries(
   ['approve', 'request_changes', 'comment', 'round', 'close'].map((a) => [a, no('CR-7 is approved: it can’t be')]),
-) as Can;
+) as Permissions;
 
 function data(more: Partial<ReviewPageData> = {}, view: Partial<ReviewPageData['view']> = {}): ReviewPageData {
   return {

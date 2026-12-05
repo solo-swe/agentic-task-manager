@@ -60,7 +60,7 @@ fn sprint_id<'v>(vocab: &'v Vocabulary, task: &Task) -> Option<&'v str> {
 
 /// The tasks a selection covers, in any status, with each one's rank in the selection's own order and the words for
 /// it; or why the selection can't be made (no active sprint).
-struct Selected<'t> {
+struct SelectionCoverage<'t> {
     tasks: Vec<&'t Task>,
     rank: Vec<usize>,
     scope: String,
@@ -71,7 +71,11 @@ struct Selected<'t> {
 type KeepAndRank<'v> = Box<dyn Fn(&Task) -> Option<usize> + 'v>;
 
 #[allow(clippy::too_many_lines)] // reason: one case per kind of selection, as the Python atm's `select` has them
-fn select<'t>(vocab: &Vocabulary, tasks: &[&'t Task], sel: &Selection) -> Result<Selected<'t>> {
+fn select<'t>(
+    vocab: &Vocabulary,
+    tasks: &[&'t Task],
+    sel: &Selection,
+) -> Result<SelectionCoverage<'t>> {
     let sprints = &vocab.sprints;
     let names_of = |s: &Map<String, Value>| {
         s.get("id")
@@ -167,7 +171,7 @@ fn select<'t>(vocab: &Vocabulary, tasks: &[&'t Task], sel: &Selection) -> Result
             .map(names_of)
             .collect();
         let Some(first) = active.first() else {
-            return Ok(Selected {
+            return Ok(SelectionCoverage {
                 tasks: Vec::new(),
                 rank: Vec::new(),
                 scope: "the active sprint".into(),
@@ -198,7 +202,7 @@ fn select<'t>(vocab: &Vocabulary, tasks: &[&'t Task], sel: &Selection) -> Result
             rank.push(r);
         }
     }
-    Ok(Selected {
+    Ok(SelectionCoverage {
         tasks: kept,
         rank,
         scope,

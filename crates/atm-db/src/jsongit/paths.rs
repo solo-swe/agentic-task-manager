@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use atm_common::Shown;
+use atm_common::PathText;
 use std::path::{Path, PathBuf};
 
 use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
@@ -156,7 +156,7 @@ pub const DASHBOARD_FILE: &str = "tasks-dashboard.html";
 
 /// A task file left where an older atm kept it, with the dashboard copy beside it if there is one.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Legacy {
+pub struct LegacyTaskFile {
     /// The old `tasks.json`.
     pub tasks: PathBuf,
     /// The old `tasks-dashboard.html` beside it.
@@ -165,7 +165,7 @@ pub struct Legacy {
 
 /// The task file left in a legacy location of the project at `root` (`docs/`, then the root itself), if any.
 #[must_use]
-pub fn legacy_files(root: &Path) -> Option<Legacy> {
+pub fn legacy_files(root: &Path) -> Option<LegacyTaskFile> {
     LEGACY_DIRS.iter().find_map(|d| {
         let folder = if *d == "." {
             root.to_path_buf()
@@ -175,7 +175,7 @@ pub fn legacy_files(root: &Path) -> Option<Legacy> {
         let tasks = folder.join(TASKS_FILE);
         tasks.is_file().then(|| {
             let dashboard = folder.join(DASHBOARD_FILE);
-            Legacy {
+            LegacyTaskFile {
                 tasks,
                 dashboard: dashboard.is_file().then_some(dashboard),
             }

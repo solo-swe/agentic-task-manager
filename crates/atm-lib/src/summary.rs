@@ -252,7 +252,7 @@ fn keyed(document: &Value, task: Option<&Task>, mut entry: Value) -> Value {
 }
 
 /// What the summary needs to show tasks by their keys: the document, and how a task it names reads.
-struct Shown<'a> {
+struct KeyContext<'a> {
     vocab: &'a Vocabulary,
     document: &'a Value,
     /// A task (a dependency) by its label: its key, another project's by its key there, else
@@ -264,7 +264,7 @@ struct Shown<'a> {
 }
 
 /// What a project's Kanban card shows, nothing more, and `extra`.
-fn board_card(shown: &Shown, task: &Task, extra: &[(&str, Value)]) -> Value {
+fn board_card(shown: &KeyContext, task: &Task, extra: &[(&str, Value)]) -> Value {
     let vocab = shown.vocab;
     let labels: Vec<Value> = task
         .get("labels")
@@ -367,7 +367,7 @@ fn or_null(value: Option<&Value>) -> Value {
 /// without `recent_done` (a sprint's board shows all its tasks).
 #[allow(clippy::too_many_lines)] // reason: one block per column, as the Python atm's board has them
 fn board(
-    shown: &Shown,
+    shown: &KeyContext,
     tasks: &[&Task],
     kinds: &[Option<Kind>],
     todo: &[&Todo],
@@ -646,14 +646,14 @@ pub fn project_summary(project: &Project) -> Result<Value> {
     };
     let review_statuses = crate::query::ReviewStatuses::of(project);
     let review = |t: &Task| crate::waiting::review_of(t, &review_statuses.of_task(t));
-    let shown = Shown {
+    let shown = KeyContext {
         vocab,
         document,
         label: &label,
         review: &review,
     };
     // What the loop takes next with its default selection, by the very rule `atm loop next` follows
-    let here = store.working_copy().map(atm_common::Shown::shown);
+    let here = store.working_copy().map(atm_common::PathText::shown);
     // Live claims only, as `atm loop next` reads them (ATM-667)
     let live_claims = crate::leases::live_claims(&claims, atm_common::time::now());
     let order = loop_order(
@@ -771,10 +771,10 @@ pub fn project_summary(project: &Project) -> Result<Value> {
             },
         );
         let reason = match answer.needs_you {
-            Some(crate::waiting::NeedsYou::Review) if through_review(t) => None,
-            Some(crate::waiting::NeedsYou::Review) => Some("review"),
-            Some(crate::waiting::NeedsYou::Blocked) => Some("blocked"),
-            Some(crate::waiting::NeedsYou::Together) => Some("together"),
+            Some(crate::waiting::UserNeed::Review) if through_review(t) => None,
+            Some(crate::waiting::UserNeed::Review) => Some("review"),
+            Some(crate::waiting::UserNeed::Blocked) => Some("blocked"),
+            Some(crate::waiting::UserNeed::Together) => Some("together"),
             None => None,
         };
         if let Some(reason) = reason {

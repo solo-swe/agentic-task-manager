@@ -414,12 +414,12 @@ impl Workspaces {
 /// changed, or the day did (the completions count by day), or a project its tasks depend on did (T-553).
 pub struct Workspace {
     registry: FileRegistry,
-    summaries: Mutex<HashMap<String, Summarized>>,
+    summaries: Mutex<HashMap<String, SummaryRecord>>,
 }
 
 /// A project's summary, and what it was worked out from: the project's stamp, and the other projects its tasks
 /// depend on, by ID, with their [`foreign::version`].
-struct Summarized {
+struct SummaryRecord {
     stamp: Value,
     others: Vec<String>,
     version: Value,
@@ -1006,7 +1006,7 @@ impl Workspace {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(
                 key,
-                Summarized {
+                SummaryRecord {
                     stamp: stamp.clone(),
                     others,
                     version,

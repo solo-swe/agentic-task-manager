@@ -15,7 +15,7 @@ pub mod worktrees;
 
 use std::cell::OnceCell;
 
-use atm_common::Shown;
+use atm_common::PathText;
 
 use atm_common::home::write_text_atomic;
 use atm_common::py::to_json;
@@ -23,12 +23,12 @@ use atm_common::{Error, Result, Task, Vocabulary};
 use serde_json::Value;
 
 use crate::git::checked_out_branch;
-use crate::interface::{Problems, Raw, Store};
+use crate::interface::{Problems, Store, StoredData};
 use crate::subscription::{OnChange, Subscription};
-use crate::working::{Here, Working};
+use crate::working::{ChangeData, WorkLocation};
 use claims::{claims_store_path, locked_with_claims, read_store, write_store};
 use files::{
-    Loaded, archive_document, last_with_id, load_archive, load_tasks, load_tasks_tolerant,
+    TaskFile, archive_document, last_with_id, load_archive, load_tasks, load_tasks_tolerant,
     read_json,
 };
 use paths::Paths;
@@ -38,7 +38,7 @@ use paths::Paths;
 pub struct JsonGitStore {
     paths: Paths,
     tolerant: bool,
-    loaded: OnceCell<Result<(Loaded, Problems)>>,
+    loaded: OnceCell<Result<(TaskFile, Problems)>>,
     archive: OnceCell<Result<Vec<Task>>>,
 }
 
@@ -71,7 +71,7 @@ impl JsonGitStore {
         &self.paths
     }
 
-    fn read(&self) -> Result<&(Loaded, Problems)> {
+    fn read(&self) -> Result<&(TaskFile, Problems)> {
         self.loaded
             .get_or_init(|| {
                 if self.tolerant {
@@ -84,7 +84,7 @@ impl JsonGitStore {
             .map_err(Clone::clone)
     }
 
-    fn loaded(&self) -> Result<&Loaded> {
+    fn loaded(&self) -> Result<&TaskFile> {
         self.read().map(|(loaded, _)| loaded)
     }
 
@@ -127,7 +127,7 @@ impl JsonGitStore {
     /// The inbox and its archive, those that changed (ATM-759): the archive first when items move into it, so a
     /// crash between the two writes leaves an item in both, never in neither; the inbox first otherwise. Once there
     /// is an inbox, atm's merge driver merges it item by item.
-    fn write_inbox(&self, work: &Working) -> Result<()> {
+    fn write_inbox(&self, work: &ChangeData) -> Result<()> {
         let write = |file: std::path::PathBuf, document: &Value| {
             write_text_atomic(&file, &(to_json(document) + "\n"))
                 .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
@@ -164,19 +164,19 @@ impl JsonGitStore {
     ///
     /// # Errors
     /// The lock can't be taken, the files can't be read or written, or `change` fails.
-    pub fn apply(&mut self, change: &mut dyn FnMut(&mut Working) -> Result<()>) -> Result<()> {
+    pub fn apply(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
         let _locks = locked_with_claims(&self.paths)?;
         let document = load_tasks(&self.paths)?.document;
         let size = std::fs::metadata(&self.paths.tasks).map_or(0, |m| m.len());
         let root = self.paths.root.clone();
-        let here = Here {
+        let here = WorkLocation {
             worktree: Some(root.shown()),
             branch: checked_out_branch(&root),
         };
         let paths = self.paths.clone();
         let (inbox, inbox_archive) = (self.paths.inbox(), self.paths.inbox_archive());
         // Strictly (ATM-674, R9): a store that can't be read would be written back empty, its claims lost
-        let mut work = Working::new(
+        let mut work = ChangeData::new(
             document,
             claims::load_store(&self.paths)?,
             here,
@@ -259,7 +259,7 @@ impl Store for JsonGitStore {
         (size(&self.paths.tasks), size(&self.paths.archive()))
     }
 
-    fn change(&mut self, change: &mut dyn FnMut(&mut Working) -> Result<()>) -> Result<()> {
+    fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
         self.apply(change)
     }
 
@@ -296,7 +296,7 @@ impl Store for JsonGitStore {
         Ok(())
     }
 
-    fn raw(&self) -> Result<Raw> {
+    fn raw(&self) -> Result<StoredData> {
         if !self.exists() {
             return Err(Error::failed(format!(
                 "no tasks.json in {}. Run /atm-create-tasks first.",
@@ -309,7 +309,7 @@ impl Store for JsonGitStore {
             Ok(archive) => (archive, None),
             Err(e) => (Vec::new(), Some(e.to_string())),
         };
-        Ok(Raw {
+        Ok(StoredData {
             document,
             archive,
             archive_error,

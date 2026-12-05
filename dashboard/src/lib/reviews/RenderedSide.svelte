@@ -4,7 +4,7 @@
   import { loadCompmd, processText, topBlocks, type Block, type DrawnLine, type GutterRow } from '../compmd';
   import DocumentPage from '../documents/DocumentPage.svelte';
   import { CONTEXT, linesUnder, renderedParts, type RenderedPart } from './diff';
-  import type { Chain, Picked, Side } from './types';
+  import type { Chain, LineSelection, Side } from './types';
 
   // One side of a Markdown file in the diff viewer's rendered view (docs/code-review-design.md §3.7, ATM-574): the
   // document viewer's own page (ATM-645: `DocumentPage`, the same paper, width, height and margin numbers), on its
@@ -52,7 +52,7 @@
     label: string;
     docStyle?: string | null;
     /** Lines picked, and the bottom of their text on screen (a client y), where the comment box goes */
-    onpick?: (picked: Picked, below: number) => void;
+    onpick?: (picked: LineSelection, below: number) => void;
   } = $props();
 
   let pageEl = $state<HTMLElement>();

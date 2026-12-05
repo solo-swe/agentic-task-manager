@@ -17,7 +17,7 @@ pub mod routes;
 
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 
-use atm_common::Shown;
+use atm_common::PathText;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,7 +39,7 @@ use serde_json::json;
 const PORT_TRIES: u16 = 100;
 
 /// What every request can see: the server's own facts, worked out once.
-struct Served {
+struct ServerFacts {
     port: u16,
     version: String,
     build: String,
@@ -52,7 +52,7 @@ struct Served {
     page: Vec<u8>,
 }
 
-impl Served {
+impl ServerFacts {
     /// Whether `host` (a Host header, or an Origin without its scheme) is this server's own: `localhost:<port>` or
     /// `127.0.0.1:<port>`, never another name pointed at it (DNS rebinding). ATM-682: the one check, for both.
     fn is_own_host(&self, host: &str) -> bool {
@@ -126,7 +126,11 @@ fn from_another_site(headers: &HeaderMap) -> bool {
 
 /// Why a review change is refused before anything is read (docs/code-review-design.md §3.12): it must come from the
 /// page this server served, with its token, as JSON. None when it may go on.
-fn review_change_refused(served: &Served, host: &str, headers: &HeaderMap) -> Option<Response> {
+fn review_change_refused(
+    served: &ServerFacts,
+    host: &str,
+    headers: &HeaderMap,
+) -> Option<Response> {
     let value = |name: header::HeaderName| headers.get(name).and_then(|v| v.to_str().ok());
     // The request's Origin is this server's own (the page atm serves; never another site, never none)
     let origin_ok = value(header::ORIGIN).is_some_and(|o| {
@@ -164,7 +168,7 @@ fn review_change_refused(served: &Served, host: &str, headers: &HeaderMap) -> Op
 /// A review change (ATM-572): checked, its body read (at most [`MAX_CHANGE_BYTES`]), then its route's atm-lib call
 /// off the async workers.
 async fn serve_checked_review_change(
-    served: Arc<Served>,
+    served: Arc<ServerFacts>,
     host: String,
     request: Request,
 ) -> Response {
@@ -282,7 +286,7 @@ fn send_conditional(
 
 /// Every request the server takes: the Host checked, then the page, its assets, whoami, the read API, or a review
 /// change.
-async fn serve_request(State(served): State<Arc<Served>>, request: Request) -> Response {
+async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request) -> Response {
     let method = request.method().clone();
     let changes_reviews = changes_something(&method)
         && (routes::is_reviews_path(request.uri().path())
@@ -454,7 +458,7 @@ pub fn serve(home: &Path, first_port: u16) -> Result<(), String> {
     };
     let port = v4.local_addr().map_err(|e| e.to_string())?.port();
     let session = session_token();
-    let served = Arc::new(Served {
+    let served = Arc::new(ServerFacts {
         port,
         version: version.clone(),
         build: build.clone(),

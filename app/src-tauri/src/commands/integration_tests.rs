@@ -18,7 +18,7 @@ fn a_subscription_says_when_a_watched_folder_changes_and_ends_with_unsubscribe()
         let _ = sent.send(body);
         Ok(())
     });
-    let message = Changed {
+    let message = ChangeNotice {
         workspace: "work".into(),
         project: Some("abcd1234".into()),
     };

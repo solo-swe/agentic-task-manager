@@ -41,12 +41,12 @@ export const NO_STATS: ProjectStats = {
   parallelism: null,
 };
 
-type Served = Record<string, unknown>;
+type StatsRecord = Record<string, unknown>;
 const num = (v: unknown, or = 0) => (typeof v === 'number' ? v : or);
 
 /** atm's numbers as the Stats panel reads them */
 export function numbersOf(stats: Stats | null | undefined): ProjectStats {
-  const s = stats?.stats as Served | undefined;
+  const s = stats?.stats as StatsRecord | undefined;
   if (!s) return NO_STATS;
   const duration = s.duration as { from: number; to: number; ongoing: boolean } | null;
   return {
@@ -98,7 +98,7 @@ export interface TimeHistogram {
   slowest: TimedTask[];
 }
 
-const timed = (t: Served): TimedTask => ({
+const timed = (t: StatsRecord): TimedTask => ({
   id: String(t.id),
   ...(typeof t.key === 'string' ? { key: t.key } : {}),
   name: typeof t.name === 'string' ? t.name : '',
@@ -108,12 +108,12 @@ const timed = (t: Served): TimedTask => ({
 
 /** atm's time per task as the histogram reads it; none before atm has answered */
 export function histogramOf(stats: Stats | null | undefined): TimeHistogram | null {
-  const h = stats?.histogram as Served | undefined;
+  const h = stats?.histogram as StatsRecord | undefined;
   if (!h) return null;
-  const list = (v: unknown) => (Array.isArray(v) ? (v as Served[]).map(timed) : []);
+  const list = (v: unknown) => (Array.isArray(v) ? (v as StatsRecord[]).map(timed) : []);
   const orNull = (v: unknown) => (typeof v === 'number' ? v : null);
   return {
-    bins: (h.bins as Served[]).map((b) => ({
+    bins: (h.bins as StatsRecord[]).map((b) => ({
       from: num(b.from),
       // The last bin has no upper bound
       to: typeof b.to === 'number' ? b.to : Infinity,

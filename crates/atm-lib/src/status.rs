@@ -1,7 +1,7 @@
 //! `atm project status`: the overview (the Python atm's `lib/query.py` `status_report`): the active sprint, the counts,
 //! what is in progress, in review, blocked or waiting, the next task by the loop's rule, the files' sizes and hints.
 
-use atm_common::Shown;
+use atm_common::PathText;
 use atm_common::archive::{archive_hint, open_in_closed_sprints};
 use atm_common::py::{dumps, py_str, py_str_opt, truthy};
 use atm_common::rules::unfinished_dependencies;
@@ -15,7 +15,7 @@ use crate::query::{Filters, Scope};
 /// What `project status` reports: `report` is what `--json` prints; `has_sprints` says whether the project has any.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StatusReport {
-    /// The report.
+    /// The status as `--json` prints it; the text output is made from it.
     pub report: Value,
     /// Whether the project has sprints (the text then says so, and counts by sprint).
     pub has_sprints: bool,

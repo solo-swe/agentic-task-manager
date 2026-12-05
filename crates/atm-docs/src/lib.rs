@@ -199,7 +199,7 @@ fn document_kind(path: &str) -> (&'static str, Option<&'static str>) {
 }
 
 /// A file the viewer may show: its path, kind, language or content type, and `(size, mtime)`.
-struct Checked<'p> {
+struct ViewableFile<'p> {
     path: &'p str,
     kind: &'static str,
     detail: Option<&'static str>,
@@ -208,7 +208,7 @@ struct Checked<'p> {
 
 /// The checks every read of a file passes: its path, a regular file reached through no symlink, not ignored by
 /// version control, not too large.
-fn checked<'p>(vcs: Option<&GitVcs>, path: &'p str) -> Result<Checked<'p>> {
+fn checked<'p>(vcs: Option<&GitVcs>, path: &'p str) -> Result<ViewableFile<'p>> {
     let path = document_path(path)?;
     let Some(vcs) = vcs else {
         return Err(Error::NotFound(
@@ -235,7 +235,7 @@ fn checked<'p>(vcs: Option<&GitVcs>, path: &'p str) -> Result<Checked<'p>> {
             limit / 1_000_000
         )));
     }
-    Ok(Checked {
+    Ok(ViewableFile {
         path,
         kind,
         detail,
@@ -456,7 +456,7 @@ fn file_at<'a>(vcs: Option<&GitVcs>, revision: &str, path: &'a str) -> Result<Fi
 }
 
 /// A file's bytes as the viewer shows them.
-struct Rendered {
+struct FileRendering {
     kind: &'static str,
     language: Option<&'static str>,
     text: Option<String>,
@@ -467,7 +467,12 @@ struct Rendered {
 
 /// `data`, a file of the kind its name says, as the viewer shows it: a Markdown file as it is, code and text in a
 /// fence, an image as a Markdown image of its own name, a binary file (or an image that isn't one) as a line saying so.
-fn render(path: &str, kind: &'static str, detail: Option<&'static str>, data: &[u8]) -> Rendered {
+fn render(
+    path: &str,
+    kind: &'static str,
+    detail: Option<&'static str>,
+    data: &[u8],
+) -> FileRendering {
     let name = path.rsplit('/').next().unwrap_or(path);
     let (mut kind, mut detail) = (kind, detail);
     let mut text = None;
@@ -502,7 +507,7 @@ fn render(path: &str, kind: &'static str, detail: Option<&'static str>, data: &[
         }
     };
     let lines = text.as_deref().map_or(0, |t| splitlines(t).len());
-    Rendered {
+    FileRendering {
         kind,
         language: if kind == "code" { detail } else { None },
         text,

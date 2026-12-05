@@ -35,7 +35,7 @@ pub const COMPMD_ASSETS: &str = "/assets/compmd/";
 /// going over HTTP.
 #[must_use]
 pub fn home_id(home: &Path) -> String {
-    use crate::pathtext::Shown;
+    use crate::pathtext::PathText;
     let real = crate::pathtext::canonical(home).unwrap_or_else(|_| home.to_path_buf());
     sha256_hex(real.shown().as_bytes())[..16].to_string()
 }

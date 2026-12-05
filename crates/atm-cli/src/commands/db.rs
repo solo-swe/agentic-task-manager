@@ -8,7 +8,7 @@ use atm_common::{Error, Result};
 use atm_lib::Project;
 use atm_lib::archive::{ArchiveRequest, archive_finished, unarchive_tasks};
 use atm_lib::maintenance::{StoreMaintenance, merge_versions};
-use atm_lib::settings::{ProjectSetUp, set_up_project};
+use atm_lib::settings::{ProjectSetup, set_up_project};
 use clap::Subcommand;
 use serde_json::{Value, json};
 
@@ -237,7 +237,7 @@ fn init(ctx: Context, cwd: &Path, meta_file: Option<&str>) -> Result<()> {
         }
         None => None,
     };
-    let ProjectSetUp {
+    let ProjectSetup {
         meta,
         project_id,
         repository,

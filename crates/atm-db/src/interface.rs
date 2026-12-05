@@ -7,7 +7,7 @@ use atm_common::{Error, Result, Task, Vocabulary};
 use serde_json::{Map, Value};
 
 use crate::subscription::{OnChange, Subscription};
-use crate::working::Working;
+use crate::working::ChangeData;
 
 /// A project's task data, as atm-lib reads it. One store is one snapshot: the data is read once, on first use.
 pub trait Store {
@@ -58,7 +58,7 @@ pub trait Store {
     fn sizes(&self) -> (u64, u64);
 
     /// The inbox document (`{version, next, items}`, ATM-759), or its archive's with `archived`, as stored now: an
-    /// empty one when there is none. A change reads and writes it through [`Working::inbox`] instead.
+    /// empty one when there is none. A change reads and writes it through [`ChangeData::inbox`] instead.
     ///
     /// # Errors
     /// When it exists but can't be read.
@@ -72,7 +72,7 @@ pub trait Store {
     ///
     /// # Errors
     /// The data can't be read or written, or `change` fails (or deferred an error).
-    fn change(&mut self, change: &mut dyn FnMut(&mut Working) -> Result<()>) -> Result<()>;
+    fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()>;
 
     /// Whether the project has task data yet.
     fn exists(&self) -> bool {
@@ -91,8 +91,8 @@ pub trait Store {
     ///
     /// # Errors
     /// When there is no task data at all.
-    fn raw(&self) -> Result<Raw> {
-        Ok(Raw {
+    fn raw(&self) -> Result<StoredData> {
+        Ok(StoredData {
             document: Some(self.document()?.clone()),
             archive: self.list_archived()?.into_iter().cloned().collect(),
             archive_error: None,
@@ -158,7 +158,7 @@ pub struct Problems {
 
 /// The task data as stored ([`Store::raw`]).
 #[derive(Debug, Clone, PartialEq)]
-pub struct Raw {
+pub struct StoredData {
     /// The task document, none when it isn't task data (an object with a `tasks` list).
     pub document: Option<Value>,
     /// The archived tasks (empty when the archive can't be read).

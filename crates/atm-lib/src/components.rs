@@ -8,7 +8,7 @@ use atm_common::ids::valid_short_id;
 use atm_common::py::{py_str, repr_str};
 use atm_common::vocabulary::REVIEW_MODES;
 use atm_common::{Error, Result, Vocabulary};
-use atm_db::working::Working;
+use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
 use crate::project::Project;
@@ -80,7 +80,7 @@ fn check_options(globs: &[String], review: Option<&str>) -> Result<()> {
 
 /// What a label's move and an assignment did: the tasks that had the label, and those given it by their files.
 #[derive(Debug, Clone, Default)]
-pub struct Moved {
+pub struct ComponentMove {
     /// The tasks that had the label, now the component.
     pub from_label: Vec<String>,
     /// The tasks given the component by their files.
@@ -139,11 +139,11 @@ fn move_one(
 /// globs match gets it too; `label` leaves `meta.labels`. A label no task has and `meta.labels` doesn't define (most
 /// likely a typo) is refused before anything changes.
 fn move_and_assign(
-    work: &mut Working,
+    work: &mut ChangeData,
     component: &Map<String, Value>,
     label: Option<&str>,
     assign: bool,
-) -> Result<Moved> {
+) -> Result<ComponentMove> {
     let label = label.filter(|l| !l.is_empty());
     let archive_tasks = work.archive()?["tasks"]
         .as_array()
@@ -172,7 +172,7 @@ fn move_and_assign(
             )));
         }
     }
-    let mut result = Moved::default();
+    let mut result = ComponentMove::default();
     let mut record = |task: &Map<String, Value>, moved: bool| {
         let id = task.get("id").map(py_str).unwrap_or_default();
         if moved {
@@ -226,7 +226,7 @@ pub fn add_component(
     review: Option<&str>,
     from_label: Option<&str>,
     assign: bool,
-) -> Result<(Value, Moved)> {
+) -> Result<(Value, ComponentMove)> {
     if !valid_short_id(id) {
         return Err(invalid(format!(
             "{}: a component ID is letters, digits, '.', '-' and '_' (at most 64)",
@@ -239,7 +239,7 @@ pub fn add_component(
             "--assign gives the component to the tasks its globs match: it needs --path",
         ));
     }
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         if vocab
             .components
@@ -291,7 +291,7 @@ pub struct EditedComponent {
     /// The fields changed.
     pub changed: Vec<String>,
     /// What `--from-label` and `--assign` did.
-    pub moved: Moved,
+    pub moved: ComponentMove,
 }
 
 /// `atm component edit`: `label` and `review` (empty: remove them), `add_paths`; `from_label` and `assign` as for add,
@@ -310,7 +310,7 @@ pub fn edit_component(
     assign: bool,
 ) -> Result<EditedComponent> {
     check_options(add_paths, review)?;
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let known: Vec<String> = vocab
             .components
@@ -441,7 +441,7 @@ pub fn rename_component(project: &mut Project, id: &str, new: &str) -> Result<Re
             repr_str(new)
         )));
     }
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let ids: Vec<String> = vocab
             .components

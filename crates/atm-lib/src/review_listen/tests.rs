@@ -64,8 +64,8 @@ fn work() -> Work {
 fn about(review: &Review, chain: &Chain) -> String {
     let c = &chain.comments[0];
     match about_my_work(&work(), "claude:me", review, chain, c) {
-        Mine::No => NOT_MINE.into(),
-        Mine::About(task) => task.unwrap_or_else(|| NO_TASK.into()),
+        Ownership::No => NOT_MINE.into(),
+        Ownership::About(task) => task.unwrap_or_else(|| NO_TASK.into()),
     }
 }
 const NOT_MINE: &str = "not mine";

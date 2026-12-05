@@ -12,7 +12,7 @@ use atm_common::py::{py_repr, py_str, repr_str, truthy};
 use atm_common::time::now_iso;
 use atm_common::vocabulary::REVIEW_MODES;
 use atm_common::{Error, Kind, Result, Task, Vocabulary};
-use atm_db::working::Working;
+use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
 use crate::project::Project;
@@ -320,10 +320,10 @@ pub(crate) fn find_cycle(tasks: &[&Task]) -> Option<Vec<String>> {
 
 /// The archived tasks' IDs, read from the change's own archive the first time something asks.
 #[derive(Default)]
-struct Archived(Option<HashSet<String>>);
+struct ArchiveIndex(Option<HashSet<String>>);
 
-impl Archived {
-    fn has(&mut self, work: &mut Working, id: &Value) -> Result<bool> {
+impl ArchiveIndex {
+    fn has(&mut self, work: &mut ChangeData, id: &Value) -> Result<bool> {
         if self.0.is_none() {
             let ids = task_ids(work.archive()?).map(String::from).collect();
             self.0 = Some(ids);
@@ -340,7 +340,7 @@ fn join(values: &[Value]) -> String {
 
 /// Add `entries` (task fields; an `id` there is a placeholder the other entries' dependencies and related may use) to
 /// the change's document, all or none. Returns the new tasks.
-fn add_tasks(work: &mut Working, entries: &[Task], actor: Option<&str>) -> Result<Vec<Task>> {
+fn add_tasks(work: &mut ChangeData, entries: &[Task], actor: Option<&str>) -> Result<Vec<Task>> {
     let vocab = Vocabulary::of_document(&work.document)?;
     let stamp = now_iso();
     let mut tasks = entries
@@ -375,7 +375,7 @@ fn add_tasks(work: &mut Working, entries: &[Task], actor: Option<&str>) -> Resul
         id.as_str()
             .is_some_and(|id| existing.contains(id) || ids.iter().any(|n| n == id))
     };
-    let mut archived = Archived::default();
+    let mut archived = ArchiveIndex::default();
     for (task, real) in tasks.iter_mut().zip(&ids) {
         task.insert("id".into(), json!(real));
         let deps: Vec<Value> = task["dependencies"]
@@ -438,7 +438,7 @@ fn add_tasks(work: &mut Working, entries: &[Task], actor: Option<&str>) -> Resul
 /// the start (ADR-009), and `meta.next_number` moves on. A dependency or related task is a placeholder of this batch,
 /// or a reference [`resolve`] finds (a key, an earlier prefix, an alias, a UUID; archived ones too), stored as its UUID.
 fn add_keyed_tasks(
-    work: &mut Working,
+    work: &mut ChangeData,
     mut tasks: Vec<Task>,
     placeholders: &[&Value],
 ) -> Result<Vec<Task>> {
@@ -545,7 +545,7 @@ fn add_keyed_tasks(
 
 /// What `atm task add` added: the new tasks, and the vocabularies (for the components their files suggest).
 #[derive(Debug, Clone)]
-pub struct Added {
+pub struct NewTasks {
     /// The new tasks, with their IDs.
     pub tasks: Vec<Task>,
     /// The project's vocabularies.
@@ -558,12 +558,12 @@ pub struct Added {
 /// # Errors
 /// The first entry that can't be added (an unknown type, priority or sprint, a bad label, a dependency that doesn't
 /// exist, a cycle): nothing is written then.
-pub fn add_new_tasks(project: &mut Project, entries: &[Task]) -> Result<Added> {
+pub fn add_new_tasks(project: &mut Project, entries: &[Task]) -> Result<NewTasks> {
     let actor = project.actor().map(String::from);
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let tasks = add_tasks(work, entries, actor.as_deref())?;
         let vocab = Vocabulary::of_document(&work.document)?;
-        Ok(Added { tasks, vocab })
+        Ok(NewTasks { tasks, vocab })
     })
 }
 
@@ -626,7 +626,7 @@ pub struct TaskEdit {
 /// What `atm task edit` did: the task after it, the fields that changed (in the order they were changed), and the
 /// vocabularies (for the components new files suggest).
 #[derive(Debug, Clone)]
-pub struct Edited {
+pub struct TaskEditReport {
     /// The task after the edit.
     pub task: Task,
     /// The names of the fields that changed; nothing is written when none did.
@@ -642,10 +642,10 @@ fn strings(values: &[String]) -> Vec<Value> {
 /// Apply the edit to `task` (a copy: the caller writes it back only when this succeeds). Returns the fields changed.
 #[allow(clippy::too_many_lines)] // reason: one step per option, in the order the Python edit_task applies them
 fn edit_task(
-    work: &mut Working,
+    work: &mut ChangeData,
     task: &mut Task,
     edit: &TaskEdit,
-    archived: &mut Archived,
+    archived: &mut ArchiveIndex,
 ) -> Result<Vec<String>> {
     let vocab = Vocabulary::of_document(&work.document)?;
     let mut changed: Vec<String> = Vec::new();
@@ -845,10 +845,14 @@ fn edit_task(
 /// # Errors
 /// An unknown task (it says when the task is archived), an invalid value, a dependency that doesn't exist or makes a
 /// cycle: nothing is written then.
-pub fn edit_existing_task(project: &mut Project, task_id: &str, edit: &TaskEdit) -> Result<Edited> {
+pub fn edit_existing_task(
+    project: &mut Project,
+    task_id: &str,
+    edit: &TaskEdit,
+) -> Result<TaskEditReport> {
     let actor = project.actor().map(String::from);
-    project.change(|work: &mut Working| {
-        let mut archived = Archived::default();
+    project.change(|work: &mut ChangeData| {
+        let mut archived = ArchiveIndex::default();
         let at = crate::lookup::task_at(work, task_id)?;
         let mut task = work.document["tasks"][at]
             .as_object()
@@ -874,7 +878,7 @@ pub fn edit_existing_task(project: &mut Project, task_id: &str, edit: &TaskEdit)
             work.tasks()[at] = Value::Object(task.clone());
         }
         let vocab = Vocabulary::of_document(&work.document)?;
-        Ok(Edited {
+        Ok(TaskEditReport {
             task,
             changed,
             vocab,
@@ -932,7 +936,7 @@ pub fn relabel(project: &mut Project, from: &str, to: &str) -> Result<RelabeledT
             repr_str(from)
         )));
     }
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let (tasks, archived) = crate::lookup::in_both(work, |list| relabel_in(list, from, to))?;
         if tasks + archived == 0 {
             return Err(Error::Invalid(format!(

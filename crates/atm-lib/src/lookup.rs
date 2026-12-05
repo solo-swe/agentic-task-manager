@@ -2,7 +2,7 @@
 //! one that isn't there, saying when it is archived; and one change run over the tasks of both files.
 
 use atm_common::{Error, Result};
-use atm_db::working::Working;
+use atm_db::working::ChangeData;
 use serde_json::Value;
 
 /// The error for a task that isn't among the working tasks; `archived`, when the archive has it.
@@ -23,7 +23,7 @@ fn has_id(task: &Value, task_id: &str) -> bool {
 ///
 /// # Errors
 /// [`no_task`] when it isn't there (saying when the archive has it); an archive that can't be read.
-pub(crate) fn task_at(work: &mut Working, task_id: &str) -> Result<usize> {
+pub(crate) fn task_at(work: &mut ChangeData, task_id: &str) -> Result<usize> {
     if let Some(at) = work.document["tasks"]
         .as_array()
         .and_then(|list| list.iter().position(|t| has_id(t, task_id)))
@@ -42,7 +42,7 @@ pub(crate) fn task_at(work: &mut Working, task_id: &str) -> Result<usize> {
 /// # Errors
 /// An archive that can't be read.
 pub(crate) fn in_both(
-    work: &mut Working,
+    work: &mut ChangeData,
     mut change: impl FnMut(Option<&mut Vec<Value>>) -> usize,
 ) -> Result<(usize, usize)> {
     let working = change(work.document["tasks"].as_array_mut());

@@ -91,11 +91,11 @@ export function useTabHistory(next: TabHistory | null) {
 }
 
 /** What may take a step elsewhere instead (ATM-890: a frozen tab opens it in a new tab); true when it did */
-type Elsewhere = (address: string, from: string) => boolean;
-let elsewhere: Elsewhere | null = null;
+type ElsewhereHandler = (address: string, from: string) => boolean;
+let elsewhere: ElsewhereHandler | null = null;
 
 /** In the app: each step (not a change in place) is first offered to `take`, which opens it elsewhere or leaves it */
-export function useElsewhere(take: Elsewhere | null) {
+export function useElsewhere(take: ElsewhereHandler | null) {
   elsewhere = take;
 }
 

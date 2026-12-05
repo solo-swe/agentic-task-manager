@@ -6,7 +6,7 @@ use tauri::ipc::Channel;
 use tauri::{Runtime, State, WebviewWindow};
 
 use super::reads::{member, workspace};
-use super::state::{AppError, AppState, Changed, Json};
+use super::state::{AppError, AppState, ChangeNotice, Json};
 
 /// Be told on `channel` when a workspace's list or any of its projects changes. The subscription's ID.
 ///
@@ -18,10 +18,10 @@ pub async fn subscribe_workspace<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, AppState>,
     workspace: String,
-    channel: Channel<Changed>,
+    channel: Channel<ChangeNotice>,
 ) -> Result<u32, AppError> {
     let found = self::workspace(&state.workspaces, &workspace)?;
-    let message = Changed {
+    let message = ChangeNotice {
         workspace,
         project: None,
     };
@@ -39,10 +39,10 @@ pub async fn subscribe_project<R: Runtime>(
     state: State<'_, AppState>,
     workspace: String,
     project: String,
-    channel: Channel<Changed>,
+    channel: Channel<ChangeNotice>,
 ) -> Result<u32, AppError> {
     let found = member(&state.workspaces, &workspace, &project)?;
-    let message = Changed {
+    let message = ChangeNotice {
         workspace,
         project: Some(project),
     };
@@ -61,10 +61,10 @@ pub async fn subscribe_working_copy<R: Runtime>(
     state: State<'_, AppState>,
     workspace: String,
     project: String,
-    channel: Channel<Changed>,
+    channel: Channel<ChangeNotice>,
 ) -> Result<u32, AppError> {
     let found = member(&state.workspaces, &workspace, &project)?;
-    let message = Changed {
+    let message = ChangeNotice {
         workspace,
         project: Some(project),
     };

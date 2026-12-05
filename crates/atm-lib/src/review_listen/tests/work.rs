@@ -28,8 +28,8 @@ fn a_decision_is_about_the_agents_work_when_the_review_is_its_own_or_names_its_t
         ),
     ] {
         let got = match decision_about_my_work(&work(), "claude:me", &header) {
-            Mine::No => None,
-            Mine::About(task) => Some(task),
+            Ownership::No => None,
+            Ownership::About(task) => Some(task),
         };
         assert_eq!(got, expected.map(|t| t.map(String::from)), "{header:?}");
     }

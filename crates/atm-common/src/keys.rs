@@ -129,7 +129,7 @@ pub fn next_task_number(document: &Value, archive: &[Task]) -> Result<u64> {
 
 /// How a reference found its task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Via {
+pub enum MatchKind {
     /// A legacy file's ID, matched exactly.
     Id,
     /// The task's UUID.
@@ -144,13 +144,13 @@ pub enum Via {
 
 /// A task a reference found.
 #[derive(Debug, Clone, Copy)]
-pub struct Found<'a> {
+pub struct TaskMatch<'a> {
     /// The task, as stored.
     pub task: &'a Task,
     /// Whether it is in the archive.
     pub archived: bool,
     /// How the reference found it.
-    pub via: Via,
+    pub via: MatchKind,
 }
 
 /// `PREFIX-NUMBER` (`ATM-527`): the prefix and the number, or None when the text isn't one.
@@ -189,10 +189,14 @@ fn matching<'a, A: Borrow<Task>>(
     found
 }
 
-fn one<'a>(found: &[(&'a Task, bool)], reference: &str, via: Via) -> Result<Option<Found<'a>>> {
+fn one<'a>(
+    found: &[(&'a Task, bool)],
+    reference: &str,
+    via: MatchKind,
+) -> Result<Option<TaskMatch<'a>>> {
     match found {
         [] => Ok(None),
-        [(task, archived)] => Ok(Some(Found {
+        [(task, archived)] => Ok(Some(TaskMatch {
             task,
             archived: *archived,
             via,
@@ -247,17 +251,25 @@ pub fn resolve<'a, A: Borrow<Task>>(
     document: &'a Value,
     archive: &'a [A],
     reference: &str,
-) -> Result<Found<'a>> {
+) -> Result<TaskMatch<'a>> {
     // `~ATM-5`, as atm printed a provisional key before ADR-009, is `ATM-5`
     let reference = without_draft_mark(reference);
     let id_is = |t: &Task| t.get("id").and_then(Value::as_str) == Some(reference);
     if !keys_format(document) {
-        return one(&matching(document, archive, &id_is), reference, Via::Id)?
-            .ok_or_else(|| Error::NotFound(format!("no task {}", repr_str(reference))));
+        return one(
+            &matching(document, archive, &id_is),
+            reference,
+            MatchKind::Id,
+        )?
+        .ok_or_else(|| Error::NotFound(format!("no task {}", repr_str(reference))));
     }
     if valid_task_uuid(reference) {
-        return one(&matching(document, archive, &id_is), reference, Via::Uuid)?
-            .ok_or_else(|| Error::NotFound(format!("no task with the UUID {reference}")));
+        return one(
+            &matching(document, archive, &id_is),
+            reference,
+            MatchKind::Uuid,
+        )?
+        .ok_or_else(|| Error::NotFound(format!("no task with the UUID {reference}")));
     }
     let key = project_key(document).unwrap_or_default();
     let history: Vec<&str> = document
@@ -275,7 +287,7 @@ pub fn resolve<'a, A: Borrow<Task>>(
             && let Some(found) = one(
                 &matching(document, archive, &has_number),
                 reference,
-                Via::Key,
+                MatchKind::Key,
             )?
         {
             return Ok(found);
@@ -284,7 +296,7 @@ pub fn resolve<'a, A: Borrow<Task>>(
             && let Some(found) = one(
                 &matching(document, archive, &has_number),
                 reference,
-                Via::EarlierPrefix,
+                MatchKind::EarlierPrefix,
             )?
         {
             return Ok(found);
@@ -300,7 +312,7 @@ pub fn resolve<'a, A: Borrow<Task>>(
     if let Some(found) = one(
         &matching(document, archive, &alias_is),
         reference,
-        Via::Alias,
+        MatchKind::Alias,
     )? {
         return Ok(found);
     }

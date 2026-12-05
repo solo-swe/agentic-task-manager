@@ -16,7 +16,7 @@ use crate::project::Project;
 
 /// What `atm doctor` found.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Checked {
+pub struct DoctorReport {
     /// What stops the data from working.
     pub errors: Vec<String>,
     /// What is worth a look.
@@ -431,10 +431,10 @@ pub fn shared_key_warning(project: &Project, document: &Value) -> Option<String>
 ///
 /// # Errors
 /// When there is no task data at all.
-pub fn check_project(project: &Project, files: bool) -> Result<Checked> {
+pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     let raw = project.store().raw()?;
     let Some(document) = raw.document else {
-        return Ok(Checked {
+        return Ok(DoctorReport {
             errors: vec![
                 "tasks.json is not a task file (expected an object with a 'tasks' list)".into(),
             ],
@@ -454,7 +454,7 @@ pub fn check_project(project: &Project, files: bool) -> Result<Checked> {
     let (review_errors, review_warnings) = crate::reviews::check(project, &document);
     errors.extend(review_errors);
     warnings.extend(review_warnings);
-    Ok(Checked {
+    Ok(DoctorReport {
         errors,
         warnings,
         count: document["tasks"].as_array().map(Vec::len),

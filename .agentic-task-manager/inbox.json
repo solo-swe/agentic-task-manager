@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 32,
+  "next": 33,
   "items": [
     {
       "id": "IN-1",
@@ -487,6 +487,14 @@
       ],
       "decided_at": "2026-12-05T01:25:42Z",
       "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-32",
+      "text": "Code Review (COR CR-32 is an example) flickers periodically in Final view.",
+      "state": "created",
+      "created_at": "2026-12-05T08:27:43Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-05T08:27:43Z"
     }
   ]
 }

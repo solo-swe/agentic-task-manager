@@ -2,13 +2,13 @@
 //! its claim and the records shared by a clone's worktrees (completed, waiting, resolved) change together or not at
 //! all. The transitions themselves are [`crate::state`]'s; the lease rules [`crate::leases`]'.
 
-use atm_common::Shown;
+use atm_common::PathText;
 use atm_common::archive::archive_hint;
 use atm_common::py::{repr_str, truthy};
 use atm_common::rules::unfinished_dependencies;
 use atm_common::time::now_iso;
 use atm_common::{Error, Kind, Result, Task, Vocabulary};
-use atm_db::working::{Here, Working};
+use atm_db::working::{ChangeData, WorkLocation};
 use serde_json::{Map, Value, json};
 
 use crate::leases::{
@@ -101,7 +101,7 @@ fn snapshot(document: &Value, task_id: &str) -> (Vec<Task>, Option<usize>) {
 }
 
 /// The archived tasks a change can see (its own read of the archive).
-fn archived_tasks(work: &mut Working) -> Result<Vec<Task>> {
+fn archived_tasks(work: &mut ChangeData) -> Result<Vec<Task>> {
     Ok(work.archive()?["tasks"]
         .as_array()
         .into_iter()
@@ -114,7 +114,7 @@ fn archived_tasks(work: &mut Working) -> Result<Vec<Task>> {
 /// Apply what was decided in another worktree about a task waiting in this one (`resolved`): the answer, the passed
 /// or rejected review, the skip, as if given here. A task changed here in the meantime is left as it is.
 fn apply_resolutions(
-    work: &mut Working,
+    work: &mut ChangeData,
     vocab: &Vocabulary,
     archived: &atm_common::rules::ArchivedTask,
 ) {
@@ -208,7 +208,7 @@ fn adopt_waiting(
 /// waiting anywhere (ATM-657: the loop's claim left both records behind). Returns the claim.
 fn record_start(
     store: &mut Map<String, Value>,
-    here: &Here,
+    here: &WorkLocation,
     document: &Value,
     task_id: &str,
     agent: Option<&str>,
@@ -287,7 +287,7 @@ pub(crate) fn move_task_status(
     let agent = project.actor().map(String::from);
     let agent = agent.as_deref();
     // None where the change deferred its error: the store returns that error instead
-    let outcome = project.change(|work: &mut Working| {
+    let outcome = project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let archive = archived_tasks(work)?;
         // The archived task with an ID, for the dependency rules (ATM-667); whether there is one, for the messages
@@ -429,7 +429,7 @@ pub fn todo_command(project: &Project, task_id: &str, failing: bool) -> Result<C
             .get("waiting")
             .and_then(|w| w.get(task_id))
             .filter(|r| r.is_object());
-        let here = project.store().working_copy().map(Shown::shown);
+        let here = project.store().working_copy().map(PathText::shown);
         if in_claims {
             kind = Some(Kind::Active); // the claim's holder check says whose it is
         } else if let Some(record) =
@@ -482,7 +482,7 @@ pub fn next_task_for(
 ) -> Result<NextTask> {
     let agent = project.actor().map(String::from);
     let agent = agent.as_deref();
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let archive = archived_tasks(work)?;
         let in_archive = |id: &str| -> Result<Option<Task>> {
@@ -558,7 +558,7 @@ pub fn next_task_for(
 /// An unknown task (it says when the task is archived), a note too long, a store error.
 pub fn add_task_note(project: &mut Project, task_id: &str, text: &str) -> Result<Task> {
     let actor = project.actor().map(String::from);
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let (tasks, at) = snapshot(&work.document, task_id);
         let Some(at) = at else {
             let archived = archived_tasks(work)?

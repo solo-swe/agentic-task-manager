@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use atm_common::Shown;
+use atm_common::PathText;
 
 use atm_common::py::strip;
 use serde_json::{Value, json};

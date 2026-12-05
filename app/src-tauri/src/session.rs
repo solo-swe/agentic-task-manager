@@ -181,7 +181,7 @@ fn checked_pins(workspace: &str, addresses: &[String]) -> Option<Vec<String>> {
 
 /// A workspace's pinned tabs changed in a window: told to the others (ATM-842).
 #[derive(Debug, Clone, Serialize, Type)]
-pub struct PinsChanged {
+pub struct PinsChange {
     pub workspace: String,
     pub addresses: Vec<String>,
 }
@@ -232,7 +232,7 @@ pub struct SavedWindow {
 /// The file. `pins` (ATM-842): each workspace's pinned tabs; a file without them is an older one, whose windows' pinned
 /// tabs become their workspace's.
 #[derive(Debug, Serialize, Deserialize)]
-struct Saved {
+struct SessionFile {
     version: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pins: Option<Pins>,
@@ -241,7 +241,7 @@ struct Saved {
 
 /// What the file keeps: the workspaces' pinned tabs and the windows.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Kept {
+pub struct SessionContents {
     pub pins: Pins,
     pub windows: Vec<SavedWindow>,
 }
@@ -251,12 +251,12 @@ pub struct Kept {
 /// workspace each one's address is in (ATM-842), the window keeping its open ones and which was active. Nothing for a
 /// file atm can't read or of another version.
 #[must_use]
-pub fn read(text: &str) -> Kept {
-    let Ok(saved) = serde_json::from_str::<Saved>(text) else {
-        return Kept::default();
+pub fn read(text: &str) -> SessionContents {
+    let Ok(saved) = serde_json::from_str::<SessionFile>(text) else {
+        return SessionContents::default();
     };
     if saved.version != VERSION {
-        return Kept::default();
+        return SessionContents::default();
     }
     let older = saved.pins.is_none();
     let mut pins: Pins = saved
@@ -284,7 +284,7 @@ pub fn read(text: &str) -> Kept {
         })
         .take(MAX_WINDOWS)
         .collect();
-    Kept { pins, windows }
+    SessionContents { pins, windows }
 }
 
 /// An older file's window (ATM-842): its first `pinned` tabs join their workspaces' pinned ones (each once), and it
@@ -337,7 +337,7 @@ pub fn text_of(windows: Vec<SavedWindow>) -> String {
 /// The file's text for the workspaces' `pins` and `windows`.
 #[must_use]
 pub fn text_with(pins: Pins, windows: Vec<SavedWindow>) -> String {
-    serde_json::to_string_pretty(&Saved {
+    serde_json::to_string_pretty(&SessionFile {
         version: VERSION,
         pins: Some(pins),
         windows,
@@ -348,14 +348,14 @@ pub fn text_with(pins: Pins, windows: Vec<SavedWindow>) -> String {
 /// The windows as they are now, and where they are kept.
 #[derive(Default)]
 pub struct Session {
-    inner: Mutex<Inner>,
+    inner: Mutex<SessionStorage>,
     /// Held from taking the windows to the file being in place (ATM-677, audit A3): one write at a time, so two never
     /// share a partial file and the last taken is the last written
     writing: Mutex<()>,
 }
 
 #[derive(Default)]
-struct Inner {
+struct SessionStorage {
     /// The file, once the app knows its data folder
     path: Option<PathBuf>,
     /// The windows kept, by label, in the order they opened: the open ones, and the last ones closed or there when the
@@ -375,11 +375,11 @@ struct Inner {
     /// Each workspace's pinned tabs, the app's windows' alike (ATM-842)
     pins: Pins,
     /// Each window's page's channel for another window's change to the pinned tabs
-    pin_channels: HashMap<String, Channel<PinsChanged>>,
+    pin_channels: HashMap<String, Channel<PinsChange>>,
 }
 
 impl Session {
-    fn inner(&self) -> std::sync::MutexGuard<'_, Inner> {
+    fn inner(&self) -> std::sync::MutexGuard<'_, SessionStorage> {
         crate::locked(&self.inner)
     }
 
@@ -465,7 +465,7 @@ impl Session {
     }
 
     /// `window`'s page listens on `channel` for another window's change to the pinned tabs.
-    pub fn listen_for_pins(&self, window: &str, channel: Channel<PinsChanged>) {
+    pub fn listen_for_pins(&self, window: &str, channel: Channel<PinsChange>) {
         self.inner().pin_channels.insert(window.to_owned(), channel);
     }
 
@@ -492,7 +492,7 @@ impl Session {
         } else {
             inner.pins.insert(workspace.to_owned(), addresses.clone());
         }
-        let changed = PinsChanged {
+        let changed = PinsChange {
             workspace: workspace.to_owned(),
             addresses,
         };
@@ -539,7 +539,7 @@ impl Session {
 
 /// `window` is open: kept, in the order windows opened; the first after every window closed forgets those kept from
 /// before.
-fn inner_opened(inner: &mut Inner, window: &str) {
+fn inner_opened(inner: &mut SessionStorage, window: &str) {
     if inner.open.is_empty() {
         let gone: Vec<String> = inner
             .order
@@ -558,7 +558,7 @@ fn inner_opened(inner: &mut Inner, window: &str) {
 }
 
 /// Forget `window`: it doesn't come back.
-fn forget(inner: &mut Inner, window: &str) {
+fn forget(inner: &mut SessionStorage, window: &str) {
     inner.order.retain(|w| w != window);
     inner.tabs.remove(window);
     inner.frames.remove(window);
@@ -588,7 +588,7 @@ pub fn restore<R: Runtime>(app: &AppHandle<R>) {
         return;
     };
     let path = folder.join(FILE);
-    let Kept {
+    let SessionContents {
         pins,
         windows: saved,
     } = std::fs::read_to_string(&path)
@@ -715,7 +715,7 @@ pub async fn set_pinned_tabs<R: Runtime>(
 pub async fn subscribe_pinned_tabs<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, AppState>,
-    channel: Channel<PinsChanged>,
+    channel: Channel<PinsChange>,
 ) -> Result<(), AppError> {
     state.session().listen_for_pins(window.label(), channel);
     Ok(())

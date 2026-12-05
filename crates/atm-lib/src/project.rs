@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use atm_common::{Error, Result};
-use atm_db::working::Working;
+use atm_db::working::ChangeData;
 use atm_db::{ProjectSettings, Store};
 use atm_vcs::GitVcs;
 
@@ -55,7 +55,7 @@ impl Project {
         Self::opened(atm_db::open(cwd, true)?)
     }
 
-    fn opened(opened: atm_db::Opened) -> Result<Self> {
+    fn opened(opened: atm_db::ProjectStore) -> Result<Self> {
         // The version control is checked on open, so a project naming one atm doesn't know is refused at once
         atm_vcs::open(&opened.root, &opened.settings.vcs)?;
         // Another project's task, a dependency of one here, is looked up among the registered projects (ADR-007 §7)
@@ -103,9 +103,9 @@ impl Project {
     ///
     /// # Errors
     /// As the store's `change`: the lock, the files, `change`'s own error or the one it deferred.
-    pub fn change<T>(&mut self, mut change: impl FnMut(&mut Working) -> Result<T>) -> Result<T> {
+    pub fn change<T>(&mut self, mut change: impl FnMut(&mut ChangeData) -> Result<T>) -> Result<T> {
         let mut out = None;
-        self.store.change(&mut |work: &mut Working| {
+        self.store.change(&mut |work: &mut ChangeData| {
             out = Some(change(work)?);
             Ok(())
         })?;

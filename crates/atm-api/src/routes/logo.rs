@@ -41,11 +41,11 @@ mod tests {
         }
     }
 
-    trait Unreadable {
+    trait UnreadableLogo {
         /// The same logo, found but not readable (the fake's empty bytes)
         fn without_logo_bytes(self) -> Self;
     }
-    impl Unreadable for FakeProject {
+    impl UnreadableLogo for FakeProject {
         fn without_logo_bytes(mut self) -> Self {
             if let Some(logo) = self.logo.as_mut() {
                 logo.2 = Vec::new();

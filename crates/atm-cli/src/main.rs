@@ -88,7 +88,7 @@ struct Cli {
         hide_possible_values = true,
         hide_default_value = true
     )]
-    color: output::ColorWhen,
+    color: output::ColorMode,
 
     #[command(subcommand)]
     command: Command,

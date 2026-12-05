@@ -530,7 +530,7 @@ fn a_label_is_renamed_only_to_a_valid_other_label_that_a_task_has() {
     assert_eq!(document(&p), before);
 }
 
-fn ids(added: &Added) -> Vec<&str> {
+fn ids(added: &NewTasks) -> Vec<&str> {
     added
         .tasks
         .iter()

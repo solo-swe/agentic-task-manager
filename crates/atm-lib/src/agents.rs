@@ -14,7 +14,7 @@
 
 use std::fs;
 
-use atm_common::Shown;
+use atm_common::PathText;
 use std::path::{Path, PathBuf};
 
 use atm_common::home::{absolute, ensure_home, in_home, state_dir, write_text_atomic};
@@ -326,7 +326,7 @@ fn same_place(a: &Path, b: &Path) -> bool {
 /// What `install_skills` did: `written` [{harness, skill, path, how, action}] (action: installed, updated or
 /// unchanged) and `refused` [{path, reason}] (a folder in the way that atm didn't write).
 #[derive(Debug, Clone, PartialEq)]
-pub struct Installed {
+pub struct SkillInstallReport {
     /// The skills written or found as they should be.
     pub written: Vec<Value>,
     /// The folders left alone.
@@ -345,7 +345,7 @@ pub fn install_skills(
     project_dir: Option<&Path>,
     copy: bool,
     version: &str,
-) -> Result<Installed> {
+) -> Result<SkillInstallReport> {
     let mut record = read_record();
     let mut written = Vec::new();
     let mut refused = Vec::new();
@@ -402,7 +402,7 @@ pub fn install_skills(
         }
     }
     write_record(record)?;
-    Ok(Installed { written, refused })
+    Ok(SkillInstallReport { written, refused })
 }
 
 /// Remove what install wrote for the harnesses (and, with a project, only that project's): the links or copies, and

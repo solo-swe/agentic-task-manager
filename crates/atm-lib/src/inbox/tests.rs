@@ -58,7 +58,7 @@ fn inbox(items: &[Value]) -> Value {
     json!({"version": 1, "next": items.len() + 1, "items": items})
 }
 
-fn ids(listed: &Listed) -> Vec<String> {
+fn ids(listed: &InboxPage) -> Vec<String> {
     listed
         .items
         .iter()
@@ -336,8 +336,8 @@ fn a_decision_discards_with_its_reason_or_restores_without_one() {
         PERSON,
     );
     for wrong in [
-        decision(Decided::Discarded, None),
-        decision(Decided::Restored, Some("why")),
+        decision(ItemDecisionKind::Discarded, None),
+        decision(ItemDecisionKind::Restored, Some("why")),
     ] {
         assert!(
             matches!(decide(&mut p, "IN-1", &wrong), Err(Error::Invalid(_))),
@@ -347,20 +347,29 @@ fn a_decision_discards_with_its_reason_or_restores_without_one() {
     let gone = decide(
         &mut p,
         "IN-1",
-        &decision(Decided::Discarded, Some("Done already")),
+        &decision(ItemDecisionKind::Discarded, Some("Done already")),
     )
     .unwrap();
     assert_eq!(
         (gone["state"].as_str(), gone["reason"].as_str()),
         (Some("discarded"), Some("Done already"))
     );
-    let back = decide(&mut p, "IN-1", &decision(Decided::Restored, None)).unwrap();
+    let back = decide(&mut p, "IN-1", &decision(ItemDecisionKind::Restored, None)).unwrap();
     assert_eq!(back["state"], "created");
     // A restore is a person's, as restore() is
     let mut agent = as_actor(p, AGENT);
-    decide(&mut agent, "IN-1", &decision(Decided::Discarded, Some("x"))).unwrap();
+    decide(
+        &mut agent,
+        "IN-1",
+        &decision(ItemDecisionKind::Discarded, Some("x")),
+    )
+    .unwrap();
     assert!(matches!(
-        decide(&mut agent, "IN-1", &decision(Decided::Restored, None)),
+        decide(
+            &mut agent,
+            "IN-1",
+            &decision(ItemDecisionKind::Restored, None)
+        ),
         Err(Error::Refused(_))
     ));
 }

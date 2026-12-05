@@ -9,7 +9,7 @@ import type { Task } from './types';
 import { KINDS, type StatusKind } from './vocab';
 
 /** The fields a task is shown and ordered by */
-export type Keyed = Pick<Task, 'id' | 'key' | 'number'>;
+export type TaskKeyFields = Pick<Task, 'id' | 'key' | 'number'>;
 
 /** The project fields a key is resolved against: its short name and the ones it had */
 export interface KeyMeta {
@@ -39,7 +39,7 @@ export function movedFrom(task: Pick<Task, 'aliases'>, projectKey: string | unde
 
 /** The order of tasks by their place in the project: by number when both have one (ATM-2 before ATM-10), else by ID
  * as before task keys (T-2 before T-10) */
-export function compareTasks(a: Keyed, b: Keyed): number {
+export function compareTasks(a: TaskKeyFields, b: TaskKeyFields): number {
   if (typeof a.number === 'number' && typeof b.number === 'number') return a.number - b.number;
   return a.id.localeCompare(b.id, undefined, { numeric: true });
 }

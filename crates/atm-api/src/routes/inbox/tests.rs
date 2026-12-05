@@ -3,7 +3,7 @@
 //! resource reach, the request each body becomes, the status each answer becomes, and the read's `ETag`.
 
 use atm_common::inbox::InboxState;
-use atm_lib::inbox::{Decided, Listing};
+use atm_lib::inbox::{ItemDecisionKind, Listing};
 use serde_json::json;
 
 use super::super::test_support::{
@@ -197,7 +197,7 @@ fn each_change_reaches_its_call_as_the_user_with_its_status() {
             Call::DecideItem(
                 "IN-3".into(),
                 ItemDecision {
-                    decision: Decided::Discarded,
+                    decision: ItemDecisionKind::Discarded,
                     reason: Some("Done already".into()),
                 },
             ),
@@ -210,7 +210,7 @@ fn each_change_reaches_its_call_as_the_user_with_its_status() {
             Call::DecideItem(
                 "IN-3".into(),
                 ItemDecision {
-                    decision: Decided::Restored,
+                    decision: ItemDecisionKind::Restored,
                     reason: None,
                 },
             ),

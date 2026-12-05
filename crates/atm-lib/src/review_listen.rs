@@ -45,7 +45,7 @@ pub use inbox::*;
 pub use lease::*;
 pub use wait::*;
 pub use watch::*;
-use work::{Mine, about_my_work, decision_about_my_work, keyed_now, work_of};
+use work::{Ownership, about_my_work, decision_about_my_work, keyed_now, work_of};
 #[cfg(test)]
 use work::{Work, touches};
 

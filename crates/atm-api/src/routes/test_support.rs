@@ -281,7 +281,7 @@ impl Fake {
 /// `fake` as a route gets it, its calls recorded from here on.
 pub(super) fn bound(fake: FakeProject) -> (Box<dyn ProjectSource>, Calls) {
     let calls = Calls::default();
-    let project = Box::new(Bound {
+    let project = Box::new(RecordingFake {
         fake,
         id: "p1".into(),
         calls: calls.clone(),
@@ -290,7 +290,7 @@ pub(super) fn bound(fake: FakeProject) -> (Box<dyn ProjectSource>, Calls) {
 }
 
 /// A fake, with the calls it records.
-struct Bound<T> {
+struct RecordingFake<T> {
     fake: T,
     id: String,
     calls: Calls,
@@ -306,7 +306,7 @@ impl Source for Fake {
             .iter()
             .find(|(w, _)| w == id)
             .map(|(w, fake)| {
-                Box::new(Bound {
+                Box::new(RecordingFake {
                     fake: fake.clone(),
                     id: w.clone(),
                     calls: self.calls.clone(),
@@ -364,7 +364,7 @@ impl WorkspaceChanges for Fake {
     }
 }
 
-impl WorkspaceSource for Bound<FakeWorkspace> {
+impl WorkspaceSource for RecordingFake<FakeWorkspace> {
     fn id(&self) -> String {
         self.id.clone()
     }
@@ -399,7 +399,7 @@ impl WorkspaceSource for Bound<FakeWorkspace> {
             .iter()
             .find(|(p, _)| p == id)
             .ok_or_else(|| Error::NotFound("unknown project".into()))?;
-        Ok(Box::new(Bound {
+        Ok(Box::new(RecordingFake {
             fake: found.clone()?,
             id: id.into(),
             calls: self.calls.clone(),
@@ -407,7 +407,7 @@ impl WorkspaceSource for Bound<FakeWorkspace> {
     }
 }
 
-impl Bound<FakeProject> {
+impl RecordingFake<FakeProject> {
     fn file(&self, path: &str) -> Result<FakeFile> {
         self.fake.files.iter().find(|(p, _)| p == path).map_or_else(
             || Err(Error::NotFound(format!("no {path}"))),
@@ -416,7 +416,7 @@ impl Bound<FakeProject> {
     }
 }
 
-impl ProjectSource for Bound<FakeProject> {
+impl ProjectSource for RecordingFake<FakeProject> {
     fn stamp(&self) -> &Value {
         &self.fake.stamp
     }
@@ -531,7 +531,7 @@ impl ProjectSource for Bound<FakeProject> {
 
     fn reviews_as_user(&self) -> Result<Box<dyn ReviewChanges>> {
         self.calls.note(Call::AsUser);
-        Ok(Box::new(Bound {
+        Ok(Box::new(RecordingFake {
             fake: self.fake.reviews.clone()?,
             id: self.id.clone(),
             calls: self.calls.clone(),
@@ -556,7 +556,7 @@ impl ProjectSource for Bound<FakeProject> {
 
     fn inbox_as_user(&self) -> Result<Box<dyn InboxChanges>> {
         self.calls.note(Call::InboxAsUser);
-        Ok(Box::new(Bound {
+        Ok(Box::new(RecordingFake {
             fake: FakeInbox(self.fake.inbox_changes.clone()?),
             id: self.id.clone(),
             calls: self.calls.clone(),
@@ -567,7 +567,7 @@ impl ProjectSource for Bound<FakeProject> {
 /// What a fake project's inbox changes answer: the item.
 pub(super) struct FakeInbox(Result<Value>);
 
-impl InboxChanges for Bound<FakeInbox> {
+impl InboxChanges for RecordingFake<FakeInbox> {
     fn add_item(&mut self, item: &NewItem) -> Result<Value> {
         self.calls.note(Call::AddItem(item.clone()));
         self.fake.0.clone()
@@ -590,7 +590,7 @@ impl InboxChanges for Bound<FakeInbox> {
     }
 }
 
-impl ReviewChanges for Bound<FakeReviews> {
+impl ReviewChanges for RecordingFake<FakeReviews> {
     fn open_review(&mut self, opening: ReviewOpening) -> Result<ReviewHeader> {
         self.calls.note(Call::OpenReview(opening));
         self.fake.header.clone()

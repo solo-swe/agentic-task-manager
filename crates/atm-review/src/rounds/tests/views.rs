@@ -1,6 +1,6 @@
 //! ATM-725: a review's views are its rounds' increments added up, however each round was opened.
 
-use super::super::{Since, between, from_range, from_working};
+use super::super::{RoundStart, between, from_range, from_working};
 use crate::memory::MemoryStore;
 use crate::model::{Actor, Review, ReviewRef, Status};
 use crate::rules::Reviews;
@@ -97,7 +97,7 @@ impl Repo {
     }
 }
 
-fn view(repo: &Repo, store: &MemoryStore, review: &Review, since: Since, to: u32) -> String {
+fn view(repo: &Repo, store: &MemoryStore, review: &Review, since: RoundStart, to: u32) -> String {
     between(&repo.vcs, store, review, since, to)
         .unwrap()
         .diff
@@ -125,21 +125,21 @@ fn every_view_adds_up_the_increments_whatever_ranges_the_rounds_were_opened_with
             let i = usize::try_from(n).unwrap();
             // The whole change: from the review's base, whatever round N's range started from
             assert_eq!(
-                view(&repo, &store, &review, Since::Base, n),
+                view(&repo, &store, &review, RoundStart::Base, n),
                 repo.expected(0, i),
                 "{how}: whole({n})"
             );
             for m in 1..n {
                 let j = usize::try_from(m).unwrap();
                 assert_eq!(
-                    view(&repo, &store, &review, Since::Round(m), n),
+                    view(&repo, &store, &review, RoundStart::Round(m), n),
                     repo.expected(j, i),
                     "{how}: since({m}, {n})"
                 );
                 // whole(N) = whole(M) + since(M, N): they meet at round M's tree, and end at round N's
-                let whole_m = between(&repo.vcs, &store, &review, Since::Base, m).unwrap();
-                let since = between(&repo.vcs, &store, &review, Since::Round(m), n).unwrap();
-                let whole_n = between(&repo.vcs, &store, &review, Since::Base, n).unwrap();
+                let whole_m = between(&repo.vcs, &store, &review, RoundStart::Base, m).unwrap();
+                let since = between(&repo.vcs, &store, &review, RoundStart::Round(m), n).unwrap();
+                let whole_n = between(&repo.vcs, &store, &review, RoundStart::Base, n).unwrap();
                 assert_eq!(
                     whole_m.after, since.before,
                     "{how}: whole({m}) ends where since({m}, {n}) starts"
@@ -152,12 +152,12 @@ fn every_view_adds_up_the_increments_whatever_ranges_the_rounds_were_opened_with
         }
         // The task folder is never in a view, though commits 1 and 3 change it
         assert!(
-            !view(&repo, &store, &review, Since::Base, 3).contains(TASK_DIR),
+            !view(&repo, &store, &review, RoundStart::Base, 3).contains(TASK_DIR),
             "{how}"
         );
         // Round 1 is its own increment: the whole change of round 1
         assert!(
-            view(&repo, &store, &review, Since::Base, 1).contains("+b"),
+            view(&repo, &store, &review, RoundStart::Base, 1).contains("+b"),
             "{how}"
         );
     }
@@ -174,12 +174,12 @@ fn a_working_round_after_commits_adds_only_its_own_change_since_the_round_before
         .add_round(&ReviewRef::numbered(1), working)
         .unwrap();
     let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
-    let since = view(&repo, &store, &review, Since::Round(2), 3);
+    let since = view(&repo, &store, &review, RoundStart::Round(2), 3);
     assert!(
         since.contains("+working") && !since.contains("+2"),
         "{since}"
     );
-    let whole = view(&repo, &store, &review, Since::Base, 3);
+    let whole = view(&repo, &store, &review, RoundStart::Base, 3);
     assert!(
         whole.contains("+2") && whole.contains("+working") && whole.contains("+b"),
         "{whole}"
@@ -235,12 +235,12 @@ fn a_new_range_round_is_recorded_as_what_it_changed_since_the_round_before() {
 fn a_comment_is_in_the_views_that_hold_its_rounds_increment() {
     use super::super::in_view;
     let cases = [
-        (Since::Base, 3, true),
-        (Since::Base, 2, true),
-        (Since::Base, 1, false),
-        (Since::Round(1), 3, true),
-        (Since::Round(1), 2, true),
-        (Since::Round(2), 3, false),
+        (RoundStart::Base, 3, true),
+        (RoundStart::Base, 2, true),
+        (RoundStart::Base, 1, false),
+        (RoundStart::Round(1), 3, true),
+        (RoundStart::Round(1), 2, true),
+        (RoundStart::Round(2), 3, false),
     ];
     for (since, to, expected) in cases {
         assert_eq!(in_view(since, to, 2), expected, "{since:?} to {to}");
@@ -253,12 +253,12 @@ fn a_view_starts_before_its_round() {
     let (store, review) = repo.review(&[(0, 1), (1, 2)]);
     for m in [2, 3] {
         assert!(matches!(
-            between(&repo.vcs, &store, &review, Since::Round(m), 2),
+            between(&repo.vcs, &store, &review, RoundStart::Round(m), 2),
             Err(atm_common::Error::Invalid(_))
         ));
     }
     assert!(matches!(
-        between(&repo.vcs, &store, &review, Since::Base, 3),
+        between(&repo.vcs, &store, &review, RoundStart::Base, 3),
         Err(atm_common::Error::NotFound(_))
     ));
 }

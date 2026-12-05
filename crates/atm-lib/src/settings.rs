@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use atm_common::vocabulary::{WORKFLOW_TYPES, workflow_of};
 use atm_common::{Error, Result};
 use atm_db::jsongit::logo::{Logo, find_logo, logo_file, normalize};
-use atm_db::working::Working;
+use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
 use crate::project::Project;
@@ -116,7 +116,7 @@ pub fn init_meta(project: &mut Project, new: &Map<String, Value>) -> Result<(boo
         project.store_mut().create(&document)?;
         return Ok((true, keys));
     }
-    let mut set = project.change(|work: &mut Working| {
+    let mut set = project.change(|work: &mut ChangeData| {
         let meta = meta_mut(&mut work.document);
         let refused: Vec<String> = new
             .iter()
@@ -165,7 +165,7 @@ pub fn ensure_project_id(project: &mut Project) -> Result<Option<String>> {
     if !project.store().exists() {
         return Ok(None);
     }
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let meta = meta_mut(&mut work.document);
         if meta
             .get("id")
@@ -182,7 +182,7 @@ pub fn ensure_project_id(project: &mut Project) -> Result<Option<String>> {
 
 /// What [`set_up_project`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProjectSetUp {
+pub struct ProjectSetup {
     /// The meta keys given: whether that made the task data, and the keys set (sorted); none when none were given.
     pub meta: Option<(bool, Vec<String>)>,
     /// The `meta.id` it gave the project, if it had none.
@@ -202,7 +202,7 @@ pub struct ProjectSetUp {
 /// # Errors
 /// What [`init_meta`] refuses, a task folder that is a symlink or leads outside the project (I6), a project whose store
 /// has no task files to maintain, a store or git error.
-pub fn set_up_project(cwd: &Path, meta: Option<&Map<String, Value>>) -> Result<ProjectSetUp> {
+pub fn set_up_project(cwd: &Path, meta: Option<&Map<String, Value>>) -> Result<ProjectSetup> {
     let mut project = Project::open(cwd)?;
     let meta = match meta {
         Some(new) => {
@@ -220,7 +220,7 @@ pub fn set_up_project(cwd: &Path, meta: Option<&Map<String, Value>>) -> Result<P
         .store_maintenance()
         .ok_or_else(|| Error::Invalid("this project's store has no task files to maintain".into()))?
         .set_up()?;
-    Ok(ProjectSetUp {
+    Ok(ProjectSetup {
         meta,
         project_id,
         repository,
@@ -298,7 +298,7 @@ pub fn set_workflow(
         _ => {}
     }
     let remove_trailers = change.trailers.as_deref() == Some("none");
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let meta = meta_mut(&mut work.document);
         let mut workflow = meta
             .get("workflow")
@@ -366,7 +366,7 @@ pub fn set_logo(project: &mut Project, path: &str, cwd: &Path) -> Result<String>
         }
         None => path.to_string(),
     };
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         meta_mut(&mut work.document).insert("logo".into(), json!(relative));
         Ok(())
     })?;
@@ -378,7 +378,7 @@ pub fn set_logo(project: &mut Project, path: &str, cwd: &Path) -> Result<String>
 /// # Errors
 /// A store error.
 pub fn unset_logo(project: &mut Project) -> Result<bool> {
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         Ok(meta_mut(&mut work.document).shift_remove("logo").is_some())
     })
 }
@@ -469,7 +469,7 @@ pub fn set_project_key(project: &mut Project, key: &str) -> Result<KeySet> {
             atm_common::py::repr_str(&key)
         )));
     }
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let keyed = atm_common::keys::keys_format(&work.document);
         if !work.document.get("meta").is_some_and(Value::is_object) {
             work.document["meta"] = json!({});
@@ -535,7 +535,7 @@ pub fn rename_term(
             "nothing to change: give a new ID or --label for {from}"
         )));
     }
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = atm_common::Vocabulary::of_document(&work.document)?;
         // The list as it is in effect: meta's, else the defaults, as objects
         let entries: Vec<Map<String, Value>> = match list {

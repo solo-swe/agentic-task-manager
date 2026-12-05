@@ -28,7 +28,7 @@ fn project() -> (Value, Vec<Task>) {
     (document, archive)
 }
 
-fn found(reference: &str) -> (String, bool, Via) {
+fn found(reference: &str) -> (String, bool, MatchKind) {
     let (document, archive) = project();
     let f = resolve(&document, &archive, reference).unwrap();
     (
@@ -47,12 +47,12 @@ fn not_found(reference: &str) -> String {
 
 #[test]
 fn a_key_any_case_an_earlier_prefix_an_alias_or_the_uuid_finds_its_task() {
-    assert_eq!(found("ATM-527"), (A.into(), false, Via::Key));
-    assert_eq!(found("atm-527"), (A.into(), false, Via::Key));
-    assert_eq!(found(" ATM-527 "), (A.into(), false, Via::Key));
-    assert_eq!(found("T-527"), (A.into(), false, Via::EarlierPrefix));
-    assert_eq!(found("T-P1-03"), (A.into(), false, Via::Alias));
-    assert_eq!(found(A), (A.into(), false, Via::Uuid));
+    assert_eq!(found("ATM-527"), (A.into(), false, MatchKind::Key));
+    assert_eq!(found("atm-527"), (A.into(), false, MatchKind::Key));
+    assert_eq!(found(" ATM-527 "), (A.into(), false, MatchKind::Key));
+    assert_eq!(found("T-527"), (A.into(), false, MatchKind::EarlierPrefix));
+    assert_eq!(found("T-P1-03"), (A.into(), false, MatchKind::Alias));
+    assert_eq!(found(A), (A.into(), false, MatchKind::Uuid));
 }
 
 /// ADR-009: keys read plain, whatever a file still says of `key_final`; a `~` written before (old notes, commits,
@@ -67,30 +67,33 @@ fn keys_read_plain_and_an_old_draft_mark_still_finds_its_task() {
         assert_eq!(label_of(&task), "ATM-527", "{task}");
     }
     assert_eq!(label_of(&json!({"id": "T-1"})), "T-1");
-    assert_eq!(found("~ATM-527"), (A.into(), false, Via::Key));
-    assert_eq!(found(" ~atm-527 "), (A.into(), false, Via::Key));
-    assert_eq!(found("~T-527"), (A.into(), false, Via::EarlierPrefix));
+    assert_eq!(found("~ATM-527"), (A.into(), false, MatchKind::Key));
+    assert_eq!(found(" ~atm-527 "), (A.into(), false, MatchKind::Key));
+    assert_eq!(found("~T-527"), (A.into(), false, MatchKind::EarlierPrefix));
     assert_eq!(without_draft_mark("~"), "~");
     assert!(not_found("~").starts_with("no task '~'"));
 }
 
 #[test]
 fn the_archive_too() {
-    assert_eq!(found("ATM-12"), (OLD.into(), true, Via::Key));
-    assert_eq!(found("T-12"), (OLD.into(), true, Via::EarlierPrefix));
-    assert_eq!(found(OLD), (OLD.into(), true, Via::Uuid));
+    assert_eq!(found("ATM-12"), (OLD.into(), true, MatchKind::Key));
+    assert_eq!(found("T-12"), (OLD.into(), true, MatchKind::EarlierPrefix));
+    assert_eq!(found(OLD), (OLD.into(), true, MatchKind::Uuid));
 }
 
 #[test]
 fn a_current_key_wins_over_an_alias_that_moved_off_it() {
     // ATM-538 is B's number now; C moved off it (its alias)
-    assert_eq!(found("ATM-538"), (B.into(), false, Via::Key));
-    assert_eq!(found("ATM-541"), (C.into(), false, Via::Key));
+    assert_eq!(found("ATM-538"), (B.into(), false, MatchKind::Key));
+    assert_eq!(found("ATM-541"), (C.into(), false, MatchKind::Key));
     // Once no task holds 538, the alias finds C
     let (mut document, archive) = project();
     document["tasks"].as_array_mut().unwrap().remove(1);
     let f = resolve(&document, &archive, "ATM-538").unwrap();
-    assert_eq!((f.task["id"].as_str().unwrap(), f.via), (C, Via::Alias));
+    assert_eq!(
+        (f.task["id"].as_str().unwrap(), f.via),
+        (C, MatchKind::Alias)
+    );
 }
 
 /// ATM-630: who moved off a number, whoever holds it now; working and archived, any case, a `~` ignored
@@ -149,7 +152,10 @@ fn a_legacy_file_matches_ids_exactly() {
     let document = json!({"tasks": [{"id": "T-1"}, {"id": "T-10"}]});
     let archive = vec![task(json!({"id": "T-0"}))];
     let f = resolve(&document, &archive, "T-10").unwrap();
-    assert_eq!((f.task["id"].as_str().unwrap(), f.via), ("T-10", Via::Id));
+    assert_eq!(
+        (f.task["id"].as_str().unwrap(), f.via),
+        ("T-10", MatchKind::Id)
+    );
     assert!(resolve(&document, &archive, "T-0").unwrap().archived);
     assert!(
         resolve(&document, &archive, "t-10").is_err(),

@@ -4,7 +4,7 @@
 
 use atm_common::time::{now, now_iso, parse_iso};
 use atm_common::{Error, Result, Vocabulary};
-use atm_db::working::Working;
+use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
 use crate::leases::{check_holder, expire, lease_until, own_lease_expired, section};
@@ -16,7 +16,7 @@ pub const AUTO_RENEW_AFTER_SECONDS: i64 = 10 * 60;
 
 /// A renewed claim: the claim, the lease's length in minutes, and the claims that expired on the way.
 #[derive(Debug, Clone)]
-pub struct Renewed {
+pub struct ClaimRenewal {
     /// The claim, with its new lease.
     pub claim: Value,
     /// The project's lease length, in minutes.
@@ -46,11 +46,11 @@ fn renew(claim: &mut Value, document: &Value) {
 /// # Errors
 /// Exit code 4 when the task has no live claim (its lease expired: the agent's own says how to go on) or another agent
 /// holds it; a store error.
-pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result<Renewed> {
+pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result<ClaimRenewal> {
     let agent = project.actor().map(String::from);
     let agent = agent.as_deref();
     // None where the change deferred its error: the store returns that error instead
-    let outcome = project.change(|work: &mut Working| {
+    let outcome = project.change(|work: &mut ChangeData| {
         let document = work.document.clone();
         if !expire {
             let claims = claims_of(&mut work.claims_store);
@@ -68,7 +68,7 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
                 .get_mut(task_id)
                 .ok_or_else(|| no_live_claim(task_id, false))?;
             renew(claim, &document);
-            return Ok(Some(Renewed {
+            return Ok(Some(ClaimRenewal {
                 claim: claim.clone(),
                 minutes: lease_minutes(&document),
                 expired: Vec::new(),
@@ -92,7 +92,7 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
             .get_mut(task_id)
             .ok_or_else(|| no_live_claim(task_id, false))?;
         renew(claim, &document);
-        Ok(Some(Renewed {
+        Ok(Some(ClaimRenewal {
             claim: claim.clone(),
             minutes: lease_minutes(&document),
             expired,
@@ -137,7 +137,7 @@ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Value>> {
     if due(claims, agent).is_empty() {
         return Ok(Vec::new());
     }
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let document = work.document.clone();
         let claims = claims_of(&mut work.claims_store);
         Ok(due(claims, agent)
@@ -165,7 +165,7 @@ pub struct LiveClaims {
 /// # Errors
 /// A store error.
 pub fn expire_claims(project: &mut Project) -> Result<LiveClaims> {
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let expired = expire(work, &vocab);
         let mut live: Vec<Value> = claims_of(&mut work.claims_store)

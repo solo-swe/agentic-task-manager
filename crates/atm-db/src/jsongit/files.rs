@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use atm_common::Shown;
+use atm_common::PathText;
 
 use atm_common::ids::{
     KEYS_FORMAT, file_format, valid_project_key, valid_task_id, valid_task_uuid,
@@ -25,14 +25,14 @@ pub fn read_json(path: &Path) -> Option<Value> {
 
 /// A task file read and checked: its document and vocabularies.
 #[derive(Debug, Clone)]
-pub struct Loaded {
+pub struct TaskFile {
     /// The whole file, as stored.
     pub document: Value,
     /// Its vocabularies, checked.
     pub vocabulary: Vocabulary,
 }
 
-impl Loaded {
+impl TaskFile {
     /// The tasks, in the file's order (every one an object: [`load_tasks`] checked them).
     pub fn tasks(&self) -> impl Iterator<Item = &Task> {
         self.document["tasks"]
@@ -126,7 +126,7 @@ fn meta_key_problem(document: &Value) -> Option<String> {
 ///
 /// # Errors
 /// When there is no task file, it isn't one, or one of the checks above fails; the message says which.
-pub fn load_tasks(paths: &Paths) -> Result<Loaded> {
+pub fn load_tasks(paths: &Paths) -> Result<TaskFile> {
     let document = read_task_file(paths)?;
     let file = paths.tasks.shown();
     let format = checked_format(&document, &file)?;
@@ -175,7 +175,7 @@ pub fn load_tasks(paths: &Paths) -> Result<Loaded> {
             )));
         }
     }
-    Ok(Loaded {
+    Ok(TaskFile {
         document,
         vocabulary,
     })
@@ -188,7 +188,7 @@ pub fn load_tasks(paths: &Paths) -> Result<Loaded> {
 ///
 /// # Errors
 /// When there is no task file, or it isn't one at all.
-pub fn load_tasks_tolerant(paths: &Paths) -> Result<(Loaded, Problems)> {
+pub fn load_tasks_tolerant(paths: &Paths) -> Result<(TaskFile, Problems)> {
     let mut document = read_task_file(paths)?;
     // A newer format can't be shown as if it were this one's
     let format = checked_format(&document, &paths.tasks.shown())?;
@@ -248,7 +248,7 @@ pub fn load_tasks_tolerant(paths: &Paths) -> Result<(Loaded, Problems)> {
     problems.file.extend(vocabulary_problems);
     document["meta"] = Value::Object(meta);
     Ok((
-        Loaded {
+        TaskFile {
             document,
             vocabulary,
         },

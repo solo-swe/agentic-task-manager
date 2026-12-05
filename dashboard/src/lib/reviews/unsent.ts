@@ -9,23 +9,23 @@
 // (`resumeUnsent`). A box sent, added to the review, canceled or emptied (`forgetUnsent`) drops its unfinished draft.
 
 import type { Autosaver, BoxPlace } from './autosave';
-import type { Picked } from './types';
+import type { LineSelection } from './types';
 
-export interface Unsent {
+export interface UnsentDraft {
   text: string;
   start: number;
   end: number;
   focused: boolean;
   /** The lines a file's comment is on, to open its box there again */
-  picked?: Picked | null;
+  picked?: LineSelection | null;
 }
 
-const kept = new Map<string, Unsent>();
+const kept = new Map<string, UnsentDraft>();
 /** The review's page's saver, while it has one */
 let saver: Autosaver | null = null;
 
 /** What is kept for `key`, if anything */
-export function unsent(key: string): Unsent | undefined {
+export function unsent(key: string): UnsentDraft | undefined {
   return kept.get(key);
 }
 

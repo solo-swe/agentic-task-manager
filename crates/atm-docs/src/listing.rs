@@ -23,7 +23,7 @@ const SUBMODULE_DEPTH: usize = 8;
 
 /// A document found: its path from the project's root, the repository it is in and its path there, whether that
 /// repository tracks it, and its `(size, nanosecond mtime)`.
-struct Found {
+struct DocumentRecord {
     path: String,
     vcs: GitVcs,
     inside: String,
@@ -34,7 +34,7 @@ struct Found {
 /// What a walk of the project's repositories found: its documents (by path), its submodules (nested ones too), and
 /// each repository's `HEAD`, the project's first.
 struct Walk {
-    documents: Vec<Found>,
+    documents: Vec<DocumentRecord>,
     submodules: Vec<Value>,
     heads: Vec<String>,
 }
@@ -56,7 +56,7 @@ fn walk(vcs: &GitVcs, prefix: &str, depth: usize, into: &mut Walk) {
         let Some(stamp) = vcs.file_stamp(&file.path) else {
             continue;
         };
-        into.documents.push(Found {
+        into.documents.push(DocumentRecord {
             path,
             vcs: vcs.clone(),
             inside: file.path,
@@ -198,7 +198,7 @@ pub fn list_documents(vcs: Option<&GitVcs>, query: &str) -> Result<Value> {
         return Ok(json!({"git": false, "documents": [], "submodules": [], "more": 0}));
     };
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    let title = |f: &Found| {
+    let title = |f: &DocumentRecord| {
         let start = f
             .vcs
             .read_file_start(&f.inside, TITLE_BYTES)
@@ -206,7 +206,7 @@ pub fn list_documents(vcs: Option<&GitVcs>, query: &str) -> Result<Value> {
         document_title(&start, &f.path)
     };
     // Without a query only the documents listed are read for their titles; with one, every document is
-    let mut shown: Vec<(Found, String)> = Vec::new();
+    let mut shown: Vec<(DocumentRecord, String)> = Vec::new();
     let mut total = 0;
     for document in walk.documents {
         if words.is_empty() {

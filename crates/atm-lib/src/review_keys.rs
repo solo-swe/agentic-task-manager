@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use atm_common::keys::{self, Via};
+use atm_common::keys::{self, MatchKind};
 use atm_common::{Result, TASK_DIR, Task};
 use atm_review::folder::FileStore;
 use atm_review::{ReviewHeader, RoundKind};
@@ -36,7 +36,7 @@ pub fn task_of(
     // Only a key some task holds now can be ambiguous: an alias or a UUID names one task
     if !matches!(
         keys::resolve(document, &archive, key).map(|f| f.via),
-        Ok(Via::Key | Via::EarlierPrefix)
+        Ok(MatchKind::Key | MatchKind::EarlierPrefix)
     ) {
         return Ok(id);
     }

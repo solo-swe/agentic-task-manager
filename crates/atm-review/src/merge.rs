@@ -544,7 +544,7 @@ mod tests {
             texts
                 .iter()
                 .enumerate()
-                .map(|(i, t)| comments_md::Unread {
+                .map(|(i, t)| comments_md::UnreadableLine {
                     after: None,
                     line: i + 1,
                     text: (*t).into(),

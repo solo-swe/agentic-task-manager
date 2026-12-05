@@ -36,7 +36,7 @@ export interface Chain {
 }
 
 /** Lines picked to start a chain: on one side, with the text they show */
-export interface Picked {
+export interface LineSelection {
   side: Side;
   lines: [number, number];
   quote: string;

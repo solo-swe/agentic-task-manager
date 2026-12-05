@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tauri::State;
 
 use super::reviews::review_ref;
-use super::state::{AppError, AppState, FileData, Fresh, Json, ReviewFilters, TaskFilters};
+use super::state::{AppError, AppState, FileData, Json, ReloadAnswer, ReviewFilters, TaskFilters};
 
 pub(super) fn workspace(workspaces: &Workspaces, id: &str) -> Result<Arc<Workspace>, AppError> {
     workspaces
@@ -66,11 +66,11 @@ pub fn fresh_projects(
     workspaces: &Workspaces,
     w: &str,
     known: Option<&str>,
-) -> Result<Fresh, AppError> {
+) -> Result<ReloadAnswer, AppError> {
     let found = workspace(workspaces, w)?;
     let _ = workspaces.opened(w);
     let listing = found.listing();
-    Fresh::of(known, &listing.stamp, || {
+    ReloadAnswer::of(known, &listing.stamp, || {
         Ok(json!({"projects": listing.projects()}))
     })
 }
@@ -86,7 +86,7 @@ pub fn fresh_tasks(
     p: &str,
     filters: TaskFilters,
     known: Option<&str>,
-) -> Result<Fresh, AppError> {
+) -> Result<ReloadAnswer, AppError> {
     let member = member(workspaces, w, p)?;
     if too_large(&member.stamp) {
         member.tasks(&Filters::default())?;
@@ -97,7 +97,7 @@ pub fn fresh_tasks(
         filters,
         member.others_version()
     ]);
-    Fresh::of(known, &parts, || Ok(member.tasks(&filters.into())?))
+    ReloadAnswer::of(known, &parts, || Ok(member.tasks(&filters.into())?))
 }
 
 /// [`claims_of`] for a reload: none when the claims store and the claims held now are as they were (an expired lease
@@ -110,11 +110,11 @@ pub fn fresh_claims(
     w: &str,
     p: &str,
     known: Option<&str>,
-) -> Result<Fresh, AppError> {
+) -> Result<ReloadAnswer, AppError> {
     let member = member(workspaces, w, p)?;
     let held = member.claims();
     let parts = json!(["claims", member.stamp["claims"], held]);
-    Fresh::of(known, &parts, || Ok(json!({"claims": held})))
+    ReloadAnswer::of(known, &parts, || Ok(json!({"claims": held})))
 }
 
 /// [`worktrees_of`] for a reload: none when the working copies and the claims are as they were.
@@ -126,10 +126,10 @@ pub fn fresh_worktrees(
     w: &str,
     p: &str,
     known: Option<&str>,
-) -> Result<Fresh, AppError> {
+) -> Result<ReloadAnswer, AppError> {
     let member = member(workspaces, w, p)?;
     let parts = json!(["worktrees", member.stamp["copies"], member.stamp["claims"]]);
-    Fresh::of(known, &parts, || {
+    ReloadAnswer::of(known, &parts, || {
         Ok(json!({"worktrees": member.worktrees()}))
     })
 }
@@ -321,7 +321,7 @@ pub async fn list_projects(
     state: State<'_, AppState>,
     workspace: String,
     known: Option<String>,
-) -> Result<Fresh, AppError> {
+) -> Result<ReloadAnswer, AppError> {
     fresh_projects(&state.workspaces, &workspace, known.as_deref())
 }
 
@@ -364,7 +364,7 @@ pub async fn project_tasks(
     project: String,
     filters: TaskFilters,
     known: Option<String>,
-) -> Result<Fresh, AppError> {
+) -> Result<ReloadAnswer, AppError> {
     fresh_tasks(
         &state.workspaces,
         &workspace,
@@ -402,7 +402,7 @@ pub async fn claims(
     workspace: String,
     project: String,
     known: Option<String>,
-) -> Result<Fresh, AppError> {
+) -> Result<ReloadAnswer, AppError> {
     fresh_claims(&state.workspaces, &workspace, &project, known.as_deref())
 }
 
@@ -417,7 +417,7 @@ pub async fn worktrees(
     workspace: String,
     project: String,
     known: Option<String>,
-) -> Result<Fresh, AppError> {
+) -> Result<ReloadAnswer, AppError> {
     fresh_worktrees(&state.workspaces, &workspace, &project, known.as_deref())
 }
 

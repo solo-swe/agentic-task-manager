@@ -88,7 +88,7 @@ fn the_reminder_is_said_only_without_a_watch_with_reviews_open_and_again_after_t
         open: open.iter().map(|r| (*r).to_string()).collect(),
         since_last_watch: changed.iter().map(|r| (*r).to_string()).collect(),
     };
-    let at = |at: i64, changed: &[&str]| Reminded {
+    let at = |at: i64, changed: &[&str]| Reminder {
         at,
         changed: changed.iter().map(|r| (*r).to_string()).collect(),
     };

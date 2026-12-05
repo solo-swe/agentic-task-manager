@@ -64,11 +64,11 @@ pub fn link_address(link: &str) -> Option<String> {
 /// it until then (a link that started the app, a new window's first page).
 #[derive(Default)]
 pub struct Links {
-    inner: Mutex<Inner>,
+    inner: Mutex<LinkChannels>,
 }
 
 #[derive(Default)]
-struct Inner {
+struct LinkChannels {
     /// Each window's page's channel, by the window's label
     channels: HashMap<String, Channel<String>>,
     /// The address waiting for each window's page
@@ -76,7 +76,7 @@ struct Inner {
 }
 
 impl Links {
-    fn inner(&self) -> std::sync::MutexGuard<'_, Inner> {
+    fn inner(&self) -> std::sync::MutexGuard<'_, LinkChannels> {
         crate::locked(&self.inner)
     }
 

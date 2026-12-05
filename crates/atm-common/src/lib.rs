@@ -28,7 +28,7 @@ pub mod workspace_icons;
 
 pub use error::{Error, Result};
 pub use ids::TaskId;
-pub use pathtext::Shown;
+pub use pathtext::PathText;
 pub use vocabulary::{Kind, Vocabulary};
 
 /// atm's version: the workspace's, its one source (the dashboard is stamped with it).

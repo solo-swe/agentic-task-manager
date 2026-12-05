@@ -1,8 +1,8 @@
 //! How a review names its tasks: by the key each had, found now by whatever key it has (ATM-630).
 
 use super::{
-    FileStore, Found, Project, Result, ReviewFilter, ReviewHeader, TASK_DIR, list_everywhere,
-    review_keys,
+    FileStore, Project, Result, ReviewFilter, ReviewHeader, ReviewLocation, TASK_DIR,
+    list_everywhere, review_keys,
 };
 
 /// How the review `header` (in `reviews`, when known) names the task it means by `key`, by its key now
@@ -73,7 +73,7 @@ pub fn list_naming(
     project: &Project,
     root: &std::path::Path,
     filter: &ReviewFilter,
-) -> Result<Vec<Found>> {
+) -> Result<Vec<ReviewLocation>> {
     let wanted = filter.task.clone();
     let every = ReviewFilter {
         task: None,

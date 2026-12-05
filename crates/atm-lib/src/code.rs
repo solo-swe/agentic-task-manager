@@ -9,7 +9,7 @@ use atm_common::repository::{move_pr_links, repository_url};
 use atm_common::time::{now_iso, parse_iso};
 use atm_common::vocabulary::workflow_of;
 use atm_common::{Error, Kind, Result, TASK_DIR, TASKS_FILE, Task, Vocabulary};
-use atm_db::working::Working;
+use atm_db::working::ChangeData;
 use atm_vcs::GitVcs;
 use serde_json::{Map, Value, json};
 
@@ -54,7 +54,7 @@ fn commit_message(text: &str, trailers: Option<&Value>) -> String {
 /// The task's commit is `sha` (known only once the commit exists: a change for the next commit). Returns the task.
 fn record_on_task(project: &mut Project, task_id: &str, sha: &str) -> Result<Task> {
     let actor = project.actor().map(String::from);
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let at = task_at(work, task_id)?;
         let Some(task) = work.tasks()[at].as_object_mut() else {
             return Ok(Task::new());
@@ -307,7 +307,7 @@ pub fn record_pr(
         )));
     }
     let actor = project.actor().map(String::from);
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let found = ids
             .iter()
             .map(|id| task_at(work, id))
@@ -434,7 +434,7 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<&str>) -> Result<
         )));
     }
     let actor = project.actor().map(String::from);
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let in_pr: Vec<usize> = work.document["tasks"]
             .as_array()
             .into_iter()
@@ -500,7 +500,7 @@ pub fn set_repository(project: &mut Project, url: &str, previous: Option<&str>) 
         })?),
         None => None,
     };
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         if !work.document.get("meta").is_some_and(Value::is_object) {
             work.document["meta"] = json!({});
         }
@@ -536,7 +536,7 @@ pub fn ensure_repository(project: &mut Project, vcs: Option<&GitVcs>) -> Result<
     else {
         return Ok(None);
     };
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         if !work.document.get("meta").is_some_and(Value::is_object) {
             work.document["meta"] = json!({});
         }

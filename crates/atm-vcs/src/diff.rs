@@ -126,8 +126,8 @@ impl GitVcs {
         &self,
         work: impl FnOnce(&[(&str, &Path)]) -> Result<T>,
     ) -> Result<T> {
-        struct Removed(PathBuf);
-        impl Drop for Removed {
+        struct TempIndexFile(PathBuf);
+        impl Drop for TempIndexFile {
             fn drop(&mut self) {
                 let _ = std::fs::remove_file(&self.0);
             }
@@ -147,7 +147,7 @@ impl GitVcs {
             path.extend(answer.split('/').filter(|part| !part.is_empty()));
             path
         };
-        let removed = Removed(path);
+        let removed = TempIndexFile(path);
         work(&[("GIT_INDEX_FILE", removed.0.as_path())])
     }
 

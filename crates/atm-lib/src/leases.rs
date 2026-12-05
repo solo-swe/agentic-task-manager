@@ -5,7 +5,7 @@
 use atm_common::py::py_str_opt;
 use atm_common::time::{format_iso, now, now_iso, parse_iso};
 use atm_common::{Error, Kind, Result, Vocabulary};
-use atm_db::working::{Here, Working};
+use atm_db::working::{ChangeData, WorkLocation};
 use serde_json::{Map, Value, json};
 
 use crate::loop_rules::lease_minutes;
@@ -77,7 +77,7 @@ pub(crate) fn section<'a>(
 
 /// The expiry every change that reads claims begins with (ATM-681): the change's claims whose lease ran out are
 /// dropped, their tasks back to to do. Returns the expired claims.
-pub(crate) fn expire(work: &mut Working, vocab: &Vocabulary) -> Vec<Value> {
+pub(crate) fn expire(work: &mut ChangeData, vocab: &Vocabulary) -> Vec<Value> {
     drop_expired_claims(
         &mut work.document,
         section(&mut work.claims_store, "claims"),
@@ -189,7 +189,12 @@ pub fn own_lease_expired(
 
 /// A new claim on the task, from this working copy (its worktree and branch, T-202).
 #[must_use]
-pub fn claim_record(here: &Here, document: &Value, task_id: &str, agent: Option<&str>) -> Value {
+pub fn claim_record(
+    here: &WorkLocation,
+    document: &Value,
+    task_id: &str,
+    agent: Option<&str>,
+) -> Value {
     json!({
         "task": task_id,
         "agent": agent,
@@ -202,13 +207,13 @@ pub fn claim_record(here: &Here, document: &Value, task_id: &str, agent: Option<
 
 /// Done in this working copy: so `loop next` doesn't hand the task out again in another before the branches merge.
 #[must_use]
-pub fn completion_record(here: &Here, task_id: &str, agent: Option<&str>) -> Value {
+pub fn completion_record(here: &WorkLocation, task_id: &str, agent: Option<&str>) -> Value {
     json!({"task": task_id, "agent": agent, "branch": here.branch, "worktree": here.worktree, "completed_at": now_iso()})
 }
 
 /// The shared record of a task blocked or sent for review in this working copy (T-204).
 #[must_use]
-pub fn waiting_entry(here: &Here, task: &Map<String, Value>) -> Value {
+pub fn waiting_entry(here: &WorkLocation, task: &Map<String, Value>) -> Value {
     json!({
         "task": task.get("id"),
         "status": task.get("status"),

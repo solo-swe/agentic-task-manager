@@ -31,7 +31,7 @@ pub(super) fn view<S: RoundDiffs + ?Sized>(
             "round {shown} against itself: name an earlier round"
         )));
     }
-    let since = against.map_or(rounds::Since::Base, rounds::Since::Round);
+    let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
     let made = rounds::between(vcs, store, review, since, shown)?;
     // A files round's whole change starts from nothing: its files' left sides aren't read
     let first_is_files = review
@@ -137,7 +137,7 @@ pub(super) fn with_placement<S: RoundDiffs + ?Sized>(
     (shown, against): (u32, Option<u32>),
     mut out: Value,
 ) -> Value {
-    let since = against.map_or(rounds::Since::Base, rounds::Since::Round);
+    let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
     let in_view = rounds::in_view(since, shown, anchor.round);
     let made = || json!({ "round": anchor.round, "lines": anchor.lines });
     let (at, drifted) = match rounds::place(vcs, store, review, anchor, shown) {

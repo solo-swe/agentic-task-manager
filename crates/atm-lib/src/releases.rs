@@ -7,7 +7,7 @@ use atm_common::py::{py_str, repr_str};
 use atm_common::time::{now_iso, parse_iso};
 use atm_common::vocabulary::is_date;
 use atm_common::{Error, Kind, Result, Task, Vocabulary};
-use atm_db::working::Working;
+use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
 use crate::project::Project;
@@ -217,7 +217,7 @@ pub fn add_release(
             repr_str(at)
         )));
     }
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         if find_release(&vocab, id).is_some() {
             return Err(invalid(format!(
@@ -279,7 +279,7 @@ pub fn edit_release(
     name: Option<&str>,
     target: Option<&str>,
 ) -> Result<(Value, Vec<String>)> {
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let at = stored_release(&work.document, &vocab, id)?;
         let mut release = release_at(&mut work.document, at).clone();
@@ -332,7 +332,7 @@ pub fn mark_release(
             repr_str(date)
         )));
     }
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let at = stored_release(&work.document, &vocab, id)?;
         let mut tasks: Vec<Value> = work.document["tasks"].as_array().cloned().unwrap_or_default();
@@ -427,7 +427,7 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
             repr_str(new)
         )));
     }
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let at = stored_release(&work.document, &vocab, id)?;
         if new == id {
@@ -465,7 +465,7 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
 /// # Errors
 /// An unknown release, or one archived already.
 pub fn archive_release(project: &mut Project, id: &str) -> Result<Value> {
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let at = stored_release(&work.document, &vocab, id)?;
         let release = release_at(&mut work.document, at);

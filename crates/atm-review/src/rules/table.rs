@@ -34,7 +34,7 @@ pub enum ReviewEvent<'a> {
 /// What an event does to a review, once its rules let it: its next status (none: it stays), the author it takes (a
 /// round's maker, on a live review a person opened), and the override a decision was made under.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Next<'a> {
+pub struct Transition<'a> {
     pub status: Option<Status>,
     pub author: Option<Actor>,
     pub overridden: Option<&'a str>,
@@ -47,7 +47,11 @@ pub struct Next<'a> {
 /// # Errors
 /// The refusal: an ended review, someone who may not, a status the event isn't for, an approval with comments open, an
 /// override without its reason.
-pub fn review_next<'a>(review: &Review, event: &ReviewEvent<'a>, by: &Actor) -> Result<Next<'a>> {
+pub fn review_next<'a>(
+    review: &Review,
+    event: &ReviewEvent<'a>,
+    by: &Actor,
+) -> Result<Transition<'a>> {
     let header = &review.header;
     let status = header.status;
     let ended = |what: &str| -> Result<()> {
@@ -57,10 +61,10 @@ pub fn review_next<'a>(review: &Review, event: &ReviewEvent<'a>, by: &Actor) -> 
             Ok(())
         }
     };
-    let stays = Next::default();
-    let to = |status: Status| Next {
+    let stays = Transition::default();
+    let to = |status: Status| Transition {
         status: Some(status),
-        ..Next::default()
+        ..Transition::default()
     };
     let author_or_decider = |what: String| -> Result<()> {
         if is_author(header, by) || decides(header, by) {
@@ -134,7 +138,7 @@ pub fn review_next<'a>(review: &Review, event: &ReviewEvent<'a>, by: &Actor) -> 
 
 /// A round on a review that isn't ended: its author's (one not known yet takes the round's maker, unless a reviewer);
 /// a review sent back or live is waiting on its reviewers again.
-pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Next<'a>> {
+pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Transition<'a>> {
     let header = &review.header;
     let author = match &header.author {
         Some(author) if author != by => {
@@ -154,10 +158,10 @@ pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Next<'a>> {
     };
     let next =
         matches!(header.status, Status::ChangesRequested | Status::Live).then_some(Status::Waiting);
-    Ok(Next {
+    Ok(Transition {
         status: next,
         author,
-        ..Next::default()
+        ..Transition::default()
     })
 }
 
@@ -169,7 +173,7 @@ pub(super) fn submit_next<'a>(
     overriding: Option<&'a str>,
     also_open: &[String],
     by: &Actor,
-) -> Result<Next<'a>> {
+) -> Result<Transition<'a>> {
     let header = &review.header;
     let status = header.status;
     let overridden = match overriding {
@@ -223,10 +227,10 @@ pub(super) fn submit_next<'a>(
         }
         Verdict::Comment => None,
     };
-    Ok(Next {
+    Ok(Transition {
         status: next,
         overridden,
-        ..Next::default()
+        ..Transition::default()
     })
 }
 

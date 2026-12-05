@@ -9,8 +9,8 @@ use atm_common::py::{py_str, py_str_opt, truthy};
 use atm_lib::Project;
 use atm_lib::actor::agent_identity;
 use atm_lib::sprints::{
-    Closed, Deleted, add_sprint, backlog_tasks, close_sprint, delete_sprint, edit_sprint,
-    list_sprints, move_tasks, rename_sprint, start_sprint,
+    SprintClosure, SprintDeletion, add_sprint, backlog_tasks, close_sprint, delete_sprint,
+    edit_sprint, list_sprints, move_tasks, rename_sprint, start_sprint,
 };
 use clap::Subcommand;
 use serde_json::{Value, json};
@@ -219,7 +219,7 @@ fn sprint_lines(sprints: &[Value], backlog: u64) -> Vec<String> {
     lines
 }
 
-fn show_close(result: &Closed, ctx: Context) {
+fn show_close(result: &SprintClosure, ctx: Context) {
     if ctx.json {
         print_json(&json!({"sprint": result.sprint, "created": result.created}));
         return;
@@ -265,7 +265,7 @@ fn show_close(result: &Closed, ctx: Context) {
     }
 }
 
-fn show_delete(result: &Deleted, ctx: Context) {
+fn show_delete(result: &SprintDeletion, ctx: Context) {
     if ctx.json {
         print_json(&json!({
             "deleted": result.sprint["id"],

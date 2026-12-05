@@ -101,7 +101,7 @@ pub fn subscribe_working_copy(
         .ok_or_else(|| Error::failed("this project has no folder to watch"))?;
     let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let inside = root.clone();
-    let keep: atm_db::subscription::Keep =
+    let keep: atm_db::subscription::PathFilter =
         std::sync::Arc::new(move |paths: &[std::path::PathBuf]| {
             let relative: Vec<String> = paths
                 .iter()

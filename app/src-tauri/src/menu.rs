@@ -916,8 +916,8 @@ mod tests {
     #[test]
     fn the_workspaces_menu_selects_a_workspace_then_has_its_own_items() {
         /// An item's action, label and check; a submenu's label (no action), then its items
-        type Shown = (Option<MenuAction>, String, Option<bool>);
-        fn shown(entries: &[MenuEntry], out: &mut Vec<Shown>) {
+        type MenuLine = (Option<MenuAction>, String, Option<bool>);
+        fn shown(entries: &[MenuEntry], out: &mut Vec<MenuLine>) {
             for entry in entries {
                 match entry {
                     MenuEntry::Item {
@@ -969,7 +969,7 @@ mod tests {
                 assert_eq!(menus[at + 1].label, "Window", "{platform:?}");
                 let mut got = Vec::new();
                 shown(&menus[at].entries, &mut got);
-                let mut wanted: Vec<Shown> = Vec::new();
+                let mut wanted: Vec<MenuLine> = Vec::new();
                 if !listed.is_empty() {
                     wanted.push((None, "Select Workspace".into(), None));
                 }

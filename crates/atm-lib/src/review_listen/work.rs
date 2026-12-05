@@ -104,7 +104,7 @@ pub(super) fn touches(files: &[String], path: &str) -> bool {
 }
 
 /// Whether a comment is about the agent's work.
-pub(super) enum Mine {
+pub(super) enum Ownership {
     /// Not the agent's.
     No,
     /// The agent's, about this task, or (none) about no task of its.
@@ -118,8 +118,8 @@ pub(super) fn about_my_work(
     review: &Review,
     chain: &Chain,
     comment: &Comment,
-) -> Mine {
-    use Mine::{About, No};
+) -> Ownership {
+    use Ownership::{About, No};
     let path = chain.anchor.path.as_deref();
     let task_of_path = |path: Option<&str>| {
         path.and_then(|p| {
@@ -188,7 +188,7 @@ pub(super) fn keyed_now(project: &Project, store: &FileStore, header: &mut Revie
 
 /// Whether a decided review is of the agent's work, and the task it decides: its own review, or one naming a task it
 /// has held (ATM-600).
-pub(super) fn decision_about_my_work(work: &Work, me: &str, review: &ReviewHeader) -> Mine {
+pub(super) fn decision_about_my_work(work: &Work, me: &str, review: &ReviewHeader) -> Ownership {
     let task = work
         .tasks
         .iter()
@@ -197,8 +197,8 @@ pub(super) fn decision_about_my_work(work: &Work, me: &str, review: &ReviewHeade
         .cloned();
     let own = review.author.as_ref().is_some_and(|a| a.0 == me);
     if task.is_some() || own {
-        Mine::About(task)
+        Ownership::About(task)
     } else {
-        Mine::No
+        Ownership::No
     }
 }

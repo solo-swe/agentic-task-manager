@@ -8,7 +8,7 @@ use atm_common::sprint_names::generate_sprint_name;
 use atm_common::time::{now, now_iso};
 use atm_common::vocabulary::{MAX_SPRINT_NAME, is_date};
 use atm_common::{Error, Kind, Result, Task, Vocabulary};
-use atm_db::working::Working;
+use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
 use crate::edit::open_sprint;
@@ -310,7 +310,7 @@ pub fn add_sprint(
     due: Option<&str>,
     after: Option<&str>,
 ) -> Result<Value> {
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let archived = work.archive()?["tasks"]
             .as_array()
@@ -354,7 +354,7 @@ pub fn edit_sprint(
     release: Option<&str>,
     due: Option<&str>,
 ) -> Result<(Value, Vec<String>)> {
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let at = stored_sprint(&work.document, &vocab, name)?;
         let mut sprint = sprint_at(&mut work.document, at).clone();
@@ -369,7 +369,7 @@ pub fn edit_sprint(
 
 /// What a sprint's rename changed: its names, and how many tasks and sprint reports follow it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Renamed {
+pub struct SprintRename {
     /// Its name before.
     pub from: String,
     /// Its name now.
@@ -413,8 +413,8 @@ fn rename_in_task(task: &mut Value, from: &str, to: &str) -> bool {
 ///
 /// # Errors
 /// An unknown sprint; an empty or too long name, or one another sprint has or had (a task's history names it).
-pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Renamed> {
-    project.change(|work: &mut Working| {
+pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<SprintRename> {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let at = stored_sprint(&work.document, &vocab, name)?;
         let from = sprint_id(sprint_at(&mut work.document, at));
@@ -479,7 +479,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Ren
             None => 0,
         };
         Vocabulary::of_document(&work.document)?;
-        Ok(Renamed {
+        Ok(SprintRename {
             from: from.clone(),
             to: to.clone(),
             tasks,
@@ -494,7 +494,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Ren
 /// # Errors
 /// An unknown sprint, a closed or active one, another sprint active.
 pub fn start_sprint(project: &mut Project, name: &str) -> Result<Value> {
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let at = stored_sprint(&work.document, &vocab, name)?;
         let sprint = sprint_at(&mut work.document, at);
@@ -571,7 +571,7 @@ fn added_mid_sprint(task: &Value, sprint: &Map<String, Value>) -> bool {
 /// What a sprint's close did: the sprint (with its report), the sprint created for the carried tasks, where they went
 /// (`None`: the backlog), and whether it was the active one.
 #[derive(Debug, Clone)]
-pub struct Closed {
+pub struct SprintClosure {
     /// The sprint, closed, with its report.
     pub sprint: Value,
     /// The new sprint the unfinished tasks went to, with `--carry-to new`.
@@ -637,9 +637,9 @@ pub fn close_sprint(
     carry_to: Option<&str>,
     new_sprint: Option<&str>,
     reviewed: bool,
-) -> Result<Closed> {
+) -> Result<SprintClosure> {
     let actor = project.actor().map(String::from);
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let archived = work.archive()?["tasks"].as_array().cloned().unwrap_or_default();
         let at = stored_sprint(&work.document, &vocab, name)?;
@@ -760,13 +760,13 @@ pub fn close_sprint(
         stored.insert("report".into(), Value::Object(report));
         let closed = Value::Object(stored.clone());
         Vocabulary::of_document(&work.document)?;
-        Ok(Closed { sprint: closed, created, target, was_active })
+        Ok(SprintClosure { sprint: closed, created, target, was_active })
     })
 }
 
 /// What a sprint's deletion did: the sprint, its state, the tasks moved and where (`None`: the backlog).
 #[derive(Debug, Clone)]
-pub struct Deleted {
+pub struct SprintDeletion {
     /// The deleted sprint.
     pub sprint: Value,
     /// Its state when it was deleted.
@@ -789,9 +789,9 @@ pub fn delete_sprint(
     name: &str,
     move_to: Option<&str>,
     force: bool,
-) -> Result<Deleted> {
+) -> Result<SprintDeletion> {
     let actor = project.actor().map(String::from);
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let archived = work.archive()?["tasks"].as_array().cloned().unwrap_or_default();
         let at = stored_sprint(&work.document, &vocab, name)?;
@@ -859,7 +859,7 @@ pub fn delete_sprint(
         }
         sprints_mut(&mut work.document).remove(at);
         Vocabulary::of_document(&work.document)?;
-        Ok(Deleted { sprint: Value::Object(sprint), state, moved, target })
+        Ok(SprintDeletion { sprint: Value::Object(sprint), state, moved, target })
     })
 }
 
@@ -920,7 +920,7 @@ fn worked_on(
 /// An unknown task, one in progress or finished, a target that can't take it.
 pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec<Value>> {
     let actor = project.actor().map(String::from);
-    project.change(|work: &mut Working| {
+    project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let mut plans: Vec<(usize, Option<String>)> = Vec::new();
         for task_id in ids {

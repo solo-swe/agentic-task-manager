@@ -15,7 +15,7 @@ use atm_common::keys::{keys_format, next_task_number};
 use atm_common::py::{py_str, py_str_opt};
 use atm_common::time::{format_iso, now_iso, parse_iso};
 use atm_common::{Error, Kind, Result, Task, Vocabulary};
-use atm_db::working::Working;
+use atm_db::working::ChangeData;
 use serde_json::{Value, json};
 
 use crate::edit::next_free_number;
@@ -23,7 +23,7 @@ use crate::project::Project;
 
 /// What `atm db archive` did, or would do.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Archived {
+pub struct ArchiveReport {
     /// The IDs of the tasks moved (or that would move).
     pub moved: Vec<Value>,
     /// The tasks found in both files, whose archive copy was dropped.
@@ -216,7 +216,7 @@ fn plan_archive(
 ///
 /// # Errors
 /// A `--before` that isn't a date, an unknown sprint, a store error.
-pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Result<Archived> {
+pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Result<ArchiveReport> {
     let before = parse_before(request.before.as_deref())?;
     if request.dry_run {
         // Nothing changes: worked out on copies of what the store reads
@@ -234,14 +234,14 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
             .collect();
         let mut archive = json!({"meta": {}, "tasks": archived});
         let (moving, dropped, kept) = plan_archive(&document, &mut archive, request, before)?;
-        return Ok(Archived {
+        return Ok(ArchiveReport {
             moved: moving.iter().map(id_of).collect(),
             duplicates_dropped: dropped,
             kept,
             sizes: store.sizes(),
         });
     }
-    let (moved, duplicates_dropped, kept) = project.change(|work: &mut Working| {
+    let (moved, duplicates_dropped, kept) = project.change(|work: &mut ChangeData| {
         let document = work.document.clone();
         let mut archive = work.archive()?.clone();
         let (moving, dropped, kept) = plan_archive(&document, &mut archive, request, before)?;
@@ -284,7 +284,7 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
         }
         Ok((ids, dropped, kept))
     })?;
-    Ok(Archived {
+    Ok(ArchiveReport {
         moved,
         duplicates_dropped,
         kept,
@@ -294,7 +294,7 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
 
 /// What `atm db unarchive` did.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Unarchived {
+pub struct UnarchiveReport {
     /// The IDs brought back.
     pub restored: Vec<String>,
     /// Those the next archive would move straight back (finished and old, T-357).
@@ -305,7 +305,7 @@ pub struct Unarchived {
 ///
 /// # Errors
 /// A task that isn't in the archive (already back, or never there), a store error.
-pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<Unarchived> {
+pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<UnarchiveReport> {
     // A task named twice (its key and an alias, or a repeat) comes back once (ATM-668, audit L3), in the order given
     let mut seen = HashSet::new();
     let ids: Vec<String> = ids
@@ -314,7 +314,7 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<Unarchiv
         .cloned()
         .collect();
     let ids = ids.as_slice();
-    let moves_back = project.change(|work: &mut Working| {
+    let moves_back = project.change(|work: &mut ChangeData| {
         let mut archive = work.archive()?.clone();
         drop_duplicates(&work.document, &mut archive);
         let found = |id: &str| {
@@ -376,7 +376,7 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<Unarchiv
         *work.archive()? = archive;
         Ok(again)
     })?;
-    Ok(Unarchived {
+    Ok(UnarchiveReport {
         restored: ids.to_vec(),
         moves_back,
     })

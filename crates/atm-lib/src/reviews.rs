@@ -10,7 +10,7 @@ use atm_common::{Error, Kind, Result, TASK_DIR, Task, Vocabulary};
 use serde_json::{Value, json};
 
 pub use atm_review::files::comments_md;
-pub use atm_review::folder::{FileStore, Found, list_everywhere};
+pub use atm_review::folder::{FileStore, ReviewLocation, list_everywhere};
 pub use atm_review::rounds;
 pub use atm_review::{
     Side,
