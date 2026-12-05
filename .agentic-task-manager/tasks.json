@@ -1808,10 +1808,11 @@
       },
       {
         "id": "Multi-user Workflows",
-        "state": "planned",
+        "state": "active",
         "goal": "Several people, each with their own agents, on one project (docs/multi-user-design.md)",
         "due": "2026-12-13",
-        "release": "0.49.0"
+        "release": "0.49.0",
+        "start": "2026-12-05T04:52:07Z"
       },
       {
         "id": "Mobile Apps",
