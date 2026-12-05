@@ -10,7 +10,7 @@ sees no change.
 
 | Where | Today | What breaks with two people |
 |---|---|---|
-| **Who's who** (`atm_lib::actor`) | an agent is `<harness>:<session>` (ATM-660); a person is git's `user.name`, else `user@host`; `user_identity` is "the person at this machine" | nothing says *whose* agent `claude:0f56a916` is, so "my agents' work" can't be shown |
+| **Who's who** (`atm_lib::actor`) | an agent is `<harness>:<session>` (ATM-660); a person is git's `user.name` (read with `git config` in `atm-lib`), else `user@host`; `user_identity` is "the person at this machine" | nothing says *whose* agent `claude:0f56a916` is, so "my agents' work" can't be shown |
 | **"The user"** | `with: user`, `blocked --on user`, `waiting.on: "user"`, *Asked of you*, the app's notifications | "the user" is whoever looks; with two people, both see every question and every task done together as theirs |
 | **Reviewers** | a review's `reviewers` (`review.md`), by default the person at the machine; I23: decided by its reviewers, or with none named by anyone but the author | nothing asks a *specific* person; a person can only review on their own machine's default |
 | **Claims** | `claims.json` in the clone's git common dir, shared by its worktrees only | two people on two machines can claim the same task; neither knows until the merge |
@@ -51,13 +51,17 @@ sees no change.
 
 - **`id`** is the handle used everywhere a person is named (`assignee`, `reviewers`, `--on ada`): lowercase letters,
   digits and `-`, unique, never `user` or an agent prefix.
-- **A person is matched by git's `user.email`**, which is steadier than the name (people change how they write their
-  name; the email is what their commits carry). If no email matches, the git name is matched against `name`. If
+- **The user comes from the version control,** through its abstraction in `atm-vcs`, never from git directly: the
+  project's `Vcs` gives the working copy's user, a name and an email (for git, `user.name` and `user.email`). Only
+  `atm-vcs` runs git (as it already does for commits and history); `atm_lib::actor`'s `user_identity`, which runs
+  `git config` itself today, asks the `Vcs` instead, so another version control gives its own user the same way.
+- **A person is matched by that user's email**, which is steadier than the name (people change how they write their
+  name; the email is what their commits carry). If no email matches, the user's name is matched against `name`. If
   neither matches, the actor is recorded as today, an unknown person, and `atm doctor` suggests adding them.
 - **`roles`** are few and optional: `maintainer` may override who decides a review (§7.3) and edit `meta.people`.
   Without any `maintainer`, anyone may, as today.
 - **Adding people:** `atm people add <id> --name '…' --email …`, `atm people list`, and the dashboard's project
-  settings. The first person is added for you, from git, when a second one is.
+  settings. The first person is added for you, from the version control's user, when a second one is.
 
 ### 3.2 Whose agent: the session roster
 
@@ -398,7 +402,7 @@ and reads (§5.2).
 
 ## 11. Questions for Hakan
 
-1. **Identity:** people matched by git email first, then name (proposed)? Is a `meta.people` roster in `tasks.json`
+1. **Identity:** people matched by the version control user's email first, then name (proposed)? Is a `meta.people` roster in `tasks.json`
    the right place, or should it live in a separate file (`people.json`) so it's easy to protect with CODEOWNERS?
 2. **Assignment and loops:** a loop never takes another person's task (proposed), and starting a task assigns it?
 3. **Claims:** stay per clone with assignment as the cross-machine signal and the merge driver's warning (proposed),
@@ -415,7 +419,8 @@ and reads (§5.2).
 
 ## 12. Implementation tasks (once the questions are settled)
 
-1. **People:** `meta.people`, matching by email, `atm people add/list/remove`, `atm doctor`'s suggestions.
+1. **People:** the working copy's user from the `Vcs` (`atm-vcs`; `user_identity` through it, no `git config` in
+   `atm-lib`), `meta.people`, matching by email, `atm people add/list/remove`, `atm doctor`'s suggestions.
 2. **The session roster:** `meta.sessions` written on a session's first write, archived with its tasks.
 3. **Assignment:** the field, `atm task edit --assign`, `loop next`'s rule, `--mine`, `--take`, assign on start.
 4. **"The user" as a person:** `with`, `--on`, `waiting.on.who`, *Asked of you*; the skills' wording.
