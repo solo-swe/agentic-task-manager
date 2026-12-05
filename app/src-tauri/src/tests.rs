@@ -70,6 +70,8 @@ const COMPMD_ORIGINS: &str = "compmd://localhost http://compmd.localhost";
 /// the frames' folder, whose Shiki and Temml a host-mode page loads; each in both forms
 const SCRIPT_FOLDERS: &str = "atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/ \
                                   compmd://localhost/frames/ http://compmd.localhost/frames/";
+/// `CompMD`'s registry proxy on its plugin's scheme (ATM-897), each form: the page fetches packs there, never scripts
+const REGISTRY_FOLDERS: &str = "compmd://localhost/registry/ http://compmd.localhost/registry/";
 
 /// I26 (T-461): the window's CSP is the dashboard server's (I13): no remote, inline or evaluated script, frames only
 /// `CompMD`'s, images the app's own, `data:` and a document's from the web (`CompMD`'s image gate decides which show),
@@ -89,10 +91,20 @@ fn the_windows_csp_is_strict() {
     assert_eq!(csp["frame-src"], json!(COMPMD_ORIGINS));
     // As atm serve's page (atm-common's page_csp)
     assert_eq!(csp["img-src"], json!("'self' data: blob: https: http:"));
-    // Tauri's IPC, CompMD fetching its WebAssembly, the page fetching the packs' modules, the frames' libraries
+    // Tauri's IPC, CompMD fetching its WebAssembly, the page fetching the packs' modules, the frames' libraries, and
+    // the packs a document imports that atm doesn't bundle, through CompMD's registry proxy on its scheme (ATM-897):
+    // fetched and checked, never a script source
     assert_eq!(
         csp["connect-src"],
-        json!(format!("ipc: http://ipc.localhost {SCRIPT_FOLDERS}"))
+        json!(format!(
+            "ipc: http://ipc.localhost {SCRIPT_FOLDERS} {REGISTRY_FOLDERS}"
+        ))
+    );
+    assert!(
+        !csp["script-src"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("registry")
     );
     // Back (T-503): CompMD's frames come from its own scheme, so the window's policy no longer reaches them
     assert_eq!(csp["frame-ancestors"], json!("'none'"));
@@ -189,13 +201,14 @@ fn the_pages_compmd_files_come_from_atms_scheme_as_atm_serve_sends_them() {
             assert_eq!(sent, value.as_str(), "{file}: {name}");
         }
     }
-    assert!(served >= 2, "compmd.js and its WebAssembly");
-    // Those two alone: the packs' modules are in CompMD's bundle, which its plugin serves
+    assert!(served >= 3, "compmd.js and its two WebAssembly files");
+    // Those alone: the packs' modules are in CompMD's bundle, which its plugin serves
     let embedded: Vec<&str> = ATM_ASSETS.iter().map(|(path, _)| *path).collect();
     assert_eq!(
         embedded,
         [
             format!("assets/compmd/{compmd}/compmd.js"),
+            format!("assets/compmd/{compmd}/compmd_host_wasm_bg.wasm"),
             format!("assets/compmd/{compmd}/compmd_wasm_bg.wasm")
         ]
     );

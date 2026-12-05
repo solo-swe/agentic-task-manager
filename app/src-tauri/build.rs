@@ -148,7 +148,8 @@ fn compmd_version() -> Option<String> {
 }
 
 /// What the app serves on its `atm:` scheme (`src/assets.rs`, ADR-006): `CompMD`'s processor and sandbox for the
-/// page, `compmd.js` and its `WebAssembly`, at the paths `atm serve` gives them. Not the sandbox's frames or the
+/// page, `compmd.js` and its `WebAssembly` (the processor's, and `@compmd/host`'s, which resolving registry packs
+/// loads, ATM-897), at the paths `atm serve` gives them. Not the sandbox's frames or the
 /// packs' modules: `CompMD`'s plugin serves those, from the bundle `bundle()` embeds. Written to
 /// `OUT_DIR/atm_assets.rs` as `ATM_ASSETS`.
 ///
@@ -162,7 +163,11 @@ fn embed_assets() {
     for version in std::fs::read_dir(&root).into_iter().flatten().flatten() {
         let name = version.file_name().to_string_lossy().into_owned();
         let dir = version.path();
-        for file in ["compmd.js", "compmd_wasm_bg.wasm"] {
+        for file in [
+            "compmd.js",
+            "compmd_wasm_bg.wasm",
+            "compmd_host_wasm_bg.wasm",
+        ] {
             if dir.join(file).is_file() {
                 println!("cargo:rerun-if-changed={}", dir.join(file).display());
                 found.push((format!("assets/compmd/{name}/{file}"), dir.join(file)));

@@ -1992,9 +1992,10 @@ describe('serve', () => {
       const table = JSON.parse(fs.readFileSync(path.join(REPO, 'tests/scripts/compmd-host-headers.json'), 'utf8'));
       const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'compmd/manifest.json'), 'utf8'));
       const hash = manifest.frames.hash;
+      const mermaid = manifest.packs.find((p) => p.pack === '@comp-markdown/mermaid').version;
       const rows = { ...table.files, ...table.bundle };
       for (const [file, headers] of Object.entries(rows)) {
-        const r = await fetch(base + file.replace('{hash}', hash));
+        const r = await fetch(base + file.replace('{hash}', hash).replace('{mermaid}', mermaid));
         assert.equal(r.status, 200, file);
         for (const [name, value] of Object.entries(headers))
           assert.equal(r.headers.get(name), value, `${file}: ${name}`);

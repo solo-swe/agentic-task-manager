@@ -151,6 +151,7 @@ pub fn script_hashes(page: &[u8]) -> Vec<String> {
 /// this server, and no page may frame it (docs/security-architecture.md I12–I13; `dashboard/tests/e2e/csp.mjs`
 /// builds the same policy). A document's images load from wherever they are, the web's and the `blob:` URLs `CompMD`
 /// shows the images it fetches as (ATM-896): `CompMD`'s image gate, not this policy, decides which show.
+#[must_use]
 pub fn page_csp(hashes: &[String], origin: &str) -> String {
     let assets = format!("{origin}{COMPMD_ASSETS}");
     let mut scripts = hashes.to_vec();

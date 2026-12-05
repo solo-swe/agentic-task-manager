@@ -24,6 +24,7 @@ import {
   slug,
   taskData,
   taskOfHref,
+  withRegistryPacks,
   type GutterRow,
 } from '../../src/lib/compmd';
 import type { Task } from '../../src/lib/types';
@@ -83,6 +84,7 @@ describe('the sandbox’s options (ADR-006, CompMD 0.7.0)', () => {
     const options = sandboxOptions(stub, false);
     expect(options).toEqual({
       ...stub.sandbox,
+      modules: expect.any(Function),
       origin: `${location.origin}/assets/compmd/${version}/compmd/`,
       page: 'host',
     });
@@ -90,8 +92,60 @@ describe('the sandbox’s options (ADR-006, CompMD 0.7.0)', () => {
 
   it('in the app: the bundle’s, with no origin of the page’s, so the sandbox takes the one CompMD’s plugin gives', () => {
     const options = sandboxOptions(stub, true);
-    expect(options).toEqual({ ...stub.sandbox, page: 'host' });
+    expect(options).toEqual({ ...stub.sandbox, modules: expect.any(Function), page: 'host' });
     expect('origin' in options).toBe(false);
+  });
+});
+
+describe('packs from the registry (ATM-897)', () => {
+  const module = { code: new Blob(['export default 1']) };
+  const place = { pack: '@e2e/note', version: '1.0.0', path: 'dist/note.js' };
+  /** A served module with `registry`, whose resolvePacks answers with `resolve` and records what it was asked */
+  function served(resolve: (request: unknown) => Promise<unknown>, registry: Record<string, unknown> | null = {}) {
+    const asked: unknown[] = [];
+    const compmd = {
+      sandbox,
+      registry: registry ?? undefined,
+      defaultCache: () => 'the cache',
+      resolvePacks: async (request: unknown, options: Record<string, unknown>) => {
+        asked.push({ request, options });
+        return resolve(request);
+      },
+    } as never;
+    return { compmd, asked };
+  }
+
+  it('a text’s request goes through resolvePacks with the registry and the page’s one cache; its result is used', async () => {
+    const resolved = { request: { fetched: true }, modules: () => undefined };
+    const { compmd, asked } = served(async () => resolved, { registries: 'the proxy' });
+    expect(await withRegistryPacks(compmd, { path: 'a.md' })).toEqual({ fetched: true });
+    expect(asked).toEqual([{ request: { path: 'a.md' }, options: { registries: 'the proxy', cache: 'the cache' } }]);
+  });
+
+  it('without registries the request is as it was, and nothing is asked', async () => {
+    const { compmd, asked } = served(async () => ({}), null);
+    expect(await withRegistryPacks(compmd, { path: 'a.md' })).toEqual({ path: 'a.md' });
+    expect(asked).toEqual([]);
+  });
+
+  it('a resolve that fails leaves the request as it was: the processor then shows the fallbacks', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { compmd } = served(() => Promise.reject(new Error('offline')));
+    expect(await withRegistryPacks(compmd, { path: 'a.md' })).toEqual({ path: 'a.md' });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('the sandbox finds a fetched pack’s checked module, and the bundle’s own otherwise', async () => {
+    const { compmd } = served(async () => ({
+      request: {},
+      modules: (asked: typeof place) => (asked.pack === place.pack ? module : undefined),
+    }));
+    await withRegistryPacks(compmd, {});
+    const { modules } = sandboxOptions({ sandbox } as never, false);
+    expect(modules(place)).toBe(module);
+    const bundled = { pack: '@comp-markdown/mermaid', version: MERMAID, path: 'dist/mermaid.js' };
+    expect(modules(bundled)).toEqual(sandbox.modules(bundled));
   });
 });
 

@@ -6,5 +6,5 @@
     "@comp-markdown/card": { "version": "0.3.0", "ambient": true },
     "@comp-markdown/columns": { "version": "0.3.0", "ambient": true }
   },
-  "imports": "listed"
+  "registries": { "*": "https://registry.npmjs.org/" }
 }

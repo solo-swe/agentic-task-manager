@@ -11,11 +11,17 @@ publish.workspace = true
 atm-common.workspace = true
 atm-lib.workspace = true
 axum.workspace = true
-compmd-host.workspace = true
+# `client`: the registry proxy (`registry::Proxy`) for the packs a document imports that atm doesn't bundle (ATM-897),
+# as CompMD's Tauri plugin has it in the app
+compmd-host = { workspace = true, features = ["client"] }
 tokio.workspace = true
 serde_json.workspace = true
 # The session token the review write routes ask for (ATM-572): random, from the system's source (v4)
 uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+# CompMD's registry on the machine, for the proxy route's tests
+compmd-host = { workspace = true, features = ["client", "local-registry"] }
 
 [lints]
 workspace = true

@@ -2,7 +2,12 @@
 // The request lib/compmd.ts builds, run through the real CompMD processor (the WebAssembly the dashboard ships):
 // what task text may and may not do (docs/compmd-rendering-design.md §3, §3b).
 import { readFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+// The page's address, which the runtime always has in a browser: virtual:compmd's registry proxy (ATM-897) is a path
+// under the bundle, read against it, and Node has no page
+vi.hoisted(() => {
+  (globalThis as { location?: { href: string } }).location ??= { href: 'http://localhost:8765/' };
+});
 import { initSync, OpenDocument, process } from '@compmd/processor';
 import { request as base } from 'virtual:compmd';
 import {
@@ -166,11 +171,12 @@ describe('task text through the real processor', () => {
   // ATM-896): the sandbox's own components, trusted
   const BASICS = '@compmd/basics';
 
-  it('only the task is host data, and only the listed packs, strict, ambient, with the basics', () => {
+  it('only the task is host data; the bundled packs strict and ambient, with the basics; any pack importable', () => {
     const request = requestFor('');
     expect(Object.keys(request.host)).toEqual(['task']);
     expect(request.policy).toMatchObject({
-      imports: 'listed',
+      // CompMD's default (ATM-897): a document imports any pack, the ones atm doesn't bundle from the registry
+      imports: 'any',
       packs: Object.fromEntries(BUNDLED.map((pack) => [pack, { level: 'strict' }])),
     });
     expect(Object.keys((request.policy as { packs: object }).packs).sort()).toEqual([...BUNDLED].sort());
@@ -251,8 +257,8 @@ describe('task text through the real processor', () => {
     }
   });
 
-  it('a pack the configuration doesn’t list can’t be imported, even from the text', () => {
-    // A name no bundled pack has (`card` is the card pack's since ATM-791)
+  it('task text imports nothing: a frontmatter it writes is text after the dashboard’s own', () => {
+    // A name no bundled pack has (`card` is the card pack's since ATM-791); a project's documents import (ATM-897)
     const r = run(
       '---\nmd:\n  import:\n    - from: "@kit/ui@1"\n      names: [kit-badge]\n---\n:: kit-badge[a badge]\n',
     );

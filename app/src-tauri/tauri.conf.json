@@ -30,7 +30,7 @@
         "frame-src": "compmd://localhost http://compmd.localhost",
         "style-src": "'unsafe-inline'",
         "img-src": "'self' data: blob: https: http:",
-        "connect-src": "ipc: http://ipc.localhost atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/ compmd://localhost/frames/ http://compmd.localhost/frames/",
+        "connect-src": "ipc: http://ipc.localhost atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/ compmd://localhost/frames/ http://compmd.localhost/frames/ compmd://localhost/registry/ http://compmd.localhost/registry/",
         "base-uri": "'none'",
         "form-action": "'none'",
         "frame-ancestors": "'none'"
@@ -41,7 +41,7 @@
         "frame-src": "compmd://localhost http://compmd.localhost",
         "style-src": "'unsafe-inline'",
         "img-src": "'self' data: blob: https: http:",
-        "connect-src": "ipc: http://ipc.localhost atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/ compmd://localhost/frames/ http://compmd.localhost/frames/ ws://127.0.0.1:1430/__tauri_cli",
+        "connect-src": "ipc: http://ipc.localhost atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/ compmd://localhost/frames/ http://compmd.localhost/frames/ compmd://localhost/registry/ http://compmd.localhost/registry/ ws://127.0.0.1:1430/__tauri_cli",
         "base-uri": "'none'",
         "form-action": "'none'",
         "frame-ancestors": "'none'"

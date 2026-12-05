@@ -185,6 +185,9 @@ importers:
       '@compmd/processor':
         specifier: 0.16.0
         version: 0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+      '@compmd/registry':
+        specifier: 0.16.0
+        version: 0.16.0(@compmd/processor@0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))
       '@compmd/render':
         specifier: 0.16.0
         version: 0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))

@@ -329,6 +329,15 @@ async fn serve_request(State(served): State<Arc<Served>>, request: Request) -> R
         );
     }
     if let Some(rest) = path.strip_prefix(assets::PREFIX) {
+        if let Some(asked) = assets::registry_path(rest) {
+            // The registry proxy (ATM-897) waits on the network: on a thread of its own
+            let (asked, host, method) = (asked.to_string(), host.clone(), method.clone());
+            return tokio::task::spawn_blocking(move || {
+                assets::serve_registry(&asked, &host, &method)
+            })
+            .await
+            .unwrap_or_else(|_| send_error(StatusCode::BAD_GATEWAY, "the registry proxy failed"));
+        }
         return assets::serve(rest, request.method(), request.headers());
     }
     if path == APP_VERSION {

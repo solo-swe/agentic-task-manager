@@ -138,6 +138,11 @@ layered architecture's rule that the server reads nothing itself.
   task: the plugin's packs (`@compmd/vite`'s request: Mermaid, ambient), no allowed origins, no `host:` data, and
   **only this file** in `files`, so its imports of other files and data files fail and show their fallbacks. A
   Markdown document's frontmatter is its own (`md.doc`), unlike task text.
+- **Packs (ATM-897):** a document imports any pack, as CompMD's default allows (`imports: "any"`): the bundled ones
+  (Mermaid, wireframe, card, columns, ambient) as they are, CompMD's basics without importing them, and any other from
+  the registry, fetched through atm's proxy under the bundle (`@compmd/registry`'s `resolvePacks` before the
+  document is processed), strict like every pack. Offline or missing, its uses show their fallbacks.
+  ([security-architecture.md](security-architecture.md), ATM-897; ADR-010.)
 - **Images:** a relative image URL becomes the files route's URL for the resolved path (§3); `data:` stays; any other
   image shows its alt text (`safeTree`'s rule for task text, which stays as it is for task text).
 - **Links:** a relative link becomes a viewer link (opened by the viewer's click handler, never by the browser);

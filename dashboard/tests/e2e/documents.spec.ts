@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
 import { expect, openDashboard, openMenu, projectDocument, test, type TasksServer, follow, addressOf } from './helpers';
 
@@ -957,6 +959,101 @@ test.describe('the document viewer: CompMD’s basics', () => {
     await expect(page_.getByText('With Homebrew.')).toBeHidden();
     await expect(page_.getByRole('note')).toHaveCount(0);
   });
+});
+
+// ATM-897: a pack a document imports that atm doesn't bundle comes from the registry, through atm's proxy under the
+// bundle (`compmd/registry/`), which this test plays (atm-api's own tests cover the proxy itself)
+test.describe('the document viewer: packs from the registry', () => {
+  /** `files` as npm publishes a pack: a tar of them under `package/`, gzipped */
+  function tarball(files: Record<string, string>): Buffer {
+    const blocks: Buffer[] = [];
+    for (const [path, text] of Object.entries(files)) {
+      const content = Buffer.from(text);
+      const header = Buffer.alloc(512);
+      header.write(`package/${path}`, 0);
+      header.write('0000644\0', 100);
+      header.write('0000000\0', 108);
+      header.write('0000000\0', 116);
+      header.write(content.length.toString(8).padStart(11, '0') + '\0', 124);
+      header.write('00000000000\0', 136);
+      header.write('        ', 148);
+      header.write('0', 156);
+      header.write('ustar\0' + '00', 257);
+      const sum = header.reduce((total, byte) => total + byte, 0);
+      header.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+      blocks.push(header, content, Buffer.alloc((512 - (content.length % 512)) % 512));
+    }
+    blocks.push(Buffer.alloc(1024));
+    return gzipSync(Buffer.concat(blocks));
+  }
+
+  const NOTE = {
+    'package.json': JSON.stringify({ name: '@e2e/note', version: '1.0.0', compmd: { document: './index.comp.md' } }),
+    'index.comp.md':
+      '---\nmd:\n  export:\n    pack: "@e2e/note"\n    version: "1.0.0"\n    names: [note]\n---\n\n' +
+      '```compmd component=note\ndoc: A note.\nslots:\n  default:\n    doc: What the note says.\n---\n' +
+      '**Note from the registry**\n\n{{md.slot}}\n```\n',
+  };
+  const DOC =
+    '---\nmd:\n  import:\n    - from: "@e2e/note@1"\n      names: [note]\n---\n# Quay\n\n::: note\nThe boats come in at dusk.\n::: /note\n';
+
+  /** atm's proxy, played: the pack's metadata with its tarball on the proxy, and the tarball; `asked` records it */
+  async function proxy(page: Page, answer: 'pack' | 'none' | 'down', asked: string[]) {
+    const tgz = tarball(NOTE);
+    const integrity = `sha512-${createHash('sha512').update(tgz).digest('base64')}`;
+    await page.route(/\/compmd\/registry\//, (route) => {
+      const url = route.request().url();
+      asked.push(url.slice(url.indexOf('/compmd/registry/') + '/compmd/registry/'.length));
+      if (answer === 'down') return route.fulfill({ status: 502, body: 'Bad gateway' });
+      if (answer === 'none') return route.fulfill({ status: 404, body: 'Not found' });
+      if (url.includes('/-/tarball/')) return route.fulfill({ contentType: 'application/octet-stream', body: tgz });
+      const base = url.slice(0, url.indexOf('/compmd/registry/') + '/compmd/registry/'.length);
+      return route.fulfill({
+        contentType: 'application/vnd.npm.install-v1+json',
+        body: JSON.stringify({
+          name: '@e2e/note',
+          'dist-tags': { latest: '1.0.0' },
+          versions: {
+            '1.0.0': {
+              name: '@e2e/note',
+              version: '1.0.0',
+              dist: { tarball: `${base}-/tarball/@e2e/note/1.0.0`, integrity, unpackedSize: 400 },
+            },
+          },
+        }),
+      });
+    });
+  }
+
+  async function open(page: Page, tasksServer: TasksServer) {
+    tasksServer.setDocument(projectDocument('docs/quay.md', DOC));
+    await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+    await follow(page, '/projects/fixture/list?doc=docs/quay.md');
+    await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+  }
+
+  test('a pack atm doesn’t bundle renders, fetched through atm’s proxy', async ({ page, tasksServer }) => {
+    const asked: string[] = [];
+    await proxy(page, 'pack', asked);
+    await open(page, tasksServer);
+    const shown = viewer(page).locator('.compmd-page');
+    await expect(shown.locator('strong', { hasText: 'Note from the registry' })).toBeVisible();
+    await expect(shown).toContainText('The boats come in at dusk.');
+    await expect(shown).not.toContainText('{{');
+    expect(asked.some((path) => path.includes('-/tarball/@e2e/note/1.0.0'))).toBe(true);
+  });
+
+  for (const [answer, why] of [
+    ['none', 'the registry hasn’t it'],
+    ['down', 'the registry can’t be reached'],
+  ] as const) {
+    test(`when ${why}, its uses show their fallback text`, async ({ page, tasksServer }) => {
+      await proxy(page, answer, []);
+      await open(page, tasksServer);
+      await expect(viewer(page).locator('.compmd-page')).toContainText('The boats come in at dusk.');
+      await expect(viewer(page).locator('.compmd-page')).not.toContainText('Note from the registry');
+    });
+  }
 });
 
 // ATM-618: a table's columns as wide as their words, never squeezed to a letter a line while another takes the space

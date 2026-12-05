@@ -74,6 +74,75 @@ fn bundle() -> Option<&'static compmd_host::Bundle> {
         .as_ref()
 }
 
+/// Where the registry proxy is under the bundle, as `CompMD`'s plugin serves it on its scheme.
+const REGISTRY: &str = "registry/";
+
+/// How long one request to a registry may take, its body read whole (the plugin's).
+const REGISTRY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The proxy of the registries the bundle's configuration fetches through the host (`fetch: "host"`), built once as
+/// `CompMD`'s Tauri plugin builds it; none when the configuration names no registry.
+fn proxy() -> Option<&'static compmd_host::registry::Proxy> {
+    static PROXY: OnceLock<Option<compmd_host::registry::Proxy>> = OnceLock::new();
+    PROXY
+        .get_or_init(|| {
+            let manifest = bundle()?.manifest();
+            if manifest.fetch != compmd_host::FetchedBy::Host || manifest.registries.is_empty() {
+                return None;
+            }
+            let options = compmd_host::registry::Options {
+                max_pack_size: manifest
+                    .max_pack_size
+                    .unwrap_or(compmd_host::registry::DEFAULT_MAX_PACK_SIZE),
+                ..compmd_host::registry::Options::new(manifest.registries.clone())
+            };
+            Some(compmd_host::registry::Proxy::new(
+                options,
+                compmd_host::registry::Client::new(REGISTRY_TIMEOUT),
+            ))
+        })
+        .as_ref()
+}
+
+/// What follows the registry proxy's base in `path` (under `/assets/`), if it is a proxy path.
+#[must_use]
+pub fn registry_path(path: &str) -> Option<&str> {
+    path.strip_prefix("compmd/")?
+        .strip_prefix(COMPMD_VERSION)?
+        .strip_prefix("/compmd/")?
+        .strip_prefix(REGISTRY)
+}
+
+/// The registry proxy's answer to a `GET` of `rest` (after its base, `http://<host>/assets/compmd/<version>/compmd/
+/// registry/`): a pack's metadata with its tarballs' URLs its own, or a tarball, from the configured registries only,
+/// with nothing of the reader's request passed on (`compmd-host`'s `Proxy`). It blocks on the registry: call it off
+/// the server's async threads. A 404 without registries; every answer with [`with_policy`].
+pub fn serve_registry(rest: &str, host: &str, method: &Method) -> Response {
+    registry_answer(proxy(), rest, host, method)
+}
+
+/// [`serve_registry`]'s answer with `proxy`, the bundle's (tests give their own).
+fn registry_answer(
+    proxy: Option<&compmd_host::registry::Proxy>,
+    rest: &str,
+    host: &str,
+    method: &Method,
+) -> Response {
+    let answer = match proxy {
+        Some(_) if method != Method::GET && method != Method::HEAD => {
+            send_error(StatusCode::METHOD_NOT_ALLOWED, "only GET and HEAD")
+        }
+        Some(proxy) => proxy
+            .answer(
+                rest,
+                &format!("http://{host}{PREFIX}compmd/{COMPMD_VERSION}/compmd/{REGISTRY}"),
+            )
+            .map(axum::body::Body::from),
+        None => send_error(StatusCode::NOT_FOUND, "no registry is configured"),
+    };
+    with_policy(answer)
+}
+
 /// A file of `CompMD`'s bundle, `compmd/<version>/compmd/<rest>`: answered by `compmd-host`'s `respond`, the serving
 /// contract (`frames/<hash>/…` and `packs/<place>`, `GET` only, each refusal saying why, the headers that sandbox
 /// them, cached for good as their paths name their content), as `CompMD`'s plugin answers it in the app.
@@ -147,6 +216,129 @@ fn serve_asset(path: &str, method: &Method, request: &HeaderMap) -> Response {
 #[cfg(test)]
 mod tests {
     use super::find;
+
+    mod registry {
+        use axum::body::to_bytes;
+        use axum::http::{Method, StatusCode};
+        use compmd_host::registry::{Client, LocalRegistry, Options, Proxy, ServedPack};
+
+        use super::super::{COMPMD_VERSION, registry_answer, registry_path};
+
+        const HOST: &str = "localhost:8765";
+
+        /// A proxy of `registry` for every scope, as the bundle's `"*"` configures it
+        fn proxy_of(registry: &LocalRegistry) -> Proxy {
+            let registries = [("*".to_owned(), registry.url().to_owned())].into();
+            Proxy::new(
+                Options::new(registries),
+                Client::new(std::time::Duration::from_secs(5)),
+            )
+        }
+
+        async fn bytes(response: axum::response::Response) -> Vec<u8> {
+            to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec()
+        }
+
+        async fn body(response: axum::response::Response) -> String {
+            String::from_utf8(bytes(response).await).unwrap()
+        }
+
+        #[test]
+        fn only_the_bundles_registry_folder_is_the_proxy() {
+            let base = format!("compmd/{COMPMD_VERSION}/compmd/registry/");
+            assert_eq!(
+                registry_path(&format!("{base}@kit%2fbadge")),
+                Some("@kit%2fbadge")
+            );
+            assert_eq!(
+                registry_path(&format!("{base}-/tarball/@kit/badge/1.0.0")),
+                Some("-/tarball/@kit/badge/1.0.0")
+            );
+            for path in [
+                format!("compmd/{COMPMD_VERSION}/compmd/frames/x"),
+                "compmd/0.0.0/compmd/registry/@kit%2fbadge".to_owned(),
+                "compmd/registry/@kit%2fbadge".to_owned(),
+                format!("compmd/{COMPMD_VERSION}/registry/@kit%2fbadge"),
+            ] {
+                assert_eq!(registry_path(&path), None, "{path}");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_packs_metadata_comes_with_its_tarballs_on_the_proxy_and_the_tarball_through_it()
+        {
+            let registry = LocalRegistry::serve(&[ServedPack::new("@kit/badge").version(
+                "1.0.0",
+                &[("package.json", r#"{"name":"@kit/badge","version":"1.0.0"}"#)],
+            )])
+            .unwrap();
+            let proxy = proxy_of(&registry);
+            let metadata = registry_answer(Some(&proxy), "@kit%2fbadge", HOST, &Method::GET);
+            assert_eq!(metadata.status(), StatusCode::OK);
+            // Readable from the frames and the page, never sniffed: the assets' policy
+            assert_eq!(metadata.headers()["access-control-allow-origin"], "*");
+            assert_eq!(metadata.headers()["x-content-type-options"], "nosniff");
+            let text = body(metadata).await;
+            let tarball = format!(
+                "http://{HOST}/assets/compmd/{COMPMD_VERSION}/compmd/registry/-/tarball/@kit/badge/1.0.0"
+            );
+            assert!(text.contains(&tarball), "{text}");
+            assert!(
+                !text.contains(registry.url()),
+                "the registry's own URLs never reach the page: {text}"
+            );
+            let tgz = registry_answer(
+                Some(&proxy),
+                "-/tarball/@kit/badge/1.0.0",
+                HOST,
+                &Method::GET,
+            );
+            assert_eq!(tgz.status(), StatusCode::OK);
+            // The registry's own tarball, gzipped as npm publishes one
+            assert_eq!(bytes(tgz).await[..2], [0x1f, 0x8b]);
+        }
+
+        #[test]
+        fn a_pack_the_registry_hasnt_or_a_version_it_hasnt_is_not_found() {
+            let registry =
+                LocalRegistry::serve(&[ServedPack::new("@kit/badge").version("1.0.0", &[])])
+                    .unwrap();
+            let proxy = proxy_of(&registry);
+            for asked in ["@kit%2fnone", "-/tarball/@kit/badge/9.9.9", "not a pack"] {
+                let answer = registry_answer(Some(&proxy), asked, HOST, &Method::GET);
+                assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{asked}");
+            }
+        }
+
+        #[test]
+        fn a_registry_that_cant_be_reached_is_a_bad_gateway() {
+            let registry = LocalRegistry::serve(&[]).unwrap();
+            let proxy = proxy_of(&registry);
+            drop(registry);
+            let answer = registry_answer(Some(&proxy), "@kit%2fbadge", HOST, &Method::GET);
+            assert_eq!(answer.status(), StatusCode::BAD_GATEWAY);
+        }
+
+        #[test]
+        fn without_registries_nothing_is_proxied_and_only_reads_are_answered() {
+            let none = registry_answer(None, "@kit%2fbadge", HOST, &Method::GET);
+            assert_eq!(none.status(), StatusCode::NOT_FOUND);
+            assert_eq!(none.headers()["x-content-type-options"], "nosniff");
+            let registry = LocalRegistry::serve(&[]).unwrap();
+            let proxy = proxy_of(&registry);
+            for method in [Method::POST, Method::PUT, Method::DELETE] {
+                let answer = registry_answer(Some(&proxy), "@kit%2fbadge", HOST, &method);
+                assert_eq!(answer.status(), StatusCode::METHOD_NOT_ALLOWED, "{method}");
+            }
+            assert!(
+                registry.asked().is_empty(),
+                "a refused request asks the registry nothing"
+            );
+        }
+    }
 
     #[test]
     fn only_plain_paths_to_embedded_files_are_served() {

@@ -222,7 +222,7 @@ export type ModulePlace = unknown;
  * origin, or a URL, with its hash */
 export type ModuleSource = (
   place: ModulePlace,
-) => { path: string; integrity: string } | { url: string; integrity: string } | undefined;
+) => { path: string; integrity: string } | { url: string; integrity: string } | { code: Blob } | undefined;
 
 /**
  * The sandbox's options, host mode: @compmd/vite's (`virtual:compmd`'s `sandbox`: the bundle's frames and packs'
@@ -231,9 +231,50 @@ export type ModuleSource = (
  * serves the bundle, `/assets/compmd/<version>/compmd/`, which the page gives.
  */
 export function sandboxOptions(compmd: Pick<CompmdModule, 'sandbox'>, app = inApp) {
+  // A registry pack's built module is the one its resolve fetched and checked; the bundle's otherwise
+  const modules: ModuleSource = (place) => fetchedModule(place) ?? compmd.sandbox.modules(place);
   return app
-    ? { ...compmd.sandbox, page: 'host' as const }
-    : { ...compmd.sandbox, origin: compmdAssetUrl('compmd/'), page: 'host' as const };
+    ? { ...compmd.sandbox, modules, page: 'host' as const }
+    : { ...compmd.sandbox, modules, origin: compmdAssetUrl('compmd/'), page: 'host' as const };
+}
+
+/** What `resolvePacks` gave for a text (@compmd/registry): its request with the fetched releases, and their modules */
+type Resolved = { request: unknown; modules: (place: never) => { code: Blob } | undefined };
+
+/** Every resolve this page made, newest first: the sandbox is the page's one (ATM-646), and a module's place names
+ * its pack's version, so any of them answers for it. Kept to the last RESOLVES_KEPT. */
+const resolves: Resolved[] = [];
+const RESOLVES_KEPT = 50;
+
+/** A registry pack's module fetched by one of this page's resolves */
+function fetchedModule(place: ModulePlace) {
+  for (const resolved of resolves) {
+    const found = resolved.modules?.(place as never);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+let cache: unknown = null;
+
+/**
+ * `request` with the packs its document imports that atm doesn't bundle, fetched from the registries the
+ * configuration names, through the host's proxy (@compmd/registry's `resolvePacks`, as @compmd/vite's README has a
+ * page do it). Without registries, or when resolving fails, the request as it was: the processor then reports the
+ * missing pack and its uses show their fallbacks.
+ */
+export async function withRegistryPacks<R>(compmd: CompmdModule, request: R): Promise<R> {
+  if (!compmd.registry) return request;
+  try {
+    cache ??= compmd.defaultCache();
+    const resolved = await compmd.resolvePacks(request, { ...compmd.registry, cache });
+    resolves.unshift(resolved);
+    resolves.length = Math.min(resolves.length, RESOLVES_KEPT);
+    return resolved.request as R;
+  } catch (e) {
+    console.warn('CompMD: a document’s packs could not be fetched:', e);
+    return request;
+  }
 }
 
 /** What the served module gives (dashboard/compmd/entry.ts) */
@@ -245,6 +286,10 @@ export interface CompmdModule {
     free(): void;
   };
   request: BaseRequest;
+  /** The registries a document's other packs come from, with who fetches and the size cap; none without registries */
+  registry?: Record<string, unknown>;
+  resolvePacks(request: unknown, options: Record<string, unknown>): Promise<Resolved>;
+  defaultCache(): unknown;
   /** No `origin`: the bundle is built for a host that gives it (`out`), the page or CompMD's plugin */
   sandbox: { origin?: string; frames: string; trusted?: Readonly<Record<string, unknown>>; modules: ModuleSource };
   createSandbox(options: {
@@ -282,8 +327,16 @@ export interface CompmdModule {
   };
 }
 
+/** What the processor is given for a text: a project's document's request (`path`), else a text's */
+export function textRequest(compmd: CompmdModule, text: string, task?: Task, path?: string, origins = false) {
+  return path
+    ? documentRequest(compmd.request, path, text)
+    : compmdRequest(compmd.request, text, task, undefined, undefined, origins);
+}
+
 /** A text processed: its expanded tree, tied to the project (projectTree), and every component it names, as the
- * processor gives them: the sandbox runs each at its trust level */
+ * processor gives them: the sandbox runs each at its trust level. `request`: the text's, with its registry packs
+ * already fetched (withRegistryPacks) */
 export function processText(
   compmd: CompmdModule,
   text: string,
@@ -291,10 +344,8 @@ export function processText(
   path?: string,
   links: ProjectLinks = {},
   origins = false,
+  request: ReturnType<typeof textRequest> = textRequest(compmd, text, task, path, origins),
 ) {
-  const request = path
-    ? documentRequest(compmd.request, path, text)
-    : compmdRequest(compmd.request, text, task, undefined, undefined, origins);
   const document = new compmd.OpenDocument(request);
   try {
     return { tree: projectTree(document.expanded, links), components: document.components };
@@ -312,6 +363,10 @@ let loading: Promise<CompmdModule> | null = null;
  * until it is reloaded (R2).
  */
 export function loadCompmd(importer: (url: string) => Promise<unknown> = (url) => import(/* @vite-ignore */ url)) {
+  // Where the bundle is, as a host that serves it writes it on the page (@compmd/sandbox's README): CompMD's plugin
+  // does in the app; under atm serve, its asset folder. The runtime reads it as it loads, for the registry proxy
+  // (`compmd/registry/`, ATM-897) as for the frames
+  if (!inApp) (globalThis as { __COMPMD__?: { origin: string } }).__COMPMD__ ??= { origin: compmdAssetUrl('compmd/') };
   loading ??= importer(compmdAssetUrl('compmd.js')).then(async (module) => {
     const compmd = module as CompmdModule;
     await compmd.init();

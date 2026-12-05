@@ -9,6 +9,8 @@
     loadCompmd,
     processText,
     safeDecode,
+    textRequest,
+    withRegistryPacks,
     slug,
     taskData,
     taskOfHref,
@@ -171,7 +173,13 @@
     loadCompmd()
       .then(async (compmd) => {
         if (key !== rendered) return; // a newer text came in while CompMD loaded
-        if (!paced) return draw(compmd, target);
+        // A project's document's packs that atm doesn't bundle, from the registries (ATM-897): fetched before its turn.
+        // Only a document imports: task text and comments get the dashboard's own frontmatter, so they skip the
+        // second pass resolving takes (a review renders hundreds of them)
+        const asked = textRequest(compmd, text, task, path, !!onlines);
+        const request = path ? await withRegistryPacks(compmd, asked) : asked;
+        if (key !== rendered) return;
+        if (!paced) return draw(compmd, target, request);
         cancelTurn = takeTurn(
           () => target,
           () =>
@@ -180,7 +188,7 @@
               turnDone = done;
               setTimeout(done, TURN_LIMIT_MS);
               try {
-                draw(compmd, target);
+                draw(compmd, target, request);
               } catch (e) {
                 fail(e);
                 done();
@@ -196,7 +204,7 @@
       failed = true;
     }
 
-    function draw(compmd: CompmdModule, target: HTMLElement) {
+    function draw(compmd: CompmdModule, target: HTMLElement, request: ReturnType<typeof textRequest>) {
       if (destroyed) {
         turnDone?.();
         turnDone = null;
@@ -210,6 +218,7 @@
         path,
         { localImage, docLink, taskKnown: tasks?.known },
         !!onlines,
+        request,
       );
       const tree = only ? blocksIn(processed.tree, only) : processed.tree;
       const components = processed.components;
