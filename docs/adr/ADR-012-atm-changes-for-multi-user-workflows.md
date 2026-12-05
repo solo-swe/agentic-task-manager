@@ -194,12 +194,33 @@ sequenceDiagram
   R-->>B: merge: ATM-920 in progress, Ada's
 ```
 
-#### 5.4 What a person sees
+#### 5.4 When to pull and push: by who could collide
+
+ADR-011's table (W1–W7) comes from one rule, so no workflow is configured: **how fresh a copy must be follows the
+"what is mine" rule (§2).**
+
+| Event | Pull | Push |
+|---|---|---|
+| `atm loop next` or `task state … in_progress` on a task that is **mine only because it is unassigned** in a sprint shared with others (W1 opt-in, W3, W4) | **the signal, first**, if older than a minute (a fetch of `refs/atm/people/*`); a task someone else started is left | the signal, with the start (which assigns it, §3.2) |
+| the same on a task **assigned to me**, or in **my own sprint** (W1, W2) | nothing: nobody else takes it | the signal |
+| finish, block, hand back, assign, own, hand over | | the signal, at once |
+| planning (`atm sprint add/edit/move/start`, assigning at planning) | the record, first (`atm vcs sync`) | the record, once planning ends (a commit on its own, pushed by the person) |
+| a task's work | | the record, with the work, by the project's workflow (`/atm-push`) |
+| the app or dashboard shown again; every few minutes while open (open question 4) | the signal and the record's fetch (no merge into a dirty tree) | |
+| before every push | the record (`atm vcs sync`), so the push merges cleanly | |
+
+- **The signal is cheap and never conflicts** (each person writes only their own ref), so it is pushed on every
+  change of who holds what. That makes ADR-011's collisions rare before anyone merges.
+- **The record is pulled only where it is shared** (planning, pushes): elsewhere a copy may go for days without it,
+  and the merge driver (§6) settles what it brings.
+- **Offline:** the pull is skipped with a warning, the push waits; a start on a shared task then risks the collision
+  the merge catches (§6, "both started it").
+
+#### 5.5 What a person sees
 
 A sync line wherever atm shows a project (the app's status bar, the dashboard's footer, `atm project status`, `atm
 sync status`): *Synced 4 min ago · 3 changes not shared · 2 new from Ada*. Tasks changed here and not pushed carry a
-dot. Offline, everything works and the line says so. jsongit pulls before `atm loop next` takes a task (at most every
-few minutes), before every push, and when the dashboard is shown again.
+dot. Offline, everything works and the line says so. When it pulls and pushes: §5.4.
 
 ### 6. Conflicts
 

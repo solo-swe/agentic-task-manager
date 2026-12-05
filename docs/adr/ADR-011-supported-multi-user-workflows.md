@@ -22,6 +22,7 @@
 | **Owner** (of a sprint) | who the sprint's work belongs to: the team, a pod, or one person |
 | **Assignee** (of a task) | the person a task belongs to within its sprint |
 | **Mine** | for a person: tasks assigned to them, and unassigned tasks of sprints they own (alone or in a pod) |
+| **Pull / push** | taking others' changes into my copy / sharing mine. Two kinds travel: the **signal** (who holds which task, now; small, pushed at once, never conflicts) and the **record** (the task file's changes, which travel with the work through branches and merge) |
 
 ## The workflows
 
@@ -148,6 +149,29 @@ focus.
 - **W7.1** A person can hand over one task, or everything they hold (tasks and owned sprints), to another person.
 - **W7.2** A hand-over carries a note; work in progress stays committed; the new owner's agents pick it up.
 - **W7.3** An agent working on a handed-over task stops on it at its next command and says so.
+
+## When each workflow pulls and pushes
+
+How often a copy syncs is a trade: syncing often costs a network round and interrupts; syncing rarely lets two people's
+changes drift apart, and the longer they drift, the more conflicts there are to resolve. The workflows differ in how
+much their people's work can collide, so each syncs as often as its collisions need, and no more.
+
+| | Can collide on | Pull | Push the signal | Push the record | Without syncing, a copy can go |
+|---|---|---|---|---|---|
+| **W1** team sprint | an unassigned task two people start; the plan, if edited by two | before planning, and before a loop starts an unassigned task | on every start, finish, block, hand-back, assignment | with the work (each task's branch); the plan once, right after planning | long, on assigned tasks (nobody else takes them) |
+| **W2** personal sprints | the backlog, when two people pull tasks into their sprints | before planning a sprint | as W1 | with the work | longest: a sprint is one person's |
+| **W3** pod sprints | within a pod as W1; across pods as W2 | as W1 inside the pod | as W1 | as W1 | as W1 inside a pod, as W2 across pods |
+| **W4** pull | the shared pool: every start can collide | **before every start** (a fresh signal, at most a minute old) | **on every start, at once** | with the work | only as long as no task is started |
+| **W5** swarm | one task: notes (they merge), its status (only the assignee changes it) | before each helper's step on the task | as W1 | with the work, on each person's branch | long for notes; status is the assignee's |
+| **W6** maintainers | the plan (maintainers) and the work (contributors), apart | contributors before taking a task; maintainers before planning | as W1 | contributors with their pull requests; maintainers' plan once, after planning | long: contributors meet the plan through review |
+| **W7** hand-over | the handed-over work, until the receiver has it | the receiver, before starting | the hand-over, **at once** | the hand-over, at once | not across a hand-over |
+
+- **SR1.** The signal makes collisions rare: a start is seen by others within a minute, before anything merges.
+- **SR2.** Pulling before a start is needed only where someone else could start the same task (W1's unassigned
+  tasks, W4's pool, W7's receiver); a person's own assigned task or own sprint never needs it.
+- **SR3.** Planning is the one shared edit: it is pulled before and pushed right after, so it doesn't drift.
+- **SR4.** Offline, every workflow keeps working; what can collide is caught at the next merge and resolved by
+  ADR-012's rules, never lost (R4).
 
 ## What every workflow requires
 
