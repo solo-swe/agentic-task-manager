@@ -99,30 +99,40 @@
 
 - [ ] **Ebru Serce** · 2026-12-06T22:25:20Z · c24
   “ A Project ’s tabs” and “All projects tabs” is very confusing. what are these? unintuitive naming. maybe just “All projects view” and “[Project name] view” and “Default Project view” . could be nice for people to be able to set their own preferred tabs and settings per project. and also have a separate settings component to set a default project layout. speaking of which could also be another thing to think of, general layout customization but maybe thats unrelated right now.
+  - **claude:04f0ee31** · 2026-12-06T22:37:16Z · c31
+    Agreed, the names were unclear. Customization now calls them **views**: *Default project view* (the tabs every project shows), *All Projects view*, and one per project (*ATM view*, …). A project's own view starts as *Use the default project view*; unchecked, that project gets its own tabs and order. You can also reach it by right-clicking the project's row ▸ *Customize ATM view…* (§5.1, and the wireframe). For now a project's own view sets only its tabs. Whether it should set chips and pills too is §10.9. Customizing the layout itself I noted as a later idea (§5.1, §11), outside this design.
 
 ## docs/ui-simplification-design.md:310 · round 11 · t13
 > - **Default:** priority only, as text, as IN-36 asks; still open (§10.7).
 
 - [ ] **Ebru Serce** · 2026-12-06T22:26:55Z · c25
   feel like priority might not be the best one to have here as default? requires more thought/field research, could save as a later task.
+  - **claude:04f0ee31** · 2026-12-06T22:37:16Z · c32
+    Agreed it needs more thought. Per your c27, the default stays priority only for now. What a card should show by default is listed in §11 as a later task, with some research with users.
 
 ## docs/ui-simplification-design.md:408 · round 11 · t14
 > 2. **Existing users:** start with Show everything (§7), or with the new minimal defaults like everyone else?
 
 - [ ] **Ebru Serce** · 2026-12-06T22:31:28Z · c26
   coudl keep it as Show everything but upon update we could send a notification/popup on the app the be like “try out the minimal style” and have a quick way to switch back. maybe like a style view with a dummy card to show what it will roughly look like vs the show everything view
+  - **claude:04f0ee31** · 2026-12-06T22:37:17Z · c33
+    Good idea, now in §7. Existing users keep Show everything, and see a one-time invitation after the update, in a corner and never over the work. It shows the same sample card and header twice, *Everything* beside *Minimal*, with **Try minimal** and **Keep everything**. Trying it switches at once and leaves a *Switch back* in that corner for a while, and in Customization for good. §10.2 is marked decided.
 
 ## docs/ui-simplification-design.md:425 · round 11 · t15
 >    - **another chip,** such as labels, for projects that use them to group work.
 
 - [ ] **Ebru Serce** · 2026-12-06T22:32:20Z · c27
   can do priority only for now, easy change later
+  - **claude:04f0ee31** · 2026-12-06T22:37:17Z · c34
+    Done: priority only for now (§5.2), §10.7 marked decided, and the research is a later task in §11.
 
 ## docs/ui-simplification-design.md:428 · round 11 · t16
 >    - **last in the list** (IN-36), reorderable like a project;
 
 - [ ] **Ebru Serce** · 2026-12-06T22:33:16Z · c28
   i dont like the reorderable option. but maybe outline it or something and make it not reorderable but keep it under the projects area. so its clear that it serves a different purpose
+  - **claude:04f0ee31** · 2026-12-06T22:37:17Z · c35
+    Done. All Projects stays under the projects but set apart: outlined, and it can't be reordered, so it reads as all of them rather than one more project (§3.1, the wireframe). §10.8 is marked decided.
 
 ## docs/ui-simplification-design.md:406-407 · round 11 · t17
 > 1. **Where Customization is kept:** in atm's state folder (§6), which is a new API route, or per app and
@@ -130,3 +140,5 @@
 
 - [ ] **Ebru Serce** · 2026-12-06T22:35:11Z · c29
   how is it kept today? in web app how do you currently access it?
+  - **claude:04f0ee31** · 2026-12-06T22:37:18Z · c36
+    Today the settings (light or dark, the theme, auto-refresh, the layout) are kept separately by each browser, and by the app for itself, in its local storage. That is why the app and a browser can differ. **In the web app** you reach them with the ⋯ button at the top right, which opens a small popup. **In the app** they are in Settings (⌘, or the same ⋯). Customization needs more room than that popup, so in the web app the popup gets a *Customize…* entry that opens it as a dialog; I added that to the start of §5. §10.1 is still open: keep Customization the way today's settings are kept (simple, but different in each browser), or keep it with atm so it is the same everywhere (needs a new API route).
