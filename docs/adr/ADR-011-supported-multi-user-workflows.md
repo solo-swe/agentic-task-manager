@@ -96,15 +96,44 @@ pushes to a branch. Where the branches merge depends on how the team releases:
 Sprints, not tasks, are given to people. Several sprints are active at once, each owned by one person, and each works
 as a single-person sprint does today.
 
+Each owner runs W1's loop alone, over their own sprint, and plans, reviews and closes it alone. What the owners share
+is the backlog they plan from and the code their sprints change.
+
 ```mermaid
-flowchart LR
-  B[(Backlog)] --> SA[Sprint 'Inbox v2' · owner Ada]
-  B --> SB[Sprint 'Sync' · owner Bob]
-  SA --> LA[Ada's agents loop over Ada's sprint]
-  SB --> LB[Bob's agents loop over Bob's sprint]
-  LA --> CA[Ada closes her sprint]
-  LB --> CB[Bob closes his sprint]
+flowchart TB
+  B[(Backlog)] --> PA
+  B --> PB
+  subgraph Ada[Ada's machine]
+    PA[Pull, plan 'Inbox v2', check overlap with active sprints, push the plan] --> SA[Start it]
+    SA --> A1
+    subgraph LA[Ada's agents' loop, over 'Inbox v2']
+      A1[Pull: merge main into dev/inbox-v2] --> A2[Take the sprint's next task, push the signal]
+      A2 --> A3[Do the task, commit it on dev/inbox-v2]
+      A3 --> A4[The task's review, by its review mode]
+      A4 --> A5[Push the branch]
+      A5 --> A1
+    end
+    LA -- sprint done --> RA[Ada's sprint review: her batch tasks and report]
+    RA --> MA[PR and CI, merge dev/inbox-v2 into main]
+    MA --> CA[Ada closes her sprint]
+  end
+  subgraph Bob[Bob's machine]
+    PB[Pull, plan 'Sync', check overlap, push the plan] --> SB[Start it]
+    SB --> LB[Bob's agents' loop over 'Sync': the same steps, on dev/sync]
+    LB -- sprint done --> RB[Bob's sprint review]
+    RB --> MB[PR and CI, merge dev/sync into main]
+    MB --> CB[Bob closes his sprint]
+  end
 ```
+
+- **Reviews.** Each task's review in the owner's loop, as in W1; the sprint review is the owner's alone, over their
+  sprint's batch tasks and report.
+- **Pull.** Before planning: the backlog is shared, and two owners may want the same task. In the loop, main is merged
+  into the sprint's branch at each round, so another sprint's merged work reaches this one early, while it is small.
+- **Push and merge.** The plan is pushed right after planning, so another owner planning next sees the task gone from
+  the backlog. The sprint's branch is pushed each round (a backup, and others can look); it merges into main once,
+  through a pull request, when the sprint ends, or in pieces as its tasks are done when main must stay current.
+- **Branches.** A sprint has one owner, so its branch is the owner's: `dev/<sprint>`, which only they push to.
 
 - **W2.1** A project can have several active sprints at once, each with an owner.
 - **W2.2** A person's loop takes their own active sprints' tasks by default; another person's sprint only when named.
@@ -122,17 +151,44 @@ flowchart LR
 A hybrid of W1 and W2: a few people own a sprint together, several pods' sprints run at once, and inside each sprint
 tasks are assigned as in W1.
 
+Inside a pod, its members work as a W1 team on their pod's sprint; between pods, the sprints run side by side as W2's
+do. So the boxes nest one level deeper: a pod holds its members' machines, and each machine holds its person's loop.
+
 ```mermaid
 flowchart TB
-  subgraph Pod1[Pod 'Core' · Ada, Bob]
-    S1[Sprint 'Sync'] --> T1[ATM-901 → Ada]
-    S1 --> T2[ATM-902 → Bob]
-    S1 --> T3[ATM-903 unassigned: Ada or Bob]
+  subgraph Core[Pod 'Core' · sprint 'Sync' on dev/sync]
+    subgraph Ada[Ada's machine]
+      subgraph LA[Ada's loop: ATM-901, and ATM-903 if she starts it first]
+        A1[Pull: merge dev/sync into dev/sync/ada] --> A2[Take Ada's next task, push the signal]
+        A2 --> A3[Do the task, commit it on dev/sync/ada]
+        A3 --> A4[The task's review]
+        A4 --> A5[Push, PR and CI, merge into dev/sync]
+        A5 --> A1
+      end
+    end
+    subgraph Bob[Bob's machine]
+      LB[Bob's loop: ATM-902, the same steps on dev/sync/bob]
+    end
+    LA -- done --> R1
+    LB -- done --> R1
+    R1[The pod's sprint review, together] --> M1[PR and CI, merge dev/sync into main]
+    M1 --> C1[One member closes 'Sync']
   end
-  subgraph Pod2[Pod 'App' · Cy]
-    S2[Sprint 'Menus'] --> T4[ATM-910 → Cy]
+  subgraph App[Pod 'App' · sprint 'Menus' on dev/menus]
+    LC[Cy's loop: ATM-910, as in W2] --> M2[PR and CI, merge dev/menus into main]
   end
 ```
+
+- **Reviews.** Each task's review in its person's loop; the sprint review is the pod's, held by its members together,
+  and one of them closes the sprint (W1.4).
+- **Pull.** Inside the pod, as W1: the pod's sprint branch is merged into a member's branch at each round, and the
+  signal is pulled before a loop starts an unassigned task (ATM-903 above). Across pods, as W2: before planning, and
+  main merged into the pod's sprint branch, so pods meet each other's work early.
+- **Push and merge.** A member's branch merges into the pod's sprint branch through a pull request as often as they
+  choose (W1); the pod's sprint branch merges into main when the sprint ends, as W2's sprint branch does.
+- **Branches.** Two levels: the pod's sprint branch (`dev/<sprint>`), which only pull requests change, and a branch
+  per member under it (`dev/<sprint>/<person>`), which only that member pushes to. W2.6's overlap check applies
+  between pods' sprints.
 
 - **W3.1** A pod is a named group of people; a sprint can be owned by a pod.
 - **W3.2** Within a pod's sprint, tasks are assigned to its members (W1.1); unassigned ones are any member's to take.
@@ -144,17 +200,39 @@ flowchart TB
 Nothing is assigned ahead. Whoever is free starts the next ready task, and starting it makes it theirs. Optionally,
 each person holds at most a few tasks at once.
 
+Everyone's loop takes from the same pool, so this is the workflow where starts collide, and the loop's first step is
+to learn what others have started. Work flows one task at a time: each task is merged on its own, soon after it is
+done, so nobody's work waits for anyone else's.
+
 ```mermaid
-sequenceDiagram
-  participant A as Ada's agent
-  participant atm
-  participant B as Bob's agent
-  A->>atm: loop next
-  atm-->>A: ATM-920 (ready, unassigned) — now Ada's
-  B->>atm: loop next
-  atm-->>B: ATM-921 (ATM-920 is Ada's now)
-  Note over A,B: on two machines, Bob learns of Ada's start before either merges
+flowchart TB
+  subgraph Ada[Ada's machine]
+    subgraph LA[Ada's agents' loop, over the shared sprint]
+      A0{At Ada's limit?} -- no --> A1[Pull the signal, if over a minute old]
+      A1 --> A2[Start the next ready task nobody holds: it is Ada's, push the signal at once]
+      A2 --> A3[Branch task/ATM-920 from main, do the task, commit]
+      A3 --> A4[The task's review]
+      A4 --> A5[Push, PR and CI, merge into main]
+      A5 --> A0
+      A0 -- yes --> AW[Wait for a review or a merge to free a place]
+      AW --> A0
+    end
+  end
+  subgraph Bob[Bob's machine]
+    LB[Bob's loop: the same steps; it skips ATM-920, held by Ada, and takes ATM-921]
+  end
+  A2 -. signal .-> LB
 ```
+
+- **Reviews.** Each task's review in its loop. A Kanban flow has no sprint review of its own: where the team still
+  runs the pool as a sprint, its end is W1's sprint review; otherwise batch-mode tasks don't fit this workflow, and its
+  tasks are reviewed one by one.
+- **Pull.** The signal, before every start (at most a minute old), since every start can collide. Main, at each new
+  branch: a task's branch starts from the latest main.
+- **Push and merge.** The signal at once on every start, finish and hand-back. The task's branch is pushed and merged
+  into main as soon as the task's review passes: one task per merge, the shortest drift of any workflow.
+- **Branches.** A branch per task (`task/<key>`), made from main when the task starts and pushed only by the person
+  who started it. A person's limit (W4.3) counts each task they hold until it is merged.
 
 - **W4.1** Starting an unassigned task makes it the starter's person's, visibly to everyone, before any merge.
 - **W4.2** Two people starting the same task on two machines is detected and resolved without losing either's work.
@@ -165,6 +243,40 @@ sequenceDiagram
 Several people, with their agents, work on one large task together: one leads, the others help (a design with a
 prototype, a release, a hard bug).
 
+The lead runs the task as their own; the helpers take parts of it. Their work meets on the task's branch, which the lead
+owns, and reaches main once, as the task.
+
+```mermaid
+flowchart TB
+  subgraph Ada[Ada's machine: the lead, ATM-930's assignee]
+    subgraph LA[Ada's work on ATM-930]
+      A1[Start ATM-930, branch task/ATM-930 from main, push it] --> A2[Do Ada's part, commit, push]
+      A2 --> A3[Review and merge the helpers' PRs into task/ATM-930]
+      A3 --> A2
+      A3 -- all parts in --> A4[The task's review, of the whole]
+      A4 --> A5[PR and CI, merge task/ATM-930 into main]
+    end
+  end
+  subgraph Bob[Bob's machine: a helper]
+    subgraph LB[Bob's loop on his part]
+      B1[Pull: merge task/ATM-930 into task/ATM-930/bob] --> B2[Do Bob's part, commit, note it on the task]
+      B2 --> B3[Push, PR into task/ATM-930]
+      B3 --> B1
+    end
+  end
+  A1 -. branch .-> B1
+  B3 -. PR .-> A3
+```
+
+- **Reviews.** Two levels: the lead reviews each helper's pull request as it merges into the task's branch, and the
+  task's own review, by its review mode, covers the whole change once all parts are in.
+- **Pull.** Helpers merge the task's branch into theirs before each step, so they build on each other's merged
+  parts; the lead merges main into the task's branch when it is behind.
+- **Push and merge.** Helpers push and open a pull request per part; notes on the task travel with them and merge.
+  Only the lead changes the task's status and merges the task's branch into main.
+- **Branches.** The task's branch (`task/<key>`), which only the lead pushes to and helpers' pull requests change, and
+  a branch per helper under it (`task/<key>/<person>`).
+
 - **W5.1** A task has one assignee (who leads it and answers for it) and may name helpers.
 - **W5.2** A helper's agents may work on it (on their own branch) without taking it from its assignee.
 - **W5.3** The task's notes and history show who did what.
@@ -174,14 +286,41 @@ prototype, a release, a hard bug).
 A project with maintainers who plan and decide, and contributors who take tasks and send their work for review
 (InnerSource, open source, a lead with a team).
 
+Two kinds of loop run: the maintainers' (plan, then decide and merge what contributors send) and each contributor's
+(take a task, do it, send it). Contributors never merge their own work; a maintainer does, after deciding its review.
+
 ```mermaid
-flowchart LR
-  C[Contributor picks a ready task] --> W[Works on their branch]
-  W --> PR[Change for review]
-  PR --> M{A maintainer decides}
-  M -- approved --> D[Done, merged]
-  M -- changes --> W
+flowchart TB
+  subgraph Mai[A maintainer's machine]
+    M1[Pull, plan the sprint, assign or open tasks to contributors, push the plan] --> M2[Decide reviews of contributors' PRs]
+    M2 -- approved --> M3[CI, merge into main]
+    M2 -- changes --> M2
+    M3 --> M2
+    M2 -- sprint done --> M4[Sprint review, close the sprint]
+  end
+  subgraph Con[A contributor's machine]
+    subgraph LC[The contributor's loop]
+      C1[Pull main] --> C2[Take a task assigned or open to them, push the signal]
+      C2 --> C3[Branch, do the task, commit]
+      C3 --> C4[Push, PR: the task's review, by a maintainer]
+      C4 -- changes asked --> C3
+      C4 -- merged --> C1
+    end
+  end
+  M1 -. plan .-> C1
+  C4 -. PR .-> M2
+  M3 -. merged .-> C4
 ```
+
+- **Reviews.** Every contributor's task is reviewed by a maintainer, whatever its review mode (W6.2): the review is
+  the pull request's, and its decision is the maintainer's. A maintainer's own tasks follow their review mode. The
+  sprint review and the close are the maintainers'.
+- **Pull.** Contributors: main, before taking each task, so they work from the current plan and code. Maintainers:
+  before planning.
+- **Push and merge.** Contributors push their branch and open a pull request per task; a maintainer merges it once
+  approved and green. The plan is pushed right after planning, by maintainers only.
+- **Branches.** A branch per task in the contributor's name (`<person>/<key>`), or in their fork where they can't push
+  to the repository; only they push to it.
 
 - **W6.1** People can have roles; a maintainer plans sprints, assigns tasks and decides reviews; a contributor works
   on tasks and asks for review.
@@ -192,6 +331,32 @@ flowchart LR
 
 A person hands their open work to someone else: going on leave, a shift ending in another time zone, a change of
 focus.
+
+A hand-over is not a loop but a moment in one: the giver's loop stops, their work is pushed as it stands, and the
+receiver's loop picks it up from there.
+
+```mermaid
+sequenceDiagram
+  participant GA as Ada's agent
+  participant A as Ada
+  participant R as The remote
+  participant B as Bob
+  participant BA as Bob's agent
+  A->>R: hand over ATM-940 to Bob, with a note: the signal and the plan, at once
+  A->>R: push dev/sync/ada, with the work in progress committed
+  GA->>GA: next command: ATM-940 is Bob's now, so it stops on it and says so
+  BA->>R: pull the signal and dev/sync/ada
+  BA->>BA: merge dev/sync/ada into dev/sync/bob, read the note
+  BA->>BA: go on with ATM-940 in Bob's loop
+```
+
+- **Reviews.** A task in review stays in review: the receiver answers its comments and adds its rounds from then on.
+  An open sprint review goes with an owned sprint to its new owner.
+- **Pull.** The receiver pulls the signal and the giver's branch before starting anything handed over.
+- **Push and merge.** The hand-over is pushed at once (the signal and the plan), and so is the giver's branch, with
+  everything committed. Nothing is merged by the hand-over itself.
+- **Branches.** The receiver merges the giver's branch into their own and goes on there; the giver stops pushing to
+  theirs, which is deleted once its work is merged. So a branch still has one person pushing to it.
 
 - **W7.1** A person can hand over one task, or everything they hold (tasks and owned sprints), to another person.
 - **W7.2** A hand-over carries a note; work in progress stays committed; the new owner's agents pick it up.
@@ -208,7 +373,7 @@ much their people's work can collide, so each syncs as often as its collisions n
 | **W1** team sprint | an unassigned task two people start; the plan, if edited by two | before planning, and before a loop starts an unassigned task | on every start, finish, block, hand-back, assignment | with the work (each person's branch); the plan once, right after planning | long, on assigned tasks (nobody else takes them) |
 | **W2** personal sprints | the backlog, when two people pull tasks into their sprints; **the code, when two sprints share a component** (rework, not a merge: W2.6 keeps them apart) | before planning a sprint | as W1 | with the work | longest, as long as the sprints share no component |
 | **W3** pod sprints | within a pod as W1; across pods as W2 | as W1 inside the pod | as W1 | as W1 | as W1 inside a pod, as W2 across pods |
-| **W4** pull | the shared pool: every start can collide | **before every start** (a fresh signal, at most a minute old) | **on every start, at once** | with the work | only as long as no task is started |
+| **W4** pull | the shared pool: every start can collide | **before every start** (a fresh signal, at most a minute old) | **on every start, at once** | with the work, each task merged on its own | only as long as no task is started |
 | **W5** swarm | one task: notes (they merge), its status (only the assignee changes it) | before each helper's step on the task | as W1 | with the work, on each person's branch | long for notes; status is the assignee's |
 | **W6** maintainers | the plan (maintainers) and the work (contributors), apart | contributors before taking a task; maintainers before planning | as W1 | contributors with their pull requests; maintainers' plan once, after planning | long: contributors meet the plan through review |
 | **W7** hand-over | the handed-over work, until the receiver has it | the receiver, before starting | the hand-over, **at once** | the hand-over, at once | not across a hand-over |
