@@ -1,0 +1,534 @@
+diff --git a/docs/adr/ADR-011-supported-multi-user-workflows.md b/docs/adr/ADR-011-supported-multi-user-workflows.md
+new file mode 100644
+index 00000000..06894a54
+--- /dev/null
++++ b/docs/adr/ADR-011-supported-multi-user-workflows.md
+@@ -0,0 +1,191 @@
++# ADR-011: Supported multi-user workflows
++
++- **Status:** proposed, 2026-12-05; with [ADR-012](ADR-012-atm-changes-for-multi-user-workflows.md), which says how
++  atm supports them, replaces `docs/multi-user-design.md` (ATM-838's first draft)
++- **Context:** ATM-838. Today atm assumes one person and their agents per project. This record says which ways of
++  working together atm supports: the scenarios and what each requires. It decides nothing about atm's design; ADR-012
++  proposes one model for all of them.
++- **Sources for the list beyond the first three:** Kanban's pull system and swarming
++  ([Businessmap](https://businessmap.io/blog/agile-swarming), [TechBeacon](https://techbeacon.com/agile-swarm-how-design-shareable-work-software-project-teams)),
++  Shape Up's fixed cycles for small teams ([Basecamp](https://basecamp.com/shapeup/2.2-chapter-08)), and InnerSource's
++  contributor and trusted-committer roles ([InnerSource Commons](https://innersourcecommons.org/learn/learning-path/contributor/04/),
++  [Trimble](https://devguide.trimble.com/innersource/innersource-roles/))
++
++## Terms
++
++| Term | Meaning |
++|---|---|
++| **Person** | someone who works on the project: they plan, decide, review, and run agents |
++| **Agent** | a harness session (`claude:0f56a916`) working **for one person**: the person at the machine it runs on |
++| **Pod** | a few people who own work together; a project may have several |
++| **Team** | everyone on the project |
++| **Owner** (of a sprint) | who the sprint's work belongs to: the team, a pod, or one person |
++| **Assignee** (of a task) | the person a task belongs to within its sprint |
++| **Mine** | for a person: tasks assigned to them, and unassigned tasks of sprints they own (alone or in a pod) |
++
++## The workflows
++
++### W1. Team-owned sprint
++
++The whole team works on one sprint. At planning, tasks are assigned to people; each person's agents work through
++that person's tasks.
++
++```mermaid
++flowchart LR
++  P[Plan the sprint together] --> A[Assign each task to a person]
++  A --> S[Start the sprint]
++  S --> L1[Ada's agents loop over Ada's tasks]
++  S --> L2[Bob's agents loop over Bob's tasks]
++  L1 --> R[Reviews by named people]
++  L2 --> R
++  R --> C[Close the sprint together]
++```
++
++- **W1.1** A task can be assigned to a person at planning, and reassigned later by a person.
++- **W1.2** A person's loop takes only their own tasks, and unassigned ones only if they say so.
++- **W1.3** The dashboard toggles between the whole sprint and one person's view of it (their tasks only).
++- **W1.4** The sprint's progress, review and close stay the team's: one report for all.
++
++### W2. Individual-owned sprints
++
++Sprints, not tasks, are given to people. Several sprints are active at once, each owned by one person, and each works
++as a single-person sprint does today.
++
++```mermaid
++flowchart LR
++  B[(Backlog)] --> SA[Sprint 'Inbox v2' · owner Ada]
++  B --> SB[Sprint 'Sync' · owner Bob]
++  SA --> LA[Ada's agents loop over Ada's sprint]
++  SB --> LB[Bob's agents loop over Bob's sprint]
++  LA --> CA[Ada closes her sprint]
++  LB --> CB[Bob closes his sprint]
++```
++
++- **W2.1** A project can have several active sprints at once, each with an owner.
++- **W2.2** A person's loop takes their own active sprints' tasks by default; another person's sprint only when named.
++- **W2.3** Inside an owned sprint, tasks need no assignment: everything in it is its owner's.
++- **W2.4** Each owner plans, starts and closes their own sprint; a sprint's report is its own.
++- **W2.5** The project's overview shows every active sprint with its owner; the dashboard opens on the viewer's.
++
++### W3. Pod-owned sprints
++
++A hybrid of W1 and W2: a few people own a sprint together, several pods' sprints run at once, and inside each sprint
++tasks are assigned as in W1.
++
++```mermaid
++flowchart TB
++  subgraph Pod1[Pod 'Core' · Ada, Bob]
++    S1[Sprint 'Sync'] --> T1[ATM-901 → Ada]
++    S1 --> T2[ATM-902 → Bob]
++    S1 --> T3[ATM-903 unassigned: Ada or Bob]
++  end
++  subgraph Pod2[Pod 'App' · Cy]
++    S2[Sprint 'Menus'] --> T4[ATM-910 → Cy]
++  end
++```
++
++- **W3.1** A pod is a named group of people; a sprint can be owned by a pod.
++- **W3.2** Within a pod's sprint, tasks are assigned to its members (W1.1); unassigned ones are any member's to take.
++- **W3.3** Several pods' sprints are active at once (W2.1); a person in two pods sees both as theirs.
++- **W3.4** The views of W1.3 exist per pod too: the pod's sprint, and one member's part of it.
++
++### W4. Pull from a shared sprint (Kanban-style)
++
++Nothing is assigned ahead. Whoever is free starts the next ready task, and starting it makes it theirs. Optionally,
++each person holds at most a few tasks at once.
++
++```mermaid
++sequenceDiagram
++  participant A as Ada's agent
++  participant atm
++  participant B as Bob's agent
++  A->>atm: loop next
++  atm-->>A: ATM-920 (ready, unassigned) — now Ada's
++  B->>atm: loop next
++  atm-->>B: ATM-921 (ATM-920 is Ada's now)
++  Note over A,B: on two machines, Bob learns of Ada's start before either merges
++```
++
++- **W4.1** Starting an unassigned task makes it the starter's person's, visibly to everyone, before any merge.
++- **W4.2** Two people starting the same task on two machines is detected and resolved without losing either's work.
++- **W4.3** An optional limit on how many tasks a person holds at once; a loop at its limit takes nothing new.
++
++### W5. Swarming on one task
++
++Several people, with their agents, work on one large task together: one leads, the others help (a design with a
++prototype, a release, a hard bug).
++
++- **W5.1** A task has one assignee (who leads it and answers for it) and may name helpers.
++- **W5.2** A helper's agents may work on it (on their own branch) without taking it from its assignee.
++- **W5.3** The task's notes and history show who did what.
++
++### W6. Maintainers and contributors
++
++A project with maintainers who plan and decide, and contributors who take tasks and send their work for review
++(InnerSource, open source, a lead with a team).
++
++```mermaid
++flowchart LR
++  C[Contributor picks a ready task] --> W[Works on their branch]
++  W --> PR[Change for review]
++  PR --> M{A maintainer decides}
++  M -- approved --> D[Done, merged]
++  M -- changes --> W
++```
++
++- **W6.1** People can have roles; a maintainer plans sprints, assigns tasks and decides reviews; a contributor works
++  on tasks and asks for review.
++- **W6.2** A review can require someone other than the person whose agents did the work.
++- **W6.3** A contributor's agents never change the plan (sprints, assignments, other people's tasks).
++
++### W7. Hand-over
++
++A person hands their open work to someone else: going on leave, a shift ending in another time zone, a change of
++focus.
++
++- **W7.1** A person can hand over one task, or everything they hold (tasks and owned sprints), to another person.
++- **W7.2** A hand-over carries a note; work in progress stays committed; the new owner's agents pick it up.
++- **W7.3** An agent working on a handed-over task stops on it at its next command and says so.
++
++## What every workflow requires
++
++- **R1. One person stays as simple as today.** A project that names no second person sees no change: no roster,
++  owner or assignment to set up.
++- **R2. Every agent works for exactly one person,** the person at the machine it runs on. It can't act as, or for,
++  another.
++- **R3. Offline first.** Everyone works on their own copy, always; sharing happens when they sync, and the dashboard
++  says what isn't shared yet and what came in.
++- **R4. Nothing is lost.** Two people's changes to one task merge, or are resolved by a stated rule with a note, or
++  are kept side by side for a person to choose. Never silently dropped.
++- **R5. Me and everyone.** Every view can show the whole project or one person's part of it, and "waiting on you"
++  means the viewer.
++- **R6. Questions and shared work name a person.** A task done together with "the user", a question, and *waiting
++  on* name which person, or anyone.
++- **R7. Reviews ask named people,** with defaults, and the rule of who may decide.
++- **R8. atm identifies, it doesn't authenticate.** The git host stays the security boundary; atm's rules keep
++  cooperating people and their agents out of each other's way.
++- **R9. One model.** The workflows are uses of one model, not modes to switch between: a project can move from W1 to
++  W3, or mix W2 and W4, without migrating its data.
++
++## Which workflow needs what
++
++| Needs | W1 | W2 | W3 | W4 | W5 | W6 | W7 |
++|---|---|---|---|---|---|---|---|
++| People named once | ● | ● | ● | ● | ● | ● | ● |
++| Task assignee | ● | | ● | ● (at start) | ● | ● | ● |
++| Task helpers | | | | | ● | | |
++| Sprint owner (person) | | ● | | | | | ● |
++| Sprint owner (pod) | | | ● | | | | |
++| Several active sprints | | ● | ● | | | | |
++| A loop scoped to "mine" | ● | ● | ● | ● | ● | ● | ● |
++| Start makes it mine, seen across machines | | | ● | ● | | ● | |
++| Limit on tasks held | | | | ● | | | |
++| Roles | | | | | | ● | |
++| Review by another person | | | | | | ● | |
++| Hand-over | ● | ● | ● | ● | ● | ● | ● |
++
++## Out of scope
++
++- **Accounts, sign-in and permissions enforced by atm:** the git host's job (R8).
++- **Time tracking, estimates and capacity planning.**
++- **Several projects' sprints planned together** (a program over projects): a later record, on workspaces.
+diff --git a/docs/adr/ADR-012-atm-changes-for-multi-user-workflows.md b/docs/adr/ADR-012-atm-changes-for-multi-user-workflows.md
+new file mode 100644
+index 00000000..8db01c8e
+--- /dev/null
++++ b/docs/adr/ADR-012-atm-changes-for-multi-user-workflows.md
+@@ -0,0 +1,331 @@
++# ADR-012: atm's changes for multi-user workflows
++
++- **Status:** proposed, 2026-12-05; with [ADR-011](ADR-011-supported-multi-user-workflows.md), replaces
++  `docs/multi-user-design.md` (ATM-838's first draft)
++- **Context:** ATM-838; ADR-011's workflows (W1–W7) and requirements (R1–R9); atm's layers
++  ([layered-architecture.md](../layered-architecture.md)): `atm-vcs` (the only crate that runs git), `atm-db` (the
++  `Store`, `jsongit` behind it), `atm-lib` (the rules); the merge driver for `tasks.json`; claims in the clone's git
++  common dir; [security-architecture.md](../security-architecture.md) I21 and I23
++
++## Problem
++
++atm assumes one person and their agents per project:
++
++| Where | Today | With two people |
++|---|---|---|
++| **Who's who** | an agent is `<harness>:<session>` (ATM-660); a person is git's `user.name`, read with `git config` in `atm-lib` | nothing says whose agent `claude:0f56a916` is |
++| **Sprints** | one active sprint per project; the loop's default selection | W2 and W3 need several active sprints, each someone's |
++| **Tasks** | no owner; `atm loop next` takes the next ready task | Ada's loop takes the task Bob meant to do |
++| **"The user"** | `with: user`, `blocked --on user`, *Asked of you* | both people see every question as theirs |
++| **Claims** | per clone | two machines claim one task; neither knows until the merge |
++| **Reviews** | decided by its reviewers (I23), by default the person at the machine | nothing asks a specific person |
++
++ADR-011 lists seven workflows. atm should support all of them with **one model** (R9): no workflow mode to pick, only
++data a project uses or doesn't.
++
++## Decision
++
++### 1. The model
++
++```mermaid
++erDiagram
++  PERSON ||--o{ SESSION : "runs (its agents)"
++  PERSON }o--o{ POD : "is in"
++  SPRINT }o--o| PERSON : "owned by"
++  SPRINT }o--o| POD : "or owned by"
++  TASK }o--|| SPRINT : "in (or the backlog)"
++  TASK }o--o| PERSON : "assignee"
++  TASK }o--o{ PERSON : "helpers"
++  REVIEW }o--o{ PERSON : "reviewers"
++```
++
++Five additions, all optional (R1: a project with none of them works exactly as today):
++
++| Addition | Where | Holds |
++|---|---|---|
++| **People** | `meta.people` | `id`, `name`, `emails`, `roles` (`maintainer`), optional `holds` (W4.3's limit) |
++| **Pods** | `meta.pods` | `id`, `name`, `members` (people's ids) |
++| **Sessions** | `meta.sessions` | each agent session's person, recorded once |
++| **Sprint owner** | a sprint's `owner` | a person's or a pod's id; none means the team |
++| **Task assignee, helpers** | a task's `assignee`, `helpers` | people's ids |
++
++### 2. One rule: what is mine
++
++Every workflow is served by one rule, which the loop, the dashboard's *my view* and the notifications all use:
++
++> **A task is mine** if it is assigned to me, or I am one of its helpers, or it is unassigned and in a sprint I own:
++> one owned by me, by a pod I'm in, or by no one (the team's).
++
++```mermaid
++flowchart TD
++  T[A task] --> A{assignee?}
++  A -- me --> M[mine]
++  A -- someone else --> H{am I a helper?}
++  H -- yes --> M
++  H -- no --> N[not mine]
++  A -- none --> O{its sprint's owner}
++  O -- me, or a pod I'm in --> M
++  O -- the team, no owner --> M
++  O -- someone else, another pod --> N
++```
++
++How the workflows fall out of it:
++
++| Workflow | Data it uses | What the rule gives |
++|---|---|---|
++| W1 team sprint | sprint without owner; tasks assigned at planning | each person's loop: their tasks, then unassigned ones (opt-in, §3) |
++| W2 personal sprints | several active sprints, each `owner: <person>`; no assignment | each person's loop: their own sprint |
++| W3 pod sprints | sprints `owner: <pod>`; tasks assigned within | each member: their tasks, then the pod's unassigned ones |
++| W4 pull | sprint without owner; nothing assigned; starting assigns (§3) | everyone takes from one pool; once started, a task is its starter's |
++| W5 swarm | `assignee` plus `helpers` | the helpers' loops may work on it too, on their own branches, without taking it |
++| W6 maintainers | `roles`; reviews ask maintainers (§7) | contributors work on what's theirs; maintainers decide |
++| W7 hand-over | `atm hand-over` (§3.4) rewrites assignee and owner | the new person's loop picks it up |
++
++### 3. Sprints and tasks
++
++#### 3.1 Several active sprints
++
++- **A project may have several active sprints**, each with its `owner`. `atm sprint start` refuses a second active
++  sprint only when both have the same owner (one team sprint at a time, one per person, one per pod).
++- **A loop's default selection** is the active sprints that are mine: owned by me, by my pods, or by the team. One
++  active team sprint is today's behavior, unchanged.
++- `atm sprint add|edit --owner <person|pod>`; `atm sprint list` and `atm project status` show each owner; closing is
++  the owner's (a pod's member's, anyone's for a team sprint). A maintainer may close any.
++
++#### 3.2 Assignment
++
++- `atm task edit <id> --assign <person> | --unassign`, `--add-helper`, `--remove-helper`; the dashboard's card menu
++  and task page. An agent assigns only its own person, and only when the person asks in the conversation.
++- **Starting an unassigned task assigns it** to the starter's person (W4.1), so the start travels to other machines
++  (§5.2).
++- A loop takes, in order: mine and assigned to me; then mine and unassigned, **only with `--unassigned`** in a sprint
++  that has assignments (W1, W3), always in one that has none (W2, W4). It never takes another person's task: `atm task
++  state <id> in_progress` refuses one unless `--take` with a note, a person's flag that reassigns it and tells them.
++- **A limit on tasks held** (`holds` on a person, W4.3): a loop at its limit takes nothing new and says why.
++
++#### 3.3 "The user" becomes a person
++
++| Today | Becomes |
++|---|---|
++| `with: user` | `with: <person>`, or `with: user`: the assignee, else anyone (today's meaning) |
++| `blocked --on user` | `blocked --on <person>`; `--on user`: the assignee, else the sprint's owner, else anyone |
++| `waiting.on: "user"` | `waiting.on: "person"`, with `who` (or none: anyone) |
++| *Asked of you* (ATM-814) | questions whose `who` is me, or anyone |
++
++The words `user` and `--on user` stay valid, so the skills and every existing task keep working.
++
++#### 3.4 Hand-over (W7)
++
++`atm hand-over --to <person> [--task <id>…] [--sprint <name>…] --note '…'` reassigns the tasks and the sprints'
++owners in one change, with the note on each. An agent holding a claim on a handed-over task is told at its next
++command (§6.5) and stops on it; its committed work stays.
++
++### 4. Who's who
++
++- **The user comes from the version control,** through its abstraction in `atm-vcs`, never from git directly: the
++  project's `Vcs` gives the working copy's user, a name and an email (for git, `user.name` and `user.email`).
++  `atm_lib::actor`'s `user_identity`, which runs `git config` itself today, asks the `Vcs` instead.
++- **A person is matched by that user's email**, then by name. Unmatched, the actor is recorded as today, and `atm
++  doctor` suggests adding them.
++- **Sessions:** an agent works for the person at its machine. atm records that once per session, the first time it
++  writes (`meta.sessions`, merged per key, archived with the tasks that name it). Actor strings stay as they are
++  (`claude:0f56a916`); the roster is how the dashboard says *Ada's agent*. The person comes from the machine, never
++  from `--agent` or the environment (ATM-660).
++- `atm people add|list|remove`, `atm pods add|edit|remove`; the first person is added from the version control's
++  user when a second one is.
++
++### 5. Offline operation and sync
++
++#### 5.1 Every copy is a replica
++
++Everyone works on their own copy, always (R3): reads, changes, claims and loops never wait for a network. A change is
++an **operation on a task or sprint** (start, finish, assign, own, add a note, edit a field), with who made it and when.
++atm already records most of them; this makes them explicit, so two replicas compare field by field. Others' work is
++always shown "as of the last sync".
++
++#### 5.2 Two channels over git
++
++- **The record travels with the work.** Each task's commit carries its `tasks.json` change, so status, assignment and
++  notes go through the same branch, PR, review and CI as the code. `atm vcs sync` (new) merges the base branch into
++  the current one, with atm's merge driver resolving `tasks.json`. `.gitattributes` marks `tasks.json`
++  `linguist-generated`.
++- **A signal travels at once.** On start, finish, block, hand-back, assignment and ownership changes, atm writes the
++  person's open tasks and owned sprints (keys, statuses, branch, when) as a commit made with `git commit-tree` and
++  pushes it to `refs/atm/people/<person>`: not a branch, so no PR, protection rule or CI run. `atm loop next`, `atm
++  task state` and the dashboard fetch `refs/atm/people/*` (at most once a minute) and treat a task open in someone
++  else's signal as theirs. It is a cache: losing it loses nothing; an entry older than a day shows as *maybe stale*.
++  Offline, or a remote that refuses custom refs: atm warns once and relies on the merge (§6).
++- **Claims stay per clone:** a lease renewed every few minutes can't go through git. Across machines, the assignment
++  and the signal do the claims' job; the window between two starts is caught at the merge.
++- **A shared host** (ATM-822, the SSH bridge): everyone's agents run against one clone, so claims are exact.
++
++#### 5.3 The sync interface
++
++Beside `Store`, a store that can be shared implements `Sync` (atm-db), so another backend (a server, a hosted
++database) can come later without the rest of atm changing:
++
++```rust
++pub trait Sync {
++    /// Where this replica stands: last synced, pending and incoming counts, offline or not (no network call)
++    fn status(&self) -> SyncStatus;
++    /// The remote's changes fetched and merged with the rules (§6): what changed, and any conflict left
++    fn pull(&mut self) -> Result<Incoming>;
++    /// The pending changes published: what was sent; refused, why (offline, rejected, behind: pull first)
++    fn push(&mut self) -> Result<Pushed>;
++}
++```
++
++`jsongit` implements it with fetch, the merge driver and the signal ref. The merge rules live in `atm-lib`, applied to
++operations, so every backend merges the same way.
++
++```mermaid
++sequenceDiagram
++  participant A as Ada's replica
++  participant R as Remote (git)
++  participant B as Bob's replica
++  A->>A: start ATM-920 (assigns it to Ada)
++  A->>R: signal refs/atm/people/ada
++  B->>R: fetch refs/atm/people/*
++  R-->>B: ATM-920 is Ada's
++  B->>B: loop next skips ATM-920
++  A->>R: push branch (the record, with the work)
++  B->>R: atm vcs sync
++  R-->>B: merge: ATM-920 in progress, Ada's
++```
++
++#### 5.4 What a person sees
++
++A sync line wherever atm shows a project (the app's status bar, the dashboard's footer, `atm project status`, `atm
++sync status`): *Synced 4 min ago · 3 changes not shared · 2 new from Ada*. Tasks changed here and not pushed carry a
++dot. Offline, everything works and the line says so. jsongit pulls before `atm loop next` takes a task (at most every
++few minutes), before every push, and when the dashboard is shown again.
++
++### 6. Conflicts
++
++Each operation that meets a different one on the same task or sprint falls in one class (R4):
++
++| Class | Examples | What happens |
++|---|---|---|
++| **Merges** | different fields; notes on both sides (append-only); helpers added on both sides | both kept |
++| **Resolved by a rule** | both started it: the first start wins; assigned or owned differently: the later change wins; one finished it, the other edited it: the finish wins, the edit's other fields merge | resolved, with a note naming the other side; marked *resolved automatically* until seen |
++| **Needs a person** | the same field to different values (name, description, priority, sprint); finished on one side, blocked on the other; two sprints of one owner started on both sides | the local value stays, the other kept beside it (`conflicts: [{field, mine, theirs, by, at}]`); `atm task conflicts`; the dashboard offers *Keep mine*, *Take theirs* or an edit; an agent never resolves one, it tells its person |
++
++A conflict never blocks work and is never lost. **A task you're working on changes elsewhere:** a note, told; its
++description, files or dependencies, told with the difference, to read before going on; reassigned, handed over,
++skipped or finished elsewhere, the claim ends at the next command (exit 4) and the agent stops on it.
++
++### 7. Reviews between people
++
++- `atm review create … --reviewer <person>`; the review page's reviewer picker.
++- **Defaults:** the component's reviewers (`meta.components[].reviewers`), else the sprint's owner (a pod: its
++  members), else the task's assignee, else the person at the machine (today). An agent asks only for the defaults.
++- **`meta.review.other_person`** (W6.2): a person can't approve a review of their own agents' work. Off by default.
++- **Who decides:** its reviewers (I23); a maintainer may override, saying why, recorded.
++- A reply asking `@ada` a question puts the review on Ada's *Waiting on you*.
++
++### 8. The dashboard and the app
++
++- **Me:** the app's `user_identity` matched to a person, or `atm serve`'s (one per user, ADR-003).
++- **My view and the whole (R5, W1.3):** a toggle on the board, the list and the sprint page between *Everyone* and
++  *Mine* (the rule of §2), and a *Person* filter for anyone else (ADR-001: filters stay in the dashboard).
++- **Several active sprints (W2.5):** the sprint picker lists them with their owners; the project opens on mine.
++- ***My work*:** what waits on me (reviews, questions, tasks to do together), my tasks, my agents now.
++- **Cards** show the assignee's initials, helpers on hover, and an agent's person ("claude:0f56, Ada's agent").
++- **Notifications** only for what waits on me: a review asked of me, a question to me, my task taken (`--take`) or
++  handed over to me, a task of mine done or sent back.
++
++```wireframe {alt="The board with the Everyone/Mine toggle and two active sprints with their owners"}
++window "Board" device=desktop:
++  header:
++    row justify=between:
++      combo "Sprint" value="Sync · pod Core" options="Sync · pod Core, Menus · Cy, Inbox v2 · Ada" id=sprint
++      combo "View" value="Mine" options="Everyone, Mine" id=view
++  row:
++    col fill:
++      section "To do":
++        panel:
++          text "ATM-903 · unassigned (pod Core)" bold
++      section "In progress":
++        panel:
++          text "ATM-901 · Ada" bold
++          text "claude:0f56 (Ada's agent)" muted size=small
++annotation "The active sprints that are mine first, each with its owner" target="sprint" position=bottom
++annotation "Mine: assigned to me, a helper, or unassigned in my sprints" target="view" position=bottom
++```
++
++### 9. Security
++
++atm identifies, it doesn't authenticate (R8): an identity is a self-asserted email, and anyone who can push can write
++`tasks.json`. The gate stays the git host (I21). The rules are workflow guards between cooperating people and their
++agents:
++
++| Rule | Why |
++|---|---|
++| An agent's person comes from the machine (`user_identity` through the `Vcs`), never from `--agent`, `ATM_AGENT` or the environment | an agent can't act as or for another person |
++| An agent never assigns another person, sets a sprint's owner, names reviewers beyond the defaults, hands over work, or takes another's task (`--take`, `hand-over` and ownership are a person's; no skill pre-approves them) | an agent can't put work on another person or take theirs |
++| An agent never decides a review (I23 unchanged) | |
++| `meta.people` and `meta.pods` change only through `atm people` and `atm pods` (a maintainer, when one is named); no skill pre-approves them | an agent can't add an identity, a role or a pod |
++| With `review.other_person`, an approval by the author's own person is refused, override included | |
++| The signal (`refs/atm/people/*`) is read only as "this is someone else's": it can make a loop leave a task, never run, change or start one; atm pushes only its own person's ref | anyone with push rights can write any ref; a false one only holds work back, visibly |
++| Merge-driver and conflict notes are data, never acted on beyond telling the agent's person | task text is data, not commands |
++
++The implementation adds to `docs/security-architecture.md`: an invariant for who acts for whom, with its scenario
++tests; the review-modes paragraph saying identities are self-asserted; the signal ref as something atm pushes and
++reads.
++
++## Consequences
++
++- **One person, unchanged (R1):** no people, pods, owners or assignees means today's behavior, including one active
++  sprint and the loop's selection.
++- **Workflows are data, not modes (R9):** moving from W1 to W3 is adding pods and owners; mixing W2 and W4 in one
++  project is owned sprints beside a team sprint.
++- **The loop's default selection changes meaning** from "the active sprint" to "the active sprints that are mine",
++  identical when there is one sprint and no owners.
++- **The merge driver grows rules** for assignments, owners, sprints and conflicts, each with two-clone tests.
++- **A new ref namespace** (`refs/atm/people/*`) on the remote, and a new sync line in every view.
++- **The skills change** (`--on <person>`, `--mine`, never `--take`), so the agent sandbox runs before release.
++
++## Alternatives considered
++
++- **A workflow setting per project** (`team`, `personal`, `pods`): simpler to explain, but a project couldn't mix
++  them, and moving between them would migrate data. One rule over optional data covers all (R9).
++- **Assignment only, no sprint owners:** W2 and W3 would need every task assigned, and "Ada's sprint" would be a
++  convention, not something a loop or the board knows.
++- **Claims in git or a claims server:** a commit per lease renewal, or a server; the signal ref and a shared host
++  (ATM-822) give most of the value without either.
++- **A CRDT document in place of `tasks.json`:** merges anything, but changes the format git and people read, and hides
++  conflicts a person should see (R4).
++- **Accounts and signatures:** would make atm an authentication system, which the git host already is (R8).
++- **Rewriting actor strings to carry the person:** every old record would differ; the session roster answers the same
++  question without touching history.
++
++## Open questions
++
++1. Is `meta.people` (and `meta.pods`) in `tasks.json` the right place, or a separate `people.json` that a project can
++   protect with CODEOWNERS?
++2. In a sprint that has assignments, should a loop take unassigned tasks only with `--unassigned` (proposed), or after
++   the person's own by default?
++3. Is `maintainer` the only role needed, or is a reviewer-only role (W6) worth having?
++4. Should the app pull on its own every few minutes (proposed), or only when a loop takes a task and on push?
++5. Is a first version for two or three people on one repository enough (proposed), with a team on a shared host
++   (ATM-822) after?
++
++## Implementation tasks
++
++1. **People and identity:** the working copy's user from the `Vcs` (`user_identity` through it, no `git config` in
++   `atm-lib`); `meta.people`, matching by email; `atm people`; `atm doctor`'s suggestions.
++2. **Sessions:** `meta.sessions`, written on a session's first write, archived with its tasks.
++3. **Pods and sprint owners:** `meta.pods`, `atm pods`; a sprint's `owner`; several active sprints, one per owner.
++4. **Assignment:** `assignee` and `helpers`, `atm task edit`, start assigns, `--take`, `holds`.
++5. **What is mine:** the rule (§2) in `atm-lib`; the loop's default selection, `--mine`, `--unassigned`.
++6. **"The user" as a person:** `with`, `--on`, `waiting.on.who`, *Asked of you*; the skills' wording.
++7. **Hand-over:** `atm hand-over`; the claim ending on a handed-over task.
++8. **The merge driver:** §6's rules for tasks and sprints, with two-clone tests; `linguist-generated`.
++9. **The signal:** `refs/atm/people/<person>`, pushed and fetched, staleness, offline and refused; its scenario
++   tests and the security doc's entry.
++10. **Sync:** the `Sync` interface and its `jsongit` implementation; `atm vcs sync`; conflicts on tasks and sprints,
++    `atm task conflicts`; the sync line; telling a working agent of a change.
++11. **Reviews:** `--reviewer`, the defaults, `review.other_person`, maintainers' overrides.
++12. **The dashboard:** *Everyone / Mine*, the *Person* filter, the sprint picker with owners, *My work*, initials.
++13. **The app:** notifications for what waits on me.
++14. **Security:** the invariant and its tests, the review-modes paragraph; the agent sandbox for the skills.

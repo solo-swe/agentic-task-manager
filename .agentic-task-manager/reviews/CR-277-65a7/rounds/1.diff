@@ -1,0 +1,949 @@
+diff --git a/app/src-tauri/build.rs b/app/src-tauri/build.rs
+index ca998f89..11d1db2d 100644
+--- a/app/src-tauri/build.rs
++++ b/app/src-tauri/build.rs
+@@ -148,7 +148,8 @@ fn compmd_version() -> Option<String> {
+ }
+ 
+ /// What the app serves on its `atm:` scheme (`src/assets.rs`, ADR-006): `CompMD`'s processor and sandbox for the
+-/// page, `compmd.js` and its `WebAssembly`, at the paths `atm serve` gives them. Not the sandbox's frames or the
++/// page, `compmd.js` and its `WebAssembly` (the processor's, and `@compmd/host`'s, which resolving registry packs
++/// loads, ATM-897), at the paths `atm serve` gives them. Not the sandbox's frames or the
+ /// packs' modules: `CompMD`'s plugin serves those, from the bundle `bundle()` embeds. Written to
+ /// `OUT_DIR/atm_assets.rs` as `ATM_ASSETS`.
+ ///
+@@ -162,7 +163,11 @@ fn embed_assets() {
+     for version in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+         let name = version.file_name().to_string_lossy().into_owned();
+         let dir = version.path();
+-        for file in ["compmd.js", "compmd_wasm_bg.wasm"] {
++        for file in [
++            "compmd.js",
++            "compmd_wasm_bg.wasm",
++            "compmd_host_wasm_bg.wasm",
++        ] {
+             if dir.join(file).is_file() {
+                 println!("cargo:rerun-if-changed={}", dir.join(file).display());
+                 found.push((format!("assets/compmd/{name}/{file}"), dir.join(file)));
+diff --git a/app/src-tauri/src/tests.rs b/app/src-tauri/src/tests.rs
+index 35d4ede3..e41edd4b 100644
+--- a/app/src-tauri/src/tests.rs
++++ b/app/src-tauri/src/tests.rs
+@@ -70,6 +70,8 @@ const COMPMD_ORIGINS: &str = "compmd://localhost http://compmd.localhost";
+ /// the frames' folder, whose Shiki and Temml a host-mode page loads; each in both forms
+ const SCRIPT_FOLDERS: &str = "atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/ \
+                                   compmd://localhost/frames/ http://compmd.localhost/frames/";
++/// `CompMD`'s registry proxy on its plugin's scheme (ATM-897), each form: the page fetches packs there, never scripts
++const REGISTRY_FOLDERS: &str = "compmd://localhost/registry/ http://compmd.localhost/registry/";
+ 
+ /// I26 (T-461): the window's CSP is the dashboard server's (I13): no remote, inline or evaluated script, frames only
+ /// `CompMD`'s, images the app's own, `data:` and a document's from the web (`CompMD`'s image gate decides which show),
+@@ -89,10 +91,20 @@ fn the_windows_csp_is_strict() {
+     assert_eq!(csp["frame-src"], json!(COMPMD_ORIGINS));
+     // As atm serve's page (atm-common's page_csp)
+     assert_eq!(csp["img-src"], json!("'self' data: blob: https: http:"));
+-    // Tauri's IPC, CompMD fetching its WebAssembly, the page fetching the packs' modules, the frames' libraries
++    // Tauri's IPC, CompMD fetching its WebAssembly, the page fetching the packs' modules, the frames' libraries, and
++    // the packs a document imports that atm doesn't bundle, through CompMD's registry proxy on its scheme (ATM-897):
++    // fetched and checked, never a script source
+     assert_eq!(
+         csp["connect-src"],
+-        json!(format!("ipc: http://ipc.localhost {SCRIPT_FOLDERS}"))
++        json!(format!(
++            "ipc: http://ipc.localhost {SCRIPT_FOLDERS} {REGISTRY_FOLDERS}"
++        ))
++    );
++    assert!(
++        !csp["script-src"]
++            .as_str()
++            .unwrap_or_default()
++            .contains("registry")
+     );
+     // Back (T-503): CompMD's frames come from its own scheme, so the window's policy no longer reaches them
+     assert_eq!(csp["frame-ancestors"], json!("'none'"));
+@@ -189,13 +201,14 @@ fn the_pages_compmd_files_come_from_atms_scheme_as_atm_serve_sends_them() {
+             assert_eq!(sent, value.as_str(), "{file}: {name}");
+         }
+     }
+-    assert!(served >= 2, "compmd.js and its WebAssembly");
+-    // Those two alone: the packs' modules are in CompMD's bundle, which its plugin serves
++    assert!(served >= 3, "compmd.js and its two WebAssembly files");
++    // Those alone: the packs' modules are in CompMD's bundle, which its plugin serves
+     let embedded: Vec<&str> = ATM_ASSETS.iter().map(|(path, _)| *path).collect();
+     assert_eq!(
+         embedded,
+         [
+             format!("assets/compmd/{compmd}/compmd.js"),
++            format!("assets/compmd/{compmd}/compmd_host_wasm_bg.wasm"),
+             format!("assets/compmd/{compmd}/compmd_wasm_bg.wasm")
+         ]
+     );
+diff --git a/app/src-tauri/tauri.conf.json b/app/src-tauri/tauri.conf.json
+index c248b3e8..e7f939ce 100644
+--- a/app/src-tauri/tauri.conf.json
++++ b/app/src-tauri/tauri.conf.json
+@@ -30,7 +30,7 @@
+         "frame-src": "compmd://localhost http://compmd.localhost",
+         "style-src": "'unsafe-inline'",
+         "img-src": "'self' data: blob: https: http:",
+-        "connect-src": "ipc: http://ipc.localhost atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/ compmd://localhost/frames/ http://compmd.localhost/frames/",
++        "connect-src": "ipc: http://ipc.localhost atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/ compmd://localhost/frames/ http://compmd.localhost/frames/ compmd://localhost/registry/ http://compmd.localhost/registry/",
+         "base-uri": "'none'",
+         "form-action": "'none'",
+         "frame-ancestors": "'none'"
+@@ -41,7 +41,7 @@
+         "frame-src": "compmd://localhost http://compmd.localhost",
+         "style-src": "'unsafe-inline'",
+         "img-src": "'self' data: blob: https: http:",
+-        "connect-src": "ipc: http://ipc.localhost atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/ compmd://localhost/frames/ http://compmd.localhost/frames/ ws://127.0.0.1:1430/__tauri_cli",
++        "connect-src": "ipc: http://ipc.localhost atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/ compmd://localhost/frames/ http://compmd.localhost/frames/ compmd://localhost/registry/ http://compmd.localhost/registry/ ws://127.0.0.1:1430/__tauri_cli",
+         "base-uri": "'none'",
+         "form-action": "'none'",
+         "frame-ancestors": "'none'"
+diff --git a/crates/atm-api/Cargo.toml b/crates/atm-api/Cargo.toml
+index 40665817..c2f3df8f 100644
+--- a/crates/atm-api/Cargo.toml
++++ b/crates/atm-api/Cargo.toml
+@@ -11,11 +11,17 @@ publish.workspace = true
+ atm-common.workspace = true
+ atm-lib.workspace = true
+ axum.workspace = true
+-compmd-host.workspace = true
++# `client`: the registry proxy (`registry::Proxy`) for the packs a document imports that atm doesn't bundle (ATM-897),
++# as CompMD's Tauri plugin has it in the app
++compmd-host = { workspace = true, features = ["client"] }
+ tokio.workspace = true
+ serde_json.workspace = true
+ # The session token the review write routes ask for (ATM-572): random, from the system's source (v4)
+ uuid = { workspace = true, features = ["v4"] }
+ 
++[dev-dependencies]
++# CompMD's registry on the machine, for the proxy route's tests
++compmd-host = { workspace = true, features = ["client", "local-registry"] }
++
+ [lints]
+ workspace = true
+diff --git a/crates/atm-api/src/assets.rs b/crates/atm-api/src/assets.rs
+index 1add514d..98640f3b 100644
+--- a/crates/atm-api/src/assets.rs
++++ b/crates/atm-api/src/assets.rs
+@@ -74,6 +74,75 @@ fn bundle() -> Option<&'static compmd_host::Bundle> {
+         .as_ref()
+ }
+ 
++/// Where the registry proxy is under the bundle, as `CompMD`'s plugin serves it on its scheme.
++const REGISTRY: &str = "registry/";
++
++/// How long one request to a registry may take, its body read whole (the plugin's).
++const REGISTRY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
++
++/// The proxy of the registries the bundle's configuration fetches through the host (`fetch: "host"`), built once as
++/// `CompMD`'s Tauri plugin builds it; none when the configuration names no registry.
++fn proxy() -> Option<&'static compmd_host::registry::Proxy> {
++    static PROXY: OnceLock<Option<compmd_host::registry::Proxy>> = OnceLock::new();
++    PROXY
++        .get_or_init(|| {
++            let manifest = bundle()?.manifest();
++            if manifest.fetch != compmd_host::FetchedBy::Host || manifest.registries.is_empty() {
++                return None;
++            }
++            let options = compmd_host::registry::Options {
++                max_pack_size: manifest
++                    .max_pack_size
++                    .unwrap_or(compmd_host::registry::DEFAULT_MAX_PACK_SIZE),
++                ..compmd_host::registry::Options::new(manifest.registries.clone())
++            };
++            Some(compmd_host::registry::Proxy::new(
++                options,
++                compmd_host::registry::Client::new(REGISTRY_TIMEOUT),
++            ))
++        })
++        .as_ref()
++}
++
++/// What follows the registry proxy's base in `path` (under `/assets/`), if it is a proxy path.
++#[must_use]
++pub fn registry_path(path: &str) -> Option<&str> {
++    path.strip_prefix("compmd/")?
++        .strip_prefix(COMPMD_VERSION)?
++        .strip_prefix("/compmd/")?
++        .strip_prefix(REGISTRY)
++}
++
++/// The registry proxy's answer to a `GET` of `rest` (after its base, `http://<host>/assets/compmd/<version>/compmd/
++/// registry/`): a pack's metadata with its tarballs' URLs its own, or a tarball, from the configured registries only,
++/// with nothing of the reader's request passed on (`compmd-host`'s `Proxy`). It blocks on the registry: call it off
++/// the server's async threads. A 404 without registries; every answer with [`with_policy`].
++pub fn serve_registry(rest: &str, host: &str, method: &Method) -> Response {
++    registry_answer(proxy(), rest, host, method)
++}
++
++/// [`serve_registry`]'s answer with `proxy`, the bundle's (tests give their own).
++fn registry_answer(
++    proxy: Option<&compmd_host::registry::Proxy>,
++    rest: &str,
++    host: &str,
++    method: &Method,
++) -> Response {
++    let answer = match proxy {
++        Some(_) if method != Method::GET && method != Method::HEAD => {
++            send_error(StatusCode::METHOD_NOT_ALLOWED, "only GET and HEAD")
++        }
++        Some(proxy) => proxy
++            .answer(
++                rest,
++                &format!("http://{host}{PREFIX}compmd/{COMPMD_VERSION}/compmd/{REGISTRY}"),
++            )
++            .map(axum::body::Body::from),
++        None => send_error(StatusCode::NOT_FOUND, "no registry is configured"),
++    };
++    with_policy(answer)
++}
++
+ /// A file of `CompMD`'s bundle, `compmd/<version>/compmd/<rest>`: answered by `compmd-host`'s `respond`, the serving
+ /// contract (`frames/<hash>/…` and `packs/<place>`, `GET` only, each refusal saying why, the headers that sandbox
+ /// them, cached for good as their paths name their content), as `CompMD`'s plugin answers it in the app.
+@@ -148,6 +217,129 @@ fn serve_asset(path: &str, method: &Method, request: &HeaderMap) -> Response {
+ mod tests {
+     use super::find;
+ 
++    mod registry {
++        use axum::body::to_bytes;
++        use axum::http::{Method, StatusCode};
++        use compmd_host::registry::{Client, LocalRegistry, Options, Proxy, ServedPack};
++
++        use super::super::{COMPMD_VERSION, registry_answer, registry_path};
++
++        const HOST: &str = "localhost:8765";
++
++        /// A proxy of `registry` for every scope, as the bundle's `"*"` configures it
++        fn proxy_of(registry: &LocalRegistry) -> Proxy {
++            let registries = [("*".to_owned(), registry.url().to_owned())].into();
++            Proxy::new(
++                Options::new(registries),
++                Client::new(std::time::Duration::from_secs(5)),
++            )
++        }
++
++        async fn bytes(response: axum::response::Response) -> Vec<u8> {
++            to_bytes(response.into_body(), usize::MAX)
++                .await
++                .unwrap()
++                .to_vec()
++        }
++
++        async fn body(response: axum::response::Response) -> String {
++            String::from_utf8(bytes(response).await).unwrap()
++        }
++
++        #[test]
++        fn only_the_bundles_registry_folder_is_the_proxy() {
++            let base = format!("compmd/{COMPMD_VERSION}/compmd/registry/");
++            assert_eq!(
++                registry_path(&format!("{base}@kit%2fbadge")),
++                Some("@kit%2fbadge")
++            );
++            assert_eq!(
++                registry_path(&format!("{base}-/tarball/@kit/badge/1.0.0")),
++                Some("-/tarball/@kit/badge/1.0.0")
++            );
++            for path in [
++                format!("compmd/{COMPMD_VERSION}/compmd/frames/x"),
++                "compmd/0.0.0/compmd/registry/@kit%2fbadge".to_owned(),
++                "compmd/registry/@kit%2fbadge".to_owned(),
++                format!("compmd/{COMPMD_VERSION}/registry/@kit%2fbadge"),
++            ] {
++                assert_eq!(registry_path(&path), None, "{path}");
++            }
++        }
++
++        #[tokio::test]
++        async fn a_packs_metadata_comes_with_its_tarballs_on_the_proxy_and_the_tarball_through_it()
++        {
++            let registry = LocalRegistry::serve(&[ServedPack::new("@kit/badge").version(
++                "1.0.0",
++                &[("package.json", r#"{"name":"@kit/badge","version":"1.0.0"}"#)],
++            )])
++            .unwrap();
++            let proxy = proxy_of(&registry);
++            let metadata = registry_answer(Some(&proxy), "@kit%2fbadge", HOST, &Method::GET);
++            assert_eq!(metadata.status(), StatusCode::OK);
++            // Readable from the frames and the page, never sniffed: the assets' policy
++            assert_eq!(metadata.headers()["access-control-allow-origin"], "*");
++            assert_eq!(metadata.headers()["x-content-type-options"], "nosniff");
++            let text = body(metadata).await;
++            let tarball = format!(
++                "http://{HOST}/assets/compmd/{COMPMD_VERSION}/compmd/registry/-/tarball/@kit/badge/1.0.0"
++            );
++            assert!(text.contains(&tarball), "{text}");
++            assert!(
++                !text.contains(registry.url()),
++                "the registry's own URLs never reach the page: {text}"
++            );
++            let tgz = registry_answer(
++                Some(&proxy),
++                "-/tarball/@kit/badge/1.0.0",
++                HOST,
++                &Method::GET,
++            );
++            assert_eq!(tgz.status(), StatusCode::OK);
++            // The registry's own tarball, gzipped as npm publishes one
++            assert_eq!(bytes(tgz).await[..2], [0x1f, 0x8b]);
++        }
++
++        #[test]
++        fn a_pack_the_registry_hasnt_or_a_version_it_hasnt_is_not_found() {
++            let registry =
++                LocalRegistry::serve(&[ServedPack::new("@kit/badge").version("1.0.0", &[])])
++                    .unwrap();
++            let proxy = proxy_of(&registry);
++            for asked in ["@kit%2fnone", "-/tarball/@kit/badge/9.9.9", "not a pack"] {
++                let answer = registry_answer(Some(&proxy), asked, HOST, &Method::GET);
++                assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{asked}");
++            }
++        }
++
++        #[test]
++        fn a_registry_that_cant_be_reached_is_a_bad_gateway() {
++            let registry = LocalRegistry::serve(&[]).unwrap();
++            let proxy = proxy_of(&registry);
++            drop(registry);
++            let answer = registry_answer(Some(&proxy), "@kit%2fbadge", HOST, &Method::GET);
++            assert_eq!(answer.status(), StatusCode::BAD_GATEWAY);
++        }
++
++        #[test]
++        fn without_registries_nothing_is_proxied_and_only_reads_are_answered() {
++            let none = registry_answer(None, "@kit%2fbadge", HOST, &Method::GET);
++            assert_eq!(none.status(), StatusCode::NOT_FOUND);
++            assert_eq!(none.headers()["x-content-type-options"], "nosniff");
++            let registry = LocalRegistry::serve(&[]).unwrap();
++            let proxy = proxy_of(&registry);
++            for method in [Method::POST, Method::PUT, Method::DELETE] {
++                let answer = registry_answer(Some(&proxy), "@kit%2fbadge", HOST, &method);
++                assert_eq!(answer.status(), StatusCode::METHOD_NOT_ALLOWED, "{method}");
++            }
++            assert!(
++                registry.asked().is_empty(),
++                "a refused request asks the registry nothing"
++            );
++        }
++    }
++
+     #[test]
+     fn only_plain_paths_to_embedded_files_are_served() {
+         let (served, _) = super::ASSETS
+diff --git a/crates/atm-api/src/lib.rs b/crates/atm-api/src/lib.rs
+index f5a5b591..9c23c4bd 100644
+--- a/crates/atm-api/src/lib.rs
++++ b/crates/atm-api/src/lib.rs
+@@ -329,6 +329,15 @@ async fn serve_request(State(served): State<Arc<Served>>, request: Request) -> R
+         );
+     }
+     if let Some(rest) = path.strip_prefix(assets::PREFIX) {
++        if let Some(asked) = assets::registry_path(rest) {
++            // The registry proxy (ATM-897) waits on the network: on a thread of its own
++            let (asked, host, method) = (asked.to_string(), host.clone(), method.clone());
++            return tokio::task::spawn_blocking(move || {
++                assets::serve_registry(&asked, &host, &method)
++            })
++            .await
++            .unwrap_or_else(|_| send_error(StatusCode::BAD_GATEWAY, "the registry proxy failed"));
++        }
+         return assets::serve(rest, request.method(), request.headers());
+     }
+     if path == APP_VERSION {
+diff --git a/crates/atm-common/src/dashboard.rs b/crates/atm-common/src/dashboard.rs
+index f29f9370..42f76e38 100644
+--- a/crates/atm-common/src/dashboard.rs
++++ b/crates/atm-common/src/dashboard.rs
+@@ -151,6 +151,7 @@ pub fn script_hashes(page: &[u8]) -> Vec<String> {
+ /// this server, and no page may frame it (docs/security-architecture.md I12–I13; `dashboard/tests/e2e/csp.mjs`
+ /// builds the same policy). A document's images load from wherever they are, the web's and the `blob:` URLs `CompMD`
+ /// shows the images it fetches as (ATM-896): `CompMD`'s image gate, not this policy, decides which show.
++#[must_use]
+ pub fn page_csp(hashes: &[String], origin: &str) -> String {
+     let assets = format!("{origin}{COMPMD_ASSETS}");
+     let mut scripts = hashes.to_vec();
+diff --git a/dashboard/compmd.config.json b/dashboard/compmd.config.json
+index a173b590..6464d89b 100644
+--- a/dashboard/compmd.config.json
++++ b/dashboard/compmd.config.json
+@@ -6,5 +6,5 @@
+     "@comp-markdown/card": { "version": "0.3.0", "ambient": true },
+     "@comp-markdown/columns": { "version": "0.3.0", "ambient": true }
+   },
+-  "imports": "listed"
++  "registries": { "*": "https://registry.npmjs.org/" }
+ }
+diff --git a/dashboard/compmd/entry.ts b/dashboard/compmd/entry.ts
+index 6bf57db5..f5aa8907 100644
+--- a/dashboard/compmd/entry.ts
++++ b/dashboard/compmd/entry.ts
+@@ -1,8 +1,10 @@
+ // The CompMD runtime the details panel loads from atm serve's asset folder (docs/compmd-rendering-design.md §2, §3c),
+ // built by vite.compmd.config.ts into dist/assets/compmd/<version>/: one module, with the processor's WebAssembly
+-// beside it, and @compmd/vite's `request` (the packs compmd.config.json lists, ambient, with their policy) and
+-// `sandbox` (where its frames and the packs' built modules are, with their hashes). Only what src/lib/compmd.ts uses
+-// (CompmdModule there).
++// beside it, and @compmd/vite's `request` (the packs compmd.config.json lists, ambient, with their policy), `sandbox`
++// (where its frames and the packs' built modules are, with their hashes) and `registry` (the registries a document's
++// other packs come from, through the host's proxy), with @compmd/registry's `resolvePacks`. Only what
++// src/lib/compmd.ts uses (CompmdModule there).
+ export { init, OpenDocument } from '@compmd/processor';
+ export { createSandbox } from '@compmd/sandbox';
+-export { request, sandbox } from 'virtual:compmd';
++export { defaultCache, resolvePacks } from '@compmd/registry';
++export { registry, request, sandbox } from 'virtual:compmd';
+diff --git a/dashboard/package.json b/dashboard/package.json
+index 9e1dc894..3ad0582e 100644
+--- a/dashboard/package.json
++++ b/dashboard/package.json
+@@ -47,6 +47,7 @@
+     "@comp-markdown/mermaid": "0.4.0",
+     "@comp-markdown/wireframe": "0.4.0",
+     "@compmd/processor": "0.16.0",
++    "@compmd/registry": "0.16.0",
+     "@compmd/render": "0.16.0",
+     "@compmd/sandbox": "0.16.0",
+     "@compmd/vite": "0.16.0",
+diff --git a/dashboard/pnpm-lock.yaml b/dashboard/pnpm-lock.yaml
+index fc5883b1..62553c84 100644
+--- a/dashboard/pnpm-lock.yaml
++++ b/dashboard/pnpm-lock.yaml
+@@ -185,6 +185,9 @@ importers:
+       '@compmd/processor':
+         specifier: 0.16.0
+         version: 0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
++      '@compmd/registry':
++        specifier: 0.16.0
++        version: 0.16.0(@compmd/processor@0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))
+       '@compmd/render':
+         specifier: 0.16.0
+         version: 0.16.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+diff --git a/dashboard/src/lib/compmd.ts b/dashboard/src/lib/compmd.ts
+index f87d1819..1d1bb8b4 100644
+--- a/dashboard/src/lib/compmd.ts
++++ b/dashboard/src/lib/compmd.ts
+@@ -222,7 +222,7 @@ export type ModulePlace = unknown;
+  * origin, or a URL, with its hash */
+ export type ModuleSource = (
+   place: ModulePlace,
+-) => { path: string; integrity: string } | { url: string; integrity: string } | undefined;
++) => { path: string; integrity: string } | { url: string; integrity: string } | { code: Blob } | undefined;
+ 
+ /**
+  * The sandbox's options, host mode: @compmd/vite's (`virtual:compmd`'s `sandbox`: the bundle's frames and packs'
+@@ -231,9 +231,50 @@ export type ModuleSource = (
+  * serves the bundle, `/assets/compmd/<version>/compmd/`, which the page gives.
+  */
+ export function sandboxOptions(compmd: Pick<CompmdModule, 'sandbox'>, app = inApp) {
++  // A registry pack's built module is the one its resolve fetched and checked; the bundle's otherwise
++  const modules: ModuleSource = (place) => fetchedModule(place) ?? compmd.sandbox.modules(place);
+   return app
+-    ? { ...compmd.sandbox, page: 'host' as const }
+-    : { ...compmd.sandbox, origin: compmdAssetUrl('compmd/'), page: 'host' as const };
++    ? { ...compmd.sandbox, modules, page: 'host' as const }
++    : { ...compmd.sandbox, modules, origin: compmdAssetUrl('compmd/'), page: 'host' as const };
++}
++
++/** What `resolvePacks` gave for a text (@compmd/registry): its request with the fetched releases, and their modules */
++type Resolved = { request: unknown; modules: (place: never) => { code: Blob } | undefined };
++
++/** Every resolve this page made, newest first: the sandbox is the page's one (ATM-646), and a module's place names
++ * its pack's version, so any of them answers for it. Kept to the last RESOLVES_KEPT. */
++const resolves: Resolved[] = [];
++const RESOLVES_KEPT = 50;
++
++/** A registry pack's module fetched by one of this page's resolves */
++function fetchedModule(place: ModulePlace) {
++  for (const resolved of resolves) {
++    const found = resolved.modules?.(place as never);
++    if (found) return found;
++  }
++  return undefined;
++}
++
++let cache: unknown = null;
++
++/**
++ * `request` with the packs its document imports that atm doesn't bundle, fetched from the registries the
++ * configuration names, through the host's proxy (@compmd/registry's `resolvePacks`, as @compmd/vite's README has a
++ * page do it). Without registries, or when resolving fails, the request as it was: the processor then reports the
++ * missing pack and its uses show their fallbacks.
++ */
++export async function withRegistryPacks<R>(compmd: CompmdModule, request: R): Promise<R> {
++  if (!compmd.registry) return request;
++  try {
++    cache ??= compmd.defaultCache();
++    const resolved = await compmd.resolvePacks(request, { ...compmd.registry, cache });
++    resolves.unshift(resolved);
++    resolves.length = Math.min(resolves.length, RESOLVES_KEPT);
++    return resolved.request as R;
++  } catch (e) {
++    console.warn('CompMD: a document’s packs could not be fetched:', e);
++    return request;
++  }
+ }
+ 
+ /** What the served module gives (dashboard/compmd/entry.ts) */
+@@ -245,6 +286,10 @@ export interface CompmdModule {
+     free(): void;
+   };
+   request: BaseRequest;
++  /** The registries a document's other packs come from, with who fetches and the size cap; none without registries */
++  registry?: Record<string, unknown>;
++  resolvePacks(request: unknown, options: Record<string, unknown>): Promise<Resolved>;
++  defaultCache(): unknown;
+   /** No `origin`: the bundle is built for a host that gives it (`out`), the page or CompMD's plugin */
+   sandbox: { origin?: string; frames: string; trusted?: Readonly<Record<string, unknown>>; modules: ModuleSource };
+   createSandbox(options: {
+@@ -282,8 +327,16 @@ export interface CompmdModule {
+   };
+ }
+ 
++/** What the processor is given for a text: a project's document's request (`path`), else a text's */
++export function textRequest(compmd: CompmdModule, text: string, task?: Task, path?: string, origins = false) {
++  return path
++    ? documentRequest(compmd.request, path, text)
++    : compmdRequest(compmd.request, text, task, undefined, undefined, origins);
++}
++
+ /** A text processed: its expanded tree, tied to the project (projectTree), and every component it names, as the
+- * processor gives them: the sandbox runs each at its trust level */
++ * processor gives them: the sandbox runs each at its trust level. `request`: the text's, with its registry packs
++ * already fetched (withRegistryPacks) */
+ export function processText(
+   compmd: CompmdModule,
+   text: string,
+@@ -291,10 +344,8 @@ export function processText(
+   path?: string,
+   links: ProjectLinks = {},
+   origins = false,
++  request: ReturnType<typeof textRequest> = textRequest(compmd, text, task, path, origins),
+ ) {
+-  const request = path
+-    ? documentRequest(compmd.request, path, text)
+-    : compmdRequest(compmd.request, text, task, undefined, undefined, origins);
+   const document = new compmd.OpenDocument(request);
+   try {
+     return { tree: projectTree(document.expanded, links), components: document.components };
+@@ -312,6 +363,10 @@ let loading: Promise<CompmdModule> | null = null;
+  * until it is reloaded (R2).
+  */
+ export function loadCompmd(importer: (url: string) => Promise<unknown> = (url) => import(/* @vite-ignore */ url)) {
++  // Where the bundle is, as a host that serves it writes it on the page (@compmd/sandbox's README): CompMD's plugin
++  // does in the app; under atm serve, its asset folder. The runtime reads it as it loads, for the registry proxy
++  // (`compmd/registry/`, ATM-897) as for the frames
++  if (!inApp) (globalThis as { __COMPMD__?: { origin: string } }).__COMPMD__ ??= { origin: compmdAssetUrl('compmd/') };
+   loading ??= importer(compmdAssetUrl('compmd.js')).then(async (module) => {
+     const compmd = module as CompmdModule;
+     await compmd.init();
+diff --git a/dashboard/src/lib/documents/CompMd.svelte b/dashboard/src/lib/documents/CompMd.svelte
+index df208928..54432084 100644
+--- a/dashboard/src/lib/documents/CompMd.svelte
++++ b/dashboard/src/lib/documents/CompMd.svelte
+@@ -9,6 +9,8 @@
+     loadCompmd,
+     processText,
+     safeDecode,
++    textRequest,
++    withRegistryPacks,
+     slug,
+     taskData,
+     taskOfHref,
+@@ -171,7 +173,13 @@
+     loadCompmd()
+       .then(async (compmd) => {
+         if (key !== rendered) return; // a newer text came in while CompMD loaded
+-        if (!paced) return draw(compmd, target);
++        // A project's document's packs that atm doesn't bundle, from the registries (ATM-897): fetched before its turn.
++        // Only a document imports: task text and comments get the dashboard's own frontmatter, so they skip the
++        // second pass resolving takes (a review renders hundreds of them)
++        const asked = textRequest(compmd, text, task, path, !!onlines);
++        const request = path ? await withRegistryPacks(compmd, asked) : asked;
++        if (key !== rendered) return;
++        if (!paced) return draw(compmd, target, request);
+         cancelTurn = takeTurn(
+           () => target,
+           () =>
+@@ -180,7 +188,7 @@
+               turnDone = done;
+               setTimeout(done, TURN_LIMIT_MS);
+               try {
+-                draw(compmd, target);
++                draw(compmd, target, request);
+               } catch (e) {
+                 fail(e);
+                 done();
+@@ -196,7 +204,7 @@
+       failed = true;
+     }
+ 
+-    function draw(compmd: CompmdModule, target: HTMLElement) {
++    function draw(compmd: CompmdModule, target: HTMLElement, request: ReturnType<typeof textRequest>) {
+       if (destroyed) {
+         turnDone?.();
+         turnDone = null;
+@@ -210,6 +218,7 @@
+         path,
+         { localImage, docLink, taskKnown: tasks?.known },
+         !!onlines,
++        request,
+       );
+       const tree = only ? blocksIn(processed.tree, only) : processed.tree;
+       const components = processed.components;
+diff --git a/dashboard/tests/e2e/documents.spec.ts b/dashboard/tests/e2e/documents.spec.ts
+index cfe33b2e..1091a42e 100644
+--- a/dashboard/tests/e2e/documents.spec.ts
++++ b/dashboard/tests/e2e/documents.spec.ts
+@@ -1,3 +1,5 @@
++import { createHash } from 'node:crypto';
++import { gzipSync } from 'node:zlib';
+ import type { Page } from '@playwright/test';
+ import { expect, openDashboard, openMenu, projectDocument, test, type TasksServer, follow, addressOf } from './helpers';
+ 
+@@ -959,6 +961,101 @@ test.describe('the document viewer: CompMD’s basics', () => {
+   });
+ });
+ 
++// ATM-897: a pack a document imports that atm doesn't bundle comes from the registry, through atm's proxy under the
++// bundle (`compmd/registry/`), which this test plays (atm-api's own tests cover the proxy itself)
++test.describe('the document viewer: packs from the registry', () => {
++  /** `files` as npm publishes a pack: a tar of them under `package/`, gzipped */
++  function tarball(files: Record<string, string>): Buffer {
++    const blocks: Buffer[] = [];
++    for (const [path, text] of Object.entries(files)) {
++      const content = Buffer.from(text);
++      const header = Buffer.alloc(512);
++      header.write(`package/${path}`, 0);
++      header.write('0000644\0', 100);
++      header.write('0000000\0', 108);
++      header.write('0000000\0', 116);
++      header.write(content.length.toString(8).padStart(11, '0') + '\0', 124);
++      header.write('00000000000\0', 136);
++      header.write('        ', 148);
++      header.write('0', 156);
++      header.write('ustar\0' + '00', 257);
++      const sum = header.reduce((total, byte) => total + byte, 0);
++      header.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
++      blocks.push(header, content, Buffer.alloc((512 - (content.length % 512)) % 512));
++    }
++    blocks.push(Buffer.alloc(1024));
++    return gzipSync(Buffer.concat(blocks));
++  }
++
++  const NOTE = {
++    'package.json': JSON.stringify({ name: '@e2e/note', version: '1.0.0', compmd: { document: './index.comp.md' } }),
++    'index.comp.md':
++      '---\nmd:\n  export:\n    pack: "@e2e/note"\n    version: "1.0.0"\n    names: [note]\n---\n\n' +
++      '```compmd component=note\ndoc: A note.\nslots:\n  default:\n    doc: What the note says.\n---\n' +
++      '**Note from the registry**\n\n{{md.slot}}\n```\n',
++  };
++  const DOC =
++    '---\nmd:\n  import:\n    - from: "@e2e/note@1"\n      names: [note]\n---\n# Quay\n\n::: note\nThe boats come in at dusk.\n::: /note\n';
++
++  /** atm's proxy, played: the pack's metadata with its tarball on the proxy, and the tarball; `asked` records it */
++  async function proxy(page: Page, answer: 'pack' | 'none' | 'down', asked: string[]) {
++    const tgz = tarball(NOTE);
++    const integrity = `sha512-${createHash('sha512').update(tgz).digest('base64')}`;
++    await page.route(/\/compmd\/registry\//, (route) => {
++      const url = route.request().url();
++      asked.push(url.slice(url.indexOf('/compmd/registry/') + '/compmd/registry/'.length));
++      if (answer === 'down') return route.fulfill({ status: 502, body: 'Bad gateway' });
++      if (answer === 'none') return route.fulfill({ status: 404, body: 'Not found' });
++      if (url.includes('/-/tarball/')) return route.fulfill({ contentType: 'application/octet-stream', body: tgz });
++      const base = url.slice(0, url.indexOf('/compmd/registry/') + '/compmd/registry/'.length);
++      return route.fulfill({
++        contentType: 'application/vnd.npm.install-v1+json',
++        body: JSON.stringify({
++          name: '@e2e/note',
++          'dist-tags': { latest: '1.0.0' },
++          versions: {
++            '1.0.0': {
++              name: '@e2e/note',
++              version: '1.0.0',
++              dist: { tarball: `${base}-/tarball/@e2e/note/1.0.0`, integrity, unpackedSize: 400 },
++            },
++          },
++        }),
++      });
++    });
++  }
++
++  async function open(page: Page, tasksServer: TasksServer) {
++    tasksServer.setDocument(projectDocument('docs/quay.md', DOC));
++    await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
++    await follow(page, '/projects/fixture/list?doc=docs/quay.md');
++    await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
++  }
++
++  test('a pack atm doesn’t bundle renders, fetched through atm’s proxy', async ({ page, tasksServer }) => {
++    const asked: string[] = [];
++    await proxy(page, 'pack', asked);
++    await open(page, tasksServer);
++    const shown = viewer(page).locator('.compmd-page');
++    await expect(shown.locator('strong', { hasText: 'Note from the registry' })).toBeVisible();
++    await expect(shown).toContainText('The boats come in at dusk.');
++    await expect(shown).not.toContainText('{{');
++    expect(asked.some((path) => path.includes('-/tarball/@e2e/note/1.0.0'))).toBe(true);
++  });
++
++  for (const [answer, why] of [
++    ['none', 'the registry hasn’t it'],
++    ['down', 'the registry can’t be reached'],
++  ] as const) {
++    test(`when ${why}, its uses show their fallback text`, async ({ page, tasksServer }) => {
++      await proxy(page, answer, []);
++      await open(page, tasksServer);
++      await expect(viewer(page).locator('.compmd-page')).toContainText('The boats come in at dusk.');
++      await expect(viewer(page).locator('.compmd-page')).not.toContainText('Note from the registry');
++    });
++  }
++});
++
+ // ATM-618: a table's columns as wide as their words, never squeezed to a letter a line while another takes the space
+ test.describe('the document viewer: tables', () => {
+   const SENTENCE =
+diff --git a/dashboard/tests/unit/compmd-processor.test.ts b/dashboard/tests/unit/compmd-processor.test.ts
+index 2b7c9f78..f95acb23 100644
+--- a/dashboard/tests/unit/compmd-processor.test.ts
++++ b/dashboard/tests/unit/compmd-processor.test.ts
+@@ -2,7 +2,12 @@
+ // The request lib/compmd.ts builds, run through the real CompMD processor (the WebAssembly the dashboard ships):
+ // what task text may and may not do (docs/compmd-rendering-design.md §3, §3b).
+ import { readFileSync } from 'node:fs';
+-import { beforeAll, describe, expect, it } from 'vitest';
++import { beforeAll, describe, expect, it, vi } from 'vitest';
++// The page's address, which the runtime always has in a browser: virtual:compmd's registry proxy (ATM-897) is a path
++// under the bundle, read against it, and Node has no page
++vi.hoisted(() => {
++  (globalThis as { location?: { href: string } }).location ??= { href: 'http://localhost:8765/' };
++});
+ import { initSync, OpenDocument, process } from '@compmd/processor';
+ import { request as base } from 'virtual:compmd';
+ import {
+@@ -166,11 +171,12 @@ describe('task text through the real processor', () => {
+   // ATM-896): the sandbox's own components, trusted
+   const BASICS = '@compmd/basics';
+ 
+-  it('only the task is host data, and only the listed packs, strict, ambient, with the basics', () => {
++  it('only the task is host data; the bundled packs strict and ambient, with the basics; any pack importable', () => {
+     const request = requestFor('');
+     expect(Object.keys(request.host)).toEqual(['task']);
+     expect(request.policy).toMatchObject({
+-      imports: 'listed',
++      // CompMD's default (ATM-897): a document imports any pack, the ones atm doesn't bundle from the registry
++      imports: 'any',
+       packs: Object.fromEntries(BUNDLED.map((pack) => [pack, { level: 'strict' }])),
+     });
+     expect(Object.keys((request.policy as { packs: object }).packs).sort()).toEqual([...BUNDLED].sort());
+@@ -251,8 +257,8 @@ describe('task text through the real processor', () => {
+     }
+   });
+ 
+-  it('a pack the configuration doesn’t list can’t be imported, even from the text', () => {
+-    // A name no bundled pack has (`card` is the card pack's since ATM-791)
++  it('task text imports nothing: a frontmatter it writes is text after the dashboard’s own', () => {
++    // A name no bundled pack has (`card` is the card pack's since ATM-791); a project's documents import (ATM-897)
+     const r = run(
+       '---\nmd:\n  import:\n    - from: "@kit/ui@1"\n      names: [kit-badge]\n---\n:: kit-badge[a badge]\n',
+     );
+diff --git a/dashboard/tests/unit/compmd.test.ts b/dashboard/tests/unit/compmd.test.ts
+index 16ab67c9..ff9d0d98 100644
+--- a/dashboard/tests/unit/compmd.test.ts
++++ b/dashboard/tests/unit/compmd.test.ts
+@@ -24,6 +24,7 @@ import {
+   slug,
+   taskData,
+   taskOfHref,
++  withRegistryPacks,
+   type GutterRow,
+ } from '../../src/lib/compmd';
+ import type { Task } from '../../src/lib/types';
+@@ -83,6 +84,7 @@ describe('the sandbox’s options (ADR-006, CompMD 0.7.0)', () => {
+     const options = sandboxOptions(stub, false);
+     expect(options).toEqual({
+       ...stub.sandbox,
++      modules: expect.any(Function),
+       origin: `${location.origin}/assets/compmd/${version}/compmd/`,
+       page: 'host',
+     });
+@@ -90,11 +92,63 @@ describe('the sandbox’s options (ADR-006, CompMD 0.7.0)', () => {
+ 
+   it('in the app: the bundle’s, with no origin of the page’s, so the sandbox takes the one CompMD’s plugin gives', () => {
+     const options = sandboxOptions(stub, true);
+-    expect(options).toEqual({ ...stub.sandbox, page: 'host' });
++    expect(options).toEqual({ ...stub.sandbox, modules: expect.any(Function), page: 'host' });
+     expect('origin' in options).toBe(false);
+   });
+ });
+ 
++describe('packs from the registry (ATM-897)', () => {
++  const module = { code: new Blob(['export default 1']) };
++  const place = { pack: '@e2e/note', version: '1.0.0', path: 'dist/note.js' };
++  /** A served module with `registry`, whose resolvePacks answers with `resolve` and records what it was asked */
++  function served(resolve: (request: unknown) => Promise<unknown>, registry: Record<string, unknown> | null = {}) {
++    const asked: unknown[] = [];
++    const compmd = {
++      sandbox,
++      registry: registry ?? undefined,
++      defaultCache: () => 'the cache',
++      resolvePacks: async (request: unknown, options: Record<string, unknown>) => {
++        asked.push({ request, options });
++        return resolve(request);
++      },
++    } as never;
++    return { compmd, asked };
++  }
++
++  it('a text’s request goes through resolvePacks with the registry and the page’s one cache; its result is used', async () => {
++    const resolved = { request: { fetched: true }, modules: () => undefined };
++    const { compmd, asked } = served(async () => resolved, { registries: 'the proxy' });
++    expect(await withRegistryPacks(compmd, { path: 'a.md' })).toEqual({ fetched: true });
++    expect(asked).toEqual([{ request: { path: 'a.md' }, options: { registries: 'the proxy', cache: 'the cache' } }]);
++  });
++
++  it('without registries the request is as it was, and nothing is asked', async () => {
++    const { compmd, asked } = served(async () => ({}), null);
++    expect(await withRegistryPacks(compmd, { path: 'a.md' })).toEqual({ path: 'a.md' });
++    expect(asked).toEqual([]);
++  });
++
++  it('a resolve that fails leaves the request as it was: the processor then shows the fallbacks', async () => {
++    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
++    const { compmd } = served(() => Promise.reject(new Error('offline')));
++    expect(await withRegistryPacks(compmd, { path: 'a.md' })).toEqual({ path: 'a.md' });
++    expect(warn).toHaveBeenCalled();
++    warn.mockRestore();
++  });
++
++  it('the sandbox finds a fetched pack’s checked module, and the bundle’s own otherwise', async () => {
++    const { compmd } = served(async () => ({
++      request: {},
++      modules: (asked: typeof place) => (asked.pack === place.pack ? module : undefined),
++    }));
++    await withRegistryPacks(compmd, {});
++    const { modules } = sandboxOptions({ sandbox } as never, false);
++    expect(modules(place)).toBe(module);
++    const bundled = { pack: '@comp-markdown/mermaid', version: MERMAID, path: 'dist/mermaid.js' };
++    expect(modules(bundled)).toEqual(sandbox.modules(bundled));
++  });
++});
++
+ describe('the pack modules', () => {
+   it('the Mermaid pack’s module is pinned by the hash of the file it ships (@compmd/vite, T-285)', () => {
+     const found = (sandbox.modules as (place: object) => { path?: string; url?: string; integrity: string })({
+diff --git a/docs/compmd-viewer-design.md b/docs/compmd-viewer-design.md
+index 58f649b1..23741897 100644
+--- a/docs/compmd-viewer-design.md
++++ b/docs/compmd-viewer-design.md
+@@ -138,6 +138,11 @@ layered architecture's rule that the server reads nothing itself.
+   task: the plugin's packs (`@compmd/vite`'s request: Mermaid, ambient), no allowed origins, no `host:` data, and
+   **only this file** in `files`, so its imports of other files and data files fail and show their fallbacks. A
+   Markdown document's frontmatter is its own (`md.doc`), unlike task text.
++- **Packs (ATM-897):** a document imports any pack, as CompMD's default allows (`imports: "any"`): the bundled ones
++  (Mermaid, wireframe, card, columns, ambient) as they are, CompMD's basics without importing them, and any other from
++  the registry, fetched through atm's proxy under the bundle (`@compmd/registry`'s `resolvePacks` before the
++  document is processed), strict like every pack. Offline or missing, its uses show their fallbacks.
++  ([security-architecture.md](security-architecture.md), ATM-897; ADR-010.)
+ - **Images:** a relative image URL becomes the files route's URL for the resolved path (§3); `data:` stays; any other
+   image shows its alt text (`safeTree`'s rule for task text, which stays as it is for task text).
+ - **Links:** a relative link becomes a viewer link (opened by the viewer's click handler, never by the browser);
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 024e94b1..e95d8fb5 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -83,7 +83,7 @@ with the task that adds it.
+ | #   | Invariant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Enforced by                                                                                                                                             |
+ | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+ | I10 | **Loopback only, matching Host**: the server binds 127.0.0.1 and refuses any other Host header (DNS rebinding)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `serve.test.mjs` "a request for another Host is refused"                                                                                                |
+-| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, and the user's workspaces, from atm's own page** (the workspaces, ATM-841: `POST /api/v2/workspaces` `{id, name?, icon?, color?}`, `PATCH` and `DELETE …/workspaces/<w>`, `POST …/<w>/projects` `{workspace, project}`, a project atm knows by its ID, never a path, and `DELETE …/<w>/projects/<p>`; each the atm-lib call `atm workspace` makes, behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`; no route sets a project up or names a folder; no task data changes; the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, `POST …/inbox/<IN>/replies` `{kind, body, answers?}` (ATM-811: as this project's user, never as another project), v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, and ATM-883's `unfinished` ones, what a comment or reply box held as it was typed, never sent with a decision nor in an approval's way; written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/members` (ATM-844: its file's entries, read-only, not opening it), `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the bundled packs (Mermaid; wireframe, card and columns, ATM-791):`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "workspaces (ATM-841)…" (each route; refused without the token, with another, from another origin, as a form, too large, as a path for a project; no preflight answered; `default` never deleted), atm-api's `routes::workspaces` tests; `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
++| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, and the user's workspaces, from atm's own page** (the workspaces, ATM-841: `POST /api/v2/workspaces` `{id, name?, icon?, color?}`, `PATCH` and `DELETE …/workspaces/<w>`, `POST …/<w>/projects` `{workspace, project}`, a project atm knows by its ID, never a path, and `DELETE …/<w>/projects/<p>`; each the atm-lib call `atm workspace` makes, behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`; no route sets a project up or names a folder; no task data changes; the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, `POST …/inbox/<IN>/replies` `{kind, body, answers?}` (ATM-811: as this project's user, never as another project), v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, and ATM-883's `unfinished` ones, what a comment or reply box held as it was typed, never sent with a decision nor in an approval's way; written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/members` (ATM-844: its file's entries, read-only, not opening it), `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the bundled packs (Mermaid; wireframe, card and columns, ATM-791):`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672; and under the bundle CompMD's registry proxy, `/assets/compmd/<version>/compmd/registry/`, GET and HEAD only, a pack's metadata and tarballs from the configured registries alone, nothing of the reader's request passed on, `compmd-host`'s `Proxy`, ATM-897), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "workspaces (ATM-841)…" (each route; refused without the token, with another, from another origin, as a form, too large, as a path for a project; no preflight answered; `default` never deleted), atm-api's `routes::workspaces` tests; `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
+ | I12 | **Only the registered projects' data is served**; never git's or atm's own folders, in any case (`.GIT`, and Windows' `.git.`), a logo neither, nor one through a symbolic link, and a logo that can't be read is a 404; a file at a revision is named by a full object ID only (ATM-671): their task data, read from regular files only, never through a symlink (a task folder with a linked file is refused whole, checked on every request), and, for the document viewer, files of their working copy under the checks of I11, never a hidden, ignored or key file, nothing outside the project (a git submodule's checkout is inside it; a file in it is ignored by the submodule's own rules)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `serve.test.mjs` "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "a project's files for the document viewer…" |
+ | I13 | **Every response has `nosniff` and CORP same-origin, but `/assets/`'s, which are `nosniff`, CORP cross-origin and readable from anywhere, each one, a refusal too (I11, ATM-672); a response that can't be built is a bare 500 with them, never a 200 without; the page has the strict CSP** (own scripts by hash, and the CompMD runtime from the asset folder only, `http://<the page's host>/assets/compmd/`, which may compile WebAssembly, `'wasm-unsafe-eval'`; never `'self'`, `'unsafe-eval'` or inline scripts; frames only CompMD's sandbox frames from the same folder, `frame-src`; `connect-src 'self'`, `frame-ancestors 'none'`; images `'self' data: blob: https: http:`, which CompMD's image gate decides on, ATM-896)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `serve.test.mjs` "security headers"; `dashboard/tests/e2e/security.spec.ts`; `security-headers.test.ts`                                                 |
+ 
+@@ -1504,6 +1504,33 @@ Emacs, Helix), which atm doesn't ship. At atm's boundary nothing changes:
+ - `minimumReleaseAgeExclude` names the 0.14.0 packages, released today by CompMD's author.
+ - **CompMD's guide for agents** is its `spec/llms.txt` at `v0.14.0` (commit `e492be791bbc`), unchanged since `v0.10.0`.
+ 
++**Documents import any pack, from the registry when atm doesn't bundle it (ATM-897; ADR-010).** A project's document
++renders whatever it imports, as CompMD designs it; task text still imports nothing (its frontmatter is the
++dashboard's).
++- **The policy:** CompMD's defaults: `imports: "any"` (atm had `listed`), and `fetch: "host"` with
++  `registries: {"*": "https://registry.npmjs.org/"}` in `dashboard/compmd.config.json`. The bundled packs stay
++  ambient and strict; a registry pack is strict (the default level; the configuration trusts none), so its code runs
++  only in a strict frame: an opaque origin, no network, its box and its params.
++- **A new entry point, and atm's first outbound requests:** the registry proxy under the bundle,
++  `/assets/compmd/<version>/compmd/registry/` in `atm serve` (I11; `compmd-host`'s `registry::Proxy`, its `client`
++  feature, the crate the app's plugin already used it from, so no new dependency), and `compmd://localhost/registry/`
++  in the app, which CompMD's plugin serves itself. Only the server or the app reaches npm, never the reader's page, so
++  the registry learns a pack's name and version, not who reads which document. It passes a pack's abbreviated
++  metadata, its tarballs' URLs its own, and tarballs from the registry's own origin, up to CompMD's size cap (10 MB
++  unpacked), passes on no credentials and nothing of the reader's request, keeps nothing, and answers on a blocking
++  thread of its own (30 s per request). The page checks every tarball against the metadata's integrity before it
++  uses it (`@compmd/registry`'s `resolvePacks`). Offline, refused or missing, the pack's uses show their fallback.
++- **The page:** `resolvePacks` before a text is processed (`withRegistryPacks`), with one cache per page; the
++  shared sandbox gets each fetched pack's checked module (`{code}`) and the bundle's otherwise. The page's
++  `connect-src 'self'` covers the proxy under atm serve; the app's `connect-src` adds the registry folder of
++  CompMD's scheme, never as a script source. The page writes `globalThis.__COMPMD__` (the bundle's origin) under
++  atm serve, as CompMD's plugin does in the app, so the runtime finds the proxy.
++- **The runtime** carries `@compmd/host`'s WebAssembly (`compmd_host_wasm_bg.wasm`, which resolving uses), served as
++  `compmd_wasm_bg.wasm` is, in atm serve and on the app's `atm:` scheme.
++- **What remains** (ADR-010's threats): a pack's publisher sees npm's download counts, and in WebKit a pack that
++  spins can freeze the page until reload; ADR-010's switch to turn registry packs off and its disk cache are not
++  built yet.
++
+ **CompMD 0.16.0 (ATM-896).** The four `@compmd/*` packages at 0.16.0 (`@compmd/host` and `@compmd/registry` with
+ them), the crates at `=0.16.0` (`compmd-pack` with them), and the bundled packs at their newest: Mermaid and wireframe
+ 0.4.0, card and columns 0.3.0. One package added: `@compmd/textmate` 0.4.0, CompMD's own grammar for highlighting its
+diff --git a/tests/scripts/compmd-host-headers.json b/tests/scripts/compmd-host-headers.json
+index 9e63c4b4..7a282bf3 100644
+--- a/tests/scripts/compmd-host-headers.json
++++ b/tests/scripts/compmd-host-headers.json
+@@ -1,5 +1,5 @@
+ {
+-  "about": "What a host sends with CompMD's files (ADR-006), by path under CompMD's version folder. `files`: the page's own, compmd.js and its WebAssembly, which atm serves (and the app on atm:) with its headers; serve.test.mjs checks atm serve, app/src-tauri/src/lib.rs the app's atm: scheme. `bundle`: CompMD 0.7.0's serving contract (hosting.md, decision 8), which compmd-host's `respond` sends for the bundle under compmd/, in atm serve as in the app's plugin; {hash} is the frames' hash in the bundle's manifest. null: the header is not sent.",
++  "about": "What a host sends with CompMD's files (ADR-006), by path under CompMD's version folder. `files`: the page's own, compmd.js and its WebAssembly, which atm serves (and the app on atm:) with its headers; serve.test.mjs checks atm serve, app/src-tauri/src/lib.rs the app's atm: scheme. `bundle`: CompMD 0.7.0's serving contract (hosting.md, decision 8), which compmd-host's `respond` sends for the bundle under compmd/, in atm serve as in the app's plugin; {hash} is the frames' hash in the bundle's manifest, {mermaid} the bundled Mermaid pack's version. null: the header is not sent.",
+   "files": {
+     "compmd.js": {
+       "content-type": "text/javascript; charset=utf-8",
+@@ -14,6 +14,13 @@
+       "x-content-type-options": "nosniff",
+       "cache-control": "no-cache",
+       "content-security-policy": null
++    },
++    "compmd_host_wasm_bg.wasm": {
++      "content-type": "application/wasm",
++      "access-control-allow-origin": "*",
++      "x-content-type-options": "nosniff",
++      "cache-control": "no-cache",
++      "content-security-policy": null
+     }
+   },
+   "bundle": {
+@@ -41,7 +48,7 @@
+       "cache-control": "max-age=31536000, immutable",
+       "content-security-policy": "sandbox allow-scripts"
+     },
+-    "compmd/packs/@comp-markdown/mermaid@0.1.2/dist/mermaid.js": {
++    "compmd/packs/@comp-markdown/mermaid@{mermaid}/dist/mermaid.js": {
+       "content-type": "text/javascript; charset=utf-8",
+       "access-control-allow-origin": "*",
+       "access-control-expose-headers": "*",
+diff --git a/tests/scripts/serve.test.mjs b/tests/scripts/serve.test.mjs
+index 9c14f117..a6ff0deb 100644
+--- a/tests/scripts/serve.test.mjs
++++ b/tests/scripts/serve.test.mjs
+@@ -1992,9 +1992,10 @@ describe('serve', () => {
+       const table = JSON.parse(fs.readFileSync(path.join(REPO, 'tests/scripts/compmd-host-headers.json'), 'utf8'));
+       const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'compmd/manifest.json'), 'utf8'));
+       const hash = manifest.frames.hash;
++      const mermaid = manifest.packs.find((p) => p.pack === '@comp-markdown/mermaid').version;
+       const rows = { ...table.files, ...table.bundle };
+       for (const [file, headers] of Object.entries(rows)) {
+-        const r = await fetch(base + file.replace('{hash}', hash));
++        const r = await fetch(base + file.replace('{hash}', hash).replace('{mermaid}', mermaid));
+         assert.equal(r.status, 200, file);
+         for (const [name, value] of Object.entries(headers))
+           assert.equal(r.headers.get(name), value, `${file}: ${name}`);

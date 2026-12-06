@@ -1,0 +1,67 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "f8c79085abff9adab4e9222e54074476c4a6f497",
+    "head": "6c154b5b029e9db3a81b4d368b735306da7a76d0"
+  },
+  "files": [
+    {
+      "path": "Cargo.lock",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "Cargo.toml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/compmd.config.json",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/package.json",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/pnpm-lock.yaml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/pnpm-workspace.yaml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/AboutDialog.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/compmd-processor.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/vitest.config.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/agent/compmd-llms.txt",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-12-05T05:00:40Z"
+}
