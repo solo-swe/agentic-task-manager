@@ -26,3 +26,11 @@
   we should discuss this furtherr, whether it is a good idea to show only this specific badge or if even that is unnecessary or another badge would make more sense. we should actually think about what a user wants to see
   - **claude:04f0ee31** · 2026-12-06T21:25:20Z · c8
     Agreed: I took priority-only from IN-36 without asking what a user is looking for. I added it to §10 as question 7, starting from what a person looks at a board for. Mostly that is to see what needs them and what is moving. The state chips (*with you*, the review state, *Next up*) and the waiting line already show that, whatever the setting. Priority matters less to someone watching agents, since the loop already picks by it. Kind is rarely useful at a glance, and labels help only in larger projects. My leaning is **no descriptive chip by default**: just the key, the name and the state, with the rest one setting away. But this is one for you and Hakan to decide; §5.2 now marks the default as still open.
+
+## docs/ui-simplification-design.md:28 · round 4 · t4
+>   information rather than buttons that open their details (basic, §5.3). Everything else is a setting away.
+
+- [ ] **Ebru Serce** · 2026-12-06T21:26:01Z · c9
+  not sure how i feel about the buttons just not working at all until you add them in settings, not sure if im misunderstanding this rn but it sounds like some buttons won’t work until you sort of activate them in settings? thats quite unintuitive imo
+  - **claude:04f0ee31** · 2026-12-06T21:26:25Z · c10
+    Two answers here. **Tabs and the rest:** nothing is shown but disabled. A tab you haven't enabled isn't in the tab bar at all, and a link to it (from a review, an agent or *needs you*) still opens it (§2.3). So everything you can see works; Customization only decides what you see. I added that to §1, since "a setting away" read as if things wait to be switched on. **The pills are the real exception, and you've found a weak spot.** "Basic" is exactly a thing that shows but does nothing when clicked. I now say in §5.3 that basic is drawn as plain text rather than a button, so it doesn't look clickable. I also reopened its default in §10.3: basic, advanced (today's buttons, which always work) or hidden, and whether basic should exist at all. My leaning now is to drop basic: the pills are either shown and clickable, or hidden.
