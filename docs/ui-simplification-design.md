@@ -22,8 +22,10 @@ pinned and open tabs, and the switcher at the sidebar's bottom.
   Projects' tabs (which, in which order), the task cards' chips (which, in which order, text or color), and the
   progress and activity pills (hidden, basic or advanced). Your choices are the same in every project, in the app and
   in every browser, and change nothing for anyone else working on the same project.
-- **A minimal start.** A new user sees a project's Kanban, All Projects' Overview without its timeline strip, the
-  priority chip and basic pills. Everything else is a setting away.
+- **A minimal start.** A new user sees a project's Kanban; All Projects' Overview without its timeline strip; task
+  cards showing only their priority (the `P1` badge, one of the small labels on a card, called chips here, §5.2); and
+  the Progress and Activity pills in the header (the ring with `75%`, and the sparkline of tasks done) as plain
+  information rather than buttons that open their details (basic, §5.3). Everything else is a setting away.
 
 ## 2. Flat tabs
 
@@ -87,7 +89,7 @@ window "atm, ATM with one tab" device=desktop:
           row:
             input placeholder="Search tasks"
             button "Filters"
-            text "12/16 done" muted id=pills
+            text "◔ 75% · ▁▃▅" muted id=pills
       panel id=page:
         text "The board, the whole height under the header: no tab bar" muted
 annotation "Basic pills: plain text with a tooltip (§5.3)" target="pills" position=bottom
@@ -199,7 +201,7 @@ window "atm in a browser" device=desktop:
       row:
         input placeholder="Search tasks"
         button "Filters"
-        text "12/16 done" muted
+        text "◔ 75% · ▁▃▅" muted
   tabs:
     tab "Kanban" active
     tab "Task List"
@@ -287,12 +289,14 @@ annotation "Text or color, chosen per chip" target="chips" position=left
 
 ### 5.3 The pills
 
-Progress and Activity (`ProgressWidget`, `ActivityWidget`), in a project's header and All Projects':
+The two small buttons at the right of a project's header and All Projects', beside the search: **Progress** (a ring and
+the share of tasks done; clicked, the progress details) and **Activity** (a sparkline of tasks done over time;
+clicked, the activity details). In the code, `ProgressWidget` and `ActivityWidget`.
 
 | Setting | What shows |
 |---|---|
 | **Hidden** | nothing |
-| **Basic** (default) | the same short text (`12/16 done`, `3 active`), as plain text: not a button, no popup, its tooltip still saying what it counts |
+| **Basic** (default) | what the pills show today, Progress's ring and percentage (`75%`) and Activity's sparkline of tasks done, as plain information: not a button, no popup, the tooltip still saying what it is (*Progress: 12 of 16 tasks done*) |
 | **Advanced** | today's pills: buttons that open the progress and activity popups |
 
 Basic is the default: the numbers are useful from day one, and the popups are for people who go looking.
