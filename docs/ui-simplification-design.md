@@ -181,7 +181,8 @@ annotation "As today: pages opened from links, kept or closed on quit" target="o
 ### 3.1 The Projects section
 
 - **One row per project in the current workspace,** in your order, then **All Projects**, which shows only
-  when the workspace has more than one project. It starts last; once shown, you can move it.
+  when the workspace has more than one project. It starts last; once shown, you can move it. Where it goes is still
+  open (§10.8).
 - **A row is a tab that can't be closed:** like a pinned, frozen tab today, but permanent. There is no × on it, no
   *Unpin* or *Unfreeze* in its menu, and no snowflake: it can only be moved.
 - **Its title is the project's name.** Open, the sidebar shows the full name (`ATM · Agentic Task Manager`). Closed, its
@@ -422,6 +423,13 @@ choice, + New Tab and sub-tabs.
    - **no descriptive chip at all**: the card's key, name and state, with priority, kind, labels and components in
      Customization;
    - **another chip,** such as labels, for projects that use them to group work.
+8. **Where All Projects goes** (Ebru, CR-279): IN-36 puts it last among the projects, a row like them. But it isn't a
+   project: it's every project at once. The options:
+   - **last in the list** (IN-36), reorderable like a project;
+   - **first, above the projects,** set apart by a line and not reorderable, as mail apps put *All Inboxes* above the
+     accounts;
+   - **out of the list,** a row of its own at the top of the sidebar, or the Projects section's heading itself
+     (*Projects* clicked shows them all).
 
 ## 11. Tasks
 
