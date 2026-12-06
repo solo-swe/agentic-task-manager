@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 911,
+    "next_number": 912,
     "review": "async"
   },
   "tasks": [
@@ -22020,6 +22020,38 @@
       "from": [
         "IN-32"
       ]
+    },
+    {
+      "id": "01a24d04-5db9-7459-8e98-7b04d3d12388",
+      "name": "Waiting times in their largest unit: minutes, hours or days",
+      "type": "polish",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "ui-simplification"
+      ],
+      "description": "Asked by Hakan: a task's waiting line (\"Waiting on you · 26 h 13 m\") gets hard to read as the wait grows, and the precision doesn't help. Show how long something has waited in **one unit, its largest**:\n- under an hour: minutes only (`12 m`; under a minute, `just now` as today);\n- an hour or more: hours only (`5 h`);\n- a day or more: days only (`3 d`).\n\nRounded down, as `formatAgoOrDate` and the review list's `waitedFor` already do.\n\n## Where\n- `waitText` in `dashboard/src/lib/waiting.ts` (the cards' and panels' waiting lines: waiting for review, on you, on an agent, blocked) uses `formatMinutes` (`dashboard/src/lib/format.ts`), which says `X h Y m`: give it a largest-unit formatter, sharing the rule with `formatAgoOrDate` rather than a third copy.\n- The other *elapsed* times on cards and lists that say `X h Y m` (`formatAgo`: a card's claim and times) the same way.\n- **Not** durations of work and forecasts (the Progress and Analysis views, a sprint's forecast, time per task, the agents' tab): they keep `formatMinutes`, where `1 h 40 m` of agent work is the information. List in the review summary which callers changed and which didn't.\n\n## Tests\nUnit tests in `tests/unit/format.test.ts` and `tests/unit/waiting.test.ts` at each boundary: 0, 59 s, 1 m, 59 m, 60 m, 61 m, 23 h 59 m, 24 h, 47 h, 30 d and beyond; the e2e specs that read a waiting line.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/format.ts",
+        "dashboard/src/lib/waiting.ts"
+      ],
+      "created_at": "2026-12-06T20:21:01Z",
+      "updated_at": "2026-12-06T20:21:01Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-06T20:21:01Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 911
     }
   ]
 }
