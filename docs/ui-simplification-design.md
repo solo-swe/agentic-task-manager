@@ -1,0 +1,396 @@
+# The simplified, personalized shell (ATM-901)
+
+**Status:** draft, for review with Hakan (inbox ATM-IN-36). §10 lists what is still to settle; §11 the tasks it
+becomes.
+
+Replaces the two app layouts of the [tab-focused layout design](tab-focused-layout-design.md) (ATM-790) and the
+items and sub-tabs of the [sidebar overhaul](sidebar-overhaul-design.md) (ATM-728) with one layout, flat tabs and a
+Customization section. It keeps the [workspaces design](workspaces-sidebar-design.md) (ATM-792): a workspace's own
+pinned and open tabs, and the switcher at the sidebar's bottom.
+
+## 1. In short
+
+- **Flat tabs.** No tabs with sub-tabs: Tasks becomes **Kanban**, **Dependencies** and **Task List**, and Analysis
+  goes, its **Progress** and **Agents** becoming tabs of their own. With only one tab enabled, its page shows with no
+  tab bar at all.
+- **The sidebar's Projects section,** above Pinned and Open: one row per project in the workspace, permanent and
+  reorderable, then **All Projects**, with more than one project. Clicking a row shows that project with the tabs
+  the person enabled. **+ New Tab goes.**
+- **One layout.** The Project-focused / Tab-focused choice goes: the app is the sidebar layout. The **web app** is
+  the same without the sidebar: its project chooser is the chevron menu.
+- **Customization,** a new Settings section, kept **per person** (the same in every project, in the app and in every
+  browser): the project's tabs and All Projects' tabs (which, in which order), the task cards' chips (which, in which
+  order, text or color), and the progress and activity pills (hidden, basic or advanced).
+- **A minimal start.** A new user sees a project's Kanban, All Projects' Overview without its timeline strip, the
+  priority chip and basic pills. Everything else is a setting away.
+
+## 2. Flat tabs
+
+### 2.1 The tabs
+
+| A project's tabs | Today | Address (unchanged) |
+|---|---|---|
+| Overview | Overview | `/projects/<id>/project` |
+| Inbox | Inbox | `…/inbox` |
+| **Kanban** | Tasks ▸ Board | `…/kanban` |
+| **Dependencies** | Tasks ▸ Dependencies | `…/graph` |
+| **Task List** | Tasks ▸ List | `…/list` |
+| Timeline | Timeline | `…/timeline` |
+| Code Reviews | Code Reviews | `…/reviews` |
+| Documents | Documents | `…/documents` |
+| **Progress** | Analysis ▸ Progress | `…/progress` |
+| **Agents** | Analysis ▸ Agents | `…/agents` |
+
+| All Projects' tabs | Today | Address (unchanged) |
+|---|---|---|
+| Overview | Overview (the project cards) | `/projects` |
+| **Kanban** | Tasks ▸ Board (the Omniboard) | `/board` |
+| **Task List** | Tasks ▸ List | `/list` |
+| Timeline | Timeline | `/timeline` |
+| Code Reviews | Code Reviews | `/reviews` |
+| **Progress** | Analysis ▸ Progress | `/progress` |
+| **Agents** | Analysis ▸ Agents | `/agents` |
+
+- **Every view already has its own address** (`tabs.ts`'s `VIEWS`, `address.ts`'s `OVERVIEW_TABS`), so no address
+  changes and every old link still opens its page. What goes is the grouping into items (`PROJECT_ITEM_VIEWS`,
+  `ALL_ITEM_VIEWS`, `SubTabs.svelte`); the tab bar lists the views themselves.
+- **Board becomes Kanban and List becomes Task List**, as IN-36 names them; the addresses keep `kanban` and `list`.
+- **A project opens on its first enabled tab,** not always on its Overview (today's `DEFAULT_VIEW`): Kanban for a
+  new user.
+- A **review's** own page keeps its Overview · Diffs · Comments: they are the parts of one page, not tabs of the
+  project.
+
+### 2.2 One tab: no tab bar
+
+```wireframe {alt="A project with only Kanban enabled: the header and the board, no tab bar"}
+window "atm, ATM with one tab" device=desktop:
+  row:
+    col 240:
+      panel id=sidebar:
+        section "Projects":
+          button "ATM · Agentic Task Manager" primary
+          button "CMD · CompMD"
+          button "All Projects"
+        separator
+        section "Pinned":
+          list:
+            item "ATM - CR-275"
+        separator
+        section "Open":
+          list:
+            item "ATM - ui-simplification-design.md"
+    col fill:
+      header:
+        row justify=between:
+          text "ATM · Kanban" bold
+          row:
+            input placeholder="Search tasks"
+            button "Filters"
+            text "12/16 done" muted id=pills
+      panel id=page:
+        text "The board, the whole height under the header: no tab bar" muted
+annotation "Basic pills: plain text with a tooltip (§5.3)" target="pills" position=bottom
+annotation "One tab enabled: its page, no tab bar" target="page" position=left
+```
+
+- The header still names the page (`ATM · Kanban`), so the person knows what they look at and can search, filter and
+  see the pills as today.
+- **Several tabs** show as today's item tabs do (`ItemTabs.svelte`), one level only, in the person's order. Right-click
+  on a tab: *Hide this tab*, *Customize tabs…* (§5).
+
+### 2.3 A link to a tab not enabled
+
+**A link always works.** A link to a project's Code Reviews, Inbox or Progress, from an agent, a review, a task, the
+command line or *N need you*, opens that page even if the person hasn't enabled its tab: the tab bar shows it at its
+end, marked as visiting (dashed), with *Add to my tabs* beside it, until the person leaves it. Nothing is enabled
+behind their back.
+
+## 3. The sidebar (the app)
+
+```wireframe {alt="The app's sidebar: Projects above Pinned and Open, the workspace switcher at the bottom; a project with three tabs enabled"}
+window "atm, the new shell" device=desktop:
+  row:
+    col 260:
+      panel id=sidebar:
+        row:
+          button "‹"
+          button "›"
+          spacer
+          button "Hide" icon="panel-left"
+        section "Projects" id=projects:
+          button "ATM · Agentic Task Manager" badge="2" primary
+          button "CMD · CompMD"
+          button "WEB · Website" badge="1"
+          button "All Projects" id=all
+        separator
+        section "Pinned" id=pinned:
+          list:
+            item "ATM - Code Reviews"
+        separator
+        section "Open" id=open:
+          list:
+            item "ATM - CR-275"
+            item "ATM - ATM-902"
+            item "CMD - compmd-viewer-design.md"
+        separator
+        row id=switcher:
+          button "💼" primary
+          button "🏠"
+          button "+"
+    col fill:
+      header:
+        text "ATM" bold
+      tabs:
+        tab "Kanban" active
+        tab "Task List"
+        tab "Code Reviews" badge="1"
+      panel:
+        text "The project's page, in the person's tabs and order" muted
+annotation "The workspace's projects: always there, reordered by dragging" target="projects" position=right
+annotation "Last, and only with more than one project" target="all" position=right
+annotation "As today: pages opened from links, kept or closed on quit" target="open" position=right
+```
+
+### 3.1 The Projects section
+
+- **One row per project in the current workspace,** in the person's order, then **All Projects**, which shows only
+  when the workspace has more than one project. It starts last; once shown, the person can move it.
+- **A row is a tab that can't be closed:** like a pinned, frozen tab today, but permanent. There is no × on it, no
+  *Unpin* or *Unfreeze* in its menu, and no snowflake: it can only be moved.
+- **Its title is the project's name.** Open, the sidebar shows the full name (`ATM · Agentic Task Manager`). Closed, its
+  rail shows the project's logo (`meta.logo`), or, without one, the project's key in its color, as cards do now.
+- **Its badge** counts what waits on the person in that project: inbox items asked of them, reviews waiting on them,
+  tasks blocked on them. These are the same counts *N need you* adds up.
+- **Reordering:** drag, or ⌥↑ and ⌥↓ on the focused row. The order is kept per person and per workspace (§6).
+- **Right-click:** *Open in New Tab* (a copy in Open, which can then be pinned or frozen as any tab), *Copy Link*,
+  *Move to workspace ▸*, *Remove from this workspace…* (the workspaces design's own items).
+- **A project added to the workspace** shows at the end, before All Projects. A project removed loses its row, and any
+  of its pages open in Pinned or Open stay until closed.
+
+### 3.2 What a row shows, and where links go
+
+- **Clicking a row** shows the project with its enabled tabs (§2), on the tab it was last on.
+- **A row is frozen:** a link in its pages that leaves its tabs, such as a review, a document, a task's page or another
+  project, opens as a new tab in **Open**, as a frozen tab's links do today (ATM-890). Moving between its own tabs
+  stays in the row. So a project's page is always one click away, and the pages opened from it collect in Open.
+- **A card's click** opens the task's page in a new open tab. If that task's page is already open, it goes to that
+  tab instead of opening a second one. ⌘-click opens the task's page in the background.
+- **Pinned and Open** work as today: drag between them, right-click ▸ Pin, Freeze, Duplicate, Close; open tabs close
+  when the app quits.
+- **The workspace switcher** stays at the sidebar's bottom (ATM-792): switching changes the Projects section to the
+  other workspace's projects, and its Pinned and Open tabs, as now.
+
+### 3.3 What goes
+
+- **+ New Tab,** its page (`/new`, `NewTabPage.svelte`) and File ▸ New Tab (⌘T). `/new` still opens, as the
+  workspace's first project row, so old links don't break. ⌘1 to ⌘9 select the Projects rows instead.
+- **The layout setting** (Settings ▸ Appearance ▸ Layout) and the project-focused tab strip in the title bar
+  (`layout` in the prefs, `LAYOUTS` in `appearance.ts`).
+- **Sub-tabs** (`SubTabs.svelte`) under a project's or All Projects' header.
+
+## 4. The web app
+
+```wireframe {alt="The web app: no sidebar; the chevron menu lists the workspace's projects and All Projects, then Configure Workspaces"}
+window "atm in a browser" device=desktop:
+  header:
+    row justify=between:
+      combo "ATM" options="ATM · Agentic Task Manager, CMD · CompMD, WEB · Website, All Projects, Configure Workspaces…" id=chevron
+      row:
+        input placeholder="Search tasks"
+        button "Filters"
+        text "12/16 done" muted
+  tabs:
+    tab "Kanban" active
+    tab "Task List"
+    tab "Code Reviews" badge="1"
+  panel:
+    text "The same page as in the app, in the same person's tabs" muted
+annotation "The Projects section, as a menu: the same order, the same rows" target="chevron" position=right
+```
+
+- **The same shell without the sidebar.** The chevron menu lists the Projects section's rows in the person's order,
+  All Projects among them as in the sidebar, then *Configure Workspaces…* (CR-242). The browser's own tabs are its
+  tabs.
+- **The same Customization** (§5): the tabs, chips and pills are the person's, whichever browser shows them.
+- **A card's click** opens the task's details over the page, as today: the web app has no Open section to put a tab
+  in. ⌘-click opens the task's page in a new browser tab.
+- **Workspaces:** the chevron shows the current workspace's projects. Another workspace is chosen in Configure
+  Workspaces, which is where ATM-907 removes the leftover workspace selector beside the chevron.
+
+## 5. Customization
+
+A new section of Settings, after Appearance, in the app and the web app:
+
+```wireframe {alt="Settings, Customization: the project's tabs and All Projects' tabs as ordered lists with checkboxes; then cards and pills"}
+window "Settings ▸ Customization" device=desktop:
+  row:
+    col 200:
+      button "Appearance"
+      button "Customization" primary
+    col fill:
+      section "A project's tabs" id=ptabs:
+        checkbox "⠿ Kanban" checked
+        checkbox "⠿ Task List"
+        checkbox "⠿ Dependencies"
+        checkbox "⠿ Overview"
+        checkbox "⠿ Inbox"
+        checkbox "⠿ Code Reviews"
+        checkbox "⠿ Documents"
+        checkbox "⠿ Timeline"
+        checkbox "⠿ Progress"
+        checkbox "⠿ Agents"
+      section "All Projects' tabs":
+        checkbox "⠿ Overview" checked
+        checkbox "Show the timeline strip on Overview"
+        checkbox "⠿ Kanban"
+        checkbox "⠿ Task List"
+        checkbox "⠿ Code Reviews"
+        checkbox "⠿ Timeline"
+        checkbox "⠿ Progress"
+        checkbox "⠿ Agents"
+      section "Task cards" id=chips:
+        checkbox "⠿ Priority · as text" checked
+        checkbox "⠿ Kind · as text"
+        checkbox "⠿ Labels · as color"
+        checkbox "⠿ Components · as text"
+      section "Progress and activity pills":
+        radio "Hidden" group="pills"
+        radio "Basic: plain information, with its tooltip" group="pills" selected
+        radio "Advanced: buttons that open their details" group="pills"
+      row:
+        button "Show everything"
+        button "Back to the defaults"
+annotation "Checked: shown; drag ⠿, or ⌥↑ ⌥↓, to reorder" target="ptabs" position=left
+annotation "Text or color, chosen per chip" target="chips" position=left
+```
+
+### 5.1 Tabs
+
+- **Two ordered lists,** a project's and All Projects', each tab checked or not. Drag (or ⌥↑ and ⌥↓) to reorder.
+  At least one tab stays checked in each: the last one can't be unchecked.
+- **Defaults:** a project shows **Kanban** only; All Projects shows **Overview** only, with its timeline strip
+  (`AllTimelineStrip`) hidden. The strip's checkbox sits under Overview.
+- The same order applies to every project, in the app and the web app.
+- **Shortcuts to it:** right-click a tab ▸ *Hide this tab* or *Customize tabs…*, and the visiting tab's *Add to my
+  tabs* (§2.3).
+
+### 5.2 Task cards' chips
+
+- **Four chips can be shown:** **priority**, **kind** (the task's type: feature, bugfix, …), **labels** and
+  **components**. Each can be checked or not, moved in order, and shown **as text** (today's badge, its name) or
+  **as color** (a small swatch in the chip's color, its name in its tooltip and for screen readers).
+- **Default:** priority only, as text.
+- **What stays as it is:** the chips that say a task's state rather than describe it: its sprint (on the boards that
+  show it), its stage, its review state, *with you*, its branch and *Next up*. They show when they apply, as today.
+- The same chips apply to every card: Kanban, the Omniboard, and the Task List's rows where they show chips.
+
+### 5.3 The pills
+
+Progress and Activity (`ProgressWidget`, `ActivityWidget`), in a project's header and All Projects':
+
+| Setting | What shows |
+|---|---|
+| **Hidden** | nothing |
+| **Basic** (default) | the same short text (`12/16 done`, `3 active`), as plain text: not a button, no popup, its tooltip still saying what it counts |
+| **Advanced** | today's pills: buttons that open the progress and activity popups |
+
+Basic is the default: the numbers are useful from day one, and the popups are for people who go looking.
+
+### 5.4 Show everything, and back
+
+**Show everything** checks every tab and chip and sets the pills to advanced: today's dashboard, flat. **Back to the
+defaults** returns to §5.1 to §5.3's defaults. Both ask before changing anything.
+
+## 6. Where it is kept
+
+- **Per person, not per browser.** Today's preferences (`lib/prefs.ts`) live in each browser's `localStorage` and the
+  app's web view, so the app and each browser have their own. Customization must follow the person, so atm keeps it
+  in the person's atm state folder, beside the workspaces (`ATM_STATE_DIR`, ADR-003): `customization.json`.
+- **Read and written** through `atm service` for the web app (`GET` and `PUT api/v1/customization`, with an `ETag`
+  so two windows don't overwrite each other) and through an app command for the app, both from atm-lib.
+- **The Projects section's order,** per workspace, is kept the same way (`order: { <workspace>: [ids] }`), so the app
+  and the web app's chevron show the same order.
+- **Unknown entries are ignored:** a tab or chip a newer atm added and an older one doesn't know, or one that's gone,
+  is skipped, and missing ones take their default (off, at the end).
+- **When the server can't be reached,** the dashboard uses its last copy in `localStorage`, then the defaults.
+- **Security:** the route is a new entry point. `docs/security-architecture.md` gets it in the same change
+  (same-origin, its JSON's size limit, the schema checked on write).
+
+## 7. The upgrade
+
+- **Customization:** a person whose preferences come from an earlier version (any prefs kept) starts with **Show
+  everything**, so no tab, chip or pill they use disappears, and What's new points at Customization: *Choose the tabs
+  and chips you see*. A new person starts minimal (§5).
+- **The layout choice** is dropped. Both layouts become the sidebar layout.
+- **Open and pinned tabs,** in each workspace:
+  - a tab showing one of a project's tabs (`/projects/<id>/<view>`) becomes that project's row, on that tab. If there
+    are several, the active one wins;
+  - All Projects' tabs likewise become the All Projects row;
+  - a review, a document, a task's page: stays where it was, in Pinned or Open, frozen or not;
+  - a New Tab is closed.
+- **The tab strip's tabs** (project-focused) follow the same rules: they are the same list (`app-tabs.svelte.ts`).
+
+## 8. What changes elsewhere
+
+The Gamification sprint's designs start from this shell. Each must now assume it, and stop mentioning the layout
+choice, + New Tab and sub-tabs.
+
+- **Levels and progress (ATM-888, `docs/levels-design.md` → `docs/gamification-design.md`):**
+  - **Level-6 (Layouts) goes:** there is one layout. Customization takes its place as a level of its own: making atm
+    yours.
+  - **A level offers tabs; it doesn't show them.** Customization is what decides what shows, so opening a level
+    offers its tabs and settings: *Code reviews are open: add the Code Reviews tab?* Its *Show it now* enables them.
+    A link still opens a page anyway (§2.3).
+  - **Show everything** is Customization's (§5.4), not a levels setting of its own.
+  - **Level-4 (several projects)** happens by itself: All Projects appears in the Projects section with a second
+    project.
+  - **Level-8 (Analysis)** is the Progress and Agents tabs, and the pills' advanced setting.
+- **The first run (ATM-882, `docs/oobe-design.md`):**
+  - the welcome's step 3, *Pick a layout*, goes. It may become *Choose your tabs*, linking to Customization;
+  - the tour has two paths, the app's and the web app's, not three: Projects section (app) or the chevron (web), the
+    project's page and its tabs, the board and a card, a task's page, *N need you*, **Customization**, the workspace
+    switcher (app) or Configure Workspaces (web), Help;
+  - New Tab and the layouts are no longer steps.
+- **The Help (ATM-881, `docs/help-overhaul-design.md`):** the topic *the layouts and tabs* becomes *Projects, tabs and
+  Customization*, with pictures of the one layout and of the web app. Tasks' and Analysis' views are described one
+  tab each.
+- **The hints (ATM-793):** *the layout can be chosen* goes. In its place: *more tabs are in Customization* (on a
+  project with one tab, after a week), *cards can show more* (chips), *the pills can open details* (basic pills).
+  Freezing a tab (ATM-890's hint) now concerns Pinned and Open only; the Projects rows are always frozen.
+
+## 9. Accessibility
+
+- The Projects section is a list of tabs (`role="tablist"`, vertical), its rows reorderable from the keyboard
+  (⌥↑, ⌥↓) and announced (*ATM moved to position 2 of 4*).
+- A project's tab bar keeps the arrow keys between its tabs, as the sub-tabs do now.
+- Customization's lists are checkboxes in order, reordered by drag or the same keys, never drag alone.
+- A chip shown as color keeps its name for screen readers and in its tooltip; a basic pill keeps its tooltip and is
+  plain text, not a button.
+
+## 10. To settle with Hakan
+
+1. **Where Customization is kept:** per person in atm's state folder (§6), which is a new API route, or per app and
+   browser in today's preferences (simpler, but the app and the web app would differ).
+2. **Existing users:** start with Show everything (§7), or with the new minimal defaults like everyone else?
+3. **The pills' default:** basic (§5.3), or hidden like the other extras?
+4. **A card's click in the app:** the task's page in a new open tab (§3.2), as a frozen tab does today, or its details
+   over the board, as in the web app (no Open tab per task looked at)?
+5. **The Projects order:** per workspace (§6), or one order for every project the person has?
+6. **The state chips** (sprint, stage, review state, branch, *with you*): always shown as now (§5.2), or in
+   Customization too?
+
+## 11. Tasks
+
+The sprint's tasks, in order, each as it stands with this design's details:
+
+1. **ATM-902, flat tabs:** the views as tabs (§2.1), no sub-tabs, one tab with no bar (§2.2), the visiting tab
+   (§2.3), the new names (Kanban, Task List), a project opening on its first tab.
+2. **ATM-903, Customization's tabs:** the section (§5.1), the stored customization (§6: the state file, the route,
+   the app command, the local copy, unknown entries), and its security entry. *(If §10.1 settles on the browser's
+   preferences, the route and the state file go.)*
+3. **ATM-904, the Projects section and one layout:** §3 and §4, and the upgrade of tabs and the layout (§7).
+4. **ATM-905, the chips:** §5.2.
+5. **ATM-906, the pills:** §5.3.
+6. **ATM-907, the leftover workspace selector:** §4's last point.
+
+Then the Gamification sprint's designs (ATM-888, ATM-882, ATM-881, ATM-793) are revised as §8 says.
