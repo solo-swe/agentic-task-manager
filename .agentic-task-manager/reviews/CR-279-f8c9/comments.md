@@ -68,3 +68,11 @@
   what does it mean to enable a tab? like just have it open on the side?
   - **claude:04f0ee31** · 2026-12-06T21:34:25Z · c18
     No, it is not about the sidebar. A project's **tabs** are its views (Kanban, Task List, Code Reviews, …) in the row along the top of its page. **Enabling** one means checking it in Settings ▸ Customization, so it appears in that row in every project. One you haven't enabled isn't in the row. Its page still exists and opens from a link, but you don't see it all the time. The sidebar holds the projects and the pages you opened (Pinned, Open), not a project's tabs. I added this definition to the start of §2.1, since the doc used "enabled" without saying what it means.
+
+## docs/ui-simplification-design.md:130 · round 9 · t9
+> ```wireframe {alt="The app's sidebar: Projects above Pinned and Open, the workspace switcher at the bottom; a project with three tabs enabled"}
+
+- [ ] **Ebru Serce** · 2026-12-06T21:35:14Z · c19
+  confused about purpose of a workspace
+  - **claude:04f0ee31** · 2026-12-06T21:35:30Z · c20
+    A workspace is a named set of projects, so you see only the ones that belong together: say *Work* with four projects and *Home* with two. Everyone has a `default` workspace, and with a few projects you never need another one. Switching workspace (the icons at the sidebar's bottom) changes which projects the Projects section lists, and gives you that workspace's own pinned and open tabs. A project can be in several workspaces. Workspaces already exist (ADR-003, ATM-792), and this design doesn't change them. I added this short explanation at the start of §3, since the doc assumed you knew it. Whether atm needs workspaces at all, or should show them only once someone has many projects, would be a fair question for the levels design (ATM-888).
