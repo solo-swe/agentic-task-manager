@@ -148,7 +148,7 @@ window "atm, the new shell" device=desktop:
           button "ATM · Agentic Task Manager" badge="2" primary
           button "CMD · CompMD"
           button "WEB · Website" badge="1"
-          button "All Projects" id=all
+          button "All Projects (outlined)" id=all
         separator
         section "Pinned" id=pinned:
           list:
@@ -174,15 +174,15 @@ window "atm, the new shell" device=desktop:
       panel:
         text "The project's page, in your tabs and order" muted
 annotation "The workspace's projects: always there, reordered by dragging" target="projects" position=right
-annotation "Last, and only with more than one project" target="all" position=right
+annotation "Under the projects, set apart and fixed; only with more than one project" target="all" position=right
 annotation "As today: pages opened from links, kept or closed on quit" target="open" position=right
 ```
 
 ### 3.1 The Projects section
 
 - **One row per project in the current workspace,** in your order, then **All Projects**, which shows only
-  when the workspace has more than one project. It starts last; once shown, you can move it. Where it goes is still
-  open (§10.8).
+  when the workspace has more than one project. It stays under the projects but set apart: outlined, and not
+  reorderable, so it's clear it isn't a project but all of them (Ebru, CR-279).
 - **A row is a tab that can't be closed:** like a pinned, frozen tab today, but permanent. There is no × on it, no
   *Unpin* or *Unfreeze* in its menu, and no snowflake: it can only be moved. (Today, a **pinned** tab is one kept in
   the Pinned section, which stays when the app quits, while open tabs close. A **frozen** tab, marked with a snowflake,
@@ -250,16 +250,18 @@ annotation "The Projects section, as a menu: the same order, the same rows" targ
 
 ## 5. Customization
 
-A new section of Settings, after Appearance, in the app and the web app:
+A new section of Settings, after Appearance. In the app, it's in Settings (⌘, or the ⋯ button), as today's
+settings are. In the web app, today's settings are a small popup under the ⋯ button at the top right (mode, theme,
+auto-refresh). Customization needs more room, so the popup gets a *Customize…* entry that opens it as a dialog.
 
-```wireframe {alt="Settings, Customization: the project's tabs and All Projects' tabs as ordered lists with checkboxes; then cards and pills"}
+```wireframe {alt="Settings, Customization: the default project view and the All Projects view as ordered lists with checkboxes, a project's own view, then cards and pills"}
 window "Settings ▸ Customization" device=desktop:
   row:
     col 200:
       button "Appearance"
       button "Customization" primary
     col fill:
-      section "A project's tabs" id=ptabs:
+      section "Default project view" id=ptabs:
         checkbox "⠿ Kanban" checked
         checkbox "⠿ Task List"
         checkbox "⠿ Dependencies"
@@ -270,7 +272,7 @@ window "Settings ▸ Customization" device=desktop:
         checkbox "⠿ Timeline"
         checkbox "⠿ Progress"
         checkbox "⠿ Agents"
-      section "All Projects' tabs":
+      section "All Projects view":
         checkbox "⠿ Overview" checked
         checkbox "Show the timeline strip on Overview"
         checkbox "⠿ Kanban"
@@ -279,6 +281,8 @@ window "Settings ▸ Customization" device=desktop:
         checkbox "⠿ Timeline"
         checkbox "⠿ Progress"
         checkbox "⠿ Agents"
+      section "ATM view" id=projview:
+        checkbox "Use the default project view" checked
       section "Task cards" id=chips:
         checkbox "⠿ Priority · as text" checked
         checkbox "⠿ Kind · as text"
@@ -293,16 +297,30 @@ window "Settings ▸ Customization" device=desktop:
         button "Back to the defaults"
 annotation "Checked: shown; drag ⠿, or ⌥↑ ⌥↓, to reorder" target="ptabs" position=left
 annotation "Text or color, chosen per chip" target="chips" position=left
+annotation "One per project; unchecked, the project gets its own tabs" target="projview" position=left
 ```
 
-### 5.1 Tabs
+### 5.1 Views: which tabs, in which order
 
-- **Two ordered lists,** a project's and All Projects', each tab checked or not. Drag (or ⌥↑ and ⌥↓) to reorder.
-  At least one tab stays checked in each: the last one can't be unchecked.
-- **Defaults:** a project shows **Kanban** only; All Projects shows **Overview** only, with its timeline strip
-  (`AllTimelineStrip`) hidden. The strip's checkbox sits under Overview.
-- The same order applies to every project, in the app and the web app.
-- **Shortcuts to it:** right-click a tab ▸ *Hide this tab* or *Customize tabs…*, and the visiting tab's *Add to my
+A **view** is the set of tabs a page shows, in its order. Customization names them for what they set (Ebru, CR-279):
+
+- **Default project view:** the tabs every project shows, unless it has its own.
+- **All Projects view:** All Projects' tabs.
+- **A project's own view** (*ATM view*, *CMD view*, …): one per project, starting as *Use the default project view*.
+  Unchecked, that project gets its own tabs and order, starting from a copy of the default. Also reached from a
+  project's row: right-click ▸ *Customize ATM view…*.
+
+Each view is an ordered list, each tab checked or not; drag (or ⌥↑ and ⌥↓) to reorder. At least one tab stays
+checked in each: the last one can't be unchecked.
+
+- **Defaults:** the default project view shows **Kanban** only; the All Projects view shows **Overview** only, with
+  its timeline strip (`AllTimelineStrip`) hidden. The strip's checkbox sits under Overview. No project has its own
+  view until you give it one.
+- The views are yours, the same in the app and the web app (§6).
+- **Per project: tabs only, for now.** The chips and the pills stay one setting for every project (§10.9).
+- **Beyond tabs** (Ebru, CR-279): customizing the layout itself (where the sidebar, the header and the pills go) is a
+  further idea, not part of this design.
+- **Shortcuts to it:** right-click a tab ▸ *Hide this tab* or *Customize this view…*, and the visiting tab's *Add to my
   tabs* (§2.3).
 
 ### 5.2 Task cards' chips
@@ -310,7 +328,8 @@ annotation "Text or color, chosen per chip" target="chips" position=left
 - **Four chips can be shown:** **priority**, **kind** (the task's type: feature, bugfix, …), **labels** and
   **components**. Each can be checked or not, moved in order, and shown **as text** (today's badge, its name) or
   **as color** (a small swatch in the chip's color, its name in its tooltip and for screen readers).
-- **Default:** priority only, as text, as IN-36 asks; still open (§10.7).
+- **Default:** priority only, as text, for now (Ebru, CR-279: easy to change later). What a card should show by
+  default deserves more thought and some research with users: a later task (§11).
 - **What stays as it is:** the chips that say a task's state rather than describe it: its sprint (on the boards that
   show it), its stage, its review state, *with you*, its branch and *Next up*. They show when they apply, as today.
 - The same chips apply to every card: Kanban, the Omniboard, and the Task List's rows where they show chips.
@@ -356,8 +375,12 @@ defaults** returns to §5.1 to §5.3's defaults. Both ask before changing anythi
 ## 7. The upgrade
 
 - **Customization:** someone whose preferences come from an earlier version (any prefs kept) starts with **Show
-  everything**, so no tab, chip or pill they use disappears, and What's new points at Customization: *Choose the tabs
-  and chips you see*. Someone new starts minimal (§5).
+  everything**, so no tab, chip or pill they use disappears. Someone new starts minimal (§5).
+- **An invitation to try the minimal style** (Ebru, CR-279), shown once after the update, at the page's corner, never
+  over the work. It's a small preview: the same sample card and header drawn twice, *Everything* (as now) beside
+  *Minimal* (the defaults), with **Try minimal** and **Keep everything**. Trying it switches at once and leaves a
+  *Switch back* in the same corner for a while, and in Customization for good. Either answer puts the invitation
+  away; What's new says where Customization is.
 - **The layout choice** is dropped. Both layouts become the sidebar layout.
 - **Open and pinned tabs,** in each workspace:
   - a tab showing one of a project's tabs (`/projects/<id>/<view>`) becomes that project's row, on that tab. If there
@@ -408,7 +431,8 @@ choice, + New Tab and sub-tabs.
 
 1. **Where Customization is kept:** in atm's state folder (§6), which is a new API route, or per app and
    browser in today's preferences (simpler, but the app and the web app would differ).
-2. **Existing users:** start with Show everything (§7), or with the new minimal defaults like everyone else?
+2. ~~**Existing users**~~ Decided (Ebru, CR-279): Show everything, and a one-time invitation to try the minimal
+   style (§7).
 3. **The pills' default:** basic (§5.3), information that can't be clicked, which may feel broken (CR-279); or
    advanced, today's buttons, so what shows always works; or hidden like the other extras. And does basic stay as a
    setting at all, or are the pills just shown (advanced) or hidden?
@@ -417,22 +441,12 @@ choice, + New Tab and sub-tabs.
 5. **The Projects order:** per workspace (§6), or one order for all your projects?
 6. **The state chips** (sprint, stage, review state, branch, *with you*): always shown as now (§5.2), or in
    Customization too?
-7. **What a new user's card shows** (Ebru, CR-279): start from what a person looks at a board for, not from today's
-   chips. Mostly it's to see what needs them and what's moving. The state chips (*with you*, the review state,
-   *Next up*) and the waiting line already answer that, and show whatever the setting. Priority matters less to
-   someone watching agents, since the loop already picks by it; kind is rarely useful at a glance; labels help only
-   in larger projects. The options:
-   - **priority only** (IN-36);
-   - **no descriptive chip at all**: the card's key, name and state, with priority, kind, labels and components in
-     Customization;
-   - **another chip,** such as labels, for projects that use them to group work.
-8. **Where All Projects goes** (Ebru, CR-279): IN-36 puts it last among the projects, a row like them. But it isn't a
-   project: it's every project at once. The options:
-   - **last in the list** (IN-36), reorderable like a project;
-   - **first, above the projects,** set apart by a line and not reorderable, as mail apps put *All Inboxes* above the
-     accounts;
-   - **out of the list,** a row of its own at the top of the sidebar, or the Projects section's heading itself
-     (*Projects* clicked shows them all).
+7. ~~**What a new user's card shows**~~ Decided (Ebru, CR-279): priority only for now (§5.2); what it should be is
+   a later task, with some research (§11).
+8. ~~**Where All Projects goes**~~ Decided (Ebru, CR-279): under the projects, set apart (outlined) and not
+   reorderable (§3.1).
+9. **Per-project views beyond tabs:** a project's own view sets its tabs (§5.1). Should it set its chips and pills
+   too, or do those stay the same everywhere?
 
 ## 11. Tasks
 
@@ -448,4 +462,12 @@ The sprint's tasks, in order, each as it stands with this design's details:
 5. **ATM-906, the pills:** §5.3.
 6. **ATM-907, the leftover workspace selector:** §4's last point.
 
+ATM-903's description changes with §5.1: views (default, All Projects, a project's own), not one list for every
+project.
+
 Then the Gamification sprint's designs (ATM-888, ATM-882, ATM-881, ATM-793) are revised as §8 says.
+
+**Later, from CR-279** (not this sprint, each to be added to the backlog if agreed):
+- **What a task card shows by default:** research with users, then the default chips (§5.2).
+- **The code review page:** simpler, with fewer and clearer buttons (§2.1).
+- **Customizing the layout itself,** beyond tabs (§5.1).
