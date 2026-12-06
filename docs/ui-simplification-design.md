@@ -15,12 +15,13 @@ pinned and open tabs, and the switcher at the sidebar's bottom.
   tab bar at all.
 - **The sidebar's Projects section,** above Pinned and Open: one row per project in the workspace, permanent and
   reorderable, then **All Projects**, with more than one project. Clicking a row shows that project with the tabs
-  the person enabled. **+ New Tab goes.**
+  you enabled. **+ New Tab goes.**
 - **One layout.** The Project-focused / Tab-focused choice goes: the app is the sidebar layout. The **web app** is
   the same without the sidebar: its project chooser is the chevron menu.
-- **Customization,** a new Settings section, kept **per person** (the same in every project, in the app and in every
-  browser): the project's tabs and All Projects' tabs (which, in which order), the task cards' chips (which, in which
-  order, text or color), and the progress and activity pills (hidden, basic or advanced).
+- **Customization,** a new Settings section where everyone customizes their own atm: the project's tabs and All
+  Projects' tabs (which, in which order), the task cards' chips (which, in which order, text or color), and the
+  progress and activity pills (hidden, basic or advanced). Your choices are the same in every project, in the app and
+  in every browser, and change nothing for anyone else working on the same project.
 - **A minimal start.** A new user sees a project's Kanban, All Projects' Overview without its timeline strip, the
   priority chip and basic pills. Everything else is a setting away.
 
@@ -93,17 +94,17 @@ annotation "Basic pills: plain text with a tooltip (§5.3)" target="pills" posit
 annotation "One tab enabled: its page, no tab bar" target="page" position=left
 ```
 
-- The header still names the page (`ATM · Kanban`), so the person knows what they look at and can search, filter and
+- The header still names the page (`ATM · Kanban`), so you know what you're looking at and can search, filter and
   see the pills as today.
-- **Several tabs** show as today's item tabs do (`ItemTabs.svelte`), one level only, in the person's order. Right-click
+- **Several tabs** show as today's item tabs do (`ItemTabs.svelte`), one level only, in your order. Right-click
   on a tab: *Hide this tab*, *Customize tabs…* (§5).
 
 ### 2.3 A link to a tab not enabled
 
 **A link always works.** A link to a project's Code Reviews, Inbox or Progress, from an agent, a review, a task, the
-command line or *N need you*, opens that page even if the person hasn't enabled its tab: the tab bar shows it at its
-end, marked as visiting (dashed), with *Add to my tabs* beside it, until the person leaves it. Nothing is enabled
-behind their back.
+command line or *N need you*, opens that page even if you haven't enabled its tab: the tab bar shows it at its
+end, marked as visiting (dashed), with *Add to my tabs* beside it, until you leave it. Nothing is enabled behind
+your back.
 
 ## 3. The sidebar (the app)
 
@@ -145,7 +146,7 @@ window "atm, the new shell" device=desktop:
         tab "Task List"
         tab "Code Reviews" badge="1"
       panel:
-        text "The project's page, in the person's tabs and order" muted
+        text "The project's page, in your tabs and order" muted
 annotation "The workspace's projects: always there, reordered by dragging" target="projects" position=right
 annotation "Last, and only with more than one project" target="all" position=right
 annotation "As today: pages opened from links, kept or closed on quit" target="open" position=right
@@ -153,15 +154,15 @@ annotation "As today: pages opened from links, kept or closed on quit" target="o
 
 ### 3.1 The Projects section
 
-- **One row per project in the current workspace,** in the person's order, then **All Projects**, which shows only
-  when the workspace has more than one project. It starts last; once shown, the person can move it.
+- **One row per project in the current workspace,** in your order, then **All Projects**, which shows only
+  when the workspace has more than one project. It starts last; once shown, you can move it.
 - **A row is a tab that can't be closed:** like a pinned, frozen tab today, but permanent. There is no × on it, no
   *Unpin* or *Unfreeze* in its menu, and no snowflake: it can only be moved.
 - **Its title is the project's name.** Open, the sidebar shows the full name (`ATM · Agentic Task Manager`). Closed, its
   rail shows the project's logo (`meta.logo`), or, without one, the project's key in its color, as cards do now.
-- **Its badge** counts what waits on the person in that project: inbox items asked of them, reviews waiting on them,
+- **Its badge** counts what waits on you in that project: inbox items asked of you, reviews waiting on you,
   tasks blocked on them. These are the same counts *N need you* adds up.
-- **Reordering:** drag, or ⌥↑ and ⌥↓ on the focused row. The order is kept per person and per workspace (§6).
+- **Reordering:** drag, or ⌥↑ and ⌥↓ on the focused row. Your order is kept for each workspace (§6).
 - **Right-click:** *Open in New Tab* (a copy in Open, which can then be pinned or frozen as any tab), *Copy Link*,
   *Move to workspace ▸*, *Remove from this workspace…* (the workspaces design's own items).
 - **A project added to the workspace** shows at the end, before All Projects. A project removed loses its row, and any
@@ -204,14 +205,14 @@ window "atm in a browser" device=desktop:
     tab "Task List"
     tab "Code Reviews" badge="1"
   panel:
-    text "The same page as in the app, in the same person's tabs" muted
+    text "The same page as in the app, in the same tabs as yours there" muted
 annotation "The Projects section, as a menu: the same order, the same rows" target="chevron" position=right
 ```
 
-- **The same shell without the sidebar.** The chevron menu lists the Projects section's rows in the person's order,
+- **The same shell without the sidebar.** The chevron menu lists the Projects section's rows in your order,
   All Projects among them as in the sidebar, then *Configure Workspaces…* (CR-242). The browser's own tabs are its
   tabs.
-- **The same Customization** (§5): the tabs, chips and pills are the person's, whichever browser shows them.
+- **The same Customization** (§5): your tabs, chips and pills, whichever browser shows them.
 - **A card's click** opens the task's details over the page, as today: the web app has no Open section to put a tab
   in. ⌘-click opens the task's page in a new browser tab.
 - **Workspaces:** the chevron shows the current workspace's projects. Another workspace is chosen in Configure
@@ -303,9 +304,10 @@ defaults** returns to §5.1 to §5.3's defaults. Both ask before changing anythi
 
 ## 6. Where it is kept
 
-- **Per person, not per browser.** Today's preferences (`lib/prefs.ts`) live in each browser's `localStorage` and the
-  app's web view, so the app and each browser have their own. Customization must follow the person, so atm keeps it
-  in the person's atm state folder, beside the workspaces (`ATM_STATE_DIR`, ADR-003): `customization.json`.
+- **With your atm, not in each browser.** Today's preferences (`lib/prefs.ts`) live in each browser's `localStorage`
+  and the app's web view, so the app and each browser have their own. Customization should be the same wherever you
+  open atm, so atm keeps it in its state folder, beside the workspaces (`ATM_STATE_DIR`, ADR-003):
+  `customization.json`. Nothing goes in a project's files, so each of the people on a project keeps their own.
 - **Read and written** through `atm service` for the web app (`GET` and `PUT api/v1/customization`, with an `ETag`
   so two windows don't overwrite each other) and through an app command for the app, both from atm-lib.
 - **The Projects section's order,** per workspace, is kept the same way (`order: { <workspace>: [ids] }`), so the app
@@ -318,9 +320,9 @@ defaults** returns to §5.1 to §5.3's defaults. Both ask before changing anythi
 
 ## 7. The upgrade
 
-- **Customization:** a person whose preferences come from an earlier version (any prefs kept) starts with **Show
+- **Customization:** someone whose preferences come from an earlier version (any prefs kept) starts with **Show
   everything**, so no tab, chip or pill they use disappears, and What's new points at Customization: *Choose the tabs
-  and chips you see*. A new person starts minimal (§5).
+  and chips you see*. Someone new starts minimal (§5).
 - **The layout choice** is dropped. Both layouts become the sidebar layout.
 - **Open and pinned tabs,** in each workspace:
   - a tab showing one of a project's tabs (`/projects/<id>/<view>`) becomes that project's row, on that tab. If there
@@ -369,13 +371,13 @@ choice, + New Tab and sub-tabs.
 
 ## 10. To settle with Hakan
 
-1. **Where Customization is kept:** per person in atm's state folder (§6), which is a new API route, or per app and
+1. **Where Customization is kept:** in atm's state folder (§6), which is a new API route, or per app and
    browser in today's preferences (simpler, but the app and the web app would differ).
 2. **Existing users:** start with Show everything (§7), or with the new minimal defaults like everyone else?
 3. **The pills' default:** basic (§5.3), or hidden like the other extras?
 4. **A card's click in the app:** the task's page in a new open tab (§3.2), as a frozen tab does today, or its details
    over the board, as in the web app (no Open tab per task looked at)?
-5. **The Projects order:** per workspace (§6), or one order for every project the person has?
+5. **The Projects order:** per workspace (§6), or one order for all your projects?
 6. **The state chips** (sprint, stage, review state, branch, *with you*): always shown as now (§5.2), or in
    Customization too?
 
