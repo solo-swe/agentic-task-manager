@@ -61,8 +61,10 @@ pinned and open tabs, and the switcher at the sidebar's bottom.
   changes and every old link still opens its page. What goes is the grouping into items (`PROJECT_ITEM_VIEWS`,
   `ALL_ITEM_VIEWS`, `SubTabs.svelte`); the tab bar lists the views themselves.
 - **Board becomes Kanban and List becomes Task List**, as IN-36 names them; the addresses keep `kanban` and `list`.
-- **A project opens on its first enabled tab,** not always on its Overview (today's `DEFAULT_VIEW`): Kanban for a
-  new user.
+- **A project opens on its first enabled tab,** not always on its Overview (today's `DEFAULT_VIEW`). **Kanban
+  comes first** in the default order (§5.1), so a project opens on its board: for a new user, and for someone upgrading
+  with every tab enabled (§7), until they move another tab before it. (Ebru, CR-279: open on the Kanban board, at
+  least when starting out.)
 - A **review's** own page keeps its Overview · Diffs · Comments: they are the parts of one page, not tabs of the
   project.
 
