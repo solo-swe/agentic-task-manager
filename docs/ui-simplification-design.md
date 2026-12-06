@@ -26,6 +26,9 @@ pinned and open tabs, and the switcher at the sidebar's bottom.
   cards showing only their priority (the `P1` badge, one of the small labels on a card, called chips here, §5.2); and
   the Progress and Activity pills in the header (the ring with `75%`, and the sparkline of tasks done) as plain
   information rather than buttons that open their details (basic, §5.3). Everything else is a setting away.
+- **Nothing is shown but disabled.** A tab that isn't enabled isn't in the tab bar at all, and a link to it still
+  opens it (§2.3). What shows always works; Customization decides what shows, never what works. The one exception is
+  the basic pills, which show information without opening anything (§5.3, §10.3).
 
 ## 2. Flat tabs
 
@@ -299,7 +302,10 @@ clicked, the activity details). In the code, `ProgressWidget` and `ActivityWidge
 | **Basic** (default) | what the pills show today, Progress's ring and percentage (`75%`) and Activity's sparkline of tasks done, as plain information: not a button, no popup, the tooltip still saying what it is (*Progress: 12 of 16 tasks done*) |
 | **Advanced** | today's pills: buttons that open the progress and activity popups |
 
-Basic is the default: the numbers are useful from day one, and the popups are for people who go looking.
+Basic is drawn as text, not as a button (no border, no hover, no chevron), so it doesn't look clickable.
+
+**The default is open (§10.3).** Basic was chosen because the numbers are useful from day one and the popups are for
+people who go looking. But a pill that shows something and does nothing when clicked can feel broken (Ebru, CR-279).
 
 ### 5.4 Show everything, and back
 
@@ -378,7 +384,9 @@ choice, + New Tab and sub-tabs.
 1. **Where Customization is kept:** in atm's state folder (§6), which is a new API route, or per app and
    browser in today's preferences (simpler, but the app and the web app would differ).
 2. **Existing users:** start with Show everything (§7), or with the new minimal defaults like everyone else?
-3. **The pills' default:** basic (§5.3), or hidden like the other extras?
+3. **The pills' default:** basic (§5.3), information that can't be clicked, which may feel broken (CR-279); or
+   advanced, today's buttons, so what shows always works; or hidden like the other extras. And does basic stay as a
+   setting at all, or are the pills just shown (advanced) or hidden?
 4. **A card's click in the app:** the task's page in a new open tab (§3.2), as a frozen tab does today, or its details
    over the board, as in the web app (no Open tab per task looked at)?
 5. **The Projects order:** per workspace (§6), or one order for all your projects?
