@@ -34,6 +34,12 @@ pinned and open tabs, and the switcher at the sidebar's bottom.
 
 ### 2.1 The tabs
 
+A project's **tabs** are its views (Kanban, Task List, Code Reviews, …), in the row along the top of its page.
+**Enabling a tab** means checking it in Settings ▸ Customization (§5.1): from then on it's in that row in every
+project. A tab that isn't enabled isn't in the row. Its page still exists and opens from a link (§2.3), but you don't
+see it all the time. This has nothing to do with the sidebar: the sidebar holds the projects and the pages you opened
+(Pinned, Open), not a project's tabs.
+
 | A project's tabs | Today | Address (unchanged) |
 |---|---|---|
 | Overview | Overview | `/projects/<id>/project` |
