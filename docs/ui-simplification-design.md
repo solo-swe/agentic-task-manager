@@ -429,8 +429,8 @@ choice, + New Tab and sub-tabs.
 
 ## 10. To settle with Hakan
 
-1. **Where Customization is kept:** in atm's state folder (§6), which is a new API route, or per app and
-   browser in today's preferences (simpler, but the app and the web app would differ).
+1. ~~**Where Customization is kept**~~ Decided (Ebru, CR-279): with atm, in its state folder, through a new API
+   route (§6), so it's the same in the app and every browser.
 2. ~~**Existing users**~~ Decided (Ebru, CR-279): Show everything, and a one-time invitation to try the minimal
    style (§7).
 3. **The pills' default:** basic (§5.3), information that can't be clicked, which may feel broken (CR-279); or
@@ -455,8 +455,7 @@ The sprint's tasks, in order, each as it stands with this design's details:
 1. **ATM-902, flat tabs:** the views as tabs (§2.1), no sub-tabs, one tab with no bar (§2.2), the visiting tab
    (§2.3), the new names (Kanban, Task List), a project opening on its first tab.
 2. **ATM-903, Customization's tabs:** the section (§5.1), the stored customization (§6: the state file, the route,
-   the app command, the local copy, unknown entries), and its security entry. *(If §10.1 settles on the browser's
-   preferences, the route and the state file go.)*
+   the app command, the local copy, unknown entries), and its security entry (§10.1).
 3. **ATM-904, the Projects section and one layout:** §3 and §4, and the upgrade of tabs and the layout (§7).
 4. **ATM-905, the chips:** §5.2.
 5. **ATM-906, the pills:** §5.3.
