@@ -21570,11 +21570,11 @@
       "description": "Scan the whole source for code that breaks the rules in [AGENTS.md](AGENTS.md#naming-and-types) (Naming and types; how each language applies them: [Rust guide](docs/guides/rust.md#naming-and-types), [Svelte guide](docs/guides/svelte.md#naming-and-types), [Tauri guide](docs/guides/tauri.md)), and fix it.\n\n## Where\n- the Rust crates (`crates/`) and the app (`app/src-tauri/`), tests included;\n- the dashboard's TypeScript and Svelte (`dashboard/src/`, `dashboard/build/`, `dashboard/compmd/`, `dashboard/tests/`);\n- the JavaScript test suites (`tests/scripts/`).\n\n## What to look for\n- **Types named after what happened to the data** (past participles or verbs: `Seen`, `Parsed`, `Resolved`, `Loaded`, ...): rename them to a concrete noun for what the data is.\n- **Newtypes or wrapper types around a boolean or a status flag**: replace them with `Result`, `Option` (`T | null` in TypeScript) or an enum or union naming the outcomes.\n- **Past participles outside typestate markers.**\n- **Doc comments that restate the name** (`/// Represents …`, `/** The X. */` on `X`): rewrite them to say the invariant, lifecycle or non-obvious behavior, or remove them where the name says it all (a public Rust item keeps a doc comment, as the Rust guide asks).\n\n## Limits\n- Names fixed by an outside contract stay: the JSON Schemas' and the REST API's field names, serialized enum values, CLI flags and output, CompMD's and Tauri's own types. Rename the Rust or TypeScript type, never what goes over the wire or on disk.\n- Types generated from the schemas (`.generated/`) follow from their schema titles; flag a schema title that breaks the rule in the review rather than change the schema here.\n- A behavior change is out of scope: renames and comment fixes only, plus the wrapper-to-enum changes.\n\n## Checks\n`cargo build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all`, `pnpm run check`, the unit tests and the functional e2e suite once. The review summary lists each rename (old → new) and each wrapper replaced.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-05T08:47:12Z",
-      "updated_at": "2026-12-05T08:47:14Z",
+      "updated_at": "2026-12-05T09:19:22Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21587,7 +21587,44 @@
       "review": "async",
       "number": 899,
       "started_at": "2026-12-05T08:47:14Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_by": "claude:c8e6a7cf",
+      "commit": "749160afc1184947a0643f72972ea0d30053a0e4",
+      "code_reviews": [
+        {
+          "id": "01a24576-9c10-75df-baa2-e4f4d565d284",
+          "ref": "CR-278"
+        }
+      ],
+      "review_requested_at": "2026-12-05T09:08:50Z",
+      "notes": [
+        {
+          "at": "2026-12-05T09:08:50Z",
+          "kind": "review",
+          "text": "CR-278: Types named for what their data is: the naming rules applied across the Rust crates, the app and the dashboard",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-05T09:19:15Z",
+          "kind": "note",
+          "text": "Approved: in CR-278 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-05T09:19:22Z",
+          "kind": "outcome",
+          "text": "About 90 types renamed to nouns across the Rust crates, the app and the dashboard; seven name-restating field comments rewritten; no wire or disk names changed. CR-278 approved.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-05T09:08:50Z",
+          "to": "2026-12-05T09:19:15Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-05T09:19:22Z",
+      "completed_by": "claude:c8e6a7cf"
     }
   ]
 }

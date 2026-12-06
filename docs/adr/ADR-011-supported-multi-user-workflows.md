@@ -31,23 +31,53 @@
 The whole team works on one sprint. At planning, tasks are assigned to people; each person's agents work through
 that person's tasks.
 
+Each person's loop runs on their own machine and repeats the same steps for every task: pull, take the task, do it,
+review it, push and merge. Two reviews happen, at different times:
+- **The task's review**, inside the loop: each task's code review, as its review mode asks (`blocker`: before the
+  loop goes on; `async`: while it goes on). This is where a task's change is reviewed.
+- **The sprint review**, once, at the end: the tasks whose review mode is `batch` (done without a review of their
+  own, waiting for this one) and the sprint's report. It is today's end-of-sprint review, held by the team.
+
 ```mermaid
-flowchart LR
-  P[Plan the sprint together] --> A[Assign each task to a person]
-  A --> S[Start the sprint]
-  S --> L1[Ada's agents loop over Ada's tasks]
-  S --> L2[Bob's agents loop over Bob's tasks]
-  L1 --> R[Review]
-  L2 --> R
-  R --> C[One person closes the sprint for the team]
+flowchart TB
+  P[Plan the sprint together: assign each task to a person] --> PP[Push the plan]
+  PP --> S[Start the sprint]
+  S --> A1
+  S --> B1
+  subgraph Ada[Ada's machine]
+    subgraph LA[Ada's agents' loop, over Ada's tasks]
+      A1[Pull: merge main into Ada's branch] --> A2[Take Ada's next task, push the signal]
+      A2 --> A3[Do the task, commit it on Ada's branch]
+      A3 --> A4[The task's review, by its review mode]
+      A4 --> A5[Push the branch, PR and CI, merge into main]
+      A5 --> A1
+    end
+  end
+  subgraph Bob[Bob's machine]
+    subgraph LB[Bob's agents' loop, over Bob's tasks]
+      B1[Pull: merge main into Bob's branch] --> B2[Take Bob's next task, push the signal]
+      B2 --> B3[Do the task, commit it on Bob's branch]
+      B3 --> B4[The task's review, by its review mode]
+      B4 --> B5[Push the branch, PR and CI, merge into main]
+      B5 --> B1
+    end
+  end
+  LA -- Ada's tasks done --> R
+  LB -- Bob's tasks done --> R
+  R[Sprint review: the batch tasks and the report, together] --> C[One person closes the sprint for the team]
 ```
+
+How often the loop goes round its push and merge step is the person's choice (each task, every few tasks, or once at
+the end, as the loop's push options say today); the less often, the longer a branch drifts from main and the more
+there is to merge. The signal is pushed at each start and finish whatever that choice is, so others always know who
+holds what.
 
 - **W1.1** A task can be assigned to a person at planning, and reassigned later by a person.
 - **W1.2** A person's loop takes only their own tasks, and unassigned ones only if they say so; an unassigned task
   their loop starts is assigned to them first, so it is theirs before any work begins.
 - **W1.3** The dashboard toggles between the whole sprint and one person's view of it (their tasks only).
-- **W1.4** The sprint's progress and report stay the team's: one report for all. The team may go through it together,
-  but one person closes it (they ask their agent, as today), for everyone: any member of the team, or a maintainer.
+- **W1.4** The sprint's progress and report stay the team's: one report for all. The team may hold the sprint review
+  together (the batch tasks and the report), but one person closes it (they ask their agent, as today), for everyone: any member of the team, or a maintainer.
 
 ### W2. Individual-owned sprints
 
