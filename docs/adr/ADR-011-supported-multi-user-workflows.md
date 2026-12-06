@@ -72,12 +72,24 @@ the end, as the loop's push options say today); the less often, the longer a bra
 there is to merge. The signal is pushed at each start and finish whatever that choice is, so others always know who
 holds what.
 
+**Branches.** Each person works on a remote branch of their own for the sprint (`dev/<sprint>/<person>`), never on
+one they share: two people pushing to one branch would have to pull before every push and would meet each other's
+half-done work. A person may also split their work into a branch per task; what matters is that only one person
+pushes to a branch. Where the branches merge depends on how the team releases:
+- **Into main**, each through its own pull request and CI, when main is always releasable.
+- **Into the sprint's branch** (`dev/<release>`), when a sprint is released as one: each person's branch merges there
+  through a pull request, and the sprint's branch reaches main through one pull request at the release, as this
+  repository works today with one person.
+
 - **W1.1** A task can be assigned to a person at planning, and reassigned later by a person.
 - **W1.2** A person's loop takes only their own tasks, and unassigned ones only if they say so; an unassigned task
   their loop starts is assigned to them first, so it is theirs before any work begins.
 - **W1.3** The dashboard toggles between the whole sprint and one person's view of it (their tasks only).
 - **W1.4** The sprint's progress and report stay the team's: one report for all. The team may hold the sprint review
-  together (the batch tasks and the report), but one person closes it (they ask their agent, as today), for everyone: any member of the team, or a maintainer.
+  together (the batch tasks and the report), but one person closes it (they ask their agent, as today), for
+  everyone: any member of the team, or a maintainer.
+- **W1.5** Each person's work travels on branches only they push to (a branch per person per sprint, or per task),
+  merging into main or into the sprint's branch; atm requires no particular naming.
 
 ### W2. Individual-owned sprints
 
@@ -193,7 +205,7 @@ much their people's work can collide, so each syncs as often as its collisions n
 
 | | Can collide on | Pull | Push the signal | Push the record | Without syncing, a copy can go |
 |---|---|---|---|---|---|
-| **W1** team sprint | an unassigned task two people start; the plan, if edited by two | before planning, and before a loop starts an unassigned task | on every start, finish, block, hand-back, assignment | with the work (each task's branch); the plan once, right after planning | long, on assigned tasks (nobody else takes them) |
+| **W1** team sprint | an unassigned task two people start; the plan, if edited by two | before planning, and before a loop starts an unassigned task | on every start, finish, block, hand-back, assignment | with the work (each person's branch); the plan once, right after planning | long, on assigned tasks (nobody else takes them) |
 | **W2** personal sprints | the backlog, when two people pull tasks into their sprints; **the code, when two sprints share a component** (rework, not a merge: W2.6 keeps them apart) | before planning a sprint | as W1 | with the work | longest, as long as the sprints share no component |
 | **W3** pod sprints | within a pod as W1; across pods as W2 | as W1 inside the pod | as W1 | as W1 | as W1 inside a pod, as W2 across pods |
 | **W4** pull | the shared pool: every start can collide | **before every start** (a fresh signal, at most a minute old) | **on every start, at once** | with the work | only as long as no task is started |
