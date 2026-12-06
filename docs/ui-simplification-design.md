@@ -184,7 +184,10 @@ annotation "As today: pages opened from links, kept or closed on quit" target="o
   when the workspace has more than one project. It starts last; once shown, you can move it. Where it goes is still
   open (§10.8).
 - **A row is a tab that can't be closed:** like a pinned, frozen tab today, but permanent. There is no × on it, no
-  *Unpin* or *Unfreeze* in its menu, and no snowflake: it can only be moved.
+  *Unpin* or *Unfreeze* in its menu, and no snowflake: it can only be moved. (Today, a **pinned** tab is one kept in
+  the Pinned section, which stays when the app quits, while open tabs close. A **frozen** tab, marked with a snowflake,
+  stays on its page: a link clicked in it opens in a new tab instead of taking it elsewhere. A tab can be either or
+  both. A project's row is both, always: it is always there, and always shows its project.)
 - **Its title is the project's name.** Open, the sidebar shows the full name (`ATM · Agentic Task Manager`). Closed, its
   rail shows the project's logo (`meta.logo`), or, without one, the project's key in its color, as cards do now.
 - **Its badge** counts what waits on you in that project: inbox items asked of you, reviews waiting on you,
