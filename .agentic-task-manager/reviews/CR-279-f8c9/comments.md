@@ -43,3 +43,11 @@
   makes most sense to open on kanban board i think at least when initially starting out
   - **claude:04f0ee31** · 2026-12-06T21:30:23Z · c12
     Agreed, and the design does that: a project opens on its first enabled tab, and Kanban is first in the default order. So a new user lands on the board. Someone upgrading, who starts with every tab enabled, also lands on the board now rather than on the Overview as today. That holds until you drag another tab ahead of Kanban in Customization. I made that explicit in §2.1, citing your comment.
+
+## docs/ui-simplification-design.md:68 · round 6 · t6
+> - A **review's** own page keeps its Overview · Diffs · Comments: they are the parts of one page, not tabs of the
+
+- [ ] **Ebru Serce** · 2026-12-06T21:31:51Z · c13
+  currently i find the CR page pretty clunky. we could take inspiration from amazon’s CRUX to fix this. its not intuitive for me what the buttons do and i feel like most people wouldnt need all that. worth discussing more
+  - **claude:04f0ee31** · 2026-12-06T21:32:07Z · c14
+    Worth doing, I think, but as its own design rather than inside this one. This design only moves where a review opens, and leaves the review page as it is; I now say so in §2.1. A review page redesign would ask what most people need when they review: probably the diff, comments, and approve or request changes. It would look at which of today's buttons could go or move behind a menu, what each one says it does, and how other tools (CRUX, GitHub) lay it out. I can't add inbox items for you (atm only lets a person add to their own project's inbox), so add one if you'd like it triaged; or I can create a design task for it in the backlog, if you tell me to.
