@@ -21703,15 +21703,15 @@
       "description": "A short design doc, `docs/ui-simplification-design.md`, for the shell and settings that ATM-IN-36 asks for, with wireframes (` ```wireframe ` blocks), reviewed with the user before the implementation tasks start.\n\n## What it covers\n- **Flat tabs:** no tab and sub-tab hierarchy. Tasks becomes three tabs (Kanban, Dependencies, Task List); Analysis goes, its sub-tabs become top-level tabs. With one tab enabled, its content shows with no tab bar.\n- **The sidebar's Projects section,** above Pinned and Open: the workspace's projects, reorderable, permanent (like pinned and frozen tabs, but they can't be unpinned or unfrozen, so no snowflake); the full name with the sidebar open, the project's logo when it's closed. All Projects shows last, and only with more than one project. + New Tab goes away. CRs, documents and task details opened from links land in Pinned and Open as new tabs, as today.\n- **One layout:** the Project-focused / Tab-focused option goes. The web app is the same without the sidebar: its project chooser is in the chevron menu.\n- **Customization** (a new Settings section), **per person**, the same in every project, in the app and the web app:\n  - the project tabs, enabled and ordered (default: Kanban only);\n  - the All Projects tabs, enabled and ordered (default: Overview only, without its timeline stripe);\n  - the task cards' chips: labels, components, priority, kind, which show, in which order, and how (text, or color) (default: priority only);\n  - the progress and activity pills: hidden, basic (plain info, not clickable, with the tooltip) or advanced (buttons with their popups, as today).\n- **What changes elsewhere:** the Gamification sprint's designs (ATM-888 levels and progress, ATM-882 the guided tour, ATM-881 Help, ATM-793 hints) start from this shell: say what each must now assume, and what of today's (the layout option, + New Tab, sub-tabs) they must no longer mention.\n- What happens to a person's open tabs, layout choice and settings on the upgrade.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "docs/ui-simplification-design.md"
       ],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-06T20:47:20Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04f0ee31",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -21724,7 +21724,9 @@
       "number": 901,
       "from": [
         "IN-36"
-      ]
+      ],
+      "started_at": "2026-12-06T20:47:20Z",
+      "started_by": "claude:04f0ee31"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0a9806d1f1",
