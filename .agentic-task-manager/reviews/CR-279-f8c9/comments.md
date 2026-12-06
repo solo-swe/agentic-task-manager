@@ -59,3 +59,12 @@
   when you say this do you mean theres no tabs at the top when you’re on a page?
   - **claude:04f0ee31** · 2026-12-06T21:32:53Z · c16
     Yes, but only when a project has a single tab enabled. The tab bar is the row of a project's tabs under its header (*Kanban · Task List · Code Reviews*). With two or more enabled it shows as usual. With just one, such as the default Kanban only, there is nothing to switch between, so the row isn't drawn and the board starts right under the header, which still says *ATM · Kanban*. The sidebar with Projects, Pinned and Open is there either way. I added this to the start of §2.2.
+
+## docs/ui-simplification-design.md:118-119 · round 8 · t8
+> command line or *N need you*, opens that page even if you haven't enabled its tab: the tab bar shows it at its
+> end, marked as visiting (dashed), with *Add to my tabs* beside it, until you leave it. Nothing is enabled behind
+
+- [ ] **Ebru Serce** · 2026-12-06T21:34:11Z · c17
+  what does it mean to enable a tab? like just have it open on the side?
+  - **claude:04f0ee31** · 2026-12-06T21:34:25Z · c18
+    No, it is not about the sidebar. A project's **tabs** are its views (Kanban, Task List, Code Reviews, …) in the row along the top of its page. **Enabling** one means checking it in Settings ▸ Customization, so it appears in that row in every project. One you haven't enabled isn't in the row. Its page still exists and opens from a link, but you don't see it all the time. The sidebar holds the projects and the pages you opened (Pinned, Open), not a project's tabs. I added this definition to the start of §2.1, since the doc used "enabled" without saying what it means.
