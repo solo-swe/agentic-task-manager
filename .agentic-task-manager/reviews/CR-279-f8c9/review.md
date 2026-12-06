@@ -2,12 +2,12 @@
 id = "01a24d2c-bc2b-76f2-ada4-93c603a3f8c9"
 number = 279
 title = "Design: the simplified, personalized shell"
-status = "open"
+status = "approved"
 tasks = ["ATM-901"]
 author = "claude:04f0ee31"
 reviewers = []
 created = 2026-12-06T21:05:07Z
-updated = 2026-12-06T22:43:09Z
+updated = 2026-12-06T22:47:16Z
 +++
 
 The design for the simplified, personalized shell (ATM-IN-36): flat tabs, the sidebar's Projects section, one layout, the web app's chevron menu, and Customization (tabs, card chips, pills), with the upgrade and what changes for the Gamification designs.
