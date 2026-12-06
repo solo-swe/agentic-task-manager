@@ -1807,12 +1807,17 @@
         "due": "2026-12-10"
       },
       {
-        "id": "Multi-user Workflows",
+        "id": "Simple Multi-user & UI Simplifications",
         "state": "active",
-        "goal": "Several people, each with their own agents, on one project (docs/multi-user-design.md)",
+        "goal": "A simple shared-branch way for several people to work on one sprint, and UI simplifications",
         "due": "2026-12-13",
         "release": "0.49.0",
         "start": "2026-12-05T04:52:07Z"
+      },
+      {
+        "id": "Advanced Multi-user",
+        "state": "planned",
+        "goal": "Assignment, ownership, pods, several active sprints and the cross-machine signal (ADR-011, ADR-012)"
       },
       {
         "id": "Mobile Apps",
@@ -2249,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 900,
+    "next_number": 901,
     "review": "async"
   },
   "tasks": [
@@ -17622,14 +17627,14 @@
       "description": "Today atm assumes one person working with agents on a project. Design how several people, each with their own agents, can work on the same project with atm.\n\n## The design covers\n- **Who's who:** people and their agents in `tasks.json` (`created_by`, claims, reviewers, `--agent`), and how atm tells one person from another (git identity; building on ATM-748's work on who counts as an agent).\n- **Assignment:** tasks assigned to a person, or taken by their agents. What `atm loop next` and the dashboard show *my* work, and what a loop takes for its own person.\n- **Reviews and decisions between people:** asking a specific person to review, a reviewer other than the author, and approvals that only some people may give. The inbox and *Asked of you* (ATM-814) addressed to a person.\n- **Sharing the task file:** several clones and branches changing `tasks.json` at once (the merge driver, claims across machines), and how this relates to remote projects (ATM-822).\n- **The dashboard and the app:** whose work, filters by person, notifications for the right person.\n- **Security:** what one person's agent may do to another person's tasks and reviews. An entry for `docs/security-architecture.md`.\n\nA design doc in `docs/`, with wireframes (the wireframe pack) for the views that change, and questions for Hakan. Then propose the implementation tasks.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "todo",
       "dependencies": [],
       "files": [
         "docs/adr/ADR-011-supported-multi-user-workflows.md",
         "docs/adr/ADR-012-atm-changes-for-multi-user-workflows.md"
       ],
       "created_at": "2026-12-02T00:37:06Z",
-      "updated_at": "2026-12-06T05:28:32Z",
+      "updated_at": "2026-12-06T20:08:05Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -17639,37 +17644,57 @@
           "to": "2026-12-03T00:37:39Z"
         },
         {
-          "sprint": "Multi-user Workflows",
-          "from": "2026-12-03T00:37:39Z"
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-03T00:37:39Z",
+          "to": "2026-12-06T20:06:50Z"
+        },
+        {
+          "sprint": "Advanced Multi-user",
+          "from": "2026-12-06T20:06:50Z"
         }
       ],
-      "sprint": "Multi-user Workflows",
+      "sprint": "Advanced Multi-user",
       "review": "async",
       "number": 838,
-      "started_at": "2026-12-02T01:03:00Z",
-      "started_by": "claude:c8e6a7cf",
-      "commit": "dd16641d2dea8d4a8af7b4534c9ef61fec046bf9",
       "code_reviews": [
         {
           "id": "01a23448-ec56-705f-8df8-6d87b47ee0fb",
           "ref": "CR-241"
         }
       ],
-      "review_requested_at": "2026-12-02T01:05:24Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-02T01:05:24Z",
           "kind": "review",
           "text": "CR-241: Design: multi-user atm workflows",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-06T20:07:16Z",
+          "kind": "rejection",
+          "text": "Moved to Advanced Multi-user; ATM-900 does the simple version first",
+          "by": "Hakan Serce"
         }
       ],
       "pr": {
         "number": 73,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
       },
-      "merged_at": "2026-12-04T10:05:59Z"
+      "merged_at": "2026-12-04T10:05:59Z",
+      "reviews": [
+        {
+          "from": "2026-12-02T01:05:24Z",
+          "to": "2026-12-06T20:07:16Z",
+          "outcome": "rejected"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-02T01:03:00Z",
+          "to": "2026-12-02T01:05:24Z",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a2353b-14d9-76fc-ad62-95b4d4a6cb50",
@@ -21353,11 +21378,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Multi-user Workflows",
+          "sprint": "Simple Multi-user & UI Simplifications",
           "from": "2026-12-05T01:25:28Z"
         }
       ],
-      "sprint": "Multi-user Workflows",
+      "sprint": "Simple Multi-user & UI Simplifications",
       "review": "async",
       "number": 896,
       "components": [
@@ -21454,11 +21479,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Multi-user Workflows",
+          "sprint": "Simple Multi-user & UI Simplifications",
           "from": "2026-12-05T01:25:28Z"
         }
       ],
-      "sprint": "Multi-user Workflows",
+      "sprint": "Simple Multi-user & UI Simplifications",
       "review": "async",
       "number": 897,
       "from": [
@@ -21539,11 +21564,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Multi-user Workflows",
+          "sprint": "Simple Multi-user & UI Simplifications",
           "from": "2026-12-05T01:25:28Z"
         }
       ],
-      "sprint": "Multi-user Workflows",
+      "sprint": "Simple Multi-user & UI Simplifications",
       "review": "async",
       "number": 898,
       "from": [
@@ -21579,11 +21604,11 @@
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
         {
-          "sprint": "Multi-user Workflows",
+          "sprint": "Simple Multi-user & UI Simplifications",
           "from": "2026-12-05T08:47:12Z"
         }
       ],
-      "sprint": "Multi-user Workflows",
+      "sprint": "Simple Multi-user & UI Simplifications",
       "review": "async",
       "number": 899,
       "started_at": "2026-12-05T08:47:14Z",
@@ -21625,6 +21650,39 @@
       ],
       "completed_at": "2026-12-05T09:19:22Z",
       "completed_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "01a24cf7-589f-77fa-9f39-b93fbba432c5",
+      "name": "Simple multi-user: several people on one shared branch, with a short design doc",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "multi-user"
+      ],
+      "description": "A first, simple way for a few people, each with their own agents, to work on one project and one sprint. No people roster, pods, ownership or assignment: those are the later, advanced design ([ADR-011](docs/adr/ADR-011-supported-multi-user-workflows.md), [ADR-012](docs/adr/ADR-012-atm-changes-for-multi-user-workflows.md), ATM-838, sprint *Advanced Multi-user*).\n\n## The workflow\n- The team works on one shared feature branch for the sprint, named outside CI's `dev/**` (for example `team/<sprint>`), so a push runs no CI.\n- Each person's loop pulls before starting a task and pushes after finishing it, so conflicts are small and resolved locally as they come (`tasks.json` by atm's merge driver, which every clone registers with `atm db init`).\n- At the end, one person pulls once more and merges the branch into the release branch (pull-request workflow: push, PR, CI, merge) or into main locally (direct workflow), resolves conflicts and pushes.\n\n## Design doc first\nWrite `docs/adr/ADR-013-simple-multi-user.md` (status, context, decision, consequences), short, covering the workflow above and the problems it has to solve:\n1. **Two loops starting the same task.** `atm loop next` picks deterministically, and a start lives only in the local `tasks.json` until the next push. Proposed: the loop pulls before taking a task and pushes the start at once; a rejected push means pull, and if the task was taken meanwhile, release it and take the next.\n2. **Done is pushed a task late.** The done status goes in with the next commit; the loop commits `tasks.json` once more before each push, so others' dependents become ready.\n3. **Code reviews of a range on a shared branch** include others' commits: say what review modes work (`batch`, `none`, or a task's change as its own commits) and what atm would need for more.\n4. **Claims on another clone:** check in the code what atm does with a task in progress whose claim is another clone's (it must never send it back to to do), and fix it if it does.\n5. Smaller points: archiving by one person only, `blocked --on user` meaning anyone, shared files (changelog, version) written once in the release task.\n\nIt links ADR-011 and ADR-012 as the advanced design for later, and says which of their parts this one leaves out.\n\n## Then implement\nWhat the doc decides atm needs, as small as possible: likely a loop option (or the skills' steps) to sync before taking a task and push the start, and committing the done status before a push. The skills (`skills/atm-loop-tasks`, `skills/atm-do-task`, `skills/atm-push`) and `docs/agent/` describe the shared-branch workflow.\n\n## Tests\nThe CLI suite (`tests/scripts/`): two clones of one repository with a shared branch, both looping; no task is started twice, and a done task is visible to the other clone after one push and pull.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/adr/ADR-013-simple-multi-user.md",
+        "skills/atm-loop-tasks/SKILL.md",
+        "skills/atm-do-task/SKILL.md",
+        "skills/atm-push/SKILL.md"
+      ],
+      "created_at": "2026-12-06T20:06:48Z",
+      "updated_at": "2026-12-06T20:06:48Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-06T20:06:48Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 900
     }
   ]
 }
