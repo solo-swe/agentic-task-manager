@@ -127,6 +127,13 @@ your back.
 
 ## 3. The sidebar (the app)
 
+**Workspaces, in short** (they exist already: ADR-003, ATM-792). A workspace is a named set of projects, such as
+*Work* with four projects and *Home* with two, so you see only the projects that belong together. Everyone has a
+`default` workspace, and many people never need another. The switcher at the sidebar's bottom changes workspace. The
+Projects section then lists that workspace's projects, and Pinned and Open show that workspace's own tabs. A project
+can be in several workspaces. This design doesn't change workspaces. It only puts their projects at the top of the
+sidebar.
+
 ```wireframe {alt="The app's sidebar: Projects above Pinned and Open, the workspace switcher at the bottom; a project with three tabs enabled"}
 window "atm, the new shell" device=desktop:
   row:
