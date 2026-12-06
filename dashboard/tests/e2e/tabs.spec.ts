@@ -1,107 +1,78 @@
 import type { Page } from '@playwright/test';
 import { expect, filterButton, focusGraph, matchCount, openDashboard, openFilters, openView, test } from './helpers';
 
-// A project's page by item (ATM-752, docs/sidebar-overhaul-design.md §5): its items as tabs, Tasks' and Analysis' views
-// as sub-tabs under them
+// A project's page: its views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2), Kanban first;
+// no items above them and no sub-tabs under them
 
-const ITEMS = ['overview', 'inbox', 'tasks', 'timeline', 'reviews', 'documents', 'analysis'];
-const VIEWS: Record<string, string> = {
-  project: 'overview',
-  inbox: 'inbox',
-  kanban: 'tasks',
-  list: 'tasks',
-  graph: 'tasks',
-  // An item of its own (ATM-827)
-  timeline: 'timeline',
-  reviews: 'reviews',
-  documents: 'documents',
-  progress: 'analysis',
-  agents: 'analysis',
-};
-const SUB_TABS: Record<string, string[]> = {
-  tasks: ['kanban', 'list', 'graph'],
-  analysis: ['progress', 'agents'],
-};
+const TABS = ['kanban', 'list', 'graph', 'project', 'inbox', 'reviews', 'documents', 'timeline', 'progress', 'agents'];
 
-const item = (page: Page, id: string) => page.locator(`#item-${id}`);
-const subTab = (page: Page, id: string) => page.locator(`#tab-${id}`);
+const tab = (page: Page, id: string) => page.locator(`#tab-${id}`);
 const panel = (page: Page, id: string) => page.locator(`#panel-${id}`);
 const zoomLabel = (page: Page) => page.locator('#graph-zoom-level');
 
-/** View `id` shown: its item selected (the only one in the tab order), its sub-tab where it has one, its panel alone */
+/** View `id` shown: its tab selected (the only one in the tab order), its panel alone */
 async function expectSelected(page: Page, id: string) {
-  const selected = VIEWS[id];
-  for (const other of ITEMS) {
-    await expect(item(page, other)).toHaveAttribute('aria-selected', String(other === selected));
-    await expect(item(page, other)).toHaveAttribute('tabindex', other === selected ? '0' : '-1');
+  for (const other of TABS) {
+    await expect(tab(page, other)).toHaveAttribute('aria-selected', String(other === id));
+    await expect(tab(page, other)).toHaveAttribute('tabindex', other === id ? '0' : '-1');
   }
-  const subs = SUB_TABS[selected] ?? [];
-  await expect(page.locator('.sub-tab')).toHaveCount(subs.length);
-  for (const sub of subs) await expect(subTab(page, sub)).toHaveAttribute('aria-selected', String(sub === id));
   await expect(panel(page, id)).toBeVisible();
-  for (const other of Object.keys(VIEWS).filter((x) => x !== id)) await expect(panel(page, other)).toBeHidden();
+  for (const other of TABS.filter((x) => x !== id)) await expect(panel(page, other)).toBeHidden();
 }
 
-test.describe('the page by item', () => {
-  test('the items as tabs; Tasks’ and Analysis’ views as sub-tabs; the Overview by default (ATM-751)', async ({
-    page,
-    tasksServer,
-  }) => {
+test.describe('the page’s tabs', () => {
+  test('one flat row of the views, Kanban first and shown by default (ATM-902)', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard');
+    await expect(page.getByRole('tablist')).toHaveCount(1);
     await expect(page.getByRole('tablist', { name: 'Project' }).getByRole('tab')).toHaveText([
+      'Kanban',
+      'Task List',
+      'Dependencies',
       'Overview',
       'Inbox',
-      'Tasks',
-      'Timeline',
       'Code Reviews',
       'Documents',
-      'Analysis',
-    ]);
-    await expectSelected(page, 'project');
-    await item(page, 'tasks').click();
-    // The Kanban is the Board, the graph Dependencies (ATM-751); an item opens on its first view
-    await expect(page.getByRole('tablist', { name: 'Tasks' }).getByRole('tab')).toHaveText([
-      'Board',
-      'List',
-      'Dependencies',
+      'Timeline',
+      'Progress',
+      'Agents',
     ]);
     await expectSelected(page, 'kanban');
     await expect(panel(page, 'kanban')).toHaveAttribute('role', 'tabpanel');
     await expect(panel(page, 'kanban')).toHaveAttribute('aria-labelledby', 'tab-kanban');
-    await expect(subTab(page, 'kanban')).toHaveAttribute('aria-controls', 'panel-kanban');
-    await item(page, 'analysis').click();
-    await expect(page.getByRole('tablist', { name: 'Analysis' }).getByRole('tab')).toHaveText(['Progress', 'Agents']);
+    await expect(tab(page, 'kanban')).toHaveAttribute('aria-controls', 'panel-kanban');
+    await tab(page, 'progress').click();
     await expectSelected(page, 'progress');
-    // The Timeline, an item of its own, with no sub-tabs (ATM-827)
-    await item(page, 'timeline').click();
+    await tab(page, 'timeline').click();
     await expectSelected(page, 'timeline');
     await expect(page).toHaveURL(/\/projects\/[^/]+\/timeline(\?|$)/);
-    await expect(panel(page, 'project')).toHaveAttribute('aria-labelledby', 'item-overview');
+    await expect(panel(page, 'project')).toHaveAttribute('aria-labelledby', 'tab-project');
   });
 
   test('the Inbox is its page (ATM-762); so is Documents (ATM-766)', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard');
-    await item(page, 'inbox').click();
+    await tab(page, 'inbox').click();
     await expectSelected(page, 'inbox');
     await expect(page).toHaveURL(/\/projects\/[^/]+\/inbox(\?|$)/);
     await expect(page.locator('#inbox-page')).toBeVisible();
-    await item(page, 'documents').click();
+    await tab(page, 'documents').click();
     await expectSelected(page, 'documents');
     await expect(page).toHaveURL(/\/projects\/[^/]+\/documents(\?|$)/);
     await expect(page.locator('#documents-page')).toBeVisible();
   });
 
-  test('a project’s address without a tab is its Overview, whatever tab was seen last (ATM-751)', async ({
+  test('a project’s address without a tab is its Kanban, whatever tab was seen last (ATM-902)', async ({
     page,
     tasksServer,
   }) => {
     await openDashboard(page, tasksServer, 'standard', { tab: 'graph' });
     await expectSelected(page, 'graph');
     await page.goto(`/projects/${tasksServer.projectId}`);
-    await expectSelected(page, 'project');
-    // A tab in the address is still that tab
+    await expectSelected(page, 'kanban');
+    // A tab in the address is still that tab; the Overview too
     await page.goto(`/projects/${tasksServer.projectId}/list`);
     await expectSelected(page, 'list');
+    await page.goto(`/projects/${tasksServer.projectId}/project`);
+    await expectSelected(page, 'project');
   });
 
   test('#view=graph still opens the graph', async ({ page, tasksServer }) => {
@@ -110,7 +81,7 @@ test.describe('the page by item', () => {
     await expect(page.locator('#dep-graph')).toBeVisible();
   });
 
-  test("an item or a sub-tab switches views and writes the project's address", async ({ page, tasksServer }) => {
+  test("a tab switches views and writes the project's address", async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard');
     await openView(page, 'graph');
     await expectSelected(page, 'graph');
@@ -120,31 +91,25 @@ test.describe('the page by item', () => {
     await openView(page, 'agents');
     await expectSelected(page, 'agents');
     expect(view()).toBe('agents');
-    // The item already shown: a click on it stays where it is
-    await item(page, 'analysis').click();
+    // The tab already shown: a click on it stays where it is
+    const depth = await page.evaluate(() => history.length);
+    await tab(page, 'agents').click();
     await expectSelected(page, 'agents');
+    expect(await page.evaluate(() => history.length)).toBe(depth);
   });
 
-  test('arrow keys move between the items, and between an item’s sub-tabs, wrapping', async ({ page, tasksServer }) => {
+  test('arrow keys move between the tabs, wrapping', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard', { tab: 'kanban' });
-    await subTab(page, 'kanban').focus();
+    await tab(page, 'kanban').focus();
     await page.keyboard.press('ArrowRight');
     await expectSelected(page, 'list');
-    await expect(subTab(page, 'list')).toBeFocused();
+    await expect(tab(page, 'list')).toBeFocused();
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowLeft');
-    await expectSelected(page, 'graph');
-    await expect(subTab(page, 'graph')).toBeFocused();
-    await item(page, 'tasks').focus();
+    await expectSelected(page, 'agents');
+    await expect(tab(page, 'agents')).toBeFocused();
     await page.keyboard.press('ArrowRight');
-    await expectSelected(page, 'timeline');
-    await expect(item(page, 'timeline')).toBeFocused();
-    await page.keyboard.press('ArrowLeft');
-    await page.keyboard.press('ArrowLeft');
-    await page.keyboard.press('ArrowLeft');
-    await expectSelected(page, 'project');
-    await page.keyboard.press('ArrowLeft');
-    await expectSelected(page, 'progress');
+    await expectSelected(page, 'kanban');
   });
 
   test('a deep link opens that view, and it survives a reload', async ({ page, tasksServer }) => {
@@ -158,18 +123,15 @@ test.describe('the page by item', () => {
     await expectSelected(page, 'list');
   });
 
-  test('back and forward follow the items and the sub-tabs', async ({ page, tasksServer }) => {
+  test('back and forward follow the tabs', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard');
-    await openView(page, 'kanban');
-    await subTab(page, 'graph').click();
+    await openView(page, 'project');
+    await tab(page, 'graph').click();
     await openView(page, 'progress');
     await page.goBack();
     await expectSelected(page, 'graph');
     await page.goBack();
-    await expectSelected(page, 'kanban');
-    await page.goBack();
     await expectSelected(page, 'project');
-    await page.goForward();
     await page.goForward();
     await expectSelected(page, 'graph');
   });
@@ -180,7 +142,7 @@ test.describe('the page by item', () => {
     tasksServer,
   }) => {
     await openDashboard(page, tasksServer, 'standard', { tab: 'list' });
-    await subTab(page, 'kanban').click();
+    await tab(page, 'kanban').click();
     await expectSelected(page, 'kanban');
     const depth = await page.evaluate(() => history.length);
     await page.locator('.kanban-card[data-id="T-004"]').click({ position: { x: 10, y: 10 } });

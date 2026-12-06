@@ -80,7 +80,7 @@ test.describe('All projects board', () => {
     await page.clock.setFixedTime(NOW);
     addProjects(tasksServer);
     await openDashboard(page, tasksServer, 'standard');
-    await expect(page.locator('#item-overview')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#overview-tab-projects')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#projects-grid')).toBeVisible();
     await openView(page, 'board', { overview: true });
     await expect(page).toHaveURL(/\/board(\?|$)/);
@@ -255,7 +255,7 @@ test.describe('All projects board', () => {
     tasksServer,
   }) => {
     await openBoard(page, tasksServer);
-    await page.locator('#item-overview').click();
+    await page.locator('#overview-tab-projects').click();
     await expect(page.locator('#projects-grid')).toBeVisible();
     await page.goBack();
     await expect(page.locator('#all-board')).toBeVisible();
@@ -410,13 +410,20 @@ test.describe('All projects board', () => {
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(720);
   });
 
-  test('Tasks’ Board and List (ATM-752); the ⓘ says what they show and where the details are (T-266)', async ({
+  test('Its Kanban and Task List tabs (ATM-902); the ⓘ says what they show and where the details are (T-266)', async ({
     page,
     tasksServer,
   }) => {
     await openBoard(page, tasksServer);
-    await expect(page.locator('#item-tasks')).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('.sub-tab')).toHaveText(['Board', 'List']);
+    await expect(page.getByRole('tablist', { name: 'All projects' }).getByRole('tab')).toHaveText([
+      'Overview',
+      'Kanban',
+      'Task List',
+      'Code Reviews',
+      'Timeline',
+      'Progress',
+      'Agents',
+    ]);
     await expect(page.locator('#overview-tab-board')).toHaveAttribute('aria-selected', 'true');
     // The link keeps its name
     await expect(page).toHaveURL(/\/board(\?|$)/);

@@ -637,13 +637,13 @@ describe('DashboardState: the tab’s view', () => {
     return s;
   }
 
-  it('brings back every selection over a reload (the session’s); the page is the address’s, the Overview without one (ATM-751)', async () => {
+  it('brings back every selection over a reload (the session’s); the page is the address’s, the Kanban without one (ATM-902)', async () => {
     const first = await changeEverything();
     history.replaceState(null, '', '/');
     const next = new DashboardState();
     await next.load();
     expect({ ...next.currentView(), tab: 'agents' }).toEqual(first.currentView());
-    expect(next.tab).toBe('project');
+    expect(next.tab).toBe('kanban');
     expect([...next.filters.type]).toEqual(['feature']);
     // Nothing kept in the browser's storage: a restart opens on the defaults
     expect(Object.keys(localStorage).filter((k) => k.includes(':view:'))).toEqual([]);

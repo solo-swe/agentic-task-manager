@@ -140,16 +140,16 @@ test.describe('performance with 500 tasks and a large archive', { tag: '@timed' 
     await timeAction(page, '#tab-kanban', "document.querySelector('#kanban .kanban-card')?.offsetParent");
     await timeAction(page, '#tab-graph', "document.querySelector('#panel-graph:not([hidden]) #dep-graph')");
     expect(tasksServer.archiveRequests).toBe(0);
-    // The first visit to Progress (Analysis' first view, ATM-752) loads it (once); after that, switches are measured
+    // The first visit to Progress loads it (once); after that, switches are measured
     // with it loaded
-    await page.locator('#item-analysis').click();
+    await page.locator('#tab-progress').click();
     await expect.poll(() => tasksServer.archiveRequests).toBe(1);
     await expect(page.locator('#sprint-table')).toBeVisible();
-    await page.locator('#item-tasks').click();
+    await page.locator('#tab-kanban').click();
     const timings = {
-      progress: await timeAction(page, '#item-analysis', "document.querySelector('#burndown svg')?.isConnected"),
+      progress: await timeAction(page, '#tab-progress', "document.querySelector('#burndown svg')?.isConnected"),
       agents: await timeAction(page, '#tab-agents', "document.querySelector('#panel-agents .agents-grid')"),
-      kanban: await timeAction(page, '#item-tasks', "document.querySelector('#kanban .kanban-card')?.offsetParent"),
+      kanban: await timeAction(page, '#tab-kanban', "document.querySelector('#kanban .kanban-card')?.offsetParent"),
     };
     console.log(`tab switch with ${ARCHIVE_SIZE} archived (ms):`, JSON.stringify(timings));
     for (const [tab, ms] of Object.entries(timings)) expect(ms, tab).toBeLessThan(BUDGET_MS);
@@ -175,7 +175,7 @@ test.describe('performance with 500 tasks', { tag: '@timed' }, () => {
         "document.querySelector('#panel-graph:not([hidden]) #dep-graph .graph-node')",
       ),
       list: await timeAction(page, '#tab-list', "document.querySelector('#panel-list .task-card')?.offsetParent"),
-      progress: await timeAction(page, '#item-analysis', "document.querySelector('#burndown svg')?.isConnected"),
+      progress: await timeAction(page, '#tab-progress', "document.querySelector('#burndown svg')?.isConnected"),
       // Mounted when selected: the timeline is built from scratch
       agents: await timeAction(page, '#tab-agents', "document.querySelector('#panel-agents .agents-grid')"),
     };

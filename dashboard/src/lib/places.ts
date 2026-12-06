@@ -4,10 +4,10 @@
 import { addressParams, itemOf, namesNewTab, namesWorkspaces, reviewOf, taskPageOf, type Item } from './address';
 import { ITEM_ICONS } from './tabs';
 
-/** A project's tabs, as their buttons name them (the Kanban is the Board and the graph Dependencies, ATM-751) */
+/** A project's tabs, as their buttons name them (ATM-902: Kanban, Task List; the graph is Dependencies) */
 const PROJECT_TABS: Record<string, string> = {
-  kanban: 'Board',
-  list: 'List',
+  kanban: 'Kanban',
+  list: 'Task List',
   graph: 'Dependencies',
   progress: 'Progress',
   agents: 'Agents',
@@ -21,8 +21,8 @@ const PROJECT_TABS: Record<string, string> = {
 /** The overview's pages (address.ts OVERVIEW_PATHS), as their buttons name them */
 const OVERVIEW_TABS: Record<string, string> = {
   projects: 'Projects',
-  board: 'Board',
-  list: 'List',
+  board: 'Kanban',
+  list: 'Task List',
   progress: 'Progress',
   agents: 'Agents',
   timeline: 'Timeline',
@@ -107,7 +107,7 @@ export function placeName(address: string): string {
   if (review) return review;
   const view = params.get('view') ?? '';
   if (params.has('overview')) return OVERVIEW_TABS[view] ?? 'Projects';
-  // A project without a tab (or one it doesn't know) opens on its Overview, the Project tab (ATM-751)
-  if (params.has('project')) return PROJECT_TABS[view] ?? PROJECT_TABS.project;
+  // A project without a tab (or one it doesn't know) opens on its first tab, the Kanban (ATM-902)
+  if (params.has('project')) return PROJECT_TABS[view] ?? PROJECT_TABS.kanban;
   return 'Projects';
 }

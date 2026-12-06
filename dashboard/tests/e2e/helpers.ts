@@ -1956,39 +1956,17 @@ export function addressOf(page: Page): string {
   return url.pathname + url.search;
 }
 
-/** A project's view, or one of All projects' (`overview: true`), as a user reaches it (ATM-752): its item, then its
- * sub-tab where the item has several */
-const ITEM_OF_VIEW: Record<string, string> = {
-  project: 'overview',
-  projects: 'overview',
-  inbox: 'inbox',
-  kanban: 'tasks',
-  board: 'tasks',
-  list: 'tasks',
-  graph: 'tasks',
-  reviews: 'reviews',
-  documents: 'documents',
-  progress: 'analysis',
-  agents: 'analysis',
-};
-const WITH_SUB_TABS = new Set(['tasks', 'analysis']);
-
+/** A project's view, or one of All projects' (`overview: true`), as a user reaches it: its tab (ATM-902), or, with
+ * none (a page without its row of tabs), the view's address as a link to it would */
 export async function openView(page: Page, view: string, { overview = false } = {}) {
-  const item = ITEM_OF_VIEW[view];
-  const subTab = page.locator(overview ? `#overview-tab-${view}` : `#tab-${view}`);
-  // Already on the item: its sub-tab
-  if (WITH_SUB_TABS.has(item) && (await subTab.count())) return subTab.click();
-  if (await page.locator(`#item-${item}`).count()) {
-    await page.locator(`#item-${item}`).click();
-  } else {
-    // In the app, whose items are the sidebar's (each a new tab, ATM-753): the view in this tab, as a link to it would
-    const { pathname } = new URL(page.url());
-    const project = /^((?:\/w\/[^/]+)?\/projects\/[^/]+)/.exec(pathname)?.[1];
-    if (!project) throw new Error(`openView: no item row and no project in ${pathname}`);
-    await follow(page, `${project}/${view}`);
-    return;
-  }
-  if (WITH_SUB_TABS.has(item)) await subTab.click();
+  const tab = page.locator(overview ? `#overview-tab-${view}` : `#tab-${view}`);
+  if (await tab.count()) return tab.click();
+  const { pathname } = new URL(page.url());
+  const workspace = /^\/w\/[^/]+/.exec(pathname)?.[0] ?? '';
+  const project = /^((?:\/w\/[^/]+)?\/projects\/[^/]+)/.exec(pathname)?.[1];
+  if (overview) return follow(page, `${workspace}/${view}`);
+  if (!project) throw new Error(`openView: no tab and no project in ${pathname}`);
+  await follow(page, `${project}/${view}`);
 }
 
 /** Open the filter panel (Phase, Type and Status buttons) under the search line, if it isn't open yet. */

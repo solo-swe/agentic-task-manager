@@ -7,19 +7,16 @@
   import { untrack } from 'svelte';
   import { BOARD_SCOPES, withoutActiveSprint } from '../allboard';
   import { ACTIVE_DAYS, isActive, orderProjects } from '../projects';
-  import { addressOf, boardHiddenOf, withBoardHidden, type Item } from '../address';
+  import { addressOf, boardHiddenOf, withBoardHidden } from '../address';
   import { currentAddress, navigate } from '../navigation';
   import BoardProjects from './BoardProjects.svelte';
-  import type { OverviewTab } from '../routes';
   import { dashboard } from '../state.svelte';
-  import { ALL_ITEM_VIEWS, itemOfOverviewTab } from '../tabs';
+  import { ALL_TABS, OVERVIEW_ICONS, OVERVIEW_LABELS } from '../tabs';
   import AllProjectsBoard from './AllProjectsBoard.svelte';
   import AllProjectsList from './AllProjectsList.svelte';
   import AllTimelinePage from '../timeline/AllTimelinePage.svelte';
   import AllTimelineStrip from '../timeline/AllTimelineStrip.svelte';
-  import type { IconName } from '../ui/Icon.svelte';
-  import ItemTabs from '../shell/ItemTabs.svelte';
-  import SubTabs from '../shell/SubTabs.svelte';
+  import ViewTabs from '../shell/ViewTabs.svelte';
   import InfoTip from '../ui/InfoTip.svelte';
   import OverviewAgents from './OverviewAgents.svelte';
   import OverviewProgress from './OverviewProgress.svelte';
@@ -32,30 +29,9 @@
   // How many projects the option hides (or would): it shows only when there is one
   const inactive = $derived(ordered.length - active.length);
   const tab = $derived(dashboard.overviewTab);
-  // The page's items (ATM-752): Overview, Tasks, Timeline (ATM-827), Code Reviews, Analysis; Tasks' and Analysis' views as sub-tabs
-  const item = $derived(itemOfOverviewTab(tab));
-  const items = Object.keys(ALL_ITEM_VIEWS) as Item[];
+  // The page's views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2)
+  const tabs = ALL_TABS.map((id) => ({ id, label: OVERVIEW_LABELS[id], icon: OVERVIEW_ICONS[id] }));
 
-  // The board's id stays "board", so /board links and the saved tab still work (T-266: it was the Omniboard)
-  const LABELS: Record<OverviewTab, string> = {
-    projects: 'Projects',
-    board: 'Board',
-    list: 'List',
-    progress: 'Progress',
-    agents: 'Agents',
-    timeline: 'Timeline',
-    reviews: 'Code Reviews',
-  };
-  const ICONS = {
-    projects: 'folder',
-    board: 'square-kanban',
-    list: 'list-todo',
-    progress: 'trending-up',
-    agents: 'bot',
-    timeline: 'calendar',
-    reviews: 'file-diff',
-  } as const satisfies Record<OverviewTab, IconName>;
-  const subViews = $derived((ALL_ITEM_VIEWS[item] ?? []).map((id) => ({ id, label: LABELS[id], icon: ICONS[id] })));
   const onTasks = $derived(tab === 'board' || tab === 'list');
   // The views the project filter applies to: the Omniboard's and the Timeline (ATM-818)
   const filtered = $derived(onTasks || tab === 'timeline');
@@ -73,27 +49,19 @@
       untrack(() => navigate(withBoardHidden(currentAddress(), hidden), { replace: true }));
     }
   });
-  const selectItem = (next: Item) => next !== item && dashboard.selectOverviewTab(ALL_ITEM_VIEWS[next]![0]);
 </script>
 
 <!-- On the board, the page doesn't scroll: the board takes the window's height and its columns scroll (T-265) -->
 <section class="projects-overview" class:on-board={tab === 'board'} id="projects-overview">
-  {#if !dashboard.withSidebar}
-    <!-- The webapp's and the app's project-focused layout's (ATM-804): tab-focused, the sidebar's items, its rail and
-         the new tab's chooser do its job (ATM-753) -->
-    <ItemTabs {items} current={item} onselect={selectItem} label="All projects" />
-  {/if}
-  {#if subViews.length > 1}
-    <!-- In the tab's content, whatever the layout (Hakan, CR-228) -->
-    <SubTabs
-      views={subViews}
-      current={tab}
-      onselect={(next) => dashboard.selectOverviewTab(next)}
-      idPrefix="overview-tab-"
-      panel={() => 'overview-panel'}
-      label={item === 'tasks' ? 'Tasks' : 'Analysis'}
-    />
-  {/if}
+  <!-- Every layout: one row (ATM-902) -->
+  <ViewTabs
+    views={tabs}
+    current={tab}
+    onselect={(next) => next !== tab && dashboard.selectOverviewTab(next)}
+    idPrefix="overview-tab-"
+    panel={() => 'overview-panel'}
+    label="All projects"
+  />
   <div class="projects-toolbar">
     {#if onTasks}
       <!-- The search over every project's tasks is up in the title bar, where a project's is (ATM-737: Header) -->
@@ -165,11 +133,7 @@
       >
     {/if}
   </div>
-  <div
-    id="overview-panel"
-    role="tabpanel"
-    aria-labelledby={subViews.length > 1 ? `overview-tab-${tab}` : `item-${item}`}
-  >
+  <div id="overview-panel" role="tabpanel" aria-labelledby={tabs.length > 1 ? `overview-tab-${tab}` : undefined}>
     {#if filtered && !onTasksShown.length && shown.length}
       <p class="kanban-empty" id="board-none-shown">Every project is left out: choose those to show under Projects.</p>
     {:else if tab === 'timeline'}

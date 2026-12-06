@@ -49,9 +49,9 @@ test.describe('Projects Overview: Activity across projects', () => {
     expect(await bars(page)).toEqual(before);
     await page.keyboard.press('Escape');
     // Another of its tabs and back: the same bars
-    await page.locator('#item-tasks').click();
+    await page.locator('#overview-tab-board').click();
     await expect(page.locator('#all-board')).toBeVisible();
-    await page.locator('#item-overview').click();
+    await page.locator('#overview-tab-projects').click();
     await expect(page.locator('#projects-grid')).toBeVisible();
     expect(await bars(page)).toEqual(before);
     await expect(card).toHaveAttribute('aria-label', 'Activity: 12 tasks completed, archived tasks left out');

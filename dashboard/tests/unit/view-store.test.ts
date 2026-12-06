@@ -143,7 +143,7 @@ describe('reading and writing: the window’s session, not the browser’s stora
 
   it('projects are kept apart', () => {
     writeView(key, { ...defaultView(), tab: 'progress' });
-    expect(readView(projectKey({ id: 'p2' })).tab).toBe('project');
+    expect(readView(projectKey({ id: 'p2' })).tab).toBe('kanban');
   });
 
   it('nothing stored, or junk, gives the defaults', () => {
@@ -178,7 +178,7 @@ describe('reading and writing: the window’s session, not the browser’s stora
     writeView(key, { ...defaultView(), tab: 'graph' });
     clearView(key);
     expect(sessionStorage.getItem(key)).toBeNull();
-    expect(readView(key).tab).toBe('project');
+    expect(readView(key).tab).toBe('kanban');
   });
 
   it('the old per-browser "group by phase" choice seeds projects that have no saved view yet', () => {

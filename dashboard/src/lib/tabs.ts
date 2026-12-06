@@ -1,8 +1,9 @@
 // The selected dashboard view lives in the address (/projects/<id>/kanban, lib/address.ts) so it survives reloads and
 // can be shared. The address's other parameters are kept.
 //
-// The views are grouped by the sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-752): the page shows the items
-// as its tabs, and an item with more than one view (Tasks, Analysis) its views as sub-tabs under them.
+// The page shows its views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2): `PROJECT_TABS` and
+// `ALL_TABS`, in their default order. The items (`PROJECT_ITEM_VIEWS`, `ALL_ITEM_VIEWS`) still group them for the
+// app's tab titles and its New Tab chooser, until the sidebar's Projects section replaces them (ATM-904).
 import { addressParams, formatAddress, type Item, type OverviewTab } from './address';
 import { FILTER_GROUPS } from './filters';
 
@@ -25,18 +26,42 @@ export type ViewId = (typeof VIEWS)[number];
  * on a review pushed an entry with it, so Back took two steps) */
 export const SPRINT_VIEWS: ReadonlySet<ViewId> = new Set(['project', 'kanban', 'list', 'graph', 'progress', 'agents']);
 
-/** A project without a tab in its address opens on its Overview (the `project` tab; docs/sidebar-overhaul-design.md §7,
- * ATM-751), which links into its Board */
-export const DEFAULT_VIEW: ViewId = 'project';
+/** A project's tabs, in their default order (docs/ui-simplification-design.md §5.1): Kanban first */
+export const PROJECT_TABS: readonly ViewId[] = [
+  'kanban',
+  'list',
+  'graph',
+  'project',
+  'inbox',
+  'reviews',
+  'documents',
+  'timeline',
+  'progress',
+  'agents',
+];
 
-/** The views' names, as their sub-tabs (and a back button, places.ts) name them: the Kanban is the Board and the graph
- * Dependencies, as the sidebar's Tasks item names them (ATM-751); their addresses keep `kanban` and `graph`, so old
- * links still work. A view alone in its item is named by its item (ITEM_NAMES) */
+/** All projects' tabs, in their default order (docs/ui-simplification-design.md §5.1): Overview first */
+export const ALL_TABS: readonly OverviewTab[] = [
+  'projects',
+  'board',
+  'list',
+  'reviews',
+  'timeline',
+  'progress',
+  'agents',
+];
+
+/** A project without a tab in its address opens on its first tab, the Kanban (ATM-902,
+ * docs/ui-simplification-design.md §2.1: Ebru, CR-279), no longer on its Overview */
+export const DEFAULT_VIEW: ViewId = PROJECT_TABS[0];
+
+/** The views' names, as their tabs name them (ATM-902: Kanban and Task List, as ATM-IN-36 names them; the graph is
+ * Dependencies); their addresses keep `kanban`, `list` and `graph`, so old links still work */
 export const VIEW_LABELS: Record<ViewId, string> = {
   project: 'Overview',
   inbox: 'Inbox',
-  kanban: 'Board',
-  list: 'List',
+  kanban: 'Kanban',
+  list: 'Task List',
   graph: 'Dependencies',
   reviews: 'Code Reviews',
   documents: 'Documents',
@@ -69,7 +94,7 @@ export const ITEM_ICONS = {
   analysis: 'trending-up',
 } as const satisfies Record<Item, string>;
 
-/** Each item's views on a project's page: the first is where the item opens */
+/** Each item's views (the app's tab titles and New Tab chooser, until ATM-904): the first is where the item opens */
 export const PROJECT_ITEM_VIEWS: Record<Item, readonly ViewId[]> = {
   overview: ['project'],
   inbox: ['inbox'],
@@ -90,6 +115,27 @@ export const ALL_ITEM_VIEWS: Partial<Record<Item, readonly OverviewTab[]>> = {
   reviews: ['reviews'],
   analysis: ['progress', 'agents'],
 };
+
+/** All projects' tabs' names (the board's id stays `board`, so /board links and saved tabs still work, T-266) */
+export const OVERVIEW_LABELS: Record<OverviewTab, string> = {
+  projects: 'Overview',
+  board: 'Kanban',
+  list: 'Task List',
+  progress: 'Progress',
+  agents: 'Agents',
+  timeline: 'Timeline',
+  reviews: 'Code Reviews',
+};
+
+export const OVERVIEW_ICONS = {
+  projects: 'layout-dashboard',
+  board: 'square-kanban',
+  list: 'list-todo',
+  progress: 'trending-up',
+  agents: 'bot',
+  timeline: 'calendar',
+  reviews: 'file-diff',
+} as const satisfies Record<OverviewTab, string>;
 
 /** The item a project's view belongs to */
 export function itemOfView(view: ViewId): Item {
