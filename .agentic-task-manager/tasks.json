@@ -21783,15 +21783,15 @@
       "description": "As the design (`docs/ui-simplification-design.md`) says: the tab and sub-tab hierarchy goes. Tasks's Kanban, Dependencies and Task List, and each of Analysis's views, become top-level tabs, each with its own address (`src/lib/address.ts`, the routes; old addresses with a sub-tab still open the right tab). With a single tab enabled, its content shows directly, with no tab bar.\n\n## Tests\nUnit tests for the addresses (old and new), component tests for the tab bar (one tab: none shown; several), the e2e specs of the views that used sub-tabs; screenshots change, regenerated in the release task.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf09bcc841df"
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-06T23:02:18Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04f0ee31",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -21803,7 +21803,9 @@
       "number": 902,
       "from": [
         "IN-36"
-      ]
+      ],
+      "started_at": "2026-12-06T23:02:18Z",
+      "started_by": "claude:04f0ee31"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0bf026b84a",
