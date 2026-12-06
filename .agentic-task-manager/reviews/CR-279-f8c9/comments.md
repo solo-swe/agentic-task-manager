@@ -1,7 +1,7 @@
 ## docs/ui-simplification-design.md:21 · round 1 · t1
 > - **Customization,** a new Settings section, kept **per person** (the same in every project, in the app and in every
 
-- [ ] **Ebru Serce** · 2026-12-06T21:19:52Z · c1
+- [x] **Ebru Serce** · 2026-12-06T21:19:52Z · c1
   what do you mean per person?
   - **claude:04f0ee31** · 2026-12-06T21:20:03Z · c2
     Each person who uses atm has their own Customization, kept with their own atm: on their machine, in their atm state folder, beside their workspaces. It is the same in every project they open, in the app and in any browser on that machine. It is not stored in a project (`tasks.json`): two people on the same project, like us on this sprint, each keep their own tabs, chips and pills, and changing yours never changes Hakan’s. Today’s other settings are kept per browser instead, so the app and each browser differ; §6 explains why I chose per person, and §10.1 asks whether that is worth a new API route. It is per machine, not synced across your machines. I can reword line 21 to say all this, if you’d like.
@@ -18,3 +18,11 @@
   what is prioritiy chip and basic pills?
   - **claude:04f0ee31** · 2026-12-06T21:22:38Z · c6
     A **chip** is one of the small badges on a task card: the priority (`P1`), the kind (`feature`), labels and components. The default card shows only the priority one. The **pills** are the two small buttons at the right of the header: **Progress** (a ring with the share of tasks done, like `75%`) and **Activity** (a sparkline of tasks done over time). Clicked, each opens its details. **Basic** keeps what they show but as plain information: no button, no popup, just the tooltip. I wrote this into the summary (§1) and §5.3. I also fixed §5.3 and the wireframes, which wrongly showed the pills as `12/16 done` and `3 active`.
+
+## docs/ui-simplification-design.md:27 · round 3 · t3
+>   the Progress and Activity pills in the header (the ring with `75%`, and the sparkline of tasks done) as plain
+
+- [ ] **Ebru Serce** · 2026-12-06T21:25:01Z · c7
+  we should discuss this furtherr, whether it is a good idea to show only this specific badge or if even that is unnecessary or another badge would make more sense. we should actually think about what a user wants to see
+  - **claude:04f0ee31** · 2026-12-06T21:25:20Z · c8
+    Agreed: I took priority-only from IN-36 without asking what a user is looking for. I added it to §10 as question 7, starting from what a person looks at a board for. Mostly that is to see what needs them and what is moving. The state chips (*with you*, the review state, *Next up*) and the waiting line already show that, whatever the setting. Priority matters less to someone watching agents, since the loop already picks by it. Kind is rarely useful at a glance, and labels help only in larger projects. My leaning is **no descriptive chip by default**: just the key, the name and the state, with the rest one setting away. But this is one for you and Hakan to decide; §5.2 now marks the default as still open.

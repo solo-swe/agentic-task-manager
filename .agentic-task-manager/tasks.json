@@ -21709,7 +21709,7 @@
         "docs/ui-simplification-design.md"
       ],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-06T21:22:38Z",
+      "updated_at": "2026-12-06T21:25:21Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04f0ee31",
       "sprint_history": [
@@ -21727,7 +21727,7 @@
       ],
       "started_at": "2026-12-06T20:47:20Z",
       "started_by": "claude:04f0ee31",
-      "commit": "b01eb574e7e85dd1d8a28ac8e819a6edfac86ea6",
+      "commit": "632562b3e299428c42ce62c93696c8984747242b",
       "code_reviews": [
         {
           "id": "01a24d2c-bc2b-76f2-ada4-93c603a3f8c9",
