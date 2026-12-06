@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 36,
+  "next": 37,
   "items": [
     {
       "id": "IN-1",
@@ -491,34 +491,119 @@
     {
       "id": "IN-32",
       "text": "Code Review (COR CR-32 is an example) flickers periodically in Final view.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-05T08:27:43Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-05T08:27:43Z"
+      "updated_at": "2026-12-06T20:19:51Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-06T20:19:51Z",
+          "body": "One task in the active sprint, as triaged with Hakan."
+        }
+      ],
+      "tasks": [
+        "ATM-910"
+      ],
+      "decided_at": "2026-12-06T20:19:51Z",
+      "decided_by": "claude:c8e6a7cf"
     },
     {
       "id": "IN-33",
-      "text": "We need export to PDF functionalith in doc viewer",
-      "state": "created",
+      "text": "We need export to PDF functionality in doc viewer",
+      "state": "injected",
       "created_at": "2026-12-05T21:02:05Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-05T21:02:05Z"
+      "updated_at": "2026-12-06T20:19:50Z",
+      "updated_by": "Hakan Serce",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-06T20:19:50Z",
+          "body": "One task in the active sprint. Decided in triage: atm prints the rendered document through the system's print dialog (Save as PDF), with atm's print styles; CompMD isn't asked to produce PDFs."
+        }
+      ],
+      "tasks": [
+        "ATM-909"
+      ],
+      "decided_at": "2026-12-06T20:19:50Z",
+      "decided_by": "claude:c8e6a7cf"
     },
     {
       "id": "IN-34",
       "text": "In one case, atm app (0.46.0) didn't see the update (0.48.0 at the time). Restarting the app didn't help. The menu \"Check fo Updates\" didn't do anything either, no error message, nothing. The only thing that worked was `brew update` then `brew upgrade`.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-06T04:05:08Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-06T04:05:08Z"
+      "updated_at": "2026-12-06T20:19:49Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-06T20:19:49Z",
+          "body": "One task in the active sprint, as triaged with Hakan."
+        }
+      ],
+      "tasks": [
+        "ATM-908"
+      ],
+      "decided_at": "2026-12-06T20:19:49Z",
+      "decided_by": "claude:c8e6a7cf"
     },
     {
       "id": "IN-35",
       "text": "Get rid of the workspace selector that shows up next to project selector in the web app, I think that is an old selector remnant that ended up showing up when we have more than one workspaces now.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-06T05:14:06Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-06T05:14:06Z"
+      "updated_at": "2026-12-06T20:19:49Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-06T20:19:49Z",
+          "body": "One task in the active sprint, as triaged with Hakan."
+        }
+      ],
+      "tasks": [
+        "ATM-907"
+      ],
+      "decided_at": "2026-12-06T20:19:49Z",
+      "decided_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "IN-36",
+      "text": "UI Simplification & Personalization:\n\nFirst, we need to get rid of the tab/sub-tab hierarcy and make all a flat list of tabs, meaning tasks tab actually becomes 3 tabs: Kanban, Dependencies, Task List, and Analysis is gone and we have its subtabs as top level tabs as well.\n\nThen we have a Customizaton section in settings, which allows selecting which tabs are active, and in which order. Initially, only Kanban tab is active.\n\nThe sidebar get a Projects section before the Pinned and Open Section and + New Tab goes away.\n\nUnder Projects section, we list projects in the workspace and allow user to change the order. These function like pinned and frozen tabs, but it is not possible to unpin or unfreeze (so no need to show the snowflake). These tab titles are just project names. When sidebar is open it shows full project name, when it is closed it shows project logo.\n\nWhen clicked, the projects section tabs show project content with each tab as enabled and ordered according to users customization. If there is a single tab enables (as in the case where initially only Kanban tab is enabled), the tab content directly shows there instead of showing a single tab on top. Otherwise tabs are shows as expected.\n\nIn the customization options, All Projects tabs are also configurable by enabling/disabling and re-ordering. Initially only the Overview tab is enabled, and timeline stripe on the overview tab is not shown.\n\nAll Projects appears on the sidebar Projects section only when there are more than one projects in a workspace, and when it appears it appears below all other projects. User can reorder after that.\n\nProject-focused vs Tab-focused layout option goes away with this. App follows this single layout. In the Web app, the only difference is not having the side bar and instead having the project chooser in the chevron menu. Similar to the app, Web app follows the same customizations.\n\nAlso, in the customization section, there is a section that allows choosing what chips shows in the Task cards: labels, components, priority, kind, in which order and how. Default is Priority only.\n\nAgain, in the customizaton section the progress and activity pills can be selected as one of 3 states hidden| basic | advanced. Hidden completely hides these pills, basic shows these as not pilll buttons but just as non-clickable info (still shows tooltip info about what it is), advanced shows them as pill buttons and clicking shows the popups as today.\n\nWith this design we need to reconsider the Levels/Gamification, OOBE, designs.",
+      "state": "injected",
+      "created_at": "2026-12-06T18:26:47Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-06T20:19:49Z",
+      "updated_by": "Hakan Serce",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:c8e6a7cf",
+          "at": "2026-12-06T20:19:49Z",
+          "body": "Six tasks in the active sprint: a design first (ATM-901, reviewed with Hakan), then flat tabs, tab customization, the sidebar Projects section with one layout, card chips, and the pills. Decided in triage: chips show as text or color; CRs, documents and task details opened from links land in Pinned and Open as new tabs; customization is per person. ATM-888 and ATM-882 now wait for ATM-901."
+        }
+      ],
+      "tasks": [
+        "ATM-901",
+        "ATM-902",
+        "ATM-903",
+        "ATM-904",
+        "ATM-905",
+        "ATM-906"
+      ],
+      "decided_at": "2026-12-06T20:19:49Z",
+      "decided_by": "claude:c8e6a7cf"
     }
   ]
 }

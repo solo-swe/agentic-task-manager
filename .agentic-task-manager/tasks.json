@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 901,
+    "next_number": 911,
     "review": "async"
   },
   "tasks": [
@@ -20114,18 +20114,19 @@
         "ux",
         "onboarding"
       ],
-      "description": "Asked by Hakan: improve what a user meets the first time they open atm (the app, or the dashboard in a browser), with a guided tour.\n\n## To design first\n- **The first run:**\n  - what a user sees with no projects, one project, or many;\n  - in the app, the layout choice and Connect your agents;\n  - how the first project gets in (a folder in the app; `atm db init`, or an agent's skill, from the command line).\n- **The tour:**\n  - a few steps that point at the real UI: the project chooser or New Tab, the board, a task's details, what needs you, code reviews, the Workspaces menu, Help;\n  - skippable, resumable, and offered again from Help;\n  - a different path for each layout, and for the webapp.\n- **Where it is kept:**\n  - that it was seen, per user, with the app's settings;\n  - a new version can point at what's new without replaying the tour.\n- **Accessibility:** focus moves to each step, Escape ends it, and it works with reduced motion.\n- **Whether a library is needed:** none is added without Hakan's approval. Bits UI's popovers may be enough.\n\nWrite this as a short design (`docs/oobe-design.md`) with wireframes, for Hakan's review, then split the build into tasks.\n\n## Tests\nThe design's review. The tasks it becomes carry component and e2e tests for each step, skipping, resuming and the seen flag, in both layouts and the webapp.",
+      "description": "Asked by Hakan: improve what a user meets the first time they open atm (the app, or the dashboard in a browser), with a guided tour.\n\n## The new shell comes first (ATM-901)\nThe approved first-run design (CR-263, `docs/oobe-design.md`) predates the simplified shell (ATM-901, `docs/ui-simplification-design.md`): one layout (no layout choice at the first run), no + New Tab, flat tabs, a sidebar Projects section, and a minimal default (Kanban only) that each person extends in Customization. Update the design to that shell before its build tasks are made: the tour points at the Projects section and Customization rather than the layout choice and New Tab, and has one path for the app and one for the web app.\n\n## To design first\n- **The first run:**\n  - what a user sees with no projects, one project, or many;\n  - in the app, Connect your agents;\n  - how the first project gets in (a folder in the app; `atm db init`, or an agent's skill, from the command line).\n- **The tour:**\n  - a few steps that point at the real UI: the Projects section, the board, a task's details, what needs you, code reviews, Customization, the Workspaces menu, Help;\n  - skippable, resumable, and offered again from Help;\n  - a path for the app, and one for the web app.\n- **Where it is kept:**\n  - that it was seen, per user, with the app's settings;\n  - a new version can point at what's new without replaying the tour.\n- **Accessibility:** focus moves to each step, Escape ends it, and it works with reduced motion.\n- **Whether a library is needed:** none is added without Hakan's approval. Bits UI's popovers may be enough.\n\nWrite this as a short design (`docs/oobe-design.md`) with wireframes, for Hakan's review, then split the build into tasks.\n\n## Tests\nThe design's review. The tasks it becomes carry component and e2e tests for each step, skipping, resuming and the seen flag, in the app and the web app.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
       "dependencies": [
-        "01a23b6d-bf82-77b7-afb4-fcfb296d5407"
+        "01a23b6d-bf82-77b7-afb4-fcfb296d5407",
+        "01a24d02-b6c2-7629-9492-cf09bcc841df"
       ],
       "files": [
         "docs/oobe-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-04T10:07:20Z",
+      "updated_at": "2026-12-06T20:19:35Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "number": 882,
@@ -20648,17 +20649,19 @@
         "onboarding",
         "gamification"
       ],
-      "description": "Asked by Hakan (CR-262, then broadened): design **atm's gamification**: how atm makes learning it and using it well feel like progress, with **levels** as its spine. What a user sees grows with what they use, rather than everything at once; the Help (ATM-881), the first run (ATM-882) and the hints (ATM-793) then follow it.\n\n## The levels, as agreed so far\nNamed Level-1, Level-2, …:\n- **Level-1:** creating and executing tasks with atm's skills, and a basic tasks dashboard (board, dependencies, themes).\n- **Level-2:** larger projects, with the backlog and sprints.\n- **Level-3:** code reviews.\n- **Level-4:** several projects (moving between them, the All projects views).\n- **Level-5:** a project's Inbox, and agents of different projects talking to each other.\n- **Level-6:** the app's layouts, project-focused and tab-focused.\n- **Level-7:** workspaces.\n- **Level-8:** progress monitoring and Analysis.\n- **Level-9:** remote projects.\n- **Level-10:** the mobile app.\n- **Level-11:** multi-user workflows.\n\n## To design, beyond the levels\n- **What a level changes:** which views, menus, settings and Help topics show, and how the rest stays reachable; moving up by use, by choice, by a link; existing users.\n- **Progress and its rewards:** what marks progress besides levels: milestones (a first sprint closed, a first review approved, a hundred tasks done by agents), achievements or badges, a profile or *Your atm* page, streaks or not. What feels rewarding to a developer, and what would nag or patronize.\n- **Challenges and next steps:** suggested things to try at each level, a quest-like path, tied to the tour and the hints.\n- **Celebration:** how a milestone or a new level is marked (quiet, one-time), and how it can be turned off.\n- **Team and multi-user:** whether anything is shared or compared once several people work on a project (Level-11), or stays personal.\n- **Where it is kept:** per user, with the app's settings; what, if anything, atm records to work progress out.\n- **How it meets the rest:** the Help by level, the tour per level, the hints.\n\nWrite it as `docs/gamification-design.md` (the levels design so far, `docs/levels-design.md`, becomes its first part), with wireframes, for Hakan's review; then split the build into tasks.\n\n## Tests\nThe design's review; the tasks it becomes carry their own.\n",
+      "description": "Asked by Hakan (CR-262, then broadened): design **atm's gamification**: how atm makes learning it and using it well feel like progress, with **levels** as its spine. What a user sees grows with what they use, rather than everything at once; the Help (ATM-881), the first run (ATM-882) and the hints (ATM-793) then follow it.\n\n## The new shell comes first (ATM-901)\nThe simplified, personalized shell (ATM-901's design, `docs/ui-simplification-design.md`) changes what this design starts from: flat tabs, a sidebar Projects section, one layout (no project-focused / tab-focused choice, no + New Tab), and a Customization section where each person enables and orders their tabs, card chips and pills, starting from a minimal default (Kanban only; All Projects with Overview only). Levels and progress build on that: enabling a tab or a setting may itself be how a user moves up, and Level-6 (the app's layouts) no longer exists as it was.\n\n## The levels, as agreed so far\nNamed Level-1, Level-2, …:\n- **Level-1:** creating and executing tasks with atm's skills, and a basic tasks dashboard (board, dependencies, themes).\n- **Level-2:** larger projects, with the backlog and sprints.\n- **Level-3:** code reviews.\n- **Level-4:** several projects (moving between them, the All projects views).\n- **Level-5:** a project's Inbox, and agents of different projects talking to each other.\n- **Level-6:** the app's layouts, project-focused and tab-focused (to rethink with ATM-901: the layout choice goes).\n- **Level-7:** workspaces.\n- **Level-8:** progress monitoring and Analysis.\n- **Level-9:** remote projects.\n- **Level-10:** the mobile app.\n- **Level-11:** multi-user workflows.\n\n## To design, beyond the levels\n- **What a level changes:** which views, menus, settings and Help topics show, and how the rest stays reachable; moving up by use, by choice, by a link; existing users.\n- **Progress and its rewards:** what marks progress besides levels: milestones (a first sprint closed, a first review approved, a hundred tasks done by agents), achievements or badges, a profile or *Your atm* page, streaks or not. What feels rewarding to a developer, and what would nag or patronize.\n- **Challenges and next steps:** suggested things to try at each level, a quest-like path, tied to the tour and the hints.\n- **Celebration:** how a milestone or a new level is marked (quiet, one-time), and how it can be turned off.\n- **Team and multi-user:** whether anything is shared or compared once several people work on a project (Level-11), or stays personal.\n- **Where it is kept:** per user, with the app's settings; what, if anything, atm records to work progress out.\n- **How it meets the rest:** the Help by level, the tour per level, the hints, and the Customization section.\n\nWrite it as `docs/gamification-design.md` (the levels design so far, `docs/levels-design.md`, becomes its first part), with wireframes, for Hakan's review; then split the build into tasks.\n\n## Tests\nThe design's review; the tasks it becomes carry their own.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [],
+      "dependencies": [
+        "01a24d02-b6c2-7629-9492-cf09bcc841df"
+      ],
       "files": [
         "docs/levels-design.md",
         "docs/gamification-design.md"
       ],
       "created_at": "2026-12-03T10:22:57Z",
-      "updated_at": "2026-12-04T10:07:20Z",
+      "updated_at": "2026-12-06T20:19:34Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21687,6 +21690,336 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "review": "async",
       "number": 900
+    },
+    {
+      "id": "01a24d02-b6c2-7629-9492-cf09bcc841df",
+      "name": "Design the simplified, personalized shell: flat tabs, a Projects section and Customization",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "ux",
+        "ui-simplification"
+      ],
+      "description": "A short design doc, `docs/ui-simplification-design.md`, for the shell and settings that ATM-IN-36 asks for, with wireframes (` ```wireframe ` blocks), reviewed with the user before the implementation tasks start.\n\n## What it covers\n- **Flat tabs:** no tab and sub-tab hierarchy. Tasks becomes three tabs (Kanban, Dependencies, Task List); Analysis goes, its sub-tabs become top-level tabs. With one tab enabled, its content shows with no tab bar.\n- **The sidebar's Projects section,** above Pinned and Open: the workspace's projects, reorderable, permanent (like pinned and frozen tabs, but they can't be unpinned or unfrozen, so no snowflake); the full name with the sidebar open, the project's logo when it's closed. All Projects shows last, and only with more than one project. + New Tab goes away. CRs, documents and task details opened from links land in Pinned and Open as new tabs, as today.\n- **One layout:** the Project-focused / Tab-focused option goes. The web app is the same without the sidebar: its project chooser is in the chevron menu.\n- **Customization** (a new Settings section), **per person**, the same in every project, in the app and the web app:\n  - the project tabs, enabled and ordered (default: Kanban only);\n  - the All Projects tabs, enabled and ordered (default: Overview only, without its timeline stripe);\n  - the task cards' chips: labels, components, priority, kind, which show, in which order, and how (text, or color) (default: priority only);\n  - the progress and activity pills: hidden, basic (plain info, not clickable, with the tooltip) or advanced (buttons with their popups, as today).\n- **What changes elsewhere:** the Gamification sprint's designs (ATM-888 levels and progress, ATM-882 the guided tour, ATM-881 Help, ATM-793 hints) start from this shell: say what each must now assume, and what of today's (the layout option, + New Tab, sub-tabs) they must no longer mention.\n- What happens to a person's open tabs, layout choice and settings on the upgrade.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/ui-simplification-design.md"
+      ],
+      "created_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-06T20:19:13Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-06T20:19:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "with": "user",
+      "number": 901,
+      "from": [
+        "IN-36"
+      ]
+    },
+    {
+      "id": "01a24d02-b6c2-7629-9492-cf0a9806d1f1",
+      "name": "Flat tabs: Kanban, Dependencies, Task List and the Analysis views as top-level tabs",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "ux",
+        "ui-simplification"
+      ],
+      "description": "As the design (`docs/ui-simplification-design.md`) says: the tab and sub-tab hierarchy goes. Tasks's Kanban, Dependencies and Task List, and each of Analysis's views, become top-level tabs, each with its own address (`src/lib/address.ts`, the routes; old addresses with a sub-tab still open the right tab). With a single tab enabled, its content shows directly, with no tab bar.\n\n## Tests\nUnit tests for the addresses (old and new), component tests for the tab bar (one tab: none shown; several), the e2e specs of the views that used sub-tabs; screenshots change, regenerated in the release task.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a24d02-b6c2-7629-9492-cf09bcc841df"
+      ],
+      "files": [],
+      "created_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-06T20:19:13Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-06T20:19:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 902,
+      "from": [
+        "IN-36"
+      ]
+    },
+    {
+      "id": "01a24d02-b6c2-7629-9492-cf0bf026b84a",
+      "name": "Customization: which tabs a project and All Projects show, and in which order",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "ux",
+        "ui-simplification"
+      ],
+      "description": "A Customization section in Settings, as the design says, per person (the same in every project, in the app and the web app): the project tabs and the All Projects tabs, each enabled or not, in an order the person sets. Defaults: a project shows Kanban only; All Projects shows Overview only, and Overview's timeline stripe is hidden.\n\n## Tests\nUnit tests for the stored preferences (defaults, saved, an unknown tab from a newer or older version ignored), component tests for the section, e2e: enabling and reordering tabs, and the single-tab case.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a24d02-b6c2-7629-9492-cf0a9806d1f1"
+      ],
+      "files": [],
+      "created_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-06T20:19:13Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-06T20:19:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 903,
+      "from": [
+        "IN-36"
+      ]
+    },
+    {
+      "id": "01a24d02-b6c2-7629-9492-cf0c3899dccc",
+      "name": "The sidebar's Projects section, one layout, and the web app's project chooser in the chevron menu",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "ux",
+        "ui-simplification"
+      ],
+      "description": "As the design says:\n- The sidebar gets a **Projects** section above Pinned and Open: the workspace's projects, reorderable, permanent (no unpin, no unfreeze, no snowflake), the full name with the sidebar open and the project's logo when it's closed. A project opens with its enabled tabs in the person's order. **All Projects** shows last, only when the workspace has more than one project.\n- **+ New Tab** goes; CRs, documents and task details opened from links still land in Pinned and Open as new tabs.\n- The **Project-focused / Tab-focused** layout option goes: one layout.\n- The **web app** has no sidebar: its project chooser is in the chevron menu, and it follows the same customizations.\n\n## Tests\nComponent tests for the section (one project, several, reordering, collapsed with logos), e2e for the app shell and the web app; the upgrade from a saved layout choice and open tabs.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a24d02-b6c2-7629-9492-cf0bf026b84a"
+      ],
+      "files": [],
+      "created_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-06T20:19:13Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-06T20:19:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 904,
+      "from": [
+        "IN-36"
+      ]
+    },
+    {
+      "id": "01a24d02-b6c2-7629-9492-cf0d70851cec",
+      "name": "Customization: the chips task cards show, their order and look",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "ui-simplification"
+      ],
+      "description": "In Customization (per person): which chips task cards show (labels, components, priority, kind), in which order, and how each shows: as text, or as color. Default: priority only.\n\n## Tests\nUnit tests for the preference (defaults, each chip, order, text or color), component tests for the card with each setting, the Kanban e2e specs.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a24d02-b6c2-7629-9492-cf0bf026b84a"
+      ],
+      "files": [],
+      "created_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-06T20:19:13Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-06T20:19:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 905,
+      "from": [
+        "IN-36"
+      ]
+    },
+    {
+      "id": "01a24d02-b6c2-7629-9492-cf0e70c94259",
+      "name": "Customization: progress and activity pills hidden, basic or advanced",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "ui-simplification"
+      ],
+      "description": "In Customization (per person), the progress and activity pills take one of three settings: **hidden** (not shown at all), **basic** (plain information, not a button and not clickable, still with its tooltip saying what it is) or **advanced** (buttons that open their popups, as today). The design gives the default.\n\n## Tests\nComponent tests for each setting (hidden, basic with its tooltip and no popup, advanced with its popup), e2e for the pills.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a24d02-b6c2-7629-9492-cf0bf026b84a"
+      ],
+      "files": [],
+      "created_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-06T20:19:13Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-06T20:19:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 906,
+      "from": [
+        "IN-36"
+      ]
+    },
+    {
+      "id": "01a24d02-b6c2-7629-9492-cf0f1c8eb786",
+      "name": "Remove the leftover workspace selector beside the web app's project selector",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "ui-simplification"
+      ],
+      "description": "With more than one workspace, the web app shows a workspace selector next to its project selector: a remnant of an older selector. Remove it, and check that the web app still reaches every workspace's projects the way the current design intends.\n\n## Tests\nA component or e2e test with two workspaces: no workspace selector beside the project selector, and the projects still reachable.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-06T20:19:13Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-06T20:19:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 907,
+      "from": [
+        "IN-35"
+      ]
+    },
+    {
+      "id": "01a24d02-b6c2-7629-9492-cf1040a120ec",
+      "name": "The app's Check for Updates sees new releases and always answers",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "app"
+      ],
+      "description": "The atm app 0.46.0, installed with Homebrew, didn't see 0.48.0: restarting didn't help, and the menu's **Check for Updates** did nothing at all, with no message. Only `brew update` then `brew upgrade` (by hand) updated it.\n\n## Do\n- Find why the check missed the release (a likely cause: it reads Homebrew's local formula, which knows a new version only after Homebrew updates itself) and make it see new releases without that step.\n- Check for Updates always answers: up to date, a version available (and how to get it), or the error.\n\n## Tests\nUnit tests of the check with a faked release source: newer, same, older, unreachable, malformed; and of the menu command's answer in each case.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-06T20:19:13Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-06T20:19:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 908,
+      "from": [
+        "IN-34"
+      ]
+    },
+    {
+      "id": "01a24d02-b6c2-7629-9492-cf1111aa1950",
+      "name": "Print or save a document as PDF from the document viewer",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "documents"
+      ],
+      "description": "The document viewer gets a **Print / Save as PDF** action: it prints the rendered document (as CompMD rendered it) through the system's print dialog, whose Save as PDF makes the file, in the app and in the browser. atm's print styles show the document alone (no shell, panels or toolbar), with its page style (GitHub, Docs, Magazine), and keep diagrams, code and tables from breaking awkwardly across pages. atm doesn't render or change the content: that stays CompMD's.\n\n## Tests\nComponent tests for the action; an e2e test that printing applies the print styles (`page.emulateMedia({ media: 'print' })`): only the document is visible.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-06T20:19:13Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-06T20:19:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 909,
+      "from": [
+        "IN-33"
+      ]
+    },
+    {
+      "id": "01a24d02-b6c2-7629-9492-cf127db7bbf8",
+      "name": "A code review's Final view stops flickering on refresh",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "A code review's **Final** view flickers periodically (seen on another project's CR-32). Likely the periodic refresh renders the view again even when nothing changed. Find the cause and keep the view as it is when the review's data hasn't changed; when it has, update it without a blank or a jump.\n\n## Tests\nA component test: a refresh with the same data renders nothing again (the same nodes stay); with changed data, only the change. An e2e test of the Final view across refreshes, with `page.clock`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-06T20:19:13Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-06T20:19:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 910,
+      "from": [
+        "IN-32"
+      ]
     }
   ]
 }
