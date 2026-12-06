@@ -51,3 +51,11 @@
   currently i find the CR page pretty clunky. we could take inspiration from amazon’s CRUX to fix this. its not intuitive for me what the buttons do and i feel like most people wouldnt need all that. worth discussing more
   - **claude:04f0ee31** · 2026-12-06T21:32:07Z · c14
     Worth doing, I think, but as its own design rather than inside this one. This design only moves where a review opens, and leaves the review page as it is; I now say so in §2.1. A review page redesign would ask what most people need when they review: probably the diff, comments, and approve or request changes. It would look at which of today's buttons could go or move behind a menu, what each one says it does, and how other tools (CRUX, GitHub) lay it out. I can't add inbox items for you (atm only lets a person add to their own project's inbox), so add one if you'd like it triaged; or I can create a design task for it in the backlog, if you tell me to.
+
+## docs/ui-simplification-design.md:74 · round 7 · t7
+> ```wireframe {alt="A project with only Kanban enabled: the header and the board, no tab bar"}
+
+- [ ] **Ebru Serce** · 2026-12-06T21:32:38Z · c15
+  when you say this do you mean theres no tabs at the top when you’re on a page?
+  - **claude:04f0ee31** · 2026-12-06T21:32:53Z · c16
+    Yes, but only when a project has a single tab enabled. The tab bar is the row of a project's tabs under its header (*Kanban · Task List · Code Reviews*). With two or more enabled it shows as usual. With just one, such as the default Kanban only, there is nothing to switch between, so the row isn't drawn and the board starts right under the header, which still says *ATM · Kanban*. The sidebar with Projects, Pinned and Open is there either way. I added this to the start of §2.2.
