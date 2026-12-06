@@ -34,3 +34,12 @@
   not sure how i feel about the buttons just not working at all until you add them in settings, not sure if im misunderstanding this rn but it sounds like some buttons won’t work until you sort of activate them in settings? thats quite unintuitive imo
   - **claude:04f0ee31** · 2026-12-06T21:26:25Z · c10
     Two answers here. **Tabs and the rest:** nothing is shown but disabled. A tab you haven't enabled isn't in the tab bar at all, and a link to it (from a review, an agent or *needs you*) still opens it (§2.3). So everything you can see works; Customization only decides what you see. I added that to §1, since "a setting away" read as if things wait to be switched on. **The pills are the real exception, and you've found a weak spot.** "Basic" is exactly a thing that shows but does nothing when clicked. I now say in §5.3 that basic is drawn as plain text rather than a button, so it doesn't look clickable. I also reopened its default in §10.3: basic, advanced (today's buttons, which always work) or hidden, and whether basic should exist at all. My leaning now is to drop basic: the pills are either shown and clickable, or hidden.
+
+## docs/ui-simplification-design.md:64-65 · round 5 · t5
+> - **A project opens on its first enabled tab,** not always on its Overview (today's `DEFAULT_VIEW`): Kanban for a
+>   new user.
+
+- [ ] **Ebru Serce** · 2026-12-06T21:30:06Z · c11
+  makes most sense to open on kanban board i think at least when initially starting out
+  - **claude:04f0ee31** · 2026-12-06T21:30:23Z · c12
+    Agreed, and the design does that: a project opens on its first enabled tab, and Kanban is first in the default order. So a new user lands on the board. Someone upgrading, who starts with every tab enabled, also lands on the board now rather than on the Overview as today. That holds until you drag another tab ahead of Kanban in Customization. I made that explicit in §2.1, citing your comment.
