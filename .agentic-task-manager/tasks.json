@@ -21783,13 +21783,13 @@
       "description": "As the design (`docs/ui-simplification-design.md`) says: the tab and sub-tab hierarchy goes. Tasks's Kanban, Dependencies and Task List, and each of Analysis's views, become top-level tabs, each with its own address (`src/lib/address.ts`, the routes; old addresses with a sub-tab still open the right tab). With a single tab enabled, its content shows directly, with no tab bar.\n\n## Tests\nUnit tests for the addresses (old and new), component tests for the tab bar (one tab: none shown; several), the e2e specs of the views that used sub-tabs; screenshots change, regenerated in the release task.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf09bcc841df"
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-06T23:02:18Z",
+      "updated_at": "2026-12-06T23:27:33Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04f0ee31",
       "sprint_history": [
@@ -21805,7 +21805,24 @@
         "IN-36"
       ],
       "started_at": "2026-12-06T23:02:18Z",
-      "started_by": "claude:04f0ee31"
+      "started_by": "claude:04f0ee31",
+      "commit": "2a10fac3acb49edbcab58f8c972ea32c5d80d3a0",
+      "code_reviews": [
+        {
+          "id": "01a24daf-25e2-73f2-a80f-0b2de54b5f69",
+          "ref": "CR-280"
+        }
+      ],
+      "review_requested_at": "2026-12-06T23:27:33Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-06T23:27:33Z",
+          "kind": "review",
+          "text": "CR-280: Flat tabs: one row of views, Kanban first",
+          "by": "claude:04f0ee31"
+        }
+      ]
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0bf026b84a",
@@ -21825,7 +21842,7 @@
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-06T22:43:04Z",
+      "updated_at": "2026-12-06T23:27:23Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04f0ee31",
       "sprint_history": [
@@ -21839,6 +21856,14 @@
       "number": 903,
       "from": [
         "IN-36"
+      ],
+      "notes": [
+        {
+          "at": "2026-12-06T23:27:23Z",
+          "kind": "note",
+          "text": "From ATM-902: the visiting tab (design §2.3: a link to a tab not enabled shows it at the end of the row, dashed, with Add to my tabs) needs the enabled list, so it is this task’s. ViewTabs.svelte already draws no row with one tab.",
+          "by": "claude:04f0ee31"
+        }
       ]
     },
     {

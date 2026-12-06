@@ -1,0 +1,1776 @@
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 9e64266c..8baa8dc9 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -51,10 +51,6 @@ html[data-layout='tab'] body {
+ html[data-layout='tab'] #app-main {
+   overflow-x: clip;
+ }
+-html[data-layout='tab'] .graph-section > .sub-tabs,
+-html[data-layout='tab'] .projects-overview > .sub-tabs {
+-  padding-top: 0;
+-}
+ html[data-layout='tab'] .graph-section > .view-panels:first-child > .view-panel {
+   padding-top: 0;
+ }
+@@ -3796,47 +3792,12 @@ a.detail-dep-item {
+    the page below */
+ .view-tabs {
+   display: flex;
++  /* A project has ten tabs (ATM-902): on a narrow window they go on to a second line rather than out of reach */
++  flex-wrap: wrap;
+   gap: var(--space-1);
+   padding-left: var(--space-4);
+   border-bottom: 1px solid var(--border);
+ }
+-/* An item's views under the items (ATM-752): Board · List · Dependencies, Progress · Agents, as a segmented row */
+-.sub-tabs {
+-  display: flex;
+-  gap: var(--space-1);
+-  padding: var(--space-4) var(--space-4) 0;
+-}
+-.sub-tab {
+-  display: inline-flex;
+-  align-items: center;
+-  gap: var(--space-2);
+-  background: none;
+-  border: 1px solid transparent;
+-  border-radius: var(--radius-pill);
+-  padding: var(--space-2) var(--space-5);
+-  font: inherit;
+-  font-size: var(--text-md);
+-  line-height: 18px;
+-  font-weight: 600;
+-  color: var(--text-muted);
+-  cursor: pointer;
+-}
+-.sub-tab:hover {
+-  color: var(--text);
+-  background: color-mix(in srgb, var(--surface) 60%, transparent);
+-}
+-.sub-tab[aria-selected='true'] {
+-  color: var(--text);
+-  background: var(--surface);
+-  border-color: var(--border);
+-}
+-.sub-tab[aria-selected='true'] .icon {
+-  color: var(--accent);
+-}
+-.sub-tab:focus-visible {
+-  outline: 2px solid var(--accent);
+-  outline-offset: -2px;
+-}
+ /* In the app's title bar, tab-focused (ATM-830): the Filters button its icon (its label for screen readers), its popup
+    opening under it to the right */
+ #app-titlebar-page .filters-label {
+@@ -6867,14 +6828,10 @@ svg.graph-minimap.hidden {
+   color: var(--text);
+   cursor: pointer;
+ }
+-/* All projects' items and sub-tabs (ATM-752), looking like a project's (T-346) */
+-.projects-overview > .item-tabs,
+-.projects-overview > .sub-tabs {
++/* All projects' tabs (ATM-902), looking like a project's (T-346) */
++.projects-overview > .view-tabs {
+   margin-bottom: var(--space-6);
+ }
+-.projects-overview > .item-tabs:has(+ .sub-tabs) {
+-  margin-bottom: 0;
+-}
+ /* The All projects board (AllProjectsBoard.svelte), like a project's Kanban (T-262, T-265): the page doesn't
+    scroll; the board takes the height down to the status bar (basis 0) and each column scrolls inside it. Grouped by
+    project, the lanes scroll as one and the columns are as long as their cards. */
+diff --git a/dashboard/src/lib/overview/ProjectsOverview.svelte b/dashboard/src/lib/overview/ProjectsOverview.svelte
+index 1ec8a234..d3dc2d37 100644
+--- a/dashboard/src/lib/overview/ProjectsOverview.svelte
++++ b/dashboard/src/lib/overview/ProjectsOverview.svelte
+@@ -7,19 +7,16 @@
+   import { untrack } from 'svelte';
+   import { BOARD_SCOPES, withoutActiveSprint } from '../allboard';
+   import { ACTIVE_DAYS, isActive, orderProjects } from '../projects';
+-  import { addressOf, boardHiddenOf, withBoardHidden, type Item } from '../address';
++  import { addressOf, boardHiddenOf, withBoardHidden } from '../address';
+   import { currentAddress, navigate } from '../navigation';
+   import BoardProjects from './BoardProjects.svelte';
+-  import type { OverviewTab } from '../routes';
+   import { dashboard } from '../state.svelte';
+-  import { ALL_ITEM_VIEWS, itemOfOverviewTab } from '../tabs';
++  import { ALL_TABS, OVERVIEW_ICONS, OVERVIEW_LABELS } from '../tabs';
+   import AllProjectsBoard from './AllProjectsBoard.svelte';
+   import AllProjectsList from './AllProjectsList.svelte';
+   import AllTimelinePage from '../timeline/AllTimelinePage.svelte';
+   import AllTimelineStrip from '../timeline/AllTimelineStrip.svelte';
+-  import type { IconName } from '../ui/Icon.svelte';
+-  import ItemTabs from '../shell/ItemTabs.svelte';
+-  import SubTabs from '../shell/SubTabs.svelte';
++  import ViewTabs from '../shell/ViewTabs.svelte';
+   import InfoTip from '../ui/InfoTip.svelte';
+   import OverviewAgents from './OverviewAgents.svelte';
+   import OverviewProgress from './OverviewProgress.svelte';
+@@ -32,30 +29,9 @@
+   // How many projects the option hides (or would): it shows only when there is one
+   const inactive = $derived(ordered.length - active.length);
+   const tab = $derived(dashboard.overviewTab);
+-  // The page's items (ATM-752): Overview, Tasks, Timeline (ATM-827), Code Reviews, Analysis; Tasks' and Analysis' views as sub-tabs
+-  const item = $derived(itemOfOverviewTab(tab));
+-  const items = Object.keys(ALL_ITEM_VIEWS) as Item[];
++  // The page's views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2)
++  const tabs = ALL_TABS.map((id) => ({ id, label: OVERVIEW_LABELS[id], icon: OVERVIEW_ICONS[id] }));
+ 
+-  // The board's id stays "board", so /board links and the saved tab still work (T-266: it was the Omniboard)
+-  const LABELS: Record<OverviewTab, string> = {
+-    projects: 'Projects',
+-    board: 'Board',
+-    list: 'List',
+-    progress: 'Progress',
+-    agents: 'Agents',
+-    timeline: 'Timeline',
+-    reviews: 'Code Reviews',
+-  };
+-  const ICONS = {
+-    projects: 'folder',
+-    board: 'square-kanban',
+-    list: 'list-todo',
+-    progress: 'trending-up',
+-    agents: 'bot',
+-    timeline: 'calendar',
+-    reviews: 'file-diff',
+-  } as const satisfies Record<OverviewTab, IconName>;
+-  const subViews = $derived((ALL_ITEM_VIEWS[item] ?? []).map((id) => ({ id, label: LABELS[id], icon: ICONS[id] })));
+   const onTasks = $derived(tab === 'board' || tab === 'list');
+   // The views the project filter applies to: the Omniboard's and the Timeline (ATM-818)
+   const filtered = $derived(onTasks || tab === 'timeline');
+@@ -73,27 +49,19 @@
+       untrack(() => navigate(withBoardHidden(currentAddress(), hidden), { replace: true }));
+     }
+   });
+-  const selectItem = (next: Item) => next !== item && dashboard.selectOverviewTab(ALL_ITEM_VIEWS[next]![0]);
+ </script>
+ 
+ <!-- On the board, the page doesn't scroll: the board takes the window's height and its columns scroll (T-265) -->
+ <section class="projects-overview" class:on-board={tab === 'board'} id="projects-overview">
+-  {#if !dashboard.withSidebar}
+-    <!-- The webapp's and the app's project-focused layout's (ATM-804): tab-focused, the sidebar's items, its rail and
+-         the new tab's chooser do its job (ATM-753) -->
+-    <ItemTabs {items} current={item} onselect={selectItem} label="All projects" />
+-  {/if}
+-  {#if subViews.length > 1}
+-    <!-- In the tab's content, whatever the layout (Hakan, CR-228) -->
+-    <SubTabs
+-      views={subViews}
+-      current={tab}
+-      onselect={(next) => dashboard.selectOverviewTab(next)}
+-      idPrefix="overview-tab-"
+-      panel={() => 'overview-panel'}
+-      label={item === 'tasks' ? 'Tasks' : 'Analysis'}
+-    />
+-  {/if}
++  <!-- Every layout: one row (ATM-902) -->
++  <ViewTabs
++    views={tabs}
++    current={tab}
++    onselect={(next) => next !== tab && dashboard.selectOverviewTab(next)}
++    idPrefix="overview-tab-"
++    panel={() => 'overview-panel'}
++    label="All projects"
++  />
+   <div class="projects-toolbar">
+     {#if onTasks}
+       <!-- The search over every project's tasks is up in the title bar, where a project's is (ATM-737: Header) -->
+@@ -165,11 +133,7 @@
+       >
+     {/if}
+   </div>
+-  <div
+-    id="overview-panel"
+-    role="tabpanel"
+-    aria-labelledby={subViews.length > 1 ? `overview-tab-${tab}` : `item-${item}`}
+-  >
++  <div id="overview-panel" role="tabpanel" aria-labelledby={tabs.length > 1 ? `overview-tab-${tab}` : undefined}>
+     {#if filtered && !onTasksShown.length && shown.length}
+       <p class="kanban-empty" id="board-none-shown">Every project is left out: choose those to show under Projects.</p>
+     {:else if tab === 'timeline'}
+diff --git a/dashboard/src/lib/places.ts b/dashboard/src/lib/places.ts
+index 01831d2c..55a9bc19 100644
+--- a/dashboard/src/lib/places.ts
++++ b/dashboard/src/lib/places.ts
+@@ -4,10 +4,10 @@
+ import { addressParams, itemOf, namesNewTab, namesWorkspaces, reviewOf, taskPageOf, type Item } from './address';
+ import { ITEM_ICONS } from './tabs';
+ 
+-/** A project's tabs, as their buttons name them (the Kanban is the Board and the graph Dependencies, ATM-751) */
++/** A project's tabs, as their buttons name them (ATM-902: Kanban, Task List; the graph is Dependencies) */
+ const PROJECT_TABS: Record<string, string> = {
+-  kanban: 'Board',
+-  list: 'List',
++  kanban: 'Kanban',
++  list: 'Task List',
+   graph: 'Dependencies',
+   progress: 'Progress',
+   agents: 'Agents',
+@@ -21,8 +21,8 @@ const PROJECT_TABS: Record<string, string> = {
+ /** The overview's pages (address.ts OVERVIEW_PATHS), as their buttons name them */
+ const OVERVIEW_TABS: Record<string, string> = {
+   projects: 'Projects',
+-  board: 'Board',
+-  list: 'List',
++  board: 'Kanban',
++  list: 'Task List',
+   progress: 'Progress',
+   agents: 'Agents',
+   timeline: 'Timeline',
+@@ -107,7 +107,7 @@ export function placeName(address: string): string {
+   if (review) return review;
+   const view = params.get('view') ?? '';
+   if (params.has('overview')) return OVERVIEW_TABS[view] ?? 'Projects';
+-  // A project without a tab (or one it doesn't know) opens on its Overview, the Project tab (ATM-751)
+-  if (params.has('project')) return PROJECT_TABS[view] ?? PROJECT_TABS.project;
++  // A project without a tab (or one it doesn't know) opens on its first tab, the Kanban (ATM-902)
++  if (params.has('project')) return PROJECT_TABS[view] ?? PROJECT_TABS.kanban;
+   return 'Projects';
+ }
+diff --git a/dashboard/src/lib/shell/ItemTabs.svelte b/dashboard/src/lib/shell/ItemTabs.svelte
+deleted file mode 100644
+index a303893d..00000000
+--- a/dashboard/src/lib/shell/ItemTabs.svelte
++++ /dev/null
+@@ -1,66 +0,0 @@
+-<script lang="ts">
+-  // The page's items as its tabs (ATM-752, docs/sidebar-overhaul-design.md §5): Overview, Inbox, Tasks, Timeline (ATM-827),
+-  // Code Reviews, Documents, Analysis for a project, five for All projects. A click opens the item in place, on its first view; the
+-  // arrow keys move between them. In the app the sidebar takes their place (ATM-753).
+-  import type { Item } from '../address';
+-  import { ITEM_NAMES } from '../places';
+-  import { ITEM_ICONS } from '../tabs';
+-  import Icon from '../ui/Icon.svelte';
+-  import { adjacent } from '../tabs';
+-
+-  interface Badge {
+-    count: number;
+-    /** What the count is, for the accessible name and the tooltip ("waiting for you") */
+-    says: string;
+-    id?: string;
+-  }
+-
+-  let {
+-    items,
+-    current,
+-    onselect,
+-    badges = {},
+-    label,
+-  }: {
+-    items: readonly Item[];
+-    current: Item;
+-    onselect: (item: Item) => void;
+-    badges?: Partial<Record<Item, Badge>>;
+-    label: string;
+-  } = $props();
+-
+-  // The buttons, for moving the focus with the arrow keys (`$state`, as `bind:this` into an object's property needs)
+-  const buttons: Partial<Record<Item, HTMLButtonElement>> = $state({});
+-
+-  function onkeydown(e: KeyboardEvent) {
+-    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+-    if (!step) return;
+-    e.preventDefault();
+-    const next = adjacent(items, current, step);
+-    onselect(next);
+-    buttons[next]?.focus();
+-  }
+-</script>
+-
+-<div class="view-tabs item-tabs" role="tablist" aria-label={label}>
+-  {#each items as item (item)}
+-    {@const badge = badges[item]}
+-    <button
+-      bind:this={buttons[item]}
+-      class="view-tab item-tab"
+-      id="item-{item}"
+-      data-item={item}
+-      role="tab"
+-      aria-selected={current === item}
+-      tabindex={current === item ? 0 : -1}
+-      aria-label={badge?.count ? `${ITEM_NAMES[item]}, ${badge.count} ${badge.says}` : undefined}
+-      onclick={() => onselect(item)}
+-      {onkeydown}
+-      ><Icon name={ITEM_ICONS[item]} size={15} />{ITEM_NAMES[item]}{#if badge?.count}<span
+-          class="view-tab-badge"
+-          id={badge.id}
+-          title="{badge.count} {badge.says}">{badge.count}</span
+-        >{/if}</button
+-    >
+-  {/each}
+-</div>
+diff --git a/dashboard/src/lib/shell/SubTabs.svelte b/dashboard/src/lib/shell/SubTabs.svelte
+deleted file mode 100644
+index 4768895c..00000000
+--- a/dashboard/src/lib/shell/SubTabs.svelte
++++ /dev/null
+@@ -1,56 +0,0 @@
+-<script lang="ts" generics="T extends string">
+-  // An item's views as sub-tabs under the page's header (ATM-752, docs/sidebar-overhaul-design.md §2.3): Tasks' Board ·
+-  // List · Dependencies, Analysis' Progress · Agents. Each is a step in the tab's history, as the items are; the arrow
+-  // keys move between them.
+-  import { adjacent } from '../tabs';
+-  import Icon, { type IconName } from '../ui/Icon.svelte';
+-
+-  let {
+-    views,
+-    current,
+-    onselect,
+-    idPrefix,
+-    panel,
+-    label,
+-  }: {
+-    views: readonly { id: T; label: string; icon: IconName }[];
+-    current: T;
+-    onselect: (view: T) => void;
+-    /** The buttons' ids: `<idPrefix><view>` (`tab-kanban`, `overview-tab-board`) */
+-    idPrefix: string;
+-    /** The id of the panel a sub-tab controls, by its view */
+-    panel: (view: T) => string;
+-    label: string;
+-  } = $props();
+-
+-  const buttons: Partial<Record<string, HTMLButtonElement>> = $state({});
+-
+-  function onkeydown(e: KeyboardEvent) {
+-    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+-    if (!step) return;
+-    e.preventDefault();
+-    const next = adjacent(
+-      views.map((v) => v.id),
+-      current,
+-      step,
+-    );
+-    onselect(next);
+-    buttons[next]?.focus();
+-  }
+-</script>
+-
+-<div class="sub-tabs" role="tablist" aria-label={label}>
+-  {#each views as view (view.id)}
+-    <button
+-      bind:this={buttons[view.id]}
+-      class="sub-tab"
+-      id="{idPrefix}{view.id}"
+-      role="tab"
+-      aria-selected={current === view.id}
+-      aria-controls={panel(view.id)}
+-      tabindex={current === view.id ? 0 : -1}
+-      onclick={() => onselect(view.id)}
+-      {onkeydown}><Icon name={view.icon} size={14} />{view.label}</button
+-    >
+-  {/each}
+-</div>
+diff --git a/dashboard/src/lib/shell/ViewPanel.svelte b/dashboard/src/lib/shell/ViewPanel.svelte
+index fd9568c8..c11aa91d 100644
+--- a/dashboard/src/lib/shell/ViewPanel.svelte
++++ b/dashboard/src/lib/shell/ViewPanel.svelte
+@@ -1,13 +1,11 @@
+ <script lang="ts">
+-  // A project's page (ATM-752, docs/sidebar-overhaul-design.md §5): its items as tabs, and the views of the item shown
+-  // as sub-tabs under them where it has more than one (Tasks: Board · List · Dependencies; Analysis: Progress · Agents)
+-  import { ITEMS, type Item } from '../address';
+-  import { itemOfView, PROJECT_ITEM_VIEWS, VIEW_ICONS, VIEW_LABELS, type ViewId } from '../tabs';
++  // A project's page: its views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2), Kanban, Task
++  // List, Dependencies, …, with no items above them; the panel of the one shown under them
++  import { PROJECT_TABS, VIEW_ICONS, VIEW_LABELS, type ViewId } from '../tabs';
+   import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
+   import { dashboard } from '../state.svelte';
+   import AgentsTab from '../agents/AgentsTab.svelte';
+   import DepGraph from '../graph/DepGraph.svelte';
+-  import ItemTabs from './ItemTabs.svelte';
+   import KanbanBoard from '../kanban/KanbanBoard.svelte';
+   import ProgressTab from '../progress/ProgressTab.svelte';
+   import ProjectTab from './ProjectTab.svelte';
+@@ -15,19 +13,16 @@
+   import DocumentsPage from '../documents-page/DocumentsPage.svelte';
+   import InboxPage from '../inbox/InboxPage.svelte';
+   import ScopeBar from './ScopeBar.svelte';
+-  import SubTabs from './SubTabs.svelte';
++  import ViewTabs from './ViewTabs.svelte';
+   import TaskGrid from '../tasks/TaskGrid.svelte';
+   import TimelinePage from '../timeline/TimelinePage.svelte';
+ 
+   const view = $derived(dashboard.tab);
+-  const item = $derived(itemOfView(view));
+-  const subViews = $derived(
+-    PROJECT_ITEM_VIEWS[item].map((id) => ({ id, label: VIEW_LABELS[id], icon: VIEW_ICONS[id] })),
+-  );
++  const tabs = PROJECT_TABS.map((id) => ({ id, label: VIEW_LABELS[id], icon: VIEW_ICONS[id] }));
+   /** The project's code reviews waiting on the user (ATM-606), from its summary: the Code Reviews item's badge */
+   const reviewsForYou = $derived(reviewsWaiting(dashboard.projects.find((p) => p.id === dashboard.projectId)));
+   const shownProject = $derived(dashboard.projects.find((p) => p.id === dashboard.projectId));
+-  const badges = $derived({
++  const badges: Partial<Record<ViewId, { count: number; says: string; id: string }>> = $derived({
+     // The Inbox: its items waiting, and the questions waiting on you (ATM-812, docs/inbox-replies-design.md §4)
+     inbox: {
+       count: inboxBadge(shownProject),
+@@ -44,31 +39,23 @@
+   });
+ 
+   // The address is the source of truth (FR-2.2): selecting a tab writes it, back/forward and links read it
+-  // (state.svelte.ts onNavigate). An item opens on its first view
+-  const selectItem = (next: Item) => next !== item && dashboard.selectTab(PROJECT_ITEM_VIEWS[next][0]);
+-  const selectView = (next: ViewId) => dashboard.selectTab(next);
+-  // The item row is the webapp's and the app's project-focused layout's (ATM-804, docs/tab-focused-layout-design.md §4):
+-  // tab-focused, the sidebar's items do its job (ATM-753), and with the sidebar hidden its rail (ATM-771) and the new
+-  // tab's chooser (ATM-755) do
++  // (state.svelte.ts onNavigate)
++  const selectView = (next: ViewId) => next !== view && dashboard.selectTab(next);
+ </script>
+ 
+ <div class="graph-section" id="graph-section">
+-  {#if !dashboard.withSidebar}
+-    <div class="view-header">
+-      <ItemTabs items={ITEMS} current={item} onselect={selectItem} {badges} label="Project" />
+-    </div>
+-  {/if}
+-  {#if subViews.length > 1}
+-    <!-- In the tab's content, whatever the layout (Hakan, CR-228) -->
+-    <SubTabs
+-      views={subViews}
++  <!-- Every layout: one row, whatever the window (ATM-902) -->
++  <div class="view-header">
++    <ViewTabs
++      views={tabs}
+       current={view}
+       onselect={selectView}
++      {badges}
+       idPrefix="tab-"
+       panel={(id) => `panel-${id}`}
+-      label={item === 'tasks' ? 'Tasks' : 'Analysis'}
++      label="Project"
+     />
+-  {/if}
++  </div>
+   <div class="view-panels">
+     {#if view === 'kanban' || view === 'list' || view === 'graph'}<ScopeBar />{/if}
+     <!-- Inactive panels stay mounted (hidden) so each view keeps its state, e.g. the graph's pan/zoom (FR-2.4) -->
+@@ -111,7 +98,7 @@
+       class="view-panel"
+       id="panel-project"
+       role="tabpanel"
+-      aria-labelledby="item-overview"
++      aria-labelledby="tab-project"
+       hidden={view !== 'project'}
+     >
+       <!-- Mounted only while selected, like the Agents tab: it counts the whole history -->
+@@ -121,13 +108,13 @@
+       class="view-panel"
+       id="panel-reviews"
+       role="tabpanel"
+-      aria-labelledby="item-reviews"
++      aria-labelledby="tab-reviews"
+       hidden={view !== 'reviews'}
+     >
+       <!-- Mounted only while selected: it asks the server for the reviews, and again now and then -->
+       {#if view === 'reviews'}<ReviewsTab />{/if}
+     </div>
+-    <div class="view-panel" id="panel-inbox" role="tabpanel" aria-labelledby="item-inbox" hidden={view !== 'inbox'}>
++    <div class="view-panel" id="panel-inbox" role="tabpanel" aria-labelledby="tab-inbox" hidden={view !== 'inbox'}>
+       <!-- Mounted only while selected: it asks the server for the inbox, and again now and then (ATM-762) -->
+       {#if view === 'inbox'}<InboxPage />{/if}
+     </div>
+@@ -135,7 +122,7 @@
+       class="view-panel"
+       id="panel-documents"
+       role="tabpanel"
+-      aria-labelledby="item-documents"
++      aria-labelledby="tab-documents"
+       hidden={view !== 'documents'}
+     >
+       <!-- Mounted only while selected: it asks the server for the documents, and again now and then (ATM-766) -->
+diff --git a/dashboard/src/lib/shell/ViewTabs.svelte b/dashboard/src/lib/shell/ViewTabs.svelte
+new file mode 100644
+index 00000000..e45fcd33
+--- /dev/null
++++ b/dashboard/src/lib/shell/ViewTabs.svelte
+@@ -0,0 +1,77 @@
++<script lang="ts" generics="T extends string">
++  // A page's views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2): a project's Kanban, Task
++  // List, Dependencies, … and All projects' Overview, Kanban, …, with no items above them. With a single tab there is
++  // nothing to switch between, so no row is drawn (§2.2). Each tab is a step in the page's history; the arrow keys
++  // move between them.
++  import { adjacent } from '../tabs';
++  import Icon, { type IconName } from '../ui/Icon.svelte';
++
++  interface Badge {
++    count: number;
++    /** What the count is, for the accessible name and the tooltip ("waiting for you") */
++    says: string;
++    id?: string;
++  }
++
++  let {
++    views,
++    current,
++    onselect,
++    idPrefix,
++    panel,
++    label,
++    badges = {},
++  }: {
++    views: readonly { id: T; label: string; icon: IconName }[];
++    current: T;
++    onselect: (view: T) => void;
++    /** The buttons' ids: `<idPrefix><view>` (`tab-kanban`, `overview-tab-board`) */
++    idPrefix: string;
++    /** The id of the panel a tab controls, by its view */
++    panel: (view: T) => string;
++    label: string;
++    badges?: Partial<Record<T, Badge>>;
++  } = $props();
++
++  // The buttons, for moving the focus with the arrow keys (`$state`, as `bind:this` into an object's property needs)
++  const buttons: Partial<Record<string, HTMLButtonElement>> = $state({});
++
++  function onkeydown(e: KeyboardEvent) {
++    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
++    if (!step) return;
++    e.preventDefault();
++    const next = adjacent(
++      views.map((v) => v.id),
++      current,
++      step,
++    );
++    onselect(next);
++    buttons[next]?.focus();
++  }
++</script>
++
++{#if views.length > 1}
++  <div class="view-tabs" role="tablist" aria-label={label}>
++    {#each views as view (view.id)}
++      {@const badge = badges[view.id]}
++      <button
++        bind:this={buttons[view.id]}
++        class="view-tab"
++        id="{idPrefix}{view.id}"
++        data-view={view.id}
++        role="tab"
++        aria-selected={current === view.id}
++        aria-controls={panel(view.id)}
++        tabindex={current === view.id ? 0 : -1}
++        aria-label={badge?.count ? `${view.label}, ${badge.count} ${badge.says}` : undefined}
++        onclick={() => onselect(view.id)}
++        {onkeydown}
++        ><Icon name={view.icon} size={15} />{view.label}{#if badge?.count}<span
++            class="view-tab-badge"
++            id={badge.id}
++            title="{badge.count} {badge.says}">{badge.count}</span
++          >{/if}</button
++      >
++    {/each}
++  </div>
++{/if}
+diff --git a/dashboard/src/lib/tabs.ts b/dashboard/src/lib/tabs.ts
+index 7c699894..abda9630 100644
+--- a/dashboard/src/lib/tabs.ts
++++ b/dashboard/src/lib/tabs.ts
+@@ -1,8 +1,9 @@
+ // The selected dashboard view lives in the address (/projects/<id>/kanban, lib/address.ts) so it survives reloads and
+ // can be shared. The address's other parameters are kept.
+ //
+-// The views are grouped by the sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-752): the page shows the items
+-// as its tabs, and an item with more than one view (Tasks, Analysis) its views as sub-tabs under them.
++// The page shows its views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2): `PROJECT_TABS` and
++// `ALL_TABS`, in their default order. The items (`PROJECT_ITEM_VIEWS`, `ALL_ITEM_VIEWS`) still group them for the
++// app's tab titles and its New Tab chooser, until the sidebar's Projects section replaces them (ATM-904).
+ import { addressParams, formatAddress, type Item, type OverviewTab } from './address';
+ import { FILTER_GROUPS } from './filters';
+ 
+@@ -25,18 +26,42 @@ export type ViewId = (typeof VIEWS)[number];
+  * on a review pushed an entry with it, so Back took two steps) */
+ export const SPRINT_VIEWS: ReadonlySet<ViewId> = new Set(['project', 'kanban', 'list', 'graph', 'progress', 'agents']);
+ 
+-/** A project without a tab in its address opens on its Overview (the `project` tab; docs/sidebar-overhaul-design.md §7,
+- * ATM-751), which links into its Board */
+-export const DEFAULT_VIEW: ViewId = 'project';
++/** A project's tabs, in their default order (docs/ui-simplification-design.md §5.1): Kanban first */
++export const PROJECT_TABS: readonly ViewId[] = [
++  'kanban',
++  'list',
++  'graph',
++  'project',
++  'inbox',
++  'reviews',
++  'documents',
++  'timeline',
++  'progress',
++  'agents',
++];
+ 
+-/** The views' names, as their sub-tabs (and a back button, places.ts) name them: the Kanban is the Board and the graph
+- * Dependencies, as the sidebar's Tasks item names them (ATM-751); their addresses keep `kanban` and `graph`, so old
+- * links still work. A view alone in its item is named by its item (ITEM_NAMES) */
++/** All projects' tabs, in their default order (docs/ui-simplification-design.md §5.1): Overview first */
++export const ALL_TABS: readonly OverviewTab[] = [
++  'projects',
++  'board',
++  'list',
++  'reviews',
++  'timeline',
++  'progress',
++  'agents',
++];
++
++/** A project without a tab in its address opens on its first tab, the Kanban (ATM-902,
++ * docs/ui-simplification-design.md §2.1: Ebru, CR-279), no longer on its Overview */
++export const DEFAULT_VIEW: ViewId = PROJECT_TABS[0];
++
++/** The views' names, as their tabs name them (ATM-902: Kanban and Task List, as ATM-IN-36 names them; the graph is
++ * Dependencies); their addresses keep `kanban`, `list` and `graph`, so old links still work */
+ export const VIEW_LABELS: Record<ViewId, string> = {
+   project: 'Overview',
+   inbox: 'Inbox',
+-  kanban: 'Board',
+-  list: 'List',
++  kanban: 'Kanban',
++  list: 'Task List',
+   graph: 'Dependencies',
+   reviews: 'Code Reviews',
+   documents: 'Documents',
+@@ -69,7 +94,7 @@ export const ITEM_ICONS = {
+   analysis: 'trending-up',
+ } as const satisfies Record<Item, string>;
+ 
+-/** Each item's views on a project's page: the first is where the item opens */
++/** Each item's views (the app's tab titles and New Tab chooser, until ATM-904): the first is where the item opens */
+ export const PROJECT_ITEM_VIEWS: Record<Item, readonly ViewId[]> = {
+   overview: ['project'],
+   inbox: ['inbox'],
+@@ -91,6 +116,27 @@ export const ALL_ITEM_VIEWS: Partial<Record<Item, readonly OverviewTab[]>> = {
+   analysis: ['progress', 'agents'],
+ };
+ 
++/** All projects' tabs' names (the board's id stays `board`, so /board links and saved tabs still work, T-266) */
++export const OVERVIEW_LABELS: Record<OverviewTab, string> = {
++  projects: 'Overview',
++  board: 'Kanban',
++  list: 'Task List',
++  progress: 'Progress',
++  agents: 'Agents',
++  timeline: 'Timeline',
++  reviews: 'Code Reviews',
++};
++
++export const OVERVIEW_ICONS = {
++  projects: 'layout-dashboard',
++  board: 'square-kanban',
++  list: 'list-todo',
++  progress: 'trending-up',
++  agents: 'bot',
++  timeline: 'calendar',
++  reviews: 'file-diff',
++} as const satisfies Record<OverviewTab, string>;
++
+ /** The item a project's view belongs to */
+ export function itemOfView(view: ViewId): Item {
+   return (Object.keys(PROJECT_ITEM_VIEWS) as Item[]).find((item) => PROJECT_ITEM_VIEWS[item].includes(view))!;
+diff --git a/dashboard/tests/e2e/about.spec.ts b/dashboard/tests/e2e/about.spec.ts
+index 1e63288c..385097c5 100644
+--- a/dashboard/tests/e2e/about.spec.ts
++++ b/dashboard/tests/e2e/about.spec.ts
+@@ -30,8 +30,8 @@ test.describe('About', () => {
+   test('a tab switch keeps it open', async ({ page, tasksServer }) => {
+     await openDashboard(page, tasksServer, 'standard');
+     await page.locator('#footer-about').click();
+-    await page.locator('#item-tasks').evaluate((tab: HTMLElement) => tab.click());
+-    await expect(page.locator('#item-tasks')).toHaveAttribute('aria-selected', 'true');
++    await page.locator('#tab-list').evaluate((tab: HTMLElement) => tab.click());
++    await expect(page.locator('#tab-list')).toHaveAttribute('aria-selected', 'true');
+     await expect(page.locator(overlay)).toBeVisible();
+   });
+ 
+diff --git a/dashboard/tests/e2e/all-projects-board.spec.ts b/dashboard/tests/e2e/all-projects-board.spec.ts
+index 4a6e77a3..f73e1859 100644
+--- a/dashboard/tests/e2e/all-projects-board.spec.ts
++++ b/dashboard/tests/e2e/all-projects-board.spec.ts
+@@ -80,7 +80,7 @@ test.describe('All projects board', () => {
+     await page.clock.setFixedTime(NOW);
+     addProjects(tasksServer);
+     await openDashboard(page, tasksServer, 'standard');
+-    await expect(page.locator('#item-overview')).toHaveAttribute('aria-selected', 'true');
++    await expect(page.locator('#overview-tab-projects')).toHaveAttribute('aria-selected', 'true');
+     await expect(page.locator('#projects-grid')).toBeVisible();
+     await openView(page, 'board', { overview: true });
+     await expect(page).toHaveURL(/\/board(\?|$)/);
+@@ -255,7 +255,7 @@ test.describe('All projects board', () => {
+     tasksServer,
+   }) => {
+     await openBoard(page, tasksServer);
+-    await page.locator('#item-overview').click();
++    await page.locator('#overview-tab-projects').click();
+     await expect(page.locator('#projects-grid')).toBeVisible();
+     await page.goBack();
+     await expect(page.locator('#all-board')).toBeVisible();
+@@ -410,13 +410,20 @@ test.describe('All projects board', () => {
+     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(720);
+   });
+ 
+-  test('Tasks’ Board and List (ATM-752); the ⓘ says what they show and where the details are (T-266)', async ({
++  test('Its Kanban and Task List tabs (ATM-902); the ⓘ says what they show and where the details are (T-266)', async ({
+     page,
+     tasksServer,
+   }) => {
+     await openBoard(page, tasksServer);
+-    await expect(page.locator('#item-tasks')).toHaveAttribute('aria-selected', 'true');
+-    await expect(page.locator('.sub-tab')).toHaveText(['Board', 'List']);
++    await expect(page.getByRole('tablist', { name: 'All projects' }).getByRole('tab')).toHaveText([
++      'Overview',
++      'Kanban',
++      'Task List',
++      'Code Reviews',
++      'Timeline',
++      'Progress',
++      'Agents',
++    ]);
+     await expect(page.locator('#overview-tab-board')).toHaveAttribute('aria-selected', 'true');
+     // The link keeps its name
+     await expect(page).toHaveURL(/\/board(\?|$)/);
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 73f8530f..b3775459 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -144,18 +144,21 @@ test.describe('the dashboard in the atm app', () => {
+       // No sidebar, rail or toggle
+       for (const id of ['#app-sidebar', '#app-sidebar-rail', '#app-sidebar-toggle'])
+         await expect(page.locator(id), id).toHaveCount(0);
+-      // The project's items as tabs, Tasks chosen; a click opens another, in this tab
+-      await expect(page.locator('.item-tabs .item-tab')).toHaveText([
++      // The project's views as one row of tabs (ATM-902), Kanban chosen; a click opens another, in this tab
++      await expect(page.locator('.view-tabs .view-tab')).toHaveText([
++        'Kanban',
++        'Task List',
++        'Dependencies',
+         'Overview',
+         'Inbox',
+-        'Tasks',
+-        'Timeline',
+         'Code Reviews',
+         'Documents',
+-        'Analysis',
++        'Timeline',
++        'Progress',
++        'Agents',
+       ]);
+-      await expect(page.locator('#item-tasks')).toHaveAttribute('aria-selected', 'true');
+-      await page.locator('#item-analysis').click();
++      await expect(page.locator('#tab-kanban')).toHaveAttribute('aria-selected', 'true');
++      await page.locator('#tab-progress').click();
+       await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/progress`));
+       // The tab's project, with the chevron: All projects chosen there changes this tab
+       await expect(page.locator('#in-tab-scope-name')).toHaveText('Standard Project');
+@@ -166,12 +169,14 @@ test.describe('the dashboard in the atm app', () => {
+       await expect(page).toHaveURL(/\/projects$/);
+       await expect(strip).toHaveCount(1);
+       await expect(page.locator('#in-tab-scope-name')).toHaveText('All projects');
+-      await expect(page.locator('.item-tabs .item-tab')).toHaveText([
++      await expect(page.locator('.view-tabs .view-tab')).toHaveText([
+         'Overview',
+-        'Tasks',
+-        'Timeline',
++        'Kanban',
++        'Task List',
+         'Code Reviews',
+-        'Analysis',
++        'Timeline',
++        'Progress',
++        'Agents',
+       ]);
+       // + (and ⌘T, File ▸ New Tab): a tab on All projects' Overview, not the chooser, at the end of the strip
+       await page.locator('#in-tab-scope #project-selector').click();
+@@ -190,19 +195,19 @@ test.describe('the dashboard in the atm app', () => {
+     },
+   );
+ 
+-  test('switching layouts redraws the window: the sidebar and its items, or the tab’s chevron and item tabs', async ({
++  test('switching layouts redraws the window: the sidebar, or the tab’s chevron; the page’s tabs in both (ATM-902)', async ({
+     page,
+     tasksServer,
+   }) => {
+     await tasksServer.asApp({ layout: 'project' });
+     tasksServer.use('standard');
+     await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+-    await expect(page.locator('.item-tabs')).toBeVisible();
++    await expect(page.locator('.view-tabs')).toBeVisible();
+     await tasksServer.chooseMenu({ kind: 'settings' });
+     await page.locator('#settings-sheet #layout-control [data-layout="tab"]').click();
+     await page.keyboard.press('Escape');
+     await expect(page.locator('#app-sidebar')).toBeVisible();
+-    await expect(page.locator('.item-tabs')).toHaveCount(0);
++    await expect(page.locator('.view-tabs')).toBeVisible();
+     await expect(page.locator('#in-tab-scope')).toHaveCount(0);
+     // The same page, in the same tab
+     await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/kanban`));
+@@ -212,7 +217,7 @@ test.describe('the dashboard in the atm app', () => {
+     await page.locator('#settings-sheet #layout-control [data-layout="project"]').click();
+     await page.keyboard.press('Escape');
+     await expect(page.locator('#app-sidebar')).toHaveCount(0);
+-    await expect(page.locator('.item-tabs')).toBeVisible();
++    await expect(page.locator('.view-tabs')).toBeVisible();
+     await expect(page.locator('#in-tab-scope-name')).toHaveText('Standard Project');
+   });
+ 
+@@ -893,7 +898,7 @@ test.describe('the dashboard in the atm app', () => {
+     // A document ⌘-clicked on the Documents page: in the project's tab, the viewer over the page (from the board: the
+     // review's page has no item tabs)
+     await tasksServer.chooseMenu({ kind: 'back' });
+-    await page.locator('#item-documents').click();
++    await page.locator('#tab-documents').click();
+     await page.locator('[data-path="README.md"]').click({ modifiers: ['ControlOrMeta'] });
+     await expect.poll(() => addressOf(page)).toMatch(/\/documents\?(.*&)?doc=README\.md/);
+     await expect(page.locator('#doc-viewer')).toBeVisible();
+@@ -1666,7 +1671,7 @@ test.describe('the dashboard in the atm app', () => {
+     // On ‹, what is behind, nearest first
+     await backArrow.click({ button: 'right' });
+     const behind = page.locator('#app-back-menu .app-history-menu-item');
+-    await expect(behind).toHaveText(['Board — Standard Project', 'List — Standard Project']);
++    await expect(behind).toHaveText(['Kanban — Standard Project', 'Task List — Standard Project']);
+     await behind.nth(1).click();
+     await expect.poll(at).toBe(`${base}/list`);
+     await expect(backArrow).toBeDisabled();
+@@ -1715,10 +1720,10 @@ test.describe('the dashboard in the atm app', () => {
+       const open = page.locator('#app-sidebar-open [role="tab"]');
+       const names = (section: 'pinned' | 'open') => page.locator(`#app-sidebar-${section} .app-sidebar-name`);
+       await expect.poll(() => tasksServer.menuState?.sidebar).toBe(true);
+-      // No strip: the bar over the page has the tab's title; no item tabs or chevron in the tab
++      // No strip: the bar over the page has the tab's title; no chevron in the tab; the page's own tabs in it (ATM-902)
+       await expect(page.locator('.title-bar-tab')).toHaveCount(0);
+       await expect(page.locator('#app-titlebar-title #dashboard-title')).toHaveText('Standard Project - Tasks');
+-      await expect(page.locator('.item-tabs')).toHaveCount(0);
++      await expect(page.locator('#app-main .view-tabs')).toBeVisible();
+       await expect(page.locator('#in-tab-scope')).toHaveCount(0);
+       // The one tab, open and shown; Pinned empty, saying how to pin
+       await expect(names('open')).toHaveText(['Standard Project - Tasks']);
+@@ -2036,7 +2041,7 @@ test.describe('the dashboard in the atm app', () => {
+   // ATM-830 (Hakan, CR-228): what each tab puts in the title bar, tab-focused
+   // Hakan: Analysis showed Progress whatever sub-tab was clicked, a project's and All's
+   test(
+-    'tab-focused: Analysis’ sub-tabs switch its views, a project’s and All projects’',
++    'tab-focused: the Progress and Agents tabs switch their views, a project’s and All projects’',
+     { tag: '@webkit' },
+     async ({ page, tasksServer }) => {
+       await tasksServer.asApp({ layout: 'tab' });
+@@ -2068,12 +2073,12 @@ test.describe('the dashboard in the atm app', () => {
+     tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n'));
+     const id = tasksServer.projectId;
+     const bar = page.locator('#app-titlebar');
+-    // The Board: the search, Filters, counts and pills up there; its sub-tabs in the tab's content
++    // The Kanban: the search, Filters, counts and pills up there; the page's tabs in the tab's content
+     await page.goto(`/projects/${id}/kanban`);
+     await expect(bar.locator('#filters')).toBeVisible();
+     await expect(bar.locator('#subtitle')).toContainText('tasks');
+     await expect(page.locator('#app-main #tab-list')).toBeVisible();
+-    await expect(bar.locator('.sub-tab')).toHaveCount(0);
++    await expect(bar.locator('.view-tab')).toHaveCount(0);
+     const key = (await page.locator('#kanban .kanban-card').first().getAttribute('data-id'))!;
+     // The Timeline and the Overview: none of the tasks' bar
+     for (const view of ['timeline', 'project']) {
+@@ -2153,8 +2158,7 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(icons).toHaveCount(2);
+     await expect(icons.nth(0)).toHaveAttribute('aria-current', 'page');
+     await expect(icons.nth(1)).toHaveAttribute('title', 'Standard Project - Code Reviews');
+-    // The rail does the sidebar's job: no item row in the page, only Tasks' sub-tabs
+-    await expect(page.locator('.item-tabs')).toHaveCount(0);
++    // The page's own tabs, in the page (ATM-902)
+     await expect(page.locator('#tab-kanban')).toBeVisible();
+     // Pointing at it: the whole sidebar over the page, which stays where it is
+     await icons.nth(0).hover();
+@@ -2272,15 +2276,15 @@ test.describe('the dashboard in the atm app', () => {
+     await page.setViewportSize({ width: 1400, height: 900 });
+     await page.locator('#in-tab-scope #project-selector').click();
+     await page.locator('#project-option-overview').click();
+-    for (const item of ['overview', 'tasks', 'analysis', 'reviews']) {
+-      await page.locator(`.item-tabs #item-${item}`).click();
++    for (const item of ['projects', 'board', 'progress', 'reviews']) {
++      await page.locator(`#overview-tab-${item}`).click();
+       await expect(page.locator('#dashboard-title'), item).toHaveText(/^All - /);
+       await expect(trail.locator('#activity-card'), item).toBeVisible();
+       await expect(trail.locator('#progress-card'), item).toHaveCount(0);
+       await expect(page.locator('#app-titlebar #activity-card'), item).toHaveCount(0);
+       // Its search, at the left of the tab's line, before the subtitle, as a project's is: on Tasks the tasks'
+       // (ATM-737), on Code Reviews the reviews' (ATM-738)
+-      const searches = { tasks: '.board-search', reviews: '.review-search-box' } as Record<string, string>;
++      const searches = { board: '.board-search', reviews: '.review-search-box' } as Record<string, string>;
+       const search = page.locator('.topbar.in-tab .in-tab-row > .task-search');
+       await expect(search, item).toHaveCount(searches[item] ? 1 : 0);
+       if (searches[item]) {
+diff --git a/dashboard/tests/e2e/archive.spec.ts b/dashboard/tests/e2e/archive.spec.ts
+index 95b24624..88411666 100644
+--- a/dashboard/tests/e2e/archive.spec.ts
++++ b/dashboard/tests/e2e/archive.spec.ts
+@@ -25,7 +25,7 @@ test.describe('archive', () => {
+     await expect(page.locator('#archived-count')).toHaveText('3 archived');
+     await expect(page.locator('#subtitle')).toContainText('12 tasks across 3 sprints · 3 archived — loaded');
+     await expect(page.locator('.task-card')).toHaveCount(12);
+-    await page.getByRole('tab', { name: 'Board', exact: true }).click();
++    await page.getByRole('tab', { name: 'Kanban', exact: true }).click();
+     await page.getByRole('tab', { name: 'Dependencies' }).click();
+     expect(tasksServer.archiveRequests).toBe(0);
+   });
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 65030e98..840376ba 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1956,39 +1956,17 @@ export function addressOf(page: Page): string {
+   return url.pathname + url.search;
+ }
+ 
+-/** A project's view, or one of All projects' (`overview: true`), as a user reaches it (ATM-752): its item, then its
+- * sub-tab where the item has several */
+-const ITEM_OF_VIEW: Record<string, string> = {
+-  project: 'overview',
+-  projects: 'overview',
+-  inbox: 'inbox',
+-  kanban: 'tasks',
+-  board: 'tasks',
+-  list: 'tasks',
+-  graph: 'tasks',
+-  reviews: 'reviews',
+-  documents: 'documents',
+-  progress: 'analysis',
+-  agents: 'analysis',
+-};
+-const WITH_SUB_TABS = new Set(['tasks', 'analysis']);
+-
++/** A project's view, or one of All projects' (`overview: true`), as a user reaches it: its tab (ATM-902), or, with
++ * none (a page without its row of tabs), the view's address as a link to it would */
+ export async function openView(page: Page, view: string, { overview = false } = {}) {
+-  const item = ITEM_OF_VIEW[view];
+-  const subTab = page.locator(overview ? `#overview-tab-${view}` : `#tab-${view}`);
+-  // Already on the item: its sub-tab
+-  if (WITH_SUB_TABS.has(item) && (await subTab.count())) return subTab.click();
+-  if (await page.locator(`#item-${item}`).count()) {
+-    await page.locator(`#item-${item}`).click();
+-  } else {
+-    // In the app, whose items are the sidebar's (each a new tab, ATM-753): the view in this tab, as a link to it would
+-    const { pathname } = new URL(page.url());
+-    const project = /^((?:\/w\/[^/]+)?\/projects\/[^/]+)/.exec(pathname)?.[1];
+-    if (!project) throw new Error(`openView: no item row and no project in ${pathname}`);
+-    await follow(page, `${project}/${view}`);
+-    return;
+-  }
+-  if (WITH_SUB_TABS.has(item)) await subTab.click();
++  const tab = page.locator(overview ? `#overview-tab-${view}` : `#tab-${view}`);
++  if (await tab.count()) return tab.click();
++  const { pathname } = new URL(page.url());
++  const workspace = /^\/w\/[^/]+/.exec(pathname)?.[0] ?? '';
++  const project = /^((?:\/w\/[^/]+)?\/projects\/[^/]+)/.exec(pathname)?.[1];
++  if (overview) return follow(page, `${workspace}/${view}`);
++  if (!project) throw new Error(`openView: no tab and no project in ${pathname}`);
++  await follow(page, `${project}/${view}`);
+ }
+ 
+ /** Open the filter panel (Phase, Type and Status buttons) under the search line, if it isn't open yet. */
+diff --git a/dashboard/tests/e2e/overview-activity.spec.ts b/dashboard/tests/e2e/overview-activity.spec.ts
+index b0b16285..17089479 100644
+--- a/dashboard/tests/e2e/overview-activity.spec.ts
++++ b/dashboard/tests/e2e/overview-activity.spec.ts
+@@ -49,9 +49,9 @@ test.describe('Projects Overview: Activity across projects', () => {
+     expect(await bars(page)).toEqual(before);
+     await page.keyboard.press('Escape');
+     // Another of its tabs and back: the same bars
+-    await page.locator('#item-tasks').click();
++    await page.locator('#overview-tab-board').click();
+     await expect(page.locator('#all-board')).toBeVisible();
+-    await page.locator('#item-overview').click();
++    await page.locator('#overview-tab-projects').click();
+     await expect(page.locator('#projects-grid')).toBeVisible();
+     expect(await bars(page)).toEqual(before);
+     await expect(card).toHaveAttribute('aria-label', 'Activity: 12 tasks completed, archived tasks left out');
+diff --git a/dashboard/tests/e2e/overview-agents.spec.ts b/dashboard/tests/e2e/overview-agents.spec.ts
+index b9215513..75e392e7 100644
+--- a/dashboard/tests/e2e/overview-agents.spec.ts
++++ b/dashboard/tests/e2e/overview-agents.spec.ts
+@@ -24,23 +24,20 @@ test.describe('Projects Overview: the Agents tab', () => {
+     await expect(page.locator('#detail-overlay.open')).toContainText('T-001');
+   });
+ 
+-  test('the tab is remembered; the arrow keys move between the items, round from the last to the first, and between Analysis’ sub-tabs (ATM-752)', async ({
++  test('the tab is remembered; the arrow keys move between the tabs, round from the last to the first (ATM-902)', async ({
+     page,
+   }) => {
+     await openView(page, 'agents', { overview: true });
+     await expect(page.locator('#overview-agents .agent-info').first()).toBeVisible();
+     await page.reload();
+-    await expect(page.locator('#item-analysis')).toHaveAttribute('aria-selected', 'true');
+     await expect(page.locator('#overview-tab-agents')).toHaveAttribute('aria-selected', 'true');
+-    // Analysis' sub-tabs: Progress and Agents, round (the Timeline is an item of its own, ATM-827)
++    // Agents is the last tab: round to Overview, and back
+     await page.locator('#overview-tab-agents').press('ArrowRight');
+-    await expect(page.locator('#overview-tab-progress')).toHaveAttribute('aria-selected', 'true');
+-    // The items: Analysis is the last, then round to Overview, and back; an item opens on its first view
+-    await page.locator('#item-analysis').press('ArrowRight');
+-    await expect(page.locator('#item-overview')).toHaveAttribute('aria-selected', 'true');
++    await expect(page.locator('#overview-tab-projects')).toHaveAttribute('aria-selected', 'true');
+     await expect(page.locator('#projects-grid')).toBeVisible();
+-    await page.locator('#item-overview').press('ArrowLeft');
+-    await expect(page.locator('#item-analysis')).toHaveAttribute('aria-selected', 'true');
++    await page.locator('#overview-tab-projects').press('ArrowLeft');
++    await expect(page.locator('#overview-tab-agents')).toHaveAttribute('aria-selected', 'true');
++    await page.locator('#overview-tab-agents').press('ArrowLeft');
+     await expect(page.locator('#overview-tab-progress')).toHaveAttribute('aria-selected', 'true');
+   });
+ 
+diff --git a/dashboard/tests/e2e/overview-reviews.spec.ts b/dashboard/tests/e2e/overview-reviews.spec.ts
+index 6cfebdd6..00cd8c59 100644
+--- a/dashboard/tests/e2e/overview-reviews.spec.ts
++++ b/dashboard/tests/e2e/overview-reviews.spec.ts
+@@ -31,7 +31,7 @@ test.describe('Projects Overview: the Reviews tab', () => {
+     tasksServer.setReviews({ reviews: [entry(1, 'Ours', { updated: '2026-11-18T10:00:00Z' })], you: 'Ana' });
+     tasksServer.setProjectReviews('second', { reviews: [entry(1, 'Theirs')], you: 'Ana' });
+     await page.goto('/projects');
+-    await page.locator('#item-reviews').click();
++    await page.locator('#overview-tab-reviews').click();
+     await expect(page).toHaveURL(/\/reviews(\?|$)/);
+     const rows = page.locator('#overview-reviews .review-row');
+     await expect(rows).toHaveCount(2);
+diff --git a/dashboard/tests/e2e/performance.spec.ts b/dashboard/tests/e2e/performance.spec.ts
+index f56f6be3..8a522c28 100644
+--- a/dashboard/tests/e2e/performance.spec.ts
++++ b/dashboard/tests/e2e/performance.spec.ts
+@@ -140,16 +140,16 @@ test.describe('performance with 500 tasks and a large archive', { tag: '@timed'
+     await timeAction(page, '#tab-kanban', "document.querySelector('#kanban .kanban-card')?.offsetParent");
+     await timeAction(page, '#tab-graph', "document.querySelector('#panel-graph:not([hidden]) #dep-graph')");
+     expect(tasksServer.archiveRequests).toBe(0);
+-    // The first visit to Progress (Analysis' first view, ATM-752) loads it (once); after that, switches are measured
++    // The first visit to Progress loads it (once); after that, switches are measured
+     // with it loaded
+-    await page.locator('#item-analysis').click();
++    await page.locator('#tab-progress').click();
+     await expect.poll(() => tasksServer.archiveRequests).toBe(1);
+     await expect(page.locator('#sprint-table')).toBeVisible();
+-    await page.locator('#item-tasks').click();
++    await page.locator('#tab-kanban').click();
+     const timings = {
+-      progress: await timeAction(page, '#item-analysis', "document.querySelector('#burndown svg')?.isConnected"),
++      progress: await timeAction(page, '#tab-progress', "document.querySelector('#burndown svg')?.isConnected"),
+       agents: await timeAction(page, '#tab-agents', "document.querySelector('#panel-agents .agents-grid')"),
+-      kanban: await timeAction(page, '#item-tasks', "document.querySelector('#kanban .kanban-card')?.offsetParent"),
++      kanban: await timeAction(page, '#tab-kanban', "document.querySelector('#kanban .kanban-card')?.offsetParent"),
+     };
+     console.log(`tab switch with ${ARCHIVE_SIZE} archived (ms):`, JSON.stringify(timings));
+     for (const [tab, ms] of Object.entries(timings)) expect(ms, tab).toBeLessThan(BUDGET_MS);
+@@ -175,7 +175,7 @@ test.describe('performance with 500 tasks', { tag: '@timed' }, () => {
+         "document.querySelector('#panel-graph:not([hidden]) #dep-graph .graph-node')",
+       ),
+       list: await timeAction(page, '#tab-list', "document.querySelector('#panel-list .task-card')?.offsetParent"),
+-      progress: await timeAction(page, '#item-analysis', "document.querySelector('#burndown svg')?.isConnected"),
++      progress: await timeAction(page, '#tab-progress', "document.querySelector('#burndown svg')?.isConnected"),
+       // Mounted when selected: the timeline is built from scratch
+       agents: await timeAction(page, '#tab-agents', "document.querySelector('#panel-agents .agents-grid')"),
+     };
+diff --git a/dashboard/tests/e2e/projects.spec.ts b/dashboard/tests/e2e/projects.spec.ts
+index b74b5b23..71aee5a3 100644
+--- a/dashboard/tests/e2e/projects.spec.ts
++++ b/dashboard/tests/e2e/projects.spec.ts
+@@ -572,9 +572,9 @@ test.describe('projects', () => {
+     await page.locator('#footer-about').click();
+     await page.locator('#about-project-details').click();
+     await expect(page.locator('#about-overlay.open')).toHaveCount(0);
+-    await expect(page.locator('#item-overview')).toHaveAttribute('aria-selected', 'true');
+-    // The project's Overview: its address without a tab, or with `project` (ATM-751)
+-    await expect(page).toHaveURL(/\/projects\/busy(\/project)?(\?|$)/);
++    await expect(page.locator('#tab-project')).toHaveAttribute('aria-selected', 'true');
++    // About links to the project's Overview, its Project tab (T-255)
++    await expect(page).toHaveURL(/\/projects\/busy\/project(\?|$)/);
+   });
+ 
+   test('a project whose folder is gone says how to remove it', async ({ page, tasksServer }) => {
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index c53ab0e8..eadb80b1 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -210,7 +210,7 @@ test.describe('the reviews tab', () => {
+     tasksServer,
+   }) => {
+     await openReviews(page, tasksServer);
+-    await expect(page.locator('#item-reviews')).toHaveAttribute('aria-selected', 'true');
++    await expect(page.locator('#tab-reviews')).toHaveAttribute('aria-selected', 'true');
+     const rows = page.locator('.review-row');
+     await expect(rows).toHaveCount(2);
+     await expect(rows.first()).toHaveAttribute('data-review', 'CR-2');
+@@ -222,7 +222,7 @@ test.describe('the reviews tab', () => {
+     await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('?q=names&status=open');
+   });
+ 
+-  test('what waits for you (ATM-606): a count on the Code Reviews item, and a review answered since you wrote marked', async ({
++  test('what waits for you (ATM-606): a count on the Code Reviews tab, and a review answered since you wrote marked', async ({
+     page,
+     tasksServer,
+   }) => {
+@@ -230,7 +230,7 @@ test.describe('the reviews tab', () => {
+       summary({ needs_you: { review: 0, blocked_on_user: 0, together: 0, code_reviews: 2 }, needs_you_reviews: [] }),
+     );
+     await openReviews(page, tasksServer);
+-    const tab = page.locator('#item-reviews');
++    const tab = page.locator('#tab-reviews');
+     await expect(page.locator('#reviews-waiting')).toHaveText('2');
+     await expect(tab).toHaveAccessibleName(
+       'Code Reviews, 2 waiting for you: a decision, a round, or an answer to read',
+@@ -422,7 +422,7 @@ test.describe('the reviews tab', () => {
+       await withReviewedTask(page, tasksServer, 'kanban');
+       await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
+       await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+-      await expect(back(page)).toHaveText('Board');
++      await expect(back(page)).toHaveText('Kanban');
+       await back(page).click();
+       await expect(page.locator('#kanban')).toBeVisible();
+       expect(new URL(page.url()).pathname).toBe(`/projects/${tasksServer.projectId}/kanban`);
+@@ -521,7 +521,7 @@ test.describe('the reviews tab', () => {
+       await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
+       await page.keyboard.press('Escape');
+       await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
+-      await expect(back(page)).toHaveText('Board');
++      await expect(back(page)).toHaveText('Kanban');
+       await back(page).click();
+       await expect(page.locator('#kanban')).toBeVisible();
+     });
+@@ -687,14 +687,14 @@ test.describe('a review’s page', () => {
+     await openReviews(page, tasksServer, 'CR-2');
+     await expect(page.locator('#review-window #review-page')).toBeVisible();
+     await expect(page).toHaveTitle(/^\S.* CR-2: Review 2$/);
+-    await expect(page.locator('#item-reviews')).toHaveCount(0);
++    await expect(page.locator('#tab-reviews')).toHaveCount(0);
+     // Its task leads the heading, `[T-1] CR-2 …`, a link: the task's key says the project, so the project's isn't said
+     await expect(page.locator('.review-title .review-title-task').first()).toHaveAttribute('href', /task=/);
+     await expect(page.locator('.review-title .review-project')).toHaveCount(0);
+     // Back to the list, in the dashboard again
+     await page.getByRole('link', { name: 'Reviews', exact: true }).click();
+     await expect(page.locator('#review-list')).toBeVisible();
+-    await expect(page.locator('#item-reviews')).toHaveAttribute('aria-selected', 'true');
++    await expect(page.locator('#tab-reviews')).toHaveAttribute('aria-selected', 'true');
+   });
+ 
+   // ATM-593: a task named in a review opens its details over the review, closed back to the review as it was
+diff --git a/dashboard/tests/e2e/saved-view.spec.ts b/dashboard/tests/e2e/saved-view.spec.ts
+index cbde02cd..3f55b9b0 100644
+--- a/dashboard/tests/e2e/saved-view.spec.ts
++++ b/dashboard/tests/e2e/saved-view.spec.ts
+@@ -38,12 +38,13 @@ test.describe('the tab’s view', () => {
+     await expect(page).toHaveURL(/\/kanban\?sprint=Phase%201&type=feature&q=user$/);
+     await page.locator('#tab-graph').click();
+ 
+-    // No page in the address: the project's Overview, not the page seen last (ATM-751); the rest of the view is back
++    // No page in the address: the project's first tab, the Kanban, not the page seen last (ATM-902); the rest of the
++    // view is back
+     await page.goto('/');
+     await expect(page.locator('.filter-chip')).toHaveText(['Sprint: Phase 1', 'Type: Feature']);
+     await expect(page.locator('#task-search')).toHaveValue('user');
+     await expect(matchCount(page)).toHaveText('1 of 12 tasks');
+-    await expect(page.locator('#item-overview')).toHaveAttribute('aria-selected', 'true');
++    await expect(page.locator('#tab-kanban')).toHaveAttribute('aria-selected', 'true');
+     await expect(page).toHaveURL(/\/projects\/p1\?sprint=Phase%201&type=feature&q=user$/);
+     await openView(page, 'kanban');
+     await expect(page.locator('#kanban-show-skipped')).toBeChecked();
+diff --git a/dashboard/tests/e2e/tabs.spec.ts b/dashboard/tests/e2e/tabs.spec.ts
+index e0689c1a..b09648e8 100644
+--- a/dashboard/tests/e2e/tabs.spec.ts
++++ b/dashboard/tests/e2e/tabs.spec.ts
+@@ -1,107 +1,78 @@
+ import type { Page } from '@playwright/test';
+ import { expect, filterButton, focusGraph, matchCount, openDashboard, openFilters, openView, test } from './helpers';
+ 
+-// A project's page by item (ATM-752, docs/sidebar-overhaul-design.md §5): its items as tabs, Tasks' and Analysis' views
+-// as sub-tabs under them
+-
+-const ITEMS = ['overview', 'inbox', 'tasks', 'timeline', 'reviews', 'documents', 'analysis'];
+-const VIEWS: Record<string, string> = {
+-  project: 'overview',
+-  inbox: 'inbox',
+-  kanban: 'tasks',
+-  list: 'tasks',
+-  graph: 'tasks',
+-  // An item of its own (ATM-827)
+-  timeline: 'timeline',
+-  reviews: 'reviews',
+-  documents: 'documents',
+-  progress: 'analysis',
+-  agents: 'analysis',
+-};
+-const SUB_TABS: Record<string, string[]> = {
+-  tasks: ['kanban', 'list', 'graph'],
+-  analysis: ['progress', 'agents'],
+-};
+-
+-const item = (page: Page, id: string) => page.locator(`#item-${id}`);
+-const subTab = (page: Page, id: string) => page.locator(`#tab-${id}`);
++// A project's page: its views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2), Kanban first;
++// no items above them and no sub-tabs under them
++
++const TABS = ['kanban', 'list', 'graph', 'project', 'inbox', 'reviews', 'documents', 'timeline', 'progress', 'agents'];
++
++const tab = (page: Page, id: string) => page.locator(`#tab-${id}`);
+ const panel = (page: Page, id: string) => page.locator(`#panel-${id}`);
+ const zoomLabel = (page: Page) => page.locator('#graph-zoom-level');
+ 
+-/** View `id` shown: its item selected (the only one in the tab order), its sub-tab where it has one, its panel alone */
++/** View `id` shown: its tab selected (the only one in the tab order), its panel alone */
+ async function expectSelected(page: Page, id: string) {
+-  const selected = VIEWS[id];
+-  for (const other of ITEMS) {
+-    await expect(item(page, other)).toHaveAttribute('aria-selected', String(other === selected));
+-    await expect(item(page, other)).toHaveAttribute('tabindex', other === selected ? '0' : '-1');
++  for (const other of TABS) {
++    await expect(tab(page, other)).toHaveAttribute('aria-selected', String(other === id));
++    await expect(tab(page, other)).toHaveAttribute('tabindex', other === id ? '0' : '-1');
+   }
+-  const subs = SUB_TABS[selected] ?? [];
+-  await expect(page.locator('.sub-tab')).toHaveCount(subs.length);
+-  for (const sub of subs) await expect(subTab(page, sub)).toHaveAttribute('aria-selected', String(sub === id));
+   await expect(panel(page, id)).toBeVisible();
+-  for (const other of Object.keys(VIEWS).filter((x) => x !== id)) await expect(panel(page, other)).toBeHidden();
++  for (const other of TABS.filter((x) => x !== id)) await expect(panel(page, other)).toBeHidden();
+ }
+ 
+-test.describe('the page by item', () => {
+-  test('the items as tabs; Tasks’ and Analysis’ views as sub-tabs; the Overview by default (ATM-751)', async ({
+-    page,
+-    tasksServer,
+-  }) => {
++test.describe('the page’s tabs', () => {
++  test('one flat row of the views, Kanban first and shown by default (ATM-902)', async ({ page, tasksServer }) => {
+     await openDashboard(page, tasksServer, 'standard');
++    await expect(page.getByRole('tablist')).toHaveCount(1);
+     await expect(page.getByRole('tablist', { name: 'Project' }).getByRole('tab')).toHaveText([
++      'Kanban',
++      'Task List',
++      'Dependencies',
+       'Overview',
+       'Inbox',
+-      'Tasks',
+-      'Timeline',
+       'Code Reviews',
+       'Documents',
+-      'Analysis',
+-    ]);
+-    await expectSelected(page, 'project');
+-    await item(page, 'tasks').click();
+-    // The Kanban is the Board, the graph Dependencies (ATM-751); an item opens on its first view
+-    await expect(page.getByRole('tablist', { name: 'Tasks' }).getByRole('tab')).toHaveText([
+-      'Board',
+-      'List',
+-      'Dependencies',
++      'Timeline',
++      'Progress',
++      'Agents',
+     ]);
+     await expectSelected(page, 'kanban');
+     await expect(panel(page, 'kanban')).toHaveAttribute('role', 'tabpanel');
+     await expect(panel(page, 'kanban')).toHaveAttribute('aria-labelledby', 'tab-kanban');
+-    await expect(subTab(page, 'kanban')).toHaveAttribute('aria-controls', 'panel-kanban');
+-    await item(page, 'analysis').click();
+-    await expect(page.getByRole('tablist', { name: 'Analysis' }).getByRole('tab')).toHaveText(['Progress', 'Agents']);
++    await expect(tab(page, 'kanban')).toHaveAttribute('aria-controls', 'panel-kanban');
++    await tab(page, 'progress').click();
+     await expectSelected(page, 'progress');
+-    // The Timeline, an item of its own, with no sub-tabs (ATM-827)
+-    await item(page, 'timeline').click();
++    await tab(page, 'timeline').click();
+     await expectSelected(page, 'timeline');
+     await expect(page).toHaveURL(/\/projects\/[^/]+\/timeline(\?|$)/);
+-    await expect(panel(page, 'project')).toHaveAttribute('aria-labelledby', 'item-overview');
++    await expect(panel(page, 'project')).toHaveAttribute('aria-labelledby', 'tab-project');
+   });
+ 
+   test('the Inbox is its page (ATM-762); so is Documents (ATM-766)', async ({ page, tasksServer }) => {
+     await openDashboard(page, tasksServer, 'standard');
+-    await item(page, 'inbox').click();
++    await tab(page, 'inbox').click();
+     await expectSelected(page, 'inbox');
+     await expect(page).toHaveURL(/\/projects\/[^/]+\/inbox(\?|$)/);
+     await expect(page.locator('#inbox-page')).toBeVisible();
+-    await item(page, 'documents').click();
++    await tab(page, 'documents').click();
+     await expectSelected(page, 'documents');
+     await expect(page).toHaveURL(/\/projects\/[^/]+\/documents(\?|$)/);
+     await expect(page.locator('#documents-page')).toBeVisible();
+   });
+ 
+-  test('a project’s address without a tab is its Overview, whatever tab was seen last (ATM-751)', async ({
++  test('a project’s address without a tab is its Kanban, whatever tab was seen last (ATM-902)', async ({
+     page,
+     tasksServer,
+   }) => {
+     await openDashboard(page, tasksServer, 'standard', { tab: 'graph' });
+     await expectSelected(page, 'graph');
+     await page.goto(`/projects/${tasksServer.projectId}`);
+-    await expectSelected(page, 'project');
+-    // A tab in the address is still that tab
++    await expectSelected(page, 'kanban');
++    // A tab in the address is still that tab; the Overview too
+     await page.goto(`/projects/${tasksServer.projectId}/list`);
+     await expectSelected(page, 'list');
++    await page.goto(`/projects/${tasksServer.projectId}/project`);
++    await expectSelected(page, 'project');
+   });
+ 
+   test('#view=graph still opens the graph', async ({ page, tasksServer }) => {
+@@ -110,7 +81,7 @@ test.describe('the page by item', () => {
+     await expect(page.locator('#dep-graph')).toBeVisible();
+   });
+ 
+-  test("an item or a sub-tab switches views and writes the project's address", async ({ page, tasksServer }) => {
++  test("a tab switches views and writes the project's address", async ({ page, tasksServer }) => {
+     await openDashboard(page, tasksServer, 'standard');
+     await openView(page, 'graph');
+     await expectSelected(page, 'graph');
+@@ -120,31 +91,25 @@ test.describe('the page by item', () => {
+     await openView(page, 'agents');
+     await expectSelected(page, 'agents');
+     expect(view()).toBe('agents');
+-    // The item already shown: a click on it stays where it is
+-    await item(page, 'analysis').click();
++    // The tab already shown: a click on it stays where it is
++    const depth = await page.evaluate(() => history.length);
++    await tab(page, 'agents').click();
+     await expectSelected(page, 'agents');
++    expect(await page.evaluate(() => history.length)).toBe(depth);
+   });
+ 
+-  test('arrow keys move between the items, and between an item’s sub-tabs, wrapping', async ({ page, tasksServer }) => {
++  test('arrow keys move between the tabs, wrapping', async ({ page, tasksServer }) => {
+     await openDashboard(page, tasksServer, 'standard', { tab: 'kanban' });
+-    await subTab(page, 'kanban').focus();
++    await tab(page, 'kanban').focus();
+     await page.keyboard.press('ArrowRight');
+     await expectSelected(page, 'list');
+-    await expect(subTab(page, 'list')).toBeFocused();
++    await expect(tab(page, 'list')).toBeFocused();
+     await page.keyboard.press('ArrowLeft');
+     await page.keyboard.press('ArrowLeft');
+-    await expectSelected(page, 'graph');
+-    await expect(subTab(page, 'graph')).toBeFocused();
+-    await item(page, 'tasks').focus();
++    await expectSelected(page, 'agents');
++    await expect(tab(page, 'agents')).toBeFocused();
+     await page.keyboard.press('ArrowRight');
+-    await expectSelected(page, 'timeline');
+-    await expect(item(page, 'timeline')).toBeFocused();
+-    await page.keyboard.press('ArrowLeft');
+-    await page.keyboard.press('ArrowLeft');
+-    await page.keyboard.press('ArrowLeft');
+-    await expectSelected(page, 'project');
+-    await page.keyboard.press('ArrowLeft');
+-    await expectSelected(page, 'progress');
++    await expectSelected(page, 'kanban');
+   });
+ 
+   test('a deep link opens that view, and it survives a reload', async ({ page, tasksServer }) => {
+@@ -158,19 +123,16 @@ test.describe('the page by item', () => {
+     await expectSelected(page, 'list');
+   });
+ 
+-  test('back and forward follow the items and the sub-tabs', async ({ page, tasksServer }) => {
++  test('back and forward follow the tabs', async ({ page, tasksServer }) => {
+     await openDashboard(page, tasksServer, 'standard');
+-    await openView(page, 'kanban');
+-    await subTab(page, 'graph').click();
++    await openView(page, 'project');
++    await tab(page, 'graph').click();
+     await openView(page, 'progress');
+     await page.goBack();
+     await expectSelected(page, 'graph');
+     await page.goBack();
+-    await expectSelected(page, 'kanban');
+-    await page.goBack();
+     await expectSelected(page, 'project');
+     await page.goForward();
+-    await page.goForward();
+     await expectSelected(page, 'graph');
+   });
+ 
+@@ -180,7 +142,7 @@ test.describe('the page by item', () => {
+     tasksServer,
+   }) => {
+     await openDashboard(page, tasksServer, 'standard', { tab: 'list' });
+-    await subTab(page, 'kanban').click();
++    await tab(page, 'kanban').click();
+     await expectSelected(page, 'kanban');
+     const depth = await page.evaluate(() => history.length);
+     await page.locator('.kanban-card[data-id="T-004"]').click({ position: { x: 10, y: 10 } });
+diff --git a/dashboard/tests/e2e/timeline.spec.ts b/dashboard/tests/e2e/timeline.spec.ts
+index e1c523d7..29309df4 100644
+--- a/dashboard/tests/e2e/timeline.spec.ts
++++ b/dashboard/tests/e2e/timeline.spec.ts
+@@ -67,7 +67,7 @@ test.describe('the Timeline (ATM-817)', () => {
+     tasksServer,
+   }) => {
+     await openDashboard(page, tasksServer, DATA, { tab: 'progress' });
+-    await page.locator('#item-timeline').click();
++    await page.locator('#tab-timeline').click();
+     await expect(page).toHaveURL(/\/projects\/fixture\/timeline(\?|$)/);
+     const timeline = page.locator('#panel-timeline #timeline');
+     await expect(timeline.locator('[data-sprint="S1"]')).toHaveText('First');
+@@ -259,7 +259,7 @@ test.describe('All projects’ Timeline (ATM-818)', () => {
+   }) => {
+     await openDashboard(page, tasksServer, DATA);
+     await page.goto('/progress');
+-    await page.locator('#item-timeline').click();
++    await page.locator('#overview-tab-timeline').click();
+     await expect(page).toHaveURL(/\/timeline(\?|$)/);
+     const timeline = page.locator('#overview-panel #timeline');
+     const lanes = timeline.locator('.tl-track[data-lane="project"]');
+diff --git a/dashboard/tests/unit/ItemTabs.component.test.ts b/dashboard/tests/unit/ItemTabs.component.test.ts
+deleted file mode 100644
+index ff6033cd..00000000
+--- a/dashboard/tests/unit/ItemTabs.component.test.ts
++++ /dev/null
+@@ -1,107 +0,0 @@
+-import { fireEvent, render } from '@testing-library/svelte';
+-import { describe, expect, it, vi } from 'vitest';
+-import { ALL_ITEMS, ITEMS, type Item } from '../../src/lib/address';
+-import ItemTabs from '../../src/lib/shell/ItemTabs.svelte';
+-import SubTabs from '../../src/lib/shell/SubTabs.svelte';
+-
+-// The page's items as tabs, and an item's views as sub-tabs (ATM-752, docs/sidebar-overhaul-design.md §5)
+-
+-const names = (container: HTMLElement, selector: string) =>
+-  [...container.querySelectorAll(selector)].map((b) => b.textContent?.trim());
+-
+-describe('ItemTabs', () => {
+-  it('a project’s seven items in the sidebar’s order, the current one selected and the only one in the tab order', () => {
+-    const { container } = render(ItemTabs, { items: ITEMS, current: 'tasks', onselect: () => {}, label: 'Project' });
+-    expect(names(container, '[role=tab]')).toEqual([
+-      'Overview',
+-      'Inbox',
+-      'Tasks',
+-      'Timeline',
+-      'Code Reviews',
+-      'Documents',
+-      'Analysis',
+-    ]);
+-    const tasks = container.querySelector('#item-tasks')!;
+-    expect(tasks).toHaveAttribute('aria-selected', 'true');
+-    expect(tasks).toHaveAttribute('tabindex', '0');
+-    expect(container.querySelector('#item-overview')).toHaveAttribute('tabindex', '-1');
+-    expect(container.querySelector('[role=tablist]')).toHaveAttribute('aria-label', 'Project');
+-  });
+-
+-  it('All projects’ five: no Inbox or Documents', () => {
+-    const { container } = render(ItemTabs, { items: ALL_ITEMS, current: 'overview', onselect: () => {}, label: 'All' });
+-    expect(names(container, '[role=tab]')).toEqual(['Overview', 'Tasks', 'Timeline', 'Code Reviews', 'Analysis']);
+-  });
+-
+-  it('a click selects the item; the arrow keys the next or previous one, wrapping, and move the focus', async () => {
+-    const onselect = vi.fn<(item: Item) => void>();
+-    const { container } = render(ItemTabs, { items: ITEMS, current: 'overview', onselect, label: 'Project' });
+-    await fireEvent.click(container.querySelector('#item-reviews')!);
+-    expect(onselect).toHaveBeenLastCalledWith('reviews');
+-    await fireEvent.keyDown(container.querySelector('#item-overview')!, { key: 'ArrowLeft' });
+-    expect(onselect).toHaveBeenLastCalledWith('analysis');
+-    expect(document.activeElement).toBe(container.querySelector('#item-analysis'));
+-    await fireEvent.keyDown(container.querySelector('#item-overview')!, { key: 'ArrowRight' });
+-    expect(onselect).toHaveBeenLastCalledWith('inbox');
+-    onselect.mockClear();
+-    await fireEvent.keyDown(container.querySelector('#item-overview')!, { key: 'Enter' });
+-    expect(onselect).not.toHaveBeenCalled();
+-  });
+-
+-  it('a badge with a count names it; none without one', () => {
+-    const { container } = render(ItemTabs, {
+-      items: ITEMS,
+-      current: 'overview',
+-      onselect: () => {},
+-      label: 'Project',
+-      badges: {
+-        reviews: { count: 2, says: 'waiting for you', id: 'reviews-waiting' },
+-        inbox: { count: 0, says: 'new' },
+-      },
+-    });
+-    expect(container.querySelector('#reviews-waiting')).toHaveTextContent('2');
+-    expect(container.querySelector('#item-reviews')).toHaveAttribute('aria-label', 'Code Reviews, 2 waiting for you');
+-    expect(container.querySelector('#item-inbox .view-tab-badge')).toBeNull();
+-    expect(container.querySelector('#item-inbox')).not.toHaveAttribute('aria-label');
+-  });
+-});
+-
+-describe('SubTabs', () => {
+-  const views = [
+-    { id: 'kanban', label: 'Board', icon: 'square-kanban' },
+-    { id: 'list', label: 'List', icon: 'list-todo' },
+-    { id: 'graph', label: 'Dependencies', icon: 'network' },
+-  ] as const;
+-
+-  it('the item’s views, with their ids and panels, the current one selected', () => {
+-    const { container } = render(SubTabs, {
+-      views,
+-      current: 'list',
+-      onselect: () => {},
+-      idPrefix: 'tab-',
+-      panel: (id: string) => `panel-${id}`,
+-      label: 'Tasks',
+-    });
+-    expect(names(container, '.sub-tab')).toEqual(['Board', 'List', 'Dependencies']);
+-    expect(container.querySelector('#tab-list')).toHaveAttribute('aria-selected', 'true');
+-    expect(container.querySelector('#tab-graph')).toHaveAttribute('aria-controls', 'panel-graph');
+-    expect(container.querySelector('[role=tablist]')).toHaveAttribute('aria-label', 'Tasks');
+-  });
+-
+-  it('a click or an arrow key selects a view, wrapping at the ends', async () => {
+-    const onselect = vi.fn();
+-    const { container } = render(SubTabs, {
+-      views,
+-      current: 'kanban',
+-      onselect,
+-      idPrefix: 'tab-',
+-      panel: () => 'p',
+-      label: 'Tasks',
+-    });
+-    await fireEvent.click(container.querySelector('#tab-graph')!);
+-    expect(onselect).toHaveBeenLastCalledWith('graph');
+-    await fireEvent.keyDown(container.querySelector('#tab-kanban')!, { key: 'ArrowLeft' });
+-    expect(onselect).toHaveBeenLastCalledWith('graph');
+-    expect(document.activeElement).toBe(container.querySelector('#tab-graph'));
+-  });
+-});
+diff --git a/dashboard/tests/unit/ViewTabs.component.test.ts b/dashboard/tests/unit/ViewTabs.component.test.ts
+new file mode 100644
+index 00000000..4efd0bce
+--- /dev/null
++++ b/dashboard/tests/unit/ViewTabs.component.test.ts
+@@ -0,0 +1,110 @@
++import { fireEvent, render } from '@testing-library/svelte';
++import { describe, expect, it, vi } from 'vitest';
++import ViewTabs from '../../src/lib/shell/ViewTabs.svelte';
++import {
++  ALL_TABS,
++  OVERVIEW_ICONS,
++  OVERVIEW_LABELS,
++  PROJECT_TABS,
++  VIEW_ICONS,
++  VIEW_LABELS,
++  type ViewId,
++} from '../../src/lib/tabs';
++
++// A page's views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2)
++
++const projectTabs = PROJECT_TABS.map((id) => ({ id, label: VIEW_LABELS[id], icon: VIEW_ICONS[id] }));
++const names = (container: HTMLElement) =>
++  [...container.querySelectorAll('[role=tab]')].map((b) => b.textContent?.trim());
++const show = (props: Partial<{ views: typeof projectTabs; current: ViewId; onselect: (v: ViewId) => void }> = {}) =>
++  render(ViewTabs<ViewId>, {
++    views: projectTabs,
++    current: 'kanban',
++    onselect: () => {},
++    idPrefix: 'tab-',
++    panel: (id: ViewId) => `panel-${id}`,
++    label: 'Project',
++    ...props,
++  });
++
++describe('ViewTabs', () => {
++  it('a project’s ten views in one row, Kanban first; the current one selected and the only one in the tab order', () => {
++    const { container } = show({ current: 'list' });
++    expect(names(container)).toEqual([
++      'Kanban',
++      'Task List',
++      'Dependencies',
++      'Overview',
++      'Inbox',
++      'Code Reviews',
++      'Documents',
++      'Timeline',
++      'Progress',
++      'Agents',
++    ]);
++    const selected = container.querySelector('[aria-selected=true]')!;
++    expect(selected.id).toBe('tab-list');
++    expect(selected).toHaveAttribute('aria-controls', 'panel-list');
++    expect([...container.querySelectorAll('[role=tab]')].filter((b) => b.getAttribute('tabindex') === '0')).toEqual([
++      selected,
++    ]);
++    // No items above them, no sub-tabs under them
++    expect(container.querySelectorAll('[role=tablist]')).toHaveLength(1);
++  });
++
++  it('All projects’: Overview first, then Kanban and Task List', () => {
++    const views = ALL_TABS.map((id) => ({ id, label: OVERVIEW_LABELS[id], icon: OVERVIEW_ICONS[id] }));
++    const { container } = render(ViewTabs<(typeof ALL_TABS)[number]>, {
++      views,
++      current: 'projects',
++      onselect: () => {},
++      idPrefix: 'overview-tab-',
++      panel: () => 'overview-panel',
++      label: 'All projects',
++    });
++    expect(names(container)).toEqual([
++      'Overview',
++      'Kanban',
++      'Task List',
++      'Code Reviews',
++      'Timeline',
++      'Progress',
++      'Agents',
++    ]);
++    expect(container.querySelector('#overview-tab-board')).toHaveTextContent('Kanban');
++  });
++
++  it('a click selects a tab; the arrow keys move to the next and the previous, wrapping', async () => {
++    const onselect = vi.fn();
++    const { container } = show({ onselect });
++    await fireEvent.click(container.querySelector('#tab-graph')!);
++    expect(onselect).toHaveBeenLastCalledWith('graph');
++    await fireEvent.keyDown(container.querySelector('#tab-kanban')!, { key: 'ArrowRight' });
++    expect(onselect).toHaveBeenLastCalledWith('list');
++    await fireEvent.keyDown(container.querySelector('#tab-kanban')!, { key: 'ArrowLeft' });
++    expect(onselect).toHaveBeenLastCalledWith('agents');
++  });
++
++  it('a badge counts on its tab, in its accessible name; none with a count of 0', () => {
++    const { container } = render(ViewTabs<ViewId>, {
++      views: projectTabs,
++      current: 'kanban',
++      onselect: () => {},
++      idPrefix: 'tab-',
++      panel: (id: ViewId) => `panel-${id}`,
++      label: 'Project',
++      badges: {
++        reviews: { count: 2, says: 'waiting for you', id: 'reviews-waiting' },
++        inbox: { count: 0, says: 'new' },
++      },
++    });
++    expect(container.querySelector('#reviews-waiting')).toHaveTextContent('2');
++    expect(container.querySelector('#tab-reviews')).toHaveAttribute('aria-label', 'Code Reviews, 2 waiting for you');
++    expect(container.querySelector('#tab-inbox .view-tab-badge')).toBeNull();
++  });
++
++  it('one tab: no row at all, its page alone (§2.2)', () => {
++    const { container } = show({ views: projectTabs.slice(0, 1) });
++    expect(container.querySelector('[role=tablist]')).toBeNull();
++  });
++});
+diff --git a/dashboard/tests/unit/history-list.test.ts b/dashboard/tests/unit/history-list.test.ts
+index fb173875..59d6ad5c 100644
+--- a/dashboard/tests/unit/history-list.test.ts
++++ b/dashboard/tests/unit/history-list.test.ts
+@@ -11,13 +11,13 @@ describe('historyItems', () => {
+   it('lists the entries before the one shown, nearest first, with the steps back to each', () => {
+     expect(historyItems({ entries, at: 2 }, -1, name)).toEqual([
+       { address: '/projects/web/list?task=WEB-3', name: 'WEB-3 — Website', steps: 1 },
+-      { address: '/projects/web/kanban', name: 'Board — Website', steps: 2 },
++      { address: '/projects/web/kanban', name: 'Kanban — Website', steps: 2 },
+     ]);
+   });
+ 
+   it('lists the entries after it, nearest first, with negative steps (forward)', () => {
+     expect(historyItems({ entries, at: 1 }, 1, name)).toEqual([
+-      { address: '/board', name: 'Board', steps: -1 },
++      { address: '/board', name: 'Kanban', steps: -1 },
+       { address: '/projects/api/reviews/CR-7', name: 'CR-7 — api', steps: -2 },
+     ]);
+   });
+@@ -34,7 +34,7 @@ describe('entryName', () => {
+   it.each([
+     ['/projects/web/graph', 'Dependencies — Website'],
+     ['/projects/web?doc=docs/x.md', 'Document — Website'],
+-    ['/projects/other/list', 'List — other'],
++    ['/projects/other/list', 'Task List — other'],
+     ['/projects', 'Projects'],
+     ['/reviews', 'All reviews'],
+   ])('names %s "%s"', (address, expected) => {
+diff --git a/dashboard/tests/unit/places.test.ts b/dashboard/tests/unit/places.test.ts
+index 8654378f..79d4f7a3 100644
+--- a/dashboard/tests/unit/places.test.ts
++++ b/dashboard/tests/unit/places.test.ts
+@@ -83,11 +83,11 @@ describe('tabTitle', () => {
+ 
+ describe('placeName', () => {
+   it.each([
+-    // A project without a tab is on its Overview (ATM-751, ATM-752: the Project tab is the Overview item); the Kanban
+-    // is the Board, the graph Dependencies, and All's board the Board too
+-    ['/projects/abc', 'Overview'],
+-    ['/projects/abc/kanban', 'Board'],
+-    ['/projects/abc/list', 'List'],
++    // A project without a tab is on its first tab, the Kanban (ATM-902); the graph is Dependencies, and All's board
++    // the Kanban too
++    ['/projects/abc', 'Kanban'],
++    ['/projects/abc/kanban', 'Kanban'],
++    ['/projects/abc/list', 'Task List'],
+     ['/projects/abc/graph', 'Dependencies'],
+     ['/projects/abc/progress', 'Progress'],
+     ['/projects/abc/agents', 'Agents'],
+@@ -96,12 +96,12 @@ describe('placeName', () => {
+     ['/projects/abc/inbox', 'Inbox'],
+     ['/projects/abc/documents', 'Documents'],
+     ['/projects', 'Projects'],
+-    ['/board', 'Board'],
+-    ['/list', 'List'],
++    ['/board', 'Kanban'],
++    ['/list', 'Task List'],
+     ['/reviews', 'All reviews'],
+     ['/progress', 'Progress'],
+     ['/agents', 'Agents'],
+-    ['/w/work/board', 'Board'],
++    ['/w/work/board', 'Kanban'],
+     ['/', 'Projects'],
+   ])('a page: %s is %s', (address, name) => {
+     expect(placeName(address)).toBe(name);
+diff --git a/dashboard/tests/unit/state.test.ts b/dashboard/tests/unit/state.test.ts
+index 9b45c29f..dcabb681 100644
+--- a/dashboard/tests/unit/state.test.ts
++++ b/dashboard/tests/unit/state.test.ts
+@@ -637,13 +637,13 @@ describe('DashboardState: the tab’s view', () => {
+     return s;
+   }
+ 
+-  it('brings back every selection over a reload (the session’s); the page is the address’s, the Overview without one (ATM-751)', async () => {
++  it('brings back every selection over a reload (the session’s); the page is the address’s, the Kanban without one (ATM-902)', async () => {
+     const first = await changeEverything();
+     history.replaceState(null, '', '/');
+     const next = new DashboardState();
+     await next.load();
+     expect({ ...next.currentView(), tab: 'agents' }).toEqual(first.currentView());
+-    expect(next.tab).toBe('project');
++    expect(next.tab).toBe('kanban');
+     expect([...next.filters.type]).toEqual(['feature']);
+     // Nothing kept in the browser's storage: a restart opens on the defaults
+     expect(Object.keys(localStorage).filter((k) => k.includes(':view:'))).toEqual([]);
+diff --git a/dashboard/tests/unit/tabs.test.ts b/dashboard/tests/unit/tabs.test.ts
+index 097a3c23..06411074 100644
+--- a/dashboard/tests/unit/tabs.test.ts
++++ b/dashboard/tests/unit/tabs.test.ts
+@@ -23,12 +23,12 @@ describe('viewOf', () => {
+     expect(namesView('/projects/p1')).toBe(false);
+   });
+ 
+-  it('falls back to the Overview, the Project tab (ATM-751: no longer the Kanban, T-251)', () => {
+-    expect(DEFAULT_VIEW).toBe('project');
+-    expect(viewOf('')).toBe('project');
+-    expect(viewOf('/')).toBe('project');
+-    expect(viewOf('/projects/p1')).toBe('project');
+-    expect(viewOf('/projects/p1/nope')).toBe('project');
++  it('falls back to the first tab, the Kanban (ATM-902: no longer the Overview, ATM-751)', () => {
++    expect(DEFAULT_VIEW).toBe('kanban');
++    expect(viewOf('')).toBe('kanban');
++    expect(viewOf('/')).toBe('kanban');
++    expect(viewOf('/projects/p1')).toBe('kanban');
++    expect(viewOf('/projects/p1/nope')).toBe('kanban');
+     expect(viewOf('/projects/p1/graph')).toBe('graph');
+   });
+ });
+diff --git a/dashboard/tests/unit/view-store.test.ts b/dashboard/tests/unit/view-store.test.ts
+index 9fc63701..861aada0 100644
+--- a/dashboard/tests/unit/view-store.test.ts
++++ b/dashboard/tests/unit/view-store.test.ts
+@@ -143,7 +143,7 @@ describe('reading and writing: the window’s session, not the browser’s stora
+ 
+   it('projects are kept apart', () => {
+     writeView(key, { ...defaultView(), tab: 'progress' });
+-    expect(readView(projectKey({ id: 'p2' })).tab).toBe('project');
++    expect(readView(projectKey({ id: 'p2' })).tab).toBe('kanban');
+   });
+ 
+   it('nothing stored, or junk, gives the defaults', () => {
+@@ -178,7 +178,7 @@ describe('reading and writing: the window’s session, not the browser’s stora
+     writeView(key, { ...defaultView(), tab: 'graph' });
+     clearView(key);
+     expect(sessionStorage.getItem(key)).toBeNull();
+-    expect(readView(key).tab).toBe('project');
++    expect(readView(key).tab).toBe('kanban');
+   });
+ 
+   it('the old per-browser "group by phase" choice seeds projects that have no saved view yet', () => {
