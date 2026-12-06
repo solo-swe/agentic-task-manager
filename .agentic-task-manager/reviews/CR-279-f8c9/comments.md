@@ -84,3 +84,49 @@
   not sure if this is a logical spot to have “All Projects”
   - **claude:04f0ee31** · 2026-12-06T21:36:12Z · c22
     Fair point: All Projects isn't a project, it's every project at once, yet it sits among them as if it were one. Putting it last, reorderable, comes from IN-36 (Hakan), so I didn't change it. Instead I made it open question §10.8 with the alternatives. One is first, above the projects, set apart by a line and fixed, as mail apps put *All Inboxes* above the accounts. The other is out of the list altogether: a row of its own at the top of the sidebar, or the *Projects* heading itself showing them all when clicked. My leaning is first, set apart: it is where people look for an overview. §3.1 now points at the question.
+
+## docs/ui-simplification-design.md:186-187 · round 11 · t11
+> - **A row is a tab that can't be closed:** like a pinned, frozen tab today, but permanent. There is no × on it, no
+>   *Unpin* or *Unfreeze* in its menu, and no snowflake: it can only be moved.
+
+- [ ] **Ebru Serce** · 2026-12-06T22:11:35Z · c23
+  difference between pinned and frozen tab?
+  - **claude:04f0ee31** · 2026-12-06T22:35:53Z · c30
+    They are two separate things, and a tab can be either or both. **Pinned** is about keeping: a pinned tab sits in the Pinned section and stays when you quit the app, while tabs in Open close. **Frozen** (the snowflake) is about staying put: a link you click in a frozen tab opens in a new tab rather than taking that tab somewhere else, so it keeps showing its page. Say you have a board pinned and frozen: it is always there, and clicking a card or review link opens a new tab beside it while the board stays. A project's row in the Projects section is both, always, with no way to undo either. I added this explanation to §3.1.
+
+## docs/ui-simplification-design.md:252 · round 11 · t12
+> ```wireframe {alt="Settings, Customization: the project's tabs and All Projects' tabs as ordered lists with checkboxes; then cards and pills"}
+
+- [ ] **Ebru Serce** · 2026-12-06T22:25:20Z · c24
+  “ A Project ’s tabs” and “All projects tabs” is very confusing. what are these? unintuitive naming. maybe just “All projects view” and “[Project name] view” and “Default Project view” . could be nice for people to be able to set their own preferred tabs and settings per project. and also have a separate settings component to set a default project layout. speaking of which could also be another thing to think of, general layout customization but maybe thats unrelated right now.
+
+## docs/ui-simplification-design.md:310 · round 11 · t13
+> - **Default:** priority only, as text, as IN-36 asks; still open (§10.7).
+
+- [ ] **Ebru Serce** · 2026-12-06T22:26:55Z · c25
+  feel like priority might not be the best one to have here as default? requires more thought/field research, could save as a later task.
+
+## docs/ui-simplification-design.md:408 · round 11 · t14
+> 2. **Existing users:** start with Show everything (§7), or with the new minimal defaults like everyone else?
+
+- [ ] **Ebru Serce** · 2026-12-06T22:31:28Z · c26
+  coudl keep it as Show everything but upon update we could send a notification/popup on the app the be like “try out the minimal style” and have a quick way to switch back. maybe like a style view with a dummy card to show what it will roughly look like vs the show everything view
+
+## docs/ui-simplification-design.md:425 · round 11 · t15
+>    - **another chip,** such as labels, for projects that use them to group work.
+
+- [ ] **Ebru Serce** · 2026-12-06T22:32:20Z · c27
+  can do priority only for now, easy change later
+
+## docs/ui-simplification-design.md:428 · round 11 · t16
+>    - **last in the list** (IN-36), reorderable like a project;
+
+- [ ] **Ebru Serce** · 2026-12-06T22:33:16Z · c28
+  i dont like the reorderable option. but maybe outline it or something and make it not reorderable but keep it under the projects area. so its clear that it serves a different purpose
+
+## docs/ui-simplification-design.md:406-407 · round 11 · t17
+> 1. **Where Customization is kept:** in atm's state folder (§6), which is a new API route, or per app and
+>    browser in today's preferences (simpler, but the app and the web app would differ).
+
+- [ ] **Ebru Serce** · 2026-12-06T22:35:11Z · c29
+  how is it kept today? in web app how do you currently access it?
