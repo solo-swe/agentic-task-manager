@@ -142,3 +142,7 @@
   how is it kept today? in web app how do you currently access it?
   - **claude:04f0ee31** · 2026-12-06T22:37:18Z · c36
     Today the settings (light or dark, the theme, auto-refresh, the layout) are kept separately by each browser, and by the app for itself, in its local storage. That is why the app and a browser can differ. **In the web app** you reach them with the ⋯ button at the top right, which opens a small popup. **In the app** they are in Settings (⌘, or the same ⋯). Customization needs more room than that popup, so in the web app the popup gets a *Customize…* entry that opens it as a dialog; I added that to the start of §5. §10.1 is still open: keep Customization the way today's settings are kept (simple, but different in each browser), or keep it with atm so it is the same everywhere (needs a new API route).
+    - **Ebru Serce** · 2026-12-06T22:39:48Z · c37
+      lets make it a new API route
+      - **claude:04f0ee31** · 2026-12-06T22:40:02Z · c38
+        Done: §10.1 is marked decided. Customization is kept with atm, in its state folder, through a new API route (`api/v1/customization`, with an `ETag`), and an app command for the app, as §6 describes. So it is the same in the app and in every browser. ATM-903 carries the route, and the update to `docs/security-architecture.md` that a new entry point needs (§11).
