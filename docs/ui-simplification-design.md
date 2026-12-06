@@ -66,7 +66,8 @@ pinned and open tabs, and the switcher at the sidebar's bottom.
   with every tab enabled (§7), until they move another tab before it. (Ebru, CR-279: open on the Kanban board, at
   least when starting out.)
 - A **review's** own page keeps its Overview · Diffs · Comments: they are the parts of one page, not tabs of the
-  project.
+  project. This design leaves the review page as it is. Simplifying it (which of its buttons most people need, and
+  what each does) is worth its own design (Ebru, CR-279), not this one.
 
 ### 2.2 One tab: no tab bar
 
