@@ -427,7 +427,10 @@ choice, + New Tab and sub-tabs.
 - A chip shown as color keeps its name for screen readers and in its tooltip; a basic pill keeps its tooltip and is
   plain text, not a button.
 
-## 10. To settle with Hakan
+## 10. To settle
+
+This is the **first iteration** (Ebru, CR-279): what is still open below ships as written here, and is revisited
+once it has been used (ATM-916; §10.9 is ATM-915).
 
 1. ~~**Where Customization is kept**~~ Decided (Ebru, CR-279): with atm, in its state folder, through a new API
    route (§6), so it's the same in the app and every browser.
@@ -466,7 +469,9 @@ project.
 
 Then the Gamification sprint's designs (ATM-888, ATM-882, ATM-881, ATM-793) are revised as §8 says.
 
-**Later, from CR-279** (not this sprint, each to be added to the backlog if agreed):
-- **What a task card shows by default:** research with users, then the default chips (§5.2).
-- **The code review page:** simpler, with fewer and clearer buttons (§2.1).
-- **Customizing the layout itself,** beyond tabs (§5.1).
+**Later, from CR-279**, in the backlog:
+- **ATM-912:** what a task card shows by default: research with users, then the default chips (§5.2).
+- **ATM-913:** a simpler code review page, with fewer and clearer buttons (§2.1).
+- **ATM-914:** customizing the layout itself, beyond tabs (§5.1).
+- **ATM-915:** a project's own view setting its chips and pills too (§10.9).
+- **ATM-916:** revisiting the first iteration's open choices (§10.3 to §10.6).

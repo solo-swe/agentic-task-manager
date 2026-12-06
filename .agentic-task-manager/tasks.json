@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 912,
+    "next_number": 917,
     "review": "async"
   },
   "tasks": [
@@ -20661,9 +20661,9 @@
         "docs/gamification-design.md"
       ],
       "created_at": "2026-12-03T10:22:57Z",
-      "updated_at": "2026-12-06T20:19:34Z",
+      "updated_at": "2026-12-06T22:42:57Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04f0ee31",
       "sprint_history": [
         {
           "sprint": "UX Improvements",
@@ -20704,6 +20704,12 @@
           "kind": "rejection",
           "text": "Back to To Do: broadened to atm’s gamification.",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-06T22:42:57Z",
+          "kind": "note",
+          "text": "From CR-279 (Ebru, confused about what a workspace is for): consider whether workspaces should show at all before someone has many projects, e.g. opened by a level rather than shown from the start.",
+          "by": "claude:04f0ee31"
         }
       ],
       "reviews": [
@@ -21788,7 +21794,7 @@
         "ux",
         "ui-simplification"
       ],
-      "description": "A Customization section in Settings, as the design says, per person (the same in every project, in the app and the web app): the project tabs and the All Projects tabs, each enabled or not, in an order the person sets. Defaults: a project shows Kanban only; All Projects shows Overview only, and Overview's timeline stripe is hidden.\n\n## Tests\nUnit tests for the stored preferences (defaults, saved, an unknown tab from a newer or older version ignored), component tests for the section, e2e: enabling and reordering tabs, and the single-tab case.",
+      "description": "A Customization section in Settings, as the design says (`docs/ui-simplification-design.md` §5, §5.1, §6), everyone customizes their own, the same in the app and the web app:\n- **Views:** the *Default project view* (the tabs every project shows), the *All Projects view*, and a project's own view (*ATM view*, …), which starts as *Use the default project view* and, unchecked, gives that project its own tabs and order. Each is an ordered list of tabs, checked or not; at least one stays checked. Right-click a project's row ▸ *Customize ATM view…* opens it.\n- **Defaults:** the default project view shows Kanban only; the All Projects view shows Overview only, with Overview's timeline strip hidden.\n- **Where it is:** Settings in the app; in the web app, *Customize…* in the ⋯ popup opens it as a dialog.\n- **Kept with atm** (§6, decided in CR-279): `customization.json` in the state folder, read and written through `GET`/`PUT api/v1/customization` (with an `ETag`) and an app command, both from atm-lib; a local copy when the server can't be reached; unknown entries ignored. A new entry point: `docs/security-architecture.md` is updated in the same change.\n\n## Tests\nUnit tests for the stored customization (defaults, saved, a project's own view and its fallback, an unknown tab from a newer or older version ignored), the route's tests with a fake atm-lib (each answer, the `ETag`, a conflict, a too-large or malformed body), component tests for the section, e2e: enabling and reordering tabs, a project's own view, and the single-tab case.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -21797,9 +21803,9 @@
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-06T22:43:04Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04f0ee31",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -21831,9 +21837,9 @@
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-06T22:42:57Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04f0ee31",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -21845,6 +21851,14 @@
       "number": 904,
       "from": [
         "IN-36"
+      ],
+      "notes": [
+        {
+          "at": "2026-12-06T22:42:57Z",
+          "kind": "note",
+          "text": "From CR-279 (Ebru): All Projects stays under the projects but set apart: outlined, and not reorderable (design §3.1). Existing users keep Show everything and get a one-time *Try minimal* invitation with a preview (§7).",
+          "by": "claude:04f0ee31"
+        }
       ]
     },
     {
@@ -22071,6 +22085,135 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "review": "async",
       "number": 911
+    },
+    {
+      "id": "01a24d86-25c8-71d5-956d-52c49baf6eb7",
+      "name": "What a task card shows by default: research, then the default chips",
+      "type": "docs",
+      "priority": "P3",
+      "labels": [
+        "ux",
+        "ui-simplification"
+      ],
+      "description": "What should a task card show by default? CR-279 (Ebru) questioned priority-only: it was taken from ATM-IN-36 without asking what a user looks at a board for. The first iteration ships priority only (`docs/ui-simplification-design.md` §5.2, ATM-905); this task finds the right default.\n\n## To do\n- Ask a few users (the team, early users) what they look at a card for: what needs them, what's moving, what's next. Which chips (priority, kind, labels, components) they use, and which they'd miss.\n- Weigh the options in the design's §10.7: priority only, no descriptive chip (key, name and state only), or another chip such as labels.\n- Write the findings and the recommended default into the design, for review; then change the default (a small change in ATM-905's preference).\n\n## Tests\nThe review of the findings; the default's change carries its unit test.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-06T22:42:46Z",
+      "updated_at": "2026-12-06T22:42:46Z",
+      "created_by": "claude:04f0ee31",
+      "updated_by": "claude:04f0ee31",
+      "related": [
+        "01a24d02-b6c2-7629-9492-cf0d70851cec",
+        "01a24d02-b6c2-7629-9492-cf09bcc841df"
+      ],
+      "number": 912
+    },
+    {
+      "id": "01a24d86-2614-7764-b52d-b5e35df38885",
+      "name": "Design a simpler code review page",
+      "type": "docs",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "reviews"
+      ],
+      "description": "The code review page is clunky (Ebru, CR-279): it isn't clear what its buttons do, and most people need few of them. `docs/ui-simplification-design.md` §2.1 leaves the page as it is; this task designs a simpler one.\n\n## To design\n- What a reviewer does most: read the diff, comment, approve or ask for changes. Which of today's buttons and controls serve that, which could go or move behind a menu, and what each one says it does (its label, its tooltip).\n- The page's parts (Overview, Diffs, Comments): still three, or one page.\n- What to learn from other tools' review pages (CRUX, GitHub, Gerrit).\n- The agent's side stays as it is: the review's files and commands don't change.\n\nWrite it as a short design with wireframes (`docs/review-page-design.md`), for review, then split the build into tasks.\n\n## Tests\nThe design's review.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/review-page-design.md"
+      ],
+      "created_at": "2026-12-06T22:42:46Z",
+      "updated_at": "2026-12-06T22:42:46Z",
+      "created_by": "claude:04f0ee31",
+      "updated_by": "claude:04f0ee31",
+      "related": [
+        "01a24d02-b6c2-7629-9492-cf09bcc841df"
+      ],
+      "number": 913
+    },
+    {
+      "id": "01a24d86-265b-71f6-9c44-333669e96580",
+      "name": "Explore customizing the layout itself, beyond tabs",
+      "type": "docs",
+      "priority": "P3",
+      "labels": [
+        "ux",
+        "ui-simplification"
+      ],
+      "description": "An idea from CR-279 (Ebru): after the tabs (ATM-903), let people customize the layout itself: where the sidebar, the header, the search and the pills go, what is shown or hidden, perhaps how dense the page is. `docs/ui-simplification-design.md` §5.1 leaves it out of the first iteration.\n\n## To do\nExplore what people would change and whether it is worth the settings it adds; write a short proposal (`docs/layout-customization-proposal.md`) for review, or close this as not needed.\n\n## Tests\nThe proposal's review.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/layout-customization-proposal.md"
+      ],
+      "created_at": "2026-12-06T22:42:46Z",
+      "updated_at": "2026-12-06T22:42:46Z",
+      "created_by": "claude:04f0ee31",
+      "updated_by": "claude:04f0ee31",
+      "related": [
+        "01a24d02-b6c2-7629-9492-cf0bf026b84a"
+      ],
+      "number": 914
+    },
+    {
+      "id": "01a24d86-26a2-7540-b95c-8292d549a1d9",
+      "name": "A project’s own view: its chips and pills too?",
+      "type": "feature",
+      "priority": "P3",
+      "labels": [
+        "ux",
+        "ui-simplification"
+      ],
+      "description": "`docs/ui-simplification-design.md` §5.1 gives each project its own view of tabs (ATM-903). Question §10.9: should a project's own view also set its task cards' chips (ATM-905) and its pills (ATM-906), or do those stay one setting for every project?\n\n## To do\nDecide with the user after the first iteration has been used; if per project, add chips and pills to a project's own view (its *Use the default* covering them too), stored with the rest of Customization.\n\n## Tests\nUnit tests for the preference (a project's own chips and pills, falling back to the default), component tests for the view's section.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a24d02-b6c2-7629-9492-cf0bf026b84a",
+        "01a24d02-b6c2-7629-9492-cf0d70851cec",
+        "01a24d02-b6c2-7629-9492-cf0e70c94259"
+      ],
+      "files": [],
+      "created_at": "2026-12-06T22:42:47Z",
+      "updated_at": "2026-12-06T22:42:47Z",
+      "created_by": "claude:04f0ee31",
+      "updated_by": "claude:04f0ee31",
+      "number": 915
+    },
+    {
+      "id": "01a24d86-26e8-7331-ae18-fd975c0baaef",
+      "name": "Revisit the simplified shell’s first-iteration choices",
+      "type": "docs",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "ui-simplification"
+      ],
+      "description": "The first iteration of the simplified shell (`docs/ui-simplification-design.md`) ships some choices still open in its §10, to revisit once it has been used (Ebru, CR-279: treat this as a first iteration and revise based on how it turns out):\n\n- **§10.3, the pills:** the default (basic), and whether basic stays as a setting at all, since a pill that can't be clicked may feel broken.\n- **§10.4, a card's click in the app:** the task's page in a new open tab, or its details over the board.\n- **§10.5, the Projects order:** per workspace, or one order for all of a person's projects.\n- **§10.6, the state chips** (sprint, stage, review state, branch, *with you*): always shown, or in Customization too.\n\n## To do\nGather what the team and Hakan found using it, decide each with them, update the design, and make the changes (or add tasks for the larger ones).\n\n## Tests\nEach change carries its own tests.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a24d02-b6c2-7629-9492-cf0c3899dccc",
+        "01a24d02-b6c2-7629-9492-cf0e70c94259"
+      ],
+      "files": [],
+      "created_at": "2026-12-06T22:42:47Z",
+      "updated_at": "2026-12-06T22:42:47Z",
+      "created_by": "claude:04f0ee31",
+      "updated_by": "claude:04f0ee31",
+      "related": [
+        "01a24d02-b6c2-7629-9492-cf09bcc841df"
+      ],
+      "number": 916
     }
   ]
 }
