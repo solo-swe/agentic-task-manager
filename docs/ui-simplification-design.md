@@ -71,6 +71,11 @@ pinned and open tabs, and the switcher at the sidebar's bottom.
 
 ### 2.2 One tab: no tab bar
 
+The **tab bar** is the row of a project's tabs under its header (*Kanban · Task List · Code Reviews*). It shows when
+two or more tabs are enabled. With only one, such as the default Kanban, there's nothing to switch between, so the
+row isn't drawn and the board starts right under the header. The sidebar (Projects, Pinned, Open) is there either
+way.
+
 ```wireframe {alt="A project with only Kanban enabled: the header and the board, no tab bar"}
 window "atm, ATM with one tab" device=desktop:
   row:
