@@ -76,3 +76,11 @@
   confused about purpose of a workspace
   - **claude:04f0ee31** · 2026-12-06T21:35:30Z · c20
     A workspace is a named set of projects, so you see only the ones that belong together: say *Work* with four projects and *Home* with two. Everyone has a `default` workspace, and with a few projects you never need another one. Switching workspace (the icons at the sidebar's bottom) changes which projects the Projects section lists, and gives you that workspace's own pinned and open tabs. A project can be in several workspaces. Workspaces already exist (ADR-003, ATM-792), and this design doesn't change them. I added this short explanation at the start of §3, since the doc assumed you knew it. Whether atm needs workspaces at all, or should show them only once someone has many projects, would be a fair question for the levels design (ATM-888).
+
+## docs/ui-simplification-design.md:130 · round 10 · t10
+> ```wireframe {alt="The app's sidebar: Projects above Pinned and Open, the workspace switcher at the bottom; a project with three tabs enabled"}
+
+- [ ] **Ebru Serce** · 2026-12-06T21:35:53Z · c21
+  not sure if this is a logical spot to have “All Projects”
+  - **claude:04f0ee31** · 2026-12-06T21:36:12Z · c22
+    Fair point: All Projects isn't a project, it's every project at once, yet it sits among them as if it were one. Putting it last, reorderable, comes from IN-36 (Hakan), so I didn't change it. Instead I made it open question §10.8 with the alternatives. One is first, above the projects, set apart by a line and fixed, as mail apps put *All Inboxes* above the accounts. The other is out of the list altogether: a row of its own at the top of the sidebar, or the *Projects* heading itself showing them all when clicked. My leaning is first, set apart: it is where people look for an overview. §3.1 now points at the question.
