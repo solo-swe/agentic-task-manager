@@ -282,7 +282,7 @@ annotation "Text or color, chosen per chip" target="chips" position=left
 - **Four chips can be shown:** **priority**, **kind** (the task's type: feature, bugfix, …), **labels** and
   **components**. Each can be checked or not, moved in order, and shown **as text** (today's badge, its name) or
   **as color** (a small swatch in the chip's color, its name in its tooltip and for screen readers).
-- **Default:** priority only, as text.
+- **Default:** priority only, as text, as IN-36 asks; still open (§10.7).
 - **What stays as it is:** the chips that say a task's state rather than describe it: its sprint (on the boards that
   show it), its stage, its review state, *with you*, its branch and *Next up*. They show when they apply, as today.
 - The same chips apply to every card: Kanban, the Omniboard, and the Task List's rows where they show chips.
@@ -384,6 +384,15 @@ choice, + New Tab and sub-tabs.
 5. **The Projects order:** per workspace (§6), or one order for all your projects?
 6. **The state chips** (sprint, stage, review state, branch, *with you*): always shown as now (§5.2), or in
    Customization too?
+7. **What a new user's card shows** (Ebru, CR-279): start from what a person looks at a board for, not from today's
+   chips. Mostly it's to see what needs them and what's moving. The state chips (*with you*, the review state,
+   *Next up*) and the waiting line already answer that, and show whatever the setting. Priority matters less to
+   someone watching agents, since the loop already picks by it; kind is rarely useful at a glance; labels help only
+   in larger projects. The options:
+   - **priority only** (IN-36);
+   - **no descriptive chip at all**: the card's key, name and state, with priority, kind, labels and components in
+     Customization;
+   - **another chip,** such as labels, for projects that use them to group work.
 
 ## 11. Tasks
 

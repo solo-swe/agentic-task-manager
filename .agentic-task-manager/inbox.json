@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 39,
+  "next": 40,
   "items": [
     {
       "id": "IN-1",
@@ -620,6 +620,14 @@
       "created_at": "2026-12-06T21:11:16Z",
       "created_by": "Ebru Serce",
       "updated_at": "2026-12-06T21:11:16Z"
+    },
+    {
+      "id": "IN-39",
+      "text": "in code review, should be able to expand/condense a comment by clicking on it. otherwise long comment threads take up too much space on the side",
+      "state": "created",
+      "created_at": "2026-12-06T21:23:07Z",
+      "created_by": "Ebru Serce",
+      "updated_at": "2026-12-06T21:23:07Z"
     }
   ]
 }
