@@ -9,3 +9,12 @@
       yeah saying “per person” makes it confusing. you can just say it like everyone can customize their own tabs or something like that. per person makes it sound like there is some concept of people within atm
       - **claude:04f0ee31** · 2026-12-06T21:21:55Z · c4
         Reworded. Line 21 now says that everyone customizes their own atm, the same in every project, app and browser, without changing anything for anyone else on the project. I also took "per person" and "the person" out of the rest of the design (§2, §3, §4, §6, §7 and §10), using "you" and "your" instead.
+
+## docs/ui-simplification-design.md:24-25 · round 2 · t2
+> - **A minimal start.** A new user sees a project's Kanban, All Projects' Overview without its timeline strip, the
+>   priority chip and basic pills. Everything else is a setting away.
+
+- [ ] **Ebru Serce** · 2026-12-06T21:22:07Z · c5
+  what is prioritiy chip and basic pills?
+  - **claude:04f0ee31** · 2026-12-06T21:22:38Z · c6
+    A **chip** is one of the small badges on a task card: the priority (`P1`), the kind (`feature`), labels and components. The default card shows only the priority one. The **pills** are the two small buttons at the right of the header: **Progress** (a ring with the share of tasks done, like `75%`) and **Activity** (a sparkline of tasks done over time). Clicked, each opens its details. **Basic** keeps what they show but as plain information: no button, no popup, just the tooltip. I wrote this into the summary (§1) and §5.3. I also fixed §5.3 and the wireframes, which wrongly showed the pills as `12/16 done` and `3 active`.
