@@ -1567,6 +1567,27 @@ allows. At atm's boundary:
   always, as its author is atm's.
 - **CompMD's guide for agents** is its `spec/llms.txt` at `v0.16.0` (commit `c347c3e95a74`), unchanged since `v0.10.0`.
 
+**CompMD 0.17.0 (ATM-917).** The `@compmd/*` packages at 0.17.0 (`@compmd/host` with them, and `@compmd/textmate`
+0.5.0), the crates at `=0.17.0` (`compmd-pack` with them), and Mermaid and wireframe at 0.4.1 (card and columns
+stay at 0.3.0). No dependency added or removed, on either side. At atm's boundary:
+- **The serving contract and the plugin:** `tauri-plugin-compmd`'s code is unchanged; `compmd-host`'s changes only
+  rename types (the registry proxy's routes, its size cap and what it passes on are as before), so the routes, the
+  registry client and I26 are as before.
+- **The frames:** their policy allows WebAssembly compiled from bytes again (`'wasm-unsafe-eval'`, which 0.9.0's
+  frames dropped), for packs that are WebAssembly (graphviz, jq). It reaches only what the frame's scripts reach: an
+  opaque origin, no network for a strict pack. A framed drawing is zoomed and panned from outside its frame (a
+  transform on the frame), so the frame is told nothing new; the protocol's version is as in 0.16.0.
+- **Controls on a box:** a rendered code block (so a diagram) and an image box get CompMD's toolbar (zoom, fit, pan,
+  and *Expand*, the box shown over the window as a popover). They are the renderer's own buttons in the page,
+  reaching nothing outside it; atm only gives them its colors (`--compmd-control-*` in `app.css`).
+- **Expressions:** CEL's extensions (lists, math, strings, regular expressions in RE2, linear in time) in place of
+  `md.sort` and its kin, a document's own functions (one expression each), and `md.encodeUriComponent`. They run in
+  the processor, over a document's own data, and reach nothing new.
+- **A document's relative images:** `@compmd/render` resolves them per view (`resolve`), but the sandbox's `open()`
+  doesn't pass a resolver yet, so ATM-898 still waits.
+- **CompMD's guide for agents** is its `spec/llms.txt` at `v0.17.0`. Its changes describe expressions and a box's
+  controls only, and ask an agent to run, fetch or change nothing. Reviewed in writing (§3.3) in place of a sandbox run.
+
 **Three more bundled packs (ATM-791).** `@comp-markdown/wireframe` 0.1.1, `@comp-markdown/card` and
 `@comp-markdown/columns` 0.1.0 join Mermaid in `dashboard/compmd.config.json`: pinned exactly from the lockfile, ambient,
 strict (the default level; `imports: "listed"` unchanged, so text still imports nothing else). Packs' own release

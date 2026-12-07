@@ -210,6 +210,10 @@ html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
   --compmd-accent: var(--accent);
   --compmd-border-subtle-color: var(--border);
   --compmd-border-strong: var(--text-muted);
+  /* the toolbar a box with controls shows (CompMD 0.17.0: code blocks and image boxes by default) */
+  --compmd-control-background: var(--surface);
+  --compmd-control-color: var(--text);
+  --compmd-control-border: 1px solid var(--border);
   font-size: var(--text-lg);
   line-height: 1.6;
   min-width: 0;
