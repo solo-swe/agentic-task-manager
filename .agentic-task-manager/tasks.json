@@ -22289,7 +22289,7 @@
       "description": "Asked by Hakan: atm is on CompMD 0.16.0. Take its newest release, as atm always does for CompMD (no waiting period).\n\n## Change\n- `@compmd/processor`, `@compmd/registry`, `@compmd/render`, `@compmd/sandbox` and `@compmd/vite` in `dashboard/package.json` to the newest (0.17.0 now). Upgrade the `tauri-plugin-compmd` and `compmd-host` crates in `Cargo.toml` with them, since they are released together.\n- The bundled packs in `dashboard/compmd.config.json` to their newest.\n- Read the notes for 0.16.1 and 0.17.0 from the published packages (the READMEs and changelogs in `node_modules`, and the crates), never the local CompMD checkout. Fix whatever they change in the sandbox protocol, the host contract or the defaults.\n- Refresh `atm docs compmd` (CompMD's guide for agents) from the new release, wherever atm ships a copy.\n- If 0.17.0 brings the sandbox's per-view resolver for relative destinations that ATM-898 is waiting for, say so in the review summary. ATM-898 is then answered and done as its own task.\n\n## Tests\nRun the unit tests, the e2e suite and `pnpm run size`. Look at any screenshots that change; they are regenerated in the release task. Run `cargo test`, `clippy` and `deny`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/package.json",
@@ -22299,7 +22299,7 @@
         "Cargo.lock"
       ],
       "created_at": "2026-12-07T02:35:40Z",
-      "updated_at": "2026-12-07T02:51:03Z",
+      "updated_at": "2026-12-07T06:01:02Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22321,15 +22321,35 @@
         }
       ],
       "review_requested_at": "2026-12-07T02:51:03Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-07T02:51:03Z",
           "kind": "review",
           "text": "CR-281: CompMD 0.17.0: controls on code blocks and images, CEL extensions",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-07T06:00:39Z",
+          "kind": "note",
+          "text": "Approved: in CR-281 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-07T06:01:02Z",
+          "kind": "outcome",
+          "text": "CompMD 0.17.0 and the Mermaid and wireframe packs 0.4.1, approved in CR-281.",
+          "by": "claude:c8e6a7cf"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-07T02:51:03Z",
+          "to": "2026-12-07T06:00:39Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-07T06:01:02Z",
+      "completed_by": "claude:c8e6a7cf"
     }
   ]
 }
