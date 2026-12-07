@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 917,
+    "next_number": 918,
     "review": "async"
   },
   "tasks": [
@@ -22276,6 +22276,43 @@
         "01a24d02-b6c2-7629-9492-cf09bcc841df"
       ],
       "number": 916
+    },
+    {
+      "id": "01a24e5b-5d50-7420-9d03-1c0b06a3bd02",
+      "name": "Upgrade CompMD to its newest release (0.17.0)",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "compmd",
+        "deps"
+      ],
+      "description": "Asked by Hakan: atm is on CompMD 0.16.0. Take its newest release, as atm always does for CompMD (no waiting period).\n\n## Change\n- `@compmd/processor`, `@compmd/registry`, `@compmd/render`, `@compmd/sandbox` and `@compmd/vite` in `dashboard/package.json` to the newest (0.17.0 now). Upgrade the `tauri-plugin-compmd` and `compmd-host` crates in `Cargo.toml` with them, since they are released together.\n- The bundled packs in `dashboard/compmd.config.json` to their newest.\n- Read the notes for 0.16.1 and 0.17.0 from the published packages (the READMEs and changelogs in `node_modules`, and the crates), never the local CompMD checkout. Fix whatever they change in the sandbox protocol, the host contract or the defaults.\n- Refresh `atm docs compmd` (CompMD's guide for agents) from the new release, wherever atm ships a copy.\n- If 0.17.0 brings the sandbox's per-view resolver for relative destinations that ATM-898 is waiting for, say so in the review summary. ATM-898 is then answered and done as its own task.\n\n## Tests\nRun the unit tests, the e2e suite and `pnpm run size`. Look at any screenshots that change; they are regenerated in the release task. Run `cargo test`, `clippy` and `deny`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "dashboard/package.json",
+        "pnpm-lock.yaml",
+        "dashboard/compmd.config.json",
+        "Cargo.toml",
+        "Cargo.lock"
+      ],
+      "created_at": "2026-12-07T02:35:40Z",
+      "updated_at": "2026-12-07T02:35:47Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-07T02:35:40Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 917,
+      "started_at": "2026-12-07T02:35:47Z",
+      "started_by": "claude:c8e6a7cf"
     }
   ]
 }
