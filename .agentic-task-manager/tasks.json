@@ -21568,7 +21568,7 @@
         "docs/agent/tasks.md"
       ],
       "created_at": "2026-12-05T01:25:28Z",
-      "updated_at": "2026-12-05T06:46:13Z",
+      "updated_at": "2026-12-07T06:06:26Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -21591,7 +21591,15 @@
       "questions": [
         "Waiting for the next CompMD release: the sandbox’s `open()` takes a per-view resolver for relative destinations (images, and links and fonts), which the sandbox passes to the renderer and to frame mode. Then atm gives each view one bound to its document’s folder, at the working copy or a review’s revision (a `blob:` URL in the app), and drops its own `localImage` rewrite. Remote images are already CompMD’s, through its image gate (ATM-896). Answer when that CompMD release is out."
       ],
-      "blocked_at": "2026-12-05T06:46:13Z"
+      "blocked_at": "2026-12-05T06:46:13Z",
+      "notes": [
+        {
+          "at": "2026-12-07T06:06:26Z",
+          "kind": "note",
+          "text": "Asked of CompMD as CMD-IN-18: the sandbox’s `open()` passes a per-view resolver to the renderer and frame mode.",
+          "by": "claude:c8e6a7cf"
+        }
+      ]
     },
     {
       "id": "01a24562-cb03-7742-8af6-da02d52e5453",
