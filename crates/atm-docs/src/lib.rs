@@ -543,3 +543,6 @@ pub fn read_image(vcs: Option<&GitVcs>, path: &str) -> Result<(Vec<u8>, &'static
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod integration_tests;

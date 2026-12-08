@@ -2,49 +2,54 @@
 
 use super::*;
 
-#[test]
-fn a_watch_cursor_is_read_back_as_written_and_a_missing_or_broken_one_is_none() {
-    let dir = std::env::temp_dir().join(format!("atm-lib-watch-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let file = dir.join("watches").join("x.json");
-    assert!(read_cursor(&file).is_none());
-    let mut seen: HashSet<String> = ["r1/c2".to_string(), "r1/c1".to_string()].into();
-    let mut statuses: HashMap<String, Status> = [("r1".to_string(), Status::Approved)].into();
-    save_cursor(&file, &mut seen, &mut statuses);
-    let back = read_cursor(&file).unwrap();
-    assert_eq!(back.seen, ["r1/c1", "r1/c2"]);
-    assert_eq!(back.statuses, statuses);
-    std::fs::write(&file, "{ not json").unwrap();
-    assert!(read_cursor(&file).is_none());
-    let _ = std::fs::remove_dir_all(&dir);
-}
+/// The cursor's file, written and read for real
+mod integration_tests {
+    use super::*;
 
-// ATM-663 (R12): two watches of one agent each wrote their own cursor over the other's
+    #[test]
+    fn a_watch_cursor_is_read_back_as_written_and_a_missing_or_broken_one_is_none() {
+        let dir = std::env::temp_dir().join(format!("atm-lib-watch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("watches").join("x.json");
+        assert!(read_cursor(&file).is_none());
+        let mut seen: HashSet<String> = ["r1/c2".to_string(), "r1/c1".to_string()].into();
+        let mut statuses: HashMap<String, Status> = [("r1".to_string(), Status::Approved)].into();
+        save_cursor(&file, &mut seen, &mut statuses);
+        let back = read_cursor(&file).unwrap();
+        assert_eq!(back.seen, ["r1/c1", "r1/c2"]);
+        assert_eq!(back.statuses, statuses);
+        std::fs::write(&file, "{ not json").unwrap();
+        assert!(read_cursor(&file).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
-#[test]
-fn a_watch_cursor_is_merged_with_what_another_watch_kept_meanwhile() {
-    let dir = std::env::temp_dir().join(format!("atm-lib-watch-merge-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let file = dir.join("watches").join("x.json");
-    // The other watch kept r1/c1 told and r2 approved
-    let mut other: HashSet<String> = ["r1/c1".to_string()].into();
-    let mut its: HashMap<String, Status> = [("r2".to_string(), Status::Approved)].into();
-    save_cursor(&file, &mut other, &mut its);
-    // This one told r1/c2 and saw r1 sent back, and r2 still waiting
-    let mut seen: HashSet<String> = ["r1/c2".to_string()].into();
-    let mut statuses: HashMap<String, Status> = [
-        ("r1".to_string(), Status::ChangesRequested),
-        ("r2".to_string(), Status::Waiting),
-    ]
-    .into();
-    save_cursor(&file, &mut seen, &mut statuses);
-    // Both kept on disk and in memory; for a review both saw, this watch's own status
-    let back = read_cursor(&file).unwrap();
-    assert_eq!(back.seen, ["r1/c1", "r1/c2"]);
-    assert_eq!(seen, ["r1/c1".to_string(), "r1/c2".to_string()].into());
-    assert_eq!(back.statuses, statuses);
-    assert_eq!(statuses["r2"], Status::Waiting);
-    let _ = std::fs::remove_dir_all(&dir);
+    // ATM-663 (R12): two watches of one agent each wrote their own cursor over the other's
+
+    #[test]
+    fn a_watch_cursor_is_merged_with_what_another_watch_kept_meanwhile() {
+        let dir = std::env::temp_dir().join(format!("atm-lib-watch-merge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("watches").join("x.json");
+        // The other watch kept r1/c1 told and r2 approved
+        let mut other: HashSet<String> = ["r1/c1".to_string()].into();
+        let mut its: HashMap<String, Status> = [("r2".to_string(), Status::Approved)].into();
+        save_cursor(&file, &mut other, &mut its);
+        // This one told r1/c2 and saw r1 sent back, and r2 still waiting
+        let mut seen: HashSet<String> = ["r1/c2".to_string()].into();
+        let mut statuses: HashMap<String, Status> = [
+            ("r1".to_string(), Status::ChangesRequested),
+            ("r2".to_string(), Status::Waiting),
+        ]
+        .into();
+        save_cursor(&file, &mut seen, &mut statuses);
+        // Both kept on disk and in memory; for a review both saw, this watch's own status
+        let back = read_cursor(&file).unwrap();
+        assert_eq!(back.seen, ["r1/c1", "r1/c2"]);
+        assert_eq!(seen, ["r1/c1".to_string(), "r1/c2".to_string()].into());
+        assert_eq!(back.statuses, statuses);
+        assert_eq!(statuses["r2"], Status::Waiting);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 // ATM-663 (R6): a merge renumbers a comment whose number two clones both gave

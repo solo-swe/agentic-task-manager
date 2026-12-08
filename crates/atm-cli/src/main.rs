@@ -553,6 +553,16 @@ mod tests {
         let cli = Cli::try_parse_from(["atm", "-j", "version"]).unwrap();
         assert!(cli.json);
     }
+}
+
+/// The whole command line, run as `atm` runs it: the folder `--dir` names looked at, the output printed
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
+    }
 
     #[test]
     fn a_missing_folder_for_dir_is_a_usage_error() {

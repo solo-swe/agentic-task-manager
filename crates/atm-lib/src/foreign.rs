@@ -658,4 +658,4 @@ pub fn resolve_in_other_project(reference: &str, here: Option<&Path>) -> Result<
 }
 
 #[cfg(test)]
-mod tests;
+mod integration_tests;

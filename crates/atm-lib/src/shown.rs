@@ -67,4 +67,4 @@ pub fn on_shown_change(root: PathBuf, on_change: OnChange) -> OnChange {
 }
 
 #[cfg(test)]
-mod tests;
+mod integration_tests;

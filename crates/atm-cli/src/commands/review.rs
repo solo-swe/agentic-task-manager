@@ -269,6 +269,12 @@ mod tests {
             assert_eq!(status_of(bad).unwrap_err().code(), 2, "{bad}");
         }
     }
+}
+
+/// A text given in a file, read for real
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
 
     #[test]
     fn a_text_is_given_or_read_and_never_empty() {

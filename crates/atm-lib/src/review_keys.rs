@@ -104,6 +104,29 @@ fn relative(root: &Path, path: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    #[test]
+    fn a_path_from_the_root_is_named_as_git_names_it() {
+        let root = Path::new("/r");
+        assert_eq!(
+            relative(
+                root,
+                Path::new("/r/.agentic-task-manager/reviews/CR-1-abcd/review.md")
+            )
+            .as_deref(),
+            Some(".agentic-task-manager/reviews/CR-1-abcd/review.md")
+        );
+        assert_eq!(relative(root, Path::new("/elsewhere/review.md")), None);
+        assert_eq!(relative(root, root), None);
+    }
+}
+
+/// Which task a review's key names, read from a project's files and git history, for real
+#[cfg(test)]
+mod integration_tests {
     use std::path::{Path, PathBuf};
 
     use atm_review::{Actor, NewReview, NewRound, Patch, ReviewFilter, ReviewStore, Status};
@@ -270,20 +293,5 @@ mod tests {
             task_of(&project, Some(&store), &header, "ATM-12").unwrap(),
             B
         );
-    }
-
-    #[test]
-    fn a_path_from_the_root_is_named_as_git_names_it() {
-        let root = Path::new("/r");
-        assert_eq!(
-            relative(
-                root,
-                Path::new("/r/.agentic-task-manager/reviews/CR-1-abcd/review.md")
-            )
-            .as_deref(),
-            Some(".agentic-task-manager/reviews/CR-1-abcd/review.md")
-        );
-        assert_eq!(relative(root, Path::new("/elsewhere/review.md")), None);
-        assert_eq!(relative(root, root), None);
     }
 }

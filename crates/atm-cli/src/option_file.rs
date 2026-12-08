@@ -59,8 +59,9 @@ pub fn read_option_file(cwd: &Path, option: &str, file: &str) -> Result<String> 
     String::from_utf8(bytes).map_err(|_| refused("not UTF-8 text".into()))
 }
 
+/// Option files read for real
 #[cfg(test)]
-mod tests {
+mod integration_tests {
     use super::{MAX_OPTION_FILE, read_option_file};
     use atm_common::Error;
 

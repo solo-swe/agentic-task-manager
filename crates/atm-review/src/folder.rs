@@ -653,3 +653,6 @@ pub fn list_everywhere(root: &Path, filter: &ReviewFilter) -> Result<Vec<ReviewL
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod integration_tests;

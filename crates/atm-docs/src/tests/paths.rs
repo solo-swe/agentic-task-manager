@@ -3,6 +3,32 @@
 use crate::*;
 
 #[test]
+fn without_a_working_copy_nothing_is_read_but_a_bad_path_is_still_named() {
+    assert!(matches!(
+        read_document(None, "a.md"),
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(
+        document_stamp(None, "a.md"),
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(read_image(None, "a.png"), Err(Error::NotFound(_))));
+    assert!(matches!(
+        read_document_at(None, "HEAD", "a.md"),
+        Err(Error::NotFound(_))
+    ));
+    // The path's checks come first
+    assert!(matches!(
+        read_document(None, ".env"),
+        Err(Error::Refused(_))
+    ));
+    assert!(matches!(
+        read_document_at(None, "HEAD", "../a"),
+        Err(Error::Invalid(_))
+    ));
+}
+
+#[test]
 fn paths_are_checked_before_anything_is_read() {
     assert!(document_path("docs/x.md").is_ok());
     for bad in ["", "/etc/passwd", "a/../b", "a//b", "a\\b"] {

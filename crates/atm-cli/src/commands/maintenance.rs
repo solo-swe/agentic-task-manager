@@ -844,8 +844,9 @@ pub fn serve(home: &Path, port: u16) -> u8 {
     }
 }
 
+/// Stopping a process: this test binary, started and stopped for real
 #[cfg(all(test, unix))]
-mod stop_tests {
+mod integration_tests {
     use super::*;
 
     /// Not a test: what [`stubborn`] runs, this test binary sleeping. Run only by it (`--ignored`, by name)
@@ -864,7 +865,7 @@ mod stop_tests {
             .args([
                 "--ignored",
                 "--exact",
-                "commands::maintenance::stop_tests::sleeper",
+                "commands::maintenance::integration_tests::sleeper",
             ])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

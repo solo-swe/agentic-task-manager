@@ -1,4 +1,5 @@
-//! Reading a file: at a revision (a commit, a tree, a submodule's), from the working copy, with each check on the way.
+//! atm-docs' integration tests: reading a file at a revision (a commit, a tree, a submodule's) and from the working
+//! copy, with each check on the way, through git on throwaway repositories.
 
 use crate::*;
 
@@ -279,32 +280,6 @@ fn a_file_at_a_revision_passes_the_same_checks() {
     assert!(matches!(
         read_document(Some(&vcs), "local.md"),
         Err(Error::Refused(_))
-    ));
-}
-
-#[test]
-fn without_a_working_copy_nothing_is_read_but_a_bad_path_is_still_named() {
-    assert!(matches!(
-        read_document(None, "a.md"),
-        Err(Error::NotFound(_))
-    ));
-    assert!(matches!(
-        document_stamp(None, "a.md"),
-        Err(Error::NotFound(_))
-    ));
-    assert!(matches!(read_image(None, "a.png"), Err(Error::NotFound(_))));
-    assert!(matches!(
-        read_document_at(None, "HEAD", "a.md"),
-        Err(Error::NotFound(_))
-    ));
-    // The path's checks come first
-    assert!(matches!(
-        read_document(None, ".env"),
-        Err(Error::Refused(_))
-    ));
-    assert!(matches!(
-        read_document_at(None, "HEAD", "../a"),
-        Err(Error::Invalid(_))
     ));
 }
 

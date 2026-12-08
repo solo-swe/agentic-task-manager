@@ -1137,6 +1137,51 @@ impl Workspace {
 mod tests {
     use super::*;
 
+    #[test]
+    fn par_map_keeps_the_order_for_none_one_and_more_than_the_threads() {
+        let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        for n in [0, 1, 2, threads, threads * 3 + 1] {
+            let items: Vec<usize> = (0..n).collect();
+            let doubled = par_map(&items, |i| i * 2);
+            assert_eq!(
+                doubled,
+                (0..n).map(|i| i * 2).collect::<Vec<_>>(),
+                "{n} items"
+            );
+        }
+    }
+
+    #[test]
+    fn par_map_passes_a_panic_on_to_its_caller() {
+        let items: Vec<usize> = (0..8).collect();
+        let result = std::panic::catch_unwind(|| {
+            par_map(&items, |&i| {
+                assert!(i != 5, "item five");
+                i
+            })
+        });
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn task_data_is_too_large_to_show_only_past_the_limit() {
+        for (stamp, expected) in [
+            (json!({"tasks": [MAX_SERVED_BYTES, "1"]}), false),
+            (json!({"tasks": [MAX_SERVED_BYTES + 1, "1"]}), true),
+            (json!({"tasks": null}), false),
+            (json!({}), false),
+            (json!({"tasks": ["big", "1"]}), false),
+        ] {
+            assert_eq!(too_large(&stamp), expected, "{stamp}");
+        }
+    }
+}
+
+/// Workspaces and their projects in a state folder of their own, for real
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+
     fn state(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("atm-lib-ws-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1237,32 +1282,6 @@ mod tests {
         assert!(workspace.search("anything").is_empty());
         assert!(workspace.find("gone").is_some() && workspace.find("x").is_none());
         std::fs::remove_dir_all(&home).unwrap();
-    }
-
-    #[test]
-    fn par_map_keeps_the_order_for_none_one_and_more_than_the_threads() {
-        let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-        for n in [0, 1, 2, threads, threads * 3 + 1] {
-            let items: Vec<usize> = (0..n).collect();
-            let doubled = par_map(&items, |i| i * 2);
-            assert_eq!(
-                doubled,
-                (0..n).map(|i| i * 2).collect::<Vec<_>>(),
-                "{n} items"
-            );
-        }
-    }
-
-    #[test]
-    fn par_map_passes_a_panic_on_to_its_caller() {
-        let items: Vec<usize> = (0..8).collect();
-        let result = std::panic::catch_unwind(|| {
-            par_map(&items, |&i| {
-                assert!(i != 5, "item five");
-                i
-            })
-        });
-        assert!(result.is_err());
     }
 
     #[test]
@@ -1569,19 +1588,6 @@ mod tests {
             Vec::<String>::new()
         );
         std::fs::remove_dir_all(&home).unwrap();
-    }
-
-    #[test]
-    fn task_data_is_too_large_to_show_only_past_the_limit() {
-        for (stamp, expected) in [
-            (json!({"tasks": [MAX_SERVED_BYTES, "1"]}), false),
-            (json!({"tasks": [MAX_SERVED_BYTES + 1, "1"]}), true),
-            (json!({"tasks": null}), false),
-            (json!({}), false),
-            (json!({"tasks": ["big", "1"]}), false),
-        ] {
-            assert_eq!(too_large(&stamp), expected, "{stamp}");
-        }
     }
 
     #[test]

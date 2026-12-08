@@ -263,3 +263,6 @@ pub fn documents_stamp(vcs: Option<&GitVcs>) -> Option<String> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod integration_tests;

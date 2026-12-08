@@ -56,4 +56,4 @@ pub use naming::*;
 pub use repo::*;
 
 #[cfg(test)]
-mod tests;
+mod integration_tests;

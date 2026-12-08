@@ -299,6 +299,12 @@ mod tests {
         assert!(project.root().is_none() && project.vcs().is_none());
         assert!(project.store_maintenance().is_none());
     }
+}
+
+/// A project opened from a folder, for real
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
 
     #[test]
     fn a_project_opened_from_its_folder_is_json_git_on_git() {

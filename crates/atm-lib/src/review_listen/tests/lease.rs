@@ -17,24 +17,29 @@ fn a_watch_lease_holds_until_its_time_and_a_missing_or_broken_one_never() {
     }
 }
 
-#[test]
-fn a_watch_writes_its_lease_while_it_runs_and_removes_it_when_it_ends() {
-    let dir = std::env::temp_dir().join(format!("atm-lease-{}", std::process::id()));
-    let file = dir.join("w.live");
-    {
-        let lease = Lease::take(file.clone());
-        let now = atm_common::time::real_now();
-        let text = std::fs::read_to_string(&file).unwrap();
-        assert!(holds(Some(&text), now));
-        assert!(
-            !holds(Some(&text), now + LEASE_SECS + 1),
-            "it runs out unrenewed"
-        );
-        lease.renew();
-        assert!(file.exists());
+/// The lease's file, written and removed for real
+mod integration_tests {
+    use super::*;
+
+    #[test]
+    fn a_watch_writes_its_lease_while_it_runs_and_removes_it_when_it_ends() {
+        let dir = std::env::temp_dir().join(format!("atm-lease-{}", std::process::id()));
+        let file = dir.join("w.live");
+        {
+            let lease = Lease::take(file.clone());
+            let now = atm_common::time::real_now();
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(holds(Some(&text), now));
+            assert!(
+                !holds(Some(&text), now + LEASE_SECS + 1),
+                "it runs out unrenewed"
+            );
+            lease.renew();
+            assert!(file.exists());
+        }
+        assert!(!file.exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
-    assert!(!file.exists());
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

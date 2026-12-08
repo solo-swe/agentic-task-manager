@@ -253,8 +253,9 @@ fn unread_text(unread: &[Value]) -> String {
     lines.join("\n")
 }
 
+/// The project's Claude Code settings file, read and written for real
 #[cfg(test)]
-mod tests {
+mod integration_tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -388,6 +389,11 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
 
     #[test]
     fn the_hook_adds_unread_events_to_the_context_or_holds_the_reply_and_says_nothing_without_any()
