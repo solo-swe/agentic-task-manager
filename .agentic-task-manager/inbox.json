@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 42,
+  "next": 48,
   "items": [
     {
       "id": "IN-1",
@@ -644,6 +644,66 @@
       "created_at": "2026-12-06T22:22:34Z",
       "created_by": "Ebru Serce",
       "updated_at": "2026-12-06T22:22:34Z"
+    },
+    {
+      "id": "IN-42",
+      "text": "in the diff viewer, when the screen is resized to be narrow, page rectangle also gets smaller and page reflows in weird ways. Page size needs to stay constant as if it is a physical page, so if screen is narrower than the page can fit into, we should show scrollbars instead of squishing the page rectangle in weird ways.",
+      "state": "created",
+      "created_at": "2026-12-07T09:02:03Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-07T09:02:03Z"
+    },
+    {
+      "id": "IN-43",
+      "text": "Let's have a dedicated sprint to fix the CR capability bugs. It is the single most buggy part of all atm. It doesn't show the correct diff (mixes other ones if there is paralell work in place), flickers, looses draft comments being entered every now and then when there is an update, and so on. Also it doesn't feel fat, Resolve still takes a second or two, Approve is the same.",
+      "state": "created",
+      "created_at": "2026-12-07T09:23:41Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-07T09:23:41Z"
+    },
+    {
+      "id": "IN-44",
+      "text": "**Bug: a review round doesn't record changed binary files, and the viewer then shows them as deleted** (atm 0.48.0)\n\n## What happened\n\nCR-400 in CompMD (task CMD-639) reviews five new `preview.png` files, PNG pictures, along with text files. The reviewer asked for four of the pictures to be taken again. Each new picture went in its own commit, and each commit was followed by a round:\n\n| Round | Kind | What changed | What atm recorded |\n|---|---|---|---|\n| 1 | range `6e714d9..671e630` (`atm review create --range`) | 27 files, the five PNGs **added** among them | 27 files, PNGs included |\n| 2 | range, `atm review round CR-400 --range 671e630^..HEAD` | one commit, `1ad0d6a`, changing only `compmd-packs/chord-sheet/preview.png` | `1 own commit(s) of 671e630..1ad0d6a · 0 file(s)` |\n| 3 | range, `atm review round CR-400 --range 1ad0d6a..HEAD` | one commit, `1d5d033`, changing only `compmd-packs/guitar-tab/preview.png` | `1 own commit(s) of 1ad0d6a..1d5d033 · 0 file(s)` |\n| 4 | files as they are, `atm review round CR-400 --file <4 PNGs> --file compmd-packs/jq/demo.comp.md` | the four PNGs and one Markdown file | `files as they are · 5 file(s)`, but `atm review show CR-400 --round 4` holds the Markdown file's diff only |\n\n## What the reviewer saw\n\n- **After rounds 2 and 3:** the old pictures still. The rounds recorded no file, so nothing in the review changed.\n- **In round 4:** the four PNGs shown as **deleted**. They were in round 1's set and are missing from round 4's, so the diff between rounds reads as a deletion. The files are in the working tree and in HEAD, unchanged since their commits.\n\n## Expected\n\n- A range round records every file its commits change, binary files included: rounds 2 and 3 would each have recorded one changed PNG.\n- `--file` records a binary file as it is: round 4 would have held the four PNGs.\n- The viewer shows a changed binary file as changed (old and new side by side for an image, or at least \"binary file changed\"), never as deleted.\n\n## How to reproduce\n\n1. Commit a new PNG and open a review of the commit: `atm review create --task <id> --range <base>..HEAD`. The PNG is in round 1.\n2. Commit a change to the PNG alone, then `atm review round <CR> --range <round 1's end>..HEAD`. `atm review show <CR>` says 0 files for the round.\n3. `atm review round <CR> --file <the PNG>`. The round lists the file, but `atm review show <CR> --round <n>` has no diff for it, and the viewer shows it as deleted.\n\n## Notes\n\n- A binary file that is **added** is recorded (round 1). What goes missing is a **change** to one, by range or by `--file`.\n- A likely cause: rounds keep text diffs only, so a binary change makes an empty diff, and an empty diff is dropped (range), or the file is left out of the snapshot (`--file`).\n- With binary files dropped, a review of pictures, fonts or other assets can't be followed round to round, and the viewer's \"deleted\" is misleading: the reviewer may think the file was removed.",
+      "state": "created",
+      "created_at": "2026-12-08T04:53:30Z",
+      "created_by": "claude:b9a31f8c",
+      "updated_at": "2026-12-08T04:53:30Z",
+      "from_project": "CMD"
+    },
+    {
+      "id": "IN-45",
+      "text": "**Bug: taking an approved task back to in progress loses its approval, and finishing it then takes a new review or a hand-off of the claim** (atm 0.48.0)\n\n## What happened\n\nIn CompMD, CMD-639's code review CR-400 was approved (round 4). The task still had steps that weren't code (pushing, a pack release, a submodule move), so the agent took it back to in progress (`atm task state CMD-639 in_progress`), as the do-task skill says for an approved task with work left. Those steps then moved to a release task of their own (CMD-641), and CMD-639 had nothing left but to be marked done. Nothing had changed since the approval: no commit after round 4.\n\n- `atm task state CMD-639 done` from the agent: refused, `CMD-639 is reviewed (async): open its code review with atm review create …`. The approval in CR-400 no longer counts once the task left review.\n- The maintainer marking it done: the task is claimed by the agent's session, so the maintainer's command runs into the claim. The agent must first put the task back to to do to release it (`atm task state CMD-639 todo`), then the maintainer marks it done.\n\nSo one approval becomes three or four steps: a new review of no change, or a release of the claim, then the maintainer's command, all to say \"done\" about work already approved.\n\n## Expected\n\nAn approval stays valid for the task while the task's work hasn't changed since it:\n\n- After `in_review → (approved) → in_progress`, `atm task state <id> done` by the agent is accepted when the task has no commit after the approved round (or the approved review covers its last commit), and its note names the review: \"Approved in CR-400\".\n- A commit after the approval makes the approval stale, and `done` asks for a round, as now.\n\n## How to reproduce\n\n1. A task with review mode `async` or `blocker`: commit, `atm review create --task <id> --range …`, the reviewer approves.\n2. `atm task state <id> in_progress` (work left).\n3. With no new commit: `atm task state <id> done` from the agent. It is refused, asking for a code review.\n4. The maintainer's `atm task state <id> done` runs into the agent's claim.\n\n## Notes\n\n- The do-task and loop skills tell the agent to take an approved task with work left back to in progress, so this path is the documented one, not a misuse.\n- Two ways out, to decide: keep the approval valid while no commit follows it (above); or let the agent mark done from \"approved\" without passing through in progress, so that taking it back is never needed when what is left belongs to another task.\n- The same applies to a task whose leftover work becomes a separate task (here, the release): it should be done on its approval without any of this ceremony.",
+      "state": "created",
+      "created_at": "2026-12-08T05:04:57Z",
+      "created_by": "claude:b9a31f8c",
+      "updated_at": "2026-12-08T05:04:57Z",
+      "from_project": "CMD"
+    },
+    {
+      "id": "IN-46",
+      "text": "**More on ATM-IN-45 (an approved task's approval lost):** one more step, met right after. with the claim released by putting the task back to to do, the maintainer's `atm task state CMD-639 done` is refused too, `it is todo, not in_progress or in_review`. So the maintainer has to start the task (`in_progress`) and then mark it done.\n\nThe whole path for one already-approved task is:\n1. The agent takes it back to in progress (the skills say so for work left).\n2. `done` is refused for the agent.\n3. `done` is refused for the maintainer, because of the agent's claim.\n4. The agent puts the task back to to do, to release the claim (there is no `atm claim release`).\n5. `done` is refused for the maintainer, because the task is to do.\n6. The maintainer runs `in_progress`, then `done`.\n\nA `claim release` of one's own claim, and `done` from to do for a person, would each cut a step. The approval staying valid would avoid all of them.",
+      "state": "created",
+      "created_at": "2026-12-08T05:10:12Z",
+      "created_by": "claude:b9a31f8c",
+      "updated_at": "2026-12-08T05:16:21Z",
+      "from_project": "CMD",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "Hakan Serce",
+          "at": "2026-12-08T05:16:21Z",
+          "body": "I want two things for this: 1- we shouldn't run into this problem (a task already approval shouldn't have to be taken back to progress in the first place if there is no additional work). 2- I want surgical commands that will let me bypass the business rules, when I as a user actually need to do something. These shouldn't be available to agents, and even for a users run it should warn and ask for a --dangerous-confirm flag. \nl don't like the second one, but it seems we need them. Let's discuss if we can avoid."
+        }
+      ]
+    },
+    {
+      "id": "IN-47",
+      "text": "zoom in out in diff viewer: for rendered view it should not chnage font size relative to the page, but it should zoom into the page and out., for raw/text view it should make fonts larger/smaller. It should work with Cmd+/-/= , have zoom controls on the header and also support two-finger zoom/pan gestures.",
+      "state": "created",
+      "created_at": "2026-12-08T05:56:27Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-08T05:56:27Z"
     }
   ]
 }

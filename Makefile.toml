@@ -1,0 +1,171 @@
+# cargo-make tasks for atm: the Rust workspace (the crates and the app) and the dashboard it embeds. `cargo make dev`
+# while developing, `cargo make ci` for every check CI runs.
+#
+# Two kinds of tests (AGENTS.md, Testing conventions):
+# - unit: a unit alone, everything it integrates with (another layer, disk, git, a process, the network, the DOM)
+#   replaced by a fake. Fast, exhaustive, and the only tests coverage counts. In Rust, each crate's `src/` tests
+#   (cargo-nextest's `kind(lib)` and `kind(bin)`) outside an `integration_tests` module.
+# - integration and e2e: through the real things. In Rust, each crate's `tests/` folder (`kind(test)`), its `src/`
+#   modules named `integration_tests` (those that need the crate's private items) and the documentation examples;
+#   atm's CLI suite (`tests/scripts/`) against the binary; the dashboard's Playwright suite.
+#
+# atm embeds the built dashboard (`dashboard/dist/`, never committed): `cargo make dashboard` builds it, before the
+# first build of atm in a fresh checkout and after a dashboard change atm should carry.
+
+[config]
+# Each task once for the whole workspace, not once per member crate
+default_to_workspace = false
+
+[env]
+# A crate's integration tests are its `tests/` folder, and, for those that need its private items, its `src/` modules
+# named `integration_tests`; every other `src/` test is a unit test
+UNIT_TESTS = "(kind(lib) | kind(bin)) & not test(/(^|::)integration_tests::/)"
+INTEGRATION_TESTS = "kind(test) | test(/(^|::)integration_tests::/)"
+# The tests' own code, left out of the coverage report: test modules in files of their own, and the test folders' helper
+TEST_CODE = "(/tests?|/integration_tests)(/|\\.rs$)|/test_dir\\.rs$|/test_support\\.rs$"
+
+# While developing
+
+[tasks.dev]
+description = "While developing: clippy, then the unit tests with their coverage (`coverage`); `ci` runs every check"
+clear = true
+dependencies = ["clippy", "coverage"]
+
+[tasks.unit]
+description = "The unit tests alone, without coverage: Rust's (cargo-nextest) and the dashboard's (Vitest)"
+clear = true
+dependencies = ["unit-rust", "unit-dashboard"]
+
+[tasks.unit-rust]
+description = "The Rust unit tests: each crate's and the app's `src/` tests"
+clear = true
+command = "cargo"
+args = ["nextest", "run", "--locked", "--workspace", "-E", "${UNIT_TESTS}"]
+
+[tasks.unit-dashboard]
+description = "The dashboard's unit tests (Vitest, `dashboard/tests/unit/`)"
+clear = true
+command = "pnpm"
+args = ["--dir", "dashboard", "test"]
+
+# Lints
+
+[tasks.fmt]
+description = "Check the Rust formatting"
+clear = true
+command = "cargo"
+args = ["fmt", "--all", "--", "--check"]
+
+[tasks.clippy]
+description = "Lint every Rust target; warnings are errors"
+clear = true
+command = "cargo"
+args = ["clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]
+
+[tasks.deny]
+description = "Check the Rust dependencies: licenses, advisories, bans, sources"
+clear = true
+command = "cargo"
+args = ["deny", "check"]
+
+[tasks.dashboard-check]
+description = "The dashboard's checks: the release notes' entries, svelte-check, ESLint, Prettier"
+clear = true
+command = "pnpm"
+args = ["--dir", "dashboard", "run", "check"]
+
+# Coverage and the integration tests, on one instrumented build
+
+[tasks.coverage]
+description = "The unit tests on an instrumented build, with the line coverage they give: Rust's (cargo-llvm-cov) and the dashboard's (fails below 90% of `src/lib`'s lines)"
+clear = true
+dependencies = ["coverage-rust", "coverage-dashboard"]
+
+[tasks.coverage-rust]
+description = "The Rust unit tests on an instrumented build, and the line coverage they give the workspace's crates"
+clear = true
+# Coverage is the unit tests': every case has a unit test, what it integrates with faked; the integration tests don't
+# count (`integration` runs them on this same build). The build in a folder of its own, set in the script rather than
+# as the task's `env`, which cargo-make would keep for the tasks after it. `show-env` gives cargo the wrapper that
+# instruments the workspace's crates; cargo doesn't see the instrumentation, so on CI, whose cache may hold artifacts
+# built without it, `clean --workspace` removes the workspace's own first. Locally the folder holds only instrumented
+# builds, so they are kept.
+script = '''
+set -e
+export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
+eval "$(cargo llvm-cov show-env --sh)"
+if [ -n "${CI:-}" ]; then cargo llvm-cov clean --workspace; else cargo llvm-cov clean --profraw-only; fi
+cargo nextest run --locked --workspace -E "$UNIT_TESTS"
+cargo llvm-cov report --ignore-filename-regex "$TEST_CODE" --show-missing-lines
+'''
+
+[tasks.coverage-dashboard]
+description = "The dashboard's unit tests with their line coverage (fails below 90% of `src/lib`'s lines)"
+clear = true
+command = "pnpm"
+args = ["--dir", "dashboard", "run", "test:coverage"]
+
+[tasks.integration]
+description = "The integration tests: each crate's `tests/` and the documentation examples, on coverage's build, then atm's CLI suite against the binary"
+clear = true
+dependencies = ["integration-rust", "integration-cli"]
+
+[tasks.integration-rust]
+description = "Each crate's `tests/` and the documentation examples, on coverage's instrumented build"
+clear = true
+# On coverage's build, so they need no plain build of their own; what they run doesn't count in coverage
+script = '''
+set -e
+export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
+eval "$(cargo llvm-cov show-env --sh)"
+cargo nextest run --locked --workspace -E "$INTEGRATION_TESTS"
+cargo test --locked --workspace --doc
+'''
+
+[tasks.integration-cli]
+description = "atm's CLI suite (`tests/scripts/`): builds the binary and drives it as users run it, each file in its own process"
+clear = true
+command = "pnpm"
+args = ["--dir", "dashboard", "run", "test:scripts"]
+
+# The dashboard
+
+[tasks.dashboard]
+description = "Build the dashboard atm embeds, and CompMD's runtime, into `dashboard/dist/`"
+clear = true
+command = "pnpm"
+args = ["--dir", "dashboard", "run", "build"]
+
+[tasks.e2e]
+description = "The dashboard's functional e2e suite (Playwright, without the screenshots): builds the dashboard and atm first"
+clear = true
+command = "pnpm"
+args = ["--dir", "dashboard", "run", "test:e2e"]
+
+[tasks.e2e-visual]
+description = "The dashboard's screenshots against their Linux baselines, in the pinned Playwright container (needs Docker); the release task regenerates them with `pnpm run test:e2e:visual:update`. Not part of `ci`: CI runs them in their own step"
+clear = true
+command = "pnpm"
+args = ["--dir", "dashboard", "run", "test:e2e:visual"]
+
+[tasks.size]
+description = "Build the dashboard and list what its single file is made of, largest first (before a guardrail change)"
+clear = true
+command = "pnpm"
+args = ["--dir", "dashboard", "run", "size"]
+
+# Every check
+
+[tasks.ci]
+description = "Every check CI runs, but the screenshots: the lints, coverage (the unit tests), `integration` on the same build, and the e2e suite"
+clear = true
+dependencies = [
+  "fmt",
+  "dashboard",
+  "clippy",
+  "deny",
+  "dashboard-check",
+  "coverage",
+  "integration",
+  "e2e",
+]

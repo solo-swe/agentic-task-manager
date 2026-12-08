@@ -82,7 +82,7 @@ pub fn checked_out_branch(worktree: &Path) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+mod integration_tests {
     use super::{checked_out_branch, git};
 
     #[test]

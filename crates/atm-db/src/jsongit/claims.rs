@@ -181,6 +181,20 @@ pub fn write_claims_snapshot(paths: &Paths, claims: Option<&Value>) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paths_are_normalized_without_reading_links() {
+        assert_eq!(
+            normalize(Path::new("/a/b/../c/./d")),
+            PathBuf::from("/a/c/d")
+        );
+    }
+}
+
+/// The claims store's files, for real
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
     use crate::jsongit::paths::find_paths;
     use crate::test_dir::TestDir;
     use atm_common::TASK_DIR;
@@ -243,13 +257,5 @@ mod tests {
                 "left as it was"
             );
         }
-    }
-
-    #[test]
-    fn paths_are_normalized_without_reading_links() {
-        assert_eq!(
-            normalize(Path::new("/a/b/../c/./d")),
-            PathBuf::from("/a/c/d")
-        );
     }
 }

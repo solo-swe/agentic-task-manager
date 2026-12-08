@@ -52,7 +52,7 @@ pub fn worktrees(root: &Path) -> Vec<Value> {
 }
 
 #[cfg(test)]
-mod tests {
+mod integration_tests {
     use super::*;
     use crate::test_dir::TestDir;
 

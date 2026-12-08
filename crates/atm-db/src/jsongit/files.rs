@@ -50,12 +50,15 @@ fn read_task_file(paths: &Paths) -> Result<Value> {
             paths.dir.shown()
         )));
     }
-    read_json(&paths.tasks)
-        .filter(|d| d.get("tasks").is_some_and(Value::is_array) && d.is_object())
+    task_document(read_json(&paths.tasks), &paths.tasks.shown())
+}
+
+/// What was read of the task file `file` (none: not JSON), if it is a task file: an object with a `tasks` list.
+fn task_document(read: Option<Value>, file: &str) -> Result<Value> {
+    read.filter(|d| d.get("tasks").is_some_and(Value::is_array) && d.is_object())
         .ok_or_else(|| {
             Error::failed(format!(
-                "{} is not a valid task file (expected an object with a 'tasks' list)",
-                paths.tasks.shown()
+                "{file} is not a valid task file (expected an object with a 'tasks' list)"
             ))
         })
 }
@@ -127,9 +130,12 @@ fn meta_key_problem(document: &Value) -> Option<String> {
 /// # Errors
 /// When there is no task file, it isn't one, or one of the checks above fails; the message says which.
 pub fn load_tasks(paths: &Paths) -> Result<TaskFile> {
-    let document = read_task_file(paths)?;
-    let file = paths.tasks.shown();
-    let format = checked_format(&document, &file)?;
+    checked_tasks(read_task_file(paths)?, &paths.tasks.shown())
+}
+
+/// [`load_tasks`]'s checks of the task file `file`'s document, as read.
+fn checked_tasks(document: Value, file: &str) -> Result<TaskFile> {
+    let format = checked_format(&document, file)?;
     let vocabulary = Vocabulary::of_document(&document)?;
     if format == KEYS_FORMAT
         && let Some(problem) = meta_key_problem(&document)
@@ -189,9 +195,13 @@ pub fn load_tasks(paths: &Paths) -> Result<TaskFile> {
 /// # Errors
 /// When there is no task file, or it isn't one at all.
 pub fn load_tasks_tolerant(paths: &Paths) -> Result<(TaskFile, Problems)> {
-    let mut document = read_task_file(paths)?;
+    tolerant_tasks(read_task_file(paths)?, &paths.tasks.shown())
+}
+
+/// [`load_tasks_tolerant`]'s reading of the task file `file`'s document, as read.
+fn tolerant_tasks(mut document: Value, file: &str) -> Result<(TaskFile, Problems)> {
     // A newer format can't be shown as if it were this one's
-    let format = checked_format(&document, &paths.tasks.shown())?;
+    let format = checked_format(&document, file)?;
     let mut problems = Problems::default();
     let mut kept = Vec::new();
     let tasks = document["tasks"].as_array().cloned().unwrap_or_default();
@@ -320,28 +330,30 @@ pub fn last_with_id<'a>(tasks: &'a [Task], id: &str) -> Option<&'a Task> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::jsongit::paths::find_paths;
-    use crate::test_dir::TestDir;
-    use atm_common::TASK_DIR;
     use serde_json::json;
 
-    fn project(tasks: &str) -> (TestDir, Paths) {
-        let dir = TestDir::new();
-        std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
-        std::fs::write(dir.path().join(TASK_DIR).join("tasks.json"), tasks).unwrap();
-        let paths = find_paths(dir.path()).unwrap();
-        (dir, paths)
+    /// A task file's text as read: none when it isn't JSON
+    fn read(text: &str) -> Option<Value> {
+        serde_json::from_str(text).ok()
     }
 
-    fn error(tasks: &str) -> String {
-        let (_dir, paths) = project(tasks);
-        load_tasks(&paths).unwrap_err().to_string()
+    /// The task file `text`, checked as `load_tasks` checks it
+    fn checked(text: &str) -> Result<TaskFile> {
+        checked_tasks(task_document(read(text), "tasks.json")?, "tasks.json")
+    }
+
+    fn error(text: &str) -> String {
+        checked(text).unwrap_err().to_string()
+    }
+
+    fn tolerant(text: &str) -> Result<(TaskFile, Problems)> {
+        tolerant_tasks(task_document(read(text), "tasks.json")?, "tasks.json")
     }
 
     #[test]
-    fn a_task_file_is_read_with_its_tasks_in_order() {
-        let (_dir, paths) = project(r#"{"tasks": [{"id": "T-2", "z": 1, "a": 2}, {"id": "T-1"}]}"#);
-        let loaded = load_tasks(&paths).unwrap();
+    fn a_task_file_keeps_its_tasks_and_their_fields_in_order() {
+        let loaded =
+            checked(r#"{"tasks": [{"id": "T-2", "z": 1, "a": 2}, {"id": "T-1"}]}"#).unwrap();
         let ids: Vec<&Value> = loaded.tasks().map(|t| &t["id"]).collect();
         assert_eq!(ids, [&json!("T-2"), &json!("T-1")]);
         assert_eq!(
@@ -351,23 +363,11 @@ mod tests {
     }
 
     #[test]
-    fn no_task_file_says_how_to_make_one() {
-        let dir = TestDir::new();
-        let paths = find_paths(dir.path()).unwrap();
-        assert!(
-            load_tasks(&paths)
-                .unwrap_err()
-                .to_string()
-                .ends_with(". Run /atm-create-tasks first.")
-        );
-    }
-
-    #[test]
     fn a_file_that_isnt_a_task_file_is_refused() {
         for text in ["[]", "{\"tasks\": {}}", "not json", "{\"meta\": {}}"] {
-            assert!(
-                error(text)
-                    .ends_with("is not a valid task file (expected an object with a 'tasks' list)"),
+            assert_eq!(
+                error(text),
+                "tasks.json is not a valid task file (expected an object with a 'tasks' list)",
                 "{text}"
             );
         }
@@ -404,8 +404,7 @@ mod tests {
                 .ends_with(": meta.format must be a whole number (1 or 2); run atm doctor")
         );
         // Shown on the dashboard neither
-        let (_dir, paths) = project(r#"{"meta": {"format": 3}, "tasks": []}"#);
-        assert!(load_tasks_tolerant(&paths).is_err());
+        assert!(tolerant(r#"{"meta": {"format": 3}, "tasks": []}"#).is_err());
     }
 
     #[test]
@@ -414,15 +413,13 @@ mod tests {
         let good = format!(
             r#"{{"meta": {{"format": 2, "key": "ATM"}}, "tasks": [{{"id": "{uuid}", "number": 527, "key_final": true, "aliases": ["T-527"]}}]}}"#
         );
-        let (_dir, paths) = project(&good);
-        let loaded = load_tasks(&paths).unwrap();
+        let loaded = checked(&good).unwrap();
         assert_eq!(loaded.tasks().next().unwrap()["number"], json!(527));
         // An old key_final, whatever it holds, is ignored (ADR-009)
         let old = format!(
             r#"{{"meta": {{"format": 2, "key": "ATM"}}, "tasks": [{{"id": "{uuid}", "number": 1, "key_final": "yes"}}]}}"#
         );
-        let (_old_dir, old_paths) = project(&old);
-        assert!(load_tasks(&old_paths).is_ok());
+        assert!(checked(&old).is_ok());
 
         assert!(
             error(r#"{"meta": {"format": 2, "key": "ATM"}, "tasks": [{"id": "T-1", "number": 1}]}"#)
@@ -457,14 +454,13 @@ mod tests {
             ": meta.key 'TaskMan' isn't a short name (3 to 6 letters and digits); run atm doctor"
         ));
         // A legacy file is read as before: its IDs needn't be UUIDs, nor have numbers
-        let (_dir, paths) = project(r#"{"tasks": [{"id": "T-1"}]}"#);
-        assert!(load_tasks(&paths).is_ok());
+        assert!(checked(r#"{"tasks": [{"id": "T-1"}]}"#).is_ok());
     }
 
     #[test]
     fn a_keys_format_files_problems_are_shown_not_refused_on_the_dashboard() {
-        let (_dir, paths) = project(r#"{"meta": {"format": 2}, "tasks": [{"id": "T-1"}]}"#);
-        let (loaded, problems) = load_tasks_tolerant(&paths).unwrap();
+        let (loaded, problems) =
+            tolerant(r#"{"meta": {"format": 2}, "tasks": [{"id": "T-1"}]}"#).unwrap();
         assert_eq!(loaded.tasks().count(), 1);
         assert_eq!(
             problems.tasks["T-1"],
@@ -484,6 +480,70 @@ mod tests {
             error(r#"{"meta": {"types": []}, "tasks": []}"#),
             "meta.types must be a non-empty list"
         );
+    }
+
+    #[test]
+    fn the_last_task_with_an_id_wins() {
+        let tasks: Vec<Task> = [
+            json!({"id": "T-1", "v": 1}),
+            json!({"id": "T-2"}),
+            json!({"id": "T-1", "v": 2}),
+        ]
+        .into_iter()
+        .filter_map(|t| t.as_object().cloned())
+        .collect();
+        assert_eq!(last_with_id(&tasks, "T-1").unwrap()["v"], json!(2));
+        assert_eq!(last_with_id(&tasks, "T-9"), None);
+        assert_eq!(last_with_id(&[], "T-1"), None);
+    }
+}
+
+/// The task folder's files, for real
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+    use crate::jsongit::paths::find_paths;
+    use crate::test_dir::TestDir;
+    use atm_common::TASK_DIR;
+    use serde_json::json;
+
+    fn project(tasks: &str) -> (TestDir, Paths) {
+        let dir = TestDir::new();
+        std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
+        std::fs::write(dir.path().join(TASK_DIR).join("tasks.json"), tasks).unwrap();
+        let paths = find_paths(dir.path()).unwrap();
+        (dir, paths)
+    }
+
+    #[test]
+    fn a_task_file_is_read_and_checked_strictly_or_tolerantly() {
+        let (_dir, paths) = project(r#"{"tasks": [{"id": "T-1"}, {"name": "x"}]}"#);
+        let error = load_tasks(&paths).unwrap_err().to_string();
+        assert!(
+            error.ends_with(": task #2 isn't a task (an object with an \"id\"); run atm doctor"),
+            "{error}"
+        );
+        let (loaded, problems) = load_tasks_tolerant(&paths).unwrap();
+        assert_eq!(loaded.tasks().count(), 1);
+        assert_eq!(problems.file.len(), 1);
+        let (_ok_dir, ok) = project(r#"{"tasks": [{"id": "T-1"}]}"#);
+        assert_eq!(load_tasks(&ok).unwrap().tasks().count(), 1);
+    }
+
+    #[test]
+    fn no_task_file_says_how_to_make_one_and_one_not_json_isnt_a_task_file() {
+        let dir = TestDir::new();
+        let paths = find_paths(dir.path()).unwrap();
+        assert!(
+            load_tasks(&paths)
+                .unwrap_err()
+                .to_string()
+                .ends_with(". Run /atm-create-tasks first.")
+        );
+        let (_bad_dir, bad) = project("not json");
+        assert!(load_tasks(&bad).unwrap_err().to_string().ends_with(
+            "tasks.json is not a valid task file (expected an object with a 'tasks' list)"
+        ));
     }
 
     #[test]

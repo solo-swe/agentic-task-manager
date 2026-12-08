@@ -184,6 +184,12 @@ mod tests {
         assert_eq!(rel(Path::new("/p"), Path::new("/p/a/b")), "a/b");
         assert_eq!(rel(Path::new("/p"), Path::new("/q")), "/q");
     }
+}
+
+/// A folder and git, for real
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
 
     #[test]
     fn outside_git_there_is_nothing_to_set_up() {

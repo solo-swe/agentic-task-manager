@@ -286,65 +286,6 @@ pub fn lock(directory: &Path, timeout: Option<f64>) -> Result<Lock> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_dir::TestDir;
-
-    #[test]
-    fn the_lock_is_a_folder_with_its_owner_removed_when_dropped() {
-        let dir = TestDir::new();
-        let held = lock(dir.path(), None).unwrap();
-        let owner = owner_of(&dir.path().join(LOCK_DIR)).unwrap();
-        assert_eq!(owner["pid"], json!(std::process::id()));
-        assert_eq!(owner["host"], json!(host_name()));
-        drop(held);
-        assert!(!dir.path().join(LOCK_DIR).exists());
-    }
-
-    #[test]
-    fn a_live_lock_times_out_naming_its_holder() {
-        let dir = TestDir::new();
-        let _held = lock(dir.path(), None).unwrap();
-        let error = lock(dir.path(), Some(0.1)).unwrap_err().to_string();
-        assert!(
-            error.starts_with("timed out waiting for the lock "),
-            "{error}"
-        );
-        assert!(
-            error.contains(&format!("held by pid {} on ", std::process::id())),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn a_lock_whose_owner_is_gone_or_old_is_broken() {
-        let dir = TestDir::new();
-        let planted = dir.path().join(LOCK_DIR);
-        fs::create_dir(&planted).unwrap();
-        fs::write(
-            planted.join(LOCK_OWNER),
-            json!({"host": host_name(), "pid": 999_999, "acquired_at": now_iso()}).to_string(),
-        )
-        .unwrap();
-        drop(lock(dir.path(), Some(0.0)).unwrap());
-        fs::create_dir(&planted).unwrap();
-        fs::write(
-            planted.join(LOCK_OWNER),
-            json!({"host": "elsewhere", "pid": 1, "acquired_at": "2020-01-01T00:00:00Z"})
-                .to_string(),
-        )
-        .unwrap();
-        drop(lock(dir.path(), Some(0.0)).unwrap());
-    }
-
-    /// Plant a live holding of the lock (this process, now) with this token.
-    fn plant(lock: &Path, token: &str) {
-        let _ = fs::create_dir(lock);
-        fs::write(
-            lock.join(LOCK_OWNER),
-            json!({"host": host_name(), "pid": std::process::id(), "acquired_at": now_iso(), "token": token})
-                .to_string(),
-        )
-        .unwrap();
-    }
 
     // The queue's waits on made-up times (`Queue`): real threads handing a lock around stall on shared CI runners
     // longer than any wait a test can afford, so these timed the runner, not the lock (CI runs 44013270217,
@@ -404,6 +345,113 @@ mod tests {
     }
 
     #[test]
+    fn a_holding_is_its_token_else_the_whole_owner_an_older_atm_wrote() {
+        assert_eq!(holding(None), None);
+        assert_eq!(
+            holding(Some(&json!({"pid": 1, "token": "t"}))),
+            Some(json!("t"))
+        );
+        let older = json!({"pid": 1, "host": "h"});
+        assert_eq!(holding(Some(&older)), Some(older.clone()));
+        assert_ne!(new_token(), new_token());
+    }
+
+    #[test]
+    fn an_owner_is_described_by_its_pid_host_and_time_and_none_as_another_process() {
+        assert_eq!(describe_owner(None), "another process");
+        assert_eq!(
+            describe_owner(Some(&json!({}))),
+            "pid None on None since None"
+        );
+        assert_eq!(
+            describe_owner(Some(
+                &json!({"pid": 7, "host": "h", "acquired_at": "2026-01-01T00:00:00Z"})
+            )),
+            "pid 7 on h since 2026-01-01T00:00:00Z"
+        );
+    }
+
+    #[test]
+    fn a_lock_of_another_machine_is_stale_by_its_age_only_and_one_at_an_unreadable_time_is_not() {
+        // An owner with its time: the folder is never read, so it needn't exist
+        let lock = Path::new("never-read").join(LOCK_DIR);
+        let since = |at: &str| json!({"host": "elsewhere", "pid": 999_999, "acquired_at": at});
+        // (acquired at, stale)
+        for (at, stale) in [
+            (atm_common::time::format_iso(real_now() - 3600), true),
+            (now_iso(), false),
+            ("yesterday".to_string(), false),
+        ] {
+            assert_eq!(lock_is_stale(&lock, Some(&since(&at))), stale, "{at}");
+        }
+    }
+}
+
+/// The lock's files and the system's processes, for real
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+    use crate::test_dir::TestDir;
+
+    /// Plant a live holding of the lock (this process, now) with this token.
+    fn plant(lock: &Path, token: &str) {
+        let _ = fs::create_dir(lock);
+        fs::write(
+            lock.join(LOCK_OWNER),
+            json!({"host": host_name(), "pid": std::process::id(), "acquired_at": now_iso(), "token": token})
+                .to_string(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn the_lock_is_a_folder_with_its_owner_removed_when_dropped() {
+        let dir = TestDir::new();
+        let held = lock(dir.path(), None).unwrap();
+        let owner = owner_of(&dir.path().join(LOCK_DIR)).unwrap();
+        assert_eq!(owner["pid"], json!(std::process::id()));
+        assert_eq!(owner["host"], json!(host_name()));
+        drop(held);
+        assert!(!dir.path().join(LOCK_DIR).exists());
+    }
+
+    #[test]
+    fn a_live_lock_times_out_naming_its_holder() {
+        let dir = TestDir::new();
+        let _held = lock(dir.path(), None).unwrap();
+        let error = lock(dir.path(), Some(0.1)).unwrap_err().to_string();
+        assert!(
+            error.starts_with("timed out waiting for the lock "),
+            "{error}"
+        );
+        assert!(
+            error.contains(&format!("held by pid {} on ", std::process::id())),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_lock_whose_owner_is_gone_or_old_is_broken() {
+        let dir = TestDir::new();
+        let planted = dir.path().join(LOCK_DIR);
+        fs::create_dir(&planted).unwrap();
+        fs::write(
+            planted.join(LOCK_OWNER),
+            json!({"host": host_name(), "pid": 999_999, "acquired_at": now_iso()}).to_string(),
+        )
+        .unwrap();
+        drop(lock(dir.path(), Some(0.0)).unwrap());
+        fs::create_dir(&planted).unwrap();
+        fs::write(
+            planted.join(LOCK_OWNER),
+            json!({"host": "elsewhere", "pid": 1, "acquired_at": "2020-01-01T00:00:00Z"})
+                .to_string(),
+        )
+        .unwrap();
+        drop(lock(dir.path(), Some(0.0)).unwrap());
+    }
+
+    #[test]
     fn a_waiter_takes_the_lock_when_its_holder_leaves_and_writes_its_own_token() {
         let dir = TestDir::new();
         let path = dir.path().join(LOCK_DIR);
@@ -426,7 +474,6 @@ mod tests {
         let dir = TestDir::new();
         fs::create_dir(dir.path().join(LOCK_DIR)).unwrap();
         assert!(lock(dir.path(), Some(0.0)).is_err());
-        assert_eq!(describe_owner(None), "another process");
     }
 
     #[test]
@@ -436,29 +483,12 @@ mod tests {
         fs::create_dir(&planted).unwrap();
         let owner = json!({"host": "elsewhere", "pid": 999_999, "acquired_at": now_iso()});
         fs::write(planted.join(LOCK_OWNER), owner.to_string()).unwrap();
-        assert!(!lock_is_stale(&planted, Some(&owner)));
         let error = lock(dir.path(), Some(0.0)).unwrap_err().to_string();
         assert!(
             error.contains("(held by pid 999999 on elsewhere since "),
             "{error}"
         );
         assert!(planted.exists(), "left in place");
-    }
-
-    #[test]
-    fn a_lock_older_than_the_stale_age_is_stale_and_one_at_an_unreadable_time_is_not() {
-        let dir = TestDir::new();
-        let planted = dir.path().join(LOCK_DIR);
-        fs::create_dir(&planted).unwrap();
-        let since = |at: &str| json!({"host": "elsewhere", "acquired_at": at});
-        // (acquired at, stale)
-        for (at, stale) in [
-            (atm_common::time::format_iso(real_now() - 3600), true),
-            (now_iso(), false),
-            ("yesterday".to_string(), false),
-        ] {
-            assert_eq!(lock_is_stale(&planted, Some(&since(&at))), stale, "{at}");
-        }
     }
 
     #[test]
@@ -480,27 +510,11 @@ mod tests {
     }
 
     #[test]
-    fn a_holding_is_its_token_else_the_whole_owner_an_older_atm_wrote() {
-        assert_eq!(holding(None), None);
-        assert_eq!(
-            holding(Some(&json!({"pid": 1, "token": "t"}))),
-            Some(json!("t"))
-        );
-        let older = json!({"pid": 1, "host": "h"});
-        assert_eq!(holding(Some(&older)), Some(older.clone()));
-        assert_ne!(new_token(), new_token());
-    }
-
-    #[test]
-    fn the_lock_makes_its_folder_and_an_owner_without_fields_reads_as_none() {
+    fn the_lock_makes_its_folder() {
         let dir = TestDir::new();
         let folder = dir.path().join("a/b");
         drop(lock(&folder, Some(0.0)).unwrap());
         assert!(folder.is_dir());
-        assert_eq!(
-            describe_owner(Some(&json!({}))),
-            "pid None on None since None"
-        );
     }
 
     #[test]

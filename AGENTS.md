@@ -130,6 +130,15 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
 - The e2e suite's fixture gets its task views and summaries from the binary too (`pnpm run test:e2e` builds it).
 
 ## Testing conventions
+- **Unit or integration (ATM-918).** A unit test tests its unit alone: everything it integrates with (another layer
+  or module, disk, git, a process, the network, the UI, the browser's DOM) is replaced by a fake. A test that goes
+  through any of them is an integration or e2e test. Coverage is measured on the unit tests only; the integration and
+  e2e tests run in CI. In Rust, both run under cargo-nextest: the integration tests are a crate's `tests/` folder,
+  and, where they need the crate's private items, a `src/` module named `integration_tests` beside its unit `tests`;
+  every other `src/` test is a unit test.
+- **cargo-make** (`Makefile.toml`) runs them: `cargo make dev` while developing (clippy, then the unit tests with
+  their coverage), `cargo make unit` for the unit tests alone, `cargo make integration` and `cargo make e2e` for the
+  rest, `cargo make ci` for every check CI runs. `cargo make dashboard` builds the dashboard atm embeds.
 - **What to test: every case, not a coverage number.** A unit's tests cover each case it has, judged from what it
   promises, not from which lines ran: the happy paths, each failure mode and refusal, each class of input (empty,
   one, many; missing, malformed, too large; at and past each limit), each state it can be in (a task free, claimed by

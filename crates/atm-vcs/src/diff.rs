@@ -407,6 +407,40 @@ impl GitVcs {
 
 #[cfg(test)]
 mod tests {
+    use super::{pathspec, plain};
+    use std::path::Path;
+
+    #[test]
+    fn git_gets_paths_without_the_extended_prefix() {
+        // (path, as git gets it)
+        for (path, plain_path) in [
+            (r"\\?\C:\Temp\repo", r"C:\Temp\repo"),
+            (r"\\?\UNC\host\share\repo", r"\\host\share\repo"),
+            ("/tmp/repo", "/tmp/repo"),
+            (r"C:\Temp\repo", r"C:\Temp\repo"),
+        ] {
+            assert_eq!(plain(Path::new(path)), Path::new(plain_path), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_pathspec_leaves_out_its_folders_and_is_none_when_nothing_is_left_out() {
+        assert_eq!(pathspec(&[]), Vec::<String>::new());
+        assert_eq!(
+            pathspec(&[".agentic-task-manager", "target"]),
+            [
+                "--",
+                ".",
+                ":(exclude).agentic-task-manager",
+                ":(exclude)target"
+            ]
+        );
+    }
+}
+
+/// Diffs of throwaway repositories, through git
+#[cfg(test)]
+mod integration_tests {
     use super::ChangedFile;
     use crate::{GitVcs, Rev};
 
@@ -550,18 +584,8 @@ mod tests {
     }
 
     #[test]
-    fn git_gets_paths_without_the_extended_prefix_and_revisions_never_as_options() {
+    fn git_gets_revisions_never_as_options() {
         use atm_common::Error;
-        use std::path::Path;
-        assert_eq!(
-            super::plain(Path::new(r"\\?\C:\Temp\repo")),
-            Path::new(r"C:\Temp\repo")
-        );
-        assert_eq!(
-            super::plain(Path::new(r"\\?\UNC\host\share\repo")),
-            Path::new(r"\\host\share\repo")
-        );
-        assert_eq!(super::plain(Path::new("/tmp/repo")), Path::new("/tmp/repo"));
         let (_repo, vcs) = repo();
         write(&vcs, "a.txt", "a\n");
         git(&vcs, &["add", "-A"]);

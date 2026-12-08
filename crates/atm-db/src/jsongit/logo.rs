@@ -44,12 +44,13 @@ pub struct Logo {
     pub source: &'static str,
 }
 
-/// The file and content type of the image at `relative` in the project at `root`.
+/// The content type of a logo at `relative` in the project, from its path alone: a supported image type by its
+/// extension, in any case, and never in git's or atm's own folder (as the files route reads a file, ATM-671, audit
+/// H7).
 ///
 /// # Errors
-/// Exit code 2 when it isn't a supported image type, is outside the project (symbolic links followed), is missing or
-/// too large.
-pub fn logo_file(root: &Path, relative: &str) -> Result<(PathBuf, &'static str)> {
+/// Exit code 2 when the path is empty, isn't a supported image type, or is in git's or atm's own folder.
+fn logo_type(relative: &str) -> Result<&'static str> {
     if relative.trim().is_empty() {
         return Err(refused("no logo path given".into()));
     }
@@ -63,8 +64,6 @@ pub fn logo_file(root: &Path, relative: &str) -> Result<(PathBuf, &'static str)>
             "{relative}: a logo is an SVG, PNG, WebP or ICO image"
         )));
     };
-    // As the files route reads a file (ATM-671, audit H7): never in git's or atm's own folder, in any case, and never
-    // through a symbolic link on the way, even one pointing inside the project
     let own_folder = |s: &str| {
         let name = s.trim_end_matches(['.', ' ']).to_ascii_lowercase();
         name == ".git" || name == ".agentic-task-manager"
@@ -74,6 +73,18 @@ pub fn logo_file(root: &Path, relative: &str) -> Result<(PathBuf, &'static str)>
             "{relative}: a logo isn't read from git's or atm's own folders"
         )));
     }
+    Ok(content_type)
+}
+
+/// The file and content type of the image at `relative` in the project at `root`.
+///
+/// # Errors
+/// Exit code 2 when it isn't a supported image type, is outside the project (symbolic links followed), is missing or
+/// too large.
+pub fn logo_file(root: &Path, relative: &str) -> Result<(PathBuf, &'static str)> {
+    let content_type = logo_type(relative)?;
+    // As the files route reads a file (ATM-671, audit H7): never through a symbolic link on the way, even one pointing
+    // inside the project
     let mut on_the_way = root.to_path_buf();
     for part in relative
         .split(['/', '\\'])
@@ -160,6 +171,83 @@ pub fn find_logo(root: &Path, meta: &Map<String, Value>) -> Option<Logo> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn a_logo_is_one_of_four_image_types_by_its_extension_whatever_its_case() {
+        // (path, content type)
+        for (path, content_type) in [
+            ("a.svg", "image/svg+xml"),
+            ("b.PNG", "image/png"),
+            ("brand/c.webp", "image/webp"),
+            ("d.Ico", "image/x-icon"),
+        ] {
+            assert_eq!(logo_type(path).unwrap(), content_type, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_logo_path_that_is_empty_not_an_image_or_in_gits_or_atms_folder_is_refused_with_code_2() {
+        // (path, message)
+        for (path, message) in [
+            ("", "no logo path given"),
+            ("  ", "no logo path given"),
+            (
+                "logo.jpg",
+                "logo.jpg: a logo is an SVG, PNG, WebP or ICO image",
+            ),
+            ("logo", "logo: a logo is an SVG, PNG, WebP or ICO image"),
+            (
+                "a.png/logo",
+                "a.png/logo: a logo is an SVG, PNG, WebP or ICO image",
+            ),
+            (
+                ".git/logo.svg",
+                ".git/logo.svg: a logo isn't read from git's or atm's own folders",
+            ),
+            (
+                ".GIT/logo.svg",
+                ".GIT/logo.svg: a logo isn't read from git's or atm's own folders",
+            ),
+            (
+                ".git./logo.svg",
+                ".git./logo.svg: a logo isn't read from git's or atm's own folders",
+            ),
+            (
+                r"a\.agentic-task-manager\logo.svg",
+                r"a\.agentic-task-manager\logo.svg: a logo isn't read from git's or atm's own folders",
+            ),
+        ] {
+            let error = logo_type(path).unwrap_err();
+            assert_eq!(error.to_string(), message, "{path:?}");
+            assert_eq!(error.code(), 2, "{path:?}");
+        }
+    }
+
+    #[test]
+    fn the_usual_places_are_the_roots_svg_and_png_then_each_folder_by_type() {
+        let places = candidates();
+        assert_eq!(places[..3], ["logo.svg", "logo.png", ".github/logo.svg"]);
+        assert_eq!(places.len(), 2 + 3 * LOGO_TYPES.len());
+        assert_eq!(places.last().unwrap(), "assets/logo.ico");
+    }
+
+    #[test]
+    fn normalize_works_out_dots_without_reading_the_disk() {
+        for (path, normal) in [
+            ("/a/./b/../c", "/a/c"),
+            ("/a/b/..", "/a"),
+            ("a/../../b", "b"),
+            ("/a/b", "/a/b"),
+        ] {
+            assert_eq!(normalize(Path::new(path)), PathBuf::from(normal), "{path}");
+        }
+    }
+}
+
+/// Logos in a project's folder, for real
+#[cfg(test)]
+mod integration_tests {
     use super::*;
     use crate::test_dir::TestDir;
     use serde_json::json;
@@ -293,18 +381,6 @@ mod tests {
                     .contains("own folders"),
                 "{in_git}"
             );
-        }
-    }
-
-    #[test]
-    fn normalize_works_out_dots_without_reading_the_disk() {
-        for (path, normal) in [
-            ("/a/./b/../c", "/a/c"),
-            ("/a/b/..", "/a"),
-            ("a/../../b", "b"),
-            ("/a/b", "/a/b"),
-        ] {
-            assert_eq!(normalize(Path::new(path)), PathBuf::from(normal), "{path}");
         }
     }
 

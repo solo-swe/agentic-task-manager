@@ -123,7 +123,7 @@ pub fn settings_path(root: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
-mod tests {
+mod integration_tests {
     use super::*;
     use crate::test_dir::TestDir;
 

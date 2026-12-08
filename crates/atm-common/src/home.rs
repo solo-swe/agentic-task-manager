@@ -206,6 +206,26 @@ mod tests {
     }
 
     #[test]
+    fn the_state_folder_is_named_by_the_identifier() {
+        assert!(platform_state_dir().ends_with(APP_ID));
+        assert!(absolute(Path::new("x")).is_absolute());
+    }
+
+    /// T-501: only the platform's state folder looks at the legacy one; any other (a test's, an `ATM_STATE_DIR`) never.
+    /// Another folder is told apart by its path alone, so nothing is read
+    #[test]
+    fn only_the_platforms_state_folder_has_a_legacy_folder() {
+        assert_eq!(legacy_folder_of(Path::new("/nowhere/other-home")), None);
+        assert_eq!(legacy_folder_of(Path::new("relative")), None);
+    }
+}
+
+/// Files and folders, for real
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+
+    #[test]
     fn a_file_is_replaced_whole() {
         let dir = std::env::temp_dir().join(format!("atm-common-home-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
@@ -249,12 +269,6 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
-    #[test]
-    fn the_state_folder_is_named_by_the_identifier() {
-        assert!(platform_state_dir().ends_with(APP_ID));
-        assert!(absolute(Path::new("x")).is_absolute());
-    }
-
     fn scratch(name: &str) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("atm-common-move-{name}-{}", std::process::id()));
@@ -288,13 +302,6 @@ mod tests {
             "{}"
         );
         fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// T-501: only the platform's state folder looks at the legacy one; any other (a test's, an `ATM_STATE_DIR`) never
-    #[test]
-    fn only_the_platforms_state_folder_has_a_legacy_folder() {
-        assert_eq!(legacy_folder_of(&scratch("other-home")), None);
-        assert_eq!(legacy_folder_of(Path::new("relative")), None);
     }
 
     #[test]
