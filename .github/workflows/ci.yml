@@ -47,7 +47,12 @@ jobs:
       - run: npm install --global pnpm@12.14.0
       - run: pnpm install --frozen-lockfile
       - run: node scripts/check-versions.mjs
+      # The lints and the repository checks (Vitest's `checks` project)
       - run: pnpm run check
+      # The unit tests, with the 90% line threshold on src/lib (AGENTS.md, Testing conventions; ATM-918)
+      - run: pnpm run test:coverage
+      # The integration tests: the components rendered in jsdom, CompMD's real processor
+      - run: pnpm run test:integration
       - run: pnpm run build
 
   # atm (docs/porting-to-rust.md §5): the workspace on the three platforms its CLI ships for, and the suite

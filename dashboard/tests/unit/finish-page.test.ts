@@ -1,12 +1,9 @@
 // @vitest-environment node
 // build/finish-page.ts (T-428): the static adapter's page becomes the shipped one, with the plugin's version, the
-// favicon and the build ID over all of it
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+// favicon and the build ID over all of it. Its dev server fallback, on disk: finish-page.integration.test.ts
 import { describe, expect, it } from 'vitest';
 import { buildId } from '../../build/build-id';
-import { devFallback, finishedPage, removeDevFallback, writeDevFallback } from '../../build/finish-page';
+import { finishedPage } from '../../build/finish-page';
 
 const PAGE = [
   '<!doctype html><html><head>',
@@ -32,32 +29,5 @@ describe('finishedPage', () => {
 
   it('refuses a page without the meta tags it stamps', () => {
     expect(() => finishedPage('<html><head></head></html>', '1.2.3', LOGO)).toThrow(/atm-dashboard-version/);
-  });
-});
-
-// `cargo tauri dev`'s server answers an address that isn't a file with index.html: watch:page writes the page there,
-// and a build removes it, so the app's bundle never embeds it
-describe('the dev server fallback', () => {
-  const dist = () => {
-    const dir = mkdtempSync(join(tmpdir(), 'atm-dist-'));
-    writeFileSync(join(dir, 'tasks-dashboard.html'), '<html>the page</html>');
-    return dir;
-  };
-
-  it('is index.html beside the page, a copy of it, written again over an older one', () => {
-    const dir = dist();
-    expect(devFallback(dir)).toBe(`${dir}/index.html`);
-    writeFileSync(devFallback(dir), 'an older page');
-    writeDevFallback(dir);
-    expect(readFileSync(devFallback(dir), 'utf8')).toBe('<html>the page</html>');
-  });
-
-  it('is removed, and removing none is fine', () => {
-    const dir = dist();
-    writeDevFallback(dir);
-    removeDevFallback(dir);
-    expect(existsSync(devFallback(dir))).toBe(false);
-    expect(() => removeDevFallback(dir)).not.toThrow();
-    expect(existsSync(join(dir, 'tasks-dashboard.html'))).toBe(true);
   });
 });

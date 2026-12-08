@@ -943,7 +943,7 @@ are unchanged (the atm-cli suite, at every step).
 - **Settled (T-386):** `dev-api.ts` watches `atm.py` and restarts the API server on a rebuild (once the writes have
   settled), lists a folder without a task file as missing (an entry in its private registry, as `atm service` lists a
   gone folder), and logs its `ATM_HOME`. `build/security-headers.ts` exports `devCsp`, the server's policy plus
-  `DEV_ADDITIONS` (Vite's own scripts and styles, its WebSocket); `tests/unit/security-headers.test.ts` reads
+  `DEV_ADDITIONS` (Vite's own scripts and styles, its WebSocket); `tests/checks/security-headers.test.ts` reads
   `page_csp` from `server.py` and holds the two to exactly that. `tests/scripts/dev-api.test.mjs` starts `vite dev`
   on a temporary project and a folder without one (on a copy of the plugin, `ATM_DEV_SCRIPTS`), reads `api/projects`
   and the v1 tasks through it, rebuilds, and stops it: no server, no home left. Left: a hard kill of Vite

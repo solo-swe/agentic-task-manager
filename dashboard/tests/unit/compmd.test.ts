@@ -1,9 +1,5 @@
 // lib/compmd.ts in the page: where CompMD is loaded from, loading it once, the frontmatter and the task's data, and
 // the links it renders (docs/compmd-rendering-design.md §2, §3, §3b). The processor itself: compmd-processor.integration.test.ts.
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { version } from 'virtual:atm-compmd';
 import { request as base, sandbox } from 'virtual:compmd';
@@ -146,22 +142,6 @@ describe('packs from the registry (ATM-897)', () => {
     expect(modules(place)).toBe(module);
     const bundled = { pack: '@comp-markdown/mermaid', version: MERMAID, path: 'dist/mermaid.js' };
     expect(modules(bundled)).toEqual(sandbox.modules(bundled));
-  });
-});
-
-describe('the pack modules', () => {
-  it('the Mermaid pack’s module is pinned by the hash of the file it ships (@compmd/vite, T-285)', () => {
-    const found = (sandbox.modules as (place: object) => { path?: string; url?: string; integrity: string })({
-      pack: '@comp-markdown/mermaid',
-      version: MERMAID,
-      path: 'dist/mermaid.js',
-    });
-    expect(found.path ?? found.url).toMatch(new RegExp(`packs/@comp-markdown/mermaid@${MERMAID}/dist/mermaid\\.js$`));
-    const shipped = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), '../../node_modules/@comp-markdown/mermaid/dist/mermaid.js'),
-    );
-    const hashes = found.integrity.split(/\s+/);
-    expect(hashes).toContain(`sha384-${createHash('sha384').update(shipped).digest('base64')}`);
   });
 });
 

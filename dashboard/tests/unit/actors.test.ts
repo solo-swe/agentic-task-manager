@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { actorsLine, AGENT_PREFIXES, approvedBy, earlierAttempts, isAgent } from '../../src/lib/actors';
+import { actorsLine, approvedBy, earlierAttempts, isAgent } from '../../src/lib/actors';
 import type { Task } from '../../src/lib/types';
 
 const task = (fields: Partial<Task> = {}): Task => ({
@@ -23,12 +22,6 @@ describe('actors', () => {
     expect(isAgent('Hakan Serce')).toBe(false);
     expect(isAgent('ci-bot')).toBe(false);
     expect(isAgent('codex')).toBe(false);
-  });
-
-  it('the prefixes are atm’s own (atm-common’s AGENT_PREFIXES)', () => {
-    const rust = readFileSync(new URL('../../../crates/atm-common/src/edits.rs', import.meta.url), 'utf8');
-    const listed = /pub const AGENT_PREFIXES: \[&str; \d+\] = \[([^\]]*)\]/.exec(rust)![1];
-    expect([...listed.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual([...AGENT_PREFIXES]);
   });
 
   it('approvedBy: who completed it, when that is not who started it (an older agent field counts)', () => {

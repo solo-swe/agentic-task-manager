@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BACKLOG } from '../../src/lib/filters';
 import { buildBoard, buildLanes, readiness } from '../../src/lib/kanban';
@@ -77,16 +76,6 @@ describe('Next up: atm says which task it is (T-321)', () => {
   it('marks nothing without one (nothing ready, or a summary without next)', () => {
     expect(marked(null)).toEqual([]);
     expect(marked(undefined)).toEqual([]);
-  });
-
-  it('is the rule atm-loop-tasks uses: the skill takes its tasks from `atm loop next`', () => {
-    // The rule lives in atm only (atm-lib's loop_rules.rs loop_order): atm loop next hands out the first task, atm
-    // serve's summary lists them as next, and the board marks that one. If this fails, the skill stopped using atm
-    // loop next.
-    const skill = readFileSync(new URL('../../../skills/atm-loop-tasks/SKILL.md', import.meta.url), 'utf8');
-    expect(skill).toContain('`atm loop next --claim --json [selection] [--type T]`');
-    expect(skill).toContain('to do, all dependencies done, not claimed');
-    expect(skill).toContain('then the most urgent priority, then lowest task ID');
   });
 });
 
