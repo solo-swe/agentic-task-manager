@@ -100,6 +100,10 @@ describe('TimelinePage', () => {
 
   const drawn = async (container: HTMLElement) =>
     waitFor(() => expect(container.querySelectorAll('[data-sprint]').length).toBeGreaterThan(0));
+  /** The timers faked too, from here on (the clock stays where it is): the window is written to the address once it
+   * has rested 400 ms, which `rests` runs at once instead of waiting it out */
+  const fakeTimers = () => vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: Date.now() });
+  const rests = () => vi.advanceTimersByTimeAsync(400);
   /** The window last written to the address, once it settled */
   const written = () => {
     const [address, options] = navigate.mock.lastCall as [string, { replace?: boolean } | undefined];
@@ -136,11 +140,14 @@ describe('TimelinePage', () => {
     const region = container.querySelector<HTMLElement>('.tl-lanes')!;
     expect(loadTimeline).toHaveBeenCalledTimes(1);
     // A fifth of the window back, written once it rests: still inside October 2 to December 31
+    fakeTimers();
     await fireEvent.keyDown(region, { key: 'ArrowLeft' });
-    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    await rests();
+    expect(navigate).toHaveBeenCalled();
     at(navigate.mock.lastCall![0] as string);
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.advanceTimersByTimeAsync(50);
     expect(loadTimeline).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
     // Past it: asked again around the new window
     at('/projects/fixture/timeline?from=2026-08-01&to=2026-08-30');
     await waitFor(() => expect(loadTimeline).toHaveBeenCalledTimes(2));
@@ -303,8 +310,9 @@ describe('TimelinePage', () => {
     expect(bars[1].style.getPropertyValue('--done')).toBe('0.25');
     expect(bars[0].getAttribute('aria-label')).toMatch(/^Week of Nov 2: 2 started, 2 done$/);
     expect(container.querySelector('.tl-task')).toBeNull();
+    fakeTimers();
     await fireEvent.click(bars[0]);
-    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    await rests();
     expect(written()).toEqual({
       from: Date.parse('2026-11-02T00:00:00Z'),
       to: Date.parse('2026-11-09T00:00:00Z'),
@@ -332,23 +340,24 @@ describe('TimelinePage', () => {
     const start = Date.parse('2026-11-01T00:00:00Z');
     const end = Date.parse('2026-11-30T23:59:59Z');
     const span = end - start;
+    fakeTimers();
     await fireEvent.keyDown(region, { key: 'ArrowRight' });
-    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    await rests();
     expect(written().replace).toBe(true);
     expect(written().from).toBeCloseTo(start + span / 5, -5);
     navigate.mockClear();
     await fireEvent.keyDown(region, { key: '+' });
-    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    await rests();
     expect(written().to - written().from).toBeCloseTo(span / 1.5, -5);
     navigate.mockClear();
     await fireEvent.keyDown(region, { key: 'Home' });
-    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    await rests();
     const home = written();
     expect((NOW - home.from) / (home.to - home.from)).toBeCloseTo(0.85, 2);
-    // Another key does nothing
+    // Another key does nothing, however long the window rests
     navigate.mockClear();
     await fireEvent.keyDown(region, { key: 'x' });
-    await new Promise((r) => setTimeout(r, 500));
+    await vi.advanceTimersByTimeAsync(500);
     expect(navigate).not.toHaveBeenCalled();
   });
 
@@ -357,8 +366,9 @@ describe('TimelinePage', () => {
     await drawn(container);
     const region = container.querySelector<HTMLElement>('.tl-lanes')!;
     const span = Date.parse('2026-11-30T23:59:59Z') - Date.parse('2026-11-01T00:00:00Z');
+    fakeTimers();
     region.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, cancelable: true }));
-    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    await rests();
     expect(written().to - written().from).toBeLessThan(span);
     navigate.mockClear();
     const plain = new WheelEvent('wheel', { deltaY: 100, cancelable: true });

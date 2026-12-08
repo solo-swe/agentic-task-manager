@@ -154,9 +154,10 @@ export function showTab() {
   if (entry) show(entry);
 }
 
-/** The address shown: the one written last until the router has moved there, then the location's */
+/** The address shown: the one written last until the router has moved there, then the location's (outside a page,
+ * in Node, there is none: the dashboard's root) */
 export function currentAddress(): string {
-  return written ?? addressOf(location);
+  return written ?? (typeof location === 'undefined' ? '/' : addressOf(location));
 }
 
 /** The router has arrived (a navigation of its own, Back, a link): the location is the address again, and an entry
