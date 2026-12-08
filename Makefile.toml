@@ -27,9 +27,9 @@ TEST_CODE = "(/tests?|/integration_tests)(/|\\.rs$)|/test_dir\\.rs$|/test_suppor
 # While developing
 
 [tasks.dev]
-description = "While developing: clippy, then the unit tests with their coverage (`coverage`); `ci` runs every check"
+description = "While developing: clippy, the repository checks, then the unit tests with their coverage (`coverage`); `ci` runs every check"
 clear = true
-dependencies = ["clippy", "coverage"]
+dependencies = ["clippy", "checks", "coverage"]
 
 [tasks.unit]
 description = "The unit tests alone, without coverage: Rust's (cargo-nextest) and the dashboard's (Vitest)"
@@ -43,7 +43,7 @@ command = "cargo"
 args = ["nextest", "run", "--locked", "--workspace", "-E", "${UNIT_TESTS}"]
 
 [tasks.unit-dashboard]
-description = "The dashboard's unit tests (Vitest, `dashboard/tests/unit/`)"
+description = "The dashboard's unit tests (Vitest's `unit` and `unit-dom` projects, `dashboard/tests/unit/`)"
 clear = true
 command = "pnpm"
 args = ["--dir", "dashboard", "test"]
@@ -69,7 +69,7 @@ command = "cargo"
 args = ["deny", "check"]
 
 [tasks.dashboard-check]
-description = "The dashboard's checks: the release notes' entries, svelte-check, ESLint, Prettier"
+description = "The dashboard's checks: the release notes' entries, svelte-check, ESLint, Prettier, and the repository checks (Vitest's `checks` project, `dashboard/tests/checks/`)"
 clear = true
 command = "pnpm"
 args = ["--dir", "dashboard", "run", "check"]
@@ -106,9 +106,21 @@ command = "pnpm"
 args = ["--dir", "dashboard", "run", "test:coverage"]
 
 [tasks.integration]
-description = "The integration tests: each crate's `tests/` and the documentation examples, on coverage's build, then atm's CLI suite against the binary"
+description = "The integration tests: each crate's `tests/` and `integration_tests` modules and the documentation examples, on coverage's build, the dashboard's (components in jsdom, CompMD's processor), then atm's CLI suite against the binary"
 clear = true
-dependencies = ["integration-rust", "integration-cli"]
+dependencies = ["integration-rust", "integration-dashboard", "integration-cli"]
+
+[tasks.integration-dashboard]
+description = "The dashboard's integration tests (Vitest's `integration` project): its components rendered in jsdom, and CompMD's real processor"
+clear = true
+command = "pnpm"
+args = ["--dir", "dashboard", "run", "test:integration"]
+
+[tasks.checks]
+description = "The repository checks (Vitest's `checks` project, `dashboard/tests/checks/`): American English, the tokens, the security invariants, the CI workflow, the skills, …"
+clear = true
+command = "pnpm"
+args = ["--dir", "dashboard", "run", "test:checks"]
 
 [tasks.integration-rust]
 description = "Each crate's `tests/` and the documentation examples, on coverage's instrumented build"

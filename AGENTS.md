@@ -5,7 +5,7 @@ with Homebrew or a release download ([packaging/README.md](packaging/README.md))
 0.32.0 is retired (T-454).
 
 atm is written in American English: its UI, output, skills, docs, code and tests (color, behavior, license, center,
-gray, canceled; ATM-824). `dashboard/tests/unit/american-english.test.ts` fails on a British spelling.
+gray, canceled; ATM-824). `dashboard/tests/checks/american-english.test.ts` fails on a British spelling.
 
 ## Layout
 - `crates/` — atm, one crate per layer (below); the binary is `atm-cli`'s `atm`
@@ -103,7 +103,12 @@ Commands (run in `dashboard/`):
 - `pnpm run build` — single-file build, and the CompMD runtime the details panel loads (`vite.compmd.config.ts`,
   into `dist/assets/compmd/<version>/`), both into `dist/`, never committed
 - `pnpm run size` — the build, with what the single file is made of, largest first (before a guardrail change)
-- `pnpm test` / `pnpm run test:coverage` — Vitest unit tests (`tests/unit/`, 90% line threshold on `src/lib`)
+- `pnpm test` / `pnpm run test:coverage` — the Vitest unit tests (`tests/unit/`, in Node; those still needing the
+  browser's globals in jsdom, `UNIT_WITH_DOM` in `vitest.config.ts`; 90% line threshold on `src/lib`)
+- `pnpm run test:integration` — the components rendered in jsdom (`*.component.test.ts`) and CompMD's real
+  processor (`*.integration.test.ts`)
+- `pnpm run test:checks` — the repository checks (`tests/checks/`: American English, tokens, security invariants, CI
+  workflow, skills, …); `pnpm run check` runs them too
 - `pnpm run test:e2e` — build, then the Playwright e2e suite without the screenshots
 - `pnpm run test:e2e:visual` / `test:e2e:visual:update` — the screenshots, in Docker (Linux baselines), against a
   Linux atm that `pnpm run build:atm-linux` builds first (in the pinned Rust image, into `target/linux/`)
@@ -135,7 +140,9 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   through any of them is an integration or e2e test. Coverage is measured on the unit tests only; the integration and
   e2e tests run in CI. In Rust, both run under cargo-nextest: the integration tests are a crate's `tests/` folder,
   and, where they need the crate's private items, a `src/` module named `integration_tests` beside its unit `tests`;
-  every other `src/` test is a unit test.
+  every other `src/` test is a unit test. In the dashboard, Vitest's projects: `unit` (Node, no DOM), `integration`
+  (`*.component.test.ts`, `*.integration.test.ts`, jsdom) and `checks` (`tests/checks/`, the repository read to check
+  something about it).
 - **cargo-make** (`Makefile.toml`) runs them: `cargo make dev` while developing (clippy, then the unit tests with
   their coverage), `cargo make unit` for the unit tests alone, `cargo make integration` and `cargo make e2e` for the
   rest, `cargo make ci` for every check CI runs. `cargo make dashboard` builds the dashboard atm embeds.

@@ -12,6 +12,42 @@ import { CARGO_TOML, CHANGELOG, WHATS_NEW } from './build/workspace.ts';
 
 const help = fileURLToPath(new URL('../docs/help.md', import.meta.url));
 
+/** Unit tests that still need the browser's globals (`location`, `document`, `localStorage`, `FileReader`, …), read
+ * by the module they test or by the test itself, so they run in jsdom: each leaves this list once what it reads is
+ * given to it (a parameter, a stub of the module), and runs in Node with the other unit tests (ATM-918) */
+const UNIT_WITH_DOM = [
+  'api-agents',
+  'app-tabs',
+  'appearance',
+  'changes',
+  'compmd-runtime',
+  'compmd',
+  'context-menus',
+  'documents',
+  'external-links',
+  'find',
+  'http',
+  'images',
+  'inbox',
+  'ipc',
+  'kept-projects',
+  'links',
+  'menu-actions',
+  'navigation',
+  'new-tab-clicks',
+  'prefs',
+  'render-turns',
+  'review-changes',
+  'review-data',
+  'review-filter',
+  'scroll',
+  'shell',
+  'state',
+  'tab-focused-clicks',
+  'unsent',
+  'view-store',
+].map((name) => `tests/unit/${name}.test.ts`);
+
 export default defineConfig({
   plugins: [
     // The components without SvelteKit (its options are vite.config.ts's, T-428): the same preprocessing
@@ -27,9 +63,42 @@ export default defineConfig({
   // vite.config.ts's SvelteKit alias, without SvelteKit
   resolve: { alias: { $generated: GENERATED } },
   test: {
-    environment: 'jsdom',
-    include: ['tests/unit/**/*.test.ts'],
     setupFiles: ['tests/unit/setup.ts'],
+    // Three kinds (AGENTS.md, Testing conventions; ATM-918): `unit`, a module alone, in Node with no DOM, what it
+    // calls faked; `integration`, through the DOM (a component rendered in jsdom, `*.component.test.ts`) or CompMD's
+    // real processor (`*.integration.test.ts`); `checks`, the repository read to check something about it
+    // (`tests/checks/`). Coverage is the unit tests' (`--project unit --project unit-dom`). `unit-dom`: the unit tests
+    // that still need the browser's globals (UNIT_WITH_DOM), until they don't
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          environment: 'node',
+          include: ['tests/unit/**/*.test.ts'],
+          exclude: ['tests/unit/**/*.component.test.ts', 'tests/unit/**/*.integration.test.ts', ...UNIT_WITH_DOM],
+        },
+      },
+      {
+        extends: true,
+        test: { name: 'unit-dom', environment: 'jsdom', include: UNIT_WITH_DOM },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'integration',
+          environment: 'jsdom',
+          // Each test's components unmounted after it: svelteTesting() adds this to the root's setup files, which a
+          // project's own list replaces
+          setupFiles: ['tests/unit/setup.ts', '@testing-library/svelte/vitest'],
+          include: ['tests/unit/**/*.component.test.ts', 'tests/unit/**/*.integration.test.ts'],
+        },
+      },
+      {
+        extends: true,
+        test: { name: 'checks', environment: 'node', include: ['tests/checks/**/*.test.ts'] },
+      },
+    ],
     // CompMD's sandbox imports its grammar, @compmd/textmate's JSON, with `with { type: "json" }` (CompMD 0.16.0),
     // which Vitest's module runner drops on the way to Node: both go through Vite instead, as in the build
     server: { deps: { inline: [/@compmd[+/]sandbox/, /@compmd[+/]textmate/] } },

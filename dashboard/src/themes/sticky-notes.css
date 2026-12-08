@@ -1,7 +1,7 @@
 /* Sticky notes theme (T-283): a blackboard in dark mode, a whiteboard in light mode, the Kanban's cards as paper
    sticky notes colored by type. The board has a texture and a frame, and its columns are drawn on it: headings and
    lines in chalk, or in blue marker. The notes are paper in both modes, so inside a card the color tokens are dark
-   inks that read on every note color (tests/unit/theme-contrast.test.ts checks both). */
+   inks that read on every note color (tests/checks/theme-contrast.test.ts checks both). */
 
 /* The blackboard: slate green, chalk text, colored chalk */
 :root[data-theme='sticky-notes'] {

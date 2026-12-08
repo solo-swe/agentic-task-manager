@@ -97,7 +97,7 @@ tag); run by hand, they name the tag as their ref: `gh workflow run Homebrew --r
 The release workflow reads the signing secrets only in the macOS jobs (the CLI's and the app's), and only once
 everything is compiled (ATM-661, audit A1): the CLI by `cargo build`, the app by `tauri build --no-bundle`, both with
 no secret in their environment, so no build script, proc macro or npm package sees one; the signing step then only
-bundles, signs and notarizes. `dashboard/tests/unit/ci-workflow.test.ts` checks the order. Only its last job,
+bundles, signs and notarizes. `dashboard/tests/checks/ci-workflow.test.ts` checks the order. Only its last job,
 which builds nothing, can write to the repository (its releases). The Homebrew workflow reads only the tap's deploy
 key, the Skills workflow only the skills repo's. The app is signed and notarized with the CLI's secrets; its update
 archive is signed with the updater key as well.

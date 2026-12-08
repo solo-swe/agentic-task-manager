@@ -102,7 +102,7 @@ theme by installs that passes the license and near-duplicate checks; batch 4 pic
 
 Where a theme's terminal color is a different hue than its name (One Dark Pro's terminal yellow is orange-ish, Omni
 uses pink as red), the table uses its syntax color of that hue. Every value is a starting point: the contrast test
-(`tests/unit/theme-contrast.test.ts`, targets in `docs/theme-validation.md`) moves any that miss to the nearest
+(`tests/checks/theme-contrast.test.ts`, targets in `docs/theme-validation.md`) moves any that miss to the nearest
 passing shade, as for the existing themes.
 
 ## Open questions before the batches (answered: see [Decision](#decision))

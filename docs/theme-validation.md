@@ -1,7 +1,7 @@
 # Theme validation
 
 **Generated:** 2026-10-24, from the token values in `dashboard/src/app.css` and `dashboard/src/themes/*.css`.
-**Checked by:** `dashboard/tests/unit/theme-contrast.test.ts` (WCAG contrast, on every test run) and, for the burndown
+**Checked by:** `dashboard/tests/checks/theme-contrast.test.ts` (WCAG contrast, on every test run) and, for the burndown
 series, the dataviz palette validator (`validate_palette.js --mode <mode> --surface <surface>`).
 
 ## Targets

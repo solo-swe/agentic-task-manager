@@ -1,5 +1,5 @@
 // lib/compmd.ts in the page: where CompMD is loaded from, loading it once, the frontmatter and the task's data, and
-// the links it renders (docs/compmd-rendering-design.md §2, §3, §3b). The processor itself: compmd-processor.test.ts.
+// the links it renders (docs/compmd-rendering-design.md §2, §3, §3b). The processor itself: compmd-processor.integration.test.ts.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

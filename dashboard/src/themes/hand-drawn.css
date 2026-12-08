@@ -2,7 +2,7 @@
    ballpoint, dark mode a black notebook written in white gel pen. The page is ruled, with a red margin line and
    punched binding holes; the columns, the lines under their headings and the cards are drawn by hand (wobbly, a
    second faint pass, small breaks), and the names are handwritten. The cards are only drawn boxes: the page shows
-   through. Contrast is checked by tests/unit/theme-contrast.test.ts. */
+   through. Contrast is checked by tests/checks/theme-contrast.test.ts. */
 
 /* The black notebook, white gel pen */
 :root[data-theme='hand-drawn'] {
