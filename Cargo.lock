@@ -264,7 +264,7 @@ dependencies = [
  "atm-common",
  "atm-lib",
  "axum",
- "compmd-host",
+ "compmd-host 0.14.0",
  "serde_json",
  "tokio",
  "uuid",
@@ -807,8 +807,23 @@ version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "186e38bec7b00c7446ebcc8396137ad9d6fbf72303561cb0fea43e1cd9c13337"
 dependencies = [
+ "compmd-pack 0.14.0",
+ "http",
+ "semver",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "compmd-host"
+version = "0.16.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6962e2b652e3d3f10be08c07682e9b3a14ee1de181bedd6ecc80d68bb380b48e"
+dependencies = [
  "base64 0.22.1",
- "compmd-pack",
+ "compmd-pack 0.16.1",
  "http",
  "miniz_oxide 0.8.9",
  "semver",
@@ -826,6 +841,17 @@ name = "compmd-pack"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f4d55f6618c8b7de9ecfda50a419d65c39905f04d798978f1126aee1b9c3f2ee"
+dependencies = [
+ "semver",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "compmd-pack"
+version = "0.16.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf28168675a1059ef536c2249aeb5453610774ec553913ee713d66edde1e52bc"
 dependencies = [
  "semver",
  "serde",
@@ -4500,11 +4526,11 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-compmd"
-version = "0.14.0"
+version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "39135840c3f57d02b14722556546177fabdbe471e90eb3581a45b08b9c4c1f86"
+checksum = "9b5b7b52f673f0387664ea53b693d805f9c652c265567142a08793024d85e2ac"
 dependencies = [
- "compmd-host",
+ "compmd-host 0.16.1",
  "serde_json",
  "tauri",
  "thiserror 2.0.21",
