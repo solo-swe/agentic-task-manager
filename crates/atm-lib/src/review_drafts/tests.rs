@@ -223,9 +223,17 @@ fn a_drafts_text_is_changed_and_a_draft_thrown_away_never_gives_its_number_again
         none
     );
     assert_eq!(
-        update_draft_in(&p, &cr1(), "d2", &DraftUpdate { body: String::new() }, &drafts)
-            .unwrap_err()
-            .to_string(),
+        update_draft_in(
+            &p,
+            &cr1(),
+            "d2",
+            &DraftUpdate {
+                body: String::new()
+            },
+            &drafts
+        )
+        .unwrap_err()
+        .to_string(),
         "the draft is empty"
     );
 }

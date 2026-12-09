@@ -1,0 +1,353 @@
+//! What a page does to a review, on the in-memory stores: open one, comment (a live review's checkpointed first),
+//! poke, reply, edit or resolve a comment, decide (with the person's drafts), close, and name its tasks.
+
+use atm_vcs::Vcs;
+use std::sync::Arc;
+
+use super::super::{
+    ChangeToReview, CommentUpdate, Decision, DecisionKind, NewComment, NewPoke, NewReply,
+    ReviewClosing, ReviewOpening, ReviewStart, ReviewTasks, add_comment, close_review, open_review,
+    poke_review, reply_to_comment, set_review_tasks, submit_decision_with, update_comment,
+};
+use super::repository;
+use crate::project::Project;
+use crate::review_drafts::{Drafts, NewDraft, add_draft_in, list_drafts_in};
+use crate::reviews::test_support::{
+    AGENT, HAKAN, as_actor, in_progress, new_review, project, review, tasks,
+};
+use crate::reviews::{CommentId, ReviewRef, RoundKind, Side, Status, create};
+use crate::test_dir::TestDir;
+
+fn cr1() -> ReviewRef {
+    ReviewRef("CR-1".into())
+}
+
+/// T-1 and T-2, the agent's in progress, on the mock repository; CR-1 of T-1 open, by the agent; Hakan's turn
+fn reviewed() -> Project {
+    let mut p = project(&tasks(&[in_progress("T-1"), in_progress("T-2")]), AGENT)
+        .with_vcs(Vcs::new(Arc::new(repository())));
+    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    as_actor(p, HAKAN)
+}
+
+fn comment(body: &str, round: Option<u32>) -> NewComment {
+    NewComment {
+        path: None,
+        lines: None,
+        side: Side::New,
+        quote: None,
+        round,
+        body: body.into(),
+    }
+}
+
+fn decision(decision: DecisionKind, body: Option<&str>) -> Decision {
+    Decision {
+        decision,
+        body: body.map(String::from),
+        override_rules: None,
+    }
+}
+
+#[test]
+fn a_page_opens_a_review_of_the_change_it_names_as_the_project_s_actor() {
+    let mut agent = as_actor(reviewed(), AGENT);
+    let opening = ReviewOpening {
+        title: "Files".into(),
+        summary: "Read these.".into(),
+        tasks: vec!["T-2".into()],
+        reviewers: vec![HAKAN.into()],
+        start: ReviewStart::Open,
+        change: ChangeToReview {
+            files: vec!["docs/plan.md".into()],
+            ..ChangeToReview::default()
+        },
+    };
+    let header = open_review(&mut agent, opening).unwrap();
+    assert_eq!(
+        (header.reference.0.as_str(), header.status),
+        ("CR-2", Status::Waiting)
+    );
+    assert_eq!(header.author.unwrap().0, AGENT);
+    let opened = review(&agent, "CR-2");
+    assert_eq!(
+        (opened.summary.as_str(), &opened.rounds[0].kind),
+        ("Read these.", &RoundKind::Files)
+    );
+    // A draft, and a live review of the working copy
+    for (start, status) in [
+        (ReviewStart::Draft, Status::Draft),
+        (ReviewStart::Live, Status::Live),
+    ] {
+        let opening = ReviewOpening {
+            title: "T".into(),
+            summary: String::new(),
+            tasks: Vec::new(),
+            reviewers: Vec::new(),
+            start,
+            change: ChangeToReview {
+                uncommitted: true,
+                ..ChangeToReview::default()
+            },
+        };
+        assert_eq!(open_review(&mut agent, opening).unwrap().status, status);
+    }
+}
+
+#[test]
+fn a_comment_goes_on_the_round_named_else_the_latest() {
+    let hakan = reviewed();
+    let first = add_comment(&hakan, &cr1(), comment("On one.", None)).unwrap();
+    assert_eq!(first, CommentId("c1".into()));
+    assert_eq!(review(&hakan, "CR-1").chains[0].anchor.round, 1);
+    add_comment(&hakan, &cr1(), comment("Also one.", Some(1))).unwrap();
+    assert_eq!(review(&hakan, "CR-1").chains[1].anchor.round, 1);
+    assert_eq!(
+        add_comment(&hakan, &cr1(), comment(" ", None))
+            .unwrap_err()
+            .to_string(),
+        "the comment is empty"
+    );
+    assert!(add_comment(&hakan, &ReviewRef("CR-9".into()), comment("x", None)).is_err());
+}
+
+#[test]
+fn a_comment_on_a_live_review_about_what_is_there_now_makes_it_a_checkpoint_first() {
+    let mut hakan =
+        project(&tasks(&[in_progress("T-1")]), HAKAN).with_vcs(Vcs::new(Arc::new(repository())));
+    let mut live = new_review(&["T-1"], Status::Live, Some(HAKAN));
+    live.first.kind = RoundKind::Working {
+        base: "main".into(),
+    };
+    create(&mut hakan, live).unwrap();
+    add_comment(&hakan, &cr1(), comment("Now.", None)).unwrap();
+    let after = review(&hakan, "CR-1");
+    assert_eq!((after.rounds.len(), after.chains[0].anchor.round), (2, 2));
+    // On the round shown before it, named: no checkpoint
+    add_comment(&hakan, &cr1(), comment("Then.", Some(1))).unwrap();
+    assert_eq!(review(&hakan, "CR-1").rounds.len(), 2);
+}
+
+#[test]
+fn a_person_pokes_a_review_with_or_without_a_message() {
+    let hakan = reviewed();
+    let quiet = poke_review(&hakan, &cr1(), &NewPoke::default()).unwrap();
+    let said = poke_review(
+        &hakan,
+        &cr1(),
+        &NewPoke {
+            body: Some("  Where are we?  ".into()),
+        },
+    )
+    .unwrap();
+    let pokes: Vec<(String, String, bool)> = review(&hakan, "CR-1")
+        .comments()
+        .map(|c| (c.id.0.clone(), c.body.clone(), c.poke))
+        .collect();
+    assert_eq!(
+        pokes,
+        [
+            (quiet.0, String::new(), true),
+            (said.0, "Where are we?".into(), true)
+        ]
+    );
+}
+
+#[test]
+fn a_reply_answers_a_comment_and_its_text_is_checked() {
+    let hakan = reviewed();
+    add_comment(&hakan, &cr1(), comment("Why?", None)).unwrap();
+    let agent = as_actor(hakan, AGENT);
+    let reply = reply_to_comment(
+        &agent,
+        &cr1(),
+        &CommentId("c1".into()),
+        &NewReply {
+            body: "Because.".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(reply.0, "c2");
+    assert_eq!(
+        review(&agent, "CR-1").chains[0].comments[0].replies[0].body,
+        "Because."
+    );
+    assert_eq!(
+        reply_to_comment(
+            &agent,
+            &cr1(),
+            &CommentId("c1".into()),
+            &NewReply {
+                body: String::new()
+            }
+        )
+        .unwrap_err()
+        .to_string(),
+        "the reply is empty"
+    );
+}
+
+#[test]
+fn a_comment_s_text_or_its_resolved_box_is_changed_one_at_a_time() {
+    let hakan = reviewed();
+    add_comment(&hakan, &cr1(), comment("Why?", None)).unwrap();
+    let c1 = CommentId("c1".into());
+    let edit = CommentUpdate {
+        body: Some("Why so?".into()),
+        resolved: None,
+    };
+    update_comment(&hakan, &cr1(), &c1, edit).unwrap();
+    let resolve = CommentUpdate {
+        body: None,
+        resolved: Some(true),
+    };
+    update_comment(&hakan, &cr1(), &c1, resolve).unwrap();
+    let chain = &review(&hakan, "CR-1").chains[0];
+    assert_eq!(
+        (chain.comments[0].body.as_str(), chain.comments[0].resolved),
+        ("Why so?", Some(true))
+    );
+    for both_or_none in [
+        CommentUpdate {
+            body: Some("x".into()),
+            resolved: Some(false),
+        },
+        CommentUpdate::default(),
+    ] {
+        assert_eq!(
+            update_comment(&hakan, &cr1(), &c1, both_or_none)
+                .unwrap_err()
+                .to_string(),
+            "change the comment's body or its resolved box, one of them"
+        );
+    }
+}
+
+#[test]
+fn a_decision_is_sent_with_the_persons_drafts_and_its_tasks_follow() {
+    let (dir, mut hakan) = (TestDir::new(), reviewed());
+    let drafts = Drafts::at(dir.path());
+    add_draft_in(
+        &hakan,
+        &cr1(),
+        NewDraft {
+            body: "Small thing.".into(),
+            ..NewDraft::default()
+        },
+        &drafts,
+    )
+    .unwrap();
+    let header = submit_decision_with(
+        &mut hakan,
+        &cr1(),
+        &decision(DecisionKind::RequestChanges, Some("Fix it.")),
+        &drafts,
+    )
+    .unwrap();
+    assert_eq!(header.status, Status::ChangesRequested);
+    assert_eq!(list_drafts_in(&hakan, &cr1(), &drafts).unwrap(), Vec::new());
+    let bodies: Vec<String> = review(&hakan, "CR-1")
+        .comments()
+        .map(|c| c.body.clone())
+        .collect();
+    assert_eq!(bodies, ["Small thing.", "Fix it."]);
+    assert_eq!(
+        crate::reviews::test_support::task(&hakan, "T-1")["review_state"],
+        "changes_requested"
+    );
+}
+
+#[test]
+fn a_comment_with_no_words_of_its_own_only_sends_the_drafts_and_needs_some() {
+    let (dir, mut hakan) = (TestDir::new(), reviewed());
+    let drafts = Drafts::at(dir.path());
+    let publish = decision(DecisionKind::Comment, None);
+    assert_eq!(
+        submit_decision_with(&mut hakan, &cr1(), &publish, &drafts)
+            .unwrap_err()
+            .to_string(),
+        "a comment on the review needs its text, or drafts to send"
+    );
+    add_draft_in(
+        &hakan,
+        &cr1(),
+        NewDraft {
+            body: "Look.".into(),
+            ..NewDraft::default()
+        },
+        &drafts,
+    )
+    .unwrap();
+    let header = submit_decision_with(&mut hakan, &cr1(), &publish, &drafts).unwrap();
+    assert_eq!(header.status, Status::Waiting);
+    assert_eq!(review(&hakan, "CR-1").comments().count(), 1);
+}
+
+#[test]
+fn an_approval_is_refused_with_a_draft_comment_still_to_send_and_nothing_is_sent() {
+    let (dir, mut hakan) = (TestDir::new(), reviewed());
+    let drafts = Drafts::at(dir.path());
+    add_draft_in(
+        &hakan,
+        &cr1(),
+        NewDraft {
+            body: "Open question.".into(),
+            ..NewDraft::default()
+        },
+        &drafts,
+    )
+    .unwrap();
+    let refused = submit_decision_with(
+        &mut hakan,
+        &cr1(),
+        &decision(DecisionKind::Approve, None),
+        &drafts,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(refused.contains("d1 (your draft)"), "{refused}");
+    assert_eq!(list_drafts_in(&hakan, &cr1(), &drafts).unwrap().len(), 1);
+    assert_eq!(review(&hakan, "CR-1").header.status, Status::Waiting);
+}
+
+#[test]
+fn an_agents_decision_has_no_drafts_to_send() {
+    // A review an agent reviews: another agent named its reviewer
+    let dir = TestDir::new();
+    let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
+    let mut reviewed_by_agent = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    reviewed_by_agent.reviewers = vec!["claude:2".into()];
+    create(&mut p, reviewed_by_agent).unwrap();
+    let mut other = as_actor(p, "claude:2");
+    let header = submit_decision_with(
+        &mut other,
+        &cr1(),
+        &decision(DecisionKind::Comment, Some("Noted.")),
+        &Drafts::at(dir.path()),
+    )
+    .unwrap();
+    assert_eq!(header.status, Status::Waiting);
+}
+
+#[test]
+fn a_page_closes_a_review_and_names_its_tasks_as_a_whole() {
+    let mut hakan = reviewed();
+    let tasks_now = set_review_tasks(
+        &mut hakan,
+        &cr1(),
+        &ReviewTasks {
+            tasks: vec!["T-2".into()],
+        },
+    )
+    .unwrap();
+    assert_eq!(tasks_now.tasks, ["T-2"]);
+    let closing = ReviewClosing {
+        status: Status::Closed,
+        reason: "Not needed.".into(),
+        reject_tasks: false,
+    };
+    assert_eq!(
+        close_review(&mut hakan, &cr1(), &closing).unwrap().status,
+        Status::Closed
+    );
+}
