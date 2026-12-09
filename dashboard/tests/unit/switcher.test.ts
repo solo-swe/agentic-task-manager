@@ -11,6 +11,14 @@ import {
   waitingIn,
 } from '../../src/lib/workspaces/switcher';
 
+// The sidebar's workspace switcher (lib/workspaces/switcher.ts, ATM-843). Reading a project list (load.ts) and what
+// waits on the user in a project (projects.ts) are other modules': faked, recording what they were given
+const fakes = vi.hoisted(() => ({ read: [] as unknown[] }));
+vi.mock('../../src/lib/load', () => ({
+  projectsFrom: (listed: unknown) => (fakes.read.push(listed), Array.isArray(listed) ? listed : []),
+}));
+vi.mock('../../src/lib/projects', () => ({ needsYou: (p: { waiting: number }) => p.waiting }));
+
 const ws = (...ids: string[]) => ids.map((id) => ({ id }));
 const ids = (list: { id: string }[]) => list.map((w) => w.id);
 
@@ -71,27 +79,20 @@ describe('a two-finger swipe sideways', () => {
 });
 
 describe('what waits on the user in a workspace', () => {
-  const summary = (review: number, blocked: number) => ({
-    needs_you: { review, blocked_on_user: blocked, together: 0, code_reviews: 0 },
-  });
   const answer = (body: unknown, ok = true) =>
     vi.fn(async () => ({ ok, json: async () => body }) as unknown as Response);
 
-  it('its projects’ counts, all told; default’s from api/projects, another’s from its own list', async () => {
-    const fetchFn = answer({
-      projects: [
-        { id: 'a', summary: summary(1, 2) },
-        { id: 'b', summary: summary(0, 1) },
-        { id: 'c', summary: null },
-      ],
-    });
-    expect(await waitingIn('work', fetchFn)).toBe(4);
-    expect(fetchFn).toHaveBeenCalledWith('/api/v2/workspaces/work/projects', { cache: 'no-store' });
+  it('its projects’ counts, all told, its list read as the page reads it; default’s from api/projects, another’s from its own', async () => {
+    const projects = [{ waiting: 3 }, { waiting: 1 }, { waiting: 0 }];
+    const fetchFn = answer({ projects });
+    expect(await waitingIn('my work', fetchFn)).toBe(4);
+    expect(fakes.read).toEqual([projects]);
+    expect(fetchFn).toHaveBeenCalledWith('/api/v2/workspaces/my%20work/projects', { cache: 'no-store' });
     await waitingIn('default', fetchFn);
     expect(fetchFn).toHaveBeenLastCalledWith('/api/projects', { cache: 'no-store' });
   });
 
-  it('none when the list can’t be read', async () => {
+  it('none when the list can’t be read: an error, no answer, a failed request', async () => {
     expect(await waitingIn('work', answer({}, false))).toBe(0);
     expect(await waitingIn('work', answer(null))).toBe(0);
     expect(
