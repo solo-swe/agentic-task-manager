@@ -37,8 +37,10 @@ mod wait;
 mod watch;
 mod work;
 
+#[cfg(test)]
+use cursor::cursor_file;
 use cursor::{
-    all_reviews, cursor_file, old_seen_key, read_cursor, save_cursor, seen_key, starting_point,
+    all_reviews, cursor_of, old_seen_key, read_cursor, save_cursor, seen_key, starting_point,
 };
 pub use inbox::*;
 pub use lease::*;

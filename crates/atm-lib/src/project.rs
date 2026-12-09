@@ -71,6 +71,12 @@ impl Project {
         self.environment.var(name)
     }
 
+    /// atm's state folder, as its environment names it ([`atm_common::home::state_dir_in`]).
+    #[must_use]
+    pub fn state_dir(&self) -> PathBuf {
+        atm_common::home::state_dir_in(&*self.environment)
+    }
+
     /// Its clock.
     #[must_use]
     pub fn clock(&self) -> &Arc<dyn Clock> {

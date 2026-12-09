@@ -40,9 +40,16 @@ pub const MOVED_NOTE: &str = "MOVED.txt";
 /// either variable, the content of `~/.agentic-task-manager` is moved there the first time (`move_legacy_state`).
 #[must_use]
 pub fn state_dir() -> PathBuf {
+    state_dir_in(&crate::SystemEnvironment)
+}
+
+/// atm's state folder as [`state_dir`] finds it, `ATM_STATE_DIR` and `ATM_HOME` read from `environment` (ATM-918: a
+/// project's, a fake one in a unit test, so the test never writes the user's).
+#[must_use]
+pub fn state_dir_in(environment: &dyn crate::Environment) -> PathBuf {
     let set = ["ATM_STATE_DIR", "ATM_HOME"]
         .iter()
-        .find_map(|name| std::env::var_os(name).filter(|v| !v.is_empty()));
+        .find_map(|name| environment.var(name));
     if let Some(folder) = set {
         return absolute(&expand(Path::new(&folder)));
     }

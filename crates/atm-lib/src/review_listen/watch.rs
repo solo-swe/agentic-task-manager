@@ -7,7 +7,7 @@ use atm_db::subscription::{OnChange, PathFilter, Subscription, watch_tree_where}
 use super::{
     Arc, Duration, HashMap, HashSet, Instant, Lease, Ownership, Path, PathBuf, Project, RECHECK,
     Receiver, Result, Review, ReviewFilter, ReviewHeader, ReviewStore, Status, Value,
-    about_my_work, all_reviews, channel, cursor_file, decided, decision_about_my_work, heard,
+    about_my_work, all_reviews, channel, cursor_of, decided, decision_about_my_work, heard,
     inbox_file, is_agent, json, keyed_now, lease_file, old_seen_key, parse_iso, reviews,
     save_cursor, seen_key, starting_point, with_parents, work_of,
 };
@@ -123,11 +123,11 @@ pub fn watch(
     }
     let root = project.root().map(Path::to_path_buf);
     let store = reviews::store(project)?;
-    let file = cursor_file(root.as_deref(), me);
-    let (mut seen, mut statuses) = starting_point(&store, &file, options.since.as_deref())?;
-    let mut sources = Sources::of(&store, root.as_deref())?;
+    let file = cursor_of(project, me);
+    let (mut seen, mut statuses) = starting_point(&*store, &file, options.since.as_deref())?;
+    let mut sources = Sources::of(&*store, root.as_deref())?;
     // Known to be running while it does (ATM-642): renewed on every wake, removed when it ends
-    let lease = Lease::take(lease_file(root.as_deref(), me));
+    let lease = Lease::take(lease_file(&file));
     ready();
     let deadline = Instant::now() + timeout;
     let started_by = parent();
@@ -173,7 +173,7 @@ pub fn watch(
         if options.once && told_now > 0 {
             // A watch with --once ends to be read: the harness tells the agent when it does (Claude Code tells of a
             // background command only then), so what it told is read, and isn't unread in the inbox (ATM-708)
-            save_cursor(&inbox_file(root.as_deref(), me), &mut seen, &mut statuses);
+            save_cursor(&inbox_file(&file), &mut seen, &mut statuses);
             return Ok(count);
         }
     }

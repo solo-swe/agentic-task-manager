@@ -1,0 +1,280 @@
+//! An agent listening to the reviews of its work, on the in-memory stores, its cursors in a state folder of the test's
+//! own (the project's environment names it): its inbox and the line every command says while something is unread,
+//! whether a watch runs and the reminder when none does, a wait for a reviewer, and a watch that ends once it told.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use atm_common::{FakeEnvironment, FixedClock};
+use serde_json::{Value, json};
+
+use super::super::{WaitFor, WatchOptions, inbox, reminder, unread_line, wait, watch, watch_state};
+use crate::project::Project;
+use crate::review_requests::{NewComment, add_comment};
+use crate::reviews::test_support::{
+    AGENT, HAKAN, as_actor, in_progress, new_review, project_at, tasks,
+};
+use crate::reviews::{
+    Actor, Anchor, ReviewRef, ReviewStore, Side, Status, Verdict, create, submit,
+};
+use crate::test_dir::TestDir;
+
+fn cr1() -> ReviewRef {
+    ReviewRef("CR-1".into())
+}
+
+fn comment(body: &str) -> NewComment {
+    NewComment {
+        path: None,
+        lines: None,
+        side: Side::New,
+        quote: None,
+        round: None,
+        body: body.into(),
+    }
+}
+
+/// The agent's T-1 under review in CR-1, its watch's files in `state`; the agent's turn. Its reviews' clock runs ahead
+/// of the files' (the system's): a review changes after the cursor a look keeps, as it does in time
+fn reviewed(state: &TestDir) -> Project {
+    let env = FakeEnvironment::of(&[("ATM_STATE_DIR", state.path().to_str().unwrap())]);
+    let ahead = Arc::new(FixedClock::at_iso("2099-01-01T00:00:00Z"));
+    let mut p = project_at(&tasks(&[in_progress("T-1")]), &json!({}), AGENT, &ahead)
+        .with_environment(Arc::new(env));
+    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    p
+}
+
+/// Hakan's comment on CR-1, made as Hakan; the agent's turn again
+fn commented(p: Project, body: &str) -> Project {
+    let hakan = as_actor(p, HAKAN);
+    add_comment(&hakan, &cr1(), comment(body)).unwrap();
+    as_actor(hakan, AGENT)
+}
+
+fn bodies(events: &[Value]) -> Vec<&str> {
+    events.iter().filter_map(|e| e["body"].as_str()).collect()
+}
+
+#[test]
+fn a_persons_comment_on_the_agents_work_is_unread_until_its_inbox_is_read() {
+    let state = TestDir::new();
+    // The first look starts from now: nothing unread yet
+    let p = reviewed(&state);
+    assert_eq!(inbox(&p, AGENT, false).unwrap(), Vec::<Value>::new());
+    let p = commented(p, "Why?");
+    let unread = inbox(&p, AGENT, false).unwrap();
+    assert_eq!(bodies(&unread), ["Why?"]);
+    assert_eq!(
+        (
+            &unread[0]["review"],
+            &unread[0]["task"],
+            &unread[0]["author"]
+        ),
+        (&json!("CR-1"), &json!("T-1"), &json!(HAKAN))
+    );
+    assert_eq!(
+        unread_line(&p, AGENT).as_deref(),
+        Some(
+            "1 unread about your work: CR-1 comment by Hakan. `atm review inbox` shows them (and marks them read)"
+        )
+    );
+    // Looked at, not read: still unread; read: gone
+    assert_eq!(bodies(&inbox(&p, AGENT, true).unwrap()), ["Why?"]);
+    assert_eq!(inbox(&p, AGENT, false).unwrap(), Vec::<Value>::new());
+    assert_eq!(unread_line(&p, AGENT), None);
+}
+
+#[test]
+fn a_decision_on_the_agents_work_is_heard_after_the_words_that_came_with_it() {
+    let state = TestDir::new();
+    let p = reviewed(&state);
+    inbox(&p, AGENT, true).unwrap();
+    let mut hakan = as_actor(p, HAKAN);
+    submit(
+        &mut hakan,
+        &cr1(),
+        Verdict::RequestChanges,
+        Some("Fix it."),
+        None,
+    )
+    .unwrap();
+    let agent = as_actor(hakan, AGENT);
+    let unread = inbox(&agent, AGENT, true).unwrap();
+    assert_eq!(unread.len(), 2, "{unread:?}");
+    assert_eq!(unread[0]["body"], "Fix it.");
+    assert_eq!(unread[1]["decision"], "changes_requested");
+}
+
+#[test]
+fn a_person_has_no_unread_line_and_the_agents_own_comments_arent_news() {
+    let state = TestDir::new();
+    let p = commented(reviewed(&state), "Why?");
+    let hakan = as_actor(p, HAKAN);
+    assert_eq!(unread_line(&hakan, HAKAN), None);
+    let agent = as_actor(hakan, AGENT);
+    inbox(&agent, AGENT, true).unwrap();
+    add_comment(&agent, &cr1(), comment("Mine.")).unwrap();
+    assert_eq!(inbox(&agent, AGENT, false).unwrap(), Vec::<Value>::new());
+}
+
+#[test]
+fn without_a_watch_running_the_agent_is_told_what_is_open_and_reminded_now_and_then() {
+    let state = TestDir::new();
+    let p = reviewed(&state);
+    let now = watch_state(&p, AGENT).unwrap();
+    assert_eq!(
+        (now.running, now.open.clone()),
+        (false, vec!["CR-1".to_string()])
+    );
+    let first = reminder(&p, AGENT).unwrap();
+    assert!(
+        first.starts_with("you aren't watching your reviews (1 open: CR-1)"),
+        "{first}"
+    );
+    assert_eq!(reminder(&p, AGENT), None, "not again within ten minutes");
+    assert_eq!(
+        reminder(&as_actor(p, HAKAN), HAKAN),
+        None,
+        "a person isn't reminded"
+    );
+}
+
+#[test]
+fn a_wait_ends_at_once_on_a_decided_review_and_on_its_timeout_with_none() {
+    let state = TestDir::new();
+    let p = reviewed(&state);
+    assert_eq!(
+        wait(
+            &p,
+            &cr1(),
+            WaitFor::Decision,
+            Duration::from_millis(50),
+            AGENT
+        )
+        .unwrap(),
+        None
+    );
+    let mut hakan = as_actor(p, HAKAN);
+    submit(&mut hakan, &cr1(), Verdict::Approve, None, None).unwrap();
+    let decided = wait(
+        &hakan,
+        &cr1(),
+        WaitFor::Decision,
+        Duration::from_secs(5),
+        AGENT,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(decided["review"]["status"], "approved");
+    assert!(
+        wait(
+            &hakan,
+            &ReviewRef("CR-9".into()),
+            WaitFor::Decision,
+            Duration::ZERO,
+            AGENT
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn a_wait_for_a_submission_ends_on_a_persons_comment_on_the_whole_review() {
+    let state = TestDir::new();
+    let p = reviewed(&state);
+    let mut given = p.given_reviews().unwrap();
+    let header = crate::reviews::store(&p)
+        .unwrap()
+        .get_review(&cr1())
+        .unwrap()
+        .header;
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        given
+            .add_comment(
+                &header.id,
+                Anchor::default(),
+                "Looks fine.",
+                &Actor::from(HAKAN),
+            )
+            .unwrap();
+    });
+    let heard = wait(
+        &p,
+        &cr1(),
+        WaitFor::Submitted,
+        Duration::from_secs(5),
+        AGENT,
+    )
+    .unwrap()
+    .unwrap();
+    writer.join().unwrap();
+    assert_eq!(heard["comments"][0]["body"], "Looks fine.");
+}
+
+#[test]
+fn a_watch_with_once_ends_after_the_look_that_told_and_marks_it_read() {
+    let state = TestDir::new();
+    let p = reviewed(&state);
+    // The first watch starts from now; Hakan comments while none runs
+    let (mut ready, mut heard) = (0, Vec::new());
+    let options = WatchOptions {
+        once: true,
+        since: None,
+    };
+    let told = watch(
+        &p,
+        AGENT,
+        Duration::from_millis(50),
+        &options,
+        &mut || ready += 1,
+        &mut |e| heard.push(e),
+    )
+    .unwrap();
+    assert_eq!((told, ready), (0, 1));
+    let p = commented(p, "Why?");
+    let told = watch(
+        &p,
+        AGENT,
+        Duration::from_secs(5),
+        &options,
+        &mut || {},
+        &mut |e| heard.push(e),
+    )
+    .unwrap();
+    assert_eq!((told, bodies(&heard)), (1, vec!["Why?"]));
+    // What a watch with --once told is read
+    assert_eq!(inbox(&p, AGENT, false).unwrap(), Vec::<Value>::new());
+}
+
+#[test]
+fn a_watch_since_a_time_tells_what_came_after_it_and_refuses_what_isnt_one() {
+    let state = TestDir::new();
+    let p = commented(reviewed(&state), "Why?");
+    let since = WatchOptions {
+        once: true,
+        since: Some("2000-01-01T00:00:00Z".into()),
+    };
+    let mut heard = Vec::new();
+    watch(
+        &p,
+        AGENT,
+        Duration::from_secs(5),
+        &since,
+        &mut || {},
+        &mut |e| heard.push(e),
+    )
+    .unwrap();
+    assert_eq!(bodies(&heard), ["Why?"]);
+    let bad = WatchOptions {
+        once: true,
+        since: Some("yesterday".into()),
+    };
+    assert_eq!(
+        watch(&p, AGENT, Duration::ZERO, &bad, &mut || {}, &mut |_| {})
+            .unwrap_err()
+            .to_string(),
+        "--since needs a time like 2026-10-24T18:00:00Z, not yesterday"
+    );
+}

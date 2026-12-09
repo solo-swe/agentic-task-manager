@@ -1,15 +1,15 @@
 //! What the agent hasn't read (ATM-708): the inbox, and the line every command says while there is some.
 
 use super::{
-    HashMap, HashSet, Path, PathBuf, Project, Result, ReviewStore, Status, Value, cursor_file,
+    HashMap, HashSet, Path, PathBuf, Project, Result, ReviewStore, Status, Value, cursor_of,
     is_agent, look, read_cursor, reviews, save_cursor, starting_point,
 };
 
-/// What the agent has read (ATM-708): beside the watch's cursor, the same kind of cursor, moved by
-/// [`inbox`] and by a watch with `--once` (which ends to be read), never by a watch that runs on, whose lines go to a
-/// file the agent may not read. What is past the watch's cursor but not this one was told and not read.
-pub(super) fn inbox_file(root: Option<&Path>, me: &str) -> PathBuf {
-    cursor_file(root, me).with_extension("inbox")
+/// What the agent has read (ATM-708): beside the watch's `cursor`, the same kind of cursor, moved by [`inbox`] and by
+/// a watch with `--once` (which ends to be read), never by a watch that runs on, whose lines go to a file the agent
+/// may not read. What is past the watch's cursor but not this one was told and not read.
+pub(super) fn inbox_file(cursor: &Path) -> PathBuf {
+    cursor.with_extension("inbox")
 }
 
 /// How far before a cursor was written its look reads the reviews changed: a file's time and a review's own (to the
@@ -34,8 +34,8 @@ type Start = (HashSet<String>, HashMap<String, Status>, Option<String>);
 
 /// Where the inbox starts: its own cursor; the first time, the watch's (what was told before the inbox existed counts
 /// as read, once), else from now. With the time it was written: only the reviews changed since can hold what is unread.
-pub(super) fn inbox_start(store: &dyn ReviewStore, root: Option<&Path>, me: &str) -> Result<Start> {
-    let file = inbox_file(root, me);
+pub(super) fn inbox_start(store: &dyn ReviewStore, cursor: &Path) -> Result<Start> {
+    let file = inbox_file(cursor);
     if let Some(cursor) = read_cursor(&file) {
         return Ok((
             cursor.seen.into_iter().collect(),
@@ -44,12 +44,11 @@ pub(super) fn inbox_start(store: &dyn ReviewStore, root: Option<&Path>, me: &str
         ));
     }
     // Kept at once: what a watch tells after this is unread until the inbox is read
-    let watch_file = cursor_file(root, me);
-    let (mut seen, mut statuses, since) = if let Some(cursor) = read_cursor(&watch_file) {
+    let (mut seen, mut statuses, since) = if let Some(watched) = read_cursor(cursor) {
         (
-            cursor.seen.into_iter().collect(),
-            cursor.statuses,
-            written_at(&watch_file),
+            watched.seen.into_iter().collect(),
+            watched.statuses,
+            written_at(cursor),
         )
     } else {
         let (seen, statuses) = starting_point(store, &file, None)?;
@@ -67,14 +66,15 @@ pub(super) fn inbox_start(store: &dyn ReviewStore, root: Option<&Path>, me: &str
 /// The reviews can't be read.
 pub fn inbox(project: &Project, me: &str, read: bool) -> Result<Vec<Value>> {
     let root = project.root().map(Path::to_path_buf);
+    let cursor = cursor_of(project, me);
     let store = reviews::store(project)?;
-    let (mut seen, mut statuses, since) = inbox_start(&store, root.as_deref(), me)?;
+    let (mut seen, mut statuses, since) = inbox_start(&*store, &cursor)?;
     // Only the reviews changed since it was last read: cheap on every command while nothing changed
     let news = look(
         project,
         root.as_deref(),
         me,
-        &store,
+        &*store,
         Some(since.as_deref().unwrap_or("")),
         &mut seen,
         &mut statuses,
@@ -82,7 +82,7 @@ pub fn inbox(project: &Project, me: &str, read: bool) -> Result<Vec<Value>> {
     // Nothing unread: a look only moves past what is passed over for good, so it is kept too, and the next command
     // reads only what changes after this
     if read || news.is_empty() {
-        save_cursor(&inbox_file(root.as_deref(), me), &mut seen, &mut statuses);
+        save_cursor(&inbox_file(&cursor), &mut seen, &mut statuses);
     }
     Ok(news)
 }

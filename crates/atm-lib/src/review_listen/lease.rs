@@ -2,7 +2,7 @@
 
 use super::{
     HashSet, Path, PathBuf, Project, Result, ReviewFilter, ReviewHeader, ReviewStore, Value,
-    cursor_file, is_agent, keyed_now, reviews,
+    cursor_of, is_agent, keyed_now, reviews,
 };
 
 /// How long a watch's lease lasts unrenewed (ATM-642). A watch renews it on every look, at least every [`RECHECK`], so
@@ -12,16 +12,15 @@ pub(super) const LEASE_SECS: i64 = 60;
 /// How long atm stays quiet after reminding an agent that it isn't watching, unless something new came meanwhile.
 pub(super) const REMIND_EVERY_SECS: i64 = 600;
 
-/// The lease of this process's watch for `me` of the project at `root`, beside its cursor: one per watch (ATM-663,
-/// R12: watches sharing one, the first to end removed it while the others ran).
-pub(super) fn lease_file(root: Option<&Path>, me: &str) -> PathBuf {
-    cursor_file(root, me).with_extension(format!("{}.live", std::process::id()))
+/// The lease of this process's watch beside its `cursor`: one per watch (ATM-663, R12: watches sharing one, the first
+/// to end removed it while the others ran).
+pub(super) fn lease_file(cursor: &Path) -> PathBuf {
+    cursor.with_extension(format!("{}.live", std::process::id()))
 }
 
-/// Whether any watch of `me`'s on the project at `root` holds its lease at `now` (an older atm's one shared lease,
-/// `<cursor>.live`, too). Leases that ran out are removed on the way: their watches were killed.
-pub(super) fn any_lease_holds(root: Option<&Path>, me: &str, now: i64) -> bool {
-    let cursor = cursor_file(root, me);
+/// Whether any watch with this `cursor` (the agent's on the project) holds its lease at `now` (an older atm's one
+/// shared lease, `<cursor>.live`, too). Leases that ran out are removed on the way: their watches were killed.
+pub(super) fn any_lease_holds(cursor: &Path, now: i64) -> bool {
     let (Some(dir), Some(stem)) = (cursor.parent(), cursor.file_stem().and_then(|s| s.to_str()))
     else {
         return false;
@@ -43,9 +42,9 @@ pub(super) fn any_lease_holds(root: Option<&Path>, me: &str, now: i64) -> bool {
     holding
 }
 
-/// When atm last reminded `me` that it wasn't watching: beside its cursor.
-pub(super) fn reminded_file(root: Option<&Path>, me: &str) -> PathBuf {
-    cursor_file(root, me).with_extension("reminded")
+/// When atm last reminded the agent that it wasn't watching: beside its `cursor`.
+pub(super) fn reminded_file(cursor: &Path) -> PathBuf {
+    cursor.with_extension("reminded")
 }
 
 /// A running watch's lease (ATM-642): until when it is known to run, in seconds since 1970, written while it runs
@@ -127,8 +126,8 @@ pub(super) fn open_and_changed(
 /// # Errors
 /// The reviews or the tasks can't be read.
 pub fn watch_state(project: &Project, me: &str) -> Result<WatchState> {
-    let root = project.root().map(Path::to_path_buf);
-    if any_lease_holds(root.as_deref(), me, atm_common::time::real_now()) {
+    let cursor = cursor_of(project, me);
+    if any_lease_holds(&cursor, atm_common::time::real_now()) {
         return Ok(WatchState {
             running: true,
             ..WatchState::default()
@@ -151,7 +150,7 @@ pub fn watch_state(project: &Project, me: &str) -> Result<WatchState> {
         .map(|t| project.task_key(t))
         .collect();
     // The last watch stopped when it last wrote its cursor
-    let last_watch = std::fs::metadata(cursor_file(root.as_deref(), me))
+    let last_watch = std::fs::metadata(&cursor)
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
@@ -217,7 +216,7 @@ pub fn reminder(project: &Project, me: &str) -> Option<String> {
         return None;
     }
     let state = watch_state(project, me).ok()?;
-    let file = reminded_file(project.root(), me);
+    let file = reminded_file(&cursor_of(project, me));
     let last: Option<Reminder> = std::fs::read_to_string(&file)
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok());

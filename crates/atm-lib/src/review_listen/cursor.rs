@@ -1,8 +1,8 @@
 //! Where an agent's watch was (ATM-624): what it told or passed over, and each review's status as it last saw it.
 
 use super::{
-    Comment, HashMap, HashSet, Path, PathBuf, Result, Review, ReviewHeader, ReviewStore, Status,
-    sha256_hex,
+    Comment, HashMap, HashSet, Path, PathBuf, Project, Result, Review, ReviewHeader, ReviewStore,
+    Status, sha256_hex,
 };
 
 /// Where an agent's watch was (ATM-624): every comment it told or passed over, and each review's status as it last saw
@@ -14,13 +14,21 @@ pub(super) struct Cursor {
     pub(super) statuses: HashMap<String, Status>,
 }
 
-/// The cursor's file for `me` watching the project at `root`.
-pub(super) fn cursor_file(root: Option<&Path>, me: &str) -> PathBuf {
+/// The cursor's file for `me` watching the project at `root`, in atm's state folder `state`. The watch's other files
+/// are beside it, named after it: its leases, the inbox's cursor, the last reminder.
+pub(super) fn cursor_file(state: &Path, root: Option<&Path>, me: &str) -> PathBuf {
     let key = format!(
         "{}\u{0}{me}",
         root.map(|r| r.display().to_string()).unwrap_or_default()
     );
-    atm_common::home::keyed_state_file("watches", &key, ".json")
+    state
+        .join("watches")
+        .join(atm_common::home::keyed_file_name(&key, ".json"))
+}
+
+/// The cursor's file for `me` watching `project`, in the state folder its environment names.
+pub(super) fn cursor_of(project: &Project, me: &str) -> PathBuf {
+    cursor_file(&project.state_dir(), project.root(), me)
 }
 
 /// The last watch's cursor; none when there was none, or it can't be read (then the watch starts from now).

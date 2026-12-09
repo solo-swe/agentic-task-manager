@@ -28,10 +28,12 @@ pub(super) fn declared_files(task: &atm_common::Task) -> Vec<String> {
 }
 
 /// The files each commit changed, as git said once (ATM-708): a commit never changes, and asking git again for every
-/// task on every look made a look take seconds. In atm's state folder, a file per project.
-pub(super) fn commit_files_file(root: Option<&Path>) -> PathBuf {
+/// task on every look made a look take seconds. In atm's state folder `state`, a file per project.
+pub(super) fn commit_files_file(state: &Path, root: Option<&Path>) -> PathBuf {
     let key = root.map(|r| r.display().to_string()).unwrap_or_default();
-    atm_common::home::keyed_state_file("watches", &key, ".commits.json")
+    state
+        .join("watches")
+        .join(atm_common::home::keyed_file_name(&key, ".commits.json"))
 }
 
 pub(super) fn work_of(project: &Project, me: &str) -> Work {
@@ -45,7 +47,7 @@ pub(super) fn work_of(project: &Project, me: &str) -> Work {
         return work;
     };
     let vcs = reviews::vcs(project).ok();
-    let known_file = commit_files_file(project.root());
+    let known_file = commit_files_file(&project.state_dir(), project.root());
     let mut known: HashMap<String, Vec<String>> = std::fs::read_to_string(&known_file)
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())

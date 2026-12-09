@@ -81,18 +81,13 @@ fn a_comment_is_known_by_its_author_time_and_text_not_its_number() {
 }
 
 #[test]
-fn a_watch_cursor_is_one_file_per_project_and_agent() {
+fn a_watch_cursor_is_one_file_per_project_and_agent_in_the_state_folders_watches() {
+    let state = Path::new("/state");
     let (a, b) = (Path::new("/p/one"), Path::new("/p/two"));
-    assert_eq!(
-        cursor_file(Some(a), "claude:A"),
-        cursor_file(Some(a), "claude:A")
-    );
-    assert_ne!(
-        cursor_file(Some(a), "claude:A"),
-        cursor_file(Some(a), "claude:B")
-    );
-    assert_ne!(
-        cursor_file(Some(a), "claude:A"),
-        cursor_file(Some(b), "claude:A")
-    );
+    let cursor = cursor_file(state, Some(a), "claude:A");
+    assert_eq!(cursor, cursor_file(state, Some(a), "claude:A"));
+    assert_eq!(cursor.parent(), Some(Path::new("/state/watches")));
+    assert_ne!(cursor, cursor_file(state, Some(a), "claude:B"));
+    assert_ne!(cursor, cursor_file(state, Some(b), "claude:A"));
+    assert_ne!(cursor, cursor_file(state, None, "claude:A"));
 }
