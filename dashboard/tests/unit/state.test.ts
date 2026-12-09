@@ -524,14 +524,14 @@ describe('DashboardState auto-refresh preference', () => {
 
 describe('DashboardState update notice', () => {
   let held = 'b2';
-  let meta: HTMLMetaElement;
   beforeEach(() => {
     localStorage.clear();
     history.replaceState(null, '', '/');
     held = 'b2';
-    // This page is build b1; the server's whoami says which build it holds now
-    meta = Object.assign(document.createElement('meta'), { name: 'atm-dashboard-build', content: 'b1' });
-    document.head.append(meta);
+    // This page is build b1 (its build tag, all a fake page answers); the server's whoami says which build it holds now
+    vi.stubGlobal('document', {
+      querySelector: (selector: string) => (selector === 'meta[name="atm-dashboard-build"]' ? { content: 'b1' } : null),
+    });
     const files = server();
     const whoami = () => ok({ atm: true, build: held });
     vi.stubGlobal(
@@ -540,7 +540,6 @@ describe('DashboardState update notice', () => {
     );
   });
   afterEach(() => {
-    meta.remove();
     vi.unstubAllGlobals();
     localStorage.clear();
   });
@@ -583,7 +582,7 @@ describe('DashboardState update notice', () => {
   it('without storage, dismissing still holds for this page', async () => {
     const s = new DashboardState();
     await poll(s);
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new Error('blocked');
     });
     s.dismissNewVersion();
@@ -646,7 +645,8 @@ describe('DashboardState: the tab’s view', () => {
     expect(next.tab).toBe('kanban');
     expect([...next.filters.type]).toEqual(['feature']);
     // Nothing kept in the browser's storage: a restart opens on the defaults
-    expect(Object.keys(localStorage).filter((k) => k.includes(':view:'))).toEqual([]);
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '');
+    expect(keys.filter((k) => k.includes(':view:'))).toEqual([]);
   });
 
   it('a page in the address wins over the one kept', async () => {

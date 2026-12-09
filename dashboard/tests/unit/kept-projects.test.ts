@@ -66,10 +66,10 @@ describe('kept projects (ATM-776)', () => {
   });
 
   it('storage that throws: nothing kept, nothing thrown', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    vi.spyOn(localStorage, 'getItem').mockImplementation(() => {
       throw new Error('blocked');
     });
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new Error('full');
     });
     expect(() => keepProjects('default', [listed('a')], {})).not.toThrow();

@@ -12,40 +12,31 @@ import { CARGO_TOML, CHANGELOG, WHATS_NEW } from './build/workspace.ts';
 
 const help = fileURLToPath(new URL('../docs/help.md', import.meta.url));
 
-/** Unit tests that still need the browser's globals (`location`, `document`, `localStorage`, `FileReader`, …), read
- * by the module they test or by the test itself, so they run in jsdom: each leaves this list once what it reads is
- * given to it (a parameter, a stub of the module), and runs in Node with the other unit tests (ATM-918) */
+/** Unit tests that still need more of the browser than the Node fakes give (tests/unit/browser.fakes.ts: the
+ * storages, the location and history): a `document`, `window`, `FileReader`, events. They run in jsdom; each leaves
+ * this list once what it reads is given to it (a parameter, a stub of the module, a fake), and runs in Node with the
+ * other unit tests (ATM-918) */
 const UNIT_WITH_DOM = [
   'api-agents',
-  'app-tabs',
   'appearance',
   'changes',
   'compmd-runtime',
   'compmd',
   'context-menus',
-  'documents',
   'external-links',
   'find',
   'http',
   'images',
   'inbox',
   'ipc',
-  'kept-projects',
   'links',
   'menu-actions',
   'navigation',
-  'new-tab-clicks',
-  'prefs',
   'render-turns',
   'review-changes',
-  'review-data',
-  'review-filter',
   'scroll',
   'shell',
-  'state',
-  'tab-focused-clicks',
   'unsent',
-  'view-store',
 ].map((name) => `tests/unit/${name}.test.ts`);
 
 export default defineConfig({
@@ -63,7 +54,9 @@ export default defineConfig({
   // vite.config.ts's SvelteKit alias, without SvelteKit
   resolve: { alias: { $generated: GENERATED } },
   test: {
-    setupFiles: ['tests/unit/setup.ts'],
+    // node-browser.ts: in Node, the browser's storages, location and history, faked (tests/unit/browser.fakes.ts);
+    // under jsdom it leaves jsdom's own
+    setupFiles: ['tests/unit/setup.ts', 'tests/unit/node-browser.ts'],
     // Three kinds (AGENTS.md, Testing conventions; ATM-918): `unit`, a module alone, in Node with no DOM, what it
     // calls faked; `integration`, through the DOM (a component rendered in jsdom, `*.component.test.ts`) or CompMD's
     // real processor (`*.integration.test.ts`); `checks`, the repository read to check something about it
@@ -90,7 +83,7 @@ export default defineConfig({
           environment: 'jsdom',
           // Each test's components unmounted after it: svelteTesting() adds this to the root's setup files, which a
           // project's own list replaces
-          setupFiles: ['tests/unit/setup.ts', '@testing-library/svelte/vitest'],
+          setupFiles: ['tests/unit/setup.ts', 'tests/unit/node-browser.ts', '@testing-library/svelte/vitest'],
           include: ['tests/unit/**/*.component.test.ts', 'tests/unit/**/*.integration.test.ts'],
         },
       },

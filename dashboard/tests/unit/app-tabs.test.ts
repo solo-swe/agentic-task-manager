@@ -66,8 +66,8 @@ describe('a tab’s own history (ATM-694)', () => {
 
 describe('site data blocked (ATM-676, audit D5)', () => {
   it('the module loads when reading sessionStorage throws; its tabs work, kept nowhere', async () => {
-    const real = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
-    Object.defineProperty(window, 'sessionStorage', {
+    const real = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+    Object.defineProperty(globalThis, 'sessionStorage', {
       configurable: true,
       get() {
         throw new DOMException('blocked', 'SecurityError');
@@ -80,7 +80,7 @@ describe('site data blocked (ATM-676, audit D5)', () => {
       module.appTabs.start('/projects/p1');
       expect(module.appTabs.tabs.map((t) => t.address)).toEqual(['/projects/p1']);
     } finally {
-      Object.defineProperty(window, 'sessionStorage', real!);
+      Object.defineProperty(globalThis, 'sessionStorage', real!);
       vi.resetModules();
     }
   });

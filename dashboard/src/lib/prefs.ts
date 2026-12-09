@@ -64,7 +64,7 @@ export type StorageScope = 'local' | 'session';
 
 function storage(kept: StorageScope = 'local'): Storage | null {
   try {
-    return kept === 'session' ? window.sessionStorage : window.localStorage;
+    return (kept === 'session' ? globalThis.sessionStorage : globalThis.localStorage) ?? null;
   } catch {
     return null;
   }

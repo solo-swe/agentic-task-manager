@@ -32,7 +32,7 @@ describe('projectKey', () => {
     localStorage.setItem('atm-dashboard:view:project:Shop', '{}');
     localStorage.setItem(PREFS_KEY, '{}');
     forgetSavedViews();
-    expect(Object.keys(localStorage)).toEqual([PREFS_KEY]);
+    expect(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))).toEqual([PREFS_KEY]);
     localStorage.clear();
   });
 });
