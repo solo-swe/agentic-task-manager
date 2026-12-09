@@ -171,7 +171,7 @@ impl Store for MemoryStore {
     }
 
     fn working_copy(&self) -> Option<&std::path::Path> {
-        None
+        self.here.worktree.as_deref().map(std::path::Path::new)
     }
 
     fn get_archived_task(&self, id: &str) -> Result<Option<&Task>> {

@@ -1,0 +1,93 @@
+//! What the status changes' tests share: a project on the in-memory store at a fixed time, in a worktree of its own
+//! sharing the clone's records with the others, and a claim held there.
+
+use std::sync::Arc;
+
+use atm_common::{FixedClock, Task};
+use atm_db::MemoryStore;
+use serde_json::{Map, Value, json};
+
+use crate::project::Project;
+
+/// The changes' now, in these tests: 2026-05-01T08:00:00Z
+pub(super) const NOW: i64 = 1_777_622_400;
+
+fn tasks_of(tasks: &Value) -> Vec<Task> {
+    tasks
+        .as_array()
+        .expect("a list of tasks")
+        .iter()
+        .map(|t| t.as_object().expect("a task").clone())
+        .collect()
+}
+
+/// A project with `tasks`, `archived` and `meta`, in the worktree `/wt/<branch>` on `branch`, whose clone's records
+/// (claims, completed, waiting, resolved, hints) are `records` over empty ones, worked on by `actor` at [`NOW`].
+pub(super) fn project_with(
+    tasks: &Value,
+    archived: &Value,
+    meta: &Value,
+    records: &Value,
+    actor: &str,
+    branch: &str,
+) -> Project {
+    let mut store_records =
+        json!({"claims": {}, "completed": {}, "waiting": {}, "resolved": {}, "hints": {}});
+    for (key, value) in records.as_object().into_iter().flatten() {
+        store_records[key] = value.clone();
+    }
+    let store = MemoryStore::new(
+        tasks_of(tasks),
+        tasks_of(archived),
+        meta.as_object().unwrap_or(&Map::new()),
+    )
+    .unwrap()
+    .with_claims(store_records.as_object().unwrap().clone())
+    .with_here(&format!("/wt/{branch}"), branch);
+    Project::new(Box::new(store))
+        .with_actor(Some(actor.into()))
+        .with_clock(Arc::new(FixedClock::at(NOW)))
+}
+
+/// A project with `tasks` and nothing else, worked on by `actor` in the main worktree
+pub(super) fn project(tasks: &Value, actor: &str) -> Project {
+    project_with(tasks, &json!([]), &json!({}), &json!({}), actor, "main")
+}
+
+/// A project in the worktree of `branch`, sharing `claims` (the clone's claims) with the others
+pub(super) fn project_in(tasks: &Value, actor: &str, branch: &str, claims: &Value) -> Project {
+    project_with(
+        tasks,
+        &json!([]),
+        &json!({}),
+        &json!({ "claims": claims }),
+        actor,
+        branch,
+    )
+}
+
+/// A claim on `task_id` by `agent` in the worktree of `branch`, its lease running out `until` seconds from now.
+pub(super) fn held(task_id: &str, agent: &str, branch: &str, until: i64) -> Value {
+    let at = |s: i64| atm_common::time::format_iso(NOW + s);
+    json!({
+        "task": task_id, "agent": agent, "branch": branch, "worktree": format!("/wt/{branch}"),
+        "claimed_at": at(-60), "lease_expires_at": at(until)
+    })
+}
+
+/// One of the clone's records (`claims`, `completed`, `waiting`, `resolved`, `hints`) as the project's store has it
+pub(super) fn records(p: &Project, section: &str) -> Map<String, Value> {
+    p.store().read_claims()[section]
+        .as_object()
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Task `id`'s field `key` as the project's task file has it
+pub(super) fn field(p: &Project, id: &str, key: &str) -> Value {
+    p.store()
+        .get_task(id)
+        .unwrap()
+        .and_then(|t| t.get(key).cloned())
+        .unwrap_or(Value::Null)
+}

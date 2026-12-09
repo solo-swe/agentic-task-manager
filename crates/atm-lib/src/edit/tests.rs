@@ -728,18 +728,6 @@ fn a_sprint_starts_its_history_and_auto_components_come_from_the_files() {
 }
 
 #[test]
-fn a_note_goes_on_any_task_and_says_when_it_is_archived() {
-    let mut p = project(json!([{"id": "T-1", "status": "done"}]), json!({}));
-    let t = crate::changes::add_task_note(&mut p, "T-1", "hello").unwrap();
-    assert_eq!(t["notes"][0]["text"], json!("hello"));
-    assert_eq!(t["notes"][0]["by"], json!("claude:a"));
-    let err = crate::changes::add_task_note(&mut p, "T-2", "x").unwrap_err();
-    assert_eq!(err.to_string(), "no task T-2");
-    let long = "x".repeat(501);
-    assert!(crate::changes::add_task_note(&mut p, "T-1", &long).is_err());
-}
-
-#[test]
 fn an_edit_says_what_changed_and_writes_nothing_when_it_fails() {
     let mut p = project(
         json!([
