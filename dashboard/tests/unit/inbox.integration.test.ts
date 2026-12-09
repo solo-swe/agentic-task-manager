@@ -15,8 +15,9 @@ import {
 import { callFor } from '../../src/lib/api/ipc';
 import { setApiWorkspace } from '../../src/lib/api/workspace';
 
-// The inbox's client (lib/api/inbox.ts, ATM-762), its address in the page's (lib/address.ts) and in the app's commands
-// (lib/api/ipc.ts). The transport is stubbed: fetch, the IPC.
+// The inbox's client (lib/api/inbox.ts, ATM-762) with the modules under it together: its address in the page's
+// (lib/address.ts), the changes' transport (lib/api/review-changes.ts) and the app's commands (lib/api/ipc.ts). Only
+// fetch and the IPC are stubbed. Its own unit tests are api-inbox.test.ts.
 const where = vi.hoisted(() => ({ app: false }));
 vi.mock('../../src/lib/api/http', async (actual) => ({
   ...(await actual()),

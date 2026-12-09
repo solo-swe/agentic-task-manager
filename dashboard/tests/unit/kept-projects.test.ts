@@ -1,34 +1,40 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { KEPT_PROJECTS_KEY, keepProjects, keptProjects } from '../../src/lib/kept-projects';
 
-/** A project as atm's api/projects lists it */
-const listed = (id: string, extra: Record<string, unknown> = {}) => ({
-  id,
-  name: `Project ${id}`,
-  path: `/work/${id}`,
-  missing: false,
-  summary: { key: id.toUpperCase() },
-  worktrees: [],
-  logo: `p/${id}/logo`,
-  ...extra,
+// The workspaces' project lists kept for the next start (lib/kept-projects.ts, ATM-776). What is stored and how a
+// list is read back are other modules' (prefs.test.ts, load.test.ts): faked, recording what they were given
+const fakes = vi.hoisted(() => ({ stored: {} as Record<string, unknown>, read: [] as unknown[] }));
+vi.mock('../../src/lib/prefs', () => ({
+  readStored: (key: string) => (fakes.stored[key] ?? {}) as Record<string, unknown>,
+  writeStored: (key: string, value: unknown) => void (fakes.stored[key] = value),
+}));
+vi.mock('../../src/lib/load', () => ({
+  projectsFrom: (listed: unknown[]) => {
+    fakes.read.push(listed);
+    return listed.map((p) => ({ read: p }));
+  },
+}));
+
+beforeEach(() => {
+  fakes.stored = {};
+  fakes.read = [];
 });
 
 describe('kept projects (ATM-776)', () => {
-  beforeEach(() => localStorage.clear());
-  afterEach(() => vi.restoreAllMocks());
-
   it('nothing kept: none', () => {
     expect(keptProjects('default')).toBeNull();
   });
 
-  it('kept: read back through the fresh answer’s rule, with its tag', () => {
-    keepProjects('default', [listed('a'), listed('b')], { etag: '"t1"' });
-    const kept = keptProjects('default')!;
-    expect(kept.validators).toEqual({ etag: '"t1"' });
-    expect(kept.projects.map((p) => [p.id, p.name, p.logo, p.summary?.key])).toEqual([
-      ['a', 'Project a', '/p/a/logo', 'A'],
-      ['b', 'Project b', '/p/b/logo', 'B'],
-    ]);
+  it('kept as the answer gave it, with its tag; read back through the fresh answer’s rule', () => {
+    keepProjects('default', [{ id: 'a' }, { id: 'b' }], { etag: '"t1"', lastModified: 'Mon' });
+    expect(fakes.stored[KEPT_PROJECTS_KEY]).toEqual({
+      default: { listed: [{ id: 'a' }, { id: 'b' }], etag: '"t1"', lastModified: 'Mon' },
+    });
+    expect(keptProjects('default')).toEqual({
+      projects: [{ read: { id: 'a' } }, { read: { id: 'b' } }],
+      validators: { etag: '"t1"', lastModified: 'Mon' },
+    });
+    expect(fakes.read).toEqual([[{ id: 'a' }, { id: 'b' }]]);
   });
 
   it('an empty list is kept as one: a workspace with no projects', () => {
@@ -37,42 +43,31 @@ describe('kept projects (ATM-776)', () => {
   });
 
   it('each workspace its own; keeping one leaves the others', () => {
-    keepProjects('default', [listed('a')], { etag: '"d"' });
-    keepProjects('work', [listed('w')], { etag: '"w"' });
-    keepProjects('default', [listed('a2')], { etag: '"d2"' });
-    expect(keptProjects('default')!.projects.map((p) => p.id)).toEqual(['a2']);
-    expect(keptProjects('work')!.projects.map((p) => p.id)).toEqual(['w']);
+    keepProjects('default', [{ id: 'a' }], { etag: '"d"' });
+    keepProjects('work', [{ id: 'w' }], { etag: '"w"' });
+    keepProjects('default', [{ id: 'a2' }], { etag: '"d2"' });
+    expect(fakes.stored[KEPT_PROJECTS_KEY]).toEqual({
+      default: { listed: [{ id: 'a2' }], etag: '"d2"' },
+      work: { listed: [{ id: 'w' }], etag: '"w"' },
+    });
     expect(keptProjects('other')).toBeNull();
   });
 
-  it('what a fresh answer would refuse, refused when read back: no ID, another site’s logo', () => {
-    keepProjects('default', [listed(''), { name: 'no id' }, listed('a', { logo: 'https://elsewhere/logo' })], {});
-    expect(keptProjects('default')!.projects.map((p) => [p.id, p.logo])).toEqual([['a', null]]);
+  it.each([
+    ['the workspace not an object', { default: 'x' }],
+    ['the workspace null', { default: null }],
+    ['its list not a list', { default: { listed: { id: 'a' } } }],
+  ])('stored %s: none, and nothing read', (_, stored) => {
+    fakes.stored[KEPT_PROJECTS_KEY] = stored;
+    expect(keptProjects('default')).toBeNull();
+    expect(fakes.read).toEqual([]);
   });
 
   it.each([
-    ['not JSON', '{ not json'],
-    ['not an object', '[1, 2]'],
-    ['the workspace not an object', JSON.stringify({ default: 'x' })],
-    ['its list not a list', JSON.stringify({ default: { listed: { id: 'a' } } })],
-  ])('stored %s: none', (_, raw) => {
-    localStorage.setItem(KEPT_PROJECTS_KEY, raw);
-    expect(keptProjects('default')).toBeNull();
-  });
-
-  it('a tag that isn’t text is no tag', () => {
-    localStorage.setItem(KEPT_PROJECTS_KEY, JSON.stringify({ default: { listed: [], etag: 7, lastModified: '' } }));
+    ['not text', { etag: 7, lastModified: false }],
+    ['empty', { etag: '', lastModified: '' }],
+  ])('a tag %s is no tag', (_, tags) => {
+    fakes.stored[KEPT_PROJECTS_KEY] = { default: { listed: [], ...tags } };
     expect(keptProjects('default')!.validators).toEqual({});
-  });
-
-  it('storage that throws: nothing kept, nothing thrown', () => {
-    vi.spyOn(localStorage, 'getItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
-    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
-      throw new Error('full');
-    });
-    expect(() => keepProjects('default', [listed('a')], {})).not.toThrow();
-    expect(keptProjects('default')).toBeNull();
   });
 });

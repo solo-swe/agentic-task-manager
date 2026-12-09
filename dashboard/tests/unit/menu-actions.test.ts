@@ -1,9 +1,9 @@
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { listenForMenu, menuDefinition, reportMenuState, shortcutLabel, type MenuAction } from '../../src/lib/api/menu';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MenuAction } from '../../src/lib/api/menu';
 import {
   COMPMD_URL,
   menuStateOf,
+  pageActions,
   pageLink,
   runDrawnAction,
   runMenuAction,
@@ -15,6 +15,33 @@ import {
 } from '../../src/lib/menu-actions';
 import { pluginInfo } from '../../src/lib/plugin-info';
 import type { ViewId } from '../../src/lib/tabs';
+
+// What the menus do on the page (lib/menu-actions.ts). Navigation, the app's shell commands and whether the page is in
+// the app are faked: they are other modules' (navigation.test.ts, shell.test.ts)
+const fakes = vi.hoisted(() => ({ inApp: false, address: '/projects/abc/kanban', did: [] as string[] }));
+vi.mock('../../src/lib/api/http', () => ({
+  get inApp() {
+    return fakes.inApp;
+  },
+}));
+vi.mock('../../src/lib/navigation', () => ({
+  currentAddress: () => fakes.address,
+  back: () => fakes.did.push('navigation back') > 0,
+  forward: () => fakes.did.push('navigation forward') > 0,
+}));
+vi.mock('../../src/lib/api/shell', () => ({
+  openUrl: async (url: string) => void fakes.did.push(`shell open ${url}`),
+  reloadWindow: async (fallback: () => void) => {
+    fakes.did.push('shell reload');
+    fallback();
+  },
+}));
+
+beforeEach(() => {
+  fakes.inApp = false;
+  fakes.did = [];
+});
+afterEach(() => void vi.unstubAllGlobals());
 
 /** A stand-in for the dashboard, recording what each action did */
 function target(onProject = true, withSidebar = true): MenuTarget & { did: string[] } {
@@ -56,8 +83,6 @@ function page(): PageActions & { did: string[] } {
 }
 
 describe('the app’s menu on the page (T-512)', () => {
-  afterEach(() => clearMocks());
-
   it('does what the same control does', () => {
     const t = target();
     const p = page();
@@ -141,8 +166,18 @@ describe('the app’s menu on the page (T-512)', () => {
     expect(t.filtersOpen).toBe(false);
     runMenuAction({ kind: 'copy_link' }, t, p);
     await Promise.resolve();
-    expect(p.did).toEqual([`copy ${pageLink()}`]);
+    expect(p.did).toEqual(['copy atm://projects/abc/kanban']);
     expect(pageLink('/projects/abc/list?task=T-1')).toBe('atm://projects/abc/list?task=T-1');
+  });
+
+  it('a copy that fails is logged', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const p = { ...page(), copy: () => Promise.reject(new Error('denied')) };
+    runMenuAction({ kind: 'copy_link' }, target(), p);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(logged).toHaveBeenCalledWith('Copying the link failed:', expect.any(Error));
+    logged.mockRestore();
   });
 
   it('switches views only on a project’s page; without tabs their items do nothing; Show Sidebar toggles it', () => {
@@ -204,25 +239,6 @@ describe('the app’s menu on the page (T-512)', () => {
     expect(did).toEqual(['open', 'close', 'reopen', 'step 1', 'step -1', 'window']);
   });
 
-  it('shows shortcuts as Windows and Linux write them', () => {
-    expect(shortcutLabel('CmdOrCtrl+Digit3')).toBe('Ctrl+3');
-    expect(shortcutLabel('Alt+CmdOrCtrl+Comma')).toBe('Alt+Ctrl+,');
-    expect(shortcutLabel('Alt+ArrowLeft')).toBe('Alt+←');
-    expect(shortcutLabel(null)).toBe('');
-  });
-
-  it('asks the app for its menus, none when it can’t say', async () => {
-    mockIPC((command) => (command === 'menu' ? [{ label: 'View', windows: false, entries: [] }] : null));
-    expect(await menuDefinition()).toEqual([{ label: 'View', windows: false, entries: [] }]);
-    clearMocks();
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    mockIPC(() => {
-      throw new Error('no app');
-    });
-    expect(await menuDefinition()).toEqual([]);
-    logged.mockRestore();
-  });
-
   it('reports what the menu shows checked', () => {
     expect(menuStateOf(target())).toEqual({
       view: 'kanban',
@@ -233,50 +249,52 @@ describe('the app’s menu on the page (T-512)', () => {
     });
     expect(menuStateOf(target(false)).view).toBeNull();
   });
+});
 
-  it('listens on a channel and reports the state through the app’s commands', async () => {
-    const asked: [string, unknown][] = [];
-    mockIPC((command, args) => {
-      asked.push([command, command === 'menu_state' ? (args as { shown: unknown }).shown : null]);
-    });
-    await listenForMenu(() => {});
-    const shown = menuStateOf(target());
-    await reportMenuState(shown);
-    expect(asked).toEqual([
-      ['subscribe_menu', null],
-      ['menu_state', shown],
-    ]);
-
-    clearMocks();
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    mockIPC(() => {
-      throw new Error('no app');
-    });
-    await reportMenuState(shown);
-    expect(logged).toHaveBeenCalled();
-    logged.mockRestore();
+describe('what the page does itself', () => {
+  it('back and forward go through the tab’s history (navigation)', () => {
+    pageActions.back();
+    pageActions.forward();
+    expect(fakes.did).toEqual(['navigation back', 'navigation forward']);
   });
 
-  it('runs each action the channel brings, and nothing for a message that isn’t one', async () => {
-    let channel = -1;
-    mockIPC((command, args) => {
-      if (command === 'subscribe_menu') channel = (args as { channel: { id: number } }).channel.id;
-    });
-    const ran: MenuAction[] = [];
-    await listenForMenu((action) => ran.push(action));
-    const internals = (window as unknown as { __TAURI_INTERNALS__: { runCallback: (id: number, m: unknown) => void } })
-      .__TAURI_INTERNALS__;
-    const messages = [{ kind: 'about' }, null, 'about', { kind: 3 }, {}, { kind: 'project', id: 'p1' }];
-    messages.forEach((message, index) => internals.runCallback(channel, { index, message }));
-    expect(ran).toEqual([{ kind: 'about' }, { kind: 'project', id: 'p1' }]);
+  it('reloads through the app in the app, the page itself in the browser', () => {
+    const reload = vi.fn();
+    vi.stubGlobal('location', { reload });
+    pageActions.reload();
+    expect(fakes.did).toEqual([]);
+    expect(reload).toHaveBeenCalledTimes(1);
+    fakes.inApp = true;
+    pageActions.reload();
+    // The app's reload, its fallback the page's own
+    expect(fakes.did).toEqual(['shell reload']);
+    expect(reload).toHaveBeenCalledTimes(2);
   });
 
-  it('shows every key the menus name as Windows and Linux write it', () => {
-    expect(shortcutLabel('CmdOrCtrl+Slash')).toBe('Ctrl+/');
-    expect(shortcutLabel('CmdOrCtrl+Shift+BracketLeft')).toBe('Ctrl+Shift+[');
-    expect(shortcutLabel('CmdOrCtrl+Shift+BracketRight')).toBe('Ctrl+Shift+]');
-    expect(shortcutLabel('Alt+ArrowRight')).toBe('Alt+→');
-    expect(shortcutLabel('F5')).toBe('F5');
-    expect(shortcutLabel('')).toBe('');
+  it('opens a link in the user’s browser in the app, in a new tab with no opener in the browser', () => {
+    const open = vi.fn();
+    vi.stubGlobal('window', { open });
+    pageActions.open('https://example.com/');
+    expect(open).toHaveBeenCalledWith('https://example.com/', '_blank', 'noopener,noreferrer');
+    fakes.inApp = true;
+    pageActions.open('https://example.com/');
+    expect(fakes.did).toEqual(['shell open https://example.com/']);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('copies to the clipboard, and focuses the search box when there is one', async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    await pageActions.copy('atm://x');
+    expect(writeText).toHaveBeenCalledWith('atm://x');
+    const focus = vi.fn();
+    const asked: string[] = [];
+    vi.stubGlobal('document', {
+      querySelector: (selector: string) => (asked.push(selector), asked.length === 1 ? { focus } : null),
+    });
+    pageActions.focusSearch();
+    pageActions.focusSearch();
+    expect(asked).toEqual(['#task-search', '#task-search']);
+    expect(focus).toHaveBeenCalledTimes(1);
   });
 });

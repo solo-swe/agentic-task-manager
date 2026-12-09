@@ -1,37 +1,76 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectDocument } from '../../src/lib/documents';
 import { projectDocuments } from '../../src/lib/project-documents';
 
-// The task manager's document source (ATM-571): a project's working copy, as the viewer reads it
-const doc = (over: Partial<ProjectDocument> = {}): ProjectDocument => ({
-  path: 'docs/a.md',
-  kind: 'markdown',
-  language: null,
-  text: 'a',
-  document: 'a',
-  line_offset: 0,
-  lines: 1,
-  bytes: 1,
-  modified_at: '2026-11-17T00:00:00Z',
-  tracked: true,
-  commit: 'abc1234',
-  submodule: null,
-  ...over,
+// The task manager's document source (ATM-571): a project's working copy, as the viewer reads it. Loading a document,
+// where a file is in its repository, the repository's links and the API's addresses are other modules' (documents,
+// repo, http): faked, recording what they were asked
+const fakes = vi.hoisted(() => ({
+  inApp: false,
+  asked: [] as unknown[][],
+  where: null as unknown,
+  fetch: () => Promise.resolve(new Response()),
+}));
+vi.mock('../../src/lib/api/http', () => ({
+  get inApp() {
+    return fakes.inApp;
+  },
+  get browserFetch() {
+    return fakes.fetch;
+  },
+  v1FileUrl: (id: string, path: string) => `files ${id} ${path}`,
+}));
+vi.mock('../../src/lib/documents', () => ({
+  loadDocument: (...args: unknown[]) => {
+    fakes.asked.push(['load', ...args]);
+    return Promise.resolve('loaded');
+  },
+  repositoryFile: (...args: unknown[]) => {
+    fakes.asked.push(['where', ...args]);
+    return fakes.where;
+  },
+}));
+vi.mock('../../src/lib/repo', () => ({
+  fileRef: (...args: unknown[]) => ({ ref: args }),
+}));
+
+const doc = { path: 'docs/a.md' } as ProjectDocument;
+
+beforeEach(() => {
+  fakes.inApp = false;
+  fakes.asked = [];
+  fakes.where = null;
 });
 
 describe('projectDocuments', () => {
-  it('reads the project’s files, its images from the files route, and links to its repository at the commit', () => {
+  it('loads the project’s documents with the browser’s fetch, from where it was told', async () => {
+    const source = projectDocuments('p1', () => ({}));
+    expect(source.id).toBe('p1');
+    expect(await source.load('docs/a.md', { etag: '"e"' })).toBe('loaded');
+    expect(fakes.asked).toEqual([['load', 'p1', 'docs/a.md', fakes.fetch, { etag: '"e"' }]]);
+  });
+
+  it('its images from the files route, none in the app', () => {
+    const source = projectDocuments('p1', () => ({}));
+    expect(source.imageUrl('docs/x.png')).toBe('files p1 docs/x.png');
+    fakes.inApp = true;
+    expect(source.imageUrl('docs/x.png')).toBeNull();
+  });
+
+  it('links to the file in its repository at the commit, with the repository read when asked', () => {
     let meta: { repository?: string } = { repository: 'https://github.com/o/r' };
     const source = projectDocuments('p1', () => meta);
-    expect(source.id).toBe('p1');
-    expect(source.imageUrl('docs/x.png')).toContain('p1');
-    expect(source.repositoryLink(doc(), { path: 'docs/a.md', lines: [2, 3] })).toEqual({
-      href: 'https://github.com/o/r/blob/abc1234/docs/a.md#L2-L3',
-      host: 'GitHub',
+    fakes.where = { meta: { repository: 'r' }, commit: 'abc', path: 'docs/a.md' };
+    expect(source.repositoryLink(doc, { path: 'docs/a.md', lines: [2, 3] })).toEqual({
+      ref: [{ repository: 'r' }, 'abc', 'docs/a.md', [2, 3]],
     });
-    // An untracked file has no link; the repository is read when asked, so a change shows
-    expect(source.repositoryLink(doc({ tracked: false }), { path: 'docs/a.md' })).toBeNull();
     meta = {};
-    expect(source.repositoryLink(doc(), { path: 'docs/a.md' })).toBeNull();
+    // Nowhere in a repository (untracked, no repository): no link
+    fakes.where = null;
+    expect(source.repositoryLink(doc, { path: 'docs/a.md' })).toBeNull();
+    expect(fakes.asked).toEqual([
+      ['where', doc, 'docs/a.md', { repository: 'https://github.com/o/r' }],
+      ['where', doc, 'docs/a.md', {}],
+    ]);
   });
 });

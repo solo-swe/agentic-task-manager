@@ -1,17 +1,181 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// A folder added to a workspace (ATM-844): the app's commands, a fake recording what it was asked; the browser has no
-// way to it
-const app = vi.hoisted(() => ({ inApp: true, invoke: vi.fn() }));
-vi.mock('../../src/lib/api/http', async (actual) => ({
-  ...(await actual()),
+// The workspaces' changes (lib/api/workspace-changes.ts, ATM-844): in the app its commands, a fake recording what it
+// was asked; in the browser the server's routes, fetch stubbed, with the page's session token (review-changes'
+// `token`, faked)
+const app = vi.hoisted(() => ({
+  inApp: true,
+  invoke: vi.fn(),
+  token: 'tok' as string | null,
+  browserFetch: vi.fn(),
+}));
+vi.mock('../../src/lib/api/http', () => ({
   get inApp() {
     return app.inApp;
   },
+  get browserFetch() {
+    return app.browserFetch;
+  },
 }));
-vi.mock('@tauri-apps/api/core', async (actual) => ({ ...(await actual()), invoke: app.invoke }));
+vi.mock('../../src/lib/api/review-changes', () => ({ token: async () => app.token }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: app.invoke }));
 
-const { addFolder, chooseFolder, setUpFolder } = await import('../../src/lib/api/workspace-changes');
+const {
+  addFolder,
+  addKnownProject,
+  chooseFolder,
+  createWorkspace,
+  deleteWorkspace,
+  editWorkspace,
+  loadMembers,
+  pruneWorkspace,
+  removeProject,
+  setUpFolder,
+} = await import('../../src/lib/api/workspace-changes');
+
+describe('the workspaces’ changes', () => {
+  beforeEach(() => {
+    app.inApp = true;
+    app.token = 'tok';
+    app.invoke.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  const sendAll = async () => [
+    await createWorkspace('my w', { name: 'Mine', icon: 'star' }),
+    await editWorkspace('my w', { color: 'blue', order: { before: null } }),
+    await deleteWorkspace('my w'),
+    await addKnownProject('my w', 'default', 'p 1'),
+    await removeProject('my w', 'p 1'),
+  ];
+
+  it('in the app, each is its command with its arguments, the answer its body', async () => {
+    app.invoke.mockResolvedValue({ done: 1 });
+    expect(await sendAll()).toEqual(Array(5).fill({ ok: true, body: { done: 1 } }));
+    expect(await pruneWorkspace('my w')).toEqual({ ok: true, body: { done: 1 } });
+    expect(app.invoke.mock.calls).toEqual([
+      ['create_workspace', { workspace: 'my w', look: { name: 'Mine', icon: 'star' } }],
+      ['edit_workspace', { workspace: 'my w', edit: { color: 'blue', order: { before: null } } }],
+      ['delete_workspace', { workspace: 'my w' }],
+      ['add_workspace_project', { workspace: 'my w', from: { kind: 'known', workspace: 'default', project: 'p 1' } }],
+      ['remove_workspace_project', { workspace: 'my w', project: 'p 1' }],
+      ['prune_workspace', { workspace: 'my w' }],
+    ]);
+  });
+
+  it('in the app, a refusal is its message, or what was thrown', async () => {
+    app.invoke.mockRejectedValueOnce({ message: 'no such workspace' });
+    expect(await deleteWorkspace('w')).toEqual({ ok: false, message: 'no such workspace' });
+    app.invoke.mockRejectedValueOnce('broken');
+    expect(await deleteWorkspace('w')).toEqual({ ok: false, message: 'broken' });
+  });
+
+  it('in the browser, each is its route under api/v2/workspaces, with the token, as JSON', async () => {
+    app.inApp = false;
+    const fetch = vi.fn(async () => new Response('{"done":1}', { status: 200 }));
+    vi.stubGlobal('fetch', fetch);
+    expect(await sendAll()).toEqual(Array(5).fill({ ok: true, body: { done: 1 } }));
+    const base = '/api/v2/workspaces';
+    expect(fetch.mock.calls.map(([url, init]: unknown[]) => [url, init])).toEqual(
+      [
+        [base, 'POST', { id: 'my w', name: 'Mine', icon: 'star' }],
+        [`${base}/my%20w`, 'PATCH', { color: 'blue', order: { before: null } }],
+        [`${base}/my%20w`, 'DELETE', {}],
+        [`${base}/my%20w/projects`, 'POST', { workspace: 'default', project: 'p 1' }],
+        [`${base}/my%20w/projects/p%201`, 'DELETE', {}],
+      ].map(([url, method, body]) => [
+        url,
+        {
+          method,
+          headers: { 'Content-Type': 'application/json', 'X-Atm-Session': 'tok' },
+          body: JSON.stringify(body),
+          cache: 'no-store',
+        },
+      ]),
+    );
+  });
+
+  it('in the browser, a refusal is the server’s error or its status; a failed request its message', async () => {
+    app.inApp = false;
+    vi.stubGlobal('fetch', async () => new Response('{"error":"taken"}', { status: 409 }));
+    expect(await createWorkspace('w', {})).toEqual({ ok: false, message: 'taken' });
+    vi.stubGlobal('fetch', async () => new Response('not json', { status: 500 }));
+    expect(await createWorkspace('w', {})).toEqual({ ok: false, message: 'HTTP 500' });
+    vi.stubGlobal('fetch', async () => new Response('not json', { status: 200 }));
+    expect(await createWorkspace('w', {})).toEqual({ ok: true, body: {} });
+    vi.stubGlobal('fetch', async () => {
+      throw new Error('offline');
+    });
+    expect(await createWorkspace('w', {})).toEqual({ ok: false, message: 'offline' });
+  });
+
+  it('in the browser without the page’s token, nothing is sent; pruning is the app’s', async () => {
+    app.inApp = false;
+    app.token = null;
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    expect(await deleteWorkspace('w')).toEqual({
+      ok: false,
+      message: 'This page wasn’t served by atm, so it can’t change the workspaces.',
+    });
+    expect((await pruneWorkspace('w')).ok).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(['', '.', '..'])('an ID that is %j is refused, nothing sent', async (id) => {
+    const results = [
+      await createWorkspace(id, {}),
+      await editWorkspace(id, {}),
+      await deleteWorkspace(id),
+      await addKnownProject('w', id, 'p'),
+      await addKnownProject('w', 'default', id),
+      await removeProject(id, 'p'),
+      await removeProject('w', id),
+      await pruneWorkspace(id),
+    ];
+    for (const result of results)
+      expect(result).toEqual({ ok: false, message: 'A workspace or project ID can’t be empty, . or ..' });
+    expect(app.invoke).not.toHaveBeenCalled();
+  });
+});
+
+describe('a workspace’s members', () => {
+  it('as its file lists them, by the fetch given; what isn’t one left out, a name falling back to the ID', async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            members: [
+              { id: 'a', name: 'A', path: '/a', missing: true },
+              { id: 'b', name: '', path: 3 },
+              { name: 'no id' },
+              null,
+            ],
+          }),
+        ),
+    );
+    expect(await loadMembers('my w', fetch as never)).toEqual([
+      { id: 'a', name: 'A', path: '/a', missing: true },
+      { id: 'b', name: 'b', path: '', missing: false },
+    ]);
+    expect(fetch).toHaveBeenCalledWith('/api/v2/workspaces/my%20w/members', { cache: 'no-store' });
+  });
+
+  it('none when they can’t be read: an error, no list, a failed request, a bad ID; the browser’s fetch by default', async () => {
+    expect(await loadMembers('w', (async () => new Response('{}', { status: 404 })) as never)).toEqual([]);
+    expect(await loadMembers('w', (async () => new Response('{"members":3}')) as never)).toEqual([]);
+    expect(
+      await loadMembers('w', (async () => {
+        throw new Error('offline');
+      }) as never),
+    ).toEqual([]);
+    const fetch = vi.fn();
+    expect(await loadMembers('..', fetch as never)).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+    app.browserFetch.mockResolvedValue(new Response('{"members":[{"id":"x"}]}'));
+    expect(await loadMembers('w')).toEqual([{ id: 'x', name: 'x', path: '', missing: false }]);
+  });
+});
 
 describe('a folder added to a workspace', () => {
   beforeEach(() => {

@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { followScheme, resetRuntime, sandboxOf } from '../../src/lib/compmd-runtime';
 import type { CompmdModule } from '../../src/lib/compmd';
 
+// The sandbox's options are compmd.ts's (compmd.test.ts): faked
+vi.mock('../../src/lib/compmd', () => ({ sandboxOptions: (compmd: unknown) => ({ optionsFor: compmd }) }));
+
 /** The browser's MutationObserver, faked: what each one was asked to observe, and whether it still does. `notify()`
  * plays a change of an attribute it observes (the browser's own filter is the browser's, not the unit's) */
 class FakeObserver {
@@ -47,6 +50,12 @@ describe('CompMD for the whole document', () => {
     const b = module();
     expect(sandboxOf(b.compmd, options)).toBe(b.sandbox);
     expect(b.compmd.createSandbox).toHaveBeenCalledTimes(1);
+  });
+
+  it('made with the dashboard’s sandbox options unless told others', () => {
+    const a = module();
+    sandboxOf(a.compmd);
+    expect(a.compmd.createSandbox).toHaveBeenCalledWith({ optionsFor: a.compmd });
   });
 
   it("one observer of <html>'s theme and mode tells every view; it goes with the last view, and a new view makes another", () => {

@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { Claim } from '../../src/lib/claims';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AgentLane, AgentTimeline } from '../../src/lib/agents';
+import type { Claim, ClaimMap } from '../../src/lib/claims';
 import type { ProjectEntry } from '../../src/lib/load';
 import {
   combinedTimeline,
@@ -17,9 +18,51 @@ import type { OverviewProgress, ProjectSummary } from '$generated/types';
 import { summary } from './summary.helpers';
 import type { Task } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
-import { asTaskViews, v1Tasks } from './api.helpers';
 import { NO_SPRINTS } from '../../src/lib/sprints';
 import { vocabulary, withKinds } from './views';
+
+// The overview's data across projects (lib/overview-data.ts). Loading a project's tasks, archive and claims (load.ts,
+// claims.ts), one project's agent timeline (agents.ts) and the median (insights.ts) are other modules': faked, recording
+// what they were asked
+const fakes = vi.hoisted(() => ({
+  asked: [] as unknown[][],
+  tasks: new Map<string, unknown>(),
+  archives: new Map<string, unknown>(),
+  claims: new Map<string, unknown>(),
+  timelines: new Map<unknown, unknown>(),
+}));
+const answer = (map: Map<string, unknown>, id: string) => {
+  const a = map.get(id);
+  return a instanceof Error ? Promise.reject(a) : Promise.resolve(a);
+};
+vi.mock('../../src/lib/load', () => ({
+  loadTasks: (id: string, ...rest: unknown[]) => (fakes.asked.push(['tasks', id, ...rest]), answer(fakes.tasks, id)),
+  loadArchive: (id: string, ...rest: unknown[]) => (
+    fakes.asked.push(['archive', id, ...rest]),
+    answer(fakes.archives, id)
+  ),
+}));
+vi.mock('../../src/lib/claims', () => ({
+  loadClaims: (id: string, ...rest: unknown[]) => (fakes.asked.push(['claims', id, ...rest]), answer(fakes.claims, id)),
+}));
+vi.mock('../../src/lib/agents', () => ({
+  UNATTRIBUTED: '',
+  agentTimeline: (tasks: unknown, claims: unknown, now: number) => (
+    fakes.asked.push(['timeline', tasks, claims, now]),
+    fakes.timelines.get(tasks) ?? null
+  ),
+}));
+vi.mock('../../src/lib/insights', () => ({
+  median: (values: number[]) => (values.length ? values.reduce((a, b) => a + b, 0) : null),
+}));
+
+beforeEach(() => {
+  fakes.asked = [];
+  fakes.tasks.clear();
+  fakes.archives.clear();
+  fakes.claims.clear();
+  fakes.timelines.clear();
+});
 
 const NOW = Date.parse('2026-01-02T12:00:00Z');
 const project = (id: string, missing = false): ProjectEntry => ({
@@ -48,38 +91,84 @@ const source = (
 ): ProjectSource => ({ project: p, tasks: withKinds(tasks, vocab), claims, vocab, sprints: NO_SPRINTS, releases: [] });
 
 describe('combinedTimeline', () => {
-  it('one lane per agent across projects; bars name their project and are keyed by it', () => {
+  const MIN = 60_000;
+  /** A lane of one project's timeline, as agents.ts would give it */
+  const lane = (
+    agent: string,
+    bars: [string, number, number, boolean?][],
+    more: Partial<AgentLane> = {},
+  ): AgentLane => ({
+    agent,
+    bars: bars.map(([id, start, end, live = false]) => ({ task: { id } as Task, start, end, live, stretch: 0 })),
+    matches: true,
+    done: bars.filter((b) => !b[3]).length,
+    medianMinutes: null,
+    current: bars.filter((b) => b[3]).map(([id]) => ({ id }) as Task),
+    lastActive: Math.max(...bars.map((b) => b[2])),
+    ...more,
+  });
+  /** A project's source whose timeline, as agents.ts gives it, is `lanes` (none: no timeline) */
+  const timed = (id: string, lanes: AgentLane[] | null): ProjectSource => {
+    const s = source(project(id), [task('T-1', 'x', '2026-01-02T08:00:00Z', null)]);
+    if (lanes) fakes.timelines.set(s.tasks, { start: 0, end: 0, lanes } satisfies AgentTimeline);
+    return s;
+  };
+
+  it('asks each project’s timeline of its tasks and claims, at the time given', () => {
+    const claims: ClaimMap = new Map();
+    const a = { ...timed('a', null), claims };
+    combinedTimeline([a], NOW);
+    expect(fakes.asked).toEqual([['timeline', a.tasks, claims, NOW]]);
+  });
+
+  it('one lane per agent across projects; bars name their project and are keyed by it, in time order', () => {
     const timeline = combinedTimeline(
       [
-        source(project('a'), [task('T-1', 'Ada', '2026-01-02T08:00:00Z', '2026-01-02T09:00:00Z')]),
-        source(project('b'), [
-          task('T-1', 'Ada', '2026-01-02T10:00:00Z', '2026-01-02T10:30:00Z'),
-          task('T-2', 'claude:x', '2026-01-02T11:00:00Z', null),
+        timed('b', [
+          lane('Ada', [['T-1', 100 * MIN, 130 * MIN]]),
+          lane('claude:x', [['T-2', 150 * MIN, 200 * MIN, true]]),
         ]),
+        timed('a', [lane('Ada', [['T-1', 10 * MIN, 70 * MIN]])]),
       ],
       NOW,
     )!;
     expect(timeline.lanes.map((l) => l.agent)).toEqual(['claude:x', 'Ada']);
     const ada = timeline.lanes[1];
     expect(ada.bars.map((b) => b.key)).toEqual(['a/T-1', 'b/T-1']);
-    expect(ada.bars.map((b) => b.project?.name)).toEqual(['A', 'B']);
+    expect(ada.bars.map((b) => b.project)).toEqual([
+      { id: 'a', name: 'A' },
+      { id: 'b', name: 'B' },
+    ]);
     expect(ada.projects).toEqual(['A', 'B']);
     expect(ada.done).toBe(2);
-    expect(ada.medianMinutes).toBe(45);
+    expect(ada.lastActive).toBe(130 * MIN);
+    // The median (faked: the sum) of the finished bars' minutes
+    expect(ada.medianMinutes).toBe(90);
+    expect(timeline.lanes[0].medianMinutes).toBeNull();
     expect(timeline.lanes[0].current.map((t) => t.id)).toEqual(['T-2']);
-    expect(timeline.start).toBe(Date.parse('2026-01-02T08:00:00Z'));
-    expect(timeline.end).toBe(NOW);
+    expect([timeline.start, timeline.end]).toEqual([10 * MIN, 200 * MIN]);
   });
 
-  it('no started task anywhere: no timeline', () => {
-    expect(combinedTimeline([source(project('a'), [])], NOW)).toBeNull();
+  it('a lane met again adds its current tasks and keeps the latest activity', () => {
+    const timeline = combinedTimeline(
+      [
+        timed('a', [lane('Ada', [['T-1', 0, 50 * MIN, true]])]),
+        timed('b', [lane('Ada', [['T-3', 10 * MIN, 20 * MIN, true]])]),
+      ],
+      NOW,
+    )!;
+    expect(timeline.lanes[0].current.map((t) => t.id)).toEqual(['T-1', 'T-3']);
+    expect(timeline.lanes[0].lastActive).toBe(50 * MIN);
+  });
+
+  it('no timeline anywhere: none', () => {
+    expect(combinedTimeline([timed('a', null)], NOW)).toBeNull();
     expect(combinedTimeline([], NOW)).toBeNull();
   });
 
-  it('tasks without an agent stay last', () => {
-    const t = { ...task('T-9', '', '2026-01-02T11:59:00Z', '2026-01-02T11:59:30Z'), started_by: undefined } as Task;
+  it('tasks without an agent stay last, whatever their activity', () => {
     const timeline = combinedTimeline(
-      [source(project('a'), [t, task('T-1', 'Ada', '2026-01-02T08:00:00Z', '2026-01-02T09:00:00Z')])],
+      [timed('a', [lane('', [['T-9', 0, 500 * MIN]]), lane('Ada', [['T-1', 0, 10 * MIN]])])],
       NOW,
     )!;
     expect(timeline.lanes.map((l) => l.agent)).toEqual(['Ada', '']);
@@ -244,77 +333,113 @@ describe('the overview’s Progress from summaries (T-329, ATM-722)', () => {
 });
 
 describe('loadProjectSources', () => {
-  const json = (body: unknown, etag = '"1"') =>
-    new Response(JSON.stringify(body), { status: 200, headers: { ETag: etag } });
+  const fetchFn = (() => Promise.resolve(new Response())) as unknown as typeof fetch;
+  const live = [task('T-2', 'Ada', '2026-01-02T08:00:00Z', null)];
+  const archived = [
+    task('T-1', 'Ada', '2026-01-01T08:00:00Z', '2026-01-01T09:00:00Z'),
+    { ...task('T-2', 'Ada', '2026-01-01T08:00:00Z', '2026-01-01T09:00:00Z'), name: 'Old copy' },
+  ];
+  const vocab = vocabulary({});
+  const sprints = { ...NO_SPRINTS };
+  const loaded = (tasks: Task[], etag = '"t1"') => ({
+    unchanged: false,
+    loaded: { tasks, vocab, sprints, releases: [{ id: '1.0' }], meta: { project: 'A' } },
+    validators: { etag },
+  });
+  const UNCHANGED = { unchanged: true };
+  const claims: ClaimMap = new Map();
 
-  it('loads each present project’s tasks and claims; a missing one is left out', async () => {
-    const fetchFn = vi.fn(async (url: string | URL | Request) => {
-      const u = String(url);
-      if (u.startsWith(v1Tasks('a')))
-        return json(asTaskViews({ meta: { project: 'A' }, tasks: [task('T-1', 'Ada', '2026-01-02T08:00:00Z', null)] }));
-      if (u.startsWith('/p/a/claims.json')) return json({ claims: [] });
-      return new Response('', { status: 404 });
-    }) as unknown as typeof fetch;
+  it('loads each present project’s tasks, archive and claims, by the fetch given, with the last validators', async () => {
+    fakes.tasks.set('a', loaded(live));
+    fakes.archives.set('a', { unchanged: false, tasks: archived, validators: { etag: '"a1"' } });
+    fakes.claims.set('a', claims);
     const sources = await loadProjectSources([project('a'), project('gone', true)], [], fetchFn);
-    expect(sources.map((s) => s.project.id)).toEqual(['a']);
-    expect(sources[0].tasks.map((t) => t.id)).toEqual(['T-1']);
-    expect(sources[0].validators).toEqual({ etag: '"1"' });
-  });
-
-  it('an unchanged tasks.json (304) keeps the tasks; a failed one keeps what it had, or is left out', async () => {
-    const before = {
-      ...source(project('a'), [task('T-1', 'Ada', '2026-01-02T08:00:00Z', null)]),
-      validators: { etag: '"1"' },
-    };
-    const fetchFn = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      const u = String(url);
-      if (u.startsWith(v1Tasks('a'))) {
-        expect((init?.headers as Record<string, string>)['If-None-Match']).toBe('"1"');
-        return new Response(null, { status: 304 });
-      }
-      if (u.startsWith(v1Tasks('b'))) return new Response('', { status: 500 });
-      return new Response('', { status: 404 });
-    }) as unknown as typeof fetch;
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const sources = await loadProjectSources([project('a'), project('b')], [before], fetchFn);
-    expect(sources.map((s) => s.project.id)).toEqual(['a']);
-    expect(sources[0].tasks).toBe(before.tasks);
-    // b failed and had nothing before; with something before, it keeps it
-    const kept = await loadProjectSources([project('b')], [{ ...before, project: project('b') }], fetchFn);
-    expect(kept.map((s) => s.tasks[0].id)).toEqual(['T-1']);
-    expect(error).toHaveBeenCalled();
-    error.mockRestore();
-  });
-
-  it('the archive joins each project’s history, the live copy winning; an unchanged one is kept (T-355)', async () => {
-    const live = task('T-2', 'Ada', '2026-01-02T08:00:00Z', null);
-    const archived = [
-      task('T-1', 'Ada', '2026-01-01T08:00:00Z', '2026-01-01T09:00:00Z'),
-      { ...task('T-2', 'Ada', '2026-01-01T08:00:00Z', '2026-01-01T09:00:00Z'), name: 'Old copy' },
-    ];
-    let archiveRequests = 0;
-    const fetchFn = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      const u = String(url);
-      if (u === `${v1Tasks('a')}?archived=true`) {
-        archiveRequests++;
-        if ((init?.headers as Record<string, string>)['If-None-Match'] === '"a1"')
-          return new Response(null, { status: 304 });
-        return json(asTaskViews({ tasks: archived }), '"a1"');
-      }
-      if (u.startsWith(v1Tasks('a'))) return json(asTaskViews({ meta: { project: 'A' }, tasks: [live] }), '"t1"');
-      return new Response('', { status: 404 });
-    }) as unknown as typeof fetch;
-    const [first] = await loadProjectSources([project('a')], [], fetchFn);
-    expect(first.tasks.map((t) => [t.id, t.name])).toEqual([
-      ['T-2', 'Task T-2'],
-      ['T-1', 'Task T-1'],
+    expect(fakes.asked).toEqual([
+      ['tasks', 'a', fetchFn, undefined],
+      ['archive', 'a', fetchFn, undefined],
+      ['claims', 'a', fetchFn],
     ]);
-    expect(first.archiveValidators).toEqual({ etag: '"a1"' });
-    // tasks.json changed, the archive didn't: the archive comes from the last load
-    const [second] = await loadProjectSources([project('a')], [first], fetchFn);
-    expect(archiveRequests).toBe(2);
-    expect(second.archived).toBe(first.archived);
-    expect(second.tasks.map((t) => t.id)).toEqual(['T-2', 'T-1']);
+    expect(sources).toEqual([
+      {
+        project: project('a'),
+        // The live copy wins over the archived one
+        tasks: [live[0], archived[0]],
+        claims,
+        vocab,
+        sprints,
+        releases: [{ id: '1.0' }],
+        meta: { project: 'A' },
+        live,
+        archived,
+        validators: { etag: '"t1"' },
+        archiveValidators: { etag: '"a1"' },
+      },
+    ]);
+    // Asked again, with the validators of that load
+    fakes.asked = [];
+    await loadProjectSources([project('a')], sources, fetchFn);
+    expect(fakes.asked.slice(0, 2)).toEqual([
+      ['tasks', 'a', fetchFn, { etag: '"t1"' }],
+      ['archive', 'a', fetchFn, { etag: '"a1"' }],
+    ]);
+  });
+
+  it('both unchanged: what it had, with the fresh claims and project; with nothing before, left out', async () => {
+    const before = { ...source(project('a'), live), validators: { etag: '"1"' } };
+    const fresh: ClaimMap = new Map([['T-2', {} as Claim]]);
+    fakes.tasks.set('a', UNCHANGED);
+    fakes.archives.set('a', UNCHANGED);
+    fakes.claims.set('a', fresh);
+    const renamed = { ...project('a'), name: 'Renamed' };
+    expect(await loadProjectSources([renamed], [before], fetchFn)).toEqual([
+      { ...before, project: renamed, claims: fresh },
+    ]);
+    expect(await loadProjectSources([renamed], [], fetchFn)).toEqual([]);
+  });
+
+  it('the tasks unchanged, the archive changed: the last live tasks with the new archive', async () => {
+    const before = { ...source(project('a'), live), live, validators: { etag: '"t1"' }, archiveValidators: {} };
+    fakes.tasks.set('a', UNCHANGED);
+    fakes.archives.set('a', { unchanged: false, tasks: archived, validators: { etag: '"a2"' } });
+    fakes.claims.set('a', claims);
+    const [source_] = await loadProjectSources([project('a')], [before], fetchFn);
+    expect(source_.tasks).toEqual([live[0], archived[0]]);
+    expect([source_.vocab, source_.validators, source_.archiveValidators]).toEqual([
+      before.vocab,
+      { etag: '"t1"' },
+      { etag: '"a2"' },
+    ]);
+    // Kept from before it had its own copy of the live tasks: its tasks
+    const older = { ...source(project('a'), live), validators: {} };
+    const [again] = await loadProjectSources([project('a')], [older], fetchFn);
+    expect(again.live).toBe(older.tasks);
+    // The tasks unchanged with nothing before: left out
+    expect(await loadProjectSources([project('a')], [], fetchFn)).toEqual([]);
+  });
+
+  it('the tasks changed, the archive unchanged: the archive from the last load', async () => {
+    const before = { ...source(project('a'), live), archived, archiveValidators: { etag: '"a1"' } };
+    fakes.tasks.set('a', loaded(live, '"t2"'));
+    fakes.archives.set('a', UNCHANGED);
+    fakes.claims.set('a', claims);
+    const [source_] = await loadProjectSources([project('a')], [before], fetchFn);
+    expect(source_.archived).toBe(archived);
+    expect(source_.archiveValidators).toEqual({ etag: '"a1"' });
+    // Nothing archived before: none
+    const [fresh] = await loadProjectSources([project('a')], [], fetchFn);
+    expect([fresh.archived, fresh.archiveValidators]).toEqual([[], undefined]);
+  });
+
+  it('a project that fails to load keeps what it had, or is left out; the failure is logged', async () => {
+    const before = source(project('b'), live);
+    fakes.tasks.set('b', new Error('HTTP 500'));
+    fakes.archives.set('b', UNCHANGED);
+    fakes.claims.set('b', claims);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await loadProjectSources([project('b')], [], fetchFn)).toEqual([]);
+    expect(await loadProjectSources([project('b')], [before], fetchFn)).toEqual([before]);
+    expect(error).toHaveBeenCalledWith("Loading b's tasks for the overview failed:", expect.any(Error));
+    error.mockRestore();
   });
 
   it('withArchive: the live tasks, then the archived ones they lack; nothing archived, the same list', () => {
