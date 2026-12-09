@@ -1,0 +1,38 @@
+//! What the components' tests share: a project on the in-memory store with tasks in both files.
+
+use atm_common::Task;
+use atm_db::MemoryStore;
+use serde_json::{Map, Value};
+
+use crate::project::Project;
+
+fn tasks_of(tasks: &Value) -> Vec<Task> {
+    tasks
+        .as_array()
+        .expect("a list of tasks")
+        .iter()
+        .map(|t| t.as_object().expect("a task").clone())
+        .collect()
+}
+
+/// A project with `tasks`, `archived` and `meta`
+pub(super) fn project(tasks: &Value, archived: &Value, meta: &Value) -> Project {
+    Project::new(Box::new(
+        MemoryStore::new(
+            tasks_of(tasks),
+            tasks_of(archived),
+            meta.as_object().unwrap_or(&Map::new()),
+        )
+        .unwrap(),
+    ))
+}
+
+/// The project's task document as stored now: `{meta, tasks}`
+pub(super) fn document(p: &Project) -> Value {
+    p.store().document().unwrap().clone()
+}
+
+/// Archived task `id` as stored now
+pub(super) fn archived(p: &Project, id: &str) -> Value {
+    Value::Object(p.store().get_archived_task(id).unwrap().unwrap().clone())
+}
