@@ -36,7 +36,7 @@ fn scratch() -> Scratch {
 
 /// Run git in `cwd`, which must work: its output.
 fn git(cwd: &Path, args: &[&str]) -> String {
-    step(args, cwd, false).unwrap()
+    GitVcs::new(cwd).step(args, false).unwrap()
 }
 
 /// A repository at `dir`, with a committer of its own (commit runs git as users do, without `-c`).

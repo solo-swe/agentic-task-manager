@@ -1,0 +1,251 @@
+//! Files asked of a scripted git, in a working copy at `/repo` that isn't on the disk: a commit's blobs and submodule
+//! links read from `ls-tree`, ignore rules failing closed, the working state from `git status`, and the listing.
+
+use std::sync::Arc;
+
+use crate::Rev;
+use crate::git::GitAnswer;
+use crate::git::test_support::{ScriptedGit, vcs};
+
+const IN_REPO: [&str; 2] = ["rev-parse", "--git-dir"];
+
+fn rev(name: &str) -> Rev {
+    Rev::new(name).unwrap()
+}
+
+fn ls_tree_long(path: &str) -> Vec<&str> {
+    vec![
+        "ls-tree",
+        "-z",
+        "--long",
+        "--end-of-options",
+        "c1",
+        "--",
+        path,
+    ]
+}
+
+#[test]
+fn a_regular_file_in_a_commit_is_its_size_and_blob_and_anything_else_none() {
+    let git = Arc::new(
+        ScriptedGit::new()
+            .answers(&ls_tree_long("a.md"), "100644 blob b1      42\ta.md\0")
+            .answers(&ls_tree_long("run.sh"), "100755 blob b2       7\trun.sh\0")
+            .answers(&ls_tree_long("link"), "120000 blob b3       4\tlink\0")
+            .answers(&ls_tree_long("lib"), "160000 commit s1       -\tlib\0")
+            .answers(
+                &ls_tree_long("other"),
+                "100644 blob b4       1\tother-name\0",
+            )
+            .answers(&ls_tree_long("empty"), "")
+            .fails(&ls_tree_long("bad"), 128, "fatal: not a tree"),
+    );
+    let vcs = vcs(&git);
+    assert_eq!(vcs.blob_in(&rev("c1"), "a.md"), Some((42, "b1".into())));
+    assert_eq!(vcs.blob_in(&rev("c1"), "run.sh"), Some((7, "b2".into())));
+    for none in ["link", "lib", "other", "empty", "bad", "unscripted"] {
+        assert_eq!(vcs.blob_in(&rev("c1"), none), None, "{none}");
+    }
+}
+
+#[test]
+fn a_submodules_commit_is_its_link_in_the_tree() {
+    let args = |path: &'static str| vec!["ls-tree", "-z", "--end-of-options", "t1", "--", path];
+    let git = Arc::new(
+        ScriptedGit::new()
+            .answers(&args("lib"), "160000 commit s1\tlib\0")
+            .answers(&args("a.md"), "100644 blob b1\ta.md\0")
+            .fails(&args("bad"), 128, ""),
+    );
+    let vcs = vcs(&git);
+    assert_eq!(vcs.gitlink_in(&rev("t1"), "lib").as_deref(), Some("s1"));
+    assert_eq!(vcs.gitlink_in(&rev("t1"), "a.md"), None);
+    assert_eq!(vcs.gitlink_in(&rev("t1"), "bad"), None);
+    assert_eq!(vcs.gitlink_in(&rev("t1"), "none"), None);
+}
+
+#[test]
+fn a_blobs_bytes_are_gits_and_a_missing_one_not_found() {
+    let git = Arc::new(
+        ScriptedGit::new()
+            .answers(&["cat-file", "blob", "--end-of-options", "b1"], "bytes")
+            .fails(
+                &["cat-file", "blob", "--end-of-options", "b2"],
+                128,
+                "fatal",
+            ),
+    );
+    let vcs = vcs(&git);
+    assert_eq!(vcs.blob_bytes(&rev("b1")).unwrap(), b"bytes");
+    assert_eq!(
+        vcs.blob_bytes(&rev("b2")).unwrap_err().to_string(),
+        "b2: no such blob"
+    );
+    assert_eq!(
+        vcs.blob_bytes(&rev("b3")).unwrap_err().to_string(),
+        "git isn't available"
+    );
+}
+
+#[test]
+fn a_file_is_ignored_unless_git_says_it_isnt_and_never_outside_a_repository() {
+    let check = |file: &'static str| vec!["check-ignore", "-q", "--", file];
+    let git = Arc::new(
+        ScriptedGit::new()
+            .answers(&IN_REPO, ".git")
+            .fails(&check("kept.md"), 1, "")
+            .answers(&check("build.log"), "")
+            .fails(&check("odd.md"), 128, "fatal"),
+    );
+    let vcs = vcs(&git);
+    assert!(!vcs.ignored("kept.md"));
+    assert!(vcs.ignored("build.log"));
+    assert!(vcs.ignored("odd.md"), "an error counts as ignored");
+    assert!(vcs.ignored("unscripted.md"), "git not answering too");
+    let outside = Arc::new(ScriptedGit::new());
+    assert!(!crate::git::test_support::vcs(&outside).ignored("any.md"));
+}
+
+#[test]
+fn whether_any_of_a_burst_is_not_ignored_is_asked_once_and_fails_open() {
+    let args = ["check-ignore", "--stdin", "-z"];
+    let names = ["a.log".to_string(), "b.md".to_string()];
+    let some = Arc::new(
+        ScriptedGit::new()
+            .answers(&IN_REPO, ".git")
+            .answers(&args, "a.log\0"),
+    );
+    assert!(vcs(&some).any_not_ignored(&names), "b.md isn't ignored");
+    assert_eq!(
+        some.asked().last().unwrap().input.as_deref(),
+        Some(&b"a.log\0b.md\0"[..])
+    );
+    let all = Arc::new(
+        ScriptedGit::new()
+            .answers(&IN_REPO, ".git")
+            .answers(&args, "a.log\0b.md\0"),
+    );
+    assert!(!vcs(&all).any_not_ignored(&names));
+    let none = Arc::new(
+        ScriptedGit::new()
+            .answers(&IN_REPO, ".git")
+            .fails(&args, 1, ""),
+    );
+    assert!(vcs(&none).any_not_ignored(&names), "none is ignored");
+    let silent = Arc::new(ScriptedGit::new().answers(&IN_REPO, ".git"));
+    assert!(
+        vcs(&silent).any_not_ignored(&names),
+        "git couldn't say: the burst counts"
+    );
+    assert!(!vcs(&silent).any_not_ignored(&[]));
+    let outside = Arc::new(ScriptedGit::new());
+    assert!(
+        vcs(&outside).any_not_ignored(&names),
+        "outside a repository every file counts"
+    );
+}
+
+#[test]
+fn the_working_state_is_head_and_each_change_outside_the_task_folder() {
+    let status = ["status", "--porcelain", "-z", "--untracked-files=all"];
+    let listed = " M a.md\0R  new.md\0old.md\0?? .agentic-task-manager/tasks.json\0?? é.md\0x\0";
+    let git = Arc::new(
+        ScriptedGit::new()
+            .answers(&["rev-parse", "--verify", "-q", "HEAD"], "c1\n")
+            .answers(&status, listed),
+    );
+    assert_eq!(
+        vcs(&git).working_state().unwrap(),
+        "c1\n M a.md\t\nR  new.md\0old.md\t\n?? é.md\t"
+    );
+    let failing = Arc::new(ScriptedGit::new().fails(&status, 128, ""));
+    assert_eq!(vcs(&failing).working_state(), None);
+    // No commit yet: an empty head
+    let fresh = Arc::new(ScriptedGit::new().answers(&status, ""));
+    assert_eq!(vcs(&fresh).working_state().as_deref(), Some(""));
+}
+
+#[test]
+fn whether_git_tracks_a_file_and_none_outside_a_repository() {
+    let git = Arc::new(ScriptedGit::new().answers(&IN_REPO, ".git").answers(
+        &[
+            "--literal-pathspecs",
+            "ls-files",
+            "--error-unmatch",
+            "--",
+            "a.md",
+        ],
+        "a.md",
+    ));
+    let vcs = vcs(&git);
+    assert_eq!(vcs.tracked("a.md"), Some(true));
+    assert_eq!(vcs.tracked("new.md"), Some(false));
+    assert_eq!(
+        crate::git::test_support::vcs(&Arc::new(ScriptedGit::new())).tracked("a.md"),
+        None
+    );
+    assert_eq!(vcs.submodule_of("a.md"), None, "not in a submodule");
+}
+
+#[test]
+fn the_listing_is_the_tracked_files_once_the_submodules_and_the_untracked_not_ignored() {
+    let tracked = "100644 b1 0\ta.md\x00100644 b2 1\tc.md\x00100644 b3 2\tc.md\x00160000 s1 0\tlib\0";
+    let untracked = "n.md\0nested-repo/\0";
+    let git = Arc::new(
+        ScriptedGit::new()
+            .answers(&IN_REPO, ".git")
+            .answers(
+                &["--literal-pathspecs", "ls-files", "-z", "--stage"],
+                tracked,
+            )
+            .answers(
+                &[
+                    "--literal-pathspecs",
+                    "ls-files",
+                    "-z",
+                    "--others",
+                    "--exclude-standard",
+                ],
+                untracked,
+            ),
+    );
+    let listing = vcs(&git).listed_files().unwrap();
+    let files: Vec<(&str, bool)> = listing
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), f.tracked))
+        .collect();
+    assert_eq!(files, [("a.md", true), ("c.md", true), ("n.md", false)]);
+    assert_eq!(listing.submodules.len(), 1);
+    assert_eq!(
+        (
+            listing.submodules[0].path.as_str(),
+            listing.submodules[0].checked_out
+        ),
+        ("lib", false)
+    );
+    let failing = Arc::new(ScriptedGit::new().answers(&IN_REPO, ".git").answers_with(
+        &["--literal-pathspecs", "ls-files", "-z", "--stage"],
+        GitAnswer {
+            code: Some(128),
+            ..GitAnswer::default()
+        },
+    ));
+    assert_eq!(vcs(&failing).listed_files(), None);
+    assert_eq!(
+        vcs(&Arc::new(ScriptedGit::new())).listed_files(),
+        None,
+        "outside a repository"
+    );
+}
+
+#[test]
+fn a_file_not_on_the_disk_isnt_one_atm_reads() {
+    let vcs = vcs(&Arc::new(ScriptedGit::new()));
+    assert_eq!(vcs.file_stamp("a.md"), None);
+    assert_eq!(
+        vcs.read_file("a.md").unwrap_err().to_string(),
+        "a.md: no such file"
+    );
+    assert_eq!(vcs.read_file_start("a.md", 10), None);
+}

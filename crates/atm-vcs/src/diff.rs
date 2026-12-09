@@ -3,9 +3,7 @@
 //! rebuilt from its base and its diff, so two rounds compare without snapshots. Everything that needs an index uses a
 //! temporary one (`GIT_INDEX_FILE`): the user's index and working tree are never touched.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use atm_common::py::strip;
 use atm_common::{Error, Result};
@@ -67,50 +65,6 @@ const DIFF: [&str; 5] = [
 ];
 
 impl GitVcs {
-    /// Run git with `env` set and `stdin` fed; its output (unstripped), or git's message as the error.
-    fn git_with(
-        &self,
-        args: &[&str],
-        env: &[(&str, &Path)],
-        stdin: Option<&[u8]>,
-    ) -> Result<String> {
-        let mut command = Command::new("git");
-        command
-            .args(args)
-            .current_dir(&self.root)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .stdin(if stdin.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            });
-        for (name, value) in env {
-            command.env(name, value);
-        }
-        let mut child = command
-            .spawn()
-            .map_err(|e| Error::failed(format!("git isn't available: {e}")))?;
-        if let (Some(input), Some(mut pipe)) = (stdin, child.stdin.take()) {
-            pipe.write_all(input)
-                .map_err(|e| Error::failed(format!("git {}: {e}", args.join(" "))))?;
-        }
-        let output = child
-            .wait_with_output()
-            .map_err(|e| Error::failed(format!("git {}: {e}", args.join(" "))))?;
-        if !output.status.success() {
-            let command = args
-                .iter()
-                .find(|a| !a.starts_with('-') && **a != "core.quotepath=off");
-            return Err(Error::failed(format!(
-                "git {} failed: {}",
-                command.copied().unwrap_or_default(),
-                strip(&String::from_utf8_lossy(&output.stderr))
-            )));
-        }
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-    }
-
     /// A revision as the commit's SHA: what reaches git as a diff's end (a [`Rev`] is never a name git could read as
     /// an option, whoever wrote it: the browser's write routes, ATM-572; a round's files, ATM-659).
     ///

@@ -1,0 +1,191 @@
+//! Committing with a scripted git: the paths named checked (the whole tree, outside, a folder, a file git doesn't
+//! know), the changes under a folder read from `git status`, and a commit's steps.
+
+use std::sync::Arc;
+
+use crate::GitVcs;
+use crate::git::GitCommands;
+use crate::git::test_support::{ScriptedGit, vcs};
+
+const LITERAL: &str = "--literal-pathspecs";
+
+fn known(file: &str) -> Vec<&str> {
+    vec![LITERAL, "ls-files", "--error-unmatch", "--", file]
+}
+
+fn status(folder: &str) -> Vec<&str> {
+    vec![
+        LITERAL,
+        "status",
+        "--porcelain",
+        "-z",
+        "--untracked-files=all",
+        "--",
+        folder,
+    ]
+}
+
+#[test]
+fn a_name_that_would_stage_the_whole_tree_or_is_outside_is_refused_before_git_is_asked() {
+    let git = Arc::new(ScriptedGit::new());
+    let vcs = vcs(&git);
+    for name in [".", "-A", "--all", "-u", ":/", "*", ":(glob)*.rs"] {
+        let refused = vcs
+            .paths(&[name.to_string()], None)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refused.contains("would stage the whole tree"),
+            "{name}: {refused}"
+        );
+    }
+    let outside = vcs.paths(&["../elsewhere.txt".into()], None).unwrap_err();
+    assert_eq!(
+        outside.to_string(),
+        "../elsewhere.txt is outside the repository"
+    );
+    assert_eq!(git.asked_args(), Vec::<Vec<String>>::new());
+}
+
+#[test]
+fn a_missing_file_is_named_only_when_git_knows_it_and_each_once() {
+    let git = Arc::new(
+        ScriptedGit::new()
+            .answers(&known("staged.txt"), "staged.txt\n")
+            .answers(&["cat-file", "-e", "HEAD:removed.txt"], ""),
+    );
+    let vcs = vcs(&git);
+    let names = ["staged.txt", "removed.txt", "staged.txt"].map(String::from);
+    assert_eq!(
+        vcs.paths(&names, None).unwrap(),
+        ["staged.txt", "removed.txt"]
+    );
+    let refused = vcs.paths(&["never.txt".into()], None).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "never.txt: no such file, and git doesn't track it"
+    );
+}
+
+#[test]
+fn a_folder_is_refused_and_a_file_there_is_named_from_where_atm_runs() {
+    let root = std::env::temp_dir().join(format!("atm-vcs-commit-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/a.rs"), "a").unwrap();
+    let root = atm_common::pathtext::canonical(&root).unwrap();
+    let git: Arc<dyn GitCommands> = Arc::new(ScriptedGit::new());
+    let vcs = GitVcs::with_git(&root, git);
+    let refused = vcs.paths(&["src".into()], None).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "src is a directory: name the files in it"
+    );
+    assert_eq!(
+        vcs.paths(&["a.rs".into()], Some(&root.join("src")))
+            .unwrap(),
+        ["src/a.rs"]
+    );
+    // --dir names a folder, never a file
+    let file = vcs.changes_under(&["src/a.rs".into()], None).unwrap_err();
+    assert_eq!(
+        file.to_string(),
+        "--dir src/a.rs is a file: name it with --file"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn the_changes_under_a_folder_are_what_git_status_lists_there_renames_with_both_names() {
+    let listed =
+        " M build/a.js\0R  build/new.js\0build/old.js\0?? build/deep/n.js\0 M buildx/no.js\0x\0";
+    let git = Arc::new(ScriptedGit::new().answers(&status("build"), listed));
+    assert_eq!(
+        vcs(&git)
+            .changes_under(&["build".into(), "build".into()], None)
+            .unwrap(),
+        [
+            "build/a.js",
+            "build/new.js",
+            "build/old.js",
+            "build/deep/n.js"
+        ]
+    );
+    let quiet = Arc::new(ScriptedGit::new().answers(&status("dist"), ""));
+    assert_eq!(
+        vcs(&quiet)
+            .changes_under(&["dist".into()], None)
+            .unwrap_err()
+            .to_string(),
+        "--dir dist: nothing changed under it"
+    );
+}
+
+#[test]
+fn the_task_folder_the_root_and_above_are_never_committed_whole() {
+    let git = Arc::new(ScriptedGit::new());
+    let vcs = vcs(&git);
+    for (name, says) in [
+        (".", "not the repository itself or above it"),
+        ("..", "not the repository itself or above it"),
+        (
+            ".agentic-task-manager",
+            "the task folder isn't committed this way",
+        ),
+        (
+            ".agentic-task-manager/reviews",
+            "the task folder isn't committed this way",
+        ),
+    ] {
+        let refused = vcs
+            .changes_under(&[name.to_string()], None)
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains(says), "{name}: {refused}");
+    }
+    assert_eq!(git.asked_args(), Vec::<Vec<String>>::new());
+}
+
+#[test]
+fn a_commit_adds_the_files_git_knows_commits_exactly_those_and_gives_its_sha() {
+    let git = Arc::new(
+        ScriptedGit::new()
+            .answers(&known("a.txt"), "a.txt\n")
+            .answers(&[LITERAL, "add", "-A", "--", "a.txt"], "")
+            .answers(
+                &[
+                    LITERAL, "commit", "-q", "-m", "Fix", "--", "a.txt", "gone.txt",
+                ],
+                "",
+            )
+            .answers(&["rev-parse", "HEAD"], "abc123\n"),
+    );
+    assert_eq!(
+        vcs(&git)
+            .commit(&["a.txt".into(), "gone.txt".into()], "Fix")
+            .unwrap(),
+        "abc123"
+    );
+    let asked = git.asked_args();
+    assert!(
+        !asked
+            .iter()
+            .any(|a| a.contains(&"add".to_string()) && a.contains(&"gone.txt".to_string())),
+        "{asked:?}"
+    );
+}
+
+#[test]
+fn a_commit_git_refuses_says_why() {
+    let git = Arc::new(ScriptedGit::new().fails(
+        &[LITERAL, "commit", "-q", "-m", "Fix", "--", "gone.txt"],
+        1,
+        "pre-commit hook: no\n",
+    ));
+    assert_eq!(
+        vcs(&git)
+            .commit(&["gone.txt".into()], "Fix")
+            .unwrap_err()
+            .to_string(),
+        "git commit failed: pre-commit hook: no"
+    );
+}

@@ -1,17 +1,14 @@
 //! The remote: the base branch, the origin's address, a file as the remote has it.
 
-use crate::{GitVcs, ask, run};
+use crate::GitVcs;
 
 impl GitVcs {
     /// The remote's default branch (`origin/HEAD`), else `main`.
     #[must_use]
     pub fn default_base(&self) -> String {
-        ask(
-            &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-            &self.root,
-        )
-        .and_then(|r| r.split_once('/').map(|(_, branch)| branch.to_string()))
-        .unwrap_or_else(|| "main".into())
+        self.ask(&["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+            .and_then(|r| r.split_once('/').map(|(_, branch)| branch.to_string()))
+            .unwrap_or_else(|| "main".into())
     }
 
     /// A file as it is on `origin/<branch>` (the remote-tracking branch, as last fetched), if git has it there: for
@@ -21,12 +18,8 @@ impl GitVcs {
         if !atm_common::ids::valid_branch(branch) || relative.starts_with('-') {
             return None;
         }
-        let output = run(
-            &["show", &format!("origin/{branch}:{relative}")],
-            &self.root,
-        )?;
+        let output = self.run(&["show", &format!("origin/{branch}:{relative}")])?;
         output
-            .status
             .success()
             .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
     }
@@ -34,6 +27,9 @@ impl GitVcs {
     /// The origin remote's address, as git has it.
     #[must_use]
     pub fn remote_url(&self) -> Option<String> {
-        ask(&["remote", "get-url", "origin"], &self.root)
+        self.ask(&["remote", "get-url", "origin"])
     }
 }
+
+#[cfg(test)]
+mod tests;

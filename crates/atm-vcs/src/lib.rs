@@ -9,6 +9,7 @@
 //! (the base branch, the origin). [`git`] runs git; [`paths`] works paths out as Python does.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use atm_common::{Error, Result};
 
@@ -18,7 +19,7 @@ pub use diff::{ChangedFile, Diff};
 mod files;
 pub use files::{ListedFile, ListedSubmodule, Listing};
 mod git;
-use git::{ask, run, run_fed, step};
+use git::{GitCommands, SystemGit};
 #[allow(clippy::needless_lifetimes, clippy::ref_option_ref)]
 // reason: mockall's macro needs a nested reference's lifetime named, and writes `&Option<&T>` in the mock it makes
 mod handle;
@@ -65,16 +66,29 @@ pub struct GitVcs {
     /// For a submodule's repository opened from the project (ATM-583): its folder from the project's root, with a
     /// trailing `/` (`lib/`), which its diffs show paths under and its patches are applied without; else empty.
     shown: String,
+    /// The git it runs: the machine's, a scripted one in the unit tests (ATM-918)
+    git: Arc<dyn GitCommands>,
 }
 
 impl GitVcs {
-    /// The version control of the working copy at `root`.
+    /// The version control of the working copy at `root`, on the machine's git.
     #[must_use]
     pub fn new(root: &Path) -> Self {
+        Self::with_git(root, Arc::new(SystemGit))
+    }
+
+    /// The version control of the working copy at `root`, running `git`.
+    pub(crate) fn with_git(root: &Path, git: Arc<dyn GitCommands>) -> Self {
         Self {
             root: root.to_path_buf(),
             shown: String::new(),
+            git,
         }
+    }
+
+    /// The version control of another repository on this machine (a submodule's, at `root`), running the same git.
+    fn beside(&self, root: &Path) -> Self {
+        Self::with_git(root, Arc::clone(&self.git))
     }
 
     /// The repository of the submodule at `folder` (from this root, `/`-separated), its diffs showing paths as the
@@ -87,6 +101,7 @@ impl GitVcs {
         (found == folder).then(|| GitVcs {
             root: self.root.join(folder),
             shown: format!("{}{folder}/", self.shown),
+            git: Arc::clone(&self.git),
         })
     }
 
@@ -120,7 +135,7 @@ impl GitVcs {
     /// Whether the folder is in a git repository.
     #[must_use]
     pub fn in_repository(&self) -> bool {
-        ask(&["rev-parse", "--git-dir"], &self.root).is_some()
+        self.ask(&["rev-parse", "--git-dir"]).is_some()
     }
 }
 

@@ -2,53 +2,44 @@
 
 use atm_common::Result;
 
-use crate::{END_OF_OPTIONS, GitVcs, LITERAL, Rev, ask, run, step};
+use crate::{END_OF_OPTIONS, GitVcs, LITERAL, Rev};
 
 impl GitVcs {
     /// A revision's SHA, or none if there is no such commit.
     #[must_use]
     pub fn resolve(&self, rev: &Rev) -> Option<String> {
-        ask(
-            &[
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                END_OF_OPTIONS,
-                &format!("{rev}^{{commit}}"),
-            ],
-            &self.root,
-        )
+        self.ask(&[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            END_OF_OPTIONS,
+            &format!("{rev}^{{commit}}"),
+        ])
     }
 
     /// The tree a revision names (a commit's, or a tree itself, as a review's rebuilt round is), or none.
     #[must_use]
     pub fn resolve_tree(&self, rev: &Rev) -> Option<String> {
-        ask(
-            &[
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                END_OF_OPTIONS,
-                &format!("{rev}^{{tree}}"),
-            ],
-            &self.root,
-        )
+        self.ask(&[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            END_OF_OPTIONS,
+            &format!("{rev}^{{tree}}"),
+        ])
     }
 
     /// Whether the commit is an ancestor of HEAD (on the current branch).
     #[must_use]
     pub fn in_history(&self, sha: &Rev) -> bool {
-        run(
-            &[
-                "merge-base",
-                "--is-ancestor",
-                END_OF_OPTIONS,
-                sha.as_str(),
-                "HEAD",
-            ],
-            &self.root,
-        )
-        .is_some_and(|o| o.status.success())
+        self.run(&[
+            "merge-base",
+            "--is-ancestor",
+            END_OF_OPTIONS,
+            sha.as_str(),
+            "HEAD",
+        ])
+        .is_some_and(|o| o.success())
     }
 
     /// The commit's message.
@@ -56,9 +47,8 @@ impl GitVcs {
     /// # Errors
     /// When git can't read it.
     pub fn message(&self, sha: &Rev) -> Result<String> {
-        step(
+        self.step(
             &["log", "-1", "--format=%B", END_OF_OPTIONS, sha.as_str()],
-            &self.root,
             false,
         )
     }
@@ -70,7 +60,7 @@ impl GitVcs {
     /// Either isn't a commit, or git fails.
     pub fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(String, String)>> {
         let range = format!("{base}..{head}");
-        let listed = step(
+        let listed = self.step(
             &[
                 "log",
                 "--reverse",
@@ -78,7 +68,6 @@ impl GitVcs {
                 END_OF_OPTIONS,
                 range.as_str(),
             ],
-            &self.root,
             false,
         )?;
         let mut parts = listed.split('\0');
@@ -100,19 +89,16 @@ impl GitVcs {
         if relative.starts_with('-') {
             return None;
         }
-        let listed = ask(
-            &[
-                LITERAL,
-                "log",
-                "--diff-filter=A",
-                "--reverse",
-                "--format=%H",
-                "HEAD",
-                "--",
-                relative,
-            ],
-            &self.root,
-        )?;
+        let listed = self.ask(&[
+            LITERAL,
+            "log",
+            "--diff-filter=A",
+            "--reverse",
+            "--format=%H",
+            "HEAD",
+            "--",
+            relative,
+        ])?;
         listed
             .lines()
             .next()
@@ -130,3 +116,6 @@ impl GitVcs {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

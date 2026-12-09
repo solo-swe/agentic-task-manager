@@ -5,16 +5,13 @@ use std::path::Path;
 use atm_common::py::repr_str;
 use atm_common::{Error, Result};
 
-use crate::{GitVcs, LITERAL, WHOLE_TREE, ask, real_path, relative_to, step};
+use crate::{GitVcs, LITERAL, WHOLE_TREE, real_path, relative_to};
 
 impl GitVcs {
     /// Whether git knows the file (tracked, or staged).
     pub(crate) fn known(&self, relative: &str) -> bool {
-        ask(
-            &[LITERAL, "ls-files", "--error-unmatch", "--", relative],
-            &self.root,
-        )
-        .is_some()
+        self.ask(&[LITERAL, "ls-files", "--error-unmatch", "--", relative])
+            .is_some()
     }
 
     /// The files to commit, relative to the repository, from names relative to `cwd` (none: the repository).
@@ -44,7 +41,9 @@ impl GitVcs {
             // A deleted file is fine as long as git knows it: still in the index (deleted by hand) or in HEAD (`git rm`)
             if !full.exists()
                 && !self.known(&relative)
-                && ask(&["cat-file", "-e", &format!("HEAD:{relative}")], &self.root).is_none()
+                && self
+                    .ask(&["cat-file", "-e", &format!("HEAD:{relative}")])
+                    .is_none()
             {
                 return Err(Error::failed(format!(
                     "{name}: no such file, and git doesn't track it"
@@ -84,7 +83,7 @@ impl GitVcs {
                     "--dir {name} is a file: name it with --file"
                 )));
             }
-            let status = step(
+            let status = self.step(
                 &[
                     LITERAL,
                     "status",
@@ -94,7 +93,6 @@ impl GitVcs {
                     "--",
                     &relative,
                 ],
-                &self.root,
                 true,
             )?;
             let entries: Vec<&str> = status.split('\0').filter(|e| !e.is_empty()).collect();
@@ -146,11 +144,14 @@ impl GitVcs {
         if !to_add.is_empty() {
             let mut args = vec![LITERAL, "add", "-A", "--"];
             args.extend(to_add);
-            step(&args, &self.root, false)?;
+            self.step(&args, false)?;
         }
         let mut args = vec![LITERAL, "commit", "-q", "-m", message, "--"];
         args.extend(files.iter().map(String::as_str));
-        step(&args, &self.root, false)?;
-        step(&["rev-parse", "HEAD"], &self.root, false)
+        self.step(&args, false)?;
+        self.step(&["rev-parse", "HEAD"], false)
     }
 }
+
+#[cfg(test)]
+mod tests;
