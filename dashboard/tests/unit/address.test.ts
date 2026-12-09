@@ -1,6 +1,3 @@
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   ALL_ITEMS,
@@ -275,17 +272,7 @@ describe('the address (T-429)', () => {
     // The route matchers' lists are the dashboard's own
     expect(PROJECT_TABS).toEqual([...VIEWS]);
     expect(OVERVIEW_PATHS).toEqual(ADDRESS_OVERVIEW_PATHS.filter((tab) => tab !== 'projects'));
-    const routes = join(dirname(fileURLToPath(import.meta.url)), '../../src/routes');
-    for (const page of [
-      '+page.svelte',
-      'projects/+page.svelte',
-      'projects/[id]/+page.svelte',
-      'projects/[id]/[tab=view]/+page.svelte',
-      '[tab=overview]/+page.svelte',
-      'projects/[id]/reviews/[review]/+page.svelte',
-      'new/+page.svelte',
-    ])
-      expect(existsSync(join(routes, page)), page).toBe(true);
+    // Each page's route file in src/routes/: tests/checks/routes.test.ts
   });
 });
 
@@ -423,17 +410,7 @@ describe('the workspace in the address (ADR-003 §5)', () => {
     for (const path of ['/w/work', '/w/work/', '/w/work/projects', '/w/work/projects/abc/list', '/w/work/agents'])
       expect(isPagePath(path), path).toBe(true);
     for (const path of ['/w', '/w/', '/w/work/x', '/w/work/projects/a/b/c']) expect(isPagePath(path), path).toBe(false);
-    const routes = join(dirname(fileURLToPath(import.meta.url)), '../../src/routes/w/[workspace]');
-    for (const page of [
-      '+page.svelte',
-      'projects/+page.svelte',
-      'projects/[id]/+page.svelte',
-      'projects/[id]/[tab=view]/+page.svelte',
-      '[tab=overview]/+page.svelte',
-      'projects/[id]/reviews/[review]/+page.svelte',
-      'new/+page.svelte',
-    ])
-      expect(existsSync(join(routes, page)), page).toBe(true);
+    // Each page's route file under src/routes/w/[workspace]/: tests/checks/routes.test.ts
   });
 });
 
