@@ -2,6 +2,7 @@
 //! what atm-lib reads and changes inside a store's `change`, and what the store then writes. Until the code that
 //! still takes the whole task document has moved, the copy is the whole document.
 
+use atm_common::inbox::Inbox;
 use atm_common::{Error, ProjectRecord, Result, Task};
 use serde_json::{Map, Value};
 
@@ -29,49 +30,46 @@ pub struct ChangeData {
     archive_first: bool,
     deferred: Option<Error>,
     /// The inbox and its archive (docs/inbox-design.md, ATM-759), each read on first use
-    inbox: LazyDocument,
-    inbox_archive: LazyDocument,
+    inbox: InboxCopy,
+    inbox_archive: InboxCopy,
     inbox_archive_first: bool,
 }
 
-/// A document a change reads only if it asks for it, and the store writes only if it changed.
-struct LazyDocument {
-    load: Box<dyn Fn() -> Result<Value>>,
-    value: Option<Value>,
-    before: Option<Value>,
+/// A change's copy of an inbox: read only if the change asks for it, and written by the store only if it changed.
+struct InboxCopy {
+    load: Box<dyn Fn() -> Result<Inbox>>,
+    inbox: Option<Inbox>,
+    before: Option<Inbox>,
 }
 
-impl LazyDocument {
-    fn new(load: Box<dyn Fn() -> Result<Value>>) -> Self {
+impl InboxCopy {
+    fn new(load: Box<dyn Fn() -> Result<Inbox>>) -> Self {
         Self {
             load,
-            value: None,
+            inbox: None,
             before: None,
         }
     }
 
-    fn get(&mut self) -> Result<&mut Value> {
-        if self.value.is_none() {
-            let value = (self.load)()?;
-            self.before = Some(value.clone());
-            self.value = Some(value);
+    fn get(&mut self) -> Result<&mut Inbox> {
+        if self.inbox.is_none() {
+            let inbox = (self.load)()?;
+            self.before = Some(inbox.clone());
+            self.inbox = Some(inbox);
         }
-        Ok(self
-            .value
-            .as_mut()
-            .expect("the document was read just above"))
+        Ok(self.inbox.as_mut().expect("the inbox was read just above"))
     }
 
-    fn changed(&self) -> Option<&Value> {
-        self.value
+    fn changed(&self) -> Option<&Inbox> {
+        self.inbox
             .as_ref()
             .filter(|v| Some(*v) != self.before.as_ref())
     }
 }
 
 /// An empty inbox, for a store that has none (the memory store, until it is given one)
-fn no_inbox() -> Box<dyn Fn() -> Result<Value>> {
-    Box::new(|| Ok(atm_common::inbox::empty_inbox()))
+fn no_inbox() -> Box<dyn Fn() -> Result<Inbox>> {
+    Box::new(|| Ok(Inbox::empty()))
 }
 
 impl ChangeData {
@@ -97,8 +95,8 @@ impl ChangeData {
             before_store,
             archive_first: false,
             deferred: None,
-            inbox: LazyDocument::new(no_inbox()),
-            inbox_archive: LazyDocument::new(no_inbox()),
+            inbox: InboxCopy::new(no_inbox()),
+            inbox_archive: InboxCopy::new(no_inbox()),
             inbox_archive_first: false,
         }
     }
@@ -107,19 +105,19 @@ impl ChangeData {
     #[must_use]
     pub fn with_inbox(
         mut self,
-        inbox: Box<dyn Fn() -> Result<Value>>,
-        archive: Box<dyn Fn() -> Result<Value>>,
+        inbox: Box<dyn Fn() -> Result<Inbox>>,
+        archive: Box<dyn Fn() -> Result<Inbox>>,
     ) -> Self {
-        self.inbox = LazyDocument::new(inbox);
-        self.inbox_archive = LazyDocument::new(archive);
+        self.inbox = InboxCopy::new(inbox);
+        self.inbox_archive = InboxCopy::new(archive);
         self
     }
 
-    /// The inbox document (`{version, next, items}`), to read and change in place; read on first use.
+    /// The inbox, to read and change in place; read on first use.
     ///
     /// # Errors
     /// When the inbox exists but can't be read.
-    pub fn inbox(&mut self) -> Result<&mut Value> {
+    pub fn inbox(&mut self) -> Result<&mut Inbox> {
         self.inbox.get()
     }
 
@@ -127,7 +125,7 @@ impl ChangeData {
     ///
     /// # Errors
     /// When it exists but can't be read.
-    pub fn inbox_archive(&mut self) -> Result<&mut Value> {
+    pub fn inbox_archive(&mut self) -> Result<&mut Inbox> {
         self.inbox_archive.get()
     }
 
@@ -145,13 +143,13 @@ impl ChangeData {
 
     /// The inbox, when it was asked for and changed: the store writes it then, and only then.
     #[must_use]
-    pub fn changed_inbox(&self) -> Option<&Value> {
+    pub fn changed_inbox(&self) -> Option<&Inbox> {
         self.inbox.changed()
     }
 
     /// The inbox's archive, the same way.
     #[must_use]
-    pub fn changed_inbox_archive(&self) -> Option<&Value> {
+    pub fn changed_inbox_archive(&self) -> Option<&Inbox> {
         self.inbox_archive.changed()
     }
 
@@ -280,7 +278,9 @@ mod tests {
         let mut w = working().with_inbox(
             Box::new(move || {
                 counted.set(counted.get() + 1);
-                Ok(json!({"version": 1, "next": 2, "items": [{"id": "IN-1", "state": "created"}]}))
+                Inbox::from_value(
+                    json!({"version": 1, "next": 2, "items": [{"id": "IN-1", "state": "created"}]}),
+                )
             }),
             Box::new(|| Err(Error::failed("unreadable"))),
         );
@@ -290,8 +290,8 @@ mod tests {
         w.inbox().unwrap();
         assert_eq!(reads.get(), 1, "read once");
         assert!(w.changed_inbox().is_none(), "read, not changed");
-        w.inbox().unwrap()["next"] = json!(3);
-        assert_eq!(w.changed_inbox().unwrap()["next"], 3);
+        w.inbox().unwrap().set_next_number(3);
+        assert_eq!(w.changed_inbox().unwrap().next_number(), 3);
         assert!(
             w.inbox_archive().is_err(),
             "an archive that can't be read is an error"
@@ -301,7 +301,7 @@ mod tests {
         assert!(w.inbox_archive_first());
         // Without one given, an empty inbox
         let mut plain = working();
-        assert_eq!(plain.inbox().unwrap()["items"], json!([]));
+        assert_eq!(plain.inbox().unwrap(), &Inbox::empty());
     }
 
     #[test]

@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+use atm_common::inbox::Inbox;
 use atm_common::{ProjectRecord, Result, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
@@ -20,8 +21,8 @@ pub struct MemoryStore {
     listeners: Listeners,
     here: WorkLocation,
     /// The inbox and its archive (ATM-759)
-    inbox: Value,
-    inbox_archive: Value,
+    inbox: Inbox,
+    inbox_archive: Inbox,
     /// Whether it holds task data: a project's store before `atm db init` holds none, until it is created
     exists: bool,
     /// The clone's other working copies (git worktrees): each one's folder, branch and task data
@@ -112,8 +113,8 @@ impl MemoryStore {
                 worktree: None,
                 branch: None,
             },
-            inbox: atm_common::inbox::empty_inbox(),
-            inbox_archive: atm_common::inbox::empty_inbox(),
+            inbox: Inbox::empty(),
+            inbox_archive: Inbox::empty(),
             exists: true,
             copies: Vec::new(),
         })
@@ -133,7 +134,7 @@ impl MemoryStore {
 
     /// The same store with this inbox and inbox archive (ATM-759).
     #[must_use]
-    pub fn with_inbox(mut self, inbox: Value, archive: Value) -> Self {
+    pub fn with_inbox(mut self, inbox: Inbox, archive: Inbox) -> Self {
         self.inbox = inbox;
         self.inbox_archive = archive;
         self
@@ -274,7 +275,7 @@ impl Store for MemoryStore {
         (0, 0)
     }
 
-    fn inbox(&self, archived: bool) -> Result<Value> {
+    fn inbox(&self, archived: bool) -> Result<Inbox> {
         Ok(if archived {
             self.inbox_archive.clone()
         } else {

@@ -213,7 +213,7 @@ fn line(item: &Value) -> String {
         "injected" => format!(" → {}", tasks_line(item)),
         _ => String::new(),
     };
-    let replies = atm_common::inbox::replies_of(item).len();
+    let replies = replies_of(item).len();
     let open = item
         .get("open_questions")
         .and_then(Value::as_array)
@@ -238,9 +238,16 @@ fn line(item: &Value) -> String {
     )
 }
 
+/// The replies of an item as it is served, oldest first; none when it has none.
+fn replies_of(item: &Value) -> &[Value] {
+    item.get("replies")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
 /// An item's thread, a reply a block: its ID, kind, who (and from where), when, then its text indented
 fn print_thread(item: &Value) {
-    for reply in atm_common::inbox::replies_of(item) {
+    for reply in replies_of(item) {
         let kind = match (field(reply, "kind"), field(reply, "answers")) {
             ("answer", question) => format!("answer to {question}"),
             ("question", _) if reply.get("open") == Some(&json!(true)) => "question (open)".into(),
@@ -420,7 +427,7 @@ fn show(ctx: Context, cwd: &Path, item: &str, project: Option<&str>) -> Result<(
     for text in field(&item, "text").lines() {
         println!("  {text}");
     }
-    if !atm_common::inbox::replies_of(&item).is_empty() {
+    if !replies_of(&item).is_empty() {
         println!();
         print_thread(&item);
     }

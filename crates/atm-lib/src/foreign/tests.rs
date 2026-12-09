@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use atm_common::TASK_DIR;
+use atm_common::inbox::Inbox;
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
@@ -237,8 +238,8 @@ fn an_inbox_item_s_task_in_another_project_is_read_as_that_project_has_it() {
     let store = MemoryStore::new(Vec::new(), Vec::new(), &meta)
         .unwrap()
         .with_inbox(
-            json!({"version": 1, "next": 2, "items": [item]}),
-            atm_common::inbox::empty_inbox(),
+            Inbox::from_value(json!({"version": 1, "next": 2, "items": [item]})).unwrap(),
+            Inbox::empty(),
         );
     let a = Project::new(Box::new(store));
     let states = |a: &Project| crate::inbox::show(a, "IN-1").unwrap()["task_states"].clone();

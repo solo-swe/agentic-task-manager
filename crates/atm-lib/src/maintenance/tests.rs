@@ -170,7 +170,8 @@ fn a_task_file_is_merged_task_by_task_asking_the_base_branch_once() {
 #[test]
 fn the_inbox_is_merged_item_by_item_an_empty_version_being_an_empty_inbox() {
     let dir = TestDir::new();
-    let empty = atm_common::inbox::empty_inbox().to_string();
+    let empty_inbox = atm_common::inbox::Inbox::empty().to_value();
+    let empty = empty_inbox.to_string();
     let [base, ours, theirs] = versions(&dir, "", &empty, &empty);
     let conflicts = merge_versions_on(
         &base,
@@ -182,7 +183,7 @@ fn the_inbox_is_merged_item_by_item_an_empty_version_being_an_empty_inbox() {
     .unwrap();
     assert_eq!(conflicts, Vec::<String>::new());
     let merged: Value = serde_json::from_str(&fs::read_to_string(&ours).unwrap()).unwrap();
-    assert_eq!(merged, atm_common::inbox::empty_inbox());
+    assert_eq!(merged, empty_inbox);
     // A version that isn't JSON is refused, naming it
     fs::write(&theirs, "not json").unwrap();
     let refused = merge_versions_on(

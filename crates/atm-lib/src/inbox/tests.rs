@@ -30,18 +30,23 @@ fn project_with(inbox: Value, archive: Value, actor: &str) -> Project {
         &serde_json::Map::new(),
     )
     .unwrap()
-    .with_inbox(inbox, archive);
+    .with_inbox(read(inbox), read(archive));
     Project::new(Box::new(store))
         .with_actor(Some(actor.to_string()))
         .with_clock(Arc::new(FixedClock::at(NOW)))
 }
 
+/// The inbox a stored value is
+fn read(stored: Value) -> Inbox {
+    Inbox::from_value(stored).expect("an inbox")
+}
+
+fn empty_inbox() -> Value {
+    Inbox::empty().to_value()
+}
+
 fn empty(actor: &str) -> Project {
-    project_with(
-        atm_common::inbox::empty_inbox(),
-        atm_common::inbox::empty_inbox(),
-        actor,
-    )
+    project_with(empty_inbox(), empty_inbox(), actor)
 }
 
 /// The same project, now worked on by `actor`
@@ -87,7 +92,7 @@ fn a_person_adds_an_item_numbered_after_the_last_open_with_who_and_when() {
     assert_eq!(add(&mut p, "Another", None).unwrap()["id"], "IN-2");
     // Its own project's: no origin
     assert!(first.get("from_project").is_none());
-    let stored = p.store().inbox(false).unwrap();
+    let stored = p.store().inbox(false).unwrap().to_value();
     assert_eq!(stored["next"], 3);
     assert_eq!(stored["version"], 1);
 }
@@ -104,10 +109,7 @@ fn items_are_named_with_the_projects_key_and_found_by_either_name() {
         &meta,
     )
     .unwrap()
-    .with_inbox(
-        atm_common::inbox::empty_inbox(),
-        atm_common::inbox::empty_inbox(),
-    );
+    .with_inbox(Inbox::empty(), Inbox::empty());
     let mut p = Project::new(Box::new(store)).with_actor(Some(PERSON.to_string()));
     let added = add(&mut p, "An idea", None).unwrap();
     assert_eq!(
@@ -115,7 +117,7 @@ fn items_are_named_with_the_projects_key_and_found_by_either_name() {
         (&json!("IN-1"), &json!("ATM-IN-1"))
     );
     assert!(
-        p.store().inbox(false).unwrap()["items"][0]
+        p.store().inbox(false).unwrap().to_value()["items"][0]
             .get("key")
             .is_none()
     );
@@ -166,7 +168,7 @@ fn an_agent_can_t_add_to_the_inbox() {
     assert!(matches!(error, Error::Refused(_)), "{error}");
     assert!(error.to_string().contains(AGENT));
     assert_eq!(
-        p.store().inbox(false).unwrap()["items"],
+        p.store().inbox(false).unwrap().to_value()["items"],
         json!([]),
         "nothing added"
     );
@@ -184,9 +186,9 @@ fn an_agent_of_another_project_adds_an_item_with_its_origin() {
     assert_eq!(item["from_project"], "LFB");
     assert_eq!(item["text"], "A finding in your API\nDetails.");
     // Kept as given out, but for its name, which is derived (ATM-831)
-    let stored = p.store().inbox(false).unwrap()["items"][0].clone();
-    assert!(stored.get("key").is_none());
-    assert_eq!(keyed(None, stored), item);
+    let stored = p.store().inbox(false).unwrap();
+    assert!(stored.to_value()["items"][0].get("key").is_none());
+    assert_eq!(stored.items()[0].named(None), item);
     // A person of another project too, recorded the same way
     let mut q = empty(PERSON);
     let by_person = add(&mut q, "Seen from elsewhere", Some("LFB")).unwrap();
@@ -200,7 +202,7 @@ fn an_agent_of_another_project_adds_an_item_with_its_origin() {
         Err(Error::Invalid(_))
     ));
     assert_eq!(
-        p.store().inbox(false).unwrap()["items"]
+        p.store().inbox(false).unwrap().to_value()["items"]
             .as_array()
             .unwrap()
             .len(),
@@ -260,7 +262,7 @@ fn a_person_edits_an_open_item_and_no_one_edits_a_decided_one() {
             item("IN-1", "created", None),
             item("IN-2", "discarded", Some("2026-11-24T10:00:00Z")),
         ]),
-        atm_common::inbox::empty_inbox(),
+        empty_inbox(),
         PERSON,
     );
     let edited = edit(&mut p, "in-1", "Better words").unwrap();
@@ -283,7 +285,7 @@ fn a_person_edits_an_open_item_and_no_one_edits_a_decided_one() {
 fn a_discard_needs_a_reason_and_an_open_item_by_anyone() {
     let mut p = project_with(
         inbox(&[item("IN-1", "created", None), item("IN-2", "created", None)]),
-        atm_common::inbox::empty_inbox(),
+        empty_inbox(),
         AGENT,
     );
     assert!(matches!(
@@ -306,7 +308,7 @@ fn a_discard_needs_a_reason_and_an_open_item_by_anyone() {
 fn a_person_restores_a_discarded_item_which_forgets_its_reason() {
     let mut p = project_with(
         inbox(&[item("IN-1", "created", None)]),
-        atm_common::inbox::empty_inbox(),
+        empty_inbox(),
         PERSON,
     );
     discard(&mut p, "IN-1", "not now").unwrap();
@@ -339,7 +341,7 @@ fn a_decision_discards_with_its_reason_or_restores_without_one() {
     };
     let mut p = project_with(
         inbox(&[item("IN-1", "created", None)]),
-        atm_common::inbox::empty_inbox(),
+        empty_inbox(),
         PERSON,
     );
     for wrong in [
@@ -417,7 +419,7 @@ fn a_listing_is_named_by_its_state_the_open_ones_without_one() {
 fn an_injection_links_the_item_and_its_tasks_both_ways_and_is_final() {
     let mut p = project_with(
         inbox(&[item("IN-1", "created", None)]),
-        atm_common::inbox::empty_inbox(),
+        empty_inbox(),
         AGENT,
     );
     let injected = inject(
@@ -463,7 +465,7 @@ fn an_injection_links_the_item_and_its_tasks_both_ways_and_is_final() {
 fn a_task_made_from_two_items_names_both() {
     let mut p = project_with(
         inbox(&[item("IN-1", "created", None), item("IN-2", "created", None)]),
-        atm_common::inbox::empty_inbox(),
+        empty_inbox(),
         PERSON,
     );
     inject(&mut p, "IN-1", &["T-1".into()], None).unwrap();
@@ -478,7 +480,7 @@ fn a_task_made_from_two_items_names_both() {
 fn an_injection_names_working_tasks_that_exist_and_at_least_one() {
     let mut p = project_with(
         inbox(&[item("IN-1", "created", None)]),
-        atm_common::inbox::empty_inbox(),
+        empty_inbox(),
         PERSON,
     );
     assert!(matches!(
@@ -568,8 +570,8 @@ fn an_injected_item_is_read_with_what_its_tasks_are_now() {
     )
     .unwrap()
     .with_inbox(
-        inbox(&[injected, item("IN-2", "created", None)]),
-        atm_common::inbox::empty_inbox(),
+        read(inbox(&[injected, item("IN-2", "created", None)])),
+        Inbox::empty(),
     );
     let p = Project::new(Box::new(store)).with_actor(Some(AGENT.to_string()));
     let shown = show(&p, "IN-1").unwrap();
@@ -617,7 +619,7 @@ fn the_items_one_added_are_those_by_it_from_its_project_with_the_counts_kept() {
             from("IN-4", PERSON, None),
             from("IN-5", AGENT, Some("LFB")),
         ]),
-        atm_common::inbox::empty_inbox(),
+        empty_inbox(),
         PERSON,
     );
     let all = || list(&p, Listing::All, false).unwrap();
@@ -649,7 +651,7 @@ fn archiving_moves_decided_items_older_than_the_days_kept_never_open_ones() {
             // Decided seven days before now to the second: kept, as the tasks' archive keeps them
             item("IN-5", "discarded", Some(&format_iso(NOW - 7 * 86_400 + 1))),
         ]),
-        atm_common::inbox::empty_inbox(),
+        empty_inbox(),
         PERSON,
     );
     assert_eq!(archive(&mut p, Some(7.0)).unwrap(), ["IN-2", "IN-3"]);
@@ -671,7 +673,7 @@ fn archiving_moves_decided_items_older_than_the_days_kept_never_open_ones() {
 #[test]
 fn unarchiving_brings_items_back_as_they_were_and_refuses_one_the_archive_doesn_t_hold() {
     let mut p = project_with(
-        atm_common::inbox::empty_inbox(),
+        empty_inbox(),
         inbox(&[
             item("IN-2", "discarded", Some("2020-01-01T00:00:00Z")),
             item("IN-3", "injected", Some("2020-01-01T00:00:00Z")),
@@ -691,7 +693,7 @@ fn unarchiving_brings_items_back_as_they_were_and_refuses_one_the_archive_doesn_
     assert_eq!(show(&p, "IN-2").unwrap()["state"], "discarded");
     assert_eq!(ids(&list(&p, Listing::All, false).unwrap()), ["IN-2"]);
     // Past IN-3, still in the archive
-    assert_eq!(p.store().inbox(false).unwrap()["next"], 4);
+    assert_eq!(p.store().inbox(false).unwrap().to_value()["next"], 4);
     // The next item is numbered past both
     assert_eq!(add(&mut p, "new", None).unwrap()["id"], "IN-4");
 }
@@ -740,7 +742,7 @@ fn one_item(state: &str, by: &str, from: Option<&str>, actor: &str) -> Project {
     if let Some(from) = from {
         it["from_project"] = json!(from);
     }
-    project_with(inbox(&[it]), atm_common::inbox::empty_inbox(), actor)
+    project_with(inbox(&[it]), empty_inbox(), actor)
 }
 
 #[test]
@@ -790,7 +792,7 @@ fn a_thread_note_question_answer_numbered_and_its_open_questions_derived() {
     assert_eq!(shown["waiting_on_requester"], false);
     assert_eq!(shown["replies"][1]["open"], false);
     // Stored without what is derived
-    let stored = items(&requester.store().inbox(false).unwrap())[0].clone();
+    let stored = requester.store().inbox(false).unwrap().items()[0].to_value();
     assert!(stored.get("open_questions").is_none() && stored["replies"][1].get("open").is_none());
     assert_eq!(listed_open(&requester), ["IN-1"]);
 }
@@ -977,10 +979,14 @@ fn who_may_reply_and_when_as_the_design_says() {
 
 /// The project's one item moved to `state`, as a decision would leave it
 fn set_state(p: &mut Project, state: &str) {
+    const AT: &str = "2026-11-24T10:00:00Z";
     p.change(|work| {
-        let inbox = work.inbox()?;
-        inbox["items"][0]["state"] = json!(state);
-        inbox["items"][0]["decided_at"] = json!("2026-11-24T10:00:00Z");
+        let item = work.inbox()?.item_mut(1).expect("the one item");
+        match state {
+            "discarded" => item.discard("no", PERSON, AT),
+            "injected" => item.inject(&["T-1".to_string()], PERSON, AT),
+            other => panic!("no decision leaves an item {other}"),
+        }
         Ok(())
     })
     .unwrap();
@@ -1105,7 +1111,7 @@ fn questions_waiting_counts_this_projects_own_open_items_with_an_open_question()
             with_question("IN-4", "created", Some("LFB"), false),
             item("IN-5", "created", None),
         ]),
-        atm_common::inbox::empty_inbox(),
+        empty_inbox(),
         PERSON,
     );
     assert_eq!(questions_waiting(&p).unwrap(), 1, "IN-1 only");
@@ -1131,7 +1137,7 @@ fn asked_in_lists_the_items_this_project_left_there_with_a_question_waiting_on_i
         }
         it
     };
-    let there = inbox(&[
+    let there = read(inbox(&[
         asking("IN-1", Some("LFB"), "created", false),
         asking("IN-2", Some("lfb"), "created", false),
         asking("IN-3", Some("LFB"), "created", true),
@@ -1139,7 +1145,7 @@ fn asked_in_lists_the_items_this_project_left_there_with_a_question_waiting_on_i
         asking("IN-5", Some("OTHER"), "created", false),
         asking("IN-6", None, "created", false),
         item("IN-7", "created", None),
-    ]);
+    ]));
     let asked = asked_in("LFB", ("abcd1234", "ATM"), Some("ATM"), &there);
     // Waiting on LFB: open, from LFB (any case), its question unanswered
     assert_eq!(
@@ -1161,7 +1167,7 @@ fn asked_in_lists_the_items_this_project_left_there_with_a_question_waiting_on_i
         Vec::<Value>::new()
     );
     assert_eq!(
-        asked_in("LFB", ("x", "X"), None, &atm_common::inbox::empty_inbox()),
+        asked_in("LFB", ("x", "X"), None, &Inbox::empty()),
         Vec::<Value>::new()
     );
 }

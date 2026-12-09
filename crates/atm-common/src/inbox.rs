@@ -1,11 +1,16 @@
 //! The inbox's data (docs/inbox-design.md §2, ATM-759): a project's raw input, `IN-<n>` items in
 //! `.agentic-task-manager/inbox.json`, each `created`, `discarded` (with a reason) or `injected` (with the tasks made
-//! from it). What no store or rule needs: the files' names, the shape of an ID, the limits, the states. The rules
-//! (who may move an item, from which state) are atm-lib's `inbox`; the files, atm-db's.
-
-use serde_json::{Value, json};
+//! from it). The inbox itself ([`Inbox`]) and its items ([`InboxItem`]), read and changed by what they are; and what
+//! no store or rule needs: the files' names, the shape of an ID, the limits, the states. The rules (who may move an
+//! item, from which state) are atm-lib's `inbox`; the files, atm-db's.
 
 use crate::{Error, Result};
+
+mod item;
+mod record;
+
+pub use item::{InboxItem, NewReply};
+pub use record::Inbox;
 
 /// The inbox's file, in the task folder.
 pub const INBOX_FILE: &str = "inbox.json";
@@ -74,49 +79,6 @@ pub fn reply_number(id: &str) -> Option<u64> {
     rest.parse().ok()
 }
 
-/// An item's replies, oldest first; none when it has none (or they aren't a list).
-#[must_use]
-pub fn replies_of(item: &Value) -> &[Value] {
-    item.get("replies")
-        .and_then(Value::as_array)
-        .map_or(&[], Vec::as_slice)
-}
-
-/// The next reply number of an item: one past its highest.
-#[must_use]
-pub fn next_reply_number(item: &Value) -> u64 {
-    replies_of(item)
-        .iter()
-        .filter_map(|r| r.get("id").and_then(Value::as_str).and_then(reply_number))
-        .max()
-        .map_or(1, |n| n + 1)
-}
-
-/// The IDs of an item's questions no answer names yet, oldest first (derived: nothing is stored for it).
-#[must_use]
-pub fn open_questions(item: &Value) -> Vec<String> {
-    let replies = replies_of(item);
-    let answered = |id: &str| {
-        replies.iter().any(|r| {
-            r.get("kind").and_then(Value::as_str) == Some(ReplyKind::Answer.as_str())
-                && r.get("answers").and_then(Value::as_str) == Some(id)
-        })
-    };
-    replies
-        .iter()
-        .filter(|r| r.get("kind").and_then(Value::as_str) == Some(ReplyKind::Question.as_str()))
-        .filter_map(|r| r.get("id").and_then(Value::as_str))
-        .filter(|id| !answered(id))
-        .map(String::from)
-        .collect()
-}
-
-/// Whether an item waits on its requester: open (created), with a question no answer names yet.
-#[must_use]
-pub fn waits_on_requester(item: &Value) -> bool {
-    state_of(item) == Some(InboxState::Created) && !open_questions(item).is_empty()
-}
-
 /// A reply's body, trimmed, or why it can't be one: empty, or longer than [`MAX_TEXT`] characters.
 ///
 /// # Errors
@@ -175,14 +137,6 @@ impl InboxState {
     }
 }
 
-/// An item's state, read from it; an unknown one is none.
-#[must_use]
-pub fn state_of(item: &Value) -> Option<InboxState> {
-    item.get("state")
-        .and_then(Value::as_str)
-        .and_then(InboxState::parse)
-}
-
 /// The ID of item number `n`: `IN-12`.
 #[must_use]
 pub fn item_id(n: u64) -> String {
@@ -229,65 +183,6 @@ pub fn item_reference(reference: &str) -> Option<(Option<&str>, u64)> {
         return None;
     }
     item_number(&reference[split + 1..]).map(|n| (Some(key), n))
-}
-
-/// An inbox with nothing in it, as a file that isn't there reads.
-#[must_use]
-pub fn empty_inbox() -> Value {
-    json!({"version": INBOX_VERSION, "next": 1, "items": []})
-}
-
-/// The inbox document `value` is, or why not: an object with an `items` list, each item an object with an `IN-<n>`
-/// `id` and a known `state`, no ID twice, and a `version` atm knows (or none, the first).
-///
-/// # Errors
-/// `Invalid`, naming what is wrong.
-pub fn check_inbox(value: &Value) -> Result<()> {
-    let bad = |what: &str| Err(Error::Invalid(format!("the inbox: {what}")));
-    let Some(doc) = value.as_object() else {
-        return bad("not an object");
-    };
-    if let Some(version) = doc.get("version")
-        && version.as_u64() != Some(INBOX_VERSION)
-    {
-        return bad(&format!("version {version}, which this atm doesn't know"));
-    }
-    let Some(items) = doc.get("items").and_then(Value::as_array) else {
-        return bad("no list of items");
-    };
-    let mut seen = std::collections::HashSet::new();
-    for item in items {
-        let Some(id) = item.get("id").and_then(Value::as_str) else {
-            return bad("an item without an ID");
-        };
-        if item_number(id).is_none() {
-            return bad(&format!("{id:?} is no item ID (IN-<n>)"));
-        }
-        if !seen.insert(id.to_ascii_uppercase()) {
-            return bad(&format!("{id} twice"));
-        }
-        if state_of(item).is_none() {
-            return bad(&format!(
-                "{id}'s state isn't created, discarded or injected"
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// The next free number: the file's `next`, or past every item's (an inbox merged or edited by hand).
-#[must_use]
-pub fn next_number(doc: &Value) -> u64 {
-    let stored = doc.get("next").and_then(Value::as_u64).unwrap_or(1);
-    let past = doc
-        .get("items")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|i| i.get("id").and_then(Value::as_str).and_then(item_number))
-        .max()
-        .map_or(1, |n| n + 1);
-    stored.max(past).max(1)
 }
 
 /// An item's text, trimmed, or why it can't be one: empty, or longer than [`MAX_TEXT`] characters.
@@ -386,51 +281,6 @@ mod tests {
         assert_eq!(InboxState::parse("done"), None);
         assert!(!InboxState::Created.decided());
         assert!(InboxState::Discarded.decided() && InboxState::Injected.decided());
-        assert_eq!(
-            state_of(&json!({"state": "injected"})),
-            Some(InboxState::Injected)
-        );
-        assert_eq!(state_of(&json!({"state": "x"})), None);
-        assert_eq!(state_of(&json!({})), None);
-    }
-
-    #[test]
-    fn an_inbox_document_is_checked() {
-        assert!(check_inbox(&empty_inbox()).is_ok());
-        assert!(check_inbox(&json!({"items": [{"id": "IN-1", "state": "created"}]})).is_ok());
-        for (doc, says) in [
-            (json!([]), "not an object"),
-            (json!({"version": 2, "items": []}), "version 2"),
-            (json!({"next": 1}), "no list of items"),
-            (json!({"items": [{"state": "created"}]}), "without an ID"),
-            (
-                json!({"items": [{"id": "T-1", "state": "created"}]}),
-                "no item ID",
-            ),
-            (
-                json!({"items": [{"id": "IN-1", "state": "created"}, {"id": "in-1", "state": "created"}]}),
-                "twice",
-            ),
-            (json!({"items": [{"id": "IN-1", "state": "done"}]}), "state"),
-        ] {
-            let error = check_inbox(&doc).unwrap_err().to_string();
-            assert!(error.contains(says), "{doc}: {error}");
-        }
-    }
-
-    #[test]
-    fn the_next_number_is_past_every_item_and_the_files_own() {
-        assert_eq!(next_number(&empty_inbox()), 1);
-        assert_eq!(
-            next_number(&json!({"next": 7, "items": [{"id": "IN-3"}]})),
-            7
-        );
-        assert_eq!(
-            next_number(&json!({"next": 2, "items": [{"id": "IN-9"}]})),
-            10
-        );
-        assert_eq!(next_number(&json!({"items": []})), 1);
-        assert_eq!(next_number(&json!({"next": 0})), 1);
     }
 
     #[test]
@@ -450,37 +300,6 @@ mod tests {
         assert!(checked_body(" ").is_err());
         assert!(checked_body(&"x".repeat(MAX_TEXT)).is_ok());
         assert!(checked_body(&"x".repeat(MAX_TEXT + 1)).is_err());
-    }
-
-    #[test]
-    fn open_questions_are_those_no_answer_names_and_an_open_item_with_one_waits() {
-        let item =
-            |state: &str, replies: Value| json!({"id": "IN-1", "state": state, "replies": replies});
-        let thread = json!([
-            {"id": "r1", "kind": "question", "body": "a?"},
-            {"id": "r2", "kind": "note", "body": "n"},
-            {"id": "r3", "kind": "question", "body": "b?"},
-            {"id": "r4", "kind": "answer", "answers": "r1", "body": "a"},
-        ]);
-        let open = item("created", thread.clone());
-        assert_eq!(open_questions(&open), ["r3"]);
-        assert!(waits_on_requester(&open));
-        assert_eq!(next_reply_number(&open), 5);
-        // Decided, the question stays open but nothing waits; none asked, nothing waits
-        assert!(!waits_on_requester(&item("injected", thread)));
-        let quiet = json!({"id": "IN-2", "state": "created"});
-        assert!(open_questions(&quiet).is_empty() && !waits_on_requester(&quiet));
-        assert_eq!(next_reply_number(&quiet), 1);
-        // Two answers to one question: answered once is enough
-        let twice = item(
-            "created",
-            json!([
-                {"id": "r1", "kind": "question"},
-                {"id": "r2", "kind": "answer", "answers": "r1"},
-                {"id": "r3", "kind": "answer", "answers": "r1"},
-            ]),
-        );
-        assert_eq!(open_questions(&twice), Vec::<String>::new());
     }
 
     #[test]

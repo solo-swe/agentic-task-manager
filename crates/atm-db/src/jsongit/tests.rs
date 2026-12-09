@@ -2,6 +2,7 @@
 //! and refused whole when it can't be, the archive and the inbox written when a change moved something there, and a
 //! read error the same on every ask.
 
+use atm_common::inbox::{Inbox, InboxItem};
 use atm_common::{Error, TASK_DIR};
 use serde_json::json;
 
@@ -155,36 +156,27 @@ fn the_inbox_and_its_archive_are_written_when_a_change_changed_them() {
         !store.paths().inbox().exists(),
         "a change that didn't touch it writes none"
     );
-    assert_eq!(
-        store.inbox(false).unwrap(),
-        atm_common::inbox::empty_inbox()
-    );
+    assert_eq!(store.inbox(false).unwrap(), Inbox::empty());
     store
         .change(&mut |work| {
-            let inbox = work.inbox()?;
-            inbox["items"] = json!([{"id": "IN-1", "state": "discarded", "text": "x"}]);
-            inbox["next"] = json!(2);
+            let mut item = InboxItem::new(1, "x", "Ada", "2026-12-09T10:00:00Z", None);
+            item.discard("no", "Ada", "2026-12-09T10:00:00Z");
+            work.inbox()?.add(item);
             Ok(())
         })
         .unwrap();
-    assert_eq!(store.inbox(false).unwrap()["items"][0]["id"], "IN-1");
+    assert_eq!(store.inbox(false).unwrap().items()[0].id(), "IN-1");
     // Moved into the archive: in it, and out of the inbox
     store
         .change(&mut |work| {
-            let item = work.inbox()?["items"]
-                .as_array_mut()
-                .expect("a list")
-                .remove(0);
+            let moving = work.inbox()?.take(|_| true);
             work.moving_into_inbox_archive();
-            work.inbox_archive()?["items"]
-                .as_array_mut()
-                .expect("a list")
-                .push(item);
+            work.inbox_archive()?.take_in(moving);
             Ok(())
         })
         .unwrap();
-    assert_eq!(store.inbox(false).unwrap()["items"], json!([]));
-    assert_eq!(store.inbox(true).unwrap()["items"][0]["id"], "IN-1");
+    assert_eq!(store.inbox(false).unwrap().items(), []);
+    assert_eq!(store.inbox(true).unwrap().items()[0].id(), "IN-1");
     assert!(store.paths().inbox_archive().is_file());
 }
 

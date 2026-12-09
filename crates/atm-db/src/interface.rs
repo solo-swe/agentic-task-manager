@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use atm_common::inbox::Inbox;
 use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::{Map, Value};
 
@@ -57,14 +58,14 @@ pub trait Store {
     /// The task data's sizes in bytes: (`tasks.json`, the archive).
     fn sizes(&self) -> (u64, u64);
 
-    /// The inbox document (`{version, next, items}`, ATM-759), or its archive's with `archived`, as stored now: an
-    /// empty one when there is none. A change reads and writes it through [`ChangeData::inbox`] instead.
+    /// The inbox (ATM-759), or its archive with `archived`, as stored now: an empty one when there is none. A change
+    /// reads and writes it through [`ChangeData::inbox`] instead.
     ///
     /// # Errors
     /// When it exists but can't be read.
-    fn inbox(&self, archived: bool) -> Result<Value> {
+    fn inbox(&self, archived: bool) -> Result<Inbox> {
         let _ = archived;
-        Ok(atm_common::inbox::empty_inbox())
+        Ok(Inbox::empty())
     }
 
     /// Run `change` on the task data under the store's isolation, and write what it changed; nothing when it fails.

@@ -18,6 +18,7 @@ use std::cell::OnceCell;
 use atm_common::PathText;
 
 use atm_common::home::write_text_atomic;
+use atm_common::inbox::Inbox;
 use atm_common::py::to_json;
 use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::Value;
@@ -131,8 +132,8 @@ impl JsonGitStore {
     /// crash between the two writes leaves an item in both, never in neither; the inbox first otherwise. Once there
     /// is an inbox, atm's merge driver merges it item by item.
     fn write_inbox(&self, work: &ChangeData) -> Result<()> {
-        let write = |file: std::path::PathBuf, document: &Value| {
-            write_text_atomic(&file, &(to_json(document) + "\n"))
+        let write = |file: std::path::PathBuf, inbox: &Inbox| {
+            write_text_atomic(&file, &(to_json(&inbox.to_value()) + "\n"))
                 .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
         };
         let (inbox, archive) = (work.changed_inbox(), work.changed_inbox_archive());
@@ -187,8 +188,8 @@ impl JsonGitStore {
             Box::new(move || archive_document(&paths)),
         )
         .with_inbox(
-            Box::new(move || files::inbox_document(&inbox)),
-            Box::new(move || files::inbox_document(&inbox_archive)),
+            Box::new(move || files::stored_inbox(&inbox)),
+            Box::new(move || files::stored_inbox(&inbox_archive)),
         );
         change(&mut work)?;
         let archive = work.changed_archive().cloned();
@@ -263,8 +264,8 @@ impl Store for JsonGitStore {
         self.apply(change)
     }
 
-    fn inbox(&self, archived: bool) -> Result<Value> {
-        files::inbox_document(&if archived {
+    fn inbox(&self, archived: bool) -> Result<Inbox> {
+        files::stored_inbox(&if archived {
             self.paths.inbox_archive()
         } else {
             self.paths.inbox()

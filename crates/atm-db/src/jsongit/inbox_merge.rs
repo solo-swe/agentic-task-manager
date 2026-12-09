@@ -11,10 +11,20 @@
 //!   still names the old number). As the tasks' renumbering, it is no conflict: the merge goes on.
 //! - `next` is past every item kept.
 
-use atm_common::inbox::{
-    INBOX_VERSION, InboxState, item_id, item_number, next_number, reply_id, reply_number, state_of,
-};
+use atm_common::inbox::{INBOX_VERSION, InboxState, item_id, item_number, reply_id, reply_number};
 use serde_json::{Map, Value, json};
+
+/// The next free number of a version git handed over, which may be no inbox atm would read: its `next`, or past
+/// every item's.
+fn next_number(doc: &Value) -> u64 {
+    let stored = doc.get("next").and_then(Value::as_u64).unwrap_or(1);
+    let past = items(doc)
+        .iter()
+        .filter_map(|i| item_number(&id(i)))
+        .max()
+        .map_or(1, |n| n + 1);
+    stored.max(past).max(1)
+}
 
 fn items(doc: &Value) -> Vec<Map<String, Value>> {
     doc.get("items")
@@ -114,8 +124,7 @@ fn merged_replies(ours: &Map<String, Value>, theirs: &Map<String, Value>) -> Opt
 
 /// Which branch's version of one item is taken (its replies are both branches', [`merged_replies`])
 fn chosen(ours: &Map<String, Value>, theirs: &Map<String, Value>) -> Map<String, Value> {
-    let injected =
-        |i: &Map<String, Value>| state_of(&Value::Object(i.clone())) == Some(InboxState::Injected);
+    let injected = |i: &Map<String, Value>| text(i, "state") == InboxState::Injected.as_str();
     match (injected(ours), injected(theirs)) {
         (true, true) => {
             let mut merged = if text(theirs, "decided_at") > text(ours, "decided_at") {

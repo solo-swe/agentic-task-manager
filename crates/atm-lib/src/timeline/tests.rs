@@ -1,4 +1,5 @@
 use atm_common::Task;
+use atm_common::inbox::Inbox;
 use serde_json::{Value, json};
 
 use super::*;
@@ -167,16 +168,15 @@ fn spans(timeline: &Value) -> Vec<(String, String, String)> {
 #[test]
 fn sprints_overlapping_the_window_by_their_start_and_end_one_going_runs_to_now() {
     let sources = Sources {
-        sprints: vec![
-            json!({"id": "S1", "name": "Before", "state": "closed",
-                "start": "2026-10-01T09:00:00Z", "end": "2026-10-20T09:00:00Z"}),
-            json!({"id": "S2", "name": "Across", "state": "closed",
-                "start": "2026-10-25T09:00:00Z", "end": "2026-11-05T09:00:00Z"}),
-            json!({"id": "S3", "state": "active", "start": "2026-11-10T09:00:00Z", "due": "2026-11-24"}),
-            json!({"id": "S4", "name": "Planned", "state": "planned", "due": "2026-11-28", "release": "1.0"}),
-            json!({"id": "S5", "name": "Undated", "state": "planned"}),
-            json!({"id": "S6", "name": "Later", "state": "planned", "due": "2026-12-15"}),
-        ],
+        sprints: sprints(json!([
+            {"id": "S1", "state": "closed", "start": "2026-10-01T09:00:00Z", "end": "2026-10-20T09:00:00Z"},
+            {"id": "S2", "state": "closed", "start": "2026-10-25T09:00:00Z", "end": "2026-11-05T09:00:00Z"},
+            {"id": "S3", "state": "active", "start": "2026-11-10T09:00:00Z", "due": "2026-11-24"},
+            {"id": "S4", "state": "planned", "due": "2026-11-28", "release": "1.0"},
+            // Undated: it has no span
+            {"id": "S5", "state": "planned"},
+            {"id": "S6", "due": "2026-12-15"},
+        ])),
         ..Sources::default()
     };
     let timeline = events(&sources, november(), None);
@@ -194,26 +194,53 @@ fn sprints_overlapping_the_window_by_their_start_and_end_one_going_runs_to_now()
         ]
     );
     assert_eq!(
-        timeline["sprints"][1]["name"], "S3",
-        "named by its id without a name"
+        timeline["sprints"][1],
+        json!({
+            "id": "S3", "name": "S3", "state": "active", "start": "2026-11-10T09:00:00Z", "end": NOW,
+            "due": "2026-11-24", "release": null,
+        }),
+        "a sprint's name is its id"
     );
     assert_eq!(timeline["sprints"][2]["release"], "1.0");
+    assert_eq!(
+        timeline["sprints"][3]["state"], "planned",
+        "its state said, when the file leaves it out"
+    );
+}
+
+/// The sprints a project with these in its settings has
+fn sprints(stored: Value) -> Vec<atm_common::Sprint> {
+    let mut meta = serde_json::Map::new();
+    meta.insert("sprints".into(), stored);
+    meta.insert("releases".into(), json!([{"id": "1.0"}]));
+    atm_common::Vocabulary::of_meta(&meta)
+        .expect("sprints the vocabulary takes")
+        .sprints
+}
+
+/// The releases a project with these in its settings has
+fn releases(stored: Value) -> Vec<atm_common::Release> {
+    let mut meta = serde_json::Map::new();
+    meta.insert("releases".into(), stored);
+    atm_common::Vocabulary::of_meta(&meta)
+        .expect("releases the vocabulary takes")
+        .releases
 }
 
 #[test]
 fn a_sprint_without_a_start_runs_from_the_one_before_it_to_its_due_date() {
     let sources = Sources {
-        sprints: vec![
+        sprints: sprints(json!([
             // From before sprints kept their times: its due day alone
-            json!({"id": "Old", "state": "closed", "due": "2026-11-02"}),
-            json!({"id": "Older", "state": "closed", "due": "2026-11-06"}),
+            {"id": "Old", "state": "closed", "due": "2026-11-02"},
+            {"id": "Older", "state": "closed", "due": "2026-11-06"},
             // Closed without an end: to its due date's end
-            json!({"id": "Kept", "state": "closed", "start": "2026-11-07T09:00:00Z", "due": "2026-11-09"}),
+            {"id": "Kept", "state": "closed", "start": "2026-11-07T09:00:00Z", "due": "2026-11-09"},
             // Planned after a closed one, its due date long past now: its due day alone
-            json!({"id": "Overdue", "state": "planned", "due": "2026-11-03"}),
+            {"id": "Overdue", "state": "planned", "due": "2026-11-03"},
             // Planned after it, from now
-            json!({"id": "Next", "state": "planned", "due": "2026-11-27"}),
-        ],
+            {"id": "Next", "state": "planned", "due": "2026-11-27"},
+        ])),
         ..Sources::default()
     };
     let timeline = events(&sources, november(), None);
@@ -233,21 +260,22 @@ fn a_sprint_without_a_start_runs_from_the_one_before_it_to_its_due_date() {
 #[test]
 fn releases_made_or_planned_in_the_window() {
     let sources = Sources {
-        releases: vec![
-            json!({"id": "0.44.0", "state": "released", "released_at": "2026-11-24T09:00:00Z"}),
-            json!({"id": "0.45.0", "state": "planned", "target": "2026-11-30"}),
-            json!({"id": "0.43.0", "state": "released", "released_at": "2026-10-23T09:00:00Z"}),
-            json!({"id": "1.0", "state": "planned"}),
-        ],
+        releases: releases(json!([
+            {"id": "0.44.0", "name": "Autumn", "state": "released", "released_at": "2026-11-24T09:00:00Z"},
+            {"id": "0.45.0", "target": "2026-11-30"},
+            {"id": "0.43.0", "state": "released", "released_at": "2026-10-23T09:00:00Z"},
+            {"id": "1.0", "state": "planned"},
+        ])),
         ..Sources::default()
     };
     let timeline = events(&sources, november(), None);
     assert_eq!(
         timeline["releases"],
         json!([
-            {"id": "0.44.0", "name": "0.44.0", "state": "released", "at": "2026-11-24T09:00:00Z", "planned": false},
+            {"id": "0.44.0", "name": "Autumn", "state": "released", "at": "2026-11-24T09:00:00Z", "planned": false},
             {"id": "0.45.0", "name": "0.45.0", "state": "planned", "at": "2026-11-30T00:00:00Z", "planned": true},
-        ])
+        ]),
+        "named by its id without a name, its state said when the file leaves it out"
     );
 }
 
@@ -320,27 +348,42 @@ fn reviews_open_in_the_window_with_their_rounds_in_it_and_a_decision_when_decide
 
 #[test]
 fn inbox_items_added_and_decided_in_the_window_the_archives_too() {
-    let sources = Sources {
-        inbox: vec![
-            json!({"id": "IN-1", "state": "created", "created_at": "2026-11-03T09:00:00Z"}),
-            json!({"id": "IN-2", "state": "injected", "created_at": "2026-10-30T09:00:00Z", "decided_at": "2026-11-04T09:00:00Z"}),
-            json!({"id": "IN-3", "state": "discarded", "created_at": "2026-11-05T09:00:00Z", "decided_at": "2026-11-05T10:00:00Z"}),
-            json!({"id": "IN-4", "state": "created", "created_at": "2026-12-02T09:00:00Z"}),
-            // Restored: once decided, open again, its decision gone
-            json!({"id": "IN-5", "state": "created", "created_at": "2026-10-01T09:00:00Z"}),
-        ],
+    let items = json!([
+        {"id": "IN-1", "state": "created", "created_at": "2026-11-03T09:00:00Z"},
+        {"id": "IN-2", "state": "injected", "created_at": "2026-10-30T09:00:00Z", "decided_at": "2026-11-04T09:00:00Z"},
+        {"id": "IN-3", "state": "discarded", "created_at": "2026-11-05T09:00:00Z", "decided_at": "2026-11-05T10:00:00Z"},
+        {"id": "IN-4", "state": "created", "created_at": "2026-12-02T09:00:00Z"},
+        // Restored: once decided, open again, its decision gone
+        {"id": "IN-5", "state": "created", "created_at": "2026-10-01T09:00:00Z"},
+    ]);
+    let mut sources = Sources {
+        inbox: inbox_of(items).items().to_vec(),
         ..Sources::default()
     };
     let timeline = events(&sources, november(), None);
     assert_eq!(
         timeline["inbox"],
         json!([
-            {"at": "2026-11-03T09:00:00Z", "kind": "added", "id": "IN-1"},
-            {"at": "2026-11-04T09:00:00Z", "kind": "injected", "id": "IN-2"},
-            {"at": "2026-11-05T09:00:00Z", "kind": "added", "id": "IN-3"},
-            {"at": "2026-11-05T10:00:00Z", "kind": "discarded", "id": "IN-3"},
+            {"at": "2026-11-03T09:00:00Z", "kind": "added", "id": "IN-1", "key": "IN-1"},
+            {"at": "2026-11-04T09:00:00Z", "kind": "injected", "id": "IN-2", "key": "IN-2"},
+            {"at": "2026-11-05T09:00:00Z", "kind": "added", "id": "IN-3", "key": "IN-3"},
+            {"at": "2026-11-05T10:00:00Z", "kind": "discarded", "id": "IN-3", "key": "IN-3"},
         ])
     );
+    // In a project with a key, each is named with it (ATM-831)
+    sources.project_key = Some("ATM".into());
+    let named = events(&sources, november(), None);
+    assert_eq!(
+        (&named["inbox"][0]["id"], &named["inbox"][0]["key"]),
+        (&json!("IN-1"), &json!("ATM-IN-1"))
+    );
+}
+
+/// The inbox of these items
+fn inbox_of(items: Value) -> Inbox {
+    let mut stored = serde_json::Map::new();
+    stored.insert("items".into(), items);
+    Inbox::from_value(Value::Object(stored)).expect("an inbox")
 }
 
 #[test]
@@ -365,8 +408,8 @@ fn a_project_s_timeline_reads_its_store_the_archive_included() {
     )
     .unwrap()
     .with_inbox(
-        json!({"version": 1, "next": 2, "items": [{"id": "IN-1", "state": "created", "created_at": "2026-11-04T09:00:00Z"}]}),
-        atm_common::inbox::empty_inbox(),
+        inbox_of(json!([{"id": "IN-1", "state": "created", "created_at": "2026-11-04T09:00:00Z"}])),
+        Inbox::empty(),
     );
     let project = Project::new(Box::new(store));
     let timeline = timeline(&project, november(), None, t(NOW)).unwrap();
