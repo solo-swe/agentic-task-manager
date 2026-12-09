@@ -2,6 +2,24 @@
 
 use super::{Error, Project, Result};
 
+/// A repository's submodules, as the rules choosing a review's repository read them (ATM-918): git's
+/// ([`atm_vcs::GitVcs`]) in atm, a fake in the unit tests. Each method is [`atm_vcs::GitVcs`]'s of the same name.
+pub trait Submodules: Clone {
+    /// The folder of the submodule `dir` is in, from the repository's root; none when it is in none.
+    fn submodule_containing(&self, dir: &std::path::Path) -> Option<String>;
+    /// The submodule checked out at `folder`, a repository of its own; none when there is none there.
+    fn submodule_at(&self, folder: &str) -> Option<Self>;
+}
+
+impl Submodules for atm_vcs::GitVcs {
+    fn submodule_containing(&self, dir: &std::path::Path) -> Option<String> {
+        atm_vcs::GitVcs::submodule_containing(self, dir)
+    }
+    fn submodule_at(&self, folder: &str) -> Option<Self> {
+        atm_vcs::GitVcs::submodule_at(self, folder)
+    }
+}
+
 /// The project's git, for a review's rounds.
 ///
 /// # Errors
@@ -19,7 +37,7 @@ pub fn vcs(project: &Project) -> Result<atm_vcs::GitVcs> {
 ///
 /// # Errors
 /// `cwd` is in a submodule nested in another one: rounds are of the project's repository or a submodule of it.
-pub fn repository_here(vcs: &atm_vcs::GitVcs, cwd: &std::path::Path) -> Result<atm_vcs::GitVcs> {
+pub fn repository_here<V: Submodules>(vcs: &V, cwd: &std::path::Path) -> Result<V> {
     match vcs.submodule_containing(cwd) {
         None => Ok(vcs.clone()),
         Some(folder) => vcs.submodule_at(&folder).ok_or_else(|| {
@@ -35,7 +53,7 @@ pub fn repository_here(vcs: &atm_vcs::GitVcs, cwd: &std::path::Path) -> Result<a
 ///
 /// # Errors
 /// `Invalid` when the files are in different repositories: each repository's are a review of their own.
-pub fn repository_of_files(vcs: &atm_vcs::GitVcs, paths: &[String]) -> Result<atm_vcs::GitVcs> {
+pub fn repository_of_files<V: Submodules>(vcs: &V, paths: &[String]) -> Result<V> {
     let mut found: Option<Option<String>> = None;
     for path in paths {
         // The outermost folder on the way that is a submodule, if any
@@ -58,5 +76,95 @@ pub fn repository_of_files(vcs: &atm_vcs::GitVcs, paths: &[String]) -> Result<at
         Some(folder) => vcs
             .submodule_at(&folder)
             .ok_or_else(|| Error::failed(format!("{folder}: not a submodule here"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    /// A repository with submodules by folder (each one its own, maybe with its own), and the folder `cwd` is in
+    #[derive(Debug, Clone, Default, PartialEq)]
+    struct FakeRepository {
+        name: String,
+        submodules: Vec<(String, FakeRepository)>,
+        containing: Option<String>,
+    }
+
+    fn named(name: &str) -> FakeRepository {
+        FakeRepository {
+            name: name.into(),
+            ..FakeRepository::default()
+        }
+    }
+
+    impl Submodules for FakeRepository {
+        fn submodule_containing(&self, _: &Path) -> Option<String> {
+            self.containing.clone()
+        }
+        fn submodule_at(&self, folder: &str) -> Option<Self> {
+            self.submodules
+                .iter()
+                .find(|(f, _)| f == folder)
+                .map(|(_, s)| s.clone())
+        }
+    }
+
+    fn project_with_lib() -> FakeRepository {
+        FakeRepository {
+            submodules: vec![("lib".into(), named("lib"))],
+            ..named("project")
+        }
+    }
+
+    #[test]
+    fn a_round_made_in_a_submodule_is_of_its_repository() {
+        let project = project_with_lib();
+        assert_eq!(
+            repository_here(&project, Path::new(".")).unwrap().name,
+            "project"
+        );
+        let in_lib = FakeRepository {
+            containing: Some("lib".into()),
+            ..project_with_lib()
+        };
+        assert_eq!(
+            repository_here(&in_lib, Path::new("lib/src")).unwrap().name,
+            "lib"
+        );
+        // In a submodule of a submodule: none the project has at that folder
+        let nested = FakeRepository {
+            containing: Some("lib/inner".into()),
+            ..project_with_lib()
+        };
+        let refused = repository_here(&nested, Path::new("lib/inner")).unwrap_err();
+        assert!(matches!(refused, Error::Invalid(_)));
+        assert!(
+            refused
+                .to_string()
+                .starts_with("lib/inner is in a submodule inside another one")
+        );
+    }
+
+    #[test]
+    fn files_reviewed_whole_are_read_from_the_one_repository_they_are_all_in() {
+        let project = project_with_lib();
+        let of = |paths: &[&str]| {
+            let paths: Vec<String> = paths.iter().map(|p| (*p).to_owned()).collect();
+            repository_of_files(&project, &paths)
+        };
+        assert_eq!(of(&["a.md", "docs/b.md"]).unwrap().name, "project");
+        assert_eq!(of(&["lib/a.md", "lib/docs/b.md"]).unwrap().name, "lib");
+        assert_eq!(of(&[]).unwrap().name, "project");
+        // A folder named like it, not under it: the project's
+        assert_eq!(of(&["library/a.md"]).unwrap().name, "project");
+        let mixed = of(&["a.md", "lib/b.md"]).unwrap_err();
+        assert!(matches!(mixed, Error::Invalid(_)));
+        assert!(
+            mixed
+                .to_string()
+                .starts_with("these files are in different repositories")
+        );
     }
 }
