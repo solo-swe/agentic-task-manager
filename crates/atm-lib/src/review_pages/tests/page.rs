@@ -1,0 +1,211 @@
+//! A review's page, on the in-memory stores and a mock repository: one view of a round (its files and sides), the
+//! chains placed in it and what the reader may change, a live review's working copy as the round after the stored
+//! ones, and the stamp a live page is cached by.
+
+use std::sync::{Arc, Mutex};
+
+use atm_vcs::{ChangedFile, Diff, MockVersionControl, Vcs};
+use serde_json::{Value, json};
+
+use super::super::{live_page_stamp, review_page};
+use crate::project::Project;
+use crate::review_requests::{NewComment, add_comment};
+use crate::reviews::test_support::{
+    AGENT, HAKAN, as_actor, in_progress, new_review, project, tasks,
+};
+use crate::reviews::{ReviewRef, RoundKind, Side, Status, create};
+
+const BASE: &str = "1111111111111111111111111111111111111111";
+const TREE: &str = "4444444444444444444444444444444444444444";
+const PATCH: &str = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-a\n+b\n";
+
+/// A repository whose every tree is [`TREE`], whose diffs change `a.rs`, and whose working copy's diff is `working`
+fn repository(working: &Arc<Mutex<String>>) -> Vcs {
+    let mut git = MockVersionControl::new();
+    git.expect_in_repository().return_const(true);
+    git.expect_shown_folder().return_const(None);
+    git.expect_submodule_at().returning(|_| None);
+    git.expect_resolve()
+        .returning(|rev| Some(rev.as_str().to_owned()));
+    git.expect_tree_of().returning(|_| Ok(TREE.to_owned()));
+    git.expect_tree_after()
+        .returning(|_, _, _| Ok(TREE.to_owned()));
+    git.expect_diff_between().returning(|_, _, _, _| {
+        Ok(Diff {
+            patch: PATCH.into(),
+            files: vec![ChangedFile {
+                path: "a.rs".into(),
+                status: 'M',
+                from: None,
+                binary: false,
+            }],
+        })
+    });
+    let working = Arc::clone(working);
+    git.expect_diff_working().returning(move |_, _| {
+        Ok(Diff {
+            patch: working.lock().unwrap().clone(),
+            files: Vec::new(),
+        })
+    });
+    git.expect_working_state()
+        .returning(|| Some("clean".into()));
+    Vcs::new(Arc::new(git))
+}
+
+fn cr1() -> ReviewRef {
+    ReviewRef("CR-1".into())
+}
+
+/// CR-1, the agent's range review of T-1, open; Hakan reading it
+fn opened() -> Project {
+    let working = Arc::new(Mutex::new(String::new()));
+    let mut p = project(&tasks(&[in_progress("T-1")]), AGENT).with_vcs(repository(&working));
+    let mut range = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    range.first.kind = RoundKind::Range {
+        base: BASE.into(),
+        head: "2".repeat(40),
+    };
+    create(&mut p, range).unwrap();
+    as_actor(p, HAKAN)
+}
+
+#[test]
+fn a_page_shows_a_rounds_files_with_their_two_sides() {
+    let page = review_page(&opened(), &cr1(), None, None).unwrap();
+    assert_eq!(page["review"]["reference"], "CR-1");
+    assert_eq!(page["you"], HAKAN);
+    assert_eq!(page["rounds"].as_array().unwrap().len(), 1);
+    assert_eq!(page["branch"], Value::Null, "no folder: no branch found");
+    assert_eq!(
+        page["view"],
+        json!({
+            "round": 1, "against": null, "now": false,
+            "files": [{
+                "path": "a.rs", "old_path": "a.rs", "status": "modified", "binary": false, "submodule": null,
+                "patch": PATCH, "before": BASE, "after": TREE
+            }]
+        })
+    );
+    // What the reader may do: decide it; not add a round, the author's
+    assert_eq!(page["can"]["approve"], json!({"ok": true}));
+    assert_eq!(page["can"]["round"]["ok"], false);
+    assert_eq!(page["needs_you"], true);
+}
+
+#[test]
+fn the_chains_are_placed_in_the_view_and_each_says_whether_the_reader_may_edit_it() {
+    let hakan = opened();
+    let whole = NewComment {
+        path: None,
+        lines: None,
+        side: Side::New,
+        quote: None,
+        round: None,
+        body: "Overall fine.".into(),
+    };
+    add_comment(&hakan, &cr1(), whole).unwrap();
+    let page = review_page(&hakan, &cr1(), None, None).unwrap();
+    let chain = &page["chains"][0];
+    assert_eq!(
+        (&chain["placed"], &chain["drifted"], &chain["in_view"]),
+        (&Value::Null, &Value::Null, &json!(true))
+    );
+    assert_eq!(chain["comments"][0]["editable"], true);
+    let agent = as_actor(hakan, AGENT);
+    let page = review_page(&agent, &cr1(), None, None).unwrap();
+    assert_eq!(
+        page["chains"][0]["comments"][0]["editable"], false,
+        "another's comment"
+    );
+}
+
+#[test]
+fn a_round_against_itself_or_one_the_review_hasnt_is_refused() {
+    let hakan = opened();
+    assert_eq!(
+        review_page(&hakan, &cr1(), Some(1), Some(1))
+            .unwrap_err()
+            .to_string(),
+        "round 1 against itself: name an earlier round"
+    );
+    assert_eq!(
+        review_page(&hakan, &cr1(), Some(7), None)
+            .unwrap_err()
+            .to_string(),
+        "CR-1 has no round 7"
+    );
+    assert!(review_page(&hakan, &ReviewRef("CR-9".into()), None, None).is_err());
+}
+
+#[test]
+fn a_projects_page_outside_git_is_refused() {
+    let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
+    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    assert_eq!(
+        review_page(&p, &cr1(), None, None).unwrap_err().to_string(),
+        "reviews are of changes in git: this project isn't in a git repository"
+    );
+}
+
+/// CR-1, Hakan's live review of the agent's T-1, its checkpoint the working copy at "one"; and that working copy
+fn live() -> (Project, Arc<Mutex<String>>) {
+    let working = Arc::new(Mutex::new("one".to_owned()));
+    let mut p = project(&tasks(&[in_progress("T-1")]), HAKAN).with_vcs(repository(&working));
+    let mut opening = new_review(&["T-1"], Status::Live, Some(HAKAN));
+    opening.first.kind = RoundKind::Working { base: BASE.into() };
+    opening.first.patch = crate::reviews::Patch("one".into());
+    create(&mut p, opening).unwrap();
+    (p, working)
+}
+
+#[test]
+fn a_live_reviews_working_copy_changed_since_its_checkpoint_is_the_round_after_the_stored_ones() {
+    let (p, working) = live();
+    let unchanged = review_page(&p, &cr1(), None, None).unwrap();
+    assert_eq!(
+        (&unchanged["view"]["round"], &unchanged["view"]["now"]),
+        (&json!(1), &json!(true))
+    );
+    *working.lock().unwrap() = "two".into();
+    let changed = review_page(&p, &cr1(), None, None).unwrap();
+    assert_eq!(
+        (&changed["view"]["round"], &changed["view"]["now"]),
+        (&json!(2), &json!(true))
+    );
+    assert_eq!(
+        changed["rounds"].as_array().unwrap().len(),
+        1,
+        "the working copy isn't stored"
+    );
+    // Asked for by the number the page shows it as
+    assert_eq!(
+        review_page(&p, &cr1(), Some(2), Some(1)).unwrap()["view"]["round"],
+        2
+    );
+    // A stored round: not now
+    assert_eq!(
+        review_page(&p, &cr1(), Some(1), None).unwrap()["view"]["now"],
+        false
+    );
+}
+
+#[test]
+fn only_a_live_reviews_page_of_its_working_copy_is_stamped() {
+    let (p, _) = live();
+    let stamp = live_page_stamp(&p, &cr1(), None, None).unwrap().unwrap();
+    assert_eq!(
+        (&stamp[0], &stamp[4], &stamp[5]),
+        (&json!("live"), &json!("clean"), &json!(HAKAN))
+    );
+    assert_eq!(
+        live_page_stamp(&p, &cr1(), Some(1), None).unwrap(),
+        None,
+        "a stored round"
+    );
+    assert_eq!(
+        live_page_stamp(&opened(), &cr1(), None, None).unwrap(),
+        None,
+        "not live"
+    );
+}

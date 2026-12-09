@@ -1,6 +1,8 @@
 use super::*;
 use crate::reviews::ReviewId;
 
+mod page;
+
 fn header(status: Status, author: Option<&str>, reviewers: &[&str]) -> ReviewHeader {
     ReviewHeader {
         id: ReviewId("r".into()),
