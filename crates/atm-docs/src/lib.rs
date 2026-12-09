@@ -10,11 +10,12 @@
 use atm_common::py::splitlines;
 use atm_common::time::format_iso;
 use atm_common::{Error, Result};
-use atm_vcs::GitVcs;
 use serde_json::{Value, json};
 
 mod listing;
+mod repository;
 pub use listing::{LIST_MAX, document_title, documents_stamp, list_documents};
+pub use repository::DocumentRepository;
 
 const DOC_MAX_PATH: usize = 512;
 /// A document, code or text.
@@ -208,7 +209,7 @@ struct ViewableFile<'p> {
 
 /// The checks every read of a file passes: its path, a regular file reached through no symlink, not ignored by
 /// version control, not too large.
-fn checked<'p>(vcs: Option<&GitVcs>, path: &'p str) -> Result<ViewableFile<'p>> {
+fn checked<'p, V: DocumentRepository>(vcs: Option<&V>, path: &'p str) -> Result<ViewableFile<'p>> {
     let path = document_path(path)?;
     let Some(vcs) = vcs else {
         return Err(Error::NotFound(
@@ -248,7 +249,7 @@ fn checked<'p>(vcs: Option<&GitVcs>, path: &'p str) -> Result<ViewableFile<'p>> 
 ///
 /// # Errors
 /// As [`read_document`].
-pub fn document_stamp(vcs: Option<&GitVcs>, path: &str) -> Result<(u64, u128)> {
+pub fn document_stamp<V: DocumentRepository>(vcs: Option<&V>, path: &str) -> Result<(u64, u128)> {
     checked(vcs, path).map(|c| c.stamp)
 }
 
@@ -307,7 +308,7 @@ fn link_target(name: &str) -> String {
 ///
 /// # Errors
 /// `Invalid`, `NotFound`, `Refused` or `TooLarge`, by the checks above.
-pub fn read_document(vcs: Option<&GitVcs>, path: &str) -> Result<Value> {
+pub fn read_document<V: DocumentRepository>(vcs: Option<&V>, path: &str) -> Result<Value> {
     let found = checked(vcs, path)?;
     let vcs = vcs.ok_or_else(|| Error::NotFound("no working copy".into()))?;
     let path = found.path;
@@ -341,7 +342,11 @@ pub fn read_document(vcs: Option<&GitVcs>, path: &str) -> Result<Value> {
 /// # Errors
 /// `Invalid` for a path or revision that isn't one; `NotFound` when the commit or the file isn't there; `Refused` and
 /// `TooLarge` as [`read_document`].
-pub fn read_document_at(vcs: Option<&GitVcs>, revision: &str, path: &str) -> Result<Value> {
+pub fn read_document_at<V: DocumentRepository>(
+    vcs: Option<&V>,
+    revision: &str,
+    path: &str,
+) -> Result<Value> {
     let found = file_at(vcs, revision, path)?;
     let rendered = render(found.path, found.kind, found.detail, &found.data);
     Ok(json!({
@@ -367,8 +372,8 @@ pub fn read_document_at(vcs: Option<&GitVcs>, revision: &str, path: &str) -> Res
 ///
 /// # Errors
 /// `Refused` for any other file, as well as [`read_document_at`]'s errors.
-pub fn read_image_at(
-    vcs: Option<&GitVcs>,
+pub fn read_image_at<V: DocumentRepository>(
+    vcs: Option<&V>,
     revision: &str,
     path: &str,
 ) -> Result<(Vec<u8>, &'static str)> {
@@ -399,7 +404,11 @@ struct FileAt<'a> {
 }
 
 /// The file `path` at `revision`, after every check the reads at a revision make (see [`read_document_at`]).
-fn file_at<'a>(vcs: Option<&GitVcs>, revision: &str, path: &'a str) -> Result<FileAt<'a>> {
+fn file_at<'a, V: DocumentRepository>(
+    vcs: Option<&V>,
+    revision: &str,
+    path: &'a str,
+) -> Result<FileAt<'a>> {
     // A file a review names, at its revision: hidden ones too (ATM-598)
     let path = document_path(path)?;
     let Some(vcs) = vcs else {
@@ -412,7 +421,7 @@ fn file_at<'a>(vcs: Option<&GitVcs>, revision: &str, path: &'a str) -> Result<Fi
         .map_err(|_| Error::Invalid(format!("{revision}: not a revision")))?;
     // A commit, or a tree (a review's round rebuilt from its diff, which no commit has): the project's, or, for a file
     // in a submodule, the submodule's own (a review's round of commits made in it, ATM-583), read by its path there
-    let found = |repo: &GitVcs| {
+    let found = |repo: &V| {
         let commit = repo.resolve(&rev);
         let object = commit.clone().or_else(|| repo.resolve_tree(&rev))?;
         Some((commit, atm_vcs::Rev::object_id(&object).ok()?))
@@ -522,7 +531,10 @@ fn render(
 ///
 /// # Errors
 /// `Refused` for any other file, as well as [`read_document`]'s errors.
-pub fn read_image(vcs: Option<&GitVcs>, path: &str) -> Result<(Vec<u8>, &'static str)> {
+pub fn read_image<V: DocumentRepository>(
+    vcs: Option<&V>,
+    path: &str,
+) -> Result<(Vec<u8>, &'static str)> {
     let found = checked(vcs, path)?;
     let ("image", Some(content_type)) = (found.kind, found.detail) else {
         return Err(Error::Refused(format!(

@@ -2,6 +2,7 @@
 //! copy, with each check on the way, through git on throwaway repositories.
 
 use crate::*;
+use atm_vcs::GitVcs;
 
 /// A throwaway repository: `a.md` committed twice (`one`, then `two`), the first commit tagged `first`.
 struct Repo(std::path::PathBuf);

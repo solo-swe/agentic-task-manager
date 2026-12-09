@@ -5,10 +5,9 @@
 
 use atm_common::time::format_iso;
 use atm_common::{Error, Result};
-use atm_vcs::GitVcs;
 use serde_json::{Value, json};
 
-use crate::{document_kind, document_path};
+use crate::{DocumentRepository, document_kind, document_path};
 
 /// The most documents a listing gives (Hakan, CR-137); past that, how many more.
 pub const LIST_MAX: usize = 500;
@@ -23,9 +22,9 @@ const SUBMODULE_DEPTH: usize = 8;
 
 /// A document found: its path from the project's root, the repository it is in and its path there, whether that
 /// repository tracks it, and its `(size, nanosecond mtime)`.
-struct DocumentRecord {
+struct DocumentRecord<V> {
     path: String,
-    vcs: GitVcs,
+    vcs: V,
     inside: String,
     tracked: bool,
     stamp: (u64, u128),
@@ -33,15 +32,15 @@ struct DocumentRecord {
 
 /// What a walk of the project's repositories found: its documents (by path), its submodules (nested ones too), and
 /// each repository's `HEAD`, the project's first.
-struct Walk {
-    documents: Vec<DocumentRecord>,
+struct Walk<V> {
+    documents: Vec<DocumentRecord<V>>,
     submodules: Vec<Value>,
     heads: Vec<String>,
 }
 
 /// The documents of the repository `vcs` (shown under `prefix`, the submodule's folder from the project's root), and
 /// its submodules', down to [`SUBMODULE_DEPTH`].
-fn walk(vcs: &GitVcs, prefix: &str, depth: usize, into: &mut Walk) {
+fn walk<V: DocumentRepository>(vcs: &V, prefix: &str, depth: usize, into: &mut Walk<V>) {
     let Some(listing) = vcs.listed_files() else {
         return;
     };
@@ -78,7 +77,7 @@ fn walk(vcs: &GitVcs, prefix: &str, depth: usize, into: &mut Walk) {
 }
 
 /// The project's documents and submodules, by path; none without git.
-fn found(vcs: Option<&GitVcs>) -> Option<Walk> {
+fn found<V: DocumentRepository>(vcs: Option<&V>) -> Option<Walk<V>> {
     let vcs = vcs.filter(|v| v.in_repository())?;
     let mut into = Walk {
         documents: Vec::new(),
@@ -187,7 +186,7 @@ fn matches(words: &[String], title: &str, path: &str) -> bool {
 ///
 /// # Errors
 /// `Invalid` for a query of more than 200 characters.
-pub fn list_documents(vcs: Option<&GitVcs>, query: &str) -> Result<Value> {
+pub fn list_documents<V: DocumentRepository>(vcs: Option<&V>, query: &str) -> Result<Value> {
     let query = query.trim();
     if query.chars().count() > QUERY_MAX {
         return Err(Error::Invalid(format!(
@@ -198,7 +197,7 @@ pub fn list_documents(vcs: Option<&GitVcs>, query: &str) -> Result<Value> {
         return Ok(json!({"git": false, "documents": [], "submodules": [], "more": 0}));
     };
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    let title = |f: &DocumentRecord| {
+    let title = |f: &DocumentRecord<V>| {
         let start = f
             .vcs
             .read_file_start(&f.inside, TITLE_BYTES)
@@ -206,7 +205,7 @@ pub fn list_documents(vcs: Option<&GitVcs>, query: &str) -> Result<Value> {
         document_title(&start, &f.path)
     };
     // Without a query only the documents listed are read for their titles; with one, every document is
-    let mut shown: Vec<(DocumentRecord, String)> = Vec::new();
+    let mut shown: Vec<(DocumentRecord<V>, String)> = Vec::new();
     let mut total = 0;
     for document in walk.documents {
         if words.is_empty() {
@@ -249,7 +248,7 @@ pub fn list_documents(vcs: Option<&GitVcs>, query: &str) -> Result<Value> {
 /// path, size and time, the submodules' and the untracked ones too. The same text while none of them changes; none
 /// without git.
 #[must_use]
-pub fn documents_stamp(vcs: Option<&GitVcs>) -> Option<String> {
+pub fn documents_stamp<V: DocumentRepository>(vcs: Option<&V>) -> Option<String> {
     let walk = found(vcs)?;
     let mut lines = vec![walk.heads.join(" ")];
     lines.extend(

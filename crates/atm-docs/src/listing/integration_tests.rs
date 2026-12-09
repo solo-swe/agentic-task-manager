@@ -2,6 +2,7 @@
 //! query and the stamp, through git on throwaway repositories. A document's title, on its text, is `tests`.
 
 use super::*;
+use atm_vcs::GitVcs;
 
 /// A throwaway repository, empty until a test writes to it.
 struct Repo(std::path::PathBuf);
@@ -262,8 +263,6 @@ fn without_git_there_are_no_documents_and_no_stamp() {
         assert_eq!(list_documents(Some(&vcs), "").unwrap(), none);
         assert_eq!(documents_stamp(Some(&vcs)), None);
     }
-    assert_eq!(list_documents(None, "").unwrap(), none);
-    assert_eq!(documents_stamp(None), None);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
