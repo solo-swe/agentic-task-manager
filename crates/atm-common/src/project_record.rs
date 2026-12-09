@@ -10,6 +10,13 @@ use crate::Task;
 use crate::ids::{KEYS_FORMAT, LEGACY_FORMAT};
 
 mod lists;
+mod settings;
+mod setup;
+mod terms;
+
+pub use settings::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
+pub use setup::GIVEN_SETTINGS;
+pub use terms::VocabList;
 
 const TASKS: &str = "tasks";
 const META: &str = "meta";
@@ -100,13 +107,13 @@ impl ProjectRecord {
 
     /// The settings (`meta`), none when the record has none that are an object.
     #[must_use]
-    pub fn meta(&self) -> Option<&Map<String, Value>> {
+    pub(crate) fn meta(&self) -> Option<&Map<String, Value>> {
         self.fields.get(META).and_then(Value::as_object)
     }
 
     /// One of the settings.
     #[must_use]
-    pub fn setting(&self, name: &str) -> Option<&Value> {
+    pub(crate) fn setting(&self, name: &str) -> Option<&Value> {
         self.meta().and_then(|m| m.get(name))
     }
 
@@ -114,7 +121,7 @@ impl ProjectRecord {
     ///
     /// # Panics
     /// Never: `meta` is made an object just before.
-    pub fn meta_mut(&mut self) -> &mut Map<String, Value> {
+    pub(crate) fn meta_mut(&mut self) -> &mut Map<String, Value> {
         if !self.fields.get(META).is_some_and(Value::is_object) {
             self.fields.insert(META.into(), Value::Object(Map::new()));
         }
@@ -128,11 +135,6 @@ impl ProjectRecord {
     #[must_use]
     pub fn stored_meta(&self) -> Option<&Value> {
         self.fields.get(META)
-    }
-
-    /// Replace the settings whole.
-    pub fn set_meta(&mut self, meta: Map<String, Value>) {
-        self.fields.insert(META.into(), Value::Object(meta));
     }
 
     /// The task file's format (ADR-007 §6): `meta.format`, [`LEGACY_FORMAT`] without one. None when it isn't a whole
@@ -203,5 +205,7 @@ impl Serialize for StoredTasks<'_> {
     }
 }
 
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod tests;

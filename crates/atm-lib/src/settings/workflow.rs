@@ -1,12 +1,11 @@
 //! The project's workflow (docs/v4/skills-and-workflows.md §1): direct or pull-request, its base, verify, CI rounds,
 //! commit template and trailer rule.
 
-use atm_common::vocabulary::{WORKFLOW_TYPES, workflow_of};
+use atm_common::vocabulary::WORKFLOW_TYPES;
 use atm_common::{Error, Result};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
-use super::{meta_mut, meta_of};
 use crate::project::Project;
 
 /// `atm project workflow`: the project's workflow with its defaults, or none when none is set.
@@ -14,7 +13,7 @@ use crate::project::Project;
 /// # Errors
 /// A task file that can't be read, a workflow atm can't follow.
 pub fn get_workflow(project: &Project) -> Result<Option<Map<String, Value>>> {
-    workflow_of(&meta_of(project.store().document()?))
+    project.store().document()?.workflow()
 }
 
 /// What `atm project workflow set` changes besides the type; what isn't given stays as it is.
@@ -79,21 +78,16 @@ pub fn set_workflow(
     }
     let remove_trailers = change.trailers.as_deref() == Some("none");
     project.change(|work: &mut ChangeData| {
-        let meta = meta_mut(&mut work.document);
-        let mut workflow = meta
-            .get("workflow")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
+        let mut workflow = work.document.stored_workflow();
         for (key, value) in &changes {
             workflow.insert(key.clone(), value.clone());
         }
         if remove_trailers {
             workflow.shift_remove("trailers");
         }
-        meta.insert("workflow".into(), Value::Object(workflow));
+        work.document.set_workflow(workflow);
         // Checked before anything is written
-        Ok(workflow_of(meta)?.unwrap_or_default())
+        Ok(work.document.workflow()?.unwrap_or_default())
     })
 }
 

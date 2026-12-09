@@ -30,11 +30,7 @@ fn names_of(document: &atm_common::ProjectRecord, task: &atm_common::Task) -> Ve
         names.push(key);
         names.extend(
             document
-                .setting("key_history")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
+                .key_history()
                 .map(|p| atm_common::ids::task_key(p, n)),
         );
         names.extend(task.aliases().map(String::from));

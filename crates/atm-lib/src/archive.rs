@@ -140,25 +140,16 @@ fn write_archive(
     work.moving_into_archive();
     if keys_format(&work.document) {
         let next = next_task_number(&work.document, archive.tasks())?;
-        work.document
-            .meta_mut()
-            .insert("next_number".into(), json!(next));
+        work.document.set_next_number(next);
     } else {
         let next = next_free_number(&work.document);
-        work.document
-            .meta_mut()
-            .insert("next_id".into(), json!(next));
+        work.document.set_next_id(next);
     }
-    archive
-        .meta_mut()
-        .insert("archived_at".into(), json!(format_iso(now)));
+    archive.set_archived_at(&format_iso(now));
     archive.tasks_mut().extend(moving);
     let count = archive.tasks().len();
     work.tasks().retain(|t| !ids.contains(&id_of(t)));
-    // The dashboard shows the count without loading the archive (dashboard D-5.4)
-    work.document
-        .meta_mut()
-        .insert("archived".into(), json!(count));
+    work.document.set_archived_count(count);
     *work.archive()? = archive;
     Ok(())
 }

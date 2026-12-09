@@ -8,7 +8,6 @@ use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
 use crate::leases::{check_holder, expire, lease_until, own_lease_expired, section};
-use crate::loop_rules::lease_minutes;
 use crate::project::Project;
 
 /// `heartbeat --auto`, and every command, renew a claim once its last renewal is this old (CLI-6.2).
@@ -71,7 +70,7 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
             renew(claim, &document, now);
             return Ok(Some(ClaimRenewal {
                 claim: claim.clone(),
-                minutes: lease_minutes(&document),
+                minutes: document.lease_minutes(),
                 expired: Vec::new(),
             }));
         }
@@ -95,7 +94,7 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
         renew(claim, &document, now);
         Ok(Some(ClaimRenewal {
             claim: claim.clone(),
-            minutes: lease_minutes(&document),
+            minutes: document.lease_minutes(),
             expired,
         }))
     })?;

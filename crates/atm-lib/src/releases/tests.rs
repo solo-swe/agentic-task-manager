@@ -180,8 +180,8 @@ fn editing_a_release_leaves_what_isnt_given_and_refuses_an_unknown_one() {
         "returned as it is served, its state said"
     );
     assert_eq!(
-        p.store().document().unwrap().setting("releases"),
-        Some(&json!([{"id": "1.0", "name": "One"}])),
+        p.store().document().unwrap().to_value()["meta"]["releases"],
+        json!([{"id": "1.0", "name": "One"}]),
         "the file is left as it was"
     );
     assert_eq!(

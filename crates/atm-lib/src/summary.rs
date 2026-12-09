@@ -182,13 +182,8 @@ fn active_sprint_numbers(
 
 /// `meta.description`, capped at 200 characters for the overview, where it is the project name's tooltip; none
 /// without one.
-fn description(meta: Option<&Value>) -> Value {
-    let Some(text) = meta
-        .and_then(|m| m.get("description"))
-        .and_then(Value::as_str)
-        .map(strip)
-        .filter(|t| !t.is_empty())
-    else {
+fn description(given: Option<&str>) -> Value {
+    let Some(text) = given.map(strip).filter(|t| !t.is_empty()) else {
         return Value::Null;
     };
     if text.chars().count() <= DESCRIPTION_CAP {
@@ -530,9 +525,7 @@ fn project_stats(
         .filter_map(|t| t.created_at().and_then(parse_iso))
         .collect();
     if created.is_empty() {
-        created.extend(time_of(
-            document.stored_meta().and_then(|m| m.get("created")),
-        ));
+        created.extend(document.created().and_then(parse_iso));
     }
     json!({
         "started": created.iter().min().map(|s| format_iso(*s)),
@@ -795,7 +788,7 @@ pub fn project_summary(project: &Project) -> Result<Value> {
             })
             .collect::<Vec<_>>(),
         "git": git_summary(project, &tasks),
-        "description": description(document.stored_meta()),
+        "description": description(document.description()),
         // Its short name (`meta.key`), which the app's tabs are titled by (ATM-754); null without one
         "key": project_key(document).filter(|k| !k.is_empty()),
         "last_activity": last.map(format_iso),

@@ -1,10 +1,10 @@
 //! A vocabulary entry renamed (T-500): the tasks of both files follow, the default priority too, the project's own
 //! list renamed in place and the defaults written when it has none, and what is refused.
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::super::test_support::{meta, project_with};
-use super::{RenamedTerm, VocabList, rename_term, renamed_in_place};
+use super::{RenamedTerm, VocabList, rename_term};
 
 #[test]
 fn a_type_renamed_is_followed_by_the_tasks_of_both_files_and_the_defaults_are_written() {
@@ -130,35 +130,4 @@ fn an_unknown_entry_a_taken_id_an_empty_one_or_nothing_to_change_is_refused() {
         "nothing to change: give a new ID or --label for feature"
     );
     assert_eq!(meta(&p).get("types"), None, "nothing written");
-}
-
-#[test]
-fn a_renamed_entry_keeps_its_other_keys_and_so_do_the_others() {
-    let stored = json!([
-        { "id": "todo", "label": "To Do", "kind": "todo", "color": "#999" },
-        { "id": "doing", "label": "Doing", "kind": "active", "hint": "work" },
-        "plain",
-    ]);
-    assert_eq!(
-        renamed_in_place(Some(&stored), "doing", "wip", Some("WIP")),
-        Some(json!([
-            { "id": "todo", "label": "To Do", "kind": "todo", "color": "#999" },
-            { "id": "wip", "label": "WIP", "kind": "active", "hint": "work" },
-            "plain",
-        ]))
-    );
-    assert_eq!(
-        renamed_in_place(Some(&stored), "plain", "simple", None).unwrap()[2],
-        json!("simple")
-    );
-    assert_eq!(
-        renamed_in_place(Some(&stored), "plain", "simple", Some("Simple")).unwrap()[2],
-        json!({ "id": "simple", "label": "Simple" })
-    );
-    assert_eq!(renamed_in_place(None, "doing", "wip", None), None);
-    assert_eq!(renamed_in_place(Some(&stored), "gone", "wip", None), None);
-    assert_eq!(
-        renamed_in_place(Some(&Value::Null), "doing", "wip", None),
-        None
-    );
 }

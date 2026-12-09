@@ -216,10 +216,7 @@ fn read(project: &Project) -> Option<Snapshot> {
     static GENERATION: AtomicU64 = AtomicU64::new(0);
     let store = project.store();
     let document = store.document().ok()?.clone();
-    let meta_id = document
-        .setting("id")
-        .and_then(Value::as_str)
-        .map(String::from);
+    let meta_id = document.project_id().map(String::from);
     Some(Snapshot {
         meta_id,
         archive: store
@@ -567,7 +564,7 @@ fn look_up(projects: &[ForeignProject], reference: &str) -> Value {
     };
     let snapshot = &other.snapshot;
     let document = &snapshot.document;
-    let name = document.setting("project").cloned().unwrap_or(Value::Null);
+    let name = document.project_name();
     let places = &other.places;
     let Ok(found) = resolve(document, &snapshot.archive, uuid) else {
         return json!({

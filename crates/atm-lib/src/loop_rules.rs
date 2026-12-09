@@ -12,29 +12,7 @@ use atm_common::time::parse_iso;
 use atm_common::{Error, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary};
 use serde_json::{Map, Value};
 
-/// How long a claim lasts without a renewal, in minutes (`meta.lease_minutes` sets a project's own): two hours
-/// (T-439), as every atm command an agent runs renews its claims.
-pub const DEFAULT_LEASE_MINUTES: f64 = 120.0;
-
-/// The project's lease length in minutes: `meta.lease_minutes` when it is a positive number (or a text of one).
-#[must_use]
-pub fn lease_minutes(document: &ProjectRecord) -> f64 {
-    let given = document.setting("lease_minutes");
-    let minutes = match given {
-        None => Some(DEFAULT_LEASE_MINUTES),
-        Some(Value::Number(n)) => n.as_f64(),
-        Some(Value::String(s)) => s.trim().parse().ok(),
-        Some(Value::Bool(b)) => Some(f64::from(u8::from(*b))),
-        Some(_) => None,
-    };
-    // At most a year (ATM-666, audit L9): `inf` or 1e300 made a lease's seconds overflow, and no claim ever ran out
-    minutes
-        .filter(|m| m.is_finite() && *m > 0.0)
-        .map_or(DEFAULT_LEASE_MINUTES, |m| m.min(MAX_LEASE_MINUTES))
-}
-
-/// The longest lease: a year.
-pub const MAX_LEASE_MINUTES: f64 = 365.0 * 24.0 * 60.0;
+pub use atm_common::project_record::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
 
 /// What the loop works on (SR-3.2): the active sprint (the default, in a project with sprints), named sprints, a list
 /// of tasks, all tasks, or the backlog; `task_type` narrows it.
@@ -216,7 +194,7 @@ fn offered_to(document: &ProjectRecord, task: &Task, agent: Option<&str>, now: i
         return true;
     };
     #[allow(clippy::cast_possible_truncation)] // reason: minutes of a lease in seconds fit an i64
-    let lease = (lease_minutes(document) * 60.0) as i64;
+    let lease = (document.lease_minutes() * 60.0) as i64;
     now >= reviewed.saturating_add(lease)
 }
 

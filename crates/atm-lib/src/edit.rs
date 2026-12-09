@@ -50,12 +50,9 @@ fn next_number(document: &ProjectRecord, prefix: &str) -> i128 {
         .max()
         .unwrap_or(0)
         + 1;
-    match document.setting("next_id") {
-        Some(Value::Number(n)) if n.is_i64() || n.is_u64() => n
-            .as_i64()
-            .map_or(floor, |stored| i128::from(stored).max(floor)),
-        _ => floor,
-    }
+    document
+        .next_id()
+        .map_or(floor, |stored| i128::from(stored).max(floor))
 }
 
 /// The number the next new task gets, in the project's pattern (`meta.next_id`, never behind the file's IDs).
@@ -71,9 +68,7 @@ fn allocate_ids(document: &mut ProjectRecord, count: usize) -> Vec<String> {
     let ids = (0..count)
         .map(|n| format!("{prefix}{:0width$}", first + n as i128))
         .collect();
-    document
-        .meta_mut()
-        .insert("next_id".into(), json!(first + count as i128));
+    document.set_next_id(first + count as i128);
     ids
 }
 
@@ -512,9 +507,7 @@ fn add_keyed_tasks(
                 .join(" -> ")
         )));
     }
-    work.document
-        .meta_mut()
-        .insert("next_number".into(), json!(first + tasks.len() as u64));
+    work.document.set_next_number(first + tasks.len() as u64);
     work.tasks().extend(tasks.iter().cloned());
     Ok(tasks)
 }
@@ -905,24 +898,7 @@ pub fn relabel(project: &mut Project, from: &str, to: &str) -> Result<RelabeledT
                 repr_str(from)
             )));
         }
-        // Only where the project lists its labels: a project without settings gets none for this
-        if work.document.setting("labels").is_some()
-            && let Some(entries) = work
-                .document
-                .meta_mut()
-                .get_mut("labels")
-                .and_then(Value::as_array_mut)
-        {
-            for entry in entries.iter_mut() {
-                if entry.as_str() == Some(from) {
-                    *entry = json!(to);
-                } else if let Some(object) = entry.as_object_mut()
-                    && object.get("id").and_then(Value::as_str) == Some(from)
-                {
-                    object.insert("id".into(), json!(to));
-                }
-            }
-        }
+        work.document.rename_label(from, to);
         Ok(RelabeledTasks { tasks, archived })
     })
 }

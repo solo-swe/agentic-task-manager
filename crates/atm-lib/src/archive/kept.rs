@@ -22,8 +22,7 @@ pub(super) fn days_text(document: &ProjectRecord, keep: Option<f64>) -> String {
         };
     }
     let given = document
-        .setting("archive")
-        .and_then(|a| a.get("keep_days"))
+        .stored_keep_days()
         .filter(|d| d.as_f64().is_some_and(|n| n >= 0.0));
     given.map_or_else(
         || {

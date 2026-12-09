@@ -8,8 +8,6 @@ use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
 use atm_db::working::{ChangeData, WorkLocation};
 use serde_json::{Map, Value, json};
 
-use crate::loop_rules::lease_minutes;
-
 /// A claim's agent while its lease runs, none once it has run out.
 pub(crate) fn holder(claim: &Value, now: i64) -> Option<&str> {
     let until = claim
@@ -38,7 +36,7 @@ pub fn live_claims(store: &Map<String, Value>, now: i64) -> Map<String, Value> {
 pub fn lease_until(document: &ProjectRecord, now: i64) -> String {
     #[allow(clippy::cast_possible_truncation)]
     // reason: a lease's seconds fit an i64 (at most a year's)
-    let seconds = (lease_minutes(document) * 60.0) as i64;
+    let seconds = (document.lease_minutes() * 60.0) as i64;
     format_iso(now.saturating_add(seconds))
 }
 
@@ -170,7 +168,7 @@ pub fn own_lease_expired(
     } else {
         until
     };
-    let idle = format!("{} min", minutes_text(lease_minutes(document)));
+    let idle = format!("{} min", minutes_text(document.lease_minutes()));
     let kept = if task.commit().is_some() {
         " Your commit is kept."
     } else {

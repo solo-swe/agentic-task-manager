@@ -7,30 +7,7 @@ use atm_common::{Error, Result};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
-use super::meta_mut;
 use crate::project::Project;
-
-/// The `meta` keys `atm db init --meta-file` sets on a project that already has its task data (ATM-669, audit L5):
-/// its name and description, its settings and its vocabularies. Every other key is kept by a command of its own, or by
-/// atm itself, so the file never bypasses it.
-const INIT_KEYS: [&str; 16] = [
-    "project",
-    "description",
-    "repository",
-    "repository_type",
-    "logo",
-    "lease_minutes",
-    "statuses",
-    "types",
-    "priorities",
-    "default_priority",
-    "labels",
-    "components",
-    "workflow",
-    "archive",
-    "sprint_names",
-    "review",
-];
 
 /// What changes a `meta` key `--meta-file` may not set on an existing project.
 fn changed_by(key: &str) -> &'static str {
@@ -49,7 +26,8 @@ fn changed_by(key: &str) -> &'static str {
 
 /// `atm db init --meta-file`: merge `new`'s keys into `meta` (project, description, vocabularies, ...), creating the
 /// task data when there is none, so `/atm-create-tasks` never writes the file itself. The vocabularies are checked
-/// before anything is written; `meta.id` is kept. On an existing project only [`INIT_KEYS`] change; another key the
+/// before anything is written; `meta.id` is kept. On an existing project only the settings a setup file gives
+/// ([`atm_common::project_record::GIVEN_SETTINGS`]) change; another key the
 /// file gives with a new value is refused, naming what changes it, and nothing is written (one with the value the
 /// project has is left as it is). Returns (created, the keys set, sorted).
 ///
@@ -96,11 +74,11 @@ pub fn init_meta(project: &mut Project, new: &Map<String, Value>) -> Result<(boo
         return Ok((true, keys));
     }
     let mut set = project.change(|work: &mut ChangeData| {
-        let meta = meta_mut(&mut work.document);
-        let refused: Vec<String> = new
-            .iter()
-            .filter(|(key, value)| !INIT_KEYS.contains(&key.as_str()) && meta.get(*key) != Some(*value))
-            .map(|(key, _)| format!("meta.{key}: {}", changed_by(key)))
+        let refused: Vec<String> = work
+            .document
+            .settings_not_given(&new)
+            .into_iter()
+            .map(|key| format!("meta.{key}: {}", changed_by(key)))
             .collect();
         if !refused.is_empty() {
             return Err(Error::Invalid(format!(
@@ -108,13 +86,7 @@ pub fn init_meta(project: &mut Project, new: &Map<String, Value>) -> Result<(boo
                 refused.join("; ")
             )));
         }
-        let mut set = Vec::new();
-        for (key, value) in &new {
-            if INIT_KEYS.contains(&key.as_str()) {
-                meta.insert(key.clone(), value.clone());
-                set.push(key.clone());
-            }
-        }
+        let set = work.document.set_given(&new);
         atm_common::Vocabulary::of_document(&work.document)?;
         Ok(set)
     })?;
@@ -145,16 +117,11 @@ pub fn ensure_project_id(project: &mut Project) -> Result<Option<String>> {
         return Ok(None);
     }
     project.change(|work: &mut ChangeData| {
-        let meta = meta_mut(&mut work.document);
-        if meta
-            .get("id")
-            .and_then(Value::as_str)
-            .is_some_and(|id| !id.is_empty())
-        {
+        if work.document.project_id().is_some_and(|id| !id.is_empty()) {
             return Ok(None);
         }
         let id = random_id();
-        meta.insert("id".into(), json!(id));
+        work.document.set_project_id(&id);
         Ok(Some(id))
     })
 }

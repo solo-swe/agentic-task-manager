@@ -18,24 +18,6 @@ pub struct ComponentMove {
     pub by_files: Vec<String>,
 }
 
-/// A `meta.labels` entry's ID: the entry itself when it is a text, else its `id`.
-fn label_entry(entry: &Value) -> Option<&str> {
-    entry
-        .as_str()
-        .or_else(|| entry.get("id").and_then(Value::as_str))
-}
-
-/// The text `meta.labels` gives a label (e.g. "Dashboard" for dashboard).
-pub(super) fn label_text(meta: &Value, label: &str) -> Option<String> {
-    meta.get("labels")
-        .and_then(Value::as_array)?
-        .iter()
-        .find(|e| label_entry(e) == Some(label))?
-        .get("label")
-        .and_then(Value::as_str)
-        .map(String::from)
-}
-
 fn list(task: &Task, field: ListField) -> Vec<Value> {
     task.stored_list(field)
         .and_then(Value::as_array)
@@ -87,11 +69,7 @@ pub(super) fn move_and_assign(
 ) -> Result<ComponentMove> {
     let label = label.filter(|l| !l.is_empty());
     if let Some(label) = label {
-        let defined = work
-            .document
-            .setting("labels")
-            .and_then(Value::as_array)
-            .is_some_and(|list| list.iter().any(|e| label_entry(e) == Some(label)));
+        let defined = work.document.defines_label(label);
         let used =
             has_label(work.document.tasks(), label) || has_label(work.archive()?.tasks(), label);
         if !defined && !used {
@@ -117,16 +95,8 @@ pub(super) fn move_and_assign(
         }
         n
     })?;
-    if let Some(label) = label
-        && work.document.setting("labels").is_some()
-    {
-        let meta = work.document.meta_mut();
-        if let Some(entries) = meta.get_mut("labels").and_then(Value::as_array_mut) {
-            entries.retain(|e| label_entry(e) != Some(label));
-            if entries.is_empty() {
-                meta.shift_remove("labels");
-            }
-        }
+    if let Some(label) = label {
+        work.document.drop_label(label);
     }
     Ok(result)
 }

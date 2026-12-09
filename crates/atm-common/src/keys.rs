@@ -108,10 +108,7 @@ pub fn next_task_number(document: &ProjectRecord, archive: &[Task]) -> Result<u6
         .filter_map(number_of)
         .max()
         .unwrap_or(0);
-    let stored = document
-        .setting("next_number")
-        .and_then(Value::as_u64)
-        .unwrap_or(1);
+    let stored = document.next_number().unwrap_or(1);
     let after = highest.checked_add(1).ok_or_else(|| {
         Error::Invalid(format!(
             "a task has the number {highest}, the largest there is: no number is left for a new task"
@@ -261,13 +258,7 @@ pub fn resolve<'a, A: Borrow<Task>>(
         .ok_or_else(|| Error::NotFound(format!("no task with the UUID {reference}")));
     }
     let key = project_key(document).unwrap_or_default();
-    let history: Vec<&str> = document
-        .setting("key_history")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect();
+    let history: Vec<&str> = document.key_history().collect();
     let parsed = split_key(reference);
     if let Some((prefix, number)) = parsed {
         let has_number = |t: &Task| number_of(t) == Some(number);

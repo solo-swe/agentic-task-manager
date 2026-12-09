@@ -153,10 +153,7 @@ fn key(command: KeyCommand, ctx: Context, cwd: &Path) -> Result<()> {
             let project = Project::open(cwd)?;
             let document = project.store().document()?;
             let key = atm_common::keys::project_key(document).map(String::from);
-            let history = document
-                .setting("key_history")
-                .cloned()
-                .unwrap_or_else(|| serde_json::json!([]));
+            let history: Vec<&str> = document.key_history().collect();
             if ctx.json {
                 print_json(&serde_json::json!({
                     "key": key,
@@ -168,14 +165,8 @@ fn key(command: KeyCommand, ctx: Context, cwd: &Path) -> Result<()> {
                     Some(k) => println!("key: {k}"),
                     None => println!("key: none yet (set one with atm project key set <KEY>)"),
                 }
-                let earlier: Vec<String> = history
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(py_str)
-                    .collect();
-                if !earlier.is_empty() {
-                    println!("earlier, still finding tasks: {}", earlier.join(", "));
+                if !history.is_empty() {
+                    println!("earlier, still finding tasks: {}", history.join(", "));
                 }
             }
             Ok(())

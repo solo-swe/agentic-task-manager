@@ -534,11 +534,7 @@ fn the_stats_start_with_the_first_task_or_the_project_and_count_the_archive_once
 #[test]
 fn names_and_descriptions_are_capped() {
     assert_eq!(capped(Some(&"x".repeat(100))).chars().count(), 80);
-    assert_eq!(
-        description(Some(&json!({"description": "  hi  "}))),
-        json!("hi")
-    );
-    assert_eq!(description(Some(&json!({}))), Value::Null);
+    assert_eq!(description(Some("  hi  ")), json!("hi"));
     assert!(
         web_address("HTTPS://x/pull/1")
             && !web_address("javascript:x")
@@ -552,16 +548,10 @@ fn names_and_descriptions_are_capped() {
     assert!(capped(Some(&"x".repeat(81))).ends_with('…'));
     assert_eq!(capped(None), "");
     let long = "y".repeat(201);
-    let cut = description(Some(&json!({"description": long})));
+    let cut = description(Some(&long));
     assert_eq!(cut.as_str().unwrap().chars().count(), 200);
-    assert_eq!(
-        description(Some(&json!({"description": "y".repeat(200)}))),
-        json!("y".repeat(200))
-    );
-    assert_eq!(
-        description(Some(&json!({"description": "   "}))),
-        Value::Null
-    );
+    assert_eq!(description(Some(&"y".repeat(200))), json!("y".repeat(200)));
+    assert_eq!(description(Some("   ")), Value::Null);
     assert_eq!(description(None), Value::Null);
     for url in ["http://x", "https://x/y?z=1"] {
         assert!(web_address(url), "{url}");

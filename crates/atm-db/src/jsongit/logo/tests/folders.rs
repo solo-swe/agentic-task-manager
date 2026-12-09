@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use serde_json::{Map, Value, json};
+use serde_json::json;
 
 use super::super::{Logo, find_logo, logo_file};
 use crate::test_dir::TestDir;
@@ -12,13 +12,6 @@ fn put(root: &Path, relative: &str, bytes: usize) {
     let file = root.join(relative);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(file, vec![b'x'; bytes]).unwrap();
-}
-
-fn meta(value: Value) -> Map<String, Value> {
-    match value {
-        Value::Object(map) => map,
-        other => panic!("not an object: {other}"),
-    }
 }
 
 #[test]
@@ -150,7 +143,7 @@ fn the_logo_meta_logo_names_wins_and_an_unusable_one_means_no_logo() {
     let project = TestDir::new();
     put(project.path(), "logo.svg", 1);
     put(project.path(), "brand/mark.png", 1);
-    let set = find_logo(project.path(), &meta(json!({"logo": "brand/mark.png"}))).unwrap();
+    let set = find_logo(project.path(), Some(&json!("brand/mark.png"))).unwrap();
     assert_eq!(
         set,
         Logo {
@@ -160,25 +153,22 @@ fn the_logo_meta_logo_names_wins_and_an_unusable_one_means_no_logo() {
             source: "set",
         }
     );
-    assert_eq!(
-        find_logo(project.path(), &meta(json!({"logo": "missing.png"}))),
-        None
-    );
+    assert_eq!(find_logo(project.path(), Some(&json!("missing.png"))), None);
     // An empty `meta.logo` counts as not set
-    let found = find_logo(project.path(), &meta(json!({"logo": ""}))).unwrap();
+    let found = find_logo(project.path(), Some(&json!(""))).unwrap();
     assert_eq!((found.path.as_str(), found.source), ("logo.svg", "found"));
 }
 
 #[test]
 fn without_meta_logo_the_first_usable_file_of_the_usual_places_is_the_logo() {
     let project = TestDir::new();
-    assert_eq!(find_logo(project.path(), &Map::new()), None);
+    assert_eq!(find_logo(project.path(), None), None);
     // Each one found while it is the first there; a too-large one is passed over
     put(project.path(), "assets/logo.ico", 1);
     put(project.path(), "public/favicon.png", 1);
     put(project.path(), ".github/logo.webp", 1);
     put(project.path(), ".github/logo.svg", 512 * 1024 + 1);
-    let first = |root: &Path| find_logo(root, &Map::new()).map(|l| l.path);
+    let first = |root: &Path| find_logo(root, None).map(|l| l.path);
     assert_eq!(first(project.path()).as_deref(), Some(".github/logo.webp"));
     put(project.path(), "logo.png", 1);
     assert_eq!(first(project.path()).as_deref(), Some("logo.png"));

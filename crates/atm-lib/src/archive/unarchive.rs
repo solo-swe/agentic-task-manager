@@ -78,10 +78,7 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<Unarchiv
             .tasks_mut()
             .retain(|t| !t.id().is_some_and(|id| ids.iter().any(|i| i == id)));
         let left = archive.tasks().len();
-        // The dashboard shows the count without loading the archive (dashboard D-5.4)
-        work.document
-            .meta_mut()
-            .insert("archived".into(), json!(left));
+        work.document.set_archived_count(left);
         *work.archive()? = archive;
         Ok(again)
     })?;

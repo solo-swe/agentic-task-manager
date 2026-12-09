@@ -2,7 +2,6 @@
 
 use atm_common::{Error, Result};
 use atm_db::working::ChangeData;
-use serde_json::{Value, json};
 
 use crate::project::Project;
 
@@ -34,19 +33,15 @@ pub fn set_project_key(project: &mut Project, key: &str) -> Result<KeySet> {
     }
     project.change(|work: &mut ChangeData| {
         let keyed = atm_common::keys::keys_format(&work.document);
-        let meta = super::meta_mut(&mut work.document);
-        let from = meta.get("key").and_then(Value::as_str).map(String::from);
+        let from = work.document.key().map(String::from);
         if from.as_deref() == Some(key.as_str()) {
             return Err(Error::Invalid(format!(
                 "the project's key is {key} already"
             )));
         }
-        let mut history: Vec<String> = meta
-            .get("key_history")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
+        let mut history: Vec<String> = work
+            .document
+            .key_history()
             .filter(|h| !h.eq_ignore_ascii_case(&key))
             .map(String::from)
             .collect();
@@ -57,12 +52,7 @@ pub fn set_project_key(project: &mut Project, key: &str) -> Result<KeySet> {
         {
             history.push(old.clone());
         }
-        meta.insert("key".into(), json!(key));
-        if history.is_empty() {
-            meta.shift_remove("key_history");
-        } else {
-            meta.insert("key_history".into(), json!(history));
-        }
+        work.document.set_key(&key, &history);
         Ok(KeySet {
             from: from.clone(),
             to: key.clone(),

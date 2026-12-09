@@ -113,12 +113,7 @@ impl ProjectTasks<'_> {
 /// Each registered project's task waiting for one of `ids` (`<project id>:<UUID>`): `(id, its key)`. Read before the
 /// change, as it reads other projects.
 fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, String)>> {
-    let own_id = project
-        .store()
-        .document()?
-        .setting("id")
-        .and_then(Value::as_str)
-        .map(String::from);
+    let own_id = project.store().document()?.project_id().map(String::from);
     let Some(own_id) = own_id else {
         return Ok(Vec::new());
     };
@@ -230,30 +225,16 @@ fn bury(work: &mut ChangeData, gone: &[(Task, String, bool)], by: &str, now: i64
     if gone.iter().any(|(_, _, archived)| *archived) {
         work.archive()?.tasks_mut().retain(without);
     }
-    let mut meta = work.document.meta().cloned().unwrap_or_default();
     let highest = gone.iter().filter_map(|(t, _, _)| t.number()).max();
-    if let Some(highest) = highest {
-        let next = meta.get("next_number").and_then(Value::as_u64).unwrap_or(0);
-        if next <= highest {
-            meta.insert("next_number".into(), json!(highest + 1));
-        }
+    if let Some(highest) = highest
+        && work.document.next_number().unwrap_or(0) <= highest
+    {
+        work.document.set_next_number(highest + 1);
     }
     let stamp = format_iso(now);
-    let mut deleted = meta
-        .get("deleted")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    deleted.extend(gone.iter().map(|(task, key, _)| {
-        json!({
-            "id": task.id(),
-            "key": key,
-            "at": stamp,
-            "by": by,
-        })
-    }));
-    meta.insert("deleted".into(), Value::Array(deleted));
-    work.document.set_meta(meta);
+    for (task, key, _) in gone {
+        work.document.bury(task.id(), key, &stamp, by);
+    }
     Ok(())
 }
 

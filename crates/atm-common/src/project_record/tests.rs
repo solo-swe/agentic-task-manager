@@ -129,9 +129,6 @@ fn changing_the_settings_makes_them_an_object_first() {
         read.meta_mut().insert("key".into(), json!("ATM"));
         assert_eq!(read.key(), Some("ATM"));
     }
-    let mut read = record(json!({"meta": {"a": 1}, "tasks": []}));
-    read.set_meta(json!({"b": 2}).as_object().unwrap().clone());
-    assert_eq!(read.to_value(), json!({"meta": {"b": 2}, "tasks": []}));
 }
 
 #[test]

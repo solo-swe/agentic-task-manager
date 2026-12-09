@@ -3,7 +3,6 @@
 
 use atm_common::edits::touch;
 use atm_common::py::{py_str, strip};
-use atm_common::vocabulary::workflow_of;
 use atm_common::{Error, Result, TASK_DIR, TASKS_FILE, Task};
 use atm_db::working::ChangeData;
 use atm_vcs::Vcs;
@@ -148,8 +147,7 @@ pub fn commit_task(
             store.get_archived_task(task_id)?.is_some(),
         ));
     };
-    let meta = store.document()?.meta().cloned().unwrap_or_default();
-    let workflow = workflow_of(&meta)?;
+    let workflow = store.document()?.workflow()?;
     let template = workflow
         .as_ref()
         .and_then(|w| w.get("commit_template"))

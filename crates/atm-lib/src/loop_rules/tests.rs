@@ -486,31 +486,6 @@ fn an_archive_that_cant_be_read_is_an_error() {
     assert_eq!(result.unwrap_err().to_string(), "archive unreadable");
 }
 
-#[test]
-fn a_lease_that_isnt_a_positive_number_is_the_default() {
-    for given in [
-        json!(0),
-        json!("0"),
-        json!("soon"),
-        json!(null),
-        json!([30]),
-        json!(false),
-    ] {
-        let minutes = lease_of(json!({"meta": {"lease_minutes": given}}));
-        assert!(
-            (minutes - DEFAULT_LEASE_MINUTES).abs() < f64::EPSILON,
-            "{given}"
-        );
-    }
-    assert!((lease_of(json!({"meta": {"lease_minutes": " 45 "}})) - 45.0).abs() < f64::EPSILON);
-    assert!((lease_of(json!({"meta": {"lease_minutes": 0.5}})) - 0.5).abs() < f64::EPSILON);
-}
-
-/// The lease of a project stored so
-fn lease_of(stored: Value) -> f64 {
-    lease_minutes(&ProjectRecord::from_value(stored).expect("a record"))
-}
-
 fn empty_store() -> Value {
     json!({"claims": {}, "completed": {}, "waiting": {}, "resolved": {}, "hints": {}})
 }
@@ -689,24 +664,7 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
 }
 
 #[test]
-fn the_lease_is_the_projects_when_it_is_a_positive_number() {
-    assert!((lease_of(json!({})) - 120.0).abs() < f64::EPSILON);
-    assert!((lease_of(json!({"meta": {"lease_minutes": 30}})) - 30.0).abs() < f64::EPSILON);
-    assert!((lease_of(json!({"meta": {"lease_minutes": "15"}})) - 15.0).abs() < f64::EPSILON);
-    assert!((lease_of(json!({"meta": {"lease_minutes": -1}})) - 120.0).abs() < f64::EPSILON);
-    // At most a year (ATM-666): a huge one is a year, one that isn't a number at all the default
-    for huge in [json!(1e300), json!("1e300"), json!(MAX_LEASE_MINUTES * 2.0)] {
-        assert!(
-            (lease_of(json!({"meta": {"lease_minutes": huge}})) - MAX_LEASE_MINUTES).abs()
-                < f64::EPSILON
-        );
-    }
-    for not_finite in ["inf", "NaN", "-inf"] {
-        assert!(
-            (lease_of(json!({"meta": {"lease_minutes": not_finite}})) - 120.0).abs() < f64::EPSILON
-        );
-    }
-    // A lease taken now still runs out, a year on at most, never overflowing
+fn a_lease_of_a_huge_length_still_runs_out_within_a_year() {
     let long = ProjectRecord::from_value(json!({"meta": {"lease_minutes": 1e300}})).unwrap();
     let until = crate::leases::lease_until(&long, NOW);
     let at = atm_common::time::parse_iso(&until).expect("a time");

@@ -1,7 +1,7 @@
 //! The repository's web address (`meta.repository`, `atm vcs repository`): what the dashboard's commit and PR links
 //! are made from, the tasks' PR links moving with it when it moves (T-273), and the base branch a workflow defaults to.
 
-use atm_common::py::{py_str, repr_str};
+use atm_common::py::repr_str;
 use atm_common::repository::{move_pr_links, repository_url};
 use atm_common::{Error, Result};
 use atm_db::working::ChangeData;
@@ -15,12 +15,7 @@ use crate::project::Project;
 /// # Errors
 /// A task file that can't be read.
 pub fn get_repository(project: &Project) -> Result<Option<String>> {
-    Ok(project
-        .store()
-        .document()?
-        .setting("repository")
-        .filter(|r| atm_common::py::truthy(r))
-        .map(py_str))
+    Ok(project.store().document()?.repository())
 }
 
 /// `atm vcs repository URL [--from OLD]`: set `meta.repository` to the web address of `url` (an http(s) URL or a git
@@ -46,15 +41,9 @@ pub fn set_repository(project: &mut Project, url: &str, previous: Option<&str>) 
         None => None,
     };
     project.change(|work: &mut ChangeData| {
-        let set_before = work
-            .document
-            .setting("repository")
-            .map(py_str)
-            .unwrap_or_default();
+        let set_before = work.document.repository().unwrap_or_default();
         let before = old.clone().or_else(|| repository_url(&set_before));
-        work.document
-            .meta_mut()
-            .insert("repository".into(), json!(address));
+        work.document.set_repository(&address);
         let mut moved = 0;
         if let Some(before) = before.as_deref().filter(|b| *b != address) {
             moved += move_pr_links(work.tasks(), before, &address);
@@ -80,16 +69,10 @@ pub fn ensure_repository(project: &mut Project, vcs: Option<&Vcs>) -> Result<Opt
         return Ok(None);
     };
     project.change(|work: &mut ChangeData| {
-        if work
-            .document
-            .setting("repository")
-            .is_some_and(atm_common::py::truthy)
-        {
+        if work.document.repository().is_some() {
             return Ok(None);
         }
-        work.document
-            .meta_mut()
-            .insert("repository".into(), json!(url));
+        work.document.set_repository(&url);
         Ok(Some(url.clone()))
     })
 }

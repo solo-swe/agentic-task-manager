@@ -20,7 +20,7 @@ use atm_db::working::ChangeData;
 use serde_json::{Value, json};
 
 use crate::project::Project;
-use moving::{label_text, move_and_assign};
+use moving::move_and_assign;
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
@@ -126,7 +126,8 @@ pub fn add_component(
             .or_else(|| {
                 from_label
                     .filter(|l| !l.is_empty())
-                    .and_then(|l| label_text(work.document.stored_meta()?, l))
+                    .and_then(|l| work.document.label_text(l))
+                    .map(String::from)
             });
         let mut component = Component::new(id, shown.as_deref(), paths);
         if let Some(review) = review.filter(|r| !r.is_empty()) {

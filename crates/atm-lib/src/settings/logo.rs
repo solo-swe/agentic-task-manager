@@ -5,9 +5,8 @@ use std::path::{Component, Path, PathBuf};
 use atm_common::Result;
 use atm_db::jsongit::logo::{Logo, find_logo, logo_file, normalize};
 use atm_db::working::ChangeData;
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::{meta_mut, meta_of};
 use crate::project::Project;
 
 /// The project's root, where its logo is looked for; none for a store without a working copy.
@@ -20,9 +19,9 @@ fn root_of(project: &Project) -> Option<PathBuf> {
 /// # Errors
 /// A task file that can't be read.
 pub fn get_logo(project: &Project) -> Result<(Option<Logo>, Value)> {
-    let meta = meta_of(project.store().document()?);
-    let found = root_of(project).and_then(|root| find_logo(&root, &meta));
-    Ok((found, meta.get("logo").cloned().unwrap_or(Value::Null)))
+    let named = project.store().document()?.logo();
+    let found = root_of(project).and_then(|root| find_logo(&root, named));
+    Ok((found, named.cloned().unwrap_or(Value::Null)))
 }
 
 /// `path` relative to `base`, as Python's `relpath` gives it (both absolute; no links read).
@@ -60,7 +59,7 @@ pub fn set_logo(project: &mut Project, path: &str, cwd: &Path) -> Result<String>
         None => path.to_string(),
     };
     project.change(|work: &mut ChangeData| {
-        meta_mut(&mut work.document).insert("logo".into(), json!(relative));
+        work.document.set_logo(&relative);
         Ok(())
     })?;
     Ok(relative)
@@ -71,9 +70,7 @@ pub fn set_logo(project: &mut Project, path: &str, cwd: &Path) -> Result<String>
 /// # Errors
 /// A store error.
 pub fn unset_logo(project: &mut Project) -> Result<bool> {
-    project.change(|work: &mut ChangeData| {
-        Ok(meta_mut(&mut work.document).shift_remove("logo").is_some())
-    })
+    project.change(|work: &mut ChangeData| Ok(work.document.unset_logo()))
 }
 
 #[cfg(test)]

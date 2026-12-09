@@ -342,7 +342,7 @@ pub fn project_name(project: &Project) -> Result<String> {
     let document = project.store().document()?;
     atm_common::keys::project_key(document)
         .filter(|k| !k.is_empty())
-        .or_else(|| document.setting("id").and_then(Value::as_str))
+        .or_else(|| document.project_id())
         .map(String::from)
         .ok_or_else(|| Error::Invalid("this project has no key or ID to name it by".into()))
 }
@@ -908,11 +908,7 @@ pub fn asked_of(project: &Project) -> Result<Vec<Value>> {
             let Ok(document) = other.store().document() else {
                 return Vec::new();
             };
-            let id = document
-                .setting("id")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
+            let id = document.project_id().unwrap_or_default().to_owned();
             let shown = project_name(other).unwrap_or_else(|_| id.clone());
             let key = key_of(other).ok().flatten();
             match other.store().inbox(false) {

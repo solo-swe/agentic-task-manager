@@ -5,41 +5,9 @@ use atm_common::{Error, Result, Task};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
-use super::meta_mut;
+pub use atm_common::project_record::VocabList;
+
 use crate::project::Project;
-
-/// One of a project's vocabularies (T-500).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VocabList {
-    /// `meta.statuses`: a task's `status`.
-    Status,
-    /// `meta.types`: a task's `type`.
-    Type,
-    /// `meta.priorities`: a task's `priority`, and `meta.default_priority`.
-    Priority,
-}
-
-impl VocabList {
-    /// The list in `meta`.
-    #[must_use]
-    pub const fn meta_key(self) -> &'static str {
-        match self {
-            Self::Status => "statuses",
-            Self::Type => "types",
-            Self::Priority => "priorities",
-        }
-    }
-
-    /// The task field that names an entry.
-    #[must_use]
-    pub const fn task_field(self) -> &'static str {
-        match self {
-            Self::Status => "status",
-            Self::Type => "type",
-            Self::Priority => "priority",
-        }
-    }
-}
 
 /// What renaming a vocabulary entry changed: its ID and label after, and how many tasks follow it.
 #[derive(Debug, Clone, PartialEq)]
@@ -147,12 +115,12 @@ pub fn rename_term(
             entries[at].insert("label".into(), json!(label));
         }
         let renamed_label = entries[at].get("label").cloned().unwrap_or(Value::Null);
-        let meta = meta_mut(&mut work.document);
-        let written = renamed_in_place(meta.get(list.meta_key()), from, &to, label)
-            .unwrap_or_else(|| Value::Array(entries.into_iter().map(Value::Object).collect()));
-        meta.insert(list.meta_key().into(), written);
+        // A project on the defaults gets the list as it is in effect, the entry renamed in it
+        if !work.document.rename_term(list, from, &to, label) {
+            work.document.set_terms(list, entries);
+        }
         if list == VocabList::Priority && vocab.default_priority == from {
-            meta.insert("default_priority".into(), json!(to));
+            work.document.set_default_priority(&to);
         }
         let (tasks, archived) =
             crate::lookup::in_both(work, |tasks| rename_field(tasks, list, from, &to))?;
@@ -165,36 +133,6 @@ pub fn rename_term(
             archived,
         })
     })
-}
-
-/// The project's own list `stored`, entry `from` renamed `to` (and labeled `label`) in place: every other key of it,
-/// and every other entry, kept as they are (ATM-669, audit L5: rebuilt from `id`, `label` and `kind`, an entry lost the
-/// rest). None when the project has no such list of its own, or `from` isn't in it (the defaults are in effect).
-fn renamed_in_place(
-    stored: Option<&Value>,
-    from: &str,
-    to: &str,
-    label: Option<&str>,
-) -> Option<Value> {
-    let entry_id = |e: &Value| {
-        e.as_str()
-            .or_else(|| e.get("id").and_then(Value::as_str))
-            .map(String::from)
-    };
-    let mut items = stored?.as_array()?.clone();
-    let entry = items
-        .iter_mut()
-        .find(|e| entry_id(e).as_deref() == Some(from))?;
-    match entry {
-        Value::Object(m) => {
-            m.insert("id".into(), json!(to));
-            if let Some(label) = label {
-                m.insert("label".into(), json!(label));
-            }
-        }
-        _ => *entry = label.map_or_else(|| json!(to), |l| json!({"id": to, "label": l})),
-    }
-    Some(Value::Array(items))
 }
 
 #[cfg(test)]

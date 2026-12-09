@@ -4,7 +4,6 @@
 
 use std::collections::HashMap;
 
-use atm_common::py::truthy;
 use atm_common::time::{days_until, end_of_day};
 use atm_common::{Kind, Result, Sprint, SprintState, Task, Vocabulary};
 use serde_json::{Map, Value, json};
@@ -118,11 +117,7 @@ fn with_planned<T>(
     let working = store.list_tasks()?;
     let archived = store.list_archived()?;
     let phased = vocab.sprints.is_empty()
-        && (store
-            .document()?
-            .stored_meta()
-            .and_then(|m| m.get("phases"))
-            .is_some_and(truthy)
+        && (store.document()?.has_phases()
             || working.iter().chain(&archived).any(|t| t.has_phase()));
     if !phased {
         return Ok(f(vocab, &working, &archived, false));
