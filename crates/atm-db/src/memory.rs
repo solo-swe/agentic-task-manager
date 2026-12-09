@@ -24,6 +24,16 @@ pub struct MemoryStore {
     inbox_archive: Value,
     /// Whether it holds task data: a project's store before `atm db init` holds none, until it is created
     exists: bool,
+    /// The clone's other working copies (git worktrees): each one's folder, branch and task data
+    copies: Vec<WorkingCopy>,
+}
+
+/// Another working copy of the clone a memory store plays the main one of.
+#[derive(Debug, Clone)]
+struct WorkingCopy {
+    folder: String,
+    branch: Option<String>,
+    store: MemoryStore,
 }
 
 /// Who is told of a memory store's changes: each live subscription's callback, by a number of its own. A clone of the
@@ -105,6 +115,7 @@ impl MemoryStore {
             inbox: atm_common::inbox::empty_inbox(),
             inbox_archive: atm_common::inbox::empty_inbox(),
             exists: true,
+            copies: Vec::new(),
         })
     }
 
@@ -137,6 +148,29 @@ impl MemoryStore {
             branch: Some(branch.into()),
         };
         self
+    }
+
+    /// The same store as the main working copy of a clone (in `with_here`'s folder) that has another working copy in
+    /// `folder`, on `branch` (none: a detached head), holding `store`'s task data. Called again, it adds another.
+    #[must_use]
+    pub fn with_copy(mut self, folder: &str, branch: Option<&str>, store: MemoryStore) -> Self {
+        self.copies.push(WorkingCopy {
+            folder: folder.into(),
+            branch: branch.map(Into::into),
+            store,
+        });
+        self
+    }
+
+    /// The store of the working copy in `folder`: this one's, or another copy's.
+    fn copy_at(&self, folder: &str) -> Option<&Self> {
+        if self.here.worktree.as_deref() == Some(folder) {
+            return Some(self);
+        }
+        self.copies
+            .iter()
+            .find(|c| c.folder == folder)
+            .map(|c| &c.store)
     }
 
     /// The same store with this claims store.
@@ -220,6 +254,32 @@ impl Store for MemoryStore {
 
     fn read_claims(&self) -> Map<String, Value> {
         self.claims_store.clone()
+    }
+
+    fn working_copies(&self) -> Vec<Value> {
+        if self.copies.is_empty() {
+            return Vec::new();
+        }
+        let main = json!({"path": self.here.worktree, "branch": self.here.branch, "main": true});
+        std::iter::once(main)
+            .chain(
+                self.copies
+                    .iter()
+                    .map(|c| json!({"path": c.folder, "branch": c.branch, "main": false})),
+            )
+            .collect()
+    }
+
+    fn copy_tasks(&self, folder: &str) -> Vec<Value> {
+        self.copy_at(folder)
+            .map(|s| s.tasks().cloned().map(Value::Object).collect())
+            .unwrap_or_default()
+    }
+
+    fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>> {
+        self.copy_at(folder)
+            .map(|s| Box::new(s.clone()) as Box<dyn Store>)
+            .ok_or_else(|| atm_common::Error::failed(format!("no working copy in {folder}")))
     }
 
     fn sizes(&self) -> (u64, u64) {
@@ -392,6 +452,41 @@ mod tests {
             MemoryStore::new(Vec::new(), Vec::new(), &Map::new())
                 .unwrap()
                 .exists()
+        );
+    }
+
+    /// The main working copy of a clone with others: each listed, main first, with its tasks and as a store of its own
+    #[test]
+    fn a_main_working_copy_lists_the_others_with_their_tasks() {
+        let empty = || MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
+        assert_eq!(
+            empty().working_copies(),
+            Vec::<Value>::new(),
+            "a clone without others"
+        );
+        let other =
+            MemoryStore::new(vec![task(json!({"id": "T-2"}))], Vec::new(), &Map::new()).unwrap();
+        let main = MemoryStore::new(vec![task(json!({"id": "T-1"}))], Vec::new(), &Map::new())
+            .unwrap()
+            .with_here("/repo", "main")
+            .with_copy("/wt/a", Some("agent-a"), other)
+            .with_copy("/wt/b", None, empty());
+        assert_eq!(
+            main.working_copies(),
+            [
+                json!({"path": "/repo", "branch": "main", "main": true}),
+                json!({"path": "/wt/a", "branch": "agent-a", "main": false}),
+                json!({"path": "/wt/b", "branch": null, "main": false}),
+            ]
+        );
+        assert_eq!(main.copy_tasks("/repo"), [json!({"id": "T-1"})]);
+        assert_eq!(main.copy_tasks("/wt/a"), [json!({"id": "T-2"})]);
+        assert_eq!(main.copy_tasks("/elsewhere"), Vec::<Value>::new());
+        let a = main.copy_store("/wt/a").unwrap();
+        assert!(a.get_task("T-2").unwrap().is_some());
+        assert_eq!(
+            main.copy_store("/elsewhere").err().unwrap().to_string(),
+            "no working copy in /elsewhere"
         );
     }
 }

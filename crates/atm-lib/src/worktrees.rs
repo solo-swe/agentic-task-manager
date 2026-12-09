@@ -150,3 +150,6 @@ fn copies(project: &Project) -> Vec<Value> {
     }
     listed
 }
+
+#[cfg(test)]
+mod tests;
