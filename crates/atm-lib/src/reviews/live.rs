@@ -140,3 +140,6 @@ pub fn apply_live_approval(project: &mut Project, task: &str) -> Result<Option<R
     }
     Ok(Some(header))
 }
+
+#[cfg(test)]
+mod tests;

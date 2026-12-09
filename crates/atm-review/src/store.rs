@@ -64,6 +64,7 @@ pub struct CommentFilter {
 
 /// What holds a project's reviews: the folder under the task folder (ATM-563), or the memory, or (later) another
 /// system. Every method keeps what it is given; [`crate::rules::Reviews`] decides whether it may be given.
+#[cfg_attr(feature = "mock", mockall::automock)]
 pub trait ReviewStore {
     /// The reviews' headers, newest first.
     ///
@@ -232,7 +233,8 @@ pub trait ReviewStore {
 
     /// The file a review's header is kept in, from [`ReviewStore::working_copy`] (`/` between its parts, as git names
     /// files); none for a store that keeps them elsewhere.
-    fn file_of(&self, _header: &ReviewHeader) -> Option<String> {
+    fn file_of(&self, header: &ReviewHeader) -> Option<String> {
+        let _ = header;
         None
     }
 }

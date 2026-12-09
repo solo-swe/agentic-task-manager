@@ -20,6 +20,11 @@ serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 uuid.workspace = true
+# `MockReviewStore`, for unit tests of what reads reviews (ATM-918): the `mock` feature only
+mockall = { workspace = true, optional = true }
+
+[features]
+mock = ["dep:mockall"]
 
 [dev-dependencies]
 # The rounds' rules on a mock repository (ATM-918)

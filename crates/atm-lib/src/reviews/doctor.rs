@@ -181,3 +181,6 @@ pub fn check(project: &Project, document: &Value) -> (Vec<String>, Vec<String>) 
     }
     (errors, warnings)
 }
+
+#[cfg(test)]
+mod tests;

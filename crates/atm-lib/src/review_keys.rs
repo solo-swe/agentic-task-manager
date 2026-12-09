@@ -97,6 +97,9 @@ fn holder_then(
     })
 }
 
+#[cfg(test)]
+mod tests;
+
 /// Which task a review's key names, read from a project's files and git history, for real
 #[cfg(test)]
 mod integration_tests {

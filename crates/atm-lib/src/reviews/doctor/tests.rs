@@ -1,0 +1,210 @@
+//! `atm doctor`'s checks of the reviews: what a store can't read, numbers two reviews share, a decision that didn't
+//! reach its task, a task stranded in review, and a task linked to a review the project doesn't have.
+
+use std::sync::{Arc, Mutex};
+
+use atm_review::MockReviewStore;
+use serde_json::{Value, json};
+
+use super::super::test_support::{
+    AGENT, HAKAN, in_progress, new_review, project, tasks, with_status,
+};
+use super::check;
+use crate::project::Project;
+use crate::reviews::{ReviewHeader, ReviewId, ReviewRef, ReviewStore, Status, create, store};
+
+fn document(p: &Project) -> Value {
+    p.store().document().unwrap().clone()
+}
+
+fn header(reference: &str, number: u32, status: Status, tasks: &[&str]) -> ReviewHeader {
+    ReviewHeader {
+        id: ReviewId(format!("id-{reference}")),
+        reference: ReviewRef(reference.into()),
+        number,
+        title: "T".into(),
+        status,
+        tasks: tasks.iter().map(|t| (*t).to_owned()).collect(),
+        author: None,
+        reviewers: Vec::new(),
+        created: String::new(),
+        updated: String::new(),
+    }
+}
+
+/// A project of `tasks` whose review store says `problems` (or fails to) and lists `headers`
+fn with_mock(
+    tasks_list: &Value,
+    problems: atm_common::Result<Vec<String>>,
+    headers: Vec<ReviewHeader>,
+) -> Project {
+    let mut reviews = MockReviewStore::new();
+    reviews.expect_problems().return_once(move || problems);
+    reviews
+        .expect_list_reviews()
+        .returning(move |_| Ok(headers.clone()));
+    project(tasks_list, HAKAN).with_reviews(Arc::new(Mutex::new(reviews)))
+}
+
+#[test]
+fn a_project_keeping_no_reviews_or_whose_reviews_are_well_has_nothing_to_say() {
+    let bare = Project::new(Box::new(
+        atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap(),
+    ));
+    assert_eq!(check(&bare, &json!({"tasks": []})), (vec![], vec![]));
+    let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
+    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    assert_eq!(check(&p, &document(&p)), (vec![], vec![]));
+}
+
+#[test]
+fn what_a_store_cant_read_is_an_error_and_a_comment_line_it_doesnt_expect_a_warning() {
+    let p = with_mock(
+        &tasks(&[]),
+        Ok(vec![
+            "CR-1-ab: comments.md line 3: an indented line".into(),
+            "CR-2-cd: has no review.md".into(),
+        ]),
+        Vec::new(),
+    );
+    assert_eq!(
+        check(&p, &document(&p)),
+        (
+            vec!["review CR-2-cd: has no review.md".into()],
+            vec!["review CR-1-ab: comments.md line 3: an indented line".into()]
+        )
+    );
+    let unreadable = with_mock(
+        &tasks(&[]),
+        Err(atm_common::Error::failed("no folder")),
+        Vec::new(),
+    );
+    assert_eq!(
+        check(&unreadable, &document(&unreadable)).0,
+        ["reviews: no folder"]
+    );
+}
+
+#[test]
+fn reviews_sharing_a_number_are_named_together() {
+    let p = with_mock(
+        &tasks(&[]),
+        Ok(Vec::new()),
+        vec![
+            header("CR-8.2", 8, Status::Closed, &[]),
+            header("CR-8.1", 8, Status::Closed, &[]),
+            header("CR-7", 7, Status::Closed, &[]),
+        ],
+    );
+    assert_eq!(
+        check(&p, &document(&p)).1,
+        [
+            "reviews CR-8.2 and CR-8.1 share the number 8 (made in two clones; both are kept, by those names)"
+        ]
+    );
+}
+
+/// T-1 and T-2 in review, waiting on CR-1, whose status is then set to `status` without their decision
+fn decided_without_its_tasks(status: Status) -> Project {
+    let mut p = project(&tasks(&[in_progress("T-1"), in_progress("T-2")]), AGENT);
+    let header = create(
+        &mut p,
+        new_review(&["T-1", "T-2"], Status::Waiting, Some(AGENT)),
+    )
+    .unwrap();
+    store(&p)
+        .unwrap()
+        .set_status(&header.id, status, &HAKAN.into())
+        .unwrap();
+    p
+}
+
+#[test]
+fn a_decision_that_didnt_reach_a_task_still_waiting_names_the_command_that_records_it() {
+    let approved = decided_without_its_tasks(Status::Approved);
+    assert_eq!(
+        check(&approved, &document(&approved)).1,
+        [
+            "T-1: CR-1 is approved but the task still waits for its review: `atm task review approve T-1` records the decision",
+            "T-2: CR-1 is approved but the task still waits for its review: `atm task review approve T-2` records the decision",
+        ]
+    );
+    let sent_back = decided_without_its_tasks(Status::ChangesRequested);
+    assert_eq!(
+        check(&sent_back, &document(&sent_back)).1[0],
+        "T-1: CR-1 is changes requested but the task still waits for its review: `atm task review request-changes T-1 \
+         --reason '…'` records the decision"
+    );
+}
+
+#[test]
+fn a_review_naming_a_task_the_project_doesnt_have_is_warned_about() {
+    // A project with task keys: a key it doesn't have names no task (an ID without keys names itself)
+    let mut reviews = MockReviewStore::new();
+    reviews.expect_problems().return_once(|| Ok(Vec::new()));
+    let headers = vec![header("CR-1", 1, Status::Approved, &["ATM-9"])];
+    reviews
+        .expect_list_reviews()
+        .returning(move |_| Ok(headers.clone()));
+    let meta = json!({"format": 2, "key": "ATM", "next_number": 1});
+    let keyed =
+        atm_db::MemoryStore::new(Vec::new(), Vec::new(), meta.as_object().unwrap()).unwrap();
+    let p = Project::new(Box::new(keyed)).with_reviews(Arc::new(Mutex::new(reviews)));
+    assert_eq!(
+        check(&p, &document(&p)).1,
+        ["review CR-1: it names ATM-9, which isn't one of the project's tasks"]
+    );
+}
+
+#[test]
+fn only_a_tasks_latest_review_counts() {
+    // CR-2, the newest, is approved and the task has its decision; the older CR-1's isn't asked again
+    let p = with_mock(
+        &tasks(&[
+            json!({"id": "T-1", "name": "a", "type": "feature", "status": "in_review", "review_state": "approved"}),
+        ]),
+        Ok(Vec::new()),
+        vec![
+            header("CR-2", 2, Status::Approved, &["T-1"]),
+            header("CR-1", 1, Status::ChangesRequested, &["T-1"]),
+        ],
+    );
+    assert_eq!(check(&p, &document(&p)), (vec![], vec![]));
+}
+
+#[test]
+fn a_task_in_review_with_no_review_waiting_on_it_is_stranded() {
+    let p = project(
+        &tasks(&[
+            with_status("T-1", "in_review"),
+            json!({"id": "T-2", "name": "b", "type": "feature", "status": "in_review", "review_state": "approved"}),
+            with_status("T-3", "todo"),
+        ]),
+        HAKAN,
+    );
+    assert_eq!(
+        check(&p, &document(&p)).1,
+        [
+            "T-1: in review with no code review waiting on it, so the dashboard can't decide it: `atm review create --task \
+          T-1 …` opens one, or `atm task review approve|request-changes|reject T-1` decides it"
+        ]
+    );
+}
+
+#[test]
+fn a_task_linked_to_a_review_the_project_doesnt_have_is_warned_about() {
+    let p = project(
+        &tasks(&[
+            json!({"id": "T-1", "name": "a", "type": "feature", "status": "done",
+            "code_reviews": [{"id": "gone", "ref": "CR-9"}, {"id": "unnamed"}]}),
+        ]),
+        HAKAN,
+    );
+    assert_eq!(
+        check(&p, &document(&p)).1,
+        [
+            "T-1: its code review CR-9 isn't in the project (not merged here yet, or deleted)",
+            "T-1: its code review unnamed isn't in the project (not merged here yet, or deleted)",
+        ]
+    );
+}
