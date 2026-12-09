@@ -95,10 +95,11 @@ set -e
 export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
 eval "$(cargo llvm-cov show-env --sh)"
 cargo llvm-cov clean --workspace
-cargo nextest run --locked --workspace -E "$UNIT_TESTS"
-# atm's code, all of it; not the integration tests' own code and helpers, compiled into the same binaries but never run
-# by a unit run
-cargo llvm-cov report --show-missing-lines --ignore-filename-regex '(integration_tests|test_dir)(\.rs|/)'
+# As `unit-rust`: atm's state folder where nothing can be made, so a unit test that reached it fails
+ATM_STATE_DIR=/dev/null/atm-unit-tests cargo nextest run --locked --workspace -E "$UNIT_TESTS"
+# atm's code, all of it, and nothing else: not the tests' own code and helpers (the unit tests' `tests` files and their
+# `test_support`, the integration tests', which a unit run never runs, and the test folders)
+cargo llvm-cov report --show-missing-lines --ignore-filename-regex '(integration_tests|test_dir|test_support|/tests)(\.rs|/)'
 '''
 
 [tasks.coverage-dashboard]

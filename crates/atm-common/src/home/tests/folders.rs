@@ -1,0 +1,137 @@
+//! Files and folders in a test's own folder: a file replaced whole, the state folder and its private files its
+//! owner's only, and the legacy folder moved once.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use super::super::{
+    MOVED_NOTE, ensure_home, move_legacy_state, write_private_atomic, write_text_atomic,
+};
+
+/// A folder of the test's own, removed when it ends.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "atm-common-home-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn join(&self, rest: &str) -> PathBuf {
+        self.0.join(rest)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_file_is_replaced_whole() {
+    let dir = Scratch::new();
+    let file = dir.join("x.json");
+    write_text_atomic(&file, "one\n").unwrap();
+    write_text_atomic(&file, "two\n").unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "two\n");
+    assert_eq!(
+        fs::read_dir(&dir.0).unwrap().count(),
+        1,
+        "no partial file is left"
+    );
+}
+
+#[test]
+fn a_file_that_cant_be_written_leaves_nothing_behind() {
+    let dir = Scratch::new();
+    assert!(write_text_atomic(&dir.join("missing/x.json"), "one").is_err());
+    // A folder where the file goes: written, but not moved into place
+    fs::create_dir(dir.join("taken")).unwrap();
+    fs::write(dir.join("taken/inside"), "").unwrap();
+    assert!(write_text_atomic(&dir.join("taken"), "one").is_err());
+    assert_eq!(
+        fs::read_dir(&dir.0).unwrap().count(),
+        1,
+        "the partial file is removed"
+    );
+}
+
+/// ATM-673, audit C10: the state folder is its owner's only however it got there, and so are its private files,
+/// a new one and one replaced over a file another user could read
+#[cfg(unix)]
+#[test]
+fn the_state_folder_and_its_private_files_are_the_owners_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let dir = Scratch::new();
+    let home = dir.join("home");
+    ensure_home(&home).unwrap();
+    assert_eq!(mode(&home), 0o700, "a new folder");
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o755)).unwrap();
+    ensure_home(&home).unwrap();
+    assert_eq!(
+        mode(&home),
+        0o700,
+        "an existing one another user could read"
+    );
+    let file = home.join("x.json");
+    write_private_atomic(&file, "one").unwrap();
+    assert_eq!(mode(&file), 0o600, "a new file");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    write_private_atomic(&file, "two").unwrap();
+    assert_eq!(mode(&file), 0o600, "one replaced");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "two");
+}
+
+#[test]
+fn the_legacy_folder_moves_once_and_leaves_a_note() {
+    let dir = Scratch::new();
+    let (legacy, state) = (dir.join("legacy"), dir.join("state/com.solo-swe.atm"));
+    fs::create_dir_all(legacy.join("skills/claude-code")).unwrap();
+    fs::write(legacy.join("projects.json"), "{}").unwrap();
+    fs::write(legacy.join("server.json"), "{}").unwrap();
+    move_legacy_state(&legacy, &state);
+    assert!(state.join("projects.json").exists() && state.join("server.json").exists());
+    assert!(state.join("skills/claude-code").is_dir());
+    let note = fs::read_to_string(legacy.join(MOVED_NOTE)).unwrap();
+    assert!(note.contains("com.solo-swe.atm"));
+    assert_eq!(
+        fs::read_dir(&legacy).unwrap().count(),
+        1,
+        "only the note is left"
+    );
+    // A second run: the state folder exists, nothing moves again
+    fs::write(legacy.join("projects.json"), "{\"again\": 1}").unwrap();
+    move_legacy_state(&legacy, &state);
+    assert_eq!(
+        fs::read_to_string(state.join("projects.json")).unwrap(),
+        "{}"
+    );
+}
+
+#[test]
+fn nothing_moves_without_a_legacy_folder_or_into_an_existing_state_or_twice() {
+    let dir = Scratch::new();
+    let (legacy, state) = (dir.join("legacy"), dir.join("state"));
+    move_legacy_state(&legacy, &state);
+    assert!(!state.exists(), "no legacy folder: nothing made");
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(legacy.join("projects.json"), "{}").unwrap();
+    fs::create_dir_all(&state).unwrap();
+    move_legacy_state(&legacy, &state);
+    assert!(legacy.join("projects.json").exists() && !legacy.join(MOVED_NOTE).exists());
+    // A legacy folder holding the note was moved already, by another atm
+    fs::remove_dir_all(&state).unwrap();
+    fs::write(legacy.join(MOVED_NOTE), "moved").unwrap();
+    move_legacy_state(&legacy, &state);
+    assert!(!state.exists());
+}

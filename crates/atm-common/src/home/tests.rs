@@ -1,0 +1,62 @@
+//! The user's folders worked out without writing anything: a keyed file's name, the state folder as an environment
+//! names it, and which state folder has a legacy one.
+
+mod folders;
+
+use std::path::Path;
+
+use super::{
+    APP_ID, absolute, home_dir, in_home, keyed_file_name, legacy_folder_of, platform_state_dir,
+    state_dir_in,
+};
+use crate::FakeEnvironment;
+
+#[test]
+fn a_keyed_file_is_named_by_its_keys_hash_whatever_the_key() {
+    // SHA-256("") starts e3b0c44298fc1c14
+    assert_eq!(keyed_file_name("", ".json"), "e3b0c44298fc1c14.json");
+    let odd = keyed_file_name("/a/b\u{0}claude:1/../x", ".commits.json");
+    assert_eq!(odd.len(), 16 + ".commits.json".len());
+    assert!(odd[..16].chars().all(|c| c.is_ascii_hexdigit()));
+    assert_ne!(keyed_file_name("a", ".json"), keyed_file_name("b", ".json"));
+}
+
+#[test]
+fn the_state_folder_is_named_by_the_identifier() {
+    assert!(platform_state_dir().ends_with(APP_ID));
+    assert!(absolute(Path::new("x")).is_absolute());
+}
+
+#[test]
+fn the_state_folder_is_the_one_its_environment_sets_first() {
+    let set = |vars: &[(&str, &str)]| state_dir_in(&FakeEnvironment::of(vars));
+    assert_eq!(
+        set(&[("ATM_STATE_DIR", "/s/atm"), ("ATM_HOME", "/h/atm")]),
+        Path::new("/s/atm")
+    );
+    assert_eq!(
+        set(&[("ATM_HOME", "/h/atm")]),
+        Path::new("/h/atm"),
+        "its older name"
+    );
+    assert!(
+        set(&[("ATM_STATE_DIR", "rel")]).is_absolute(),
+        "from the current folder"
+    );
+    if let Some(home) = home_dir() {
+        assert_eq!(
+            set(&[("ATM_STATE_DIR", "~/st")]),
+            home.join("st"),
+            "a leading ~ is the home folder"
+        );
+        assert_eq!(in_home(".claude"), home.join(".claude"));
+    }
+}
+
+/// T-501: only the platform's state folder looks at the legacy one; any other (a test's, an `ATM_STATE_DIR`) never.
+/// Another folder is told apart by its path alone, so nothing is read
+#[test]
+fn only_the_platforms_state_folder_has_a_legacy_folder() {
+    assert_eq!(legacy_folder_of(Path::new("/nowhere/other-home")), None);
+    assert_eq!(legacy_folder_of(Path::new("relative")), None);
+}
