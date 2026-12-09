@@ -4,7 +4,13 @@ import { menuItems, type MenuDeps, type MenuTarget } from '../../src/lib/context
 
 // The app's right-click menus (ATM-699, docs/tabs-and-navigation-design.md §4.5): the items each menu has and what
 // they do, on stand-ins for the tabs and the page. What a right-click is on, read from the page:
-// context-menus.integration.test.ts
+// context-menus.integration.test.ts. A page's deep link (menu-actions.ts) and a tab's project (app-tabs.svelte.ts) are
+// other modules': faked
+vi.mock('../../src/lib/menu-actions', () => ({ pageLink: (address: string) => `link:${address}` }));
+vi.mock('../../src/lib/app-tabs.svelte', () => ({
+  tabProject: (address: string) => /^\/projects\/([^/?]+)/.exec(address)?.[1] ?? null,
+}));
+vi.mock('../../src/lib/new-tab-clicks', () => ({ newTabAddress: () => null }));
 
 const tab = (id: string, address: string): AppTab => ({ id, address, history: { entries: [], at: 0 } }) as AppTab;
 
@@ -61,13 +67,17 @@ describe('the menus', () => {
     expect(await run(selection, 'reload')).toEqual(['reload']);
   });
 
-  it('a copy that fails is reported, not thrown', async () => {
+  it('a copy that fails is reported, not thrown: the text’s, a link’s', async () => {
     const d = deps();
     d.fake.copy = () => Promise.reject(new Error('denied'));
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     await run({ kind: 'selection', text: 'x' }, 'copy', d);
+    await run(link, 'copy-link', d);
     await Promise.resolve();
-    expect(logged).toHaveBeenCalledWith('Copying the text failed:', expect.any(Error));
+    expect(logged.mock.calls).toEqual([
+      ['Copying the text failed:', expect.any(Error)],
+      ['Copying the link failed:', expect.any(Error)],
+    ]);
     logged.mockRestore();
   });
 
@@ -81,7 +91,7 @@ describe('the menus', () => {
     expect(await run(link, 'open')).toEqual(['go /projects/a/list?task=ATM-1']);
     expect(await run(link, 'open-tab')).toEqual(['open-tab /projects/a/list?task=ATM-1 true']);
     expect(await run(link, 'open-window')).toEqual(['window /projects/a/list?task=ATM-1']);
-    expect(await run(link, 'copy-link')).toEqual(['copy atm://projects/a/list?task=ATM-1']);
+    expect(await run(link, 'copy-link')).toEqual(['copy link:/projects/a/list?task=ATM-1']);
   });
 
   it('a tab: New Tab, Duplicate, Move to New Window, Copy Link, Close, Close Other Tabs', async () => {
@@ -98,7 +108,7 @@ describe('the menus', () => {
     expect(await run(t1, 'duplicate')).toEqual(['open-tab /projects/a/kanban false']);
     // Moved: opened in its own window, then closed here
     expect(await run(t1, 'to-window')).toEqual(['window /projects/a/kanban', 'close t1']);
-    expect(await run(t1, 'copy-link')).toEqual(['copy atm://projects/a/kanban']);
+    expect(await run(t1, 'copy-link')).toEqual(['copy link:/projects/a/kanban']);
     expect(await run(t1, 'close')).toEqual(['close t1']);
     expect(await run(t1, 'close-others')).toEqual(['close t2']);
   });

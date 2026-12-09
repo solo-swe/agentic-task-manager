@@ -8,11 +8,15 @@ import {
   restoreScroll,
   scrollOf,
   type EntryState,
+  type HistoryEntry,
   type Router,
+  type TabHistory,
 } from '../../src/lib/navigation';
 
 // Moving between addresses (lib/navigation.ts, T-429): through the router the layout hands in, else the browser's
-// history; the address written last is the current one until the router arrives.
+// history (the fake page of node-browser.ts); the address written last is the current one until the router arrives.
+// In the app, through a tab's own history it is handed (a fake here; the app's tabs with it:
+// navigation.integration.test.ts)
 
 /** A router that records where it was sent and keeps its own entry state */
 function fakeRouter(state: EntryState = {}) {
@@ -68,6 +72,17 @@ describe('without a router (the browser’s history)', () => {
     history.replaceState(null, '', '/');
     expect(entryState()).toEqual({});
   });
+
+  it('Back goes back in the browser’s history; Forward forward; both can always go', async () => {
+    const nav = await fresh();
+    const go = vi.spyOn(history, 'go').mockImplementation(() => {});
+    expect(nav.back(2)).toBe(true);
+    expect(nav.forward()).toBe(true);
+    expect(go.mock.calls).toEqual([[-2], [1]]);
+    expect([nav.canGo(-1), nav.canGo(1)]).toEqual([true, true]);
+    expect(nav.currentTab()).toBe('');
+    go.mockRestore();
+  });
 });
 
 describe('with the layout’s router', () => {
@@ -97,6 +112,15 @@ describe('with the layout’s router', () => {
     expect(went).toHaveLength(1);
     nav.navigate('/board', { replace: true });
     expect(went).toHaveLength(2);
+  });
+
+  it('a fresh entry has no way back; a replace keeps the steps it had', async () => {
+    const nav = await fresh();
+    const { router, went } = fakeRouter({ atmFrom: '/a', atmSteps: 2, atmPrev: '/b', atmDocument: true });
+    nav.useRouter(router);
+    nav.navigate('/c', { fresh: true });
+    nav.navigate('/d', { replace: true });
+    expect(went.map(([, o]) => o.state)).toEqual([{}, { atmFrom: '/a', atmSteps: 2, atmPrev: '/b' }]);
   });
 
   it('the back button goes as many entries back as the page was reached from', async () => {
@@ -160,185 +184,43 @@ describe('where an entry was reached from', () => {
     expect(originOf('/a?y=2', '/a?x=1', { atmFrom: '/z' })).toEqual({ atmFrom: '/z', atmSteps: 2 });
     expect(originOf('/a?y=2', '/a?x=1', { atmFrom: '/z', atmSteps: 2 })).toEqual({ atmFrom: '/z', atmSteps: 3 });
     expect(originOf('/a?y=2', '/a', {})).toEqual({});
+    // A review's sub-tabs are its one page
+    expect(originOf('/p/reviews/CR-1/diffs', '/p/reviews/CR-1', {})).toEqual({});
   });
 });
 
-// ATM-694 (docs/tabs-and-navigation-design.md §4.1, §4.3): in the app each title-bar tab has its own history; the
-// page's own stays one entry deep
-describe('a tab’s own history (the app)', () => {
-  /** The app: a fresh navigation module, the tabs as its history, a router whose entry is the last one it was sent */
-  async function app(start = '/projects/abc/kanban') {
-    const nav = await fresh();
-    const { AppTabs } = await import('../../src/lib/app-tabs.svelte');
-    const { tabActions } = await import('../../src/lib/tab-actions');
-    const tabs = new AppTabs();
-    tabs.start(start);
-    let state: EntryState = {};
-    let shown = start;
-    const went: [string, boolean][] = [];
-    nav.useRouter({
-      go: (address, { replace, state: next }) => {
-        went.push([address, replace]);
-        shown = address;
-        state = next;
-        // As the app's router: the location moves there, its one entry replaced
-        history.replaceState(null, '', address);
-        nav.arrived();
-      },
-      state: () => state,
-      back: () => {
-        throw new Error('the page’s own history is never walked in the app');
-      },
-    });
-    history.replaceState(null, '', start);
-    nav.useTabHistory(tabs);
-    const actions = tabActions(tabs, {
-      go: () => nav.showTab(),
-      leave: nav.rememberScroll,
-      closeWindow: () => {},
-      openWindow: async () => true,
-    });
-    return { nav, tabs, actions, went, shown: () => shown };
+/** A tab's history, faked: its entries and the one shown, as the app's tabs keep them, and what it was asked */
+class FakeTabHistory implements TabHistory {
+  entries: HistoryEntry[];
+  at = 0;
+  asked: string[] = [];
+  constructor(
+    start: string,
+    readonly active = 't1',
+  ) {
+    this.entries = [{ address: start, state: {} }];
   }
-
-  const addresses = (tabs: { current?: { history: { entries: { address: string }[]; at: number } } }) => {
-    const h = tabs.current!.history;
-    return [h.entries.map((e) => e.address), h.at];
-  };
-
-  // ATM-890: a frozen tab's steps out of it are another tab's; changes in place, and a replace, stay
-  it('a step a taker takes (a frozen tab) goes elsewhere; a replace and a fresh step are never offered', async () => {
-    const { nav, tabs, actions, shown } = await app();
-    const offered: [string, string][] = [];
-    const { leavesFrozen } = await import('../../src/lib/frozen');
-    nav.useElsewhere((address, from) => {
-      offered.push([address, from]);
-      if (!tabs.current?.frozen || !leavesFrozen(from, address)) return false;
-      actions.open(address);
-      return true;
-    });
-    tabs.freeze(tabs.active, true);
-    const board = tabs.active;
-    // In place: a filter
-    nav.navigate('/projects/abc/kanban?sprint=Next');
-    expect(tabs.tabs).toHaveLength(1);
-    // Out: a review, in a new tab, shown; the frozen tab where it was
-    nav.navigate('/projects/abc/reviews/CR-7');
-    expect(tabs.tabs).toHaveLength(2);
-    expect(tabs.active).not.toBe(board);
-    expect(shown()).toBe('/projects/abc/reviews/CR-7');
-    expect(tabs.tabs.find((t) => t.id === board)!.address).toBe('/projects/abc/kanban?sprint=Next');
-    // Not offered: a replace, a fresh step
-    offered.length = 0;
-    nav.navigate('/projects/abc/reviews/CR-7/diffs', { replace: true });
-    nav.navigate('/projects/abc/list', { fresh: true });
-    expect(offered).toEqual([]);
-    nav.useElsewhere(null);
-  });
-
-  it('a step adds to the active tab’s history; Back and Forward walk it; the page’s own entry is always replaced', async () => {
-    const { nav, tabs, went, shown } = await app();
-    expect(nav.canGo(-1)).toBe(false);
-    nav.navigate('/projects/abc/kanban?task=T-1');
-    nav.navigate('/projects/abc/reviews/CR-7');
-    expect(addresses(tabs)).toEqual([
-      ['/projects/abc/kanban', '/projects/abc/kanban?task=T-1', '/projects/abc/reviews/CR-7'],
-      2,
-    ]);
-    expect(went.every(([, replace]) => replace)).toBe(true);
-    // The review page's back button knows where it was reached from
-    expect(nav.backEntry()).toEqual({ address: '/projects/abc/kanban?task=T-1', steps: 1 });
-    expect(nav.back()).toBe(true);
-    expect(shown()).toBe('/projects/abc/kanban?task=T-1');
-    expect(nav.back()).toBe(true);
-    expect(shown()).toBe('/projects/abc/kanban');
-    expect([nav.canGo(-1), nav.back()]).toEqual([false, false]);
-    expect(nav.forward()).toBe(true);
-    expect(shown()).toBe('/projects/abc/kanban?task=T-1');
-    // A step from the middle drops what was ahead, as a browser's does
-    nav.navigate('/projects/abc/list');
-    expect(addresses(tabs)).toEqual([
-      ['/projects/abc/kanban', '/projects/abc/kanban?task=T-1', '/projects/abc/list'],
-      2,
-    ]);
-    expect(nav.canGo(1)).toBe(false);
-  });
-
-  // ATM-696: closing what is open over a page never leaves that page twice in the tab's history
-  it('closing what was opened over the page under it goes Back to it; another task’s details in place too', async () => {
-    const { nav, tabs, shown } = await app('/projects/abc/list');
-    nav.navigate('/projects/abc/kanban');
-    nav.navigate('/projects/abc/kanban?task=T-1');
-    nav.navigate('/projects/abc/kanban?task=T-2', { replace: true });
-    nav.closeTo('/projects/abc/kanban');
-    expect(shown()).toBe('/projects/abc/kanban');
-    expect(addresses(tabs)).toEqual([
-      ['/projects/abc/list', '/projects/abc/kanban', '/projects/abc/kanban?task=T-2'],
-      1,
-    ]);
-    // Back from there: the page before, not the board again
-    nav.back();
-    expect(shown()).toBe('/projects/abc/list');
-  });
-
-  it('closing what was opened on its own (a link, a new tab) replaces its entry with the page', async () => {
-    const { nav, tabs, shown } = await app('/projects/abc/kanban?task=T-1');
-    nav.closeTo('/projects/abc/kanban');
-    expect(shown()).toBe('/projects/abc/kanban');
-    expect(addresses(tabs)).toEqual([['/projects/abc/kanban'], 0]);
-    // Opened from another page: that page isn't the one under it
-    nav.navigate('/projects/abc/list?task=T-2');
-    nav.closeTo('/projects/abc/list');
-    expect(addresses(tabs)).toEqual([['/projects/abc/kanban', '/projects/abc/list'], 1]);
-  });
-
-  it('a replace changes the current entry only', async () => {
-    const { nav, tabs } = await app();
-    nav.navigate('/projects/abc/list');
-    nav.navigate('/projects/abc/list?sprint=S1', { replace: true });
-    expect(addresses(tabs)).toEqual([['/projects/abc/kanban', '/projects/abc/list?sprint=S1'], 1]);
-  });
-
-  it('switching tabs adds nothing to either history; each shows as it was left', async () => {
-    const { nav, tabs, actions, shown } = await app();
-    nav.navigate('/projects/abc/reviews/CR-7');
-    const first = tabs.active;
-    actions.open('/board');
-    expect(shown()).toBe('/board');
-    expect(nav.canGo(-1)).toBe(false); // a new tab's Back is disabled until it moves
-    nav.navigate('/board?task=T-2');
-    actions.select(first);
-    expect(shown()).toBe('/projects/abc/reviews/CR-7');
-    expect(addresses(tabs)).toEqual([['/projects/abc/kanban', '/projects/abc/reviews/CR-7'], 1]);
-    nav.back();
-    expect(shown()).toBe('/projects/abc/kanban');
-    actions.step(1);
-    expect(shown()).toBe('/board?task=T-2');
-    expect(addresses(tabs)).toEqual([['/board', '/board?task=T-2'], 1]);
-  });
-
-  it('each entry keeps the scroll of its page, restored on Back and on a switch back to its tab', async () => {
-    const { nav, actions } = await app();
-    onTestFinished(() => void vi.unstubAllGlobals());
-    const board = scrolled('kanban-board');
-    page(board, scrolled('header'));
-    board.scrollTop = 120;
-    board.scrollLeft = 30;
-    // The elements not scrolled aren't kept
-    expect(nav.scrollOf()).toEqual({ 'kanban-board': { top: 120, left: 30 } });
-    nav.navigate('/projects/abc/list');
-    board.scrollTop = 0;
-    board.scrollLeft = 0;
-    nav.back();
-    expect([board.scrollTop, board.scrollLeft]).toEqual([120, 30]);
-    // Left for another tab and back
-    board.scrollTop = 64;
-    actions.open('/board');
-    board.scrollTop = 0;
-    actions.step(-1);
-    expect(board.scrollTop).toBe(64);
-  });
-});
+  push(entry: HistoryEntry) {
+    this.asked.push(`push ${entry.address}`);
+    this.entries = [...this.entries.slice(0, this.at + 1), entry];
+    this.at = this.entries.length - 1;
+  }
+  replace(entry: HistoryEntry) {
+    this.asked.push(`replace ${entry.address}`);
+    this.entries[this.at] = entry;
+  }
+  go(delta: number) {
+    if (!this.canGo(delta)) return null;
+    this.at += delta;
+    return this.entries[this.at];
+  }
+  canGo(delta: number) {
+    return this.at + delta >= 0 && this.at + delta < this.entries.length;
+  }
+  entry() {
+    return this.entries[this.at] ?? null;
+  }
+}
 
 /** An element with an ID, faked: where it is scrolled */
 const scrolled = (id: string, top = 0, left = 0) => ({ id, scrollTop: top, scrollLeft: left });
@@ -353,6 +235,131 @@ function page(...elements: Scrolled[]) {
   vi.stubGlobal('document', doc);
   return doc;
 }
+
+// ATM-694: in the app, a step goes into the active tab's own history; the page's own entry is always replaced
+describe('a tab’s own history (the app)', () => {
+  /** A fresh navigation module on `tabs`, with a router whose entry is the last one sent, arriving at once */
+  async function app(tabs: FakeTabHistory) {
+    const nav = await fresh();
+    const { router, went } = fakeRouter();
+    let state: EntryState = {};
+    nav.useRouter({
+      ...router,
+      go: (address, options) => {
+        router.go(address, options);
+        state = options.state;
+      },
+      state: () => state,
+    });
+    history.replaceState(null, '', tabs.entry()!.address);
+    nav.useTabHistory(tabs);
+    return { nav, went, arrive: () => nav.arrived() };
+  }
+
+  it('a step is pushed onto the tab’s history, with where it came from; the page’s entry replaced', async () => {
+    const tabs = new FakeTabHistory('/projects/abc/kanban', 't7');
+    const { nav, went } = await app(tabs);
+    expect(nav.currentTab()).toBe('t7');
+    nav.navigate('/projects/abc/reviews/CR-7', { state: { atmDocument: true } });
+    const state = { atmFrom: '/projects/abc/kanban', atmPrev: '/projects/abc/kanban', atmDocument: true };
+    expect(tabs.entries.at(-1)).toEqual({ address: '/projects/abc/reviews/CR-7', state });
+    expect(went).toEqual([['/projects/abc/reviews/CR-7', { replace: true, state }]]);
+    // Written, until the router has arrived
+    expect(nav.currentAddress()).toBe('/projects/abc/reviews/CR-7');
+  });
+
+  it('a replace changes the entry shown, keeping its scroll', async () => {
+    const tabs = new FakeTabHistory('/projects/abc/list');
+    tabs.entries[0].scroll = { list: { top: 5, left: 0 } };
+    const { nav } = await app(tabs);
+    nav.navigate('/projects/abc/list?sprint=S1', { replace: true });
+    expect(tabs.entries).toEqual([
+      { address: '/projects/abc/list?sprint=S1', state: {}, scroll: { list: { top: 5, left: 0 } } },
+    ]);
+  });
+
+  it('before a step, the entry left keeps where its page is scrolled', async () => {
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const tabs = new FakeTabHistory('/projects/abc/kanban');
+    const { nav } = await app(tabs);
+    page(scrolled('kanban-board', 120, 30), scrolled('header'));
+    nav.navigate('/projects/abc/list');
+    expect(tabs.entries[0].scroll).toEqual({ 'kanban-board': { top: 120, left: 30 } });
+    expect(tabs.asked).toEqual(['replace /projects/abc/kanban', 'push /projects/abc/list']);
+  });
+
+  it('Back and Forward walk the tab’s history, showing each entry in the page’s; none past its ends', async () => {
+    const tabs = new FakeTabHistory('/a');
+    const { nav, went, arrive } = await app(tabs);
+    nav.navigate('/b');
+    arrive();
+    went.length = 0;
+    expect([nav.canGo(-1), nav.canGo(1)]).toEqual([true, false]);
+    expect(nav.back()).toBe(true);
+    expect(went.at(-1)).toEqual(['/a', { replace: true, state: {} }]);
+    expect([nav.canGo(-1), nav.back()]).toEqual([false, false]);
+    expect(nav.forward()).toBe(true);
+    expect(went.at(-1)?.[0]).toBe('/b');
+    expect(went).toHaveLength(2);
+  });
+
+  it('an entry gone back to has its scroll put back once the page has arrived there', async () => {
+    onTestFinished(() => void vi.unstubAllGlobals());
+    vi.stubGlobal('requestAnimationFrame', undefined);
+    const board = scrolled('board');
+    page(board);
+    const tabs = new FakeTabHistory('/a');
+    tabs.entries[0].scroll = { board: { top: 40, left: 0 } };
+    tabs.entries.push({ address: '/b', state: {} });
+    tabs.at = 1;
+    const { nav, arrive } = await app(tabs);
+    nav.back();
+    expect(board.scrollTop).toBe(0);
+    arrive();
+    expect(board.scrollTop).toBe(40);
+  });
+
+  it('a switch of tab shows the active tab’s entry as it was left; with none, nothing', async () => {
+    const tabs = new FakeTabHistory('/a');
+    const { nav, went } = await app(tabs);
+    nav.showTab();
+    expect(went).toEqual([['/a', { replace: true, state: {} }]]);
+    tabs.entries = [];
+    nav.showTab();
+    expect(went).toHaveLength(1);
+  });
+
+  // ATM-696: closing what is open over a page goes Back when the entry before is that page; else it is replaced
+  it('closing what is open over the page under it goes Back to it; else its entry is replaced by the page', async () => {
+    const tabs = new FakeTabHistory('/projects/p/kanban');
+    const { nav } = await app(tabs);
+    nav.navigate('/projects/p/kanban?task=T-1');
+    nav.closeTo('/projects/p/kanban');
+    expect([tabs.at, tabs.entries.length]).toEqual([0, 2]);
+    const alone = new FakeTabHistory('/projects/p/kanban?task=T-1');
+    const other = await app(alone);
+    other.nav.closeTo('/projects/p/kanban');
+    expect(alone.entries.map((e) => e.address)).toEqual(['/projects/p/kanban']);
+  });
+
+  // ATM-890: what takes a step elsewhere (a frozen tab) is offered each step, never a replace or a fresh one
+  it('a step taken elsewhere goes nowhere here; a replace and a fresh step are never offered', async () => {
+    const tabs = new FakeTabHistory('/board');
+    const { nav, went } = await app(tabs);
+    const offered: [string, string][] = [];
+    nav.useElsewhere((address, from) => (offered.push([address, from]), address === '/projects/out'));
+    nav.navigate('/projects/out');
+    expect([tabs.entries.length, went.length]).toEqual([1, 0]);
+    nav.navigate('/projects/in');
+    nav.navigate('/projects/in?task=T-1', { replace: true });
+    nav.navigate('/projects/fresh', { fresh: true });
+    expect(offered).toEqual([
+      ['/projects/out', '/board'],
+      ['/projects/in', '/board'],
+    ]);
+    nav.useElsewhere(null);
+  });
+});
 
 describe('the scroll an entry keeps', () => {
   afterEach(() => vi.unstubAllGlobals());

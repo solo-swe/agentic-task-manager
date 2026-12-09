@@ -1,726 +1,940 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setApiWorkspace } from '../../src/lib/api/workspace';
-import { useTabHistory } from '../../src/lib/navigation';
-import { DashboardState } from '../../src/lib/state.svelte';
-import standard from '../fixtures/standard.json';
-import { asTaskViews, v1Tasks } from './api.helpers';
+import type { LoadedTasks, ProjectEntry } from '../../src/lib/load';
+import type { Task } from '../../src/lib/types';
 
-const ok = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
-const project = (id: string, missing = false) => ({ id, name: id, path: `/${id}`, missing, summary: null });
-const PROJECTS = { projects: [project('p1')] };
-/** The statuses the next project-list requests fail with, in order (failProjects) */
-let projectFailures: number[] = [];
-/** The next request for the project list fails with `status` */
-const failProjects = (status: number) => projectFailures.push(status);
-/** Plays atm serve: the workspaces (`default` alone), the project list, and the standard fixture as each project's
- * tasks and files */
-const server = (projects: unknown = PROJECTS, data: { meta?: unknown; tasks?: unknown[] } = standard) =>
-  vi.fn((url: string) => {
-    const path = String(url);
-    if (path.startsWith('/api/v2/workspaces'))
-      return ok({ workspaces: [{ id: 'default', projects: 1 }], recent: 'default' });
-    const failure = path.startsWith('/api/projects') ? projectFailures.shift() : undefined;
-    if (failure) return Promise.resolve(new Response('nope', { status: failure }));
-    return ok(path.startsWith('/api/projects') ? projects : path.startsWith('/api/v1/') ? asTaskViews(data) : data);
-  });
-/** A project with task keys (ADR-007): UUIDs stored, keys shown, ATM now and T before */
-const U1 = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a51';
-const U2 = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a52';
-const KEYED = {
-  meta: { project: 'Keyed', id: 'p3', format: 2, key: 'ATM', key_history: ['T'] },
-  tasks: [
-    { id: U1, key: 'ATM-1', number: 1, key_final: true, name: 'One', type: 'feature', status: 'todo' },
-    {
-      id: U2,
-      key: 'ATM-2',
-      number: 2,
-      key_final: false,
-      aliases: ['ATM-9'],
-      name: 'Two',
-      type: 'feature',
-      status: 'todo',
-    },
-  ],
+// The dashboard's state (lib/state.svelte.ts) alone. What it loads (load.ts, claims.ts, worktrees.ts, stats.ts,
+// overview-data.ts, the app's updates), where it is (navigation.ts), what it keeps (prefs.ts, view-store.ts,
+// kept-projects.ts), the app's tabs, the page's build (release-notes.ts), the transport (http.ts), and the rules it
+// asks of filters.ts and keys.ts are other modules': faked, recording what they were asked. The address codecs
+// (address.ts, routes.ts, tabs.ts, filter-params.ts), the requests' workspace (api/workspace.ts) and the tickets of
+// latest.ts are values it works with, kept. The modules together, against a fake atm serve:
+// state.integration.test.ts
+const f = vi.hoisted(() => ({
+  address: '/',
+  entry: {} as Record<string, unknown>,
+  went: [] as [string, Record<string, unknown> | undefined][],
+  did: [] as string[],
+  prefs: {} as Record<string, unknown>,
+  inApp: false,
+  tab: 't1',
+  storage: true,
+  version: '1.2.0' as string | undefined,
+  build: 'b1' as string | undefined,
+  appTabs: { perWorkspace: false, switchTo: vi.fn<(id: string) => string | null>(() => '/x') },
+  loadWorkspaces: vi.fn(),
+  loadProjects: vi.fn(),
+  loadTasks: vi.fn(),
+  loadArchive: vi.fn(),
+  serverBuild: vi.fn(),
+  newBuildReady: vi.fn(),
+  loadClaims: vi.fn(),
+  loadWorktrees: vi.fn(),
+  mergeWorktrees: vi.fn(),
+  loadStats: vi.fn(),
+  loadProjectSources: vi.fn(),
+  keptProjects: vi.fn(),
+  keepProjects: vi.fn(),
+  checkAppUpdate: vi.fn(),
+  installAppUpdate: vi.fn(),
+  restartApp: vi.fn(),
+  readView: vi.fn(),
+  writeView: vi.fn(),
+  forgetSavedViews: vi.fn(),
+}));
+vi.mock('../../src/lib/api/http', () => ({
+  get inApp() {
+    return f.inApp;
+  },
+  browserFetch: 'the browser’s fetch',
+}));
+vi.mock('../../src/lib/navigation', () => ({
+  currentAddress: () => f.address,
+  currentTab: () => f.tab,
+  entryState: () => f.entry,
+  navigate: (address: string, options?: Record<string, unknown>) => {
+    f.went.push([address, options]);
+    f.address = address;
+    f.entry = (options?.state as Record<string, unknown>) ?? {};
+  },
+  back: (steps: number) => (f.did.push(`back ${steps}`), true),
+  closeTo: (address: string) => {
+    f.did.push(`closeTo ${address}`);
+    f.address = address;
+  },
+  rememberScroll: () => void f.did.push('rememberScroll'),
+  showTab: () => void f.did.push('showTab'),
+}));
+vi.mock('../../src/lib/prefs', () => ({
+  getPref: (key: string, fallback: unknown) => (key in f.prefs ? f.prefs[key] : fallback),
+  setPref: (key: string, value: unknown) => void (f.prefs[key] = value),
+  storageAvailable: () => f.storage,
+}));
+vi.mock('../../src/lib/release-notes', () => ({
+  dashboardVersion: () => f.version,
+  dashboardBuild: () => f.build,
+}));
+vi.mock('../../src/lib/app-tabs.svelte', () => ({ appTabs: f.appTabs }));
+vi.mock('../../src/lib/load', async (actual) => ({
+  DEFAULT_PROJECT_NAME: (await actual<typeof import('../../src/lib/load')>()).DEFAULT_PROJECT_NAME,
+  loadWorkspaces: f.loadWorkspaces,
+  loadProjects: f.loadProjects,
+  loadTasks: f.loadTasks,
+  loadArchive: f.loadArchive,
+  serverBuild: f.serverBuild,
+  newBuildReady: f.newBuildReady,
+}));
+vi.mock('../../src/lib/claims', () => ({ loadClaims: f.loadClaims }));
+vi.mock('../../src/lib/worktrees', () => ({ loadWorktrees: f.loadWorktrees, mergeWorktrees: f.mergeWorktrees }));
+vi.mock('../../src/lib/stats', () => ({ loadStats: f.loadStats }));
+vi.mock('../../src/lib/overview-data', () => ({ loadProjectSources: f.loadProjectSources }));
+vi.mock('../../src/lib/kept-projects', () => ({ keptProjects: f.keptProjects, keepProjects: f.keepProjects }));
+vi.mock('../../src/lib/api/updates', () => ({
+  UPDATE_CHECK_MS: 1000,
+  RESTART_WAIT_MS: 50,
+  checkAppUpdate: f.checkAppUpdate,
+  installAppUpdate: f.installAppUpdate,
+  restartApp: f.restartApp,
+}));
+vi.mock('../../src/lib/view-store', async (actual) => ({
+  defaultView: (await actual<typeof import('../../src/lib/view-store')>()).defaultView,
+  projectKey: (meta: { id?: string } | undefined, tab = '') => `view:${tab}|${meta?.id ?? 'default'}`,
+  sanitizeView: (view: unknown) => view,
+  readView: f.readView,
+  writeView: f.writeView,
+  forgetSavedViews: f.forgetSavedViews,
+}));
+vi.mock('../../src/lib/filters', async (actual) => ({
+  ...(await actual()),
+  // The rules are filters.ts's: here, a search keeps the tasks whose name has the words; the filters keep every task
+  searchTasks: (tasks: Task[], query: string) => tasks.filter((t) => t.name.includes(query)),
+  filterTasks: (tasks: Task[]) => tasks,
+}));
+vi.mock('../../src/lib/keys', async (actual) => ({
+  ...(await actual()),
+  // A reference is a task's ID or key, in the maps given
+  findTask: (ref: string, maps: ReadonlyMap<string, Task>[]) =>
+    maps.flatMap((m) => [...m.values()]).find((t) => t.id === ref || t.key === ref),
+}));
+
+const { DashboardState } = await import('../../src/lib/state.svelte');
+const { defaultView } = await import('../../src/lib/view-store');
+const { setApiWorkspace, apiWorkspace } = await import('../../src/lib/api/workspace');
+
+const project = (id: string, missing = false): ProjectEntry => ({
+  id,
+  name: id,
+  path: `/${id}`,
+  missing,
+  summary: null,
+});
+const task = (id: string, more: Partial<Task> = {}): Task =>
+  ({ id, name: `Task ${id}`, type: 'feature', status: 'todo', ...more }) as Task;
+
+/** A project's tasks as load.ts would give them */
+function loaded(name: string, tasks: Task[], more: Partial<LoadedTasks> = {}): LoadedTasks {
+  return {
+    tasks,
+    taskMap: new Map(tasks.map((t) => [t.id, t])),
+    projectName: name,
+    meta: { project: name },
+    bytes: 10,
+    problems: [],
+    archiveHint: null,
+    vocab: undefined as never,
+    sprints: undefined as never,
+    releases: undefined as never,
+    ...more,
+  };
+}
+const answered = (l: LoadedTasks, etag = '"t1"') => ({ unchanged: false, loaded: l, validators: { etag } });
+const listed = (...projects: ProjectEntry[]) => ({
+  unchanged: false,
+  projects,
+  listed: projects,
+  validators: { etag: '"l1"' },
+});
+const settle = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
 };
 
-describe('DashboardState', () => {
-  let fetchMock: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  f.address = '/';
+  f.entry = {};
+  f.went = [];
+  f.did = [];
+  f.prefs = {};
+  f.inApp = false;
+  f.storage = true;
+  f.version = '1.2.0';
+  f.build = 'b1';
+  f.appTabs.perWorkspace = false;
+  f.appTabs.switchTo.mockReset().mockReturnValue('/x');
+  setApiWorkspace('default');
+  f.loadWorkspaces.mockReset().mockResolvedValue({ workspaces: [{ id: 'default', projects: 1 }], recent: 'default' });
+  f.loadProjects.mockReset().mockResolvedValue(listed(project('p1')));
+  f.loadTasks.mockReset().mockResolvedValue(answered(loaded('One', [task('T-1', { key: 'P-1' }), task('T-2')])));
+  f.loadArchive.mockReset().mockResolvedValue({ unchanged: false, tasks: [task('T-0')], validators: { etag: '"a"' } });
+  f.serverBuild.mockReset().mockResolvedValue(null);
+  f.newBuildReady.mockReset().mockReturnValue(false);
+  f.loadClaims.mockReset().mockResolvedValue(new Map());
+  f.loadWorktrees.mockReset().mockResolvedValue({ unchanged: true });
+  f.mergeWorktrees.mockReset().mockImplementation((tasks: Task[]) => ({ tasks, branches: new Map() }));
+  f.loadStats.mockReset().mockResolvedValue({ progress: 1 });
+  f.loadProjectSources.mockReset().mockResolvedValue([]);
+  f.keptProjects.mockReset().mockReturnValue(null);
+  f.keepProjects.mockReset();
+  f.checkAppUpdate.mockReset().mockResolvedValue(null);
+  f.installAppUpdate.mockReset();
+  f.restartApp.mockReset().mockResolvedValue(undefined);
+  f.readView.mockReset().mockImplementation(() => defaultView());
+  f.writeView.mockReset();
+  f.forgetSavedViews.mockReset();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  setApiWorkspace('default');
+});
 
-  beforeEach(() => {
-    fetchMock = server();
-    vi.stubGlobal('fetch', fetchMock);
-    // A load with one project moves the address to it (T-429): each test starts on the landing page
-    history.replaceState(null, '', '/');
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.useRealTimers();
-    projectFailures = [];
-  });
-
-  it('starts empty and unloaded', () => {
+describe('loading', () => {
+  it('starts empty and unloaded, read from the address and the preferences', () => {
+    f.prefs = { overviewTab: 'agents', boardScope: 'all', boardHidden: ['a', 3], theme: 'nope', autoRefreshSeconds: 9 };
     const s = new DashboardState();
-    expect(s.loaded).toBe(false);
-    expect(s.tasks).toEqual([]);
-    expect(s.projectName).toBe('Task Dashboard');
+    expect([s.loaded, s.tasks, s.projectName]).toEqual([false, [], 'Task Dashboard']);
+    expect([s.overviewTab, s.boardScope, s.boardHidden, s.theme, s.autoRefreshSeconds]).toEqual([
+      'agents',
+      'all',
+      ['a'],
+      'default',
+      9,
+    ]);
+    // A tab the preferences don't know: the projects'
+    f.prefs = { overviewTab: 'nope' };
+    expect(new DashboardState().overviewTab).toBe('projects');
   });
 
-  it('loads tasks', async () => {
-    const s = new DashboardState();
-    await s.load();
-    expect(s.loaded).toBe(true);
-    expect(s.loadError).toBeNull();
-    expect(s.tasks).toHaveLength(12);
-    expect(s.taskMap.get('T-004')?.name).toBe('User login');
-    expect(s.projectName).toBe('Standard Project');
-    expect(s.filtered).toHaveLength(12);
-  });
-
-  describe('pages', () => {
-    afterEach(() => {
-      history.replaceState(null, '', '/');
-      localStorage.clear();
-    });
-    // What the page loads (the server's whoami is asked alongside, for the "new version" notice, and the workspaces
-    // before it, for `/` and the switcher)
-    const urls = () =>
-      fetchMock.mock.calls
-        .map(([url]) => String(url).split('?')[0])
-        .filter((u) => u !== '/__atm/whoami' && u !== '/api/v2/workspaces');
-
-    it('`/` opens the workspace opened last, on its own routes; switching starts the other afresh (ADR-003 §5)', async () => {
-      const other = server();
-      fetchMock = vi.fn((url: string) => {
-        const path = String(url);
-        if (path === '/api/v2/workspaces')
-          return ok({
-            workspaces: [
-              { id: 'default', projects: 1 },
-              { id: 'work', projects: 1 },
-            ],
-            recent: 'work',
-          });
-        if (path.startsWith('/api/v2/workspaces/work/projects?') || path === '/api/v2/workspaces/work/projects')
-          return ok({ projects: [project('w1')] });
-        if (path.startsWith('/api/v2/workspaces/work/'))
-          return ok(path.includes('/tasks') ? asTaskViews(standard) : standard);
-        return other(url);
-      });
-      vi.stubGlobal('fetch', fetchMock);
-      try {
-        const s = new DashboardState();
-        await s.load();
-        expect(location.pathname).toBe('/w/work/projects/w1');
-        expect([s.workspace, s.projectId]).toEqual(['work', 'w1']);
-        expect(s.workspaces.map((w) => w.id)).toEqual(['default', 'work']);
-        expect(urls()).toEqual([
-          '/api/v2/workspaces/work/projects',
-          '/api/v2/workspaces/work/projects/w1/tasks',
-          '/api/v2/workspaces/work/projects/w1/claims',
-          '/api/v2/workspaces/work/projects/w1/worktrees',
-          '/api/v2/workspaces/work/projects/w1/stats',
-        ]);
-        s.openWorkspace('default');
-        expect(location.pathname).toBe('/');
-        await s.reload();
-        expect([s.workspace, s.projectId, location.pathname]).toEqual(['default', 'p1', '/projects/p1']);
-        // Back to work: the page it showed, not default's page under work's address
-        s.openWorkspace('work');
-        expect(location.pathname).toBe('/w/work/projects/w1');
-        await s.reload();
-        s.openWorkspace('default');
-        expect(location.pathname).toBe('/projects/p1');
-      } finally {
-        setApiWorkspace('default');
-      }
-    });
-
-    it('with one project, loads the project list, then its tasks (v1) and its files from p/<id>/', async () => {
-      fetchMock = server({ projects: [project('gone', true), project('p2')] });
-      vi.stubGlobal('fetch', fetchMock);
-      const s = new DashboardState();
-      await s.load();
-      expect(s.route).toEqual({ page: 'project', id: 'p2' });
-      expect(s.projectId).toBe('p2');
-      // and its stats, atm's figures (ATM-722)
-      expect(urls()).toEqual([
-        '/api/projects',
-        v1Tasks('p2'),
-        '/p/p2/claims.json',
-        '/p/p2/worktrees.json',
-        '/api/v1/projects/p2/stats',
-      ]);
-    });
-
-    it('the tasks never wait for the stats: they show while atm still works the figures out; the figures follow', async () => {
-      const answering = server({ projects: [project('p2')] });
-      let answerStats: (r: Response) => void = () => {};
-      fetchMock = vi.fn((url: string) =>
-        String(url).endsWith('/stats') ? new Promise<Response>((resolve) => (answerStats = resolve)) : answering(url),
-      );
-      vi.stubGlobal('fetch', fetchMock);
-      const s = new DashboardState();
-      await s.load();
-      expect(s.loaded).toBe(true);
-      expect(s.tasks.length).toBeGreaterThan(0);
-      expect(s.stats).toBeNull();
-      answerStats(new Response(JSON.stringify({ progress: { archived: 0 } }), { status: 200 }));
-      await vi.waitFor(() => expect(s.stats).toEqual({ progress: { archived: 0 } }));
-    });
-
-    it('with several, lands on the overview without opening a project; it reads every project’s tasks', async () => {
-      fetchMock = server({ projects: [project('p2'), project('p3')] });
-      vi.stubGlobal('fetch', fetchMock);
-      const s = new DashboardState();
-      await s.load();
-      expect(s.route).toEqual({ page: 'overview' });
-      expect([s.loaded, s.loadError, s.projectsLoaded]).toEqual([false, null, true]);
-      // For the overview's views across projects (T-333, T-328): each project's tasks, archive (T-355) and claims, no
-      // project opened
-      expect(urls()[0]).toBe('/api/projects');
-      expect(urls().slice(1).sort()).toEqual([
-        v1Tasks('p2'),
-        v1Tasks('p2'), // ?archived=true: the archive (T-372)
-        v1Tasks('p3'),
-        v1Tasks('p3'),
-        '/p/p2/claims.json',
-        '/p/p3/claims.json',
-      ]);
-      expect(s.projectSources.map((p) => p.project.id)).toEqual(['p2', 'p3']);
-    });
-
-    it('/projects/<id> picks one; moving to another switches project and restores that one’s view', async () => {
-      fetchMock = server({ projects: [project('p2'), project('p3')] });
-      vi.stubGlobal('fetch', fetchMock);
-      history.replaceState(null, '', '/projects/p3');
-      const s = new DashboardState();
-      await s.load();
-      expect([s.projectId, s.loaded]).toEqual(['p3', true]);
-      s.query = 'login';
-      s.saveView();
-      s.showDetail('T-004');
-
-      history.replaceState(null, '', '/projects/p2');
-      s.onNavigate();
-      await vi.waitFor(() => expect(s.projectId).toBe('p2'));
-      await vi.waitFor(() => expect(s.loaded).toBe(true));
-      expect([s.detailOpen, s.query]).toEqual([false, '']);
-      expect(urls()).toContain(v1Tasks('p2'));
-    });
-
-    it('a task opened on the Omniboard: its project loaded underneath, the overview still shown (T-411)', async () => {
-      fetchMock = server({ projects: [project('p2'), project('p3')] });
-      vi.stubGlobal('fetch', fetchMock);
-      const s = new DashboardState();
-      await s.load();
-      await s.openOnBoard('p3', 'T-004');
-      expect(s.route).toEqual({ page: 'overview' });
-      expect([s.projectId, s.peeking, s.detailOpen, s.detailId]).toEqual(['p3', true, true, 'T-004']);
-      // The refresh keeps it open, and the project's data current
-      fetchMock.mockClear();
-      await s.reload();
-      expect(s.detailOpen).toBe(true);
-      expect(urls()).toContain(v1Tasks('p3'));
-      // Closing ends it: the next refresh loads the overview alone again
-      s.closeDetail();
-      expect(s.peeking).toBe(false);
-      fetchMock.mockClear();
-      await s.reload();
-      expect(urls().filter((u) => u === v1Tasks('p3'))).toHaveLength(2); // the overview's tasks and archive only
-      // The project's page later: its saved view is applied then, as on any first open
-      await s.openOnBoard('p3', 'T-004');
-      history.replaceState(null, '', '/projects/p3');
-      s.onNavigate();
-      await vi.waitFor(() => expect(s.loaded).toBe(true));
-      expect([s.peeking, s.route]).toEqual([false, { page: 'project', id: 'p3' }]);
-    });
-
-    it('a task the Omniboard opens that its project doesn’t have opens the project instead', async () => {
-      fetchMock = server({ projects: [project('p2'), project('p3')] });
-      vi.stubGlobal('fetch', fetchMock);
-      const s = new DashboardState();
-      await s.load();
-      await s.openOnBoard('p2', 'T-999');
-      expect([s.peeking, s.detailOpen]).toEqual([false, false]);
-      expect(location.pathname).toBe('/projects/p2');
-    });
-
-    it("a task's address opens its details; closing them takes it out; Back past them closes them (T-429)", async () => {
-      fetchMock = server({ projects: [project('p2'), project('p3')] });
-      vi.stubGlobal('fetch', fetchMock);
-      history.replaceState(null, '', '/projects/p3/list?task=T-004');
-      const s = new DashboardState();
-      await s.load();
-      expect([s.tab, s.detailOpen, s.detailId]).toEqual(['list', true, 'T-004']);
-      // Closing them: no new history entry
-      const length = history.length;
-      s.closeDetail();
-      expect(location.pathname + location.search).toBe('/projects/p3/list');
-      expect(history.length).toBe(length);
-      // Opening them is one; another task's replace them
-      s.showDetail('T-005');
-      expect(location.search).toBe('?task=T-005');
-      s.showDetail('T-004');
-      expect(location.search).toBe('?task=T-004');
-      expect(history.length).toBe(length + 1);
-      // Back (to the address without them) closes them, Forward opens them again
-      history.replaceState(null, '', '/projects/p3/list');
-      s.onNavigate();
-      expect(s.detailOpen).toBe(false);
-      history.replaceState(null, '', '/projects/p3/list?task=T-005');
-      s.onNavigate();
-      expect([s.detailOpen, s.detailId]).toEqual([true, 'T-005']);
-      // An unknown task opens nothing
-      history.replaceState(null, '', '/projects/p3/list?task=T-999');
-      s.onNavigate();
-      expect(s.detailId).toBe('T-005');
-    });
-
-    it("a task's address takes its key in any case, an earlier prefix's, an alias or its UUID, and then shows its key (ADR-007 §5)", async () => {
-      fetchMock = server({ projects: [project('p3')] }, KEYED);
-      vi.stubGlobal('fetch', fetchMock);
-      history.replaceState(null, '', '/projects/p3/list?task=t-2');
-      const s = new DashboardState();
-      await s.load();
-      expect([s.detailOpen, s.detailId]).toEqual([true, U2]);
-      expect(location.search).toBe('?task=ATM-2');
-      for (const [ref, id, key] of [
-        ['T-1', U1, 'ATM-1'],
-        ['ATM-9', U2, 'ATM-2'],
-        [U1, U1, 'ATM-1'],
-        ['atm-2', U2, 'ATM-2'],
-        // The task already open, written another way: its key still in the address
-        ['~ATM-2', U2, 'ATM-2'],
-        ['ATM-9', U2, 'ATM-2'],
-      ]) {
-        history.replaceState(null, '', `/projects/p3/list?task=${ref}`);
-        s.onNavigate();
-        expect([s.detailId, location.search]).toEqual([id, `?task=${key}`]);
-      }
-      // Opening one from the page names it by its key too
-      s.showDetail(U1);
-      expect(location.search).toBe('?task=ATM-1');
-      // Another prefix, or a number no task has, opens nothing
-      history.replaceState(null, '', '/projects/p3/list?task=LFB-2');
-      s.onNavigate();
-      expect([s.detailId, location.search]).toEqual([U1, '?task=LFB-2']);
-    });
-
-    it('an address that only switches the tab reloads nothing', async () => {
-      const s = new DashboardState();
-      await s.load();
-      fetchMock.mockClear();
-      history.replaceState(null, '', '/?view=kanban');
-      s.onNavigate();
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    it('without a project to show, says how to add one; an unknown project is its own page', async () => {
-      vi.stubGlobal('fetch', server({ projects: [project('gone', true)] }));
-      const s = new DashboardState();
-      await s.load();
-      expect([s.route, s.loadError]).toEqual([{ page: 'none' }, null]);
-      history.replaceState(null, '', '/projects/nope');
-      await s.load();
-      expect(s.route).toEqual({ page: 'unknown', id: 'nope' });
-    });
-  });
-
-  describe('answers out of order (ATM-675, audit D1)', () => {
-    afterEach(() => {
-      history.replaceState(null, '', '/');
-      localStorage.clear();
-    });
-    const OTHER = {
-      meta: { project: 'Other', id: 'other' },
-      tasks: [{ id: 'T-1', name: 'Other', type: 'feature', status: 'todo' }],
-    };
-    /** The server, but the next requests whose URL `holds` matches wait, each until released with a body */
-    function holding(base: ReturnType<typeof server>, holds: (url: string) => boolean) {
-      const waiting: ((body: unknown) => void)[] = [];
-      const fn = vi.fn((url: string) => {
-        if (!holds(String(url))) return base(url);
-        return new Promise<Response>((answer) => waiting.push((body) => answer(new Response(JSON.stringify(body)))));
-      });
-      return { fn, waiting };
-    }
-    const tasksOf = (id: string) => (url: string) => url.startsWith(v1Tasks(id)) && !url.includes('archived');
-
-    it("project A's answer coming after B is shown changes nothing", async () => {
-      const held = holding(server({ projects: [project('p2'), project('p3')] }), tasksOf('p3'));
-      vi.stubGlobal('fetch', held.fn);
-      history.replaceState(null, '', '/projects/p3');
-      const s = new DashboardState();
-      const first = s.load();
-      await vi.waitFor(() => expect(held.waiting).toHaveLength(1));
-      history.replaceState(null, '', '/projects/p2');
-      s.onNavigate();
-      await vi.waitFor(() => expect([s.projectId, s.loaded]).toEqual(['p2', true]));
-      held.waiting[0](asTaskViews(OTHER));
-      await first;
-      expect([s.projectId, s.projectName, s.tasks.length]).toEqual(['p2', 'Standard Project', 12]);
-    });
-
-    it("an older poll's answer coming after a newer one's changes nothing", async () => {
-      const s = new DashboardState();
-      await s.load();
-      let holdNext = true;
-      const held = holding(server(), (url) => tasksOf('p1')(url) && holdNext && !(holdNext = false));
-      vi.stubGlobal('fetch', held.fn);
-      const older = s.reload();
-      await vi.waitFor(() => expect(held.waiting).toHaveLength(1));
-      await s.reload(); // the newer one: the server's answer now
-      expect(s.projectName).toBe('Standard Project');
-      held.waiting[0](asTaskViews(OTHER));
-      await older;
-      expect([s.projectName, s.tasks.length]).toEqual(['Standard Project', 12]);
-    });
-
-    it('a poll waits while a load is still out; a reload asked for goes ahead', async () => {
-      const s = new DashboardState();
-      await s.load();
-      const held = holding(server(), tasksOf('p1'));
-      vi.stubGlobal('fetch', held.fn);
-      const out = s.reload();
-      await vi.waitFor(() => expect(held.waiting).toHaveLength(1));
-      s.poll();
-      await new Promise((r) => setTimeout(r, 0));
-      expect(held.waiting).toHaveLength(1);
-      const asked = s.reload();
-      await vi.waitFor(() => expect(held.waiting).toHaveLength(2));
-      for (const answer of held.waiting) answer(asTaskViews(standard));
-      await Promise.all([out, asked]);
-      // The tick was covered by the reload asked after it: nothing more asked
-      await new Promise((r) => setTimeout(r, 0));
-      expect(held.waiting).toHaveLength(2);
-      // Nothing out: the next poll asks
-      s.poll();
-      await vi.waitFor(() => expect(held.waiting).toHaveLength(3));
-      held.waiting[2](asTaskViews(standard));
-    });
-
-    it('a tick a load still out made wait is done once that load is over, however many came (ATM-781)', async () => {
-      const s = new DashboardState();
-      await s.load();
-      const held = holding(server(), tasksOf('p1'));
-      vi.stubGlobal('fetch', held.fn);
-      const out = s.reload();
-      await vi.waitFor(() => expect(held.waiting).toHaveLength(1));
-      s.poll();
-      s.poll();
-      s.poll();
-      await new Promise((r) => setTimeout(r, 0));
-      expect(held.waiting).toHaveLength(1);
-      held.waiting[0](asTaskViews(standard));
-      await out;
-      // One reload for the ticks missed, not three
-      await vi.waitFor(() => expect(held.waiting).toHaveLength(2));
-      held.waiting[1](asTaskViews(standard));
-      await new Promise((r) => setTimeout(r, 0));
-      expect(held.waiting).toHaveLength(2);
-    });
-
-    it("project A's archive coming after B is shown is not B's", async () => {
-      const archiveOf = (id: string) => (url: string) => url.startsWith(v1Tasks(id)) && url.includes('archived');
-      const held = holding(server({ projects: [project('p2'), project('p3')] }), archiveOf('p3'));
-      vi.stubGlobal('fetch', held.fn);
-      history.replaceState(null, '', '/projects/p3');
-      const s = new DashboardState();
-      await s.load();
-      s.wantArchive();
-      await vi.waitFor(() => expect(held.waiting).toHaveLength(1));
-      history.replaceState(null, '', '/projects/p2');
-      s.onNavigate();
-      await vi.waitFor(() => expect([s.projectId, s.loaded]).toEqual(['p2', true]));
-      held.waiting[0]({ ...asTaskViews(OTHER), archived: true });
-      await new Promise((r) => setTimeout(r, 0));
-      expect([s.archive, s.archiveLoaded]).toEqual([[], false]);
-    });
-  });
-
-  it('keeps showing the same project across reloads', async () => {
+  it('the workspaces, the project list, then the one project’s tasks, claims, worktrees and stats, applied', async () => {
     const s = new DashboardState();
     await s.load();
-    fetchMock.mockClear();
+    expect(f.loadProjects).toHaveBeenCalledWith('the browser’s fetch', undefined);
+    expect(f.loadTasks).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined);
+    expect(f.loadClaims).toHaveBeenCalledWith('p1');
+    expect(f.loadWorktrees).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined);
+    expect(f.loadStats).toHaveBeenCalledWith('p1');
+    expect([s.loaded, s.loadError, s.projectId, s.projectName, s.route]).toEqual([
+      true,
+      null,
+      'p1',
+      'One',
+      { page: 'project', id: 'p1' },
+    ]);
+    expect(s.tasks.map((t) => t.id)).toEqual(['T-1', 'T-2']);
+    // The landing page showing the one project: its address, in place
+    expect(f.went[0]).toEqual(['/projects/p1', { replace: true }]);
+    await settle();
+    expect(s.stats).toEqual({ progress: 1 });
+    expect(s.nameOf('p1')).toBe('One');
+  });
+
+  it('the old per-project views are forgotten on the first load only (ATM-894)', async () => {
+    const s = new DashboardState();
+    await s.load();
+    await s.load();
+    expect(f.forgetSavedViews).toHaveBeenCalledTimes(1);
+  });
+
+  it('asked again, with the last answers’ validators; unchanged tasks are kept, claims and worktrees follow', async () => {
+    const s = new DashboardState();
+    await s.load();
+    const tasks = s.tasks;
+    const claims = new Map([['T-1', { task: 'T-1' }]]);
+    f.loadProjects.mockResolvedValue({ unchanged: true });
+    f.loadTasks.mockResolvedValue({ unchanged: true });
+    f.loadClaims.mockResolvedValue(claims);
+    f.loadWorktrees.mockResolvedValue({ unchanged: false, worktrees: [{ branch: 'b' }], validators: { etag: '"w"' } });
     await s.reload();
-    expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain(v1Tasks('p1'));
-  });
-
-  it('records an initial load failure', async () => {
-    failProjects(404);
-    const s = new DashboardState();
-    await s.load();
-    expect(s.loaded).toBe(false);
-    expect(s.loadError).toBe('HTTP 404');
-  });
-
-  it('keeps current data when a reload fails', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const s = new DashboardState();
-    await s.load();
-    failProjects(500);
+    expect(f.loadProjects).toHaveBeenLastCalledWith('the browser’s fetch', { etag: '"l1"' });
+    expect(f.loadTasks).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' });
+    expect(s.tasks).toBe(tasks);
+    expect(s.claims).toBe(claims);
+    expect(f.mergeWorktrees).toHaveBeenLastCalledWith(tasks, [{ branch: 'b' }]);
     await s.reload();
-    expect(s.tasks).toHaveLength(12);
-    expect(s.loadError).toBeNull();
-    expect(error).toHaveBeenCalledWith('Reload failed:', expect.any(Error));
+    expect(f.loadWorktrees).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"w"' });
   });
 
-  it('a successful reload replaces data and clears a load error', async () => {
-    failProjects(404);
+  it('the worktrees merged in: the tasks and their branches are worktrees.ts’ answer', async () => {
+    const merged = [task('T-9')];
+    f.mergeWorktrees.mockReturnValue({ tasks: merged, branches: new Map([['T-9', 'dev']]) });
     const s = new DashboardState();
     await s.load();
-    await s.reload();
-    expect(s.loaded).toBe(true);
-    expect(s.loadError).toBeNull();
-    expect(s.tasks).toHaveLength(12);
+    expect(s.tasks).toBe(merged);
+    expect([...s.taskMap.keys()]).toEqual(['T-9']);
+    expect(s.branches.get('T-9')).toBe('dev');
   });
 
-  it('shows the reloading flag for 400ms', async () => {
+  it('a first load that fails says why; a reload that fails keeps what was shown, logged', async () => {
+    f.loadProjects.mockRejectedValueOnce(new Error('HTTP 500'));
+    const s = new DashboardState();
+    await s.load();
+    expect(s.loadError).toBe('HTTP 500');
+    await s.load();
+    expect([s.loadError, s.loaded]).toEqual([null, true]);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    f.loadTasks.mockRejectedValue(new Error('offline'));
+    await s.reload();
+    expect(logged).toHaveBeenCalledWith('Reload failed:', expect.any(Error));
+    expect(s.loadError).toBeNull();
+    expect(s.tasks.map((t) => t.id)).toEqual(['T-1', 'T-2']);
+  });
+
+  it('a reload shows its spinner for 400 ms', async () => {
     vi.useFakeTimers();
     const s = new DashboardState();
-    await s.reload();
+    const reloading = s.reload();
     expect(s.reloading).toBe(true);
-    vi.advanceTimersByTime(400);
+    await reloading;
+    vi.advanceTimersByTime(399);
+    expect(s.reloading).toBe(true);
+    vi.advanceTimersByTime(1);
     expect(s.reloading).toBe(false);
   });
 
-  it('filters', async () => {
+  it('the worktrees failing leaves the board on the main worktree’s tasks; the stats failing, the last ones', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    f.loadWorktrees.mockRejectedValue(new Error('no'));
+    f.loadStats.mockRejectedValue(new Error('slow'));
     const s = new DashboardState();
     await s.load();
-    s.toggleFilter('sprint', 'Phase 1');
-    expect(s.filtered.map((t) => t.id)).toEqual(['T-004', 'T-005', 'T-006', 'T-007']);
-    s.toggleFilter('sprint', 'all');
-    expect(s.filtered).toHaveLength(12);
+    await settle();
+    expect(s.loaded).toBe(true);
+    expect(s.stats).toBeNull();
+    expect(logged.mock.calls.map(([m]) => m)).toEqual(['Loading the worktrees failed:', 'Loading the stats failed:']);
   });
 
-  it('opens and closes the detail panel for known tasks only', async () => {
+  it('several projects: the overview, every project’s sources loaded, no project opened', async () => {
+    const sources = [{ project: project('a') }];
+    f.loadProjects.mockResolvedValue(listed(project('a'), project('b')));
+    f.loadProjectSources.mockResolvedValue(sources);
     const s = new DashboardState();
     await s.load();
-    s.showDetail('T-999');
-    expect(s.detailOpen).toBe(false);
-    s.showDetail('T-004');
-    expect([s.detailId, s.detailOpen]).toEqual(['T-004', true]);
-    s.closeDetail();
-    expect([s.detailId, s.detailOpen]).toEqual(['T-004', false]);
+    expect(s.route).toEqual({ page: 'overview' });
+    expect([s.projectId, s.loaded, s.projectSourcesLoaded]).toEqual([null, false, true]);
+    expect(f.loadTasks).not.toHaveBeenCalled();
+    expect(f.loadProjectSources).toHaveBeenCalledWith([project('a'), project('b')], []);
+    expect(s.projectSources).toBe(sources);
+  });
+
+  it('another workspace in the address: requests go to its routes, what the last one listed forgotten', async () => {
+    f.address = '/w/work/projects/w1';
+    f.loadProjects.mockResolvedValue(listed(project('w1')));
+    const s = new DashboardState();
+    await s.load();
+    expect([apiWorkspace(), s.workspace, s.projectId]).toEqual(['work', 'work', 'w1']);
+    expect(f.loadProjects).toHaveBeenCalledWith('the browser’s fetch', undefined);
+  });
+
+  it('`/` opens the workspace opened last (ADR-003 §5); a page named stays', async () => {
+    f.loadWorkspaces.mockResolvedValue({ workspaces: [{ id: 'default' }, { id: 'work' }], recent: 'work' });
+    const s = new DashboardState();
+    await s.load();
+    expect(f.went[0]).toEqual(['/w/work', { replace: true }]);
+    expect(s.workspaces.map((w) => w.id)).toEqual(['default', 'work']);
+    f.address = '/projects/p1';
+    f.went = [];
+    await new DashboardState().load();
+    expect(f.went).toEqual([]);
+  });
+
+  it('in the app: the list kept for the next start; the first load shows the list kept last, before the fresh one', async () => {
+    f.inApp = true;
+    let answer: (v: unknown) => void = () => {};
+    f.loadProjects.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    f.keptProjects.mockReturnValue({ projects: [project('p1')], validators: { etag: '"k"' } });
+    const s = new DashboardState();
+    const loading = s.load();
+    await settle();
+    // Shown from the list kept, before atm answered
+    expect(f.loadTasks).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined);
+    expect(s.loaded).toBe(true);
+    answer(listed(project('p1')));
+    await loading;
+    expect(f.loadProjects).toHaveBeenCalledWith('the browser’s fetch', { etag: '"k"' });
+    expect(f.keepProjects).toHaveBeenCalledWith('default', [project('p1')], { etag: '"l1"' });
+    // The same page: not loaded again
+    expect(f.loadTasks).toHaveBeenCalledTimes(1);
+  });
+
+  it('a project the address names that isn’t listed is its own page; none listed says how to add one', async () => {
+    f.address = '/projects/zz';
+    const s = new DashboardState();
+    await s.load();
+    expect(s.route).toEqual({ page: 'unknown', id: 'zz' });
+    f.address = '/';
+    f.loadProjects.mockResolvedValue(listed());
+    const none = new DashboardState();
+    await none.load();
+    expect(none.route).toEqual({ page: 'none' });
   });
 });
 
-describe('DashboardState auto-refresh preference', () => {
-  beforeEach(() => localStorage.clear());
-
-  it('is on every 5 seconds by default', () => {
+describe('answers that come late (ATM-675, ATM-781)', () => {
+  it('a poll while a load is out waits, and is done once that load is over, however many ticks came', async () => {
     const s = new DashboardState();
-    expect([s.autoRefresh, s.autoRefreshSeconds]).toEqual([true, 5]);
+    await s.load();
+    let answer: (v: unknown) => void = () => {};
+    f.loadProjects.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const out = s.reload();
+    await settle();
+    const before = f.loadProjects.mock.calls.length;
+    s.poll();
+    s.poll();
+    expect(f.loadProjects.mock.calls.length).toBe(before);
+    answer({ unchanged: true });
+    await out;
+    await settle();
+    expect(f.loadProjects.mock.calls.length).toBe(before + 1);
   });
 
-  it('remembers the choice and interval for the next session', () => {
-    const first = new DashboardState();
-    first.setAutoRefresh(false);
-    first.setAutoRefreshSeconds(30);
-    const next = new DashboardState();
-    expect([next.autoRefresh, next.autoRefreshSeconds]).toEqual([false, 30]);
+  it('the stats of a project no longer shown are dropped', async () => {
+    let answer: (v: unknown) => void = () => {};
+    f.loadStats.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2')));
+    f.address = '/projects/p1';
+    const s = new DashboardState();
+    await s.load();
+    f.address = '/projects/p2';
+    await s.reload();
+    answer({ stale: true });
+    await settle();
+    expect(s.stats).toEqual({ progress: 1 });
+  });
+
+  it('a project’s answer coming after another is shown changes nothing', async () => {
+    f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2')));
+    f.address = '/projects/p1';
+    let answer: (v: unknown) => void = () => {};
+    f.loadTasks.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const s = new DashboardState();
+    const first = s.load();
+    await settle();
+    f.address = '/projects/p2';
+    f.loadTasks.mockResolvedValueOnce(answered(loaded('Two', [task('B-1')])));
+    await s.reload();
+    answer(answered(loaded('One', [task('A-1')])));
+    await first;
+    expect([s.projectId, s.projectName, s.tasks.map((t) => t.id)]).toEqual(['p2', 'Two', ['B-1']]);
   });
 });
 
-describe('DashboardState update notice', () => {
-  let held = 'b2';
-  beforeEach(() => {
-    localStorage.clear();
-    history.replaceState(null, '', '/');
-    held = 'b2';
-    // This page is build b1 (its build tag, all a fake page answers); the server's whoami says which build it holds now
-    vi.stubGlobal('document', {
-      querySelector: (selector: string) => (selector === 'meta[name="atm-dashboard-build"]' ? { content: 'b1' } : null),
-    });
-    const files = server();
-    const whoami = () => ok({ atm: true, build: held });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((url: string) => (url === '/__atm/whoami' ? whoami() : files(url))),
-    );
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    localStorage.clear();
-  });
-
-  /** A poll, then the whoami check it starts in the background. */
-  async function poll(s: DashboardState) {
+describe('a project shown again (T-525)', () => {
+  it('is shown at once from what was kept of it, before its files are asked again', async () => {
+    f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2')));
+    f.address = '/projects/p1';
+    const s = new DashboardState();
     await s.load();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-
-  it('dismissing a build keeps it away after a reload and in other tabs; another build brings it back', async () => {
-    const s = new DashboardState();
-    await poll(s);
-    expect(s.newVersionReady).toBe(true);
-    s.dismissNewVersion();
-    expect(s.newVersionReady).toBe(false);
-    await poll(s);
-    expect(s.newVersionReady).toBe(false);
-
-    const reloaded = new DashboardState(); // a reload, or another tab
-    await poll(reloaded);
-    expect(reloaded.newVersionReady).toBe(false);
-
-    held = 'b3';
-    await poll(reloaded);
-    expect(reloaded.newVersionReady).toBe(true);
-  });
-
-  it('dismissed in another tab: this one hides it on its next check', async () => {
-    const s = new DashboardState();
-    const other = new DashboardState();
-    await poll(s);
-    await poll(other);
-    expect([s.newVersionReady, other.newVersionReady]).toEqual([true, true]);
-    other.dismissNewVersion();
-    await poll(s);
-    expect(s.newVersionReady).toBe(false);
-  });
-
-  it('without storage, dismissing still holds for this page', async () => {
-    const s = new DashboardState();
-    await poll(s);
-    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
-    s.dismissNewVersion();
-    await poll(s);
-    expect(s.newVersionReady).toBe(false);
-    vi.restoreAllMocks();
-  });
-
-  it('a failed check leaves the notice as it was', async () => {
-    const s = new DashboardState();
-    await poll(s);
-    expect(s.newVersionReady).toBe(true);
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => Promise.reject(new TypeError('offline'))),
-    );
-    await poll(s);
-    expect(s.newVersionReady).toBe(true);
+    f.address = '/projects/p2';
+    f.loadTasks.mockResolvedValueOnce(answered(loaded('Two', [task('B-1')])));
+    s.onNavigate();
+    await settle();
+    expect(s.projectName).toBe('Two');
+    // Back to p1: shown from what was kept, while its load is still out
+    let answer: (v: unknown) => void = () => {};
+    f.loadTasks.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    f.address = '/projects/p1';
+    s.onNavigate();
+    expect([s.projectId, s.projectName, s.loaded]).toEqual(['p1', 'One', true]);
+    answer({ unchanged: true });
+    await settle();
+    expect(f.loadTasks).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' });
   });
 });
 
-// ATM-894: each tab's view of a project, kept for the window's session; the filters and search in the address win
-describe('DashboardState: the tab’s view', () => {
-  beforeEach(() => {
-    localStorage.clear();
-    sessionStorage.clear();
-    history.replaceState(null, '', '/');
-    vi.stubGlobal('fetch', server());
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    useTabHistory(null);
-  });
-
-  async function changeEverything() {
+describe('the address', () => {
+  async function onProject() {
+    f.address = '/projects/p1/kanban';
     const s = new DashboardState();
     await s.load();
-    s.toggleFilter('type', 'feature');
-    s.query = 'login';
-    s.selectTab('agents');
-    s.kanbanGroupBySprint = true;
-    s.kanbanShowSkipped = true;
-    s.kanbanShowAllDone = true;
-    s.progressSprint = 'Phase 1';
-    s.graphFiltered = 'dim';
-    s.graphView = { k: 2, x: 10, y: 20 };
-    s.agentsWindow = { start: 1000, end: 400_000, followEnd: true };
-    s.agentsLive = true;
-    s.activityRange = { preset: 'week' };
-    s.saveView();
+    f.went = [];
     return s;
   }
 
-  it('brings back every selection over a reload (the session’s); the page is the address’s, the Kanban without one (ATM-902)', async () => {
-    const first = await changeEverything();
-    history.replaceState(null, '', '/');
-    const next = new DashboardState();
-    await next.load();
-    expect({ ...next.currentView(), tab: 'agents' }).toEqual(first.currentView());
-    expect(next.tab).toBe('kanban');
-    expect([...next.filters.type]).toEqual(['feature']);
-    // Nothing kept in the browser's storage: a restart opens on the defaults
-    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '');
-    expect(keys.filter((k) => k.includes(':view:'))).toEqual([]);
+  it('an older address’s dialog flag opens the dialog, and the address loses it', () => {
+    const s = new DashboardState();
+    f.address = '/?about';
+    s.onNavigate();
+    expect(s.dialog).toBe('about');
+    expect(f.went).toEqual([['/', { replace: true, state: {} }]]);
   });
 
-  it('a page in the address wins over the one kept', async () => {
-    await changeEverything();
-    history.replaceState(null, '', '/?view=kanban');
-    const next = new DashboardState();
-    await next.load();
-    expect(next.tab).toBe('kanban');
-    expect(next.query).toBe('login');
+  it('a document named opens in the viewer; the same one stays the same reference', () => {
+    const s = new DashboardState();
+    f.address = '/?doc=docs%2Fa.md';
+    s.onNavigate();
+    const ref = s.docRef;
+    expect(ref).toEqual({ path: 'docs/a.md' });
+    s.onNavigate();
+    expect(s.docRef).toBe(ref);
   });
 
-  it('another tab has its own: the defaults, not this one’s', async () => {
-    await changeEverything();
-    useTabHistory({ active: 't2', push() {}, replace() {}, go: () => null, canGo: () => false, entry: () => null });
-    history.replaceState(null, '', '/');
-    const other = new DashboardState();
-    await other.load();
-    expect(other.query).toBe('');
-    expect(other.filters.type.size).toBe(0);
-    expect([other.kanbanShowAllDone, other.agentsWindow, other.graphView]).toEqual([false, null, null]);
-  });
-
-  it('the filters and search the address names win over the tab’s, unknown values dropped', async () => {
-    await changeEverything();
-    history.replaceState(null, '', '/?view=kanban&sprint=all&status=blocked&status=nope&q=auth');
-    const next = new DashboardState();
-    await next.load();
-    expect([...next.filters.status]).toEqual(['blocked']);
-    expect(next.filters.type.size).toBe(0);
-    expect(next.filters.sprint.size).toBe(0);
-    expect(next.query).toBe('auth');
-  });
-
-  it('a project’s view kept in the browser’s storage by an older atm is ignored and removed', async () => {
-    localStorage.setItem('atm-dashboard:view:id:abc', JSON.stringify({ query: 'old', filters: { type: ['feature'] } }));
+  it('an overview tab named is the one remembered; another page reloads', async () => {
+    f.loadProjects.mockResolvedValue(listed(project('a'), project('b')));
     const s = new DashboardState();
     await s.load();
-    expect(s.query).toBe('');
-    expect(s.filters.type.size).toBe(0);
-    expect(localStorage.getItem('atm-dashboard:view:id:abc')).toBeNull();
+    const asked = f.loadProjects.mock.calls.length;
+    f.address = '/agents';
+    s.onNavigate();
+    expect([s.overviewTab, f.prefs.overviewTab]).toEqual(['agents', 'agents']);
+    f.address = '/projects/a';
+    s.onNavigate();
+    await settle();
+    expect(f.loadProjects.mock.calls.length).toBe(asked + 1);
+  });
+
+  it('on the project’s page: its tab follows; a task named opens its details, by its key; none closes them', async () => {
+    const s = await onProject();
+    f.address = '/projects/p1/list?task=T-1';
+    s.onNavigate();
+    expect([s.tab, s.detailOpen, s.detailId]).toEqual(['list', true, 'T-1']);
+    // Named otherwise than by its key: the key, in place
+    expect(f.went).toEqual([['/projects/p1/list?task=P-1', { replace: true, state: {} }]]);
+    f.address = '/projects/p1/list';
+    s.onNavigate();
+    expect(s.detailOpen).toBe(false);
+  });
+
+  it('a task opened by its address on the first load opens its details', async () => {
+    f.address = '/projects/p1/kanban?task=P-1';
+    const s = new DashboardState();
+    await s.load();
+    expect([s.detailOpen, s.detailId]).toEqual([true, 'T-1']);
   });
 });
 
-describe('DashboardState appearance', () => {
-  beforeEach(() => localStorage.clear());
+describe('a task’s details', () => {
+  async function onProject() {
+    f.address = '/projects/p1/kanban';
+    const s = new DashboardState();
+    await s.load();
+    f.went = [];
+    return s;
+  }
 
-  it('remembers mode and theme per browser; unknown themes fall back to Default', () => {
-    const first = new DashboardState();
-    first.setModePref('dark');
-    first.setTheme('nord');
-    const next = new DashboardState();
-    expect([next.modePref, next.mode, next.theme]).toEqual(['dark', 'dark', 'nord']);
-    next.setTheme('vaporwave');
-    expect(next.theme).toBe('default');
+  it('open in the address by the task’s key, a new entry; another task’s replace them; an unknown one, nothing', async () => {
+    const s = await onProject();
+    s.showDetail('T-1');
+    s.showDetail('T-2');
+    s.showDetail('nope');
+    expect(f.went).toEqual([
+      ['/projects/p1/kanban?task=P-1', { replace: false }],
+      ['/projects/p1/kanban?task=T-2', { replace: true }],
+    ]);
+    expect(s.taskAddress(task('T-2'))).toBe('/projects/p1/kanban?task=T-2');
   });
 
-  it('remembers the document style; none chosen, or an unknown one, is GitHub (T-404, ATM-706)', () => {
-    const first = new DashboardState();
-    expect(first.docStyle).toBe('github');
-    first.setDocStyle('docs');
-    expect(new DashboardState().docStyle).toBe('docs');
-    // The theme's own page, once chosen, stays chosen
-    first.setDocStyle('auto');
-    expect(new DashboardState().docStyle).toBe('auto');
-    first.setDocStyle('terminal');
-    expect(new DashboardState().docStyle).toBe('github');
+  it('tab-focused in the app, a task opens its own page in the tab (ATM-809)', async () => {
+    f.inApp = true;
+    f.prefs = { layout: 'tab' };
+    const s = await onProject();
+    s.showDetail('T-1');
+    expect(f.went).toEqual([['/projects/p1/tasks/P-1', undefined]]);
+    expect(s.taskAddress(task('T-1', { key: 'P-1' }))).toBe('/projects/p1/tasks/P-1');
   });
 
-  it('remembers the text size; an unknown one is Medium (ATM-691)', () => {
-    const first = new DashboardState();
-    expect(first.docSize).toBe('medium');
-    first.setDocSize('huge');
-    expect(new DashboardState().docSize).toBe('huge');
-    first.setDocSize('gigantic');
-    expect(new DashboardState().docSize).toBe('medium');
+  it('closing them goes to the page without the task', async () => {
+    const s = await onProject();
+    s.showDetail('T-1');
+    s.closeDetail();
+    expect([s.detailOpen, f.did]).toEqual([false, ['closeTo /projects/p1/kanban']]);
+    // Nothing named: nothing to close in the address
+    s.closeDetail();
+    expect(f.did).toHaveLength(1);
+  });
+
+  it('a task opened on the Omniboard opens over it, its project loaded underneath; one it lacks opens the project', async () => {
+    f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2')));
+    const s = new DashboardState();
+    await s.load();
+    await s.openOnBoard('p1', 'T-2');
+    expect([s.peeking, s.detailOpen, s.detailId, f.went]).toEqual([true, true, 'T-2', []]);
+    await s.openOnBoard('p1', 'nope');
+    expect(s.peeking).toBe(false);
+    expect(f.went.at(-1)?.[0]).toBe('/projects/p1?task=nope');
+  });
+});
+
+describe('the document viewer', () => {
+  it('opens a document as the viewer’s own entry, one deeper each time', () => {
+    const s = new DashboardState();
+    s.openDocument({ path: 'a.md' });
+    s.openDocument({ path: 'b.md' });
+    expect(f.went.map(([a, o]) => [a, o?.state])).toEqual([
+      ['/?doc=a.md', { atmDocument: true, atmDocumentDepth: 1 }],
+      ['/?doc=b.md', { atmDocument: true, atmDocumentDepth: 2 }],
+    ]);
+    expect(s.docRef).toEqual({ path: 'b.md' });
+  });
+
+  it('Back and Close go back past the viewer’s own entries; one opened from a link closes in place', () => {
+    const s = new DashboardState();
+    f.entry = { atmDocument: true, atmDocumentDepth: 3 };
+    s.documentBack();
+    s.closeDocument();
+    expect(f.did).toEqual(['back 1', 'back 3']);
+    f.entry = { atmDocument: true };
+    s.closeDocument();
+    expect(f.did.at(-1)).toBe('back 1');
+    f.entry = {};
+    f.address = '/?doc=a.md';
+    s.documentBack();
+    expect([s.docRef, f.went.at(-1)]).toEqual([null, ['/', { replace: true }]]);
+  });
+
+  it('where a document opens: the viewer over the page; tab-focused on a project, its own page', async () => {
+    const s = new DashboardState();
+    expect(s.documentAddress({ path: 'a.md' })).toBe('/?doc=a.md');
+    f.inApp = true;
+    f.prefs = { layout: 'tab' };
+    f.address = '/projects/p1';
+    const tabbed = new DashboardState();
+    await tabbed.load();
+    expect(tabbed.documentAddress({ path: 'docs/a.md' })).toBe('/projects/p1/documents/docs/a.md');
+    tabbed.openDocument({ path: 'docs/a.md' });
+    expect(f.went.at(-1)).toEqual(['/projects/p1/documents/docs/a.md', undefined]);
+  });
+});
+
+describe('the project’s view', () => {
+  it('restored on the first load from the tab’s, its filters and search applied; saved under its key', async () => {
+    f.readView.mockImplementation(() => ({
+      ...defaultView(),
+      query: 'Task',
+      listSort: 'priority',
+      graphDimDone: true,
+    }));
+    f.address = '/projects/p1/kanban';
+    const s = new DashboardState();
+    await s.load();
+    expect(f.readView).toHaveBeenCalledWith('view:t1|p1');
+    expect([s.query, s.listSort, s.graphDimDone, s.viewKey]).toEqual(['Task', 'priority', true, 'view:t1|p1']);
+    s.listGroupBy = 'label';
+    s.saveView();
+    expect(f.writeView).toHaveBeenCalledWith(
+      'view:t1|p1',
+      expect.objectContaining({ listGroupBy: 'label', query: 'Task' }),
+    );
+    // Searched by the words kept: the search is filters.ts' (faked)
+    expect(s.searched.map((t) => t.id)).toEqual(['T-1', 'T-2']);
+  });
+
+  it('no key yet: nothing saved', () => {
+    new DashboardState().saveView();
+    expect(f.writeView).not.toHaveBeenCalled();
+  });
+
+  it('another of the app’s tabs of the project: its own view', async () => {
+    f.address = '/projects/p1/kanban';
+    const s = new DashboardState();
+    await s.load();
+    s.syncFilterParams();
+    f.tab = 't2';
+    f.readView.mockImplementation(() => ({ ...defaultView(), query: 'theirs' }));
+    s.onNavigate();
+    expect([s.viewKey, s.query]).toEqual(['view:t2|p1', 'theirs']);
+    f.tab = 't1';
+  });
+
+  it('opened from “needs you”: the Kanban board, filtered to what waits for a review or a decision', async () => {
+    f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2')));
+    const s = new DashboardState();
+    await s.load();
+    s.openProject('p1', { needsYou: true });
+    expect(f.address).toBe('/projects/p1/kanban');
+    await s.reload();
+    expect([...s.filters.status].sort()).toEqual(['blocked', 'in_review']);
+  });
+});
+
+describe('the filters and the search', () => {
+  it('a filter toggled, all cleared, the sprints chosen, the rest cleared', () => {
+    const s = new DashboardState();
+    s.toggleFilter('type', 'bug');
+    expect([...s.filters.type]).toEqual(['bug']);
+    s.query = 'x';
+    s.setSprintScope(['S1']);
+    s.clearNarrowing();
+    expect([[...s.filters.type], [...s.filters.sprint], s.query]).toEqual([[], ['S1'], '']);
+    s.toggleFilter('type', 'bug');
+    s.clearFilters();
+    expect([[...s.filters.type], [...s.filters.sprint], s.query]).toEqual([[], [], '']);
+  });
+
+  it('written into the address on a project’s view: a filter a step, the search in place', async () => {
+    // A project without sprints, its view on every task
+    f.readView.mockImplementation(() => ({ ...defaultView(), filters: { ...defaultView().filters, sprint: [] } }));
+    f.address = '/projects/p1/kanban';
+    const s = new DashboardState();
+    await s.load();
+    f.went = [];
+    // Nothing to write until the view has been restored and written once
+    s.syncFilterParams();
+    s.toggleFilter('type', 'feature');
+    s.syncFilterParams();
+    expect(f.went.at(-1)).toEqual(['/projects/p1/kanban?type=feature', { replace: false }]);
+    s.query = 'Task';
+    s.syncFilterParams();
+    expect(f.went.at(-1)).toEqual(['/projects/p1/kanban?type=feature&q=Task', { replace: true }]);
+  });
+
+  it('a status’s list: the address of those tasks, every sprint, a step', async () => {
+    f.address = '/projects/p1/overview';
+    const s = new DashboardState();
+    s.showStatus('done');
+    expect(f.went.at(-1)?.[0]).toBe('/projects/p1/list?status=done');
+    expect(s.statusesAddress('/projects/p1/list', ['todo'])).toBe('/projects/p1/list?status=todo');
+  });
+});
+
+describe('pages, tabs and workspaces', () => {
+  it('a view selected is a step in the address, only when another', () => {
+    const s = new DashboardState();
+    f.address = '/projects/p1/kanban';
+    s.tab = 'kanban';
+    s.selectTab('kanban');
+    s.selectTab('list');
+    expect(f.went).toEqual([['/projects/p1/list', undefined]]);
+    expect(s.tab).toBe('list');
+  });
+
+  it('an overview tab selected: remembered, and a step to it when another', () => {
+    const s = new DashboardState();
+    s.overviewTab = 'projects';
+    s.selectOverviewTab('projects');
+    expect([f.went, f.prefs.overviewTab]).toEqual([[], 'projects']);
+    s.selectOverviewTab('agents');
+    expect(f.went).toEqual([['/agents', undefined]]);
+  });
+
+  it('a project opened: a step to its page, on a view or with a task', () => {
+    const s = new DashboardState();
+    f.address = '/projects';
+    s.openProject('p1', { view: 'graph' });
+    s.openProject('p1', { task: 'T-1' });
+    s.openProject(null);
+    // From the project's page, its view stays
+    expect(f.went.map(([a]) => a)).toEqual(['/projects/p1/graph', '/projects/p1/graph?task=T-1', '/projects']);
+    expect(s.projectAddress('p2')).toBe('/projects/p2');
+  });
+
+  it('another workspace in the browser: the page it showed last here, else its landing page; the same, nothing', () => {
+    const s = new DashboardState();
+    f.address = '/projects/p1';
+    s.openWorkspace('default');
+    expect(f.went).toEqual([]);
+    s.openWorkspace('work');
+    expect(f.went.at(-1)).toEqual(['/w/work', undefined]);
+    s.workspace = 'work';
+    f.address = '/w/work/projects/w1';
+    s.openWorkspace('default');
+    expect(f.went.at(-1)?.[0]).toBe('/projects/p1');
+  });
+
+  it('another workspace in the app, tabs per workspace: its own tabs, the one left keeping its scroll (ATM-842)', () => {
+    f.inApp = true;
+    f.appTabs.perWorkspace = true;
+    const s = new DashboardState();
+    s.openWorkspace('work');
+    expect(f.appTabs.switchTo).toHaveBeenCalledWith('work');
+    expect(f.did).toEqual(['rememberScroll', 'showTab']);
+    f.appTabs.switchTo.mockReturnValue(null);
+    s.openWorkspace('home');
+    expect(f.did).toEqual(['rememberScroll', 'showTab', 'rememberScroll']);
+  });
+
+  it('a project as a workspace lists it: the one shown’s list, another’s as last kept', async () => {
+    const s = new DashboardState();
+    await s.load();
+    expect(s.projectIn('default', 'p1')).toEqual(project('p1'));
+    f.keptProjects.mockReturnValue({ projects: [project('w1')], validators: {} });
+    expect(s.projectIn('work', 'w1')).toEqual(project('w1'));
+    expect(f.keptProjects).toHaveBeenCalledWith('work');
+    f.keptProjects.mockReturnValue(null);
+    expect(s.projectIn('home', 'w1')).toBeUndefined();
+  });
+
+  it('the Workspaces screen, on the workspace shown; the workspaces read again', async () => {
+    const s = new DashboardState();
+    s.workspace = 'work';
+    s.openWorkspaces();
+    expect(f.went.at(-1)?.[0]).toContain('/w/work/workspaces');
+    f.loadWorkspaces.mockResolvedValue({ workspaces: [{ id: 'default' }, { id: 'x' }], recent: 'default' });
+    await s.reloadWorkspaces();
+    expect(s.workspaces.map((w) => w.id)).toEqual(['default', 'x']);
+  });
+});
+
+describe('the archive', () => {
+  it('loaded once wanted, then with each load, conditionally; included, it is wanted', async () => {
+    const s = new DashboardState();
+    await s.load();
+    s.setIncludeArchived(true);
+    s.wantArchive();
+    await settle();
+    expect(f.loadArchive).toHaveBeenCalledTimes(1);
+    expect(f.loadArchive).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined);
+    expect([s.archiveLoaded, s.archivedCount, s.includeArchived]).toEqual([true, 1, true]);
+    expect(s.findTask('T-0')?.id).toBe('T-0');
+    await s.reload();
+    expect(f.loadArchive).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"a"' });
+  });
+
+  it('a failure is logged; with no project, nothing is asked', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    new DashboardState().wantArchive();
+    expect(f.loadArchive).not.toHaveBeenCalled();
+    const s = new DashboardState();
+    await s.load();
+    f.loadArchive.mockRejectedValueOnce(new Error('no'));
+    s.wantArchive();
+    await settle();
+    expect(logged).toHaveBeenCalledWith('Loading the archive failed:', expect.any(Error));
+  });
+});
+
+describe('a newer dashboard on the server', () => {
+  it('offered unless this build was dismissed; dismissed, kept away for that build', async () => {
+    f.serverBuild.mockResolvedValue({ build: 'b2', version: '1.3.0' });
+    f.newBuildReady.mockReturnValue(true);
+    const s = new DashboardState();
+    await s.load();
+    await settle();
+    expect(f.newBuildReady).toHaveBeenCalledWith('b1', 'b2', '');
+    expect([s.newVersionReady, s.newVersion]).toEqual([true, '1.3.0']);
+    s.dismissNewVersion();
+    expect([s.newVersionReady, f.prefs.dismissedBuild]).toEqual([false, 'b2']);
+    // Without storage, the page remembers it itself
+    f.prefs = {};
+    await s.reload();
+    await settle();
+    expect(f.newBuildReady).toHaveBeenLastCalledWith('b1', 'b2', 'b2');
+  });
+
+  it('dismissed before the server named one: nothing kept', () => {
+    const s = new DashboardState();
+    s.dismissNewVersion();
+    expect(f.prefs.dismissedBuild).toBeUndefined();
+  });
+});
+
+describe('the app’s updates (T-483)', () => {
+  it('looked for in the app only, at most every so often unless forced; a version put off isn’t offered', async () => {
+    const browser = new DashboardState();
+    await browser.checkAppUpdate(0, true);
+    expect(f.checkAppUpdate).not.toHaveBeenCalled();
+    f.inApp = true;
+    f.checkAppUpdate.mockResolvedValue({ version: '2.0.0' });
+    const s = new DashboardState();
+    await s.checkAppUpdate(5000);
+    await s.checkAppUpdate(5500);
+    expect(f.checkAppUpdate).toHaveBeenCalledTimes(1);
+    expect(s.appUpdate).toEqual({ version: '2.0.0' });
+    s.dismissAppUpdate();
+    expect([s.appUpdate, f.prefs.dismissedAppUpdate]).toEqual([null, '2.0.0']);
+    await s.checkAppUpdate(5600, true);
+    expect(s.appUpdate).toBeNull();
+    s.dismissAppUpdate();
+  });
+
+  it('installed: its download shown, then installing, then the restart; a page still here offers Restart Now', async () => {
+    vi.useFakeTimers();
+    f.inApp = true;
+    f.checkAppUpdate.mockResolvedValue({ version: '2.0.0' });
+    f.installAppUpdate.mockImplementation(async (progress: (p: unknown) => void) => {
+      progress({ step: 'downloading', downloaded: 5, total: 10 });
+      progress({ step: 'installing' });
+      return { installed: true };
+    });
+    const s = new DashboardState();
+    await s.checkAppUpdate(0, true);
+    await s.installAppUpdate();
+    expect([s.updateDownload, s.updateStep]).toEqual([{ downloaded: 5, total: 10 }, 'restarting']);
+    expect(f.restartApp).toHaveBeenCalled();
+    vi.advanceTimersByTime(50);
+    expect(s.updateStep).toBe('installed');
+  });
+
+  it('an install that fails says why; one with nothing left to install drops the offer; none offered, nothing', async () => {
+    f.inApp = true;
+    const s = new DashboardState();
+    await s.installAppUpdate();
+    expect(f.installAppUpdate).not.toHaveBeenCalled();
+    f.checkAppUpdate.mockResolvedValue({ version: '2.0.0' });
+    await s.checkAppUpdate(0, true);
+    f.installAppUpdate.mockResolvedValueOnce({ error: 'no space' });
+    await s.installAppUpdate();
+    expect([s.updateStep, s.updateError]).toEqual([null, 'no space']);
+    f.installAppUpdate.mockResolvedValueOnce({ installed: false });
+    await s.installAppUpdate();
+    expect([s.updateStep, s.appUpdate]).toEqual([null, null]);
+  });
+});
+
+describe('preferences', () => {
+  it.each([
+    ['setAutoRefresh', false, 'autoRefresh', false],
+    ['setAutoRefreshSeconds', 30, 'autoRefreshSeconds', 30],
+    ['setModePref', 'dark', 'mode', 'dark'],
+    ['setTheme', 'nope', 'theme', 'default'],
+    ['setDocStyle', 'nope', 'docStyle', 'github'],
+    ['setDocSize', 'large', 'docSize', 'large'],
+    ['setLayout', 'tab', 'layout', 'tab'],
+    ['setBoardGroupByProject', true, 'boardGroupByProject', true],
+    ['setBoardScope', 'all', 'boardScope', 'all'],
+    ['setBoardQuery', 'x', 'boardQuery', 'x'],
+    ['setOverviewActiveOnly', false, 'overviewActiveOnly', false],
+    ['setNeedsYouBadge', false, 'needsYouBadge', false],
+    ['setNeedsYouNotify', false, 'needsYouNotify', false],
+  ] as const)('%s(%j) is kept as %s', (method, value, key, kept) => {
+    const s = new DashboardState() as unknown as Record<string, (v: unknown) => void>;
+    s[method](value);
+    expect(f.prefs[key]).toEqual(kept);
+  });
+
+  it('the sidebar toggled is kept', () => {
+    const s = new DashboardState();
+    s.toggleSidebar();
+    expect([s.sidebarOpen, f.prefs.sidebarOpen]).toEqual([false, false]);
+  });
+
+  it('a project’s color picked, or its own again; the projects the Omniboard leaves out, a step and kept', () => {
+    const s = new DashboardState();
+    s.pickProjectColor('a', 2);
+    s.pickProjectColor('b', 1);
+    s.pickProjectColor('a', null);
+    expect(f.prefs.projectColors).toEqual({ b: 1 });
+    f.address = '/board';
+    s.setBoardHidden(['x']);
+    expect([f.prefs.boardHidden, f.went.at(-1)?.[0]]).toEqual([['x'], '/board?hide=x']);
+  });
+
+  it('what’s new is unseen for a newer version; opened, this version is the one seen', () => {
+    f.prefs = { lastSeenVersion: '1.1.0' };
+    const s = new DashboardState();
+    expect(s.releaseNotesUnseen).toBe(true);
+    s.openWhatsNew();
+    expect([s.whatsNewOpen, s.releaseNotesUnseen, f.prefs.lastSeenVersion]).toEqual([true, false, '1.2.0']);
+    s.closeWhatsNew();
+    expect(new DashboardState().releaseNotesUnseen).toBe(false);
+    // No storage, or no version: never
+    f.storage = false;
+    f.prefs = {};
+    expect(new DashboardState().releaseNotesUnseen).toBe(false);
+  });
+
+  it('a dialog opens and closes, no step in any history', () => {
+    const s = new DashboardState();
+    s.openDialog('help');
+    expect(s.dialog).toBe('help');
+    s.closeDialog();
+    expect([s.dialog, f.went]).toEqual([null, []]);
   });
 });

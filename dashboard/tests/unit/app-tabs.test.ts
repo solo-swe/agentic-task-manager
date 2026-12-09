@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AppTabs, tabProject } from '../../src/lib/app-tabs.svelte';
-import type { Layout } from '../../src/lib/appearance';
-import {
-  ALL_PROJECTS_ADDRESS,
-  NEW_TAB_ADDRESS,
-  newTabAddress,
-  tabActions,
-  type TabWindow,
-} from '../../src/lib/tab-actions';
+
+// The app's tabs (lib/app-tabs.svelte.ts, T-514): the window's session storage and the frozen tabs' store are handed
+// in (fakes here); the app's own tabs keep their frozen tabs in the preferences (prefs.ts, faked)
+const prefs = vi.hoisted(() => ({ kept: {} as Record<string, unknown> }));
+vi.mock('../../src/lib/prefs', () => ({
+  getPref: (key: string, fallback: unknown) => (key in prefs.kept ? prefs.kept[key] : fallback),
+  setPref: (key: string, value: unknown) => void (prefs.kept[key] = value),
+}));
 
 /** A storage in memory, as sessionStorage is the window's */
 function memory(): Storage {
@@ -83,6 +83,17 @@ describe('site data blocked (ATM-676, audit D5)', () => {
       Object.defineProperty(globalThis, 'sessionStorage', real!);
       vi.resetModules();
     }
+  });
+
+  it('the app’s tabs keep their frozen tabs’ addresses in the preferences; anything not an address left out', async () => {
+    vi.resetModules();
+    prefs.kept = { frozenTabs: ['/projects/a', 7] };
+    const module = await import('../../src/lib/app-tabs.svelte');
+    module.appTabs.start('/projects/a', { addresses: ['/projects/a', '/projects/b'], active: 0 });
+    expect(module.appTabs.tabs.map((t) => !!t.frozen)).toEqual([true, false]);
+    module.appTabs.freeze(module.appTabs.tabs[1].id, true);
+    expect(prefs.kept.frozenTabs).toEqual(['/projects/a', '/projects/b']);
+    vi.resetModules();
   });
 });
 
@@ -504,14 +515,6 @@ describe('frozen tabs (ATM-890)', () => {
     plain.start('/a', { addresses: ['/a'], active: 0 });
     expect(plain.tabs[0].frozen).toBeUndefined();
   });
-
-  it('the action freezes the tab named', () => {
-    const tabs = new AppTabs(null, store());
-    tabs.start('/projects/a');
-    const actions = tabActions(tabs, { go: vi.fn(), closeWindow: vi.fn(), openWindow: vi.fn(async () => true) });
-    actions.freeze(tabs.active, true);
-    expect(tabs.current!.frozen).toBe(true);
-  });
 });
 
 // ATM-889 (inbox IN-28): Reopen Closed Tab, as Chrome's ⇧⌘T
@@ -613,154 +616,25 @@ describe('reopening a closed tab (ATM-889)', () => {
     odd.start('/a');
     expect(odd.canReopen).toBe(false);
   });
-
-  it('the action reopens and goes there; with nothing closed, nothing happens', () => {
-    const went: string[] = [];
-    const tabs = new AppTabs();
-    tabs.start('/projects/a');
-    const actions = tabActions(tabs, {
-      go: (address) => went.push(address),
-      closeWindow: vi.fn(),
-      openWindow: vi.fn(async () => true),
-    });
-    actions.reopen();
-    expect(went).toEqual([]);
-    actions.open('/projects/b');
-    actions.close();
-    actions.reopen();
-    expect(went).toEqual(['/projects/b', '/projects/a', '/projects/b']);
-  });
 });
 
-describe('what the tabs do (T-514)', () => {
-  function setup() {
-    const went: string[] = [];
-    const win: TabWindow = {
-      go: (address) => went.push(address),
-      closeWindow: vi.fn(),
-      openWindow: vi.fn(async () => true),
-    };
+describe('the tab list’s changes (T-514)', () => {
+  it('a tab appended goes at the end of the strip; one opened from a link beside its opener, in the background or shown (ATM-785)', () => {
     const tabs = new AppTabs();
     tabs.start('/projects/a');
-    return { tabs, actions: tabActions(tabs, win), win, went };
-  }
-
-  it('a new tab goes to the chooser of scope and item (ATM-755); select, step and close go where the tab is', () => {
-    const { tabs, actions, went } = setup();
-    actions.open();
-    actions.open('/projects/b');
-    actions.select(tabs.tabs[0].id);
-    actions.step(1);
-    actions.close();
-    expect(went).toEqual(['/new', '/projects/b', '/projects/a', '/new', '/projects/b']);
-  });
-
-  it('a new tab (+, ⌘T) opens at the end of the strip; one from a link beside its opener (ATM-785)', () => {
-    const { tabs, actions } = setup();
-    actions.open('/projects/b');
-    actions.open('/projects/c');
-    actions.select(tabs.tabs[0].id);
-    actions.open();
-    expect(addresses(tabs)).toEqual(['/projects/a', '/projects/b', '/projects/c', '/new']);
+    expect(tabs.open('/projects/b')).toBe('/projects/b');
+    tabs.select(tabs.tabs[0].id);
+    expect(tabs.append('/new')).toBe('/new');
     expect(tabs.current?.address).toBe('/new');
-    actions.select(tabs.tabs[0].id);
-    actions.open('/projects/d', true);
-    actions.open('/projects/e');
-    expect(addresses(tabs)).toEqual([
-      '/projects/a',
-      '/projects/e',
-      '/projects/d',
-      '/projects/b',
-      '/projects/c',
-      '/new',
-    ]);
-  });
-
-  it('project-focused, a new tab opens on All projects’ Overview, at the end of the strip (ATM-804)', () => {
-    const went: string[] = [];
-    const layouts: Layout[] = ['project', 'tab'];
-    const tabs = new AppTabs();
-    tabs.start('/projects/a');
-    let layout: Layout = 'project';
-    const actions = tabActions(tabs, {
-      go: (address) => went.push(address),
-      closeWindow: vi.fn(),
-      openWindow: vi.fn(async () => true),
-      layout: () => layout,
-    });
-    actions.open('/projects/b');
-    actions.select(tabs.tabs[0].id);
-    went.length = 0;
-    for (const shown of layouts) {
-      layout = shown;
-      actions.open();
-    }
-    expect(went).toEqual([ALL_PROJECTS_ADDRESS, NEW_TAB_ADDRESS]);
-    expect(addresses(tabs)).toEqual(['/projects/a', '/projects/b', '/projects', '/new']);
-    expect([newTabAddress('project'), newTabAddress('tab')]).toEqual(['/projects', '/new']);
+    tabs.select(tabs.tabs[0].id);
+    tabs.open('/projects/d', true);
+    tabs.open('/projects/e');
+    expect(addresses(tabs)).toEqual(['/projects/a', '/projects/e', '/projects/d', '/projects/b', '/new']);
+    expect(tabs.current?.address).toBe('/projects/e');
   });
 
   // ATM-892 (docs/tab-focused-layout-design.md §4): project-focused, roughly one tab per project
-  describe('project-focused, a project that has a tab opens in it', () => {
-    function focused(layout: Layout) {
-      const went: string[] = [];
-      const navigated: string[] = [];
-      const tabs = new AppTabs();
-      tabs.start('/projects/a/kanban');
-      const actions = tabActions(tabs, {
-        go: (address) => went.push(address),
-        closeWindow: vi.fn(),
-        openWindow: vi.fn(async () => true),
-        layout: () => layout,
-        navigate: (address) => navigated.push(address),
-      });
-      return { tabs, actions, went, navigated };
-    }
-
-    it('its own project: in place, in the tab shown, ⌘-click (background) or not', () => {
-      const { tabs, actions, went, navigated } = focused('project');
-      actions.open('/projects/a/kanban?task=ATM-1', true);
-      actions.open('/projects/a/reviews/CR-2');
-      expect(navigated).toEqual(['/projects/a/kanban?task=ATM-1', '/projects/a/reviews/CR-2']);
-      expect(went).toEqual([]);
-      expect(tabs.tabs).toHaveLength(1);
-    });
-
-    it('another project with a tab: a step in that tab’s history, in the background or brought forward', () => {
-      const { tabs, actions, went, navigated } = focused('project');
-      actions.open('/projects/b/kanban');
-      const [a, b] = tabs.tabs.map((t) => t.id);
-      actions.select(a);
-      went.length = 0;
-      // In the background: b moves, a stays shown
-      actions.open('/projects/b/list?task=B-1', true);
-      expect(tabs.active).toBe(a);
-      expect(tabs.tabs.find((t) => t.id === b)?.history.entries.map((e) => e.address)).toEqual([
-        '/projects/b/kanban',
-        '/projects/b/list?task=B-1',
-      ]);
-      expect(went).toEqual([]);
-      // Brought forward: b shown, at its new address
-      actions.open('/projects/b/reviews/CR-3');
-      expect(tabs.active).toBe(b);
-      expect(went).toEqual(['/projects/b/reviews/CR-3']);
-      expect(tabs.tabs).toHaveLength(2);
-      expect(navigated).toEqual([]);
-    });
-
-    it('a project with no tab, All projects, or tab-focused: a new tab, as before', () => {
-      const project = focused('project');
-      project.actions.open('/projects/c/kanban');
-      project.actions.open('/projects', true);
-      project.actions.open('/projects');
-      expect(addresses(project.tabs)).toEqual(['/projects/a/kanban', '/projects/c/kanban', '/projects', '/projects']);
-      const tab = focused('tab');
-      tab.actions.open('/projects/a/kanban?task=ATM-1', true);
-      tab.actions.open('/projects/a/list');
-      expect(addresses(tab.tabs)).toEqual(['/projects/a/kanban', '/projects/a/list', '/projects/a/kanban?task=ATM-1']);
-      expect(tab.navigated).toEqual([]);
-    });
-
+  describe('a project’s tab', () => {
     it('the tab it picks: the active one first among a project’s tabs, else the first; only among those shown', () => {
       const tabs = new AppTabs();
       tabs.start('/projects/a/kanban');
@@ -795,19 +669,9 @@ describe('what the tabs do (T-514)', () => {
     });
   });
 
-  it('closing the last tab closes the window', () => {
-    const { actions, win } = setup();
-    actions.close();
-    expect(win.closeWindow).toHaveBeenCalled();
-  });
-
-  it('Move Tab to New Window opens one at the tab’s address, and the tab leaves', async () => {
-    const { tabs, actions, win, went } = setup();
-    actions.open('/projects/b');
-    actions.toWindow();
-    await Promise.resolve();
-    expect(win.openWindow).toHaveBeenCalledWith('/projects/b');
-    expect(addresses(tabs)).toEqual(['/projects/a']);
-    expect(went.at(-1)).toBe('/projects/a');
+  it('closing the last tab answers none: the window goes', () => {
+    const tabs = new AppTabs();
+    tabs.start('/projects/a');
+    expect(tabs.close(tabs.active)).toBeNull();
   });
 });

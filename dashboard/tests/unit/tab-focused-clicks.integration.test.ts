@@ -7,7 +7,8 @@ import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
 // ATM-809 (docs/tab-focused-layout-design.md §5.2, §8.2): tab-focused, a task and a document open their own page in the
-// tab; project-focused, as on the web, the details and the viewer over the page. The layouts are the app's
+// tab; project-focused, as on the web, the details and the viewer over the page. The layouts are the app's. The
+// dashboard's state, navigation and the app's tabs together, on a real page's history
 vi.mock('../../src/lib/api/http', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/http')>()),
   inApp: true,
