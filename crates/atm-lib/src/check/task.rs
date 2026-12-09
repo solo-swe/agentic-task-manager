@@ -7,7 +7,7 @@ use std::path::Path;
 use atm_common::components::suggest_components;
 use atm_common::ids::valid_task_id;
 use atm_common::py::{py_repr, py_str, repr_str};
-use atm_common::{Kind, Task, Vocabulary, valid_label};
+use atm_common::{Kind, Vocabulary, valid_label};
 use serde_json::Value;
 
 use super::is_list_of_strings;
@@ -18,7 +18,7 @@ use super::resolution::check_resolution;
 #[allow(clippy::too_many_lines)] // reason: one check after another, as the Python atm has them
 pub(super) fn check_task(
     vocab: &Vocabulary,
-    task: &Task,
+    task: &serde_json::Map<String, Value>,
     known: &HashSet<String>,
     root: Option<&Path>,
     files: bool,

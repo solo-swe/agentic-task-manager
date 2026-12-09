@@ -1,7 +1,7 @@
 //! Recording a commit that exists (`atm vcs commit --record`, T-343): the one a rebase or a cherry-pick made of the
 //! task's commit, on the current branch, without committing anything.
 
-use atm_common::py::{py_str, repr_str};
+use atm_common::py::repr_str;
 use atm_common::{Error, Result};
 use atm_vcs::Vcs;
 use serde_json::{Value, json};
@@ -21,7 +21,7 @@ fn mentions(text: &str, id: &str) -> bool {
 /// The names a commit's message may call the task by: its ID, and with task keys (ADR-007 §9) its key, the key with
 /// each earlier prefix, and its aliases. The first after the ID is the one shown.
 fn names_of(document: &atm_common::ProjectRecord, task: &atm_common::Task) -> Vec<String> {
-    let id = task.get("id").map(py_str).unwrap_or_default();
+    let id = task.id().unwrap_or_default().to_string();
     let mut names: Vec<String> = vec![id];
     if let (Some(key), Some(n)) = (
         atm_common::keys::key_of(document, task),
@@ -37,14 +37,7 @@ fn names_of(document: &atm_common::ProjectRecord, task: &atm_common::Task) -> Ve
                 .filter_map(Value::as_str)
                 .map(|p| atm_common::ids::task_key(p, n)),
         );
-        names.extend(
-            task.get("aliases")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(String::from),
-        );
+        names.extend(task.aliases().map(String::from));
     }
     names
 }

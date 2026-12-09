@@ -6,7 +6,7 @@
 use atm_common::py::{py_str, truthy};
 use atm_common::time::{format_iso, parse_iso};
 use atm_common::{Kind, Task, Vocabulary};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// A stretch of work: (start, end) in seconds since 1970, and who did it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,12 +55,12 @@ fn time(value: Option<&Value>) -> Option<i64> {
     value.and_then(Value::as_str).and_then(parse_iso)
 }
 
-/// `(from, to)` intervals of the task's list `field` (`attempts`, `reviews`, `blocks`), with each one's `by`.
-fn intervals(task: &Task, field: &str) -> Vec<(i64, i64, Option<String>)> {
-    task.get(field)
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
+/// The `(from, to)` of each of a task's recorded stretches (its attempts, review rounds or blocks) that ended, with
+/// each one's `by`.
+fn intervals<'t>(
+    recorded: impl Iterator<Item = &'t Map<String, Value>>,
+) -> Vec<(i64, i64, Option<String>)> {
+    recorded
         .filter_map(|i| {
             let (from, to) = (time(i.get("from"))?, time(i.get("to"))?);
             let by = i.get("by").filter(|v| truthy(v)).map(py_str);
@@ -69,31 +69,22 @@ fn intervals(task: &Task, field: &str) -> Vec<(i64, i64, Option<String>)> {
         .collect()
 }
 
-/// Who started the current attempt: `started_by`, or `agent` in files written before v4 (DM-4.4).
-fn starter(task: &Task) -> Option<String> {
-    task.get("started_by")
-        .or_else(|| task.get("agent"))
-        .filter(|v| truthy(v))
-        .map(py_str)
-}
-
 /// The current attempt's stretch, (start, end), by its kind: to now while active; to the review's request or the
 /// block's start while it waits; to its completion once done (to its review's request in a file from before rounds
 /// were kept); none while it isn't started (to do, skipped).
 fn current(vocab: &Vocabulary, task: &Task, now: i64) -> Option<(i64, i64)> {
-    let start = time(task.get("started_at"))?;
-    let end = match vocab.kind_of(task.get("status"))? {
+    let at = |written: Option<&str>| written.and_then(parse_iso);
+    let start = at(task.started_at())?;
+    let end = match task.kind(vocab)? {
         Kind::Active => now,
-        Kind::Review => {
-            time(task.get("review_requested_at")).or_else(|| time(task.get("updated_at")))?
-        }
-        Kind::Blocked => time(task.get("blocked_at")).or_else(|| time(task.get("updated_at")))?,
+        Kind::Review => at(task.review_requested_at()).or_else(|| at(task.updated_at()))?,
+        Kind::Blocked => at(task.blocked_at()).or_else(|| at(task.updated_at()))?,
         Kind::Done => {
-            let rounds_kept = task.get("reviews").is_some_and(truthy);
-            let requested = time(task.get("review_requested_at")).filter(|_| !rounds_kept);
+            let rounds_kept = task.review_rounds().next().is_some();
+            let requested = at(task.review_requested_at()).filter(|_| !rounds_kept);
             requested
-                .or_else(|| time(task.get("completed_at")))
-                .or_else(|| time(task.get("updated_at")))
+                .or_else(|| at(task.completed_at()))
+                .or_else(|| at(task.updated_at()))
                 .unwrap_or(start)
         }
         Kind::Todo | Kind::Skipped => return None,
@@ -128,16 +119,16 @@ fn less(from: i64, to: i64, waits: &[(i64, i64)]) -> Vec<(i64, i64)> {
 /// finished task without a known end has a zero-length span at its start.
 #[must_use]
 pub fn work_of(vocab: &Vocabulary, task: &Task, now: i64) -> Option<Work> {
-    let mut stretches: Vec<(i64, i64, Option<String>)> = intervals(task, "attempts");
+    let mut stretches: Vec<(i64, i64, Option<String>)> = intervals(task.attempts());
     if let Some((from, to)) = current(vocab, task, now) {
-        stretches.push((from, to, starter(task)));
+        stretches.push((from, to, task.worker().map(String::from)));
     }
     if stretches.is_empty() {
         return None;
     }
-    let mut waits: Vec<(i64, i64)> = intervals(task, "reviews")
+    let mut waits: Vec<(i64, i64)> = intervals(task.review_rounds())
         .into_iter()
-        .chain(intervals(task, "blocks"))
+        .chain(intervals(task.blocks()))
         .map(|(f, t, _)| (f, t))
         .collect();
     waits.sort_unstable();
@@ -159,7 +150,7 @@ pub fn work_of(vocab: &Vocabulary, task: &Task, now: i64) -> Option<Work> {
             by: by.clone(),
         }));
     }
-    let live = vocab.kind_of(task.get("status")) == Some(Kind::Active);
+    let live = task.kind(vocab) == Some(Kind::Active);
     Some(Work { spans, live })
 }
 

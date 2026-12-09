@@ -45,20 +45,16 @@ pub fn record_pr(
         let mut recorded = Vec::new();
         for at in found {
             let task = &mut work.tasks()[at];
-            task.insert("pr".into(), json!({"number": number, "url": url}));
-            task.shift_remove("merged_at");
+            task.record_pull_request(number, url);
             touch(task, actor.as_deref(), &stamp);
-            recorded.push(task.get("id").map(py_str).unwrap_or_default());
+            recorded.push(task.id().unwrap_or_default().to_string());
         }
         Ok(recorded)
     })
 }
 
 fn pr_number(task: &Task) -> Option<i64> {
-    task.get("pr")
-        .filter(|p| p.is_object())
-        .and_then(|p| p.get("number"))
-        .and_then(Value::as_i64)
+    task.pull_request_number()
 }
 
 /// Release the planned releases the merged PR completes (SR-3.7): every task of the release in tasks.json (its own
@@ -78,7 +74,7 @@ fn release_with_merge(
         .collect();
     let url = merged.iter().find_map(|i| {
         tasks[*i]
-            .get("pr")
+            .pull_request()
             .and_then(|p| p.get("url"))
             .filter(|u| u.is_string())
             .cloned()
@@ -110,12 +106,12 @@ fn release_with_merge(
         let mine: Vec<&Task> = tasks
             .iter()
             .filter(|t| vocab.effective_release(t).as_ref() == Some(&id))
-            .filter(|t| vocab.kind_of(t.get("status")) != Some(Kind::Skipped))
+            .filter(|t| t.kind(&vocab) != Some(Kind::Skipped))
             .collect();
         let waiting: Vec<Value> = mine
             .iter()
-            .filter(|t| !t.get("merged_at").is_some_and(atm_common::py::truthy))
-            .map(|t| t.get("id").cloned().unwrap_or(Value::Null))
+            .filter(|t| !t.is_merged())
+            .map(|t| json!(t.id()))
             .collect();
         if !waiting.is_empty() {
             pending.insert(py_str(&id), Value::Array(waiting));
@@ -124,7 +120,7 @@ fn release_with_merge(
         // Released when its last task was merged: this merge, or a later one recorded before it
         let last = mine
             .iter()
-            .filter_map(|t| t.get("merged_at").and_then(Value::as_str))
+            .filter_map(|t| t.merged_at())
             .filter_map(|m| parse_iso(m).map(|when| (when, m)))
             .max_by_key(|(when, _)| *when)
             .map_or(at, |(_, m)| m);
@@ -173,11 +169,11 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<&str>) -> Result<
         let (mut changed, mut already) = (Vec::new(), Vec::new());
         for i in &in_pr {
             let task = &mut work.tasks()[*i];
-            let id = task.get("id").cloned().unwrap_or(Value::Null);
-            if task.get("merged_at").is_some_and(atm_common::py::truthy) {
+            let id = json!(task.id());
+            if task.is_merged() {
                 already.push(id);
             } else {
-                task.insert("merged_at".into(), json!(when));
+                task.record_merge(&when);
                 touch(task, actor.as_deref(), &stamp);
                 changed.push(id);
             }

@@ -49,14 +49,6 @@ pub const TASKS_FILE: &str = "tasks.json";
 /// The archive of finished tasks, in the task folder.
 pub const ARCHIVE_FILE: &str = "tasks-archive.json";
 
-/// Who started a task: `started_by`, or `agent` in files written before v4.
-#[must_use]
-pub fn started_by(task: &Task) -> Option<&serde_json::Value> {
-    task.get("started_by")
-        .filter(|v| py::truthy(v))
-        .or_else(|| task.get("agent"))
-}
-
 /// A task's ID, when it has one as text (ATM-681: the one copy).
 #[must_use]
 pub fn task_id(task: &Task) -> Option<&str> {
@@ -82,20 +74,6 @@ mod tests {
         let parts: Vec<&str> = VERSION.split('.').collect();
         assert_eq!(parts.len(), 3, "{VERSION}");
         assert!(parts.iter().all(|p| p.parse::<u32>().is_ok()), "{VERSION}");
-    }
-
-    #[test]
-    fn started_by_falls_back_to_agent() {
-        let task = |v: serde_json::Value| Task::from_value(v).unwrap();
-        assert_eq!(
-            started_by(&task(json!({"started_by": "a", "agent": "b"}))),
-            Some(&json!("a"))
-        );
-        assert_eq!(
-            started_by(&task(json!({"started_by": "", "agent": "b"}))),
-            Some(&json!("b"))
-        );
-        assert_eq!(started_by(&task(json!({}))), None);
     }
 
     #[test]

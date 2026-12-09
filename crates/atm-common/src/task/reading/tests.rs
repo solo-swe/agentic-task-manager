@@ -1,0 +1,328 @@
+//! Each field read as its own type: what a well-formed task gives, and absent for a task without it or holding
+//! something else there.
+
+use serde_json::{Map, Value, json};
+
+use crate::Task;
+use crate::vocabulary::{Kind, Vocabulary};
+
+fn task(stored: Value) -> Task {
+    Task::from_value(stored).expect("a task")
+}
+
+fn vocab() -> Vocabulary {
+    Vocabulary::of_meta(&Map::new()).unwrap()
+}
+
+#[test]
+fn text_fields_are_read_and_absent_when_missing_or_not_text() {
+    let whole = task(json!({
+        "type": "feature", "priority": "P1", "description": "D", "release": "1.0", "review": "async",
+        "review_state": "approved", "waiting_on": "user", "duplicate_of": "T-9", "commit": "abc"
+    }));
+    assert_eq!(whole.task_type(), Some("feature"));
+    assert_eq!(whole.priority(), Some("P1"));
+    assert_eq!(whole.description(), Some("D"));
+    assert_eq!(whole.release(), Some("1.0"));
+    assert_eq!(whole.review_mode(), Some("async"));
+    assert_eq!(whole.review_state(), Some("approved"));
+    assert_eq!(whole.waiting_on(), Some("user"));
+    assert_eq!(whole.duplicate_of(), Some("T-9"));
+    assert_eq!(whole.commit(), Some("abc"));
+    let odd = task(json!({
+        "type": 1, "priority": null, "description": [], "release": {}, "review": true, "review_state": 2,
+        "waiting_on": [], "duplicate_of": "", "commit": ""
+    }));
+    for none in [odd, Task::new()] {
+        assert_eq!(none.task_type(), None);
+        assert_eq!(none.priority(), None);
+        assert_eq!(none.description(), None);
+        assert_eq!(none.release(), None);
+        assert_eq!(none.review_mode(), None);
+        assert_eq!(none.review_state(), None);
+        assert_eq!(none.waiting_on(), None);
+        assert_eq!(none.duplicate_of(), None, "an empty one is none");
+        assert_eq!(none.commit(), None, "an empty one is none");
+    }
+}
+
+#[test]
+fn who_and_when_are_read_as_written() {
+    let t = task(json!({
+        "created_by": "hakan", "created_at": "c", "updated_at": "u", "started_at": "s", "completed_at": "d",
+        "skipped_at": "k", "merged_at": "m", "reviewed_at": "r", "blocked_at": "b", "review_requested_at": "q",
+        "key": "ATM-7"
+    }));
+    assert_eq!(t.created_by(), Some("hakan"));
+    assert_eq!(
+        [
+            t.created_at(),
+            t.updated_at(),
+            t.started_at(),
+            t.completed_at(),
+            t.skipped_at(),
+            t.merged_at(),
+            t.reviewed_at(),
+            t.blocked_at(),
+            t.review_requested_at(),
+        ],
+        ["c", "u", "s", "d", "k", "m", "r", "b", "q"].map(Some)
+    );
+    assert_eq!(t.key(), Some("ATM-7"));
+    let none =
+        task(json!({"created_by": 1, "blocked_at": null, "review_requested_at": [], "key": 7}));
+    assert_eq!(
+        (
+            none.created_by(),
+            none.blocked_at(),
+            none.review_requested_at(),
+            none.key()
+        ),
+        (None, None, None, None)
+    );
+}
+
+#[test]
+fn a_resolution_is_its_own_and_none_when_empty() {
+    assert_eq!(
+        task(json!({"resolution": "duplicate"})).resolution(),
+        Some("duplicate")
+    );
+    for odd in [json!(""), json!(null), json!(3)] {
+        assert_eq!(task(json!({"resolution": odd})).resolution(), None, "{odd}");
+    }
+    assert_eq!(Task::new().resolution(), None);
+}
+
+#[test]
+fn a_tasks_urgency_is_its_prioritys_place_and_the_defaults_without_one() {
+    let vocab = vocab();
+    let rank = |stored: Value| task(stored).priority_rank(&vocab);
+    assert_eq!(rank(json!({"priority": "P0"})), 0);
+    assert_eq!(rank(json!({"priority": "P3"})), 3);
+    assert_eq!(
+        rank(json!({})),
+        rank(json!({"priority": "P2"})),
+        "the default is P2"
+    );
+    assert!(rank(json!({"priority": "P0"})) < rank(json!({})));
+}
+
+#[test]
+fn the_stretches_of_its_work_and_waits_are_read_as_stored() {
+    let t = task(json!({
+        "attempts": [{"from": "a", "to": "b", "by": "x"}, 1],
+        "blocks": [{"from": "c", "to": "d", "on": "user"}],
+        "reviews": ["junk", {"from": "e", "to": "f"}, {"from": "g", "to": "h"}],
+        "requirements": ["FR-1", 2], "use_cases": ["UC-1"]
+    }));
+    assert_eq!(
+        t.attempts().map(|a| &a["by"]).collect::<Vec<_>>(),
+        [&json!("x")]
+    );
+    assert_eq!(
+        t.blocks().map(|b| &b["on"]).collect::<Vec<_>>(),
+        [&json!("user")]
+    );
+    assert_eq!(
+        t.review_rounds().map(|r| &r["from"]).collect::<Vec<_>>(),
+        [&json!("e"), &json!("g")]
+    );
+    assert_eq!(t.requirements().collect::<Vec<_>>(), ["FR-1"]);
+    assert_eq!(t.use_cases().collect::<Vec<_>>(), ["UC-1"]);
+    let none = Task::new();
+    assert_eq!(
+        (
+            none.attempts().count(),
+            none.blocks().count(),
+            none.review_rounds().count()
+        ),
+        (0, 0, 0)
+    );
+    assert_eq!(
+        (none.requirements().count(), none.use_cases().count()),
+        (0, 0)
+    );
+}
+
+#[test]
+fn a_tasks_kind_is_its_statuss_in_the_vocabulary() {
+    // (status, kind, finished)
+    for (status, kind, finished) in [
+        (json!("todo"), Some(Kind::Todo), false),
+        (json!("in_progress"), Some(Kind::Active), false),
+        (json!("in_review"), Some(Kind::Review), false),
+        (json!("blocked"), Some(Kind::Blocked), false),
+        (json!("done"), Some(Kind::Done), true),
+        (json!("skipped"), Some(Kind::Skipped), true),
+        (json!("unknown"), None, false),
+        (json!(7), None, false),
+    ] {
+        let t = task(json!({"status": status}));
+        assert_eq!(
+            (t.kind(&vocab()), t.is_finished(&vocab())),
+            (kind, finished),
+            "{status}"
+        );
+    }
+    assert_eq!(Task::new().kind(&vocab()), None);
+}
+
+#[test]
+fn the_number_is_a_whole_number() {
+    assert_eq!(task(json!({"number": 527})).number(), Some(527));
+    for odd in [json!("527"), json!(-1), json!(1.5), json!(null)] {
+        assert_eq!(task(json!({"number": odd})).number(), None, "{odd}");
+    }
+}
+
+#[test]
+fn who_started_it_is_started_by_or_the_agent_of_an_older_file() {
+    assert_eq!(
+        task(json!({"started_by": "a", "agent": "b"})).worker(),
+        Some("a")
+    );
+    assert_eq!(
+        task(json!({"started_by": "", "agent": "b"})).worker(),
+        Some("b")
+    );
+    assert_eq!(task(json!({"agent": "b"})).worker(), Some("b"));
+    assert_eq!(task(json!({"started_by": 7})).worker(), None);
+    assert_eq!(Task::new().worker(), None);
+    // As written on it, the older name aside
+    let t = task(json!({"started_by": "a", "completed_by": "c", "agent": "b"}));
+    assert_eq!((t.started_by(), t.completed_by()), (Some("a"), Some("c")));
+    assert_eq!(task(json!({"agent": "b"})).started_by(), None);
+}
+
+#[test]
+fn code_reviews_and_an_old_phase_are_read_as_stored() {
+    let t = task(json!({"code_reviews": [{"id": "r1", "ref": "CR-1"}, "junk"], "phase": 2}));
+    assert_eq!(t.code_reviews().count(), 1);
+    assert_eq!(t.phase().as_deref(), Some("2"));
+    assert!(t.has_phase() && !Task::new().has_phase());
+    assert_eq!(Task::new().phase(), None);
+}
+
+#[test]
+fn list_fields_give_their_text_entries_and_nothing_for_anything_else() {
+    let t = task(json!({
+        "dependencies": ["T-1", 2, "T-3"], "labels": ["ux"], "components": ["cli"], "files": ["a.rs"],
+        "aliases": ["T-9"], "related": ["T-4"], "questions": ["Which?"]
+    }));
+    assert_eq!(t.dependencies().collect::<Vec<_>>(), ["T-1", "T-3"]);
+    assert_eq!(t.labels().collect::<Vec<_>>(), ["ux"]);
+    assert_eq!(t.components().collect::<Vec<_>>(), ["cli"]);
+    assert_eq!(t.files().collect::<Vec<_>>(), ["a.rs"]);
+    assert_eq!(t.aliases().collect::<Vec<_>>(), ["T-9"]);
+    assert_eq!(t.related().collect::<Vec<_>>(), ["T-4"]);
+    assert_eq!(t.questions().collect::<Vec<_>>(), ["Which?"]);
+    let odd = task(json!({"dependencies": "T-1", "labels": {}, "components": null}));
+    assert_eq!(odd.dependencies().count(), 0);
+    assert_eq!(odd.labels().count(), 0);
+    assert_eq!(odd.components().count(), 0);
+    assert_eq!(Task::new().files().count(), 0);
+}
+
+#[test]
+fn notes_and_sprint_history_give_their_entries_that_are_objects() {
+    let t = task(json!({
+        "notes": [{"kind": "note", "text": "x"}, "junk"],
+        "sprint_history": [{"sprint": "S1"}, 3, {"sprint": "S2"}]
+    }));
+    assert_eq!(t.notes().count(), 1);
+    assert_eq!(
+        t.sprint_history()
+            .filter_map(|e| e.get("sprint"))
+            .collect::<Vec<_>>(),
+        [&json!("S1"), &json!("S2")]
+    );
+    assert_eq!(Task::new().notes().count(), 0);
+}
+
+#[test]
+fn an_older_files_last_failure_is_read_when_it_says_something() {
+    let failed = task(json!({"last_failure": {"at": "t", "reason": "r"}}));
+    assert_eq!(failed.last_failure().unwrap()["reason"], json!("r"));
+    for odd in [json!({}), json!("r"), json!(null)] {
+        assert_eq!(
+            task(json!({"last_failure": odd})).last_failure(),
+            None,
+            "{odd}"
+        );
+    }
+    assert_eq!(Task::new().last_failure(), None);
+}
+
+#[test]
+fn a_pull_request_is_open_until_it_is_merged() {
+    // (task, number, merged, in an open one)
+    for (stored, number, merged, open) in [
+        (json!({"pr": {"number": 7}}), Some(7), false, true),
+        (
+            json!({"pr": {"number": 7}, "merged_at": "2026-05-01T00:00:00Z"}),
+            Some(7),
+            true,
+            false,
+        ),
+        (
+            json!({"pr": {"number": 7}, "merged_at": ""}),
+            Some(7),
+            false,
+            true,
+        ),
+        (json!({"pr": {"url": "x"}}), None, false, true),
+        (json!({"pr": 7}), None, false, false),
+        (json!({}), None, false, false),
+    ] {
+        let t = task(stored.clone());
+        assert_eq!(
+            (
+                t.pull_request_number(),
+                t.is_merged(),
+                t.in_open_pull_request()
+            ),
+            (number, merged, open),
+            "{stored}"
+        );
+    }
+}
+
+#[test]
+fn reviews_and_work_with_the_user_are_read_from_their_marks() {
+    assert!(task(json!({"sprint_review": "pending"})).awaits_sprint_review());
+    assert!(!task(json!({"sprint_review": "reviewed"})).awaits_sprint_review());
+    assert!(!Task::new().awaits_sprint_review());
+    assert!(task(json!({"with": "user"})).is_with_user());
+    assert!(!task(json!({"with": "agent"})).is_with_user());
+    assert!(!Task::new().is_with_user());
+}
+
+#[test]
+fn a_task_finished_when_it_was_completed_or_skipped_else_last_changed() {
+    let at = |text: &str| crate::time::parse_iso(text);
+    let (done, skipped, changed) = (
+        "2026-05-01T00:00:00Z",
+        "2026-05-02T00:00:00Z",
+        "2026-05-03T00:00:00Z",
+    );
+    assert_eq!(
+        task(json!({"completed_at": done, "skipped_at": skipped, "updated_at": changed}))
+            .finished_at(),
+        at(done)
+    );
+    assert_eq!(
+        task(json!({"skipped_at": skipped, "updated_at": changed})).finished_at(),
+        at(skipped)
+    );
+    assert_eq!(
+        task(json!({"updated_at": changed})).finished_at(),
+        at(changed)
+    );
+    assert_eq!(
+        task(json!({"completed_at": "soon", "updated_at": changed})).finished_at(),
+        at(changed),
+        "a time that isn't one is passed over"
+    );
+    assert_eq!(Task::new().finished_at(), None);
+}

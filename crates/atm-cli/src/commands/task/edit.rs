@@ -2,7 +2,6 @@
 
 use std::path::Path;
 
-use atm_common::py::py_str;
 use atm_common::{Error, Result};
 use atm_lib::Project;
 use atm_lib::actor::agent_identity;
@@ -148,7 +147,7 @@ pub fn edit(args: EditArgs, ctx: Context, cwd: &Path) -> Result<()> {
         print_json(&edited.task.into_value());
         return Ok(());
     }
-    let id = py_str(&edited.task["id"]);
+    let id = edited.task.id().unwrap_or("None");
     if edited.changed.is_empty() {
         println!("{id}: nothing changed");
     } else {

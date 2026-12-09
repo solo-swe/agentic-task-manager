@@ -44,17 +44,9 @@ pub(super) fn progress(items: &[&Item], vocab: &Vocabulary) -> Value {
     let mut by_status: BTreeMap<String, usize> = BTreeMap::new();
     let mut by_type: BTreeMap<String, Vec<&Item>> = BTreeMap::new();
     for item in items {
-        let status = item
-            .task
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+        let status = item.task.status().unwrap_or_default();
         *by_status.entry(status.to_string()).or_default() += 1;
-        let kind = item
-            .task
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+        let kind = item.task.task_type().unwrap_or_default();
         by_type.entry(kind.to_string()).or_default().push(item);
     }
     let rank = |status: &str| {

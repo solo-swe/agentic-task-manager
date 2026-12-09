@@ -45,28 +45,24 @@ fn a_fields_text_is_read_and_anything_else_is_absent() {
 }
 
 #[test]
-fn stored_fields_are_read_set_and_taken_out_by_name() {
+fn the_models_rules_set_and_take_out_fields_keeping_the_others_order() {
     let mut task = task(json!({"a": 1, "b": 2, "c": 3}));
     assert_eq!(task.get("a"), Some(&json!(1)));
-    assert_eq!(task["b"], json!(2));
-    assert_eq!(task["none"], Value::Null);
-    assert!(task.contains_key("c") && !task.contains_key("d"));
+    assert_eq!(task.get("none"), None);
     assert_eq!(task.insert("b".into(), json!(20)), Some(json!(2)));
     assert_eq!(task.insert("d".into(), json!(4)), None);
     *task.get_mut("a").unwrap() = json!(10);
     *task.entry("e").or_insert(json!(0)) = json!(5);
-    let names = |t: &Task| t.keys().cloned().collect::<String>();
+    let names = |t: &Task| {
+        t.stored_fields()
+            .map(|(name, _)| name.as_str())
+            .collect::<String>()
+    };
     assert_eq!(names(&task), "abcde", "a field set again keeps its place");
     assert_eq!(task.shift_remove("b"), Some(json!(20)));
     assert_eq!(names(&task), "acde", "the others keep their order");
-    assert_eq!(task.remove("a"), Some(json!(10)));
-    assert_eq!(names(&task), "ecd", "the last takes its place");
-    assert_eq!(task.remove("a"), None);
-    assert_eq!(task.iter().count(), 3);
-    assert_eq!((&task).into_iter().count(), 3);
-    assert_eq!(task.fields().len(), 3);
-    task.fields_mut().clear();
-    assert!(task.is_empty());
+    assert_eq!(task.shift_remove("b"), None);
+    assert!(!task.is_empty() && Task::new().is_empty());
 }
 
 #[test]

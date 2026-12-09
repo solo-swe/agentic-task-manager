@@ -55,7 +55,7 @@ pub(super) fn record_on_task(project: &mut Project, task_id: &str, sha: &str) ->
     project.change(|work: &mut ChangeData| {
         let at = task_at(work, task_id)?;
         let task = &mut work.tasks()[at];
-        task.insert("commit".into(), json!(sha));
+        task.record_commit(sha);
         touch(task, actor.as_deref(), &stamp);
         Ok(task.clone())
     })
@@ -104,13 +104,7 @@ pub fn folder_changes(
             continue;
         }
         let other = project.store().get_task(owner_task)?;
-        let listed: Vec<&str> = other
-            .and_then(|t| t.get("files"))
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
+        let listed: Vec<&str> = other.into_iter().flat_map(Task::files).collect();
         for path in &changed {
             let owner = listed.iter().find(|f| {
                 let f = f.trim_end_matches('/');
@@ -163,14 +157,16 @@ pub fn commit_task(
     let mut text = message.map_or(template, String::from);
     // `{id}` is how people know the task: its key with task keys (ADR-007 §9), `{uuid}` its stored ID
     let key = atm_common::keys::key_of(store.document()?, &task);
-    for key_name in ["id", "name", "phase", "type"] {
-        let value = match (key_name, &key) {
-            ("id", Some(k)) => k.clone(),
-            _ => task.get(key_name).map(py_str).unwrap_or_default(),
-        };
-        text = text.replace(&format!("{{{key_name}}}"), &value);
+    let stored_id = task.id().unwrap_or_default();
+    for (placeholder, value) in [
+        ("{id}", key.clone().unwrap_or_else(|| stored_id.to_string())),
+        ("{name}", task.name().unwrap_or_default().to_string()),
+        ("{phase}", task.phase().unwrap_or_default()),
+        ("{type}", task.task_type().unwrap_or_default().to_string()),
+    ] {
+        text = text.replace(placeholder, &value);
     }
-    text = text.replace("{uuid}", &task.get("id").map(py_str).unwrap_or_default());
+    text = text.replace("{uuid}", stored_id);
     let text = commit_message(&text, workflow.as_ref().and_then(|w| w.get("trailers")));
     if strip(&text).is_empty() {
         return Err(Error::Invalid("the commit message is empty".into()));
@@ -195,7 +191,7 @@ pub fn commit_task(
     }
     let sha = vcs.commit(&picked, &text)?;
     let task = record_on_task(project, task_id, &sha)?;
-    Ok(json!({"task": task.get("id"), "commit": sha, "message": text, "files": picked}))
+    Ok(json!({"task": task.id(), "commit": sha, "message": text, "files": picked}))
 }
 
 /// The commit the project's working copy at `root` is on, by its full object ID, through the project's version

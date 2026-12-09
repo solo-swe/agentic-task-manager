@@ -48,7 +48,7 @@ pub(super) fn working_ids(p: &Project) -> Vec<Value> {
         .list_tasks()
         .unwrap()
         .iter()
-        .map(|t| t["id"].clone())
+        .map(|t| serde_json::json!(t.id()))
         .collect()
 }
 
@@ -57,7 +57,7 @@ pub(super) fn archived_ids(p: &Project) -> Vec<Value> {
         .list_archived()
         .unwrap()
         .iter()
-        .map(|t| t["id"].clone())
+        .map(|t| serde_json::json!(t.id()))
         .collect()
 }
 

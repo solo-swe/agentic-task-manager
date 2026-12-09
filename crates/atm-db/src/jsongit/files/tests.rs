@@ -30,11 +30,11 @@ fn tolerant(text: &str) -> Result<(TaskFile, Problems)> {
 #[test]
 fn a_task_file_keeps_its_tasks_and_their_fields_in_order() {
     let loaded = checked(r#"{"tasks": [{"id": "T-2", "z": 1, "a": 2}, {"id": "T-1"}]}"#).unwrap();
-    let ids: Vec<&Value> = loaded.tasks().map(|t| &t["id"]).collect();
-    assert_eq!(ids, [&json!("T-2"), &json!("T-1")]);
+    let ids: Vec<Option<&str>> = loaded.tasks().map(Task::id).collect();
+    assert_eq!(ids, [Some("T-2"), Some("T-1")]);
     assert_eq!(
-        loaded.tasks().next().unwrap().keys().collect::<Vec<_>>(),
-        ["id", "z", "a"]
+        serde_json::to_string(loaded.tasks().next().unwrap()).unwrap(),
+        r#"{"id":"T-2","z":1,"a":2}"#
     );
 }
 
@@ -90,7 +90,7 @@ fn a_keys_format_file_holds_uuids_numbers_and_the_projects_short_name() {
         r#"{{"meta": {{"format": 2, "key": "ATM"}}, "tasks": [{{"id": "{uuid}", "number": 527, "key_final": true, "aliases": ["T-527"]}}]}}"#
     );
     let loaded = checked(&good).unwrap();
-    assert_eq!(loaded.tasks().next().unwrap()["number"], json!(527));
+    assert_eq!(loaded.tasks().next().unwrap().number(), Some(527));
     // An old key_final, whatever it holds, is ignored (ADR-009)
     let old = format!(
         r#"{{"meta": {{"format": 2, "key": "ATM"}}, "tasks": [{{"id": "{uuid}", "number": 1, "key_final": "yes"}}]}}"#
@@ -170,7 +170,10 @@ fn the_last_task_with_an_id_wins() {
     .into_iter()
     .filter_map(Task::from_value)
     .collect();
-    assert_eq!(last_with_id(&tasks, "T-1").unwrap()["v"], json!(2));
+    assert_eq!(
+        last_with_id(&tasks, "T-1").unwrap().to_value()["v"],
+        json!(2)
+    );
     assert_eq!(last_with_id(&tasks, "T-9"), None);
     assert_eq!(last_with_id(&[], "T-1"), None);
 }

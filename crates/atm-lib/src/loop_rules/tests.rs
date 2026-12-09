@@ -62,7 +62,7 @@ impl Fixture {
         order
             .ready
             .iter()
-            .map(|t| t["id"].as_str().unwrap().to_string())
+            .map(|t| t.id().unwrap().to_string())
             .collect()
     }
 
@@ -112,7 +112,7 @@ impl Fixture {
             NOW,
         )
         .unwrap();
-        (t.and_then(|t| t["id"].as_str().map(String::from)), reason)
+        (t.and_then(|t| t.id().map(String::from)), reason)
     }
 }
 
@@ -331,7 +331,7 @@ fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does(
         .unwrap()
         .ready
         .iter()
-        .map(|t| t["id"].as_str().unwrap().to_string())
+        .map(|t| t.id().unwrap().to_string())
         .collect()
     };
     // Here: its own waits don't count; a record without a worktree (made outside git) is from somewhere else

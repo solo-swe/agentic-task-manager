@@ -66,32 +66,27 @@ fn waiting_intervals(item: &Item, now: i64) -> Vec<Interval> {
             .and_then(atm_common::time::parse_iso)
             .map(|s| s * 1000)
     };
-    let list = |field: &str| {
-        item.task
-            .get(field)
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-    };
-    let reviews = list("reviews");
-    for r in &reviews {
+    for r in item.task.review_rounds() {
         add(ms(r.get("from")), ms(r.get("to")));
     }
-    for b in list("blocks") {
+    for b in item.task.blocks() {
         if b.get("on").and_then(Value::as_str) == Some("user") {
             add(ms(b.get("from")), ms(b.get("to")));
         }
     }
-    let requested = item.task.get("review_requested_at");
-    let recorded = reviews.iter().any(|r| r.get("from") == requested);
+    let requested = item.task.review_requested_at();
+    let recorded = item
+        .task
+        .review_rounds()
+        .any(|r| r.get("from").and_then(Value::as_str) == requested);
     let on_you = matches!(item.waiting_on.as_deref(), Some("reviewer" | "user"));
     match item.kind {
-        Some(Kind::Review) if on_you => add(ms(requested), Some(now)),
-        Some(Kind::Done) if !recorded => add(ms(requested), item.time("completed_at")),
-        Some(Kind::Blocked)
-            if item.task.get("waiting_on").and_then(Value::as_str) == Some("user") =>
-        {
-            add(item.time("blocked_at"), Some(now));
+        Some(Kind::Review) if on_you => add(super::ms(requested), Some(now)),
+        Some(Kind::Done) if !recorded => {
+            add(super::ms(requested), super::ms(item.task.completed_at()));
+        }
+        Some(Kind::Blocked) if item.task.waiting_on() == Some("user") => {
+            add(super::ms(item.task.blocked_at()), Some(now));
         }
         _ => {}
     }
@@ -213,13 +208,19 @@ pub(super) fn project_numbers(
     now: i64,
 ) -> Value {
     let min = |values: Vec<Option<i64>>| values.into_iter().flatten().min();
-    let created = min(items.iter().map(|i| i.time("created_at")).collect());
+    let created = min(items
+        .iter()
+        .map(|i| super::ms(i.task.created_at()))
+        .collect());
     let meta_created = meta
         .get("created")
         .and_then(Value::as_str)
         .and_then(atm_common::time::parse_iso)
         .map(|s| s * 1000);
-    let first_start = min(items.iter().map(|i| i.time("started_at")).collect());
+    let first_start = min(items
+        .iter()
+        .map(|i| super::ms(i.task.started_at()))
+        .collect());
     let finished = |i: &&Item| matches!(i.kind, Some(Kind::Done | Kind::Skipped));
     let open = items.iter().filter(|i| !finished(i)).count();
     let last_done = items
@@ -236,12 +237,7 @@ pub(super) fn project_numbers(
     });
     let prs: std::collections::HashSet<i64> = items
         .iter()
-        .filter_map(|i| {
-            i.task
-                .get("pr")
-                .and_then(|p| p.get("number"))
-                .and_then(Value::as_i64)
-        })
+        .filter_map(|i| i.task.pull_request_number())
         .collect();
     let direct = meta
         .get("workflow")
@@ -266,7 +262,7 @@ pub(super) fn project_numbers(
             "total": vocab.sprints.len(),
             "closed": vocab.sprints.iter().filter(|s| s.get("state").and_then(Value::as_str) == Some("closed")).count(),
         },
-        "task_commits": items.iter().filter(|i| i.task.get("commit").and_then(Value::as_str).is_some_and(|c| !c.is_empty())).count(),
+        "task_commits": items.iter().filter(|i| i.task.commit().is_some()).count(),
         "pull_requests": if prs.is_empty() && direct { Value::Null } else { json!(prs.len()) },
         "agent_ms": agent_ms,
         "alone_ms": use_of(&alone).map_or(0, |u| u.agent_ms),
@@ -294,7 +290,7 @@ pub(super) fn histogram(items: &[&Item]) -> Value {
         .filter(|i| i.kind == Some(Kind::Done))
         .filter_map(|i| i.work_minutes().map(|m| (*i, m)))
         .collect();
-    let task = |(i, m): &(&Item, f64)| json!({"id": i.id, "key": i.key, "name": i.task.get("name"), "minutes": m, "with_you": i.with_user});
+    let task = |(i, m): &(&Item, f64)| json!({"id": i.id, "key": i.key, "name": i.task.name(), "minutes": m, "with_you": i.with_user});
     let bins: Vec<Value> = TIME_BINS
         .iter()
         .enumerate()

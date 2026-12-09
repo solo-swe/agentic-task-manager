@@ -234,7 +234,7 @@ fn the_recent_sprints_are_the_open_ones_with_tasks_then_the_latest_closed_up_to_
         {"sprint": "P1", "status": "todo"}
     ]));
     let refs: Vec<&Task> = list.iter().collect();
-    let kinds: Vec<Option<Kind>> = refs.iter().map(|t| v.kind_of(t.get("status"))).collect();
+    let kinds: Vec<Option<Kind>> = refs.iter().map(|t| t.kind(&v)).collect();
     let ids: Vec<Value> = recent_sprints(&v, &refs, &kinds, NOW)
         .as_array()
         .unwrap()
@@ -528,8 +528,7 @@ fn the_stats_start_with_the_first_task_or_the_project_and_count_the_archive_once
 
 #[test]
 fn names_and_descriptions_are_capped() {
-    assert_eq!(capped(Some(&json!("x".repeat(100)))).chars().count(), 80);
-    assert_eq!(capped(Some(&json!(3))), "");
+    assert_eq!(capped(Some(&"x".repeat(100))).chars().count(), 80);
     assert_eq!(
         description(Some(&json!({"description": "  hi  "}))),
         json!("hi")
@@ -544,8 +543,8 @@ fn names_and_descriptions_are_capped() {
     assert_eq!(percent(3, 8), 38, "37.5 rounds to even");
     // at the cap, kept whole; past it, cut with an ellipsis
     let at_cap = "x".repeat(80);
-    assert_eq!(capped(Some(&json!(at_cap))), at_cap);
-    assert!(capped(Some(&json!("x".repeat(81)))).ends_with('…'));
+    assert_eq!(capped(Some(&at_cap)), at_cap);
+    assert!(capped(Some(&"x".repeat(81))).ends_with('…'));
     assert_eq!(capped(None), "");
     let long = "y".repeat(201);
     let cut = description(Some(&json!({"description": long})));

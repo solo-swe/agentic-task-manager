@@ -5,9 +5,9 @@ use std::collections::HashSet;
 use atm_common::archive::{
     archive_settings, awaits_sprint_review, finished_at, in_open_pr, recent_since,
 };
-use atm_common::py::{py_str, py_str_opt};
+use atm_common::py::py_str;
 use atm_common::time::format_iso;
-use atm_common::{Kind, ProjectRecord, Task, Vocabulary};
+use atm_common::{ProjectRecord, Task, Vocabulary};
 use serde_json::{Value, json};
 
 use super::{id_of, tasks_of};
@@ -51,20 +51,16 @@ pub(super) fn kept_finished(
     let moved: Vec<Value> = moving.iter().map(id_of).collect();
     let mut kept = Vec::new();
     for t in tasks_of(document) {
-        let id = t.get("id").cloned().unwrap_or(Value::Null);
-        if moved.contains(&id)
-            || !matches!(
-                vocab.kind_of(t.get("status")),
-                Some(Kind::Done | Kind::Skipped)
-            )
-        {
+        let id = id_of(t);
+        if moved.contains(&id) || !t.is_finished(vocab) {
             continue;
         }
         let finished = finished_at(t);
         let reason = if in_open_pr(t) {
             format!(
                 "in open PR #{}",
-                py_str_opt(t.get("pr").and_then(|p| p.get("number")))
+                t.pull_request_number()
+                    .map_or_else(|| "None".to_string(), |number| number.to_string())
             )
         } else if awaits_sprint_review(t) {
             "waiting for its sprint's review".to_string()

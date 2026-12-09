@@ -56,7 +56,11 @@ fn a_new_address_moves_the_pr_links_of_the_old_one_in_both_files() {
         json!("https://elsewhere.example/x/2")
     );
     assert_eq!(
-        p.store().get_archived_task("T-0").unwrap().unwrap()["pr"]["url"],
+        p.store()
+            .get_archived_task("T-0")
+            .unwrap()
+            .unwrap()
+            .to_value()["pr"]["url"],
         json!("https://github.com/new/atm/pull/0")
     );
 }

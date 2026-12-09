@@ -196,7 +196,7 @@ fn select<'t>(
         let type_ok = sel
             .task_type
             .as_ref()
-            .is_none_or(|ty| t.get("type").and_then(Value::as_str) == Some(ty.as_str()));
+            .is_none_or(|ty| t.task_type() == Some(ty.as_str()));
         if let (Some(r), true) = (keep_and_rank(t), type_ok) {
             kept.push(*t);
             rank.push(r);
@@ -216,14 +216,10 @@ fn offered_to(document: &ProjectRecord, task: &Task, agent: Option<&str>, now: i
     let Some(agent) = agent.filter(|a| !a.is_empty()) else {
         return true;
     };
-    if task.get("started_by").and_then(Value::as_str) == Some(agent) {
+    if task.started_by() == Some(agent) {
         return true;
     }
-    let Some(reviewed) = task
-        .get("reviewed_at")
-        .and_then(Value::as_str)
-        .and_then(parse_iso)
-    else {
+    let Some(reviewed) = task.reviewed_at().and_then(parse_iso) else {
         return true;
     };
     #[allow(clippy::cast_possible_truncation)] // reason: minutes of a lease in seconds fit an i64
@@ -296,11 +292,11 @@ pub fn loop_order<'t>(
         });
     }
     // Tasks back from review come first (SR-3.9): the agent that worked on them gets them back for a lease length
-    let kind = |t: &Task| vocab.kind_of(t.get("status"));
+    let kind = |t: &Task| t.kind(vocab);
     let mut candidates: Vec<(&Task, bool, usize)> = Vec::new();
     for (t, r) in selected.tasks.iter().zip(&selected.rank) {
         let rework = kind(t) == Some(Kind::Review)
-            && atm_common::rules::awaits_agent(t.get("review_state").and_then(Value::as_str))
+            && atm_common::rules::awaits_agent(t.review_state())
             && offered_to(document, t, agent, now);
         if rework {
             candidates.push((t, true, *r));
@@ -312,7 +308,7 @@ pub fn loop_order<'t>(
         }
     }
     // Work done together with the user waits for them, unless they're watching (SR-3.5)
-    let is_together = |t: &Task| t.get("with").and_then(Value::as_str) == Some("user");
+    let is_together = |t: &Task| t.is_with_user();
     let together: Vec<&Task> = candidates
         .iter()
         .map(|c| c.0)
@@ -344,9 +340,8 @@ pub fn loop_order<'t>(
     }
     ready.sort_by(|a, b| {
         (!a.1).cmp(&!b.1).then(a.2.cmp(&b.2)).then_with(|| {
-            vocab
-                .priority_rank(a.0.get("priority"))
-                .cmp(&vocab.priority_rank(b.0.get("priority")))
+            a.0.priority_rank(vocab)
+                .cmp(&b.0.priority_rank(vocab))
                 // By number (ADR-007), else by ID as before task keys
                 .then_with(|| task_order(a.0, b.0))
         })
@@ -416,11 +411,7 @@ pub fn next_task<'t>(
             };
             return Ok((None, Some(format!("{scope} {verb} no tasks"))));
         }
-        let kinds: Vec<Option<Kind>> = order
-            .selected
-            .iter()
-            .map(|t| vocab.kind_of(t.get("status")))
-            .collect();
+        let kinds: Vec<Option<Kind>> = order.selected.iter().map(|t| t.kind(vocab)).collect();
         let count = |k: Kind| kinds.iter().filter(|x| **x == Some(k)).count();
         let open: Vec<String> = [
             (Kind::Active, "in progress"),

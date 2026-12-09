@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use atm_common::py::{py_repr, py_str};
-use atm_common::{Kind, Task, Vocabulary};
+use atm_common::{Kind, Vocabulary};
 use serde_json::Value;
 
 use super::is_list_of_strings;
@@ -16,7 +16,7 @@ const RESOLUTIONS: [&str; 4] = ["done", "wont_do", "duplicate", "obsolete"];
 /// either file); `related` a list of other tasks that exist.
 pub(super) fn check_resolution(
     vocab: &Vocabulary,
-    task: &Task,
+    task: &serde_json::Map<String, Value>,
     known: &HashSet<String>,
     errors: &mut Vec<String>,
 ) {

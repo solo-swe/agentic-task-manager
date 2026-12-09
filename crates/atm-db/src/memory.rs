@@ -201,9 +201,7 @@ impl Store for MemoryStore {
     }
 
     fn get_task(&self, id: &str) -> Result<Option<&Task>> {
-        Ok(self
-            .tasks()
-            .find(|t| t.get("id").and_then(Value::as_str) == Some(id)))
+        Ok(self.tasks().find(|t| t.id() == Some(id)))
     }
 
     fn working_copy(&self) -> Option<&std::path::Path> {
@@ -340,7 +338,7 @@ mod tests {
         assert!(store.get_task("T-2").unwrap().is_some());
         assert!(store.get_archived_task("T-1").unwrap().is_some());
         assert_eq!(store.vocabulary().unwrap().default_priority, "P2");
-        assert_eq!(store.document().unwrap().tasks()[0]["id"], "T-2");
+        assert_eq!(store.document().unwrap().tasks()[0].id(), Some("T-2"));
         assert_eq!(store.sizes(), (0, 0));
     }
 

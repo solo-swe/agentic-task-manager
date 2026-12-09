@@ -23,7 +23,7 @@ const NOW: &str = "2026-11-20T12:00:00Z";
 
 /// The status's kind as a project with the default statuses has it
 fn kind(task: &Task) -> Option<Kind> {
-    match task.get("status").and_then(Value::as_str) {
+    match task.status() {
         Some("done") => Some(Kind::Done),
         Some("skipped") => Some(Kind::Skipped),
         Some("in_progress") => Some(Kind::Active),
@@ -33,10 +33,7 @@ fn kind(task: &Task) -> Option<Kind> {
 }
 
 fn key(task: &Task) -> String {
-    task.get("id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string()
+    task.id().unwrap_or_default().to_string()
 }
 
 fn events(sources: &Sources, window: Window, bucket: Option<Bucket>) -> Value {

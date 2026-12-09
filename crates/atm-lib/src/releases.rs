@@ -4,6 +4,7 @@
 
 use atm_common::ids::valid_short_id;
 use atm_common::py::{py_str, repr_str};
+use atm_common::task::TextField;
 use atm_common::time::{now_iso, parse_iso};
 use atm_common::vocabulary::is_date;
 use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
@@ -54,7 +55,7 @@ fn release_overview(vocab: &Vocabulary, tasks: &[&Task], include_archived: bool)
                 .iter()
                 .filter(|t| vocab.effective_release(t).as_ref() == Some(&id))
             {
-                if let Some(kind) = vocab.kind_of(task.get("status"))
+                if let Some(kind) = task.kind(vocab)
                     && let Some(at) = Kind::ALL.iter().position(|k| *k == kind)
                 {
                     by_kind[at] += 1;
@@ -184,14 +185,14 @@ fn take_pr_tasks(
 ) -> Vec<String> {
     let mut own = Vec::new();
     for task in tasks {
-        let Some(pr) = task.get("pr").and_then(Value::as_object).cloned() else {
+        let Some(pr) = task.pull_request().cloned() else {
             continue;
         };
         if pr.get("number").and_then(Value::as_i64) != Some(number) {
             continue;
         }
-        task.insert("release".into(), json!(id));
-        own.push(task.get("id").map(py_str).unwrap_or_default());
+        task.set(TextField::Release, id);
+        own.push(task.id().unwrap_or_default().to_string());
         if let Some(url) = pr.get("url").filter(|u| u.is_string()) {
             release.insert("pr".into(), json!({"number": number, "url": url}));
         }
@@ -346,16 +347,16 @@ pub fn mark_release(
             .iter()
             .filter(|t| vocab.effective_release(t).as_ref() == Some(&rid))
             .collect();
-        let id_of = |t: &&Task| t.get("id").map(py_str).unwrap_or_default();
+        let id_of = |t: &&Task| t.id().unwrap_or_default().to_string();
         let open: Vec<String> = mine
             .iter()
-            .filter(|t| !matches!(vocab.kind_of(t.get("status")), Some(Kind::Done | Kind::Skipped)))
+            .filter(|t| !t.is_finished(&vocab))
             .map(id_of)
             .collect();
         let unmerged: Vec<String> = mine
             .iter()
-            .filter(|t| vocab.kind_of(t.get("status")) == Some(Kind::Done))
-            .filter(|t| !t.get("merged_at").is_some_and(atm_common::py::truthy))
+            .filter(|t| t.kind(&vocab) == Some(Kind::Done))
+            .filter(|t| !t.is_merged())
             .map(id_of)
             .collect();
         let release = release_at(&mut work.document, at);
@@ -410,8 +411,7 @@ pub struct RenamedRelease {
 fn rename_tasks_release(list: &mut [Task], from: &str, to: &str) -> usize {
     let mut n = 0;
     for task in list {
-        if task.text("release") == Some(from) {
-            task.insert("release".into(), json!(to));
+        if task.rename(atm_common::task::TextField::Release, from, to) {
             n += 1;
         }
     }
@@ -498,11 +498,9 @@ pub fn archive_release(project: &mut Project, id: &str) -> Result<Value> {
 
 /// The task's last outcome note (what `atm task state done --note` said).
 fn outcome_of(task: &Task) -> Value {
-    task.get("notes")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .rfind(|n| n.get("kind").and_then(Value::as_str) == Some("outcome"))
+    task.notes()
+        .filter(|n| n.get("kind").and_then(Value::as_str) == Some("outcome"))
+        .last()
         .map_or(Value::Null, |n| {
             n.get("text").cloned().unwrap_or(Value::Null)
         })
@@ -540,7 +538,7 @@ fn notes_of(vocab: &Vocabulary, own: &[&Task]) -> (Vec<Value>, Vec<Value>) {
     let done: Vec<&Task> = own
         .iter()
         .copied()
-        .filter(|t| vocab.kind_of(t.get("status")) == Some(Kind::Done))
+        .filter(|t| t.kind(vocab) == Some(Kind::Done))
         .collect();
     let mut types: Vec<(Value, Value)> = vocab
         .types
@@ -548,17 +546,16 @@ fn notes_of(vocab: &Vocabulary, own: &[&Task]) -> (Vec<Value>, Vec<Value>) {
         .map(|t| (json!(t.id), t.label.clone()))
         .collect();
     for task in &done {
-        let own_type = task.get("type").cloned().unwrap_or(Value::Null);
+        let own_type = json!(task.task_type());
         if !types.iter().any(|(id, _)| *id == own_type) {
             types.push((own_type.clone(), own_type));
         }
     }
-    let field = |t: &Task, key: &str| t.get(key).cloned().unwrap_or(Value::Null);
     // With task keys, the key too (ADR-007): the dashboard shows tasks by it
     let item = |t: &Task, extra: (&str, Value)| {
-        let mut item = json!({"id": field(t, "id"), "name": field(t, "name"), extra.0: extra.1});
-        if let Some(key) = t.get("key").filter(|k| k.is_string()) {
-            item["key"] = key.clone();
+        let mut item = json!({"id": t.id(), "name": t.name(), extra.0: extra.1});
+        if let Some(key) = t.key() {
+            item["key"] = json!(key);
         }
         item
     };
@@ -567,7 +564,7 @@ fn notes_of(vocab: &Vocabulary, own: &[&Task]) -> (Vec<Value>, Vec<Value>) {
         .filter_map(|(type_id, label)| {
             let items: Vec<Value> = done
                 .iter()
-                .filter(|t| t.get("type").unwrap_or(&Value::Null) == type_id)
+                .filter(|t| json!(t.task_type()) == *type_id)
                 .map(|t| item(t, ("outcome", outcome_of(t))))
                 .collect();
             (!items.is_empty()).then(|| json!({"type": type_id, "label": label, "tasks": items}))
@@ -575,13 +572,8 @@ fn notes_of(vocab: &Vocabulary, own: &[&Task]) -> (Vec<Value>, Vec<Value>) {
         .collect();
     let open: Vec<Value> = own
         .iter()
-        .filter(|t| {
-            !matches!(
-                vocab.kind_of(t.get("status")),
-                Some(Kind::Done | Kind::Skipped)
-            )
-        })
-        .map(|t| item(t, ("status", field(t, "status"))))
+        .filter(|t| !t.is_finished(vocab))
+        .map(|t| item(t, ("status", json!(t.status()))))
         .collect();
     (groups, open)
 }
@@ -607,7 +599,7 @@ pub fn release_views(project: &Project) -> Result<Vec<Value>> {
             let own = own_tasks(vocab, &tasks, &id);
             let counted: Vec<&&Task> = own
                 .iter()
-                .filter(|t| vocab.kind_of(t.get("status")) != Some(Kind::Skipped))
+                .filter(|t| t.kind(vocab) != Some(Kind::Skipped))
                 .collect();
             let stages: Vec<&str> = counted
                 .iter()

@@ -14,10 +14,8 @@ pub(crate) fn kind_of(project: &Project, id: &str) -> Result<Option<(Kind, Optio
     let vocab: &Vocabulary = project.store().vocabulary()?;
     Ok(project.store().get_task(id)?.map(|task: &Task| {
         (
-            vocab.kind_of(task.get("status")).unwrap_or(Kind::Todo),
-            task.get("review_state")
-                .and_then(Value::as_str)
-                .map(String::from),
+            task.kind(vocab).unwrap_or(Kind::Todo),
+            task.review_state().map(String::from),
         )
     }))
 }
@@ -41,7 +39,7 @@ pub(super) fn agent_at_work(project: &Project) -> Option<Actor> {
 pub(super) fn agent_of_tasks(project: &Project, ids: &[String]) -> Option<Actor> {
     ids.iter().find_map(|id| {
         let task = project.store().get_task(id).ok().flatten()?;
-        let agent = task.get("started_by").and_then(Value::as_str)?;
+        let agent = task.started_by()?;
         is_agent(Some(agent)).then(|| Actor(agent.to_string()))
     })
 }
@@ -61,20 +59,7 @@ pub(super) fn link(
             if !task.id().is_some_and(|id| ids.iter().any(|i| i == id)) {
                 continue;
             }
-            let mut links: Vec<Value> = task
-                .get("code_reviews")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            links.retain(|l| l.get("id") != entry.get("id"));
-            if add {
-                links.push(entry.clone());
-            }
-            if links.is_empty() {
-                task.shift_remove("code_reviews");
-            } else {
-                task.insert("code_reviews".into(), Value::Array(links));
-            }
+            task.link_code_review(&entry, add);
         }
         Ok(())
     })
@@ -141,14 +126,9 @@ use crate::leases::holder;
 
 /// The open review, other than a draft or a live one, that already carries `task`'s review, if one does.
 pub(super) fn waiting_review(project: &Project, task: &Task) -> Result<Option<String>> {
-    let links = task
-        .get("code_reviews")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
     let reviews = store(project)?;
-    for reference in links
-        .iter()
+    for reference in task
+        .code_reviews()
         .filter_map(|l| l.get("ref").and_then(Value::as_str))
     {
         let Ok(found) = reviews.get_review(&ReviewRef(reference.to_string())) else {
@@ -198,7 +178,7 @@ pub(crate) fn openings(project: &Project, ids: &[String]) -> Result<Vec<Opening>
         let started_by_me = me
             .as_deref()
             .is_some_and(|me| crate::lifecycle::lapsed_for(task, me));
-        let kind = vocab.kind_of(task.get("status")).unwrap_or(Kind::Todo);
+        let kind = task.kind(vocab).unwrap_or(Kind::Todo);
         planned.push(match kind {
             Kind::Active if own_lapsed => Opening::TakeBack,
             Kind::Active => Opening::Review,

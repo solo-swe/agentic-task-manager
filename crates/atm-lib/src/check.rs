@@ -70,7 +70,7 @@ pub fn check_data(
     }
     let archived_ids: HashSet<String> = archived
         .iter()
-        .filter_map(|t| t.get("id").and_then(Value::as_str))
+        .filter_map(Task::id)
         .map(String::from)
         .collect();
     let live_ids: HashSet<String> = ids
@@ -100,7 +100,7 @@ pub fn check_data(
         };
         task::check_task(
             &vocab,
-            &Task::from(task.clone()),
+            task,
             &known,
             root,
             files,

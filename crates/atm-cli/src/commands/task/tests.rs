@@ -97,8 +97,11 @@ fn an_old_failure_shows_when_there_are_no_notes() {
 }
 
 #[test]
-fn a_text_where_a_list_belongs_shows_as_it_is() {
+fn a_text_where_a_list_belongs_is_no_list() {
     let v =
         view(json!({"id": "T-1", "name": "x", "status": "todo", "type": "docs", "files": "ab"}));
-    assert!(render(&v).contains("\n  files  ab"));
+    assert!(
+        !render(&v).contains("files"),
+        "atm doctor says what is wrong with it"
+    );
 }

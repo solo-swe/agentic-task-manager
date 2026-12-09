@@ -32,11 +32,7 @@ fn project() -> (ProjectRecord, Vec<Task>) {
 fn found(reference: &str) -> (String, bool, MatchKind) {
     let (document, archive) = project();
     let f = resolve(&document, &archive, reference).unwrap();
-    (
-        f.task["id"].as_str().unwrap().to_string(),
-        f.archived,
-        f.via,
-    )
+    (f.task.id().unwrap().to_string(), f.archived, f.via)
 }
 
 fn not_found(reference: &str) -> String {
@@ -91,10 +87,7 @@ fn a_current_key_wins_over_an_alias_that_moved_off_it() {
     let (mut document, archive) = project();
     document.tasks_mut().remove(1);
     let f = resolve(&document, &archive, "ATM-538").unwrap();
-    assert_eq!(
-        (f.task["id"].as_str().unwrap(), f.via),
-        (C, MatchKind::Alias)
-    );
+    assert_eq!((f.task.id().unwrap(), f.via), (C, MatchKind::Alias));
 }
 
 /// ATM-630: who moved off a number, whoever holds it now; working and archived, any case, a `~` ignored
@@ -107,7 +100,7 @@ fn the_tasks_holding_a_reference_as_an_alias() {
     let holders = |reference: &str| -> Vec<String> {
         alias_holders(&document, &archive, reference)
             .iter()
-            .map(|t| t["id"].as_str().unwrap().to_string())
+            .map(|t| t.id().unwrap().to_string())
             .collect()
     };
     for reference in ["ATM-538", "atm-538", "~ATM-538"] {
@@ -153,10 +146,7 @@ fn a_legacy_file_matches_ids_exactly() {
     let document = record(json!({"tasks": [{"id": "T-1"}, {"id": "T-10"}]}));
     let archive = vec![task(json!({"id": "T-0"}))];
     let f = resolve(&document, &archive, "T-10").unwrap();
-    assert_eq!(
-        (f.task["id"].as_str().unwrap(), f.via),
-        ("T-10", MatchKind::Id)
-    );
+    assert_eq!((f.task.id().unwrap(), f.via), ("T-10", MatchKind::Id));
     assert!(resolve(&document, &archive, "T-0").unwrap().archived);
     assert!(
         resolve(&document, &archive, "t-10").is_err(),

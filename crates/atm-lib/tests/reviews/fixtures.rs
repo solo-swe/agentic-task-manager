@@ -117,9 +117,12 @@ pub fn renumber(project: &mut Project, id: &str, to: u64) {
         .store_mut()
         .change(&mut |work| {
             for task in work.tasks() {
-                if task.get("id").and_then(Value::as_str) == Some(id) {
-                    task.insert("number".into(), to.into());
-                    task.insert("aliases".into(), json!([key]));
+                if task.id() == Some(id) {
+                    // Written as the merge driver writes the file, not through a command
+                    let mut stored = task.to_value();
+                    stored["number"] = to.into();
+                    stored["aliases"] = json!([key]);
+                    *task = atm_common::Task::from_value(stored).expect("a task");
                 }
             }
             Ok(())
@@ -132,8 +135,7 @@ pub fn drop_task(project: &mut Project, id: &str) {
     project
         .store_mut()
         .change(&mut |work| {
-            work.tasks()
-                .retain(|t| t.get("id").and_then(Value::as_str) != Some(id));
+            work.tasks().retain(|t| t.id() != Some(id));
             Ok(())
         })
         .unwrap();

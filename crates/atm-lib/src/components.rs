@@ -80,11 +80,7 @@ pub fn list_components(project: &Project) -> Result<Vec<Value>> {
             let id = c.get("id").cloned().unwrap_or(Value::Null);
             let count = tasks
                 .iter()
-                .filter(|t| {
-                    t.get("components")
-                        .and_then(Value::as_array)
-                        .is_some_and(|list| list.contains(&id))
-                })
+                .filter(|t| t.components().any(|c| Some(c) == id.as_str()))
                 .count();
             let mut out = c.clone();
             out.insert("tasks".into(), json!(count));

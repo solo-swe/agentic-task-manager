@@ -88,6 +88,5 @@ pub(super) fn field(p: &Project, id: &str, key: &str) -> Value {
     p.store()
         .get_task(id)
         .unwrap()
-        .and_then(|t| t.get(key).cloned())
-        .unwrap_or(Value::Null)
+        .map_or(Value::Null, |t| t.to_value()[key].clone())
 }

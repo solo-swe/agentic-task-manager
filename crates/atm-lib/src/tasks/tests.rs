@@ -35,10 +35,7 @@ fn tasks_are_shown_in_the_order_asked_for_archived_ones_too() {
     );
     let views = show_tasks(&p, &ids(&["T-3", "T-1", "T-2"])).unwrap();
     assert_eq!(
-        views
-            .iter()
-            .map(|v| v.task["id"].clone())
-            .collect::<Vec<_>>(),
+        views.iter().map(|v| json!(v.task.id())).collect::<Vec<_>>(),
         [json!("T-3"), json!("T-1"), json!("T-2")]
     );
     assert_eq!(

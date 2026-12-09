@@ -129,10 +129,7 @@ fn task_names(project: &Project, tasks: &[String]) -> Result<atm_review::rounds:
         .into_iter()
         .chain(store.list_archived()?)
         .flat_map(|task| {
-            let id = task
-                .get("id")
-                .and_then(serde_json::Value::as_str)
-                .map(String::from);
+            let id = task.id().map(String::from);
             [atm_common::keys::key_of(document, task), id]
         })
         .flatten()
@@ -210,7 +207,7 @@ pub(crate) fn check_decision(
         let Some(task) = project.store().get_task(id)? else {
             return Err(Error::NotFound(format!("no task {id}")));
         };
-        if vocab.kind_of(task.get("status")) != Some(Kind::Review) {
+        if task.kind(vocab) != Some(Kind::Review) {
             continue;
         }
         let mut copy = task.clone();

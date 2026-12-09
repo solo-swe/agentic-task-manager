@@ -3,29 +3,29 @@ use serde_json::{Value, json};
 
 use super::*;
 
-fn task(value: Value) -> Task {
+fn object(value: Value) -> Map<String, Value> {
     match value {
-        Value::Object(map) => map.into(),
-        other => panic!("not a task: {other}"),
+        Value::Object(map) => map,
+        other => panic!("not an object: {other}"),
     }
 }
 
 fn project(meta: Value, tasks: Value, claims: Value) -> Project {
     let list: Vec<Task> = match tasks {
-        Value::Array(items) => items.into_iter().map(task).collect(),
+        Value::Array(items) => items.into_iter().map(|t| object(t).into()).collect(),
         other => panic!("not a list: {other}"),
     };
-    let store = MemoryStore::new(list, Vec::new(), task(meta).fields())
+    let store = MemoryStore::new(list, Vec::new(), &object(meta))
         .unwrap()
-        .with_claims(task(claims).into());
+        .with_claims(object(claims));
     Project::new(Box::new(store))
 }
 
 fn store(claims: Value, waiting: Value) -> Value {
-    let mut store = task(json!({"completed": {}, "resolved": {}, "hints": {}}));
+    let mut store = object(json!({"completed": {}, "resolved": {}, "hints": {}}));
     store.insert("claims".into(), claims);
     store.insert("waiting".into(), waiting);
-    store.into_value()
+    Value::Object(store)
 }
 
 #[test]
@@ -213,7 +213,7 @@ fn work_in_review_elsewhere_is_listed_once_and_this_copys_records_are_not() {
 }
 
 #[test]
-fn the_counts_put_unknown_statuses_last_and_read_a_text_label_as_its_characters() {
+fn the_counts_put_unknown_statuses_last_and_count_only_labels_in_a_list() {
     let report = report_of(
         json!({}),
         json!([
@@ -226,7 +226,7 @@ fn the_counts_put_unknown_statuses_last_and_read_a_text_label_as_its_characters(
     );
     let order: Vec<&String> = report["by_status"].as_object().unwrap().keys().collect();
     assert_eq!(order, ["todo", "done", "weird", "None"]);
-    assert_eq!(report["by_label"], json!({"a": 3, "b": 1}));
+    assert_eq!(report["by_label"], json!({"a": 2}));
 }
 
 #[test]

@@ -22,12 +22,7 @@ impl Project {
         // Read where it is, never copied (ATM-708)
         let archive = self.store.list_archived()?;
         let found = atm_common::keys::resolve(document, &archive, reference)?;
-        Ok(found
-            .task
-            .get("id")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or(reference)
-            .to_string())
+        Ok(found.task.id().unwrap_or(reference).to_string())
     }
 
     /// [`Project::resolve_task`], checked: the task is among the working tasks, as a command that changes it needs
@@ -44,7 +39,7 @@ impl Project {
             .store
             .list_archived()?
             .iter()
-            .any(|t| t.get("id").and_then(serde_json::Value::as_str) == Some(id.as_str()));
+            .any(|t| t.id() == Some(id.as_str()));
         Err(crate::lookup::no_task(reference, archived))
     }
 
@@ -106,12 +101,7 @@ impl Project {
     /// its ID before task keys.
     #[must_use]
     pub fn task_key(&self, task: &atm_common::Task) -> String {
-        let id = || {
-            task.get("id")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default()
-                .to_string()
-        };
+        let id = || task.id().unwrap_or_default().to_string();
         self.store
             .document()
             .ok()

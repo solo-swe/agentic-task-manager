@@ -1,7 +1,7 @@
 //! The project's releases as its sprints and tasks see them: a sprint's release must be one, and a planned release
 //! whose tasks are all merged is worth a word.
 
-use atm_common::py::{py_repr, py_str, truthy};
+use atm_common::py::{py_repr, truthy};
 use atm_common::{Kind, Task, Vocabulary};
 use serde_json::Value;
 
@@ -43,18 +43,16 @@ pub(super) fn check_merged_releases(
             .iter()
             .filter_map(|t| Task::from_value(t.clone()))
             .filter(|t| vocab.effective_release(t).as_ref() == Some(id))
-            .filter(|t| vocab.kind_of(t.get("status")) != Some(Kind::Skipped))
+            .filter(|t| t.kind(vocab) != Some(Kind::Skipped))
             .collect();
-        let merged = |t: &Task| t.get("merged_at").is_some_and(truthy);
-        if mine.is_empty() || !mine.iter().all(merged) {
+        if mine.is_empty() || !mine.iter().all(Task::is_merged) {
             continue;
         }
         let pr = mine
             .iter()
-            .max_by_key(|t| t.get("merged_at").map(py_str))
-            .and_then(|t| t.get("pr"))
-            .and_then(|p| p.get("number"))
-            .map(py_str);
+            .max_by_key(|t| t.merged_at().map(String::from))
+            .and_then(Task::pull_request_number)
+            .map(|number| number.to_string());
         warnings.push(format!(
             "the release {}: all its tasks are merged, but it is still planned: atm vcs pushed --pr {} releases it",
             py_repr(id),

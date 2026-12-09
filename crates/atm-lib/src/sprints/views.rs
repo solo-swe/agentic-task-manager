@@ -22,10 +22,9 @@ fn entered(task: &Task, sprint: &str) -> Option<String> {
 
 /// The task's sprint history as (sprint, from), oldest first; entries without either left out.
 fn history(task: &Task) -> impl DoubleEndedIterator<Item = (String, String)> + '_ {
-    task.get("sprint_history")
-        .and_then(Value::as_array)
+    task.sprint_history()
+        .collect::<Vec<_>>()
         .into_iter()
-        .flatten()
         .filter_map(|e| {
             let sprint = e.get("sprint").and_then(Value::as_str)?;
             let from = e.get("from").and_then(Value::as_str)?;
@@ -73,7 +72,7 @@ fn sprint_view(
         .iter()
         .filter(|t| vocab.sprint_of(t).is_some_and(|s| sprint_id(s) == id))
         .collect();
-    let kinds: Vec<Option<Kind>> = own.iter().map(|t| vocab.kind_of(t.get("status"))).collect();
+    let kinds: Vec<Option<Kind>> = own.iter().map(|t| t.kind(vocab)).collect();
     let numbers = crate::summary::sprint_numbers(sprint, &kinds, now);
     let mut view = sprint.clone();
     for key in ["done", "total", "percent"] {
@@ -90,9 +89,7 @@ fn sprint_view(
     );
     view.insert(
         "review_pending".into(),
-        json!(count(
-            &|t| t.get("sprint_review").and_then(Value::as_str) == Some("pending")
-        )),
+        json!(count(&Task::awaits_sprint_review)),
     );
     due_fields(sprint, &mut view, now);
     Value::Object(view)
@@ -129,10 +126,7 @@ fn with_planned<T>(
             .stored_meta()
             .and_then(|m| m.get("phases"))
             .is_some_and(truthy)
-            || working
-                .iter()
-                .chain(&archived)
-                .any(|t| t.contains_key("phase")));
+            || working.iter().chain(&archived).any(|t| t.has_phase()));
     if !phased {
         return Ok(f(vocab, &working, &archived, false));
     }
@@ -214,7 +208,7 @@ pub fn task_sprints(project: &Project) -> Result<HashMap<String, TaskSprint>> {
             .iter()
             .chain(archived)
             .filter_map(|t| {
-                let id = t.get("id").and_then(Value::as_str)?;
+                let id = t.id()?;
                 let found = vocab.sprint_of(t)?;
                 let closed = found.get("state").and_then(Value::as_str) == Some("closed");
                 let sprint = sprint_id(found);

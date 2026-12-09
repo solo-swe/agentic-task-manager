@@ -46,8 +46,8 @@ pub(super) fn project(
 }
 
 /// Task `id` as the project's task file has it now.
-pub(super) fn stored(project: &Project, id: &str) -> Task {
-    project.store().get_task(id).unwrap().unwrap().clone()
+pub(super) fn stored(project: &Project, id: &str) -> Value {
+    project.store().get_task(id).unwrap().unwrap().to_value()
 }
 
 /// A commit asked of the repository: its files and its message

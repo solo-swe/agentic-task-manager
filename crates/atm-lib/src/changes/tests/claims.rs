@@ -29,7 +29,7 @@ fn a_free_task_is_claimed_with_this_working_copys_branch_and_worktree_and_a_leas
             &json!("2026-05-01T10:00:00Z")
         )
     );
-    assert_eq!(started.task["started_at"], json!("2026-05-01T08:00:00Z"));
+    assert_eq!(started.task.started_at(), Some("2026-05-01T08:00:00Z"));
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn a_released_task_is_free_again_and_another_agent_may_claim_it() {
     let released = change_task_status(&mut alice, Command::Release, "T-1", &note).unwrap();
     assert_eq!(released.claim, Value::Null);
     assert!(records(&alice, "claims").is_empty());
-    assert_eq!(released.task["status"], json!("todo"));
+    assert_eq!(released.task.status(), Some("todo"));
     let mut bob = alice.with_actor(Some("bob".into()));
     let started = change_task_status(&mut bob, Command::Start, "T-1", &Options::default()).unwrap();
     assert_eq!(started.claim["agent"], json!("bob"));

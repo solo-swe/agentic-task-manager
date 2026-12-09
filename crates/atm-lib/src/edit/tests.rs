@@ -7,6 +7,14 @@ fn task(v: Value) -> Task {
     Task::from_value(v).expect("a task")
 }
 
+/// What a person or an agent gives for a new task.
+fn entry(v: Value) -> NewTaskFields {
+    match v {
+        Value::Object(fields) => fields,
+        other => panic!("not an object: {other}"),
+    }
+}
+
 fn list(tasks: Value) -> Vec<Task> {
     match tasks {
         Value::Array(items) => items.into_iter().map(task).collect(),
@@ -20,7 +28,7 @@ fn project(tasks: Value, meta: Value) -> Project {
 
 fn project_with_archive(tasks: Value, archive: Value, meta: Value) -> Project {
     Project::new(Box::new(
-        MemoryStore::new(list(tasks), list(archive), task(meta).fields()).unwrap(),
+        MemoryStore::new(list(tasks), list(archive), &entry(meta)).unwrap(),
     ))
     .with_actor(Some("claude:a".into()))
 }
@@ -29,10 +37,10 @@ fn document(p: &Project) -> Value {
     p.store().document().unwrap().to_value()
 }
 
-fn feature(extra: Value) -> Task {
-    let mut t = task(json!({"name": "a", "type": "feature"}));
-    t.fields_mut().extend(Map::from(task(extra)));
-    t
+fn feature(extra: Value) -> NewTaskFields {
+    let mut given = entry(json!({"name": "a", "type": "feature"}));
+    given.extend(entry(extra));
+    given
 }
 
 /// The refusal's message, with the store left as it was.
@@ -146,7 +154,7 @@ fn a_new_task_needs_a_name_and_a_type_that_arent_empty() {
     ] {
         let mut p = project(json!([]), json!({}));
         assert_eq!(
-            refused(&mut p, |p| add_new_tasks(p, &[task(entry.clone())])),
+            refused(&mut p, |p| add_new_tasks(p, &[self::entry(entry.clone())])),
             "a new task needs a name",
             "{entry}"
         );
@@ -155,7 +163,7 @@ fn a_new_task_needs_a_name_and_a_type_that_arent_empty() {
     assert_eq!(
         refused(&mut p, |p| add_new_tasks(
             p,
-            &[task(json!({"name": "a", "type": ""}))]
+            &[entry(json!({"name": "a", "type": ""}))]
         )),
         "a new task needs a type"
     );
@@ -174,7 +182,7 @@ fn a_new_tasks_optional_fields_are_kept_only_when_given() {
         ],
     )
     .unwrap();
-    let plain = &added.tasks[0];
+    let plain = &added.tasks[0].to_value();
     assert_eq!(plain["description"], json!(""));
     for absent in [
         "priority",
@@ -187,7 +195,7 @@ fn a_new_tasks_optional_fields_are_kept_only_when_given() {
     ] {
         assert!(plain.get(absent).is_none(), "{absent}");
     }
-    let full = &added.tasks[1];
+    let full = &added.tasks[1].to_value();
     assert_eq!(
         (
             full["priority"].clone(),
@@ -239,7 +247,7 @@ fn a_new_task_may_depend_on_or_relate_to_an_archived_one_but_not_an_unknown_one(
         )],
     )
     .unwrap();
-    assert_eq!(added.tasks[0]["id"], json!("T-003"));
+    assert_eq!(added.tasks[0].to_value()["id"], json!("T-003"));
     assert_eq!(
         refused(&mut p, |p| add_new_tasks(
             p,
@@ -264,7 +272,7 @@ fn the_next_number_ignores_a_next_id_that_isnt_a_whole_number() {
             json!({"next_id": next_id}),
         );
         let added = add_new_tasks(&mut p, &[feature(json!({}))]).unwrap();
-        assert_eq!(added.tasks[0]["id"], json!("T-005"));
+        assert_eq!(added.tasks[0].to_value()["id"], json!("T-005"));
     }
     // IDs of another prefix don't count, and a task without a number keeps the pattern
     let mut p = project(
@@ -305,7 +313,10 @@ fn an_edit_moves_a_task_between_open_sprints_and_the_backlog() {
     let edited =
         edit_existing_task(&mut p, "T-1", &edit_of(|e| e.sprint = Some("a".into()))).unwrap();
     assert_eq!(
-        (edited.changed.clone(), edited.task["sprint"].clone()),
+        (
+            edited.changed.clone(),
+            edited.task.to_value()["sprint"].clone()
+        ),
         (vec!["sprint".to_string()], json!("A"))
     );
     assert_eq!(
@@ -334,7 +345,7 @@ fn an_edit_moves_a_task_between_open_sprints_and_the_backlog() {
         }),
     )
     .unwrap();
-    assert!(edited.task.get("sprint").is_none());
+    assert!(edited.task.to_value().get("sprint").is_none());
     let again = edit_existing_task(&mut p, "T-1", &edit_of(|e| e.backlog = true)).unwrap();
     assert!(again.changed.is_empty(), "already in the backlog");
 }
@@ -399,7 +410,10 @@ fn an_edit_sets_and_removes_the_review_and_who_it_is_done_with() {
     )
     .unwrap();
     assert_eq!(removed.changed, ["review", "with"], "no release to remove");
-    assert!(removed.task.get("review").is_none() && removed.task.get("with").is_none());
+    assert!(
+        removed.task.to_value().get("review").is_none()
+            && removed.task.to_value().get("with").is_none()
+    );
 }
 
 #[test]
@@ -449,10 +463,13 @@ fn an_edit_of_lists_adds_whats_new_removes_whats_named_and_drops_empty_lists() {
             "dependencies"
         ]
     );
-    assert_eq!(edited.task["components"], json!(["ui"]));
-    assert!(edited.task.get("related").is_none(), "an empty list goes");
+    assert_eq!(edited.task.to_value()["components"], json!(["ui"]));
+    assert!(
+        edited.task.to_value().get("related").is_none(),
+        "an empty list goes"
+    );
     assert_eq!(
-        edited.task["dependencies"],
+        edited.task.to_value()["dependencies"],
         json!(["T-0"]),
         "an archived task is a dependency"
     );
@@ -471,7 +488,7 @@ fn an_edit_may_name_another_projects_task() {
         }),
     )
     .unwrap();
-    assert_eq!(edited.task["dependencies"], json!([foreign]));
+    assert_eq!(edited.task.to_value()["dependencies"], json!([foreign]));
 }
 
 #[test]
@@ -502,7 +519,7 @@ fn a_label_is_renamed_on_every_task_and_in_the_vocabulary() {
         json!(["new", {"id": "new", "label": "Old"}, "x"])
     );
     assert_eq!(
-        p.store().list_archived().unwrap()[0]["labels"],
+        p.store().list_archived().unwrap()[0].to_value()["labels"],
         json!(["new"])
     );
 }
@@ -528,11 +545,7 @@ fn a_label_is_renamed_only_to_a_valid_other_label_that_a_task_has() {
 }
 
 fn ids(added: &NewTasks) -> Vec<&str> {
-    added
-        .tasks
-        .iter()
-        .map(|t| t["id"].as_str().unwrap())
-        .collect()
+    added.tasks.iter().map(|t| t.id().unwrap()).collect()
 }
 
 #[test]
@@ -543,10 +556,10 @@ fn ids_follow_the_pattern_and_never_go_behind_the_highest() {
         json!([{"id": "AB-07", "status": "todo"}]),
         json!({"next_id": 3}),
     );
-    let added = add_new_tasks(&mut p, &[task(json!({"name": "a", "type": "feature"}))]).unwrap();
+    let added = add_new_tasks(&mut p, &[entry(json!({"name": "a", "type": "feature"}))]).unwrap();
     assert_eq!(ids(&added), ["AB-08"]);
     let mut p = project(json!([]), json!({"next_id": 12}));
-    let added = add_new_tasks(&mut p, &[task(json!({"name": "a", "type": "feature"}))]).unwrap();
+    let added = add_new_tasks(&mut p, &[entry(json!({"name": "a", "type": "feature"}))]).unwrap();
     assert_eq!(ids(&added), ["T-012"]);
     assert_eq!(
         p.store().document().unwrap().to_value()["meta"]["next_id"],
@@ -558,18 +571,24 @@ fn ids_follow_the_pattern_and_never_go_behind_the_highest() {
 fn placeholders_become_the_new_ids_in_dependencies() {
     let mut p = project(json!([{"id": "T-001", "status": "done"}]), json!({}));
     let entries = [
-        task(json!({"id": "new-1", "name": "a", "type": "feature", "dependencies": ["T-001"]})),
-        task(
+        entry(json!({"id": "new-1", "name": "a", "type": "feature", "dependencies": ["T-001"]})),
+        entry(
             json!({"id": "new-2", "name": "b", "type": "test", "dependencies": ["new-1"], "related": ["new-1"]}),
         ),
     ];
     let added = add_new_tasks(&mut p, &entries).unwrap();
     assert_eq!(ids(&added), ["T-002", "T-003"]);
-    assert_eq!(added.tasks[1]["dependencies"], json!(["T-002"]));
-    assert_eq!(added.tasks[1]["related"], json!(["T-002"]));
-    assert_eq!(added.tasks[0]["created_by"], json!("claude:a"));
-    assert_eq!(added.tasks[0]["status"], json!("todo"));
-    let keys: Vec<&str> = added.tasks[0].keys().map(String::as_str).collect();
+    assert_eq!(added.tasks[1].to_value()["dependencies"], json!(["T-002"]));
+    assert_eq!(added.tasks[1].to_value()["related"], json!(["T-002"]));
+    assert_eq!(added.tasks[0].to_value()["created_by"], json!("claude:a"));
+    assert_eq!(added.tasks[0].to_value()["status"], json!("todo"));
+    let first = added.tasks[0].to_value();
+    let keys: Vec<&str> = first
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
     assert_eq!(
         keys,
         [
@@ -599,24 +618,27 @@ fn in_a_keys_file_new_tasks_get_a_uuid_the_next_number_and_references_by_key() {
         meta.clone(),
     );
     let entries = [
-        task(json!({"id": "new-1", "name": "a", "type": "feature", "dependencies": ["ATM-4"]})),
-        task(
+        entry(json!({"id": "new-1", "name": "a", "type": "feature", "dependencies": ["ATM-4"]})),
+        entry(
             json!({"id": "new-2", "name": "b", "type": "test", "dependencies": ["new-1", "T-4"], "related": ["atm-4"]}),
         ),
     ];
     let added = add_new_tasks(&mut p, &entries).unwrap();
     let uuids = ids(&added);
     assert!(uuids.iter().all(|u| atm_common::ids::valid_task_uuid(u)));
-    assert_eq!(added.tasks[0]["number"], json!(5));
-    assert_eq!(added.tasks[1]["number"], json!(6));
+    assert_eq!(added.tasks[0].to_value()["number"], json!(5));
+    assert_eq!(added.tasks[1].to_value()["number"], json!(6));
     assert_eq!(
-        added.tasks[0].get("key_final"),
+        added.tasks[0].to_value().get("key_final"),
         None,
         "a key plain from creation (ADR-009)"
     );
-    assert_eq!(added.tasks[0]["dependencies"], json!([existing]));
-    assert_eq!(added.tasks[1]["dependencies"], json!([uuids[0], existing]));
-    assert_eq!(added.tasks[1]["related"], json!([existing]));
+    assert_eq!(added.tasks[0].to_value()["dependencies"], json!([existing]));
+    assert_eq!(
+        added.tasks[1].to_value()["dependencies"],
+        json!([uuids[0], existing])
+    );
+    assert_eq!(added.tasks[1].to_value()["related"], json!([existing]));
     assert_eq!(
         p.store().document().unwrap().to_value()["meta"]["next_number"],
         json!(7)
@@ -625,7 +647,7 @@ fn in_a_keys_file_new_tasks_get_a_uuid_the_next_number_and_references_by_key() {
     let mut p = project(json!([]), meta.clone());
     let unknown = add_new_tasks(
         &mut p,
-        &[task(
+        &[entry(
             json!({"name": "a", "type": "feature", "dependencies": ["ATM-99"]}),
         )],
     )
@@ -637,7 +659,7 @@ fn in_a_keys_file_new_tasks_get_a_uuid_the_next_number_and_references_by_key() {
     let mut p = project(json!([]), meta);
     let itself = add_new_tasks(
         &mut p,
-        &[task(
+        &[entry(
             json!({"id": "new-1", "name": "a", "type": "feature", "related": ["new-1"]}),
         )],
     )
@@ -679,7 +701,10 @@ fn a_bad_entry_refuses_the_whole_file() {
         let mut p = project(json!([]), json!({}));
         let err = add_new_tasks(
             &mut p,
-            &[task(json!({"name": "ok", "type": "feature"})), task(entry)],
+            &[
+                self::entry(json!({"name": "ok", "type": "feature"})),
+                self::entry(entry),
+            ],
         )
         .unwrap_err();
         assert!(err.to_string().contains(message), "{err} / {message}");
@@ -696,7 +721,7 @@ fn a_cycle_is_refused() {
     );
     let err = add_new_tasks(
         &mut p,
-        &[task(
+        &[entry(
             json!({"name": "a", "type": "feature", "dependencies": ["T-001"]}),
         )],
     )
@@ -716,12 +741,12 @@ fn a_sprint_starts_its_history_and_auto_components_come_from_the_files() {
     let mut p = project(json!([]), meta);
     let added = add_new_tasks(
         &mut p,
-        &[task(json!({
+        &[entry(json!({
             "name": "a", "type": "feature", "sprint": "s1", "files": ["dashboard/x.ts"], "components": "auto"
         }))],
     )
     .unwrap();
-    let t = &added.tasks[0];
+    let t = &added.tasks[0].to_value();
     assert_eq!(t["sprint"], json!("S1"));
     assert_eq!(t["sprint_history"][0]["sprint"], json!("S1"));
     assert_eq!(t["components"], json!(["ui"]));
@@ -745,9 +770,9 @@ fn an_edit_says_what_changed_and_writes_nothing_when_it_fails() {
     };
     let edited = edit_existing_task(&mut p, "T-1", &edit).unwrap();
     assert_eq!(edited.changed, ["name", "labels", "release"]);
-    assert_eq!(edited.task["labels"], json!(["y"]));
-    assert!(edited.task.get("release").is_none());
-    assert_eq!(edited.task["updated_by"], json!("claude:a"));
+    assert_eq!(edited.task.to_value()["labels"], json!(["y"]));
+    assert!(edited.task.to_value().get("release").is_none());
+    assert_eq!(edited.task.to_value()["updated_by"], json!("claude:a"));
 
     let nothing = edit_existing_task(&mut p, "T-1", &TaskEdit::default()).unwrap();
     assert_eq!(nothing.changed.len(), 0);

@@ -3,6 +3,12 @@
 //! it is. What atm knows of a task is read through the methods here, which are tolerant as the task file's readers
 //! are: a field of the wrong type reads as absent, and `atm doctor` reports it.
 
+mod editing;
+mod reading;
+mod writing;
+
+pub use editing::{ListField, TextField};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -65,98 +71,44 @@ impl Task {
         self.text("sprint")
     }
 
-    /// A field that is text, none when it is absent or anything else.
-    #[must_use]
-    pub fn text(&self, field: &str) -> Option<&str> {
-        self.fields.get(field).and_then(Value::as_str)
-    }
-}
-
-/// The stored fields by name, for the rules not yet moved to a method of their own (ATM-918).
-impl Task {
-    /// A stored field.
-    #[must_use]
-    pub fn get(&self, field: &str) -> Option<&Value> {
-        self.fields.get(field)
-    }
-
-    /// A stored field, to change in place.
-    pub fn get_mut(&mut self, field: &str) -> Option<&mut Value> {
-        self.fields.get_mut(field)
-    }
-
-    /// Whether the field is stored.
-    #[must_use]
-    pub fn contains_key(&self, field: &str) -> bool {
-        self.fields.contains_key(field)
-    }
-
-    /// Store a field: in its place when the task has it, last otherwise. Gives what it held.
-    pub fn insert(&mut self, field: String, value: Value) -> Option<Value> {
-        self.fields.insert(field, value)
-    }
-
-    /// A field's place in the task, to fill or change.
-    pub fn entry(&mut self, field: impl Into<String>) -> serde_json::map::Entry<'_> {
-        self.fields.entry(field)
-    }
-
-    /// Take a field out, the others keeping their order. Gives what it held.
-    pub fn shift_remove(&mut self, field: &str) -> Option<Value> {
-        self.fields.shift_remove(field)
-    }
-
-    /// Take a field out as the stored object does: the last field takes its place. Gives what it held.
-    pub fn remove(&mut self, field: &str) -> Option<Value> {
-        self.fields.remove(field)
-    }
-
-    /// The stored fields, in their order.
-    #[must_use]
-    pub fn iter(&self) -> serde_json::map::Iter<'_> {
-        self.fields.iter()
-    }
-
-    /// The stored fields' names, in their order.
-    #[must_use]
-    pub fn keys(&self) -> serde_json::map::Keys<'_> {
-        self.fields.keys()
-    }
-
     /// Whether nothing is stored.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.fields.is_empty()
     }
-
-    /// The stored fields, as the object the task file holds.
-    #[must_use]
-    pub fn fields(&self) -> &Map<String, Value> {
-        &self.fields
-    }
-
-    /// The stored fields, to change in place.
-    pub fn fields_mut(&mut self) -> &mut Map<String, Value> {
-        &mut self.fields
-    }
 }
 
-/// A stored field read by name, null when the task doesn't have it (as a stored object reads). Reading only: a field
-/// is changed with [`Task::insert`], which can't miss.
-impl std::ops::Index<&str> for Task {
-    type Output = Value;
-
-    fn index(&self, field: &str) -> &Value {
-        static ABSENT: Value = Value::Null;
-        self.fields.get(field).unwrap_or(&ABSENT)
+/// The stored fields by name: the model's own, for its rules in this crate. No other layer reads or changes a task
+/// by a field's name.
+impl Task {
+    /// A field that is text, none when it is absent or anything else.
+    pub(crate) fn text(&self, field: &str) -> Option<&str> {
+        self.fields.get(field).and_then(Value::as_str)
     }
-}
 
-impl<'a> IntoIterator for &'a Task {
-    type Item = (&'a String, &'a Value);
-    type IntoIter = serde_json::map::Iter<'a>;
+    pub(crate) fn get(&self, field: &str) -> Option<&Value> {
+        self.fields.get(field)
+    }
 
-    fn into_iter(self) -> Self::IntoIter {
+    pub(crate) fn get_mut(&mut self, field: &str) -> Option<&mut Value> {
+        self.fields.get_mut(field)
+    }
+
+    /// In its place when the task has the field, last otherwise.
+    pub(crate) fn insert(&mut self, field: String, value: Value) -> Option<Value> {
+        self.fields.insert(field, value)
+    }
+
+    pub(crate) fn entry(&mut self, field: impl Into<String>) -> serde_json::map::Entry<'_> {
+        self.fields.entry(field)
+    }
+
+    /// The others keep their order.
+    pub(crate) fn shift_remove(&mut self, field: &str) -> Option<Value> {
+        self.fields.shift_remove(field)
+    }
+
+    pub(crate) fn stored_fields(&self) -> serde_json::map::Iter<'_> {
         self.fields.iter()
     }
 }

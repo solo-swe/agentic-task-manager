@@ -227,7 +227,7 @@ mod tests {
         let ids = |now: i64| -> Vec<Value> {
             archivable(&doc, &vocab(&doc), now)
                 .iter()
-                .map(|t| t["id"].clone())
+                .map(|t| json!(t.id()))
                 .collect()
         };
         assert_eq!(ids(NOW), [json!("T-1"), json!("T-2"), json!("T-6")]);
@@ -248,7 +248,7 @@ mod tests {
         let ids = |before: Option<i64>, keep: Option<f64>| -> Vec<Value> {
             archivable_by(&doc, &vocab(&doc), before, keep, NOW)
                 .iter()
-                .map(|t| t["id"].clone())
+                .map(|t| json!(t.id()))
                 .collect()
         };
         // The default 14 days keep both; 7 days keep T-2 alone; none keeps nothing

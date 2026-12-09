@@ -240,13 +240,14 @@ fn tasks_in(
 ) -> Value {
     let mut task_events: Vec<(i64, &str, &Task)> = Vec::new();
     for (task, archived) in tasks {
-        if let Some(started) = at(task.get("started_at")).filter(|t| window.holds(*t)) {
+        let written = |time: Option<&str>| time.and_then(parse_iso).filter(|t| window.holds(*t));
+        if let Some(started) = written(task.started_at()) {
             task_events.push((started, "started", task));
         }
         // Done: its status's kind, or archived and not skipped
         let kind = kind_of(task);
         let done = kind == Some(Kind::Done) || (*archived && kind != Some(Kind::Skipped));
-        if done && let Some(finished) = at(task.get("completed_at")).filter(|t| window.holds(*t)) {
+        if done && let Some(finished) = written(task.completed_at()) {
             task_events.push((finished, "done", task));
         }
     }
@@ -258,7 +259,7 @@ fn tasks_in(
                 .map(|(when, kind, task)| {
                     json!({
                         "at": format_iso(*when), "kind": kind, "key": key_of(task),
-                        "name": task.get("name").cloned().unwrap_or_else(|| json!("")),
+                        "name": task.name().unwrap_or_default(),
                     })
                 })
                 .collect(),
@@ -400,7 +401,7 @@ pub fn timeline(
     };
     Ok(events_in(
         &sources,
-        &|task| vocabulary.kind_of(task.get("status")),
+        &|task| task.kind(vocabulary),
         &|task| project.task_key(task),
         window,
         bucket,

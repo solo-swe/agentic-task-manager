@@ -400,14 +400,11 @@ pub fn status(reference: &str) -> Option<(bool, Value)> {
     let other = project_by_id(id)?;
     let snapshot = &other.snapshot;
     let found = resolve(&snapshot.document, &snapshot.archive, uuid).ok()?;
-    let status = found.task.get("status").cloned().unwrap_or(Value::Null);
+    let status = json!(found.task.status());
     // The one rule (ATM-667, `rules::dependency_met`), on that project's tasks: an archived task is finished, done
     // unless skipped; a skipped one is met only as a done task's duplicate
     let kind_of = |task: &Task, archived: bool| {
-        let kind = snapshot
-            .vocabulary
-            .as_ref()
-            .and_then(|v| v.kind_of(task.get("status")));
+        let kind = snapshot.vocabulary.as_ref().and_then(|v| task.kind(v));
         match (archived, kind) {
             (true, Some(Kind::Skipped)) | (false, _) => kind,
             (true, _) => Some(Kind::Done),
@@ -438,7 +435,7 @@ pub fn label(reference: &str) -> Option<String> {
     let key = key_of(&snapshot.document, task)?;
     let prefix = snapshot.key()?;
     if with_key(prefix, None).len() > 1 {
-        let uuid = task.get("id").and_then(Value::as_str).unwrap_or_default();
+        let uuid = task.id().unwrap_or_default();
         return Some(uuid.chars().take(8).collect());
     }
     Some(key)
@@ -453,9 +450,7 @@ pub fn referenced(project: &Project) -> Vec<String> {
         .list_tasks()
         .unwrap_or_default()
         .into_iter()
-        .filter_map(|t| t.get("dependencies").and_then(Value::as_array))
-        .flatten()
-        .filter_map(Value::as_str)
+        .flat_map(Task::dependencies)
         .filter(|d| atm_common::rules::is_foreign_reference(d))
         .filter_map(|d| d.split_once(':').map(|(id, _)| id.to_string()))
         .collect();
@@ -502,14 +497,7 @@ pub fn named_by(project: &Project) -> Vec<String> {
         .collect();
     let mut ids: Vec<String> = tasks
         .iter()
-        .flat_map(|t| {
-            let listed = ["dependencies", "related"]
-                .into_iter()
-                .filter_map(|field| t.get(field).and_then(Value::as_array))
-                .flatten();
-            listed.chain(t.get("duplicate_of"))
-        })
-        .filter_map(Value::as_str)
+        .flat_map(|t| t.dependencies().chain(t.related()).chain(t.duplicate_of()))
         .filter(|r| atm_common::rules::is_foreign_reference(r))
         .filter_map(|r| r.split_once(':').map(|(id, _)| id.to_string()))
         .collect();
@@ -590,18 +578,15 @@ fn look_up(projects: &[ForeignProject], reference: &str) -> Value {
     let kind = if found.archived {
         Some(Kind::Done)
     } else {
-        snapshot
-            .vocabulary
-            .as_ref()
-            .and_then(|v| v.kind_of(task.get("status")))
+        snapshot.vocabulary.as_ref().and_then(|v| task.kind(v))
     };
     let mut view = json!({
         "project": id,
         "project_name": name,
         "places": places,
         "found": true,
-        "name": task.get("name").cloned().unwrap_or_else(|| json!("")),
-        "status": task.get("status").cloned().unwrap_or(Value::Null),
+        "name": task.name().unwrap_or_default(),
+        "status": task.status(),
         "archived": found.archived,
     });
     if let Some(kind) = kind {
@@ -663,11 +648,7 @@ pub fn resolve_in_other_project(reference: &str, here: Option<&Path>) -> Result<
             "the project with the key {prefix} has no meta.id (atm db init gives it one)"
         ))
     })?;
-    let uuid = found
-        .task
-        .get("id")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let uuid = found.task.id().unwrap_or_default();
     Ok(Some(format!("{id}:{uuid}")))
 }
 

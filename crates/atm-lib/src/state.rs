@@ -6,9 +6,8 @@
 //! then its arguments. Only then does anything change, in one place ([`apply`]).
 
 use atm_common::edits::{
-    add_interval, add_note, back_to_todo, check_note, is_agent, status_for, statuses_of, touch,
+    add_note, back_to_todo, check_note, is_agent, status_for, statuses_of, touch,
 };
-use atm_common::py::truthy;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::{Error, Kind, Result, Task, Vocabulary};
 use serde_json::{Value, json};
@@ -167,10 +166,6 @@ fn usage(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
 
-fn text(task: &Task, key: &str) -> Option<String> {
-    task.get(key).and_then(Value::as_str).map(String::from)
-}
-
 /// `skip`'s resolution, checked (a done task is done, T-438), with the task it may duplicate.
 fn check_resolution(task_id: &str, options: &Options) -> Result<String> {
     let resolution = options
@@ -238,8 +233,8 @@ fn check_guards(
     agent: Option<&str>,
     archived: &atm_common::rules::ArchivedTask,
 ) -> Result<()> {
-    let id = text(task, "id").unwrap_or_default();
-    let review_state = text(task, "review_state");
+    let id = task.id().unwrap_or_default().to_string();
+    let review_state = task.review_state().map(String::from);
     let state_is = |s: &str| review_state.as_deref() == Some(s);
     match command {
         Command::Start => {
@@ -318,18 +313,12 @@ pub fn change_status(
     stamp: &str,
     archived: &atm_common::rules::ArchivedTask,
 ) -> Result<Value> {
-    let id = text(task, "id").unwrap_or_default();
-    let current = task.get("status").cloned().unwrap_or(Value::Null);
-    let kind = vocab.kind_of(task.get("status")).unwrap_or(Kind::Todo);
+    let id = task.id().unwrap_or_default().to_string();
+    let current = json!(task.status());
+    let kind = task.kind(vocab).unwrap_or(Kind::Todo);
     // Each question was checked when the task was blocked, each answer when it is given: together they may be longer
     // than one note, and must still be recordable, or the task could never be unblocked
-    let asked: Vec<String> = task
-        .get("questions")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .map(atm_common::py::py_str)
-        .collect();
+    let asked: Vec<String> = task.questions().map(String::from).collect();
     let answered = (command == Command::Unblock
         && (!asked.is_empty() || !options.answers.is_empty()))
     .then(|| atm_common::edits::answer_note(&asked, &options.answers));
@@ -385,29 +374,16 @@ fn apply(
     let new = command.destination();
     let note = options.note.as_deref().filter(|n| !n.is_empty());
     let reason = options.reason.as_deref().filter(|r| !r.is_empty());
-    let now = json!(stamp);
     // A block's or a review's start goes when the task moves on: keep each interval, so waiting time can be measured
-    if old == Kind::Blocked && task.get("blocked_at").is_some_and(truthy) {
-        let (from, on) = (task["blocked_at"].clone(), task.get("waiting_on").cloned());
-        add_interval(task, "blocks", &from, &now, on.as_ref(), None);
-    } else if old == Kind::Review
-        && (new != Kind::Review || command == Command::Review)
-        && task.get("review_requested_at").is_some_and(truthy)
-    {
+    if old == Kind::Blocked {
+        task.end_block(stamp);
+    } else if old == Kind::Review && (new != Kind::Review || command == Command::Review) {
         // The round ends when the reviewer decided, with its outcome (SR-3.9)
-        let decided = text(task, "review_state").filter(|s| DECISIONS.contains(&s.as_str()));
-        let from = task["review_requested_at"].clone();
-        let to = task
-            .get("reviewed_at")
-            .filter(|v| truthy(v))
-            .cloned()
-            .unwrap_or_else(|| now.clone());
-        add_interval(task, "reviews", &from, &to, None, decided.as_deref());
+        task.end_review_round(stamp, &DECISIONS);
     }
     // A new round of review (from changes requested too) starts without the last one's decision
     if new != Kind::Review || command == Command::Review {
-        task.shift_remove("review_state");
-        task.shift_remove("reviewed_at");
+        task.forget_review_decision();
     }
 
     if new == Kind::Todo {
@@ -447,34 +423,32 @@ fn apply(
     }
 
     let status = if command.decision().is_some() && options.status.is_none() {
-        current.clone() // it stays in its review status (a project may have several)
+        // It stays in its review status (a project may have several)
+        current.as_str().unwrap_or_default().to_string()
     } else {
-        json!(status_for(vocab, new, options.status.as_deref())?)
+        status_for(vocab, new, options.status.as_deref())?
     };
-    task.insert("status".into(), status);
+    task.set_status(&status);
     touch(task, agent, stamp);
+    let named = agent.filter(|a| !a.is_empty());
 
     match command {
         Command::Block => {
             // Who started it stays visible while it waits; unblock returns it to to-do and clears the attempt
-            task.insert("waiting_on".into(), json!(options.waiting_on));
-            task.insert("questions".into(), json!(options.questions));
-            task.insert("blocked_at".into(), now.clone());
+            task.block(options.waiting_on.as_deref(), &options.questions, stamp);
             if let Some(reason) = reason {
                 add_note(task, "note", reason, agent, stamp, true)?;
             }
         }
         Command::Review => {
             // The work ends here: the review isn't agent work (DM-4.1); done keeps this timestamp
-            task.insert("review_requested_at".into(), now.clone());
-            task.insert("review_state".into(), json!("waiting"));
+            task.request_review(stamp);
             if let Some(note) = note {
                 add_note(task, "review", note, agent, stamp, true)?;
             }
         }
         Command::Approve | Command::RequestChanges | Command::Reject => {
-            task.insert("review_state".into(), json!(command.decision()));
-            task.insert("reviewed_at".into(), now.clone());
+            task.decide_review(command.decision(), stamp);
             if command == Command::Approve {
                 let text =
                     note.map_or_else(|| "Approved".to_string(), |n| format!("Approved: {n}"));
@@ -491,16 +465,12 @@ fn apply(
             }
         }
         Command::Skip => {
-            for field in ["waiting_on", "questions", "blocked_at"] {
-                task.shift_remove(field);
-            }
-            task.insert("skipped_at".into(), now.clone());
-            if let Some(resolution) = resolution.filter(|r| *r != "wont_do") {
-                task.insert("resolution".into(), json!(resolution)); // none means the default, won't do
-            }
-            if let Some(duplicate_of) = options.duplicate_of.as_deref().filter(|d| !d.is_empty()) {
-                task.insert("duplicate_of".into(), json!(duplicate_of));
-            }
+            task.skip(
+                stamp,
+                // None means the default, won't do
+                resolution.filter(|r| *r != "wont_do"),
+                options.duplicate_of.as_deref().filter(|d| !d.is_empty()),
+            );
             add_note(
                 task,
                 "note",
@@ -511,28 +481,19 @@ fn apply(
             )?;
         }
         Command::Start => {
-            task.insert("started_at".into(), now.clone());
-            task.shift_remove("review_requested_at"); // taken back from review: a new round of work
-            task.shift_remove("completed_at");
-            task.shift_remove("completed_by");
-            task.shift_remove("agent"); // the old name of started_by
-            if let Some(agent) = agent.filter(|a| !a.is_empty()) {
-                task.insert("started_by".into(), json!(agent));
-            }
+            task.start(stamp, named);
         }
         Command::Done => {
-            task.insert("completed_at".into(), now.clone());
-            if let Some(agent) = agent.filter(|a| !a.is_empty()) {
-                task.insert("completed_by".into(), json!(agent));
-            }
-            if let Some(commit) = options.commit.as_deref().filter(|c| !c.is_empty()) {
-                task.insert("commit".into(), json!(commit));
-            }
+            task.complete(
+                stamp,
+                named,
+                options.commit.as_deref().filter(|c| !c.is_empty()),
+            );
             // A batch task an agent finishes waits for the end-of-sprint review (SR-4.4): its note is what to check
             let batch =
                 old == Kind::Active && is_agent(agent) && vocab.effective_review(task) == "batch";
             if batch {
-                task.insert("sprint_review".into(), json!("pending"));
+                task.await_sprint_review();
             }
             if let Some(note) = note {
                 add_note(

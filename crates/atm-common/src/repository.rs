@@ -178,6 +178,9 @@ mod tests {
             move_pr_links(&mut tasks, "https://a.com/o/r", "https://c.com/o/r"),
             1
         );
-        assert_eq!(tasks[0]["pr"]["url"], json!("https://c.com/o/r/pull/1"));
+        assert_eq!(
+            tasks[0].to_value()["pr"]["url"],
+            json!("https://c.com/o/r/pull/1")
+        );
     }
 }

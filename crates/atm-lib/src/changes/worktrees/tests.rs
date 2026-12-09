@@ -109,7 +109,7 @@ fn a_task_blocked_in_another_worktree_is_answered_here_and_the_answer_kept_for_i
     };
     let changed = change_task_status(&mut p, Command::Unblock, "T-1", &answer).unwrap();
     assert_eq!(changed.previous, json!("blocked"));
-    assert_eq!(changed.task["status"], json!("todo"));
+    assert_eq!(changed.task.status(), Some("todo"));
     assert!(records(&p, "waiting").is_empty());
     let resolved = &records(&p, "resolved")["T-1"];
     assert_eq!(
@@ -142,8 +142,8 @@ fn the_worktree_a_task_waits_in_applies_the_decision_made_elsewhere_on_its_next_
     );
     let next = next_task_for(&mut p, &Selection::default(), false, false, None).unwrap();
     assert_eq!(
-        next.task.unwrap()["id"],
-        json!("T-1"),
+        next.task.unwrap().id(),
+        Some("T-1"),
         "to do again, the loop's next"
     );
     assert_eq!(field(&p, "T-1", "status"), json!("todo"));

@@ -195,7 +195,7 @@ pub fn end_attempt(task: &mut Task, to: &str, outcome: Option<&str>) {
 
 /// Append `{from, to[, on][, outcome]}` to the task's list `field`: `blocks` (with who it waited on), `reviews` (with
 /// what the review decided) or `attempts` (how the attempt ended).
-pub fn add_interval(
+pub(crate) fn add_interval(
     task: &mut Task,
     field: &str,
     start: &Value,
@@ -313,7 +313,7 @@ mod tests {
         .unwrap();
         add_note(&mut t, "note", "x", None, "2026-01-01T00:00:01Z", true).unwrap();
         assert_eq!(
-            t["notes"],
+            t.to_value()["notes"],
             json!([
                 {"at": "2026-01-01T00:00:00Z", "kind": "outcome", "text": "Shipped", "by": "alice"},
                 {"at": "2026-01-01T00:00:01Z", "kind": "note", "text": "x"}
@@ -348,7 +348,7 @@ mod tests {
         // A task not started records no attempt
         back_to_todo(&mut t, &vocab, None, "2026-01-01T02:00:00Z", false);
         assert!(t.get("commit").is_none());
-        assert_eq!(t["attempts"].as_array().unwrap().len(), 1);
+        assert_eq!(t.to_value()["attempts"].as_array().unwrap().len(), 1);
     }
 
     #[test]
@@ -405,6 +405,7 @@ mod tests {
             None,
             Some("approved"),
         );
+        let t = t.to_value();
         assert_eq!(t["blocks"], json!([{"from": "a", "to": "b", "on": "user"}]));
         assert_eq!(
             t["reviews"],

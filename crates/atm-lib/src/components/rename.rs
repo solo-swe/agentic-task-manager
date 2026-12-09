@@ -4,7 +4,7 @@ use atm_common::ids::valid_short_id;
 use atm_common::py::repr_str;
 use atm_common::{Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{component_at, invalid};
 use crate::project::Project;
@@ -26,26 +26,10 @@ pub struct RenamedComponent {
 fn rename_component_in(list: &mut [Task], from: &str, to: &str) -> usize {
     let mut n = 0;
     for task in list {
-        let Some(components) = task.get_mut("components").and_then(Value::as_array_mut) else {
-            continue;
-        };
-        if !components.iter().any(|c| c.as_str() == Some(from)) {
-            continue;
-        }
         // A task that listed both keeps one
-        let mut renamed: Vec<Value> = Vec::new();
-        for entry in components.drain(..) {
-            let entry = if entry.as_str() == Some(from) {
-                json!(to)
-            } else {
-                entry
-            };
-            if !renamed.contains(&entry) {
-                renamed.push(entry);
-            }
+        if task.rename_in(atm_common::task::ListField::Components, from, to) {
+            n += 1;
         }
-        *components = renamed;
-        n += 1;
     }
     n
 }

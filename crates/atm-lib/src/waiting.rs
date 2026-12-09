@@ -65,29 +65,18 @@ pub struct Context<'a> {
     pub in_scope: bool,
 }
 
-fn text(task: &Task, field: &str) -> Option<String> {
-    task.get(field)
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-}
-
-fn questions(task: &Task) -> Vec<String> {
-    task.get("questions")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(String::from)
-        .collect()
+/// A time written on the task, else the next one: since when it waits.
+fn since(written: Option<&str>, otherwise: Option<&str>) -> Option<String> {
+    let given = |at: Option<&str>| at.filter(|s| !s.is_empty()).map(String::from);
+    given(written).or_else(|| given(otherwise))
 }
 
 /// Who `task` waits on, whether it needs the user, and whether agent work is left: the one rule.
 #[must_use]
 pub fn of(vocab: &Vocabulary, task: &Task, context: Context<'_>) -> Answer {
-    let kind = vocab.kind_of(task.get("status"));
-    let state = task.get("review_state").and_then(Value::as_str);
-    let with_user = task.get("with").and_then(Value::as_str) == Some("user");
+    let kind = task.kind(vocab);
+    let state = task.review_state();
+    let with_user = task.is_with_user();
     let waiting = |on, since: Option<String>| {
         Some(WaitState {
             on,
@@ -100,7 +89,7 @@ pub fn of(vocab: &Vocabulary, task: &Task, context: Context<'_>) -> Answer {
             back if atm_common::rules::awaits_agent(back) => (
                 waiting(
                     WaitParty::Agent,
-                    text(task, "reviewed_at").or_else(|| text(task, "updated_at")),
+                    since(task.reviewed_at(), task.updated_at()),
                 ),
                 None,
                 true,
@@ -108,7 +97,7 @@ pub fn of(vocab: &Vocabulary, task: &Task, context: Context<'_>) -> Answer {
             Some("rejected") => (
                 waiting(
                     WaitParty::User,
-                    text(task, "reviewed_at").or_else(|| text(task, "updated_at")),
+                    since(task.reviewed_at(), task.updated_at()),
                 ),
                 Some(UserNeed::Review),
                 false,
@@ -116,22 +105,22 @@ pub fn of(vocab: &Vocabulary, task: &Task, context: Context<'_>) -> Answer {
             _ => (
                 waiting(
                     WaitParty::Reviewer,
-                    text(task, "review_requested_at").or_else(|| text(task, "updated_at")),
+                    since(task.review_requested_at(), task.updated_at()),
                 ),
                 Some(UserNeed::Review),
                 false,
             ),
         },
         Some(Kind::Blocked) => {
-            let on = match task.get("waiting_on").and_then(Value::as_str) {
+            let on = match task.waiting_on() {
                 Some("user") => WaitParty::User,
                 Some("agent") => WaitParty::Agent,
                 _ => WaitParty::Unknown,
             };
             let blocked = WaitState {
                 on,
-                since: text(task, "blocked_at"),
-                questions: questions(task),
+                since: since(task.blocked_at(), None),
+                questions: task.questions().map(String::from).collect(),
             };
             let needs = (on == WaitParty::User).then_some(UserNeed::Blocked);
             (Some(blocked), needs, false)
@@ -175,10 +164,7 @@ pub fn in_active_scope(vocab: &Vocabulary, task: &Task) -> bool {
 #[must_use]
 pub fn review_of(task: &Task, statuses: &Map<String, Value>) -> Option<Value> {
     let links: Vec<(&str, &str, Option<&str>)> = task
-        .get("code_reviews")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
+        .code_reviews()
         .filter_map(|l| {
             let id = l.get("id").and_then(Value::as_str)?;
             let reference = l.get("ref").and_then(Value::as_str).unwrap_or_default();

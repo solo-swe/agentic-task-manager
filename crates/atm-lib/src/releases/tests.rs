@@ -20,7 +20,12 @@ fn project(tasks: Value, meta: Value) -> Project {
 
 fn project_with_archive(tasks: Value, archive: Value, meta: Value) -> Project {
     Project::new(Box::new(
-        MemoryStore::new(list(tasks), list(archive), task(meta).fields()).unwrap(),
+        MemoryStore::new(
+            list(tasks),
+            list(archive),
+            &serde_json::from_value(meta).expect("settings"),
+        )
+        .unwrap(),
     ))
 }
 
@@ -126,10 +131,7 @@ fn a_release_from_pull_requests_takes_their_tasks_in_both_files() {
     let doc = document(&p);
     assert_eq!(doc["tasks"][1]["release"], json!("1.0"));
     assert!(doc["tasks"][2].get("release").is_none());
-    assert_eq!(
-        p.store().list_archived().unwrap()[0]["release"],
-        json!("1.0")
-    );
+    assert_eq!(p.store().list_archived().unwrap()[0].release(), Some("1.0"));
 }
 
 #[test]
@@ -221,10 +223,7 @@ fn renaming_a_release_renames_it_on_its_tasks_and_sprints() {
     assert_eq!(doc["tasks"][0]["release"], json!("1.1"));
     assert_eq!(doc["tasks"][0]["updated_at"], json!("U"));
     assert_eq!(doc["meta"]["sprints"][0]["release"], json!("1.1"));
-    assert_eq!(
-        p.store().list_archived().unwrap()[0]["release"],
-        json!("1.1")
-    );
+    assert_eq!(p.store().list_archived().unwrap()[0].release(), Some("1.1"));
 }
 
 #[test]

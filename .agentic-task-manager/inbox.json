@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 48,
+  "next": 50,
   "items": [
     {
       "id": "IN-1",
@@ -704,6 +704,23 @@
       "created_at": "2026-12-08T05:56:27Z",
       "created_by": "Hakan Serce",
       "updated_at": "2026-12-08T05:56:27Z"
+    },
+    {
+      "id": "IN-48",
+      "text": "An agent today moved on to using atm cli (and incorrectly sometimes, missing watch command, and not actually doing a task but just changing state to in-progress, ...) without even noticing the skills.\n\nWe should fix this issue. \n\nHere is why the agent did that:\n\nNothing forced a skill, and the CLI was the easier path each time:\n\n- No skill matched what you asked. \"Tell me where we are, we are taking over\" fits none of the eight atm skills. Their descriptions trigger on phrases like \"do task\", \"loop tasks\" and \"plan a sprint\"; none covers status, resuming or taking over.\n- The project sends agents to the CLI. AGENTS.md says \"atm docs lists its reference for agents\" and never names a skill. atm docs commands is complete enough to do everything by hand, so once I was reading it I had no reason to look elsewhere.\n- The second chance wasn't a user phrase. When your approval of CR-415 arrived as a background event, atm docs states told me the exact command (atm task state CMD-332 in_progress), so I ran it. atm-do-task would have fitted, but its trigger is \"the user says…\", not \"a review of a task was just approved\".\n\nMaking skill use definite\n\nSkill descriptions and docs are advice, and I can skip advice. Only the CLI or a hook can make it definite:\n\n1. The CLI refuses an agent's workflow commands outside a skill (the definite fix).\n   - Each skill starts by opening a short-lived session marker, for example atm skill begin do-task.\n   - An agent's state-changing commands (task state, loop next --claim, review create, review round, vcs commit) check for the marker and refuse without it, naming the skill to use.\n   - Reads stay free. This matches how atm already refuses agents elsewhere, such as inbox add and in_review without a review.\n2. A session skill for the missing case. Add an atm-resume skill triggered by \"where are we\", \"take over\", \"continue\" and \"status\". It would show the status, adopt the previous session's work and start the watch.\n3. Docs that point at skills. atm docs commands would lead each workflow with its skill (\"working on a task: the atm-do-task skill; these are the commands it runs\"). The AGENTS.md text atm suggests would say the same.\n4. Triggers on situations. Skill descriptions would also say \"use before running atm task state yourself\" and \"use when a review of your task is decided\".\n\nItems 2 to 4 make the right path likely; only item 1 makes it certain. If refusing feels too strict at first, the same check could print a warning on stderr for a release, then become a refusal.",
+      "state": "created",
+      "created_at": "2026-12-09T21:57:54Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-09T21:58:16Z",
+      "updated_by": "Hakan Serce"
+    },
+    {
+      "id": "IN-49",
+      "text": "Agent in IN-48 situation, explained the review watch issue:\n\n2. The review watch\n\nThere are three causes, and each has a fix on the atm side:\n\n- Authorship dies with the session.\n  - Cause: CR-415 and CR-413 belong to claude:b9a31f8c. I am claude:310896f7, so nothing counted as mine.\n  - Fix: add atm review adopt CR-415 (and --orphaned for all of them), recorded in the review's history. The previous agent's read position carries over, so the new watch catches up on what went unread.\n  - Also: starting a task should adopt its open review automatically. I took CMD-332 today and its review still names the old author.\n- Nobody is told a review is orphaned.\n  - Cause: atm already knows whether an agent's watch is running (its lease). It doesn't use that for reviews whose author is gone.\n  - Fix: atm project status and the stderr nudge would say \"2 open reviews have no one listening: CR-415, CR-413\".\n  - Fix: the dashboard would show the same to you as reviewer, so you know before approving that nothing will act on it.\n- Starting the watch depends on the agent remembering.\n  - Cause: the reminder only fires for reviews that are mine, so it never fired.\n  - Fix: adoption makes the existing reminder work. The atm-resume skill and the hook from atm agents hooks install would start the watch without relying on me.\n  - I saw no sign that hook is installed here.\n\n\nWe will fix this as well.",
+      "state": "created",
+      "created_at": "2026-12-09T21:59:25Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-09T21:59:25Z"
     }
   ]
 }

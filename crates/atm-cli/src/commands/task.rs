@@ -347,11 +347,11 @@ fn details(task_ids: &[String], ctx: Context, cwd: &Path) -> Result<()> {
         let tasks = views
             .into_iter()
             .map(|v| {
-                let mut task = v.task;
+                let mut task = v.task.into_value();
                 if v.archived {
-                    task.insert("archived".into(), Value::Bool(true));
+                    task["archived"] = Value::Bool(true);
                 }
-                task.into_value()
+                task
             })
             .collect();
         print_json(&Value::Array(tasks));
@@ -368,17 +368,15 @@ fn details(task_ids: &[String], ctx: Context, cwd: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `", ".join(value)`, as Python joins a list (or the characters of a text).
-fn join(value: &Value) -> String {
-    match value {
-        Value::Array(items) => items.iter().map(py_str).collect::<Vec<_>>().join(", "),
-        Value::String(text) => text
-            .chars()
-            .map(String::from)
-            .collect::<Vec<_>>()
-            .join(", "),
-        other => py_str(other),
-    }
+/// A row's labels on one line.
+fn join(labels: &Value) -> String {
+    labels
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(py_str)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A task in full, as text (docs/cli-output-design.md §4): what an agent needs to work on it (`atm task state …
@@ -388,11 +386,11 @@ fn join(value: &Value) -> String {
 pub fn render_task(view: &TaskView, palette: &crate::output::Palette) -> String {
     use crate::output::{Cell, DIM, Table};
     let task = &view.task;
-    let get = |key: &str| task.get(key).filter(|v| truthy(v));
     let mut lines = heading(view, palette);
     let mut fields: Vec<(&str, Vec<String>)> = Vec::new();
-    if let Some(labels) = get("labels") {
-        fields.push(("labels", vec![join(labels)]));
+    let labels: Vec<&str> = task.labels().collect();
+    if !labels.is_empty() {
+        fields.push(("labels", vec![labels.join(", ")]));
     }
     if !view.dependencies.is_empty() {
         let deps: Vec<String> = view
@@ -411,9 +409,11 @@ pub fn render_task(view: &TaskView, palette: &crate::output::Palette) -> String 
         fields.push(("depends on", deps));
     }
     // How it ended, when it isn't the default, and its relations (SR-2.8)
-    if let Some(resolution) = get("resolution") {
-        let of = get("duplicate_of").map_or_else(String::new, |d| format!(" (of {})", py_str(d)));
-        fields.push(("resolution", vec![format!("{}{of}", py_str(resolution))]));
+    if let Some(resolution) = task.resolution() {
+        let of = task
+            .duplicate_of()
+            .map_or_else(String::new, |d| format!(" (of {d})"));
+        fields.push(("resolution", vec![format!("{resolution}{of}")]));
     }
     if !view.related.is_empty() {
         fields.push(("related", view.related.clone()));
@@ -421,18 +421,19 @@ pub fn render_task(view: &TaskView, palette: &crate::output::Palette) -> String 
     if !view.duplicated_by.is_empty() {
         fields.push(("duplicated by", view.duplicated_by.clone()));
     }
-    for (key, title) in [
-        ("requirements", "requirements"),
-        ("use_cases", "use cases"),
-        ("files", "files"),
+    let listed = |items: Vec<&str>| items.into_iter().map(String::from).collect::<Vec<_>>();
+    for (title, items) in [
+        ("requirements", listed(task.requirements().collect())),
+        ("use cases", listed(task.use_cases().collect())),
+        ("files", listed(task.files().collect())),
     ] {
-        if let Some(items) = get(key) {
-            fields.push((title, entries(items)));
+        if !items.is_empty() {
+            fields.push((title, items));
         }
     }
     fields.extend(who(view));
-    if let Some(commit) = get("commit") {
-        fields.push(("commit", vec![py_str(commit)]));
+    if let Some(commit) = task.commit() {
+        fields.push(("commit", vec![commit.to_string()]));
     }
     if !fields.is_empty() {
         let mut table = Table::new().indent(2);
@@ -449,29 +450,24 @@ pub fn render_task(view: &TaskView, palette: &crate::output::Palette) -> String 
     lines.join("\n")
 }
 
-/// A list's entries as text, one each (a text: itself).
-fn entries(value: &Value) -> Vec<String> {
-    match value {
-        Value::Array(items) => items.iter().map(py_str).collect(),
-        other => vec![py_str(other)],
-    }
-}
-
 /// The task's first two lines: its ID and name, bold, then its status, sprint, type and priority.
 fn heading(view: &TaskView, palette: &crate::output::Palette) -> Vec<String> {
     use crate::output::{HEADING, paint};
     let task = &view.task;
-    let get = |key: &str| task.get(key).filter(|v| truthy(v));
-    let status = py_str_opt(task.get("status"));
+    // A field the task doesn't have reads `None`, as the Python atm printed it
+    let status = task.status().unwrap_or("None").to_string();
     let mut header = vec![
         paint(palette.status(&status), &status),
-        get("sprint").map_or_else(|| "backlog".to_string(), py_str),
+        task.sprint()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("backlog")
+            .to_string(),
     ];
     // A task from the archive says so (found in T-277, T-353)
     if view.archived {
         header.push("archived".into());
     }
-    header.push(py_str_opt(task.get("type")));
+    header.push(task.task_type().unwrap_or("None").to_string());
     header.push(paint(palette.priority(&view.priority), &view.priority));
     vec![
         paint(
@@ -480,7 +476,7 @@ fn heading(view: &TaskView, palette: &crate::output::Palette) -> Vec<String> {
                 "{}  {}",
                 // Its key (`~` while provisional) with task keys, else its ID (ADR-007 §1)
                 atm_common::keys::label_of(&task.to_value()),
-                task.get("name").map_or_else(String::new, py_str)
+                task.name().unwrap_or_default()
             ),
         ),
         format!("  {}", header.join(" · ")),
@@ -490,22 +486,20 @@ fn heading(view: &TaskView, palette: &crate::output::Palette) -> Vec<String> {
 /// When it was created, started, sent for review and completed, and by whom: a field each.
 fn who(view: &TaskView) -> Vec<(&'static str, Vec<String>)> {
     let task = &view.task;
-    let get = |key: &str| task.get(key).filter(|v| truthy(v));
-    let started_by = view.started_by.as_ref().filter(|v| truthy(v));
+    let started_by = view.started_by.as_ref().and_then(Value::as_str);
     [
-        ("created", "created_at", get("created_by")),
-        ("started", "started_at", started_by),
-        ("review requested", "review_requested_at", None),
-        ("completed", "completed_at", get("completed_by")),
+        ("created", task.created_at(), task.created_by()),
+        ("started", task.started_at(), started_by),
+        ("review requested", task.review_requested_at(), None),
+        ("completed", task.completed_at(), task.completed_by()),
     ]
     .into_iter()
     .filter_map(|(what, at, by)| {
-        get(at).map(|at| {
-            (
-                what,
-                vec![py_str(at) + &by.map_or_else(String::new, |b| format!(" by {}", py_str(b)))],
-            )
-        })
+        let at = at.filter(|at| !at.is_empty())?;
+        let by = by
+            .filter(|by| !by.is_empty())
+            .map_or_else(String::new, |by| format!(" by {by}"));
+        Some((what, vec![format!("{at}{by}")]))
     })
     .collect()
 }
@@ -514,19 +508,17 @@ fn who(view: &TaskView) -> Vec<(&'static str, Vec<String>)> {
 /// failure).
 fn description_and_notes(task: &atm_common::Task) -> Vec<String> {
     use crate::output::{DIM, HEADING, paint, width, wrap};
-    let get = |key: &str| task.get(key).filter(|v| truthy(v));
     let mut lines = Vec::new();
-    let description = get("description").map_or_else(String::new, py_str);
-    let description = strip(&description);
+    let description = strip(task.description().unwrap_or_default());
     if !description.is_empty() {
         lines.extend([String::new(), paint(HEADING, "  description")]);
         for line in splitlines(description) {
             lines.extend(wrap(&format!("    {line}"), width()));
         }
     }
-    if let Some(notes) = get("notes") {
+    if task.notes().next().is_some() {
         lines.extend([String::new(), paint(HEADING, "  notes")]);
-        for note in notes.as_array().into_iter().flatten() {
+        for note in task.notes() {
             let field = |key: &str| py_str_opt(note.get(key));
             let by = note
                 .get("by")
@@ -542,7 +534,7 @@ fn description_and_notes(task: &atm_common::Task) -> Vec<String> {
                 lines.extend(wrap(&format!("      {line}"), width()));
             }
         }
-    } else if let Some(failure) = get("last_failure") {
+    } else if let Some(failure) = task.last_failure() {
         lines.push(String::new());
         lines.push(format!(
             "  last failure: {}: {}",

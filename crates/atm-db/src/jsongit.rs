@@ -226,10 +226,7 @@ impl Store for JsonGitStore {
     }
 
     fn get_task(&self, id: &str) -> Result<Option<&Task>> {
-        Ok(self
-            .loaded()?
-            .tasks()
-            .find(|t| t.get("id").and_then(serde_json::Value::as_str) == Some(id)))
+        Ok(self.loaded()?.tasks().find(|t| t.id() == Some(id)))
     }
 
     fn get_archived_task(&self, id: &str) -> Result<Option<&Task>> {

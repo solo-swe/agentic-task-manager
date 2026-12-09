@@ -70,7 +70,7 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<Unarchiv
         let vocab = Vocabulary::of_document(&work.document)?;
         let again: Vec<Value> = archivable_by(&work.document, &vocab, None, None, now)
             .into_iter()
-            .filter_map(|t| t.get("id").and_then(Value::as_str))
+            .filter_map(Task::id)
             .filter(|id| ids.iter().any(|i| i == id))
             .map(|id| json!(id))
             .collect();

@@ -26,10 +26,17 @@ fn a_type_renamed_is_followed_by_the_tasks_of_both_files_and_the_defaults_are_wr
     );
     let types = meta(&p)["types"].as_array().unwrap().clone();
     assert!(types.contains(&json!({"id": "bug", "label": "Bug"})));
-    assert_eq!(p.store().get_task("T-1").unwrap().unwrap()["type"], "bug");
     assert_eq!(
-        p.store().get_archived_task("T-0").unwrap().unwrap()["type"],
-        "bug"
+        p.store().get_task("T-1").unwrap().unwrap().task_type(),
+        Some("bug")
+    );
+    assert_eq!(
+        p.store()
+            .get_archived_task("T-0")
+            .unwrap()
+            .unwrap()
+            .task_type(),
+        Some("bug")
     );
 }
 

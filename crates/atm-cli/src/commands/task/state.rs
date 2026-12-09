@@ -206,26 +206,25 @@ pub fn report(command: Command, result: &StatusChange, ctx: Context, cwd: &Path)
     let say = |line: &str| crate::commands::say(cwd, line);
     report_expired(&result.expired);
     if ctx.json {
-        let mut out = result.task.clone();
-        out.insert("claim".into(), result.claim.clone());
+        let mut out = result.task.to_value();
+        out["claim"] = result.claim.clone();
         if command == Command::Done {
-            out.insert("unblocked".into(), json!(result.unblocked));
+            out["unblocked"] = json!(result.unblocked);
         }
         if let Some(hint) = &result.hint {
-            out.insert("suggest".into(), json!({"archive": hint}));
+            out["suggest"] = json!({"archive": hint});
         }
         if let Some(stranded) = &result.stranded {
-            out.insert("hint".into(), json!(stranded));
+            out["hint"] = json!(stranded);
         }
-        print_json(&out.into_value());
+        print_json(&out);
         return;
     }
-    let text = |v: Option<&Value>| atm_common::py::py_str_opt(v);
     say(&format!(
         "{}: {} -> {}",
-        text(result.task.get("id")),
+        result.task.id().unwrap_or("None"),
         atm_common::py::py_str(&result.previous),
-        text(result.task.get("status"))
+        result.task.status().unwrap_or("None")
     ));
     if let Some(stranded) = &result.stranded {
         say(&format!("  {stranded}"));
@@ -240,6 +239,6 @@ pub fn report(command: Command, result: &StatusChange, ctx: Context, cwd: &Path)
         say(&format!("Now ready: {}", result.unblocked.join(", ")));
     }
     if let Some(hint) = &result.hint {
-        println!("{}", text(hint.get("text")));
+        println!("{}", atm_common::py::py_str_opt(hint.get("text")));
     }
 }

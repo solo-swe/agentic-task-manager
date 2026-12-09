@@ -107,5 +107,5 @@ fn an_expired_claim_is_dropped_and_its_task_goes_back_to_todo() {
     assert_eq!(live.claims.len(), 0);
     assert_eq!(live.expired.len(), 1);
     let document = p.store().document().unwrap();
-    assert_eq!(document.tasks()[0]["status"], json!("todo"));
+    assert_eq!(document.tasks()[0].status(), Some("todo"));
 }

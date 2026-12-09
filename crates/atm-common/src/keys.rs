@@ -48,7 +48,7 @@ pub fn with_key(document: &ProjectRecord, task: &Task) -> Task {
         return task.clone();
     };
     let mut out = Task::new();
-    for (k, v) in task {
+    for (k, v) in task.stored_fields() {
         if k == "key" {
             continue;
         }

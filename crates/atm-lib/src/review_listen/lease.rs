@@ -1,8 +1,8 @@
 //! Whether a watch runs (ATM-642): its lease, the agent's watch state, and the reminder when none runs.
 
 use super::{
-    HashSet, Path, PathBuf, Project, Result, ReviewFilter, ReviewHeader, ReviewStore, Value,
-    cursor_of, is_agent, keyed_now, reviews,
+    HashSet, Path, PathBuf, Project, Result, ReviewFilter, ReviewHeader, ReviewStore, cursor_of,
+    is_agent, keyed_now, reviews,
 };
 
 /// How long a watch's lease lasts unrenewed (ATM-642). A watch renews it on every look, at least every [`RECHECK`], so
@@ -142,11 +142,7 @@ pub fn watch_state(project: &Project, me: &str) -> Result<WatchState> {
         .store()
         .list_tasks()?
         .iter()
-        .filter(|t| {
-            ["started_by", "completed_by"]
-                .iter()
-                .any(|f| t.get(f).and_then(Value::as_str) == Some(me))
-        })
+        .filter(|t| t.started_by() == Some(me) || t.completed_by() == Some(me))
         .map(|t| project.task_key(t))
         .collect();
     // The last watch stopped when it last wrote its cursor

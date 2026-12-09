@@ -3,7 +3,7 @@
 
 use atm_common::PathText;
 use atm_common::archive::{archive_hint, open_in_closed_sprints};
-use atm_common::py::{dumps, py_str, py_str_opt, truthy};
+use atm_common::py::{dumps, py_str, truthy};
 use atm_common::rules::unfinished_dependencies;
 use atm_common::{Kind, Result, Task, Vocabulary};
 use serde_json::{Map, Value, json};
@@ -24,7 +24,7 @@ pub struct StatusReport {
 use atm_common::task_id as id_of;
 
 fn name_of(task: &Task) -> Value {
-    task.get("name").cloned().unwrap_or_else(|| json!(""))
+    json!(task.name().unwrap_or_default())
 }
 
 /// Counts of each value a task has for `key`, by `str(value)`, in the order they come.
@@ -54,7 +54,7 @@ fn active_sprint(vocab: &Vocabulary, tasks: &[&Task]) -> Value {
             sprint.insert(key.into(), value.clone());
         }
     }
-    let kind = |t: &Task| vocab.kind_of(t.get("status"));
+    let kind = |t: &Task| t.kind(vocab);
     sprint.insert(
         "done".into(),
         json!(
@@ -76,20 +76,11 @@ fn active_sprint(vocab: &Vocabulary, tasks: &[&Task]) -> Value {
     // Batch tasks waiting for the end-of-sprint review: they wait on the user (SR-4.4)
     let pending: Vec<Value> = in_active
         .iter()
-        .filter(|t| t.get("sprint_review").and_then(Value::as_str) == Some("pending"))
-        .map(|t| t.get("id").cloned().unwrap_or(Value::Null))
+        .filter(|t| t.awaits_sprint_review())
+        .map(|t| json!(t.id()))
         .collect();
     sprint.insert("review_pending".into(), Value::Array(pending));
     Value::Object(sprint)
-}
-
-/// A list field's entries as Python iterates `field or []`: a list's elements, a text's characters.
-fn entries(field: Option<&Value>) -> Vec<String> {
-    match field.filter(|v| truthy(v)) {
-        Some(Value::Array(items)) => items.iter().map(py_str).collect(),
-        Some(Value::String(text)) => text.chars().map(String::from).collect(),
-        _ => Vec::new(),
-    }
 }
 
 /// `atm project status`: the overview of the tasks in the scope (`Filters` with sprint, backlog, release, component).
@@ -111,9 +102,11 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         .copied()
         .filter(|t| in_scope.keeps(vocab, t))
         .collect();
-    let kind = |t: &Task| vocab.kind_of(t.get("status"));
+    let kind = |t: &Task| t.kind(vocab);
+    // A field a task doesn't have counts under `None`, as the Python atm's `str(None)` named it
+    let or_none = |text: Option<&str>| vec![text.unwrap_or("None").to_string()];
 
-    let found = counts(&tasks, |t| vec![py_str_opt(t.get("status"))]);
+    let found = counts(&tasks, |t| or_none(t.status()));
     let mut by_status = Map::new();
     for s in &vocab.statuses {
         if let Some(n) = found.get(&s.id) {
@@ -138,10 +131,9 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
             let by = claim_of(t)
                 .and_then(|c| c.get("agent"))
                 .filter(|a| truthy(a))
-                .or_else(|| atm_common::started_by(t))
                 .cloned()
-                .unwrap_or(Value::Null);
-            json!({"id": t.get("id"), "name": name_of(t), "by": by})
+                .unwrap_or_else(|| json!(t.worker()));
+            json!({"id": t.id(), "name": name_of(t), "by": by})
         })
         .collect();
     let mut waiting = Vec::new();
@@ -149,7 +141,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         let on = unfinished_dependencies(vocab, &all, t, &archived)?;
         if !on.is_empty() {
             let ids: Vec<String> = on.into_iter().map(|(d, _)| d).collect();
-            waiting.push(json!({"id": t.get("id"), "name": name_of(t), "on": ids}));
+            waiting.push(json!({"id": t.id(), "name": name_of(t), "on": ids}));
         }
     }
     let mut blocked: Vec<Value> = tasks
@@ -157,17 +149,17 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         .filter(|t| kind(t) == Some(Kind::Blocked))
         .map(|t| {
             json!({
-                "id": t.get("id"),
+                "id": t.id(),
                 "name": name_of(t),
-                "waiting_on": t.get("waiting_on"),
-                "questions": t.get("questions").cloned().unwrap_or_else(|| json!([])),
+                "waiting_on": t.waiting_on(),
+                "questions": t.questions().collect::<Vec<_>>(),
             })
         })
         .collect();
     let mut in_review: Vec<Value> = tasks
         .iter()
         .filter(|t| kind(t) == Some(Kind::Review))
-        .map(|t| json!({"id": t.get("id"), "name": name_of(t), "since": t.get("review_requested_at")}))
+        .map(|t| json!({"id": t.id(), "name": name_of(t), "since": t.review_requested_at()}))
         .collect();
 
     // Blocked or in review in another worktree (T-204): this worktree's copy doesn't say so until the branches merge
@@ -241,11 +233,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         .iter()
         .map(|t| {
             let size = dumps(&t.to_value()).chars().count();
-            (
-                size,
-                py_str_opt(t.get("id")),
-                t.get("id").cloned().unwrap_or(Value::Null),
-            )
+            (size, t.id().unwrap_or("None").to_string(), json!(t.id()))
         })
         .collect();
     largest.sort_by(|a, b| (b.0, &b.1).cmp(&(a.0, &a.1)));
@@ -269,13 +257,13 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         "tasks": tasks.len(),
         "by_status": by_status,
         "by_sprint": counts(&tasks, sprint_of),
-        "by_type": counts(&tasks, |t| vec![py_str_opt(t.get("type"))]),
-        "by_label": counts(&tasks, |t| entries(t.get("labels"))),
+        "by_type": counts(&tasks, |t| or_none(t.task_type())),
+        "by_label": counts(&tasks, |t| t.labels().map(String::from).collect()),
         "in_progress": in_progress,
         "in_review": in_review,
         "blocked": blocked,
         "waiting_on_dependencies": waiting,
-        "next": next.map_or(Value::Null, |t| json!({"id": t.get("id"), "name": name_of(t)})),
+        "next": next.map_or(Value::Null, |t| json!({"id": t.id(), "name": name_of(t)})),
         "next_reason": reason,
         "file_bytes": file_bytes,
         "largest_tasks": largest,

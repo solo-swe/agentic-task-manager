@@ -50,7 +50,7 @@ fn ids(project: &Project) -> Vec<String> {
         .list_tasks()
         .unwrap()
         .iter()
-        .map(|t| t["id"].as_str().unwrap().to_string())
+        .map(|t| t.id().unwrap().to_string())
         .collect()
 }
 

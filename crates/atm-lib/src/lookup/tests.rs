@@ -21,8 +21,8 @@ fn project(working: &[Value], archived: &[Value]) -> Project {
 #[test]
 fn a_change_in_both_runs_on_the_working_tasks_then_the_archived_ones() {
     let mut p = project(
-        &[json!({"id": "T-1", "x": 1}), json!({"id": "T-2"})],
-        &[json!({"id": "T-0", "x": 1})],
+        &[json!({"id": "T-1", "status": "old"}), json!({"id": "T-2"})],
+        &[json!({"id": "T-0", "status": "old"})],
     );
     let mut seen = Vec::new();
     let counts = p
@@ -30,8 +30,7 @@ fn a_change_in_both_runs_on_the_working_tasks_then_the_archived_ones() {
             in_both(work, |list| {
                 seen.push(list.len());
                 list.iter_mut()
-                    .filter(|t| t.get("x").is_some())
-                    .map(|t| t.insert("x".into(), json!(2)))
+                    .filter_map(|t| t.rename_status("old", "new").then_some(()))
                     .count()
             })
         })
@@ -39,10 +38,13 @@ fn a_change_in_both_runs_on_the_working_tasks_then_the_archived_ones() {
     assert_eq!(counts, (1, 1));
     assert_eq!(seen, [2, 1], "the working tasks first");
     let store = p.store();
-    assert_eq!(store.get_task("T-1").unwrap().unwrap()["x"], json!(2));
     assert_eq!(
-        store.get_archived_task("T-0").unwrap().unwrap()["x"],
-        json!(2)
+        store.get_task("T-1").unwrap().unwrap().status(),
+        Some("new")
+    );
+    assert_eq!(
+        store.get_archived_task("T-0").unwrap().unwrap().status(),
+        Some("new")
     );
 }
 

@@ -503,7 +503,7 @@ pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 // Their keys, as `atm task list` shows them (ATM-557)
                 .map(|t| atm_common::keys::with_key(document, t))
                 .map(|t| {
-                    let kind = vocab.kind_of(t.get("status")).map(atm_common::Kind::as_str);
+                    let kind = t.kind(&vocab).map(atm_common::Kind::as_str);
                     view_row(&json!({"task": t, "derived": {"kind": kind, "priority": vocab.priority_of(&t)}}))
                 })
                 .collect();

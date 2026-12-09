@@ -20,7 +20,12 @@ fn project(tasks: Value, meta: Value) -> Project {
 
 fn project_with_archive(tasks: Value, archive: Value, meta: Value) -> Project {
     Project::new(Box::new(
-        MemoryStore::new(list(tasks), list(archive), task(meta).fields()).unwrap(),
+        MemoryStore::new(
+            list(tasks),
+            list(archive),
+            &serde_json::from_value(meta).expect("settings"),
+        )
+        .unwrap(),
     ))
     .with_actor(Some("alice".into()))
 }
@@ -204,8 +209,8 @@ fn renaming_a_sprint_renames_it_everywhere_it_is_named() {
     );
     assert_eq!(doc["meta"]["sprints"][0]["report"]["to"], json!("Renamed"));
     assert_eq!(
-        p.store().list_archived().unwrap()[0]["sprint"],
-        json!("Renamed")
+        p.store().list_archived().unwrap()[0].sprint(),
+        Some("Renamed")
     );
 }
 
@@ -598,7 +603,7 @@ fn the_backlog_lists_its_finished_tasks_only_when_asked() {
             .unwrap()
             .0
             .iter()
-            .map(|t| t["id"].clone())
+            .map(|t| json!(t.id()))
             .collect()
     };
     assert_eq!(ids(false), [json!("T-1")]);
@@ -695,5 +700,5 @@ fn moving_refuses_claimed_and_finished_tasks_and_knows_next_and_active() {
     assert_eq!(moved[0]["to"], json!("A"));
     // T-2, in progress in no sprint, is the backlog's
     let (backlog, _) = backlog_tasks(&p, false).unwrap();
-    assert_eq!(backlog[0]["id"], json!("T-2"));
+    assert_eq!(backlog[0].id(), Some("T-2"));
 }

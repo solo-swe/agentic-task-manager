@@ -46,8 +46,8 @@ fn the_last_archived_copy_of_a_task_comes_back_and_the_others_go() {
     );
     unarchive_tasks(&mut p, &["T-1".into()]).unwrap();
     assert_eq!(
-        p.store().get_task("T-1").unwrap().unwrap()["name"],
-        json!("last")
+        p.store().get_task("T-1").unwrap().unwrap().name(),
+        Some("last")
     );
     assert_eq!(archived_ids(&p), Vec::<serde_json::Value>::new());
     assert_eq!(meta(&p)["archived"], json!(0));

@@ -350,10 +350,7 @@ pub fn inbox_document(path: &std::path::Path) -> Result<Value> {
 /// The last task with this ID in a list of tasks (a later entry wins, as a dict of them by ID has it).
 #[must_use]
 pub fn last_with_id<'a>(tasks: &'a [Task], id: &str) -> Option<&'a Task> {
-    tasks
-        .iter()
-        .rev()
-        .find(|t| t.get("id").and_then(Value::as_str) == Some(id))
+    tasks.iter().rev().find(|t| t.id() == Some(id))
 }
 
 #[cfg(test)]

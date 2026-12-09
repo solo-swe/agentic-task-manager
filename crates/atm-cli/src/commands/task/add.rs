@@ -4,12 +4,11 @@
 use std::path::Path;
 
 use atm_common::components::suggest_components;
-use atm_common::py::py_str;
 use atm_common::{Error, Result, Task, Vocabulary};
 use atm_lib::Project;
 use atm_lib::actor::agent_identity;
 use atm_lib::changes::add_task_note;
-use atm_lib::edit::add_new_tasks;
+use atm_lib::edit::{NewTaskFields, add_new_tasks};
 use clap::Args;
 use serde_json::{Map, Value, json};
 
@@ -77,16 +76,8 @@ pub struct AddArgs {
 /// `atm task add` / `task edit --add-file` (SR-2.7): the components the task's files suggest that it doesn't have yet,
 /// as a line with the command that sets them; none when there are none (or the project has no components).
 pub fn suggestion_line(vocab: &Vocabulary, task: &Task) -> Option<String> {
-    let files = task
-        .get("files")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let has = |c: &str| {
-        task.get("components")
-            .and_then(Value::as_array)
-            .is_some_and(|list| list.iter().any(|v| v == c))
-    };
+    let files: Vec<Value> = task.files().map(Value::from).collect();
+    let has = |c: &str| task.components().any(|own| own == c);
     let missing: Vec<String> = suggest_components(vocab, &files)
         .into_iter()
         .filter(|c| !has(c))
@@ -94,7 +85,7 @@ pub fn suggestion_line(vocab: &Vocabulary, task: &Task) -> Option<String> {
     if missing.is_empty() {
         return None;
     }
-    let id = py_str(&task["id"]);
+    let id = task.id().unwrap_or("None");
     let adds: Vec<String> = missing
         .iter()
         .map(|c| format!("--add-component {c}"))
@@ -108,7 +99,7 @@ pub fn suggestion_line(vocab: &Vocabulary, task: &Task) -> Option<String> {
 }
 
 /// The tasks of an `atm task add --json-file`: a list of task objects, or `{"tasks": [...]}`.
-fn read_entries(path: &str, cwd: &Path) -> Result<Vec<Task>> {
+fn read_entries(path: &str, cwd: &Path) -> Result<Vec<NewTaskFields>> {
     let refused = || {
         Error::Invalid(format!(
             "{path}: expected a JSON list of tasks (or {{\"tasks\": [...]}})"
@@ -124,7 +115,7 @@ fn read_entries(path: &str, cwd: &Path) -> Result<Vec<Task>> {
         Value::Array(items) => items
             .into_iter()
             .map(|e| match e {
-                Value::Object(task) => Ok(Task::from(task)),
+                Value::Object(given) => Ok(given),
                 _ => Err(refused()),
             })
             .collect(),
@@ -133,7 +124,7 @@ fn read_entries(path: &str, cwd: &Path) -> Result<Vec<Task>> {
 }
 
 /// The one entry the options describe.
-fn entry(args: AddArgs, description: Option<String>) -> Task {
+fn entry(args: AddArgs, description: Option<String>) -> NewTaskFields {
     let list = |items: Vec<String>| json!(items);
     let mut fields = Map::new();
     fields.insert("name".into(), json!(args.name));
@@ -155,7 +146,7 @@ fn entry(args: AddArgs, description: Option<String>) -> Task {
     fields.insert("review".into(), json!(args.review));
     fields.insert("with".into(), json!(args.with_user));
     fields.insert("related".into(), list(args.related));
-    Task::from(fields)
+    fields
 }
 
 /// Run `atm task add` in `cwd`.
@@ -204,7 +195,11 @@ pub fn add(args: AddArgs, ctx: Context, cwd: &Path) -> Result<()> {
     for task in &added.tasks {
         crate::commands::say(
             cwd,
-            &format!("Added {} {}", py_str(&task["id"]), py_str(&task["name"])),
+            &format!(
+                "Added {} {}",
+                task.id().unwrap_or("None"),
+                task.name().unwrap_or("None")
+            ),
         );
         if let Some(line) = suggestion_line(&added.vocab, task) {
             crate::commands::say(cwd, &line);
@@ -237,20 +232,16 @@ pub fn note(args: &NoteArgs, ctx: Context, cwd: &Path) -> Result<()> {
         return Ok(());
     }
     let task = add_task_note(&mut project, &stored, &args.text)?;
-    let notes = task
-        .get("notes")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
     if ctx.json {
-        print_json(notes.last().unwrap_or(&Value::Null));
+        let last = task.notes().last().cloned();
+        print_json(&last.map_or(Value::Null, Value::Object));
     } else {
         crate::commands::say(
             cwd,
             &format!(
                 "{}: note added ({} in all)",
-                py_str(&task["id"]),
-                notes.len()
+                task.id().unwrap_or("None"),
+                task.notes().count()
             ),
         );
     }

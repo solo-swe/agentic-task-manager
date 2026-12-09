@@ -1,7 +1,6 @@
 //! A task waiting in one worktree, decided in another (T-204): the decision applies here as it would there, and is
 //! kept until the worktree it waits in applies it to its own copy.
 
-use atm_common::py::truthy;
 use atm_common::rules::ArchivedTask;
 use atm_common::time::format_iso;
 use atm_common::{Kind, Task, Vocabulary, task_id as id_of};
@@ -97,7 +96,7 @@ pub(super) fn adopt_waiting(
     if record.get("worktree").and_then(Value::as_str) == here {
         return None;
     }
-    let kind_here = vocab.kind_of(task.get("status"));
+    let kind_here = task.kind(vocab);
     if kind_here.is_some_and(|k| kinds.contains(&k)) {
         return None; // it waits here too: decided here as usual
     }
@@ -107,12 +106,7 @@ pub(super) fn adopt_waiting(
     {
         return None;
     }
-    task.insert("status".into(), record["status"].clone());
-    for key in ["waiting_on", "questions", "review_state"] {
-        if let Some(value) = record.get(key).filter(|v| truthy(v)) {
-            task.insert(key.into(), value.clone());
-        }
-    }
+    task.wait_as(record);
     Some(record.get("worktree").cloned().unwrap_or(Value::Null))
 }
 

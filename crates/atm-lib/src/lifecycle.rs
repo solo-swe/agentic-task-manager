@@ -85,15 +85,11 @@ fn check_moves(
 /// expired (agent)"), which [`lapse`] writes; a lapse clears `started_by` with the rest of the attempt, so that alone
 /// can't tell (ATM-712). A task `agent` started and still names is its own too.
 pub(crate) fn lapsed_for(task: &atm_common::Task, agent: &str) -> bool {
-    let last = task
-        .get("notes")
-        .and_then(Value::as_array)
-        .and_then(|notes| notes.last());
     let lapse = format!("lease expired ({agent})");
-    last.is_some_and(|n| {
+    task.notes().last().is_some_and(|n| {
         n.get("kind").and_then(Value::as_str) == Some("failure")
             && n.get("text").and_then(Value::as_str) == Some(lapse.as_str())
-    }) || task.get("started_by").and_then(Value::as_str) == Some(agent)
+    }) || task.started_by() == Some(agent)
 }
 
 /// The moves that put a task in review from where it is: in progress, into review; the author's own task whose claim
@@ -303,9 +299,8 @@ pub fn lapse(task: &mut atm_common::Task, vocab: &atm_common::Vocabulary, claim:
     // Its work ended when it was last touched (ATM-721), else at the latest when its lease ran out: never now, which
     // would count the time nobody worked on it
     let last = task
-        .get("updated_at")
-        .or_else(|| claim.get("lease_expires_at"))
-        .and_then(Value::as_str)
+        .updated_at()
+        .or_else(|| claim.get("lease_expires_at").and_then(Value::as_str))
         .unwrap_or(&stamp)
         .to_string();
     atm_common::edits::end_attempt(task, &last, Some("lapsed"));

@@ -32,8 +32,8 @@ fn start_claims_and_done_drops_the_claim_and_says_what_is_ready() {
     let started = change_task_status(&mut p, Command::Start, "T-1", &Options::default()).unwrap();
     assert_eq!(started.previous, json!("todo"));
     assert_eq!(started.claim["agent"], json!("claude:a"));
-    assert_eq!(started.task["started_by"], json!("claude:a"));
-    assert_eq!(started.view.unwrap().task["id"], json!("T-1"));
+    assert_eq!(started.task.started_by(), Some("claude:a"));
+    assert_eq!(started.view.unwrap().task.id(), Some("T-1"));
     assert!(records(&p, "claims").contains_key("T-1"));
 
     let done = change_task_status(&mut p, Command::Done, "T-1", &noted("ok")).unwrap();

@@ -2,7 +2,8 @@
 //! the change that defines or edits it.
 
 use atm_common::components::matches;
-use atm_common::py::{py_str, repr_str};
+use atm_common::py::repr_str;
+use atm_common::task::ListField;
 use atm_common::{Result, Task};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value};
@@ -36,8 +37,8 @@ pub(super) fn label_text(meta: &Value, label: &str) -> Option<String> {
         .map(String::from)
 }
 
-fn list(task: &Task, key: &str) -> Vec<Value> {
-    task.get(key)
+fn list(task: &Task, field: ListField) -> Vec<Value> {
+    task.stored_list(field)
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default()
@@ -52,40 +53,28 @@ fn move_one(
     assign: bool,
 ) -> (bool, bool) {
     let id = component.get("id").cloned().unwrap_or(Value::Null);
-    let labels = list(task, "labels");
+    let labels = list(task, ListField::Labels);
     let moved = label.is_some_and(|l| labels.iter().any(|x| x == l));
-    let mut current = list(task, "components");
-    let matched = assign
-        && !current.contains(&id)
-        && list(task, "files")
-            .iter()
-            .filter_map(Value::as_str)
-            .any(|f| matches(component, f));
+    let mut current = list(task, ListField::Components);
+    let matched = assign && !current.contains(&id) && task.files().any(|f| matches(component, f));
     if !(moved || matched) {
         return (false, false);
     }
     if moved {
         let kept: Vec<Value> = labels.into_iter().filter(|x| x.as_str() != label).collect();
-        if kept.is_empty() {
-            task.shift_remove("labels");
-        } else {
-            task.insert("labels".into(), Value::Array(kept));
-        }
+        task.set_list(ListField::Labels, kept);
+        task.drop_empty_list(ListField::Labels);
     }
     if !current.contains(&id) {
         current.push(id);
-        task.insert("components".into(), Value::Array(current));
+        task.set_list(ListField::Components, current);
     }
     (moved, true)
 }
 
 /// Whether a task of `tasks` has `label`.
 fn has_label(tasks: &[Task], label: &str) -> bool {
-    tasks.iter().any(|t| {
-        t.get("labels")
-            .and_then(Value::as_array)
-            .is_some_and(|l| l.iter().any(|x| x == label))
-    })
+    tasks.iter().any(|t| t.labels().any(|l| l == label))
 }
 
 /// On every task of both files: `label` (if given) becomes the component, and with `assign` a task whose files its
@@ -118,7 +107,7 @@ pub(super) fn move_and_assign(
         let mut n = 0;
         for task in tasks {
             if let (moved, true) = move_one(task, component, label, assign) {
-                let id = task.get("id").map(py_str).unwrap_or_default();
+                let id = task.id().unwrap_or_default().to_string();
                 if moved {
                     result.from_label.push(id);
                 } else {

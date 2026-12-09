@@ -436,7 +436,7 @@ fn an_injection_links_the_item_and_its_tasks_both_ways_and_is_final() {
     assert_eq!(injected["decided_by"], AGENT);
     for id in ["T-1", "T-2"] {
         assert_eq!(
-            p.store().get_task(id).unwrap().unwrap()["from"],
+            p.store().get_task(id).unwrap().unwrap().to_value()["from"],
             json!(["IN-1"]),
             "{id}"
         );
@@ -469,7 +469,7 @@ fn a_task_made_from_two_items_names_both() {
     inject(&mut p, "IN-1", &["T-1".into()], None).unwrap();
     inject(&mut p, "IN-2", &["T-1".into()], None).unwrap();
     assert_eq!(
-        p.store().get_task("T-1").unwrap().unwrap()["from"],
+        p.store().get_task("T-1").unwrap().unwrap().to_value()["from"],
         json!(["IN-1", "IN-2"])
     );
 }
@@ -498,6 +498,7 @@ fn an_injection_names_working_tasks_that_exist_and_at_least_one() {
             .get_task("T-1")
             .unwrap()
             .unwrap()
+            .to_value()
             .get("from")
             .is_none()
     );

@@ -111,7 +111,7 @@ pub fn drop_expired_claims(
         };
         // The lapse's transition is the machine's (ATM-712, docs/task-review-state-machine.md §3.3)
         if let Some(task) = task_at(document, &task_id)
-            && vocab.kind_of(task.get("status")) == Some(Kind::Active)
+            && task.kind(vocab) == Some(Kind::Active)
         {
             crate::lifecycle::lapse(task, vocab, &claim, now);
         }
@@ -158,7 +158,7 @@ pub fn own_lease_expired(
             && c.get("agent").and_then(Value::as_str) == agent
     })?;
     let task = document.task(task_id)?;
-    if vocab.kind_of(task.get("status")) != Some(Kind::Todo) {
+    if task.kind(vocab) != Some(Kind::Todo) {
         return None;
     }
     let until = claim
@@ -171,7 +171,7 @@ pub fn own_lease_expired(
         until
     };
     let idle = format!("{} min", minutes_text(lease_minutes(document)));
-    let kept = if task.get("commit").is_some_and(atm_common::py::truthy) {
+    let kept = if task.commit().is_some() {
         " Your commit is kept."
     } else {
         ""
@@ -220,11 +220,11 @@ pub fn completion_record(
 #[must_use]
 pub fn waiting_entry(here: &WorkLocation, task: &Task, now: i64) -> Value {
     json!({
-        "task": task.get("id"),
-        "status": task.get("status"),
-        "waiting_on": task.get("waiting_on"),
-        "questions": task.get("questions").and_then(Value::as_array).cloned().unwrap_or_default(),
-        "review_state": task.get("review_state"),
+        "task": task.id(),
+        "status": task.status(),
+        "waiting_on": task.waiting_on(),
+        "questions": task.questions().collect::<Vec<_>>(),
+        "review_state": task.review_state(),
         "worktree": here.worktree,
         "branch": here.branch,
         "at": format_iso(now),
@@ -262,9 +262,9 @@ mod tests {
         assert_eq!(expired.len(), 2);
         let expired = vec![expired[0].clone()];
         assert_eq!(claims.keys().collect::<Vec<_>>(), ["T-2"]);
-        assert_eq!(document.tasks()[0]["status"], json!("todo"));
+        assert_eq!(document.tasks()[0].status(), Some("todo"));
         assert_eq!(
-            document.tasks()[0]["notes"][0]["text"],
+            document.tasks()[0].notes().next().unwrap()["text"],
             json!("lease expired (a)")
         );
         let own = own_lease_expired(

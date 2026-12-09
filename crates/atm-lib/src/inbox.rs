@@ -105,10 +105,7 @@ fn with_task_states(project: &Project, mut item: Value) -> Result<Value> {
     let refs_of = |task: &Task| {
         [
             project.task_key(task),
-            task.get("id")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string(),
+            task.id().unwrap_or_default().to_string(),
         ]
     };
     let mut lookup = crate::foreign::Lookup::default();
@@ -122,24 +119,21 @@ fn with_task_states(project: &Project, mut item: Value) -> Result<Value> {
                 .map(|t| (*t, false))
                 .or_else(|| archive.iter().find(named).map(|t| (*t, true)));
             if let Some((task, archived)) = own {
-                let kind = match (archived, vocabulary.kind_of(task.get("status"))) {
+                let kind = match (archived, task.kind(vocabulary)) {
                     (true, Some(Kind::Skipped)) => Some(Kind::Skipped),
                     (true, _) => Some(Kind::Done),
                     (false, kind) => kind,
                 };
                 let mut state = json!({
                     "key": key, "found": true,
-                    "name": task.get("name").cloned().unwrap_or_else(|| json!("")),
-                    "status": task.get("status").cloned().unwrap_or(Value::Null),
+                    "name": task.name().unwrap_or_default(),
+                    "status": task.status(),
                     "kind": kind.map(Kind::as_str),
                     "archived": archived,
                 });
                 // Its sprint, when it is in one: the inbox page tells planned work from work not planned yet (ATM-798)
-                if let Some(sprint) = task
-                    .get("sprint")
-                    .filter(|s| s.as_str().is_some_and(|s| !s.is_empty()))
-                {
-                    state["sprint"] = sprint.clone();
+                if let Some(sprint) = task.sprint().filter(|s| !s.is_empty()) {
+                    state["sprint"] = json!(sprint);
                 }
                 return state;
             }
@@ -677,14 +671,7 @@ pub fn inject(
 }
 
 fn add_from(task: &mut Task, item: &str) {
-    let from = task.entry("from").or_insert_with(|| json!([]));
-    if !from.is_array() {
-        *from = json!([]);
-    }
-    let list = from.as_array_mut().expect("made a list just above");
-    if !list.iter().any(|v| v.as_str() == Some(item)) {
-        list.push(json!(item));
-    }
+    task.record_source(item);
 }
 
 /// Move the decided items (discarded or injected) decided more than `keep_days` ago (`meta.archive.keep_days`

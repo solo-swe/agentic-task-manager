@@ -57,15 +57,18 @@ pub struct RenamedTerm {
 }
 
 /// The tasks in `list` whose `field` is `from` get `to`; how many.
-fn rename_field(list: &mut [Task], field: &str, from: &str, to: &str) -> usize {
-    let mut n = 0;
-    for task in list {
-        if task.text(field) == Some(from) {
-            task.insert(field.into(), json!(to));
-            n += 1;
-        }
-    }
-    n
+fn rename_field(list: &mut [Task], field: VocabList, from: &str, to: &str) -> usize {
+    use atm_common::task::TextField;
+    list.iter_mut()
+        .filter_map(|task| {
+            match field {
+                VocabList::Status => task.rename_status(from, to),
+                VocabList::Type => task.rename(TextField::Type, from, to),
+                VocabList::Priority => task.rename(TextField::Priority, from, to),
+            }
+            .then_some(())
+        })
+        .count()
 }
 
 /// The list `list` as it is in effect, each entry an object (`id`, `label`, a status's `kind`): `meta`'s, else the
@@ -151,9 +154,8 @@ pub fn rename_term(
         if list == VocabList::Priority && vocab.default_priority == from {
             meta.insert("default_priority".into(), json!(to));
         }
-        let field = list.task_field();
         let (tasks, archived) =
-            crate::lookup::in_both(work, |list| rename_field(list, field, from, &to))?;
+            crate::lookup::in_both(work, |tasks| rename_field(tasks, list, from, &to))?;
         atm_common::Vocabulary::of_document(&work.document)?;
         Ok(RenamedTerm {
             from: from.to_string(),

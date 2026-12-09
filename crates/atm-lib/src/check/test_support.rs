@@ -1,7 +1,7 @@
 //! What the checks' tests share: a well-formed task to vary, and the project's vocabularies from a `meta`.
 
-use atm_common::{Task, Vocabulary};
-use serde_json::{Value, json};
+use atm_common::Vocabulary;
+use serde_json::{Map, Value, json};
 
 /// A well-formed task, with `fields` over it
 pub(super) fn task(id: &str, fields: &Value) -> Value {
@@ -13,8 +13,11 @@ pub(super) fn task(id: &str, fields: &Value) -> Value {
 }
 
 /// [`task`] as the object the checks take
-pub(super) fn task_object(id: &str, fields: &Value) -> Task {
-    Task::from_value(task(id, fields)).unwrap()
+pub(super) fn task_object(id: &str, fields: &Value) -> Map<String, Value> {
+    match task(id, fields) {
+        Value::Object(stored) => stored,
+        other => panic!("not an object: {other}"),
+    }
 }
 
 /// The vocabularies of a project with this `meta`

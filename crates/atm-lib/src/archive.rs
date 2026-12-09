@@ -57,7 +57,7 @@ fn tasks_of(document: &ProjectRecord) -> impl Iterator<Item = &Task> {
 }
 
 fn id_of(task: &Task) -> Value {
-    task.get("id").cloned().unwrap_or(Value::Null)
+    json!(task.id())
 }
 
 /// Tasks in both files keep their `tasks.json` copy (see the module's documentation). The dropped IDs.
@@ -116,7 +116,7 @@ fn plan_archive(
         }
         moving.retain(|t| {
             vocab
-                .find_sprint(t.get("sprint"))
+                .sprint_of(t)
                 .and_then(|s| s.get("id"))
                 .is_some_and(|id| chosen.contains(&py_str(id)))
         });

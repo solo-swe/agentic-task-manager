@@ -3,7 +3,7 @@
 //! backlog. Each write is one store change; a task's sprint changes only through `set_sprint`, which keeps its history.
 
 use atm_common::edits::{set_sprint, touch};
-use atm_common::py::{py_repr, py_str, repr_str, truthy};
+use atm_common::py::{py_repr, py_str, repr_str};
 use atm_common::sprint_names::generate_sprint_name;
 use atm_common::time::format_iso;
 use atm_common::vocabulary::{MAX_SPRINT_NAME, is_date};
@@ -74,12 +74,12 @@ fn sprint_overview(vocab: &Vocabulary, tasks: &[&Task], include_closed: bool) ->
                 if sprint_id(found) != id {
                     continue;
                 }
-                if let Some(kind) = vocab.kind_of(task.get("status"))
+                if let Some(kind) = task.kind(vocab)
                     && let Some(at) = Kind::ALL.iter().position(|k| *k == kind)
                 {
                     counts[at] += 1;
                 }
-                if task.get("sprint_review").and_then(Value::as_str) == Some("pending") {
+                if task.awaits_sprint_review() {
                     pending += 1;
                 }
             }
@@ -108,12 +108,9 @@ fn taken_names(document: &ProjectRecord, archived: &[Task]) -> Vec<String> {
         .filter_map(|s| id_of(s).map(String::from))
         .collect();
     for task in document.tasks().iter().chain(archived) {
-        names.extend(task.get("sprint").and_then(Value::as_str).map(String::from));
+        names.extend(task.sprint().map(String::from));
         names.extend(
-            task.get("sprint_history")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
+            task.sprint_history()
                 .filter_map(|e| e.get("sprint").and_then(Value::as_str).map(String::from)),
         );
     }
@@ -157,8 +154,7 @@ fn apply_fields(
 
 /// Whether a task is in no sprint; a finished one only with `finished`.
 fn in_backlog(vocab: &Vocabulary, task: &Task, finished: bool) -> bool {
-    !task.get("sprint").is_some_and(truthy)
-        && (finished || !is_finished(vocab.kind_of(task.get("status"))))
+    task.sprint().is_none_or(str::is_empty) && (finished || !task.is_finished(vocab))
 }
 
 /// The sprints with their counts, the backlog's size, and whether the project has sprints at all.
@@ -385,24 +381,7 @@ pub struct SprintRename {
 
 /// A task's sprint and its history entries named `from` take the name `to`; whether any did.
 fn rename_in_task(task: &mut Task, from: &str, to: &str) -> bool {
-    let same = |v: &Value| {
-        v.as_str()
-            .is_some_and(|s| s.to_lowercase() == from.to_lowercase())
-    };
-    let mut changed = false;
-    if task.get("sprint").is_some_and(same) {
-        task.insert("sprint".into(), json!(to));
-        changed = true;
-    }
-    if let Some(history) = task.get_mut("sprint_history").and_then(Value::as_array_mut) {
-        for entry in history.iter_mut().filter_map(Value::as_object_mut) {
-            if entry.get("sprint").is_some_and(same) {
-                entry.insert("sprint".into(), json!(to));
-                changed = true;
-            }
-        }
-    }
-    changed
+    task.rename_sprint(from, to)
 }
 
 /// `atm sprint rename` (T-496): a sprint's name, in any state; every task that names it (in tasks.json and the
@@ -523,18 +502,13 @@ pub fn start_sprint(project: &mut Project, name: &str) -> Result<Value> {
 
 /// Whether the task is in the sprint (names compare case-insensitively).
 fn in_sprint(task: &Task, id: &str) -> bool {
-    task.get("sprint")
-        .and_then(Value::as_str)
+    task.sprint()
         .is_some_and(|s| s.to_lowercase() == id.to_lowercase())
 }
 
 /// The task's history entries for the sprint.
 fn history_in<'t>(task: &'t Task, id: &str) -> Vec<&'t Map<String, Value>> {
-    task.get("sprint_history")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_object)
+    task.sprint_history()
         .filter(|e| {
             e.get("sprint")
                 .and_then(Value::as_str)
@@ -576,12 +550,7 @@ pub struct SprintClosure {
 fn task_ids_of(tasks: &[usize], document: &ProjectRecord) -> Vec<String> {
     tasks
         .iter()
-        .map(|i| {
-            document.tasks()[*i]
-                .get("id")
-                .map(py_str)
-                .unwrap_or_default()
-        })
+        .map(|i| document.tasks()[*i].id().unwrap_or_default().to_string())
         .collect()
 }
 
@@ -640,7 +609,7 @@ pub fn close_sprint(
             return Err(invalid(format!("the sprint {} is already closed", repr_str(&id))));
         }
         let document = &work.document;
-        let kind = |t: &Task| vocab.kind_of(t.get("status"));
+        let kind = |t: &Task| t.kind(&vocab);
         let own = indices_in_sprint(document, &id);
         let own_archived: Vec<&Task> = archived.iter().filter(|t| in_sprint(t, &id)).collect();
         let task = |i: &usize| &document.tasks()[*i];
@@ -662,7 +631,7 @@ pub fn close_sprint(
         let pending: Vec<usize> = own
             .iter()
             .copied()
-            .filter(|i| task(i).get("sprint_review").and_then(Value::as_str) == Some("pending"))
+            .filter(|i| task(i).awaits_sprint_review())
             .collect();
         if !pending.is_empty() && !reviewed {
             let n = pending.len();
@@ -690,14 +659,14 @@ pub fn close_sprint(
             .map(task)
             .chain(own_archived.iter().copied())
             .filter(|t| kind(t) == Some(Kind::Done))
-            .map(|t| t.get("id").map(py_str).unwrap_or_default())
+            .map(|t| t.id().unwrap_or_default().to_string())
             .collect();
         let added: Vec<String> = own
             .iter()
             .map(task)
             .chain(own_archived.iter().copied())
             .filter(|t| added_mid_sprint(t, &sprint))
-            .map(|t| t.get("id").map(py_str).unwrap_or_default())
+            .map(|t| t.id().unwrap_or_default().to_string())
             .collect();
         report.insert("done".into(), json!(done));
         report.insert("carried".into(), json!(task_ids_of(&unfinished, document)));
@@ -738,7 +707,7 @@ pub fn close_sprint(
         }
         for i in &pending {
             let task = &mut work.tasks()[*i];
-            task.insert("sprint_review".into(), json!("reviewed"));
+            task.pass_sprint_review();
             touch(task, actor.as_deref(), &stamp);
         }
         // The new sprint, if any, came after the closing one: its position didn't change
@@ -790,7 +759,7 @@ pub fn delete_sprint(
         let id = sprint_id(&sprint);
         let state = sprint.get("state").and_then(Value::as_str).unwrap_or("planned").to_string();
         let document = &work.document;
-        let kind = |t: &Task| vocab.kind_of(t.get("status"));
+        let kind = |t: &Task| t.kind(&vocab);
         let task = |i: &usize| &document.tasks()[*i];
         let own = indices_in_sprint(document, &id);
         let claimed: Vec<usize> = own
@@ -811,7 +780,7 @@ pub fn delete_sprint(
         // Its history: tasks that finished in it (archived ones too), or were in it and moved on
         let mut history: Vec<String> =
             task_ids_of(&own.iter().copied().filter(|i| !unfinished.contains(i)).collect::<Vec<_>>(), document);
-        let id_text = |t: &Task| t.get("id").map_or_else(|| "None".into(), py_str);
+        let id_text = |t: &Task| t.id().map_or_else(|| "None".into(), String::from);
         history.extend(archived.iter().filter(|t| in_sprint(t, &id)).map(id_text));
         let all = document.tasks().iter().chain(&archived);
         history.extend(
@@ -879,7 +848,7 @@ fn move_target(vocab: &Vocabulary, task: &Task, to: &str) -> Result<Option<Strin
                 .ok_or_else(|| {
                     invalid(format!(
                         "{}: no planned sprint after {}; add one with atm sprint add [\"<name>\"]",
-                        task.get("id").map(py_str).unwrap_or_default(),
+                        task.id().unwrap_or_default(),
                         current.map_or_else(|| "the active one".to_string(), sprint_id)
                     ))
                 })
@@ -913,7 +882,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
         for task_id in ids {
             let at = crate::lookup::task_at(work, task_id)?;
             let task = work.document.tasks()[at].clone();
-            let kind = vocab.kind_of(task.get("status"));
+            let kind = task.kind(&vocab);
             if worked_on(&task, kind, &work.claims_store, now) {
                 return Err(invalid(format!(
                     "{task_id} is in progress (claimed): it stays where the work is happening"
@@ -922,7 +891,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
             if let Some(Kind::Done | Kind::Skipped) = kind {
                 return Err(invalid(format!(
                     "{task_id} is {}: finished work stays in the sprint it was done in",
-                    atm_common::py::py_str_opt(task.get("status"))
+                    task.status().unwrap_or("None")
                 )));
             }
             plans.push((at, move_target(&vocab, &task, to)?));
@@ -930,10 +899,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
         Ok(plans
             .into_iter()
             .map(|(at, target)| {
-                let before = work.document.tasks()[at]
-                    .get("sprint")
-                    .cloned()
-                    .unwrap_or(Value::Null);
+                let before = json!(work.document.tasks()[at].sprint());
                 move_task(
                     &mut work.document,
                     at,
@@ -942,10 +908,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
                     &stamp,
                     false,
                 );
-                let id = work.document.tasks()[at]
-                    .get("id")
-                    .cloned()
-                    .unwrap_or(Value::Null);
+                let id = json!(work.document.tasks()[at].id());
                 json!({"id": id, "from": before, "to": target})
             })
             .collect())

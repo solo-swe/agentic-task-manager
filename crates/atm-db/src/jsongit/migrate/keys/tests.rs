@@ -142,7 +142,7 @@ fn every_old_id_still_finds_its_task() {
     ] {
         let found = resolve(&document, &archived, old).unwrap();
         assert_eq!(
-            (found.task["number"].as_u64(), found.via),
+            (found.task.number(), found.via),
             (Some(number), via),
             "{old}"
         );

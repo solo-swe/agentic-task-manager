@@ -21,7 +21,7 @@ fn noted_project() -> Project {
 #[test]
 fn a_note_goes_on_any_task_as_the_projects_actor() {
     let mut p = noted_project();
-    let t = add_task_note(&mut p, "T-1", "hello").unwrap();
+    let t = add_task_note(&mut p, "T-1", "hello").unwrap().to_value();
     assert_eq!(t["notes"][0]["text"], json!("hello"));
     assert_eq!(t["notes"][0]["by"], json!("claude:a"));
     assert_eq!(t["updated_at"], json!("2026-05-01T08:00:00Z"));

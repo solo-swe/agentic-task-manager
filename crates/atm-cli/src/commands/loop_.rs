@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use atm_common::py::{py_str, py_str_opt, truthy};
+use atm_common::py::py_str_opt;
 use atm_common::{Error, Result};
 use atm_lib::Project;
 use atm_lib::actor::agent_identity;
@@ -137,17 +137,14 @@ fn next(args: NextArgs, ctx: Context, cwd: &Path) -> Result<u8> {
         } else {
             "Next"
         };
-        let where_ = task
-            .get("sprint")
-            .filter(|s| truthy(s))
-            .map_or_else(|| "backlog".to_string(), py_str);
+        let where_ = task.sprint().filter(|s| !s.is_empty()).unwrap_or("backlog");
         super::say(
             cwd,
             &format!(
                 "{verb}: {} {} ({where_}, {})",
-                py_str_opt(task.get("id")),
-                task.get("name").map_or_else(String::new, py_str),
-                py_str_opt(task.get("type"))
+                task.id().unwrap_or("None"),
+                task.name().unwrap_or_default(),
+                task.task_type().unwrap_or("None")
             ),
         );
     } else {

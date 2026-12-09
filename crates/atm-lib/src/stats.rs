@@ -54,16 +54,21 @@ pub(crate) struct Item {
     pub spans: Vec<(i64, i64, Option<String>)>,
 }
 
+/// A time written on a task (ISO 8601), in ms.
+pub(crate) fn ms(at: Option<&str>) -> Option<i64> {
+    at.and_then(atm_common::time::parse_iso).map(|s| s * 1000)
+}
+
 impl Item {
     fn of(view: &Value, vocab: &Vocabulary, now: i64) -> Option<Self> {
         let task = Task::from_value(view.get("task")?.clone())?;
         let derived = view.get("derived");
         let text = |key: &str| derived.and_then(|d| d.get(key)).and_then(Value::as_str);
-        let id = task.get("id").and_then(Value::as_str)?.to_string();
+        let id = task.id()?.to_string();
         let work = crate::work::work_of(vocab, &task, now / 1000);
         Some(Self {
-            key: task.get("key").and_then(Value::as_str).map(String::from),
-            kind: vocab.kind_of(task.get("status")),
+            key: task.key().map(String::from),
+            kind: task.kind(vocab),
             sprint: text("sprint").map(String::from),
             agent_work: derived
                 .and_then(|d| d.get("agent_work"))
@@ -74,7 +79,7 @@ impl Item {
                 .and_then(|w| w.get("on"))
                 .and_then(Value::as_str)
                 .map(String::from),
-            with_user: task.get("with").and_then(Value::as_str) == Some("user"),
+            with_user: task.is_with_user(),
             archived: derived
                 .and_then(|d| d.get("archived"))
                 .and_then(Value::as_bool)
@@ -92,19 +97,9 @@ impl Item {
         })
     }
 
-    /// A time field of the task, in ms.
-    pub fn time(&self, field: &str) -> Option<i64> {
-        self.task
-            .get(field)
-            .and_then(Value::as_str)
-            .and_then(atm_common::time::parse_iso)
-            .map(|s| s * 1000)
-    }
-
     /// When a done task was finished: `completed_at`, or `updated_at` in files from before it.
     pub fn completed_at(&self) -> Option<i64> {
-        self.time("completed_at")
-            .or_else(|| self.time("updated_at"))
+        ms(self.task.completed_at()).or_else(|| ms(self.task.updated_at()))
     }
 
     /// Its work in minutes; none when it holds none.
@@ -116,7 +111,7 @@ impl Item {
 
     /// Who started it: `started_by`, or `agent` in files from before v4.
     pub fn started_by(&self) -> Option<&str> {
-        atm_common::started_by(&self.task).and_then(Value::as_str)
+        self.task.worker()
     }
 
     fn named(&self, slice: &BTreeSet<String>) -> bool {
@@ -180,13 +175,21 @@ pub fn overview(project: &Project, now: i64) -> Result<Value> {
     // Scope by creation (a task without its time counts from the first time known), less what was done by then
     let earliest = all
         .iter()
-        .flat_map(|i| ["created_at", "updated_at", "started_at", "completed_at"].map(|f| i.time(f)))
-        .flatten()
+        .flat_map(|i| {
+            let task = &i.task;
+            [
+                task.created_at(),
+                task.updated_at(),
+                task.started_at(),
+                task.completed_at(),
+            ]
+        })
+        .filter_map(|at| ms(at))
         .min();
     let burndown: Vec<Value> = earliest.map_or_else(Vec::new, |first| {
         let created: Vec<i64> = counted
             .iter()
-            .map(|i| i.time("created_at").unwrap_or(first))
+            .map(|i| ms(i.task.created_at()).unwrap_or(first))
             .collect();
         (first.div_euclid(DAY_MS)..=now.div_euclid(DAY_MS))
             .map(|day| {

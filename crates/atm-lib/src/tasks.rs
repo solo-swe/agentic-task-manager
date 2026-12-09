@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 
-use atm_common::py::truthy;
 use atm_common::{Error, Result, Task, TaskId, Vocabulary};
 use serde_json::Value;
 
@@ -46,8 +45,6 @@ use atm_common::task_id as id_of;
 pub struct Backlinks<'a> {
     required: HashMap<&'a str, Vec<(usize, &'a str)>>,
     related: HashMap<&'a str, Vec<(usize, &'a str)>>,
-    /// A `related` written as a text, as Python's `in` reads it: any id inside it
-    related_text: Vec<(usize, &'a str, &'a str)>,
     duplicated: HashMap<&'a str, Vec<(usize, &'a str)>>,
 }
 
@@ -58,30 +55,17 @@ impl<'a> Backlinks<'a> {
         let mut links = Backlinks {
             required: HashMap::new(),
             related: HashMap::new(),
-            related_text: Vec::new(),
             duplicated: HashMap::new(),
         };
         for (at, t) in tasks.iter().enumerate() {
             let Some(id) = id_of(t) else { continue };
-            let strings = |key: &str| {
-                t.get(key)
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-            };
-            for dependency in strings("dependencies") {
+            for dependency in t.dependencies() {
                 links.required.entry(dependency).or_default().push((at, id));
             }
-            match t.get("related") {
-                Some(Value::String(text)) => links.related_text.push((at, id, text)),
-                _ => {
-                    for related in strings("related") {
-                        links.related.entry(related).or_default().push((at, id));
-                    }
-                }
+            for related in t.related() {
+                links.related.entry(related).or_default().push((at, id));
             }
-            if let Some(original) = t.get("duplicate_of").and_then(Value::as_str) {
+            if let Some(original) = t.duplicate_of() {
                 links.duplicated.entry(original).or_default().push((at, id));
             }
         }
@@ -109,23 +93,12 @@ impl<'a> Backlinks<'a> {
         let Some(id) = id_of(task) else {
             return Vec::new();
         };
-        let own: Vec<&str> = task
-            .get("related")
-            .and_then(Value::as_array)
+        let own: Vec<&str> = task.related().collect();
+        self.related
+            .get(id)
             .into_iter()
             .flatten()
-            .filter_map(Value::as_str)
-            .collect();
-        let mut found: Vec<(usize, &str)> = self.related.get(id).cloned().unwrap_or_default();
-        found.extend(
-            self.related_text
-                .iter()
-                .filter(|(_, _, text)| text.contains(id))
-                .map(|(at, from, _)| (*at, *from)),
-        );
-        found.sort_by_key(|(at, _)| *at);
-        found
-            .into_iter()
+            .copied()
             .filter(|(_, from)| *from != id && !own.contains(from))
             .map(|(_, from)| from.to_string())
             .collect()
@@ -151,24 +124,18 @@ pub fn view_task(
     vocab: &Vocabulary,
 ) -> Result<TaskView> {
     let mut dependencies = Vec::new();
-    for d in task
-        .get("dependencies")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-    {
+    for d in task.dependencies() {
         // The last task with the ID, as a dict of the tasks by ID has it
         let dependency = if let Some(live) = tasks.iter().rev().find(|t| id_of(t) == Some(d)) {
             Dependency {
                 id: d.into(),
-                status: live.get("status").cloned(),
+                status: live.status().map(Value::from),
                 archived: false,
             }
         } else if let Some(old) = archived(d)?.filter(|t| !t.is_empty()) {
             Dependency {
                 id: d.into(),
-                status: old.get("status").cloned(),
+                status: old.status().map(Value::from),
                 archived: true,
             }
         } else if let Some((_, status)) = atm_common::rules::is_foreign_reference(d)
@@ -190,15 +157,7 @@ pub fn view_task(
         };
         dependencies.push(dependency);
     }
-    let own: Vec<String> = task
-        .get("related")
-        .filter(|r| truthy(r))
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(String::from)
-        .collect();
+    let own: Vec<String> = task.related().map(String::from).collect();
     // The links pointing at it: the one rule the tasks route serves too (ATM-719)
     let links = Backlinks::of(tasks);
     let others = links.related_by(task);
@@ -207,7 +166,7 @@ pub fn view_task(
         task: task.clone(),
         archived: is_archived,
         priority: vocab.priority_of(task),
-        started_by: atm_common::started_by(task).cloned(),
+        started_by: task.worker().map(Value::from),
         dependencies,
         related: own.into_iter().chain(others).collect(),
         duplicated_by,

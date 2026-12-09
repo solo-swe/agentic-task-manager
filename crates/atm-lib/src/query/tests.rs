@@ -16,7 +16,12 @@ fn project_with(meta: Value, tasks: Value, archive: Value) -> Project {
         other => panic!("not a list: {other}"),
     };
     Project::new(Box::new(
-        MemoryStore::new(list(tasks), list(archive), task(meta).fields()).unwrap(),
+        MemoryStore::new(
+            list(tasks),
+            list(archive),
+            &serde_json::from_value(meta).expect("settings"),
+        )
+        .unwrap(),
     ))
 }
 
@@ -28,7 +33,7 @@ fn ids(p: &Project, filters: &Filters) -> Vec<String> {
     list_matching(p, filters)
         .unwrap()
         .iter()
-        .map(|t| t["id"].as_str().unwrap().to_string())
+        .map(|t| t.id().unwrap().to_string())
         .collect()
 }
 
@@ -159,8 +164,8 @@ fn the_views_carry_each_tasks_backlinks_resolution_and_a_closed_sprint() {
         |id: &str| views.iter().find(|v| v["task"]["id"] == id).unwrap()["derived"].clone();
     let one = derived("T-1");
     assert_eq!(one["required_by"], json!(["T-2", "T-4"]));
-    // Its own related (T-3) isn't listed again; one written as a text names it too
-    assert_eq!(one["related_by"], json!(["T-2", "T-4"]));
+    // Its own related (T-3) isn't listed again; one written as a text is no list, and names nothing
+    assert_eq!(one["related_by"], json!(["T-2"]));
     assert_eq!(one["duplicated_by"], json!(["T-3"]));
     assert_eq!(one["in_closed_sprint"], json!(true));
     assert!(one.get("resolution").is_none());
@@ -263,17 +268,17 @@ fn an_unknown_sprint_in_a_project_without_sprints_says_there_are_none() {
 }
 
 #[test]
-fn labels_given_as_a_text_are_its_characters() {
+fn labels_given_as_a_text_are_no_labels() {
     let p = project(json!([
         {"id": "T-1", "labels": "ab"},
         {"id": "T-2", "labels": null},
         {"id": "T-3", "labels": ["a"]}
     ]));
+    assert_eq!(ids(&p, &filters(|f| f.label = vec!["a".into()])), ["T-3"]);
     assert_eq!(
-        ids(&p, &filters(|f| f.label = vec!["a".into()])),
-        ["T-1", "T-3"]
+        ids(&p, &filters(|f| f.label = vec!["ab".into()])),
+        Vec::<String>::new()
     );
-    assert_eq!(ids(&p, &filters(|f| f.label = vec!["b".into()])), ["T-1"]);
 }
 
 #[test]

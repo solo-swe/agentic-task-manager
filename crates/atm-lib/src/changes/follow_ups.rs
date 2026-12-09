@@ -20,10 +20,9 @@ pub(super) fn newly_ready(
 ) -> Result<Vec<String>> {
     let mut ready = Vec::new();
     for t in tasks {
-        let waits =
-            atm_common::rules::contains(t.get("dependencies").filter(|d| d.is_array()), task_id);
+        let waits = t.dependencies().any(|d| d == task_id);
         if waits
-            && vocab.kind_of(t.get("status")) == Some(Kind::Todo)
+            && t.kind(vocab) == Some(Kind::Todo)
             && unfinished_dependencies(vocab, tasks, t, archived)?.is_empty()
             && let Some(id) = id_of(t)
         {

@@ -24,16 +24,10 @@ pub(super) fn actors(items: &[&Item], now: i64) -> Value {
     let mut sessions: HashSet<String> = HashSet::new();
     let (mut by_agents, mut completed) = (0usize, 0usize);
     let mut agent_work: Vec<&Item> = Vec::new();
-    let text = |item: &Item, field: &str| {
-        item.task
-            .get(field)
-            .and_then(Value::as_str)
-            .map(String::from)
-    };
     for item in items {
         let starter = item.started_by().map(String::from);
-        let created_by = text(item, "created_by");
-        let completed_by = text(item, "completed_by");
+        let created_by = item.task.created_by().map(String::from);
+        let completed_by = item.task.completed_by().map(String::from);
         if let Some(by) = created_by.as_ref().filter(|b| !is_agent(Some(b))) {
             people.entry(by.clone()).or_default().created += 1;
         }
@@ -46,7 +40,7 @@ pub(super) fn actors(items: &[&Item], now: i64) -> Value {
                 sessions.insert(by.clone());
                 true
             }
-            None => item.time("started_at").is_some(),
+            None => super::ms(item.task.started_at()).is_some(),
         };
         if agent_started {
             by_agents += 1;

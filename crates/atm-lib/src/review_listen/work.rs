@@ -2,7 +2,7 @@
 
 use super::{
     Chain, Comment, HashMap, Kind, Path, PathBuf, Project, Review, ReviewHeader, ReviewStore,
-    Status, Value, reviews,
+    Status, reviews,
 };
 
 /// What the agent works on, as atm's records have it now.
@@ -18,13 +18,7 @@ pub(super) struct Work {
 }
 
 pub(super) fn declared_files(task: &atm_common::Task) -> Vec<String> {
-    task.get("files")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(String::from)
-        .collect()
+    task.files().map(String::from).collect()
 }
 
 /// The files each commit changed, as git said once (ATM-708): a commit never changes, and asking git again for every
@@ -54,18 +48,18 @@ pub(super) fn work_of(project: &Project, me: &str) -> Work {
         .unwrap_or_default();
     let mut learned = false;
     for task in project.store().list_tasks().unwrap_or_default() {
-        let by = |field: &str| task.get(field).and_then(Value::as_str) == Some(me);
+        let started = task.started_by() == Some(me);
         // As a review names it: its key, never with the `~` people read (ATM-594)
         let key = project.task_key(task);
-        if !(by("started_by") || by("completed_by")) {
+        if !(started || task.completed_by() == Some(me)) {
             work.others.push((key, declared_files(task)));
             continue;
         }
-        if vocab.kind_of(task.get("status")) == Some(Kind::Active) && by("started_by") {
+        if task.kind(vocab) == Some(Kind::Active) && started {
             work.held = Some(key.clone());
         }
         let mut files = declared_files(task);
-        let commit = task.get("commit").and_then(Value::as_str);
+        let commit = task.commit();
         if let Some(changed) = commit.and_then(|c| known.get(c)) {
             files.extend(changed.iter().cloned());
         } else if let (Some(vcs), Some(commit)) = (&vcs, commit)

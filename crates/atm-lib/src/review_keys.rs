@@ -40,7 +40,7 @@ pub fn task_of(
     }
     let moved: Vec<String> = keys::alias_holders(document, &archive, key)
         .iter()
-        .filter_map(|t| t.get("id").and_then(Value::as_str))
+        .filter_map(|t| t.id())
         .filter(|other| *other != id)
         .map(str::to_string)
         .collect();
@@ -94,7 +94,7 @@ fn holder_then(
         let stored: Value = serde_json::from_slice(&vcs.blob_bytes(&blob).ok()?).ok()?;
         let document = atm_common::ProjectRecord::from_value(stored)?;
         let found = keys::resolve::<Task>(&document, &[], key).ok()?;
-        found.task.get("id")?.as_str().map(str::to_string)
+        found.task.id().map(str::to_string)
     })
 }
 
