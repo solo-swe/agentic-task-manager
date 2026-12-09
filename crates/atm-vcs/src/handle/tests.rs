@@ -1,0 +1,69 @@
+//! Git as the version-control interface: each question asked through [`Vcs`] reaches git's own answer, here a git
+//! that can't answer anything, so each says what it says when git can't (none, false, or an error).
+
+use std::path::Path;
+use std::sync::Arc;
+
+use super::Vcs;
+use crate::Rev;
+use crate::git::test_support::{ScriptedGit, vcs};
+
+#[test]
+fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
+    let git = Arc::new(ScriptedGit::new());
+    let handle = Vcs::from(vcs(&git));
+    let rev = Rev::new("main").unwrap();
+    let names = ["a.md".to_string()];
+    assert!(format!("{handle:?}").starts_with("GitVcs"));
+    assert!(!handle.in_repository());
+    assert_eq!(handle.shown_folder(), None);
+    assert!(handle.submodule_at("lib").is_none());
+    assert_eq!(handle.submodule_containing(Path::new("/repo/lib")), None);
+    assert!(handle.in_submodule("lib/a.md").is_none());
+    assert_eq!(handle.submodule_of("a.md"), None);
+    assert_eq!(handle.file_stamp("a.md"), None);
+    assert!(handle.read_file("a.md").is_err());
+    assert_eq!(handle.read_file_start("a.md", 8), None);
+    assert!(
+        !handle.ignored("a.md"),
+        "outside a repository nothing is ignored"
+    );
+    assert!(
+        handle.any_not_ignored(&names),
+        "outside a repository every file counts"
+    );
+    assert_eq!(handle.tracked("a.md"), None);
+    assert_eq!(handle.working_state(), None);
+    assert_eq!(handle.listed_files(), None);
+    assert!(handle.paths(&names, None).is_err());
+    assert!(handle.changes_under(&["build".into()], None).is_err());
+    assert!(handle.commit(&names, "m").is_err());
+    assert_eq!(handle.remote_url(), None);
+    assert_eq!(handle.head(), None);
+    assert_eq!(handle.resolve(&rev), None);
+    assert_eq!(handle.resolve_tree(&rev), None);
+    assert!(!handle.in_history(&rev));
+    assert!(handle.message(&rev).is_err());
+    assert!(handle.commits_between(&rev, &rev).is_err());
+    assert_eq!(handle.first_commit_adding("a.md"), None);
+    assert_eq!(handle.blob_in(&rev, "a.md"), None);
+    assert!(handle.blob_bytes(&rev).is_err());
+    assert_eq!(handle.gitlink_in(&rev, "lib"), None);
+    assert!(handle.diff_range(&rev, &rev, &[]).is_err());
+    assert!(handle.diff_working(&rev, &[]).is_err());
+    assert!(handle.diff_files(&names).is_err());
+    assert!(handle.diff_between(&rev, &rev, &names, &[]).is_err());
+    assert!(handle.diff_trees(&rev, &rev, &names).is_err());
+    assert!(handle.empty_tree().is_err());
+    assert!(handle.tree_of(&rev).is_err());
+    assert!(handle.tree_after(None, "", &[]).is_err());
+    assert_eq!(handle.file_in(&rev, "a.md"), None);
+    assert!(!git.asked_args().is_empty(), "each went to git");
+}
+
+#[test]
+fn git_at_a_folder_is_a_version_control_of_its_own() {
+    let handle = Vcs::git(Path::new("/nowhere"));
+    let shared = handle.clone();
+    assert!(format!("{shared:?}").contains("/nowhere"));
+}

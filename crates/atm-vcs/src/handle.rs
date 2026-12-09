@@ -224,3 +224,6 @@ impl VersionControl for GitVcs {
         GitVcs::file_in(self, tree, path)
     }
 }
+
+#[cfg(test)]
+mod tests;

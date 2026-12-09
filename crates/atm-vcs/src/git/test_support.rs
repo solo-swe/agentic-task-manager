@@ -15,12 +15,21 @@ pub(crate) struct AskedCommand {
     pub(crate) input: Option<Vec<u8>>,
 }
 
-/// git answering each scripted command (by its arguments, the first that matches); a command not scripted fails as
-/// git not starting would, so a test sees what it didn't expect.
+/// git answering each scripted command (by its arguments, or their start for a command named by the time, the first
+/// that matches); a command not scripted fails as git not starting would, so a test sees what it didn't expect.
 #[derive(Debug, Default)]
 pub(crate) struct ScriptedGit {
-    script: Vec<(Vec<String>, GitAnswer)>,
+    script: Vec<(Vec<String>, Match, GitAnswer)>,
     asked: Mutex<Vec<AskedCommand>>,
+}
+
+/// How a scripted command is matched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Match {
+    /// By all its arguments.
+    Whole,
+    /// By its first arguments.
+    Start,
 }
 
 impl ScriptedGit {
@@ -58,8 +67,26 @@ impl ScriptedGit {
     /// The same, `args` answered with `answer`.
     #[must_use]
     pub(crate) fn answers_with(mut self, args: &[&str], answer: GitAnswer) -> Self {
-        self.script
-            .push((args.iter().map(|a| (*a).to_string()).collect(), answer));
+        self.script.push((
+            args.iter().map(|a| (*a).to_string()).collect(),
+            Match::Whole,
+            answer,
+        ));
+        self
+    }
+
+    /// The same, any command starting with `args` answered with `stdout`, succeeding.
+    #[must_use]
+    pub(crate) fn answers_starting(mut self, args: &[&str], stdout: &str) -> Self {
+        self.script.push((
+            args.iter().map(|a| (*a).to_string()).collect(),
+            Match::Start,
+            GitAnswer {
+                code: Some(0),
+                stdout: stdout.as_bytes().to_vec(),
+                stderr: Vec::new(),
+            },
+        ));
         self
     }
 
@@ -90,8 +117,11 @@ impl GitCommands for ScriptedGit {
         });
         self.script
             .iter()
-            .find(|(scripted, _)| *scripted == args)
-            .map(|(_, answer)| answer.clone())
+            .find(|(scripted, by, _)| match by {
+                Match::Whole => *scripted == args,
+                Match::Start => args.starts_with(scripted),
+            })
+            .map(|(_, _, answer)| answer.clone())
     }
 }
 

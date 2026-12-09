@@ -1,4 +1,6 @@
-//! The paths and pathspecs git is given, worked out without git.
+//! The paths and pathspecs git is given, worked out without git; the diffs asked of a scripted git (`scripted`).
+
+mod scripted;
 
 use super::{pathspec, plain};
 use std::path::Path;
