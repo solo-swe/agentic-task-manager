@@ -150,11 +150,7 @@ pub fn of(vocab: &Vocabulary, task: &Task, context: Context<'_>) -> Answer {
 #[must_use]
 pub fn in_active_scope(vocab: &Vocabulary, task: &Task) -> bool {
     let active = vocab.active_sprint();
-    active.is_none_or(|a| {
-        vocab
-            .sprint_of(task)
-            .is_some_and(|s| s.get("id") == a.get("id"))
-    })
+    active.is_none_or(|a| vocab.sprint_of(task).is_some_and(|s| s.id() == a.id()))
 }
 
 /// The code review `task` waits on, as `{id, ref, status}`: of its linked reviews (`code_reviews`, oldest first), the

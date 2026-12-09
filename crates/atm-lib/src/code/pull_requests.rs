@@ -2,7 +2,7 @@
 //! SR-3.7): tasks are In PR, then Merged, and a planned release is released once all its tasks are merged.
 
 use atm_common::edits::touch;
-use atm_common::py::{py_str, repr_str};
+use atm_common::py::repr_str;
 use atm_common::repository::web_address;
 use atm_common::time::parse_iso;
 use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
@@ -68,7 +68,7 @@ fn release_with_merge(
 ) -> Result<(Vec<String>, Map<String, Value>)> {
     let vocab = Vocabulary::of_document(document)?;
     let tasks: Vec<Task> = document.tasks().to_vec();
-    let touched: Vec<Value> = merged
+    let touched: Vec<&str> = merged
         .iter()
         .filter_map(|i| vocab.effective_release(&tasks[*i]))
         .collect();
@@ -92,7 +92,12 @@ fn release_with_merge(
         return Ok((released, pending));
     };
     for release in entries.iter_mut().filter_map(Value::as_object_mut) {
-        let Some(id) = release.get("id").cloned().filter(|id| touched.contains(id)) else {
+        let Some(id) = release
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| touched.contains(id))
+            .map(String::from)
+        else {
             continue;
         };
         if release
@@ -105,7 +110,7 @@ fn release_with_merge(
         }
         let mine: Vec<&Task> = tasks
             .iter()
-            .filter(|t| vocab.effective_release(t).as_ref() == Some(&id))
+            .filter(|t| vocab.effective_release(t) == Some(id.as_str()))
             .filter(|t| t.kind(&vocab) != Some(Kind::Skipped))
             .collect();
         let waiting: Vec<Value> = mine
@@ -114,7 +119,7 @@ fn release_with_merge(
             .map(|t| json!(t.id()))
             .collect();
         if !waiting.is_empty() {
-            pending.insert(py_str(&id), Value::Array(waiting));
+            pending.insert(id, Value::Array(waiting));
             continue;
         }
         // Released when its last task was merged: this merge, or a later one recorded before it
@@ -132,7 +137,7 @@ fn release_with_merge(
         }
         release.insert("pr".into(), Value::Object(record));
         release.insert("released_at".into(), json!(last));
-        released.push(py_str(&id));
+        released.push(id);
     }
     Ok((released, pending))
 }

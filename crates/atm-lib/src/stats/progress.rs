@@ -57,11 +57,7 @@ pub(super) fn progress(items: &[&Item], vocab: &Vocabulary) -> Value {
     };
     let mut statuses: Vec<(String, usize)> = by_status.into_iter().collect();
     statuses.sort_by(|a, b| rank(&a.0).cmp(&rank(&b.0)).then_with(|| a.0.cmp(&b.0)));
-    let sprint_ids: Vec<String> = vocab
-        .sprints
-        .iter()
-        .filter_map(|s| s.get("id").and_then(Value::as_str).map(String::from))
-        .collect();
+    let sprint_ids: Vec<String> = vocab.sprints.iter().map(|s| s.id().to_string()).collect();
     let mut by_sprint: Vec<Value> = sprint_ids
         .iter()
         .filter_map(|id| {

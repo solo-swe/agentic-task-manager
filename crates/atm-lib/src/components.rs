@@ -77,14 +77,13 @@ pub fn list_components(project: &Project) -> Result<Vec<Value>> {
         .components
         .iter()
         .map(|c| {
-            let id = c.get("id").cloned().unwrap_or(Value::Null);
             let count = tasks
                 .iter()
-                .filter(|t| t.components().any(|c| Some(c) == id.as_str()))
+                .filter(|t| t.components().any(|own| own == c.id()))
                 .count();
-            let mut out = c.clone();
-            out.insert("tasks".into(), json!(count));
-            Value::Object(out)
+            let mut out = c.to_value();
+            out["tasks"] = json!(count);
+            out
         })
         .collect())
 }

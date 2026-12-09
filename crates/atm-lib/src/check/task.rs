@@ -76,7 +76,10 @@ pub(super) fn check_task(
         }
     }
     if let Some(sprint) = task.get("sprint")
-        && vocab.find_sprint(Some(sprint)).is_none()
+        && sprint
+            .as_str()
+            .and_then(|name| vocab.find_sprint(name))
+            .is_none()
     {
         errors.push(format!(
             "{task_id}: the sprint {} is not one of meta.sprints",
@@ -84,7 +87,10 @@ pub(super) fn check_task(
         ));
     }
     if let Some(release) = task.get("release")
-        && vocab.find_release(release).is_none()
+        && release
+            .as_str()
+            .and_then(|id| vocab.find_release(id))
+            .is_none()
     {
         errors.push(format!(
             "{task_id}: the release {} is not one of meta.releases",

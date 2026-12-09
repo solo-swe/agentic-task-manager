@@ -10,7 +10,7 @@ use atm_common::keys::{key_of, keys_format, label_of, number_of, project_key, wi
 use atm_common::py::{py_str, strip, truthy};
 use atm_common::rules::{natural_cmp, unfinished_dependencies};
 use atm_common::time::{format_iso, parse_iso};
-use atm_common::{Kind, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::loop_rules::{Selection, loop_order};
@@ -72,18 +72,17 @@ fn count(kinds: &[Option<Kind>], kind: Kind) -> usize {
 /// The one percent rule (ATM-720): done of the tasks but the skipped; a sprint with none left to count is 100 %, here
 /// and in the sprints atm serves with the tasks.
 pub(crate) fn sprint_numbers(
-    sprint: &Map<String, Value>,
+    sprint: &Sprint,
     own: &[Option<Kind>],
     now: i64,
 ) -> Map<String, Value> {
     let done = count(own, Kind::Done);
     let total = own.len() - count(own, Kind::Skipped);
-    let field = |k: &str| sprint.get(k).cloned().unwrap_or(Value::Null);
     let mut numbers = json!({
-        "id": field("id"),
-        "state": field("state"),
-        "due": field("due"),
-        "release": field("release"),
+        "id": sprint.id(),
+        "state": sprint.state().name(),
+        "due": sprint.due(),
+        "release": sprint.release(),
         "done": done,
         "total": total,
         "percent": if total > 0 { percent(done, total) } else { 100 },
@@ -96,12 +95,12 @@ pub(crate) fn sprint_numbers(
     numbers
 }
 
-fn sprint_of<'v>(vocab: &'v Vocabulary, task: &Task) -> Option<&'v Map<String, Value>> {
+fn sprint_of<'v>(vocab: &'v Vocabulary, task: &Task) -> Option<&'v Sprint> {
     vocab.sprint_of(task)
 }
 
-fn sprint_key(sprint: &Map<String, Value>) -> String {
-    sprint.get("id").map(py_str).unwrap_or_default()
+fn sprint_key(sprint: &Sprint) -> String {
+    sprint.id().to_string()
 }
 
 /// Each sprint's tasks' kinds, by sprint ID.
@@ -126,26 +125,20 @@ fn recent_sprints(vocab: &Vocabulary, tasks: &[&Task], kinds: &[Option<Kind>], n
         return Value::Null;
     }
     let own = kinds_by_sprint(vocab, tasks, kinds);
-    let with_tasks: Vec<&Map<String, Value>> = vocab
+    let with_tasks: Vec<&Sprint> = vocab
         .sprints
         .iter()
         .filter(|s| own.contains_key(&sprint_key(s)))
         .collect();
-    let closed = |s: &Map<String, Value>| s.get("state").and_then(Value::as_str) == Some("closed");
+    let closed = |s: &Sprint| s.state() == SprintState::Closed;
     let mut chosen: Vec<String> = with_tasks
         .iter()
         .filter(|s| !closed(s))
         .take(RECENT_SPRINTS)
         .map(|s| sprint_key(s))
         .collect();
-    let mut ended: Vec<&Map<String, Value>> =
-        with_tasks.iter().copied().filter(|s| closed(s)).collect();
-    let end = |s: &Map<String, Value>| {
-        s.get("end")
-            .filter(|e| truthy(e))
-            .map(py_str)
-            .unwrap_or_default()
-    };
+    let mut ended: Vec<&Sprint> = with_tasks.iter().copied().filter(|s| closed(s)).collect();
+    let end = |s: &Sprint| s.end().unwrap_or_default().to_string();
     // Newest end first; a stable sort, as Python's sorted(reverse=True) keeps equal ones in order
     ended.sort_by_key(|s| std::cmp::Reverse(end(s)));
     let room = RECENT_SPRINTS - chosen.len();
@@ -158,12 +151,12 @@ fn recent_sprints(vocab: &Vocabulary, tasks: &[&Task], kinds: &[Option<Kind>], n
     Value::Array(list)
 }
 
-fn active_sprint(vocab: &Vocabulary) -> Option<&Map<String, Value>> {
+fn active_sprint(vocab: &Vocabulary) -> Option<&Sprint> {
     vocab.active_sprint()
 }
 
-fn in_sprint(vocab: &Vocabulary, task: &Task, sprint: &Map<String, Value>) -> bool {
-    sprint_of(vocab, task).is_some_and(|s| s.get("id") == sprint.get("id"))
+fn in_sprint(vocab: &Vocabulary, task: &Task, sprint: &Sprint) -> bool {
+    sprint_of(vocab, task).is_some_and(|s| s.id() == sprint.id())
 }
 
 /// The active sprint for the overview's cards (SR-7.7), with its progress and goal; none when none is active.
@@ -183,10 +176,7 @@ fn active_sprint_numbers(
         .map(|(_, k)| *k)
         .collect();
     let mut numbers = sprint_numbers(active, &own, now);
-    numbers.insert(
-        "goal".into(),
-        active.get("goal").cloned().unwrap_or(Value::Null),
-    );
+    numbers.insert("goal".into(), json!(active.goal()));
     Value::Object(numbers)
 }
 

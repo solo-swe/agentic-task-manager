@@ -179,10 +179,19 @@ fn the_overall_percent_counts_done_of_the_unskipped_and_an_all_skipped_project_i
     }
 }
 
+/// The sprint a project's vocabulary makes of a `meta.sprints` entry
+fn sprint(entry: &Value) -> Sprint {
+    let meta = json!({"sprints": [entry]});
+    Vocabulary::of_meta(meta.as_object().unwrap())
+        .unwrap()
+        .sprints
+        .remove(0)
+}
+
 #[test]
 fn a_sprint_without_counted_tasks_is_complete() {
-    let sprint = json!({"id": "S", "state": "active"});
-    let numbers = sprint_numbers(sprint.as_object().unwrap(), &[Some(Kind::Skipped)], NOW);
+    let sprint = sprint(&json!({"id": "S", "state": "active"}));
+    let numbers = sprint_numbers(&sprint, &[Some(Kind::Skipped)], NOW);
     assert_eq!(
         (
             numbers["done"].clone(),
@@ -191,29 +200,25 @@ fn a_sprint_without_counted_tasks_is_complete() {
         ),
         (json!(0), json!(0), json!(100))
     );
-    let numbers = sprint_numbers(
-        sprint.as_object().unwrap(),
-        &[Some(Kind::Done), Some(Kind::Todo), None],
-        NOW,
-    );
+    let numbers = sprint_numbers(&sprint, &[Some(Kind::Done), Some(Kind::Todo), None], NOW);
     assert_eq!(numbers["percent"], json!(33));
 }
 
 #[test]
 fn an_open_sprints_due_date_counts_its_days_from_now_a_closed_ones_doesnt() {
     // Due two days after the tests' day, wherever the local zone puts it (08:00 UTC is that day from UTC-8 to UTC+15)
-    let open = json!({"id": "S", "state": "active", "due": "2026-05-03"});
-    let numbers = sprint_numbers(open.as_object().unwrap(), &[], NOW);
+    let open = sprint(&json!({"id": "S", "state": "active", "due": "2026-05-03"}));
+    let numbers = sprint_numbers(&open, &[], NOW);
     assert_eq!(numbers["days_left"], json!(2));
     assert!(
         numbers["due_end"]
             .as_str()
             .is_some_and(|e| e.starts_with("2026-05-0"))
     );
-    let later = sprint_numbers(open.as_object().unwrap(), &[], NOW + 3 * 86_400);
+    let later = sprint_numbers(&open, &[], NOW + 3 * 86_400);
     assert_eq!(later["days_left"], json!(-1));
-    let closed = json!({"id": "S", "state": "closed", "due": "2026-05-03"});
-    let numbers = sprint_numbers(closed.as_object().unwrap(), &[], NOW);
+    let closed = sprint(&json!({"id": "S", "state": "closed", "due": "2026-05-03"}));
+    let numbers = sprint_numbers(&closed, &[], NOW);
     assert!(numbers.get("days_left").is_none() && numbers.get("due_end").is_none());
 }
 

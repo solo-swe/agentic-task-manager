@@ -62,15 +62,13 @@ fn sprints() -> Vec<(String, String)> {
     with_vocabulary(|v| {
         v.sprints
             .iter()
-            .filter(|s| s.get("state").and_then(Value::as_str) != Some("closed"))
+            .filter(|s| s.state() != atm_common::SprintState::Closed)
             .map(|s| {
-                let help = text(s.get("goal"));
-                let help = if help.is_empty() {
-                    text(s.get("state"))
-                } else {
-                    help
-                };
-                (text(s.get("id")), help)
+                let help = s
+                    .goal()
+                    .filter(|goal| !goal.is_empty())
+                    .unwrap_or(s.state().name());
+                (s.id().to_string(), help.to_string())
             })
             .collect()
     })
@@ -81,13 +79,11 @@ fn releases() -> Vec<(String, String)> {
         v.releases
             .iter()
             .map(|r| {
-                let help = text(r.get("name"));
-                let help = if help.is_empty() {
-                    text(r.get("state"))
-                } else {
-                    help
-                };
-                (text(r.get("id")), help)
+                let help = r
+                    .name()
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(r.state().name());
+                (r.id().to_string(), help.to_string())
             })
             .collect()
     })
@@ -97,7 +93,12 @@ fn components() -> Vec<(String, String)> {
     with_vocabulary(|v| {
         v.components
             .iter()
-            .map(|c| (text(c.get("id")), text(c.get("label"))))
+            .map(|c| {
+                (
+                    c.id().to_string(),
+                    c.label().unwrap_or_default().to_string(),
+                )
+            })
             .collect()
     })
 }

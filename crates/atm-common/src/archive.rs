@@ -168,15 +168,14 @@ pub fn open_in_closed_sprints(vocab: &Vocabulary, document: &ProjectRecord) -> V
     tasks_of(document)
         .filter_map(|t| {
             let sprint = vocab.sprint_of(t)?;
-            (sprint.get("state").and_then(Value::as_str) == Some("closed") && !finished(vocab, t))
-                .then(|| {
-                    json!({
-                        "id": t.get("id"),
-                        "name": t.get("name").cloned().unwrap_or_else(|| json!("")),
-                        "status": t.get("status"),
-                        "sprint": sprint.get("id"),
-                    })
+            (sprint.state() == crate::SprintState::Closed && !finished(vocab, t)).then(|| {
+                json!({
+                    "id": t.get("id"),
+                    "name": t.get("name").cloned().unwrap_or_else(|| json!("")),
+                    "status": t.get("status"),
+                    "sprint": sprint.id(),
                 })
+            })
         })
         .collect()
 }

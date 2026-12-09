@@ -154,8 +154,8 @@ fn sprints_are_checked_and_planned_by_default() {
         json!({"sprints": [{"id": "A"}, {"id": "B", "state": "active"}]}),
     ))
     .unwrap();
-    assert_eq!(vocab.sprints[0]["state"], json!("planned"));
-    assert_eq!(vocab.sprints[1]["state"], json!("active"));
+    assert_eq!(vocab.sprints[0].state(), crate::SprintState::Planned);
+    assert_eq!(vocab.sprints[1].state(), crate::SprintState::Active);
     assert_eq!(
         error(json!({"sprints": {}})),
         "meta.sprints must be a list of sprints"
@@ -213,7 +213,7 @@ fn releases_and_components_are_checked() {
         "meta.components: 'api' has the review 'later'; use one of blocker, async, batch, none"
     );
     let vocab = Vocabulary::of_meta(&meta(json!({"components": [{"id": "api"}]}))).unwrap();
-    assert_eq!(vocab.components[0]["paths"], json!([]));
+    assert_eq!(vocab.components[0].paths().count(), 0);
 }
 
 #[test]

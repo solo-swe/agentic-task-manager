@@ -5,7 +5,7 @@ use std::fmt::Write;
 use std::path::Path;
 
 use atm_common::Result;
-use atm_common::py::{py_str, py_str_opt, truthy};
+use atm_common::py::{py_str, truthy};
 use atm_lib::Project;
 use atm_lib::query::Filters;
 use atm_lib::stats::{StatsQuery, project_stats};
@@ -420,7 +420,7 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
                         .map(|v| {
                             v.sprints
                                 .iter()
-                                .map(|s| (py_str_opt(s.get("id")), py_str_opt(s.get("state"))))
+                                .map(|s| (s.id().to_string(), s.state().name().to_string()))
                                 .collect()
                         })
                         .unwrap_or_default();

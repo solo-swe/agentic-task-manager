@@ -122,15 +122,7 @@ fn sprint_states(vocab: &Vocabulary) -> Vec<(String, String)> {
     vocab
         .sprints
         .iter()
-        .filter_map(|s| {
-            let id = s.get("id").and_then(Value::as_str)?.to_string();
-            let state = s
-                .get("state")
-                .and_then(Value::as_str)
-                .unwrap_or("planned")
-                .to_string();
-            Some((id, state))
-        })
+        .map(|s| (s.id().to_string(), s.state().name().to_string()))
         .collect()
 }
 

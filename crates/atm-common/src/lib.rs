@@ -5,6 +5,7 @@
 
 pub mod archive;
 pub mod clock;
+pub mod component;
 pub mod components;
 pub mod dashboard;
 pub mod edits;
@@ -17,12 +18,14 @@ pub mod keys;
 pub mod pathtext;
 pub mod project_record;
 pub mod py;
+pub mod release;
 pub mod repository;
 pub mod rules;
 pub mod secrets;
 pub mod sha1;
 pub mod sha256;
 pub mod skills;
+pub mod sprint;
 pub mod sprint_names;
 pub mod subscription;
 pub mod task;
@@ -31,11 +34,14 @@ pub mod vocabulary;
 pub mod workspace_icons;
 
 pub use clock::{Clock, FixedClock, SystemClock};
+pub use component::Component;
 pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
 pub use error::{Error, Result};
 pub use ids::TaskId;
 pub use pathtext::PathText;
 pub use project_record::ProjectRecord;
+pub use release::{Release, ReleaseState};
+pub use sprint::{Sprint, SprintState};
 pub use task::Task;
 pub use vocabulary::{Kind, Vocabulary};
 

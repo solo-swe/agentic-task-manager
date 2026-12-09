@@ -16,7 +16,6 @@ use std::collections::HashSet;
 
 use atm_common::archive::archivable_by;
 use atm_common::keys::{keys_format, next_task_number};
-use atm_common::py::py_str;
 use atm_common::time::{format_iso, parse_iso};
 use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
@@ -106,20 +105,15 @@ fn plan_archive(
     if !request.sprints.is_empty() {
         let mut chosen = HashSet::new();
         for name in &request.sprints {
-            let Some(sprint) = vocab.find_sprint(Some(&json!(name))) else {
+            let Some(sprint) = vocab.find_sprint(name) else {
                 return Err(Error::Invalid(format!(
                     "no sprint {}",
                     atm_common::py::repr_str(name)
                 )));
             };
-            chosen.insert(sprint.get("id").map(py_str).unwrap_or_default());
+            chosen.insert(sprint.id().to_string());
         }
-        moving.retain(|t| {
-            vocab
-                .sprint_of(t)
-                .and_then(|s| s.get("id"))
-                .is_some_and(|id| chosen.contains(&py_str(id)))
-        });
+        moving.retain(|t| vocab.sprint_id_of(t).is_some_and(|id| chosen.contains(id)));
         names = Some(chosen);
     }
     let kept = kept_finished(

@@ -4,6 +4,7 @@
 
 use serde_json::{Map, Value};
 
+use crate::Component;
 use crate::error::{Error, Result};
 use crate::ids::valid_short_id;
 use crate::py::{py_repr, py_str};
@@ -124,8 +125,15 @@ pub fn fnmatchcase(text: &str, glob: &str) -> bool {
     pieces[p..].iter().all(|piece| matches!(piece, Piece::Star))
 }
 
-/// Whether `path` (a task's file, relative to the project) is in the component: one of its globs matches. `*` and
-/// `**` both match across folders (`dashboard/**` is everything under dashboard/).
+/// Whether `path` matches `glob`, as a component's globs are read: `*` and `**` both match across folders
+/// (`dashboard/**` is everything under dashboard/).
+pub(crate) fn glob_matches(path: &str, glob: &str) -> bool {
+    fnmatchcase(path, glob)
+}
+
+/// Whether `path` (a task's file, relative to the project) is in a component as a command gives it, before it is
+/// one of the project's (`{id, paths}`): one of its globs matches. A component the project has answers itself
+/// ([`crate::Component::holds`]).
 #[must_use]
 pub fn matches(component: &Map<String, Value>, path: &str) -> bool {
     component
@@ -134,14 +142,7 @@ pub fn matches(component: &Map<String, Value>, path: &str) -> bool {
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .any(|glob| fnmatchcase(path, glob))
-}
-
-fn component_id(component: &Map<String, Value>) -> &str {
-    component
-        .get("id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
+        .any(|glob| glob_matches(path, glob))
 }
 
 /// The components the files are in, in the project's order.
@@ -150,13 +151,8 @@ pub fn suggest_components(vocab: &Vocabulary, files: &[Value]) -> Vec<String> {
     vocab
         .components
         .iter()
-        .filter(|c| {
-            files
-                .iter()
-                .filter_map(Value::as_str)
-                .any(|f| matches(c, f))
-        })
-        .map(|c| component_id(c).to_string())
+        .filter(|c| files.iter().filter_map(Value::as_str).any(|f| c.holds(f)))
+        .map(|c| c.id().to_string())
         .collect()
 }
 
@@ -166,7 +162,7 @@ pub fn suggest_components(vocab: &Vocabulary, files: &[Value]) -> Vec<String> {
 /// # Errors
 /// The first bad one (exit code 2), with the components there are.
 pub fn component_ids(vocab: &Vocabulary, values: &[Value]) -> Result<Vec<Value>> {
-    let known: Vec<&str> = vocab.components.iter().map(component_id).collect();
+    let known: Vec<&str> = vocab.components.iter().map(Component::id).collect();
     for value in values {
         if !value.as_str().is_some_and(valid_short_id) {
             return Err(Error::Invalid(format!(

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use atm_common::py::repr_str;
 use atm_common::rules::unfinished_dependencies;
-use atm_common::{Error, Kind, Result, Task, Vocabulary};
+use atm_common::{Error, Kind, Result, Sprint, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::project::Project;
@@ -91,15 +91,10 @@ fn sprint_names(vocab: &Vocabulary, given: &[String]) -> Result<Vec<String>> {
         .iter()
         .map(|name| {
             vocab
-                .find_sprint(Some(&Value::String(name.clone())))
-                .and_then(|s| s.get("id").and_then(Value::as_str))
-                .map(String::from)
+                .find_sprint(name)
+                .map(|s| s.id().to_string())
                 .ok_or_else(|| {
-                    let ids: Vec<&str> = vocab
-                        .sprints
-                        .iter()
-                        .filter_map(|s| s.get("id").and_then(Value::as_str))
-                        .collect();
+                    let ids: Vec<&str> = vocab.sprints.iter().map(Sprint::id).collect();
                     let known = if ids.is_empty() {
                         "none".to_string()
                     } else {
@@ -150,7 +145,7 @@ impl Scope {
             return false;
         }
         if let Some(release) = &self.release
-            && vocab.effective_release(t).as_ref().and_then(Value::as_str) != Some(release.as_str())
+            && vocab.effective_release(t) != Some(release.as_str())
         {
             return false;
         }
@@ -396,7 +391,7 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<Value>> {
         derived.insert("priority".into(), json!(vocab.priority_of(t)));
         derived.insert("effective_review".into(), json!(vocab.effective_review(t)));
         if let Some(release) = vocab.effective_release(t) {
-            derived.insert("effective_release".into(), release);
+            derived.insert("effective_release".into(), json!(release));
         }
         if let Some(stage) = task_stage(vocab, t) {
             derived.insert("stage".into(), json!(stage));

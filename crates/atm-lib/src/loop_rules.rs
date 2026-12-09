@@ -9,7 +9,7 @@ use atm_common::keys::task_order;
 use atm_common::py::repr_str;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::time::parse_iso;
-use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{Error, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary};
 use serde_json::{Map, Value};
 
 /// How long a claim lasts without a renewal, in minutes (`meta.lease_minutes` sets a project's own): two hours
@@ -77,12 +77,7 @@ fn select<'t>(
     sel: &Selection,
 ) -> Result<SelectionCoverage<'t>> {
     let sprints = &vocab.sprints;
-    let names_of = |s: &Map<String, Value>| {
-        s.get("id")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
-    };
+    let names_of = |s: &Sprint| s.id().to_string();
     let mut scope = "the tasks".to_string();
     let keep_and_rank: KeepAndRank = if !sel.tasks.is_empty() {
         let missing: Vec<&str> = sel
@@ -108,10 +103,10 @@ fn select<'t>(
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                let at = match s.get("state").and_then(Value::as_str) {
-                    Some("active") => 0,
-                    Some("planned") => 1 + i,
-                    _ => n + 1,
+                let at = match s.state() {
+                    SprintState::Active => 0,
+                    SprintState::Planned => 1 + i,
+                    SprintState::Closed => n + 1,
                 };
                 (names_of(s), at)
             })
@@ -129,21 +124,19 @@ fn select<'t>(
     } else if !sel.sprints.is_empty() {
         let mut named = Vec::new();
         for name in &sel.sprints {
-            let sprint = vocab
-                .find_sprint(Some(&Value::String(name.clone())))
-                .ok_or_else(|| {
-                    let ids: Vec<String> = sprints.iter().map(names_of).collect();
-                    let known = if ids.is_empty() {
-                        "none".to_string()
-                    } else {
-                        ids.join(", ")
-                    };
-                    Error::Invalid(format!(
-                        "no sprint {}; the sprints: {known}",
-                        repr_str(name)
-                    ))
-                })?;
-            if sprint.get("state").and_then(Value::as_str) == Some("closed") {
+            let sprint = vocab.find_sprint(name).ok_or_else(|| {
+                let ids: Vec<String> = sprints.iter().map(names_of).collect();
+                let known = if ids.is_empty() {
+                    "none".to_string()
+                } else {
+                    ids.join(", ")
+                };
+                Error::Invalid(format!(
+                    "no sprint {}; the sprints: {known}",
+                    repr_str(name)
+                ))
+            })?;
+            if sprint.state() == SprintState::Closed {
                 return Err(Error::Invalid(format!(
                     "the sprint {} is closed",
                     repr_str(&names_of(sprint))
@@ -167,7 +160,7 @@ fn select<'t>(
     } else if !sprints.is_empty() {
         let active: Vec<String> = sprints
             .iter()
-            .filter(|s| s.get("state").and_then(Value::as_str) == Some("active"))
+            .filter(|s| s.state() == SprintState::Active)
             .map(names_of)
             .collect();
         let Some(first) = active.first() else {

@@ -6,10 +6,10 @@ use std::collections::HashMap;
 
 use atm_common::py::truthy;
 use atm_common::time::{days_until, end_of_day};
-use atm_common::{Kind, Result, Task, Vocabulary};
+use atm_common::{Kind, Result, Sprint, SprintState, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
-use super::{in_backlog, sprint_id};
+use super::in_backlog;
 use crate::project::Project;
 
 /// The task's sprint history entry for `sprint` (the last one, if it was there more than once): its `from`.
@@ -33,11 +33,11 @@ fn history(task: &Task) -> impl DoubleEndedIterator<Item = (String, String)> + '
 }
 
 /// Pulled into the sprint after it started: its entry for the sprint begins after the sprint's start (SR-4.5).
-fn added_mid_sprint(task: &Task, sprint: &Map<String, Value>) -> bool {
-    let Some(start) = sprint.get("start").and_then(Value::as_str) else {
+fn added_mid_sprint(task: &Task, sprint: &Sprint) -> bool {
+    let Some(start) = sprint.start() else {
         return false;
     };
-    entered(task, &sprint_id(sprint)).is_some_and(|from| from.as_str() > start)
+    entered(task, sprint.id()).is_some_and(|from| from.as_str() > start)
 }
 
 /// How many sprints the task was carried through before `sprint`: the other sprints it was in before it entered this
@@ -61,20 +61,17 @@ fn carried_through(task: &Task, sprint: &str) -> usize {
 ///   waiting for the end-of-sprint review);
 /// - `days_left` (to its due date, by the project's day; negative once overdue) and `due_end` (when the due date has
 ///   passed), while it isn't closed.
-fn sprint_view(
-    vocab: &Vocabulary,
-    sprint: &Map<String, Value>,
-    tasks: &[&Task],
-    now: i64,
-) -> Value {
-    let id = sprint_id(sprint);
+fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, tasks: &[&Task], now: i64) -> Value {
+    let id = sprint.id();
     let own: Vec<&&Task> = tasks
         .iter()
-        .filter(|t| vocab.sprint_of(t).is_some_and(|s| sprint_id(s) == id))
+        .filter(|t| vocab.sprint_id_of(t) == Some(id))
         .collect();
     let kinds: Vec<Option<Kind>> = own.iter().map(|t| t.kind(vocab)).collect();
     let numbers = crate::summary::sprint_numbers(sprint, &kinds, now);
-    let mut view = sprint.clone();
+    let Value::Object(mut view) = sprint.to_value() else {
+        return Value::Null;
+    };
     for key in ["done", "total", "percent"] {
         view.insert(key.into(), numbers[key].clone());
     }
@@ -85,7 +82,7 @@ fn sprint_view(
     );
     view.insert(
         "carried".into(),
-        json!(count(&|t| carried_through(t, &id) > 0)),
+        json!(count(&|t| carried_through(t, id) > 0)),
     );
     view.insert(
         "review_pending".into(),
@@ -97,9 +94,9 @@ fn sprint_view(
 
 /// An open sprint's `days_left` (to its due date, by the project's day at `now`) and `due_end` (when the date has
 /// passed); none for a closed one or one without a due date. The summary's sprints use it too.
-pub(crate) fn due_fields(sprint: &Map<String, Value>, into: &mut Map<String, Value>, now: i64) {
-    let open = sprint.get("state").and_then(Value::as_str) != Some("closed");
-    if let Some(due) = sprint.get("due").and_then(Value::as_str).filter(|_| open) {
+pub(crate) fn due_fields(sprint: &Sprint, into: &mut Map<String, Value>, now: i64) {
+    let open = sprint.state() != SprintState::Closed;
+    if let Some(due) = sprint.due().filter(|_| open) {
         if let Some(days) = days_until(due, now) {
             into.insert("days_left".into(), json!(days));
         }
@@ -210,8 +207,8 @@ pub fn task_sprints(project: &Project) -> Result<HashMap<String, TaskSprint>> {
             .filter_map(|t| {
                 let id = t.id()?;
                 let found = vocab.sprint_of(t)?;
-                let closed = found.get("state").and_then(Value::as_str) == Some("closed");
-                let sprint = sprint_id(found);
+                let closed = found.state() == SprintState::Closed;
+                let sprint = found.id().to_string();
                 let carried = carried_through(t, &sprint);
                 Some((
                     id.to_string(),

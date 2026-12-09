@@ -4,12 +4,12 @@
 
 use std::cmp::Ordering;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-use crate::Task;
 use crate::error::{Error, Result};
-use crate::py::{repr_str, truthy};
+use crate::py::repr_str;
 use crate::vocabulary::{Kind, REVIEW_MODES, Vocabulary};
+use crate::{Component, Release, Sprint, SprintState, Task};
 
 /// Whether a task in review is back with its agent (SR-3.9; ATM-681: the one rule): its review's decision came back,
 /// `approved` (the agent finishes it) or `changes_requested` (the agent reworks it). `rejected` is the user's, and the
@@ -32,42 +32,35 @@ pub fn contains(field: Option<&Value>, id: &str) -> bool {
 impl Vocabulary {
     /// The sprint with this name (compared case-insensitively), if there is one.
     #[must_use]
-    pub fn find_sprint(&self, name: Option<&Value>) -> Option<&Map<String, Value>> {
-        let name = name?.as_str()?.to_lowercase();
-        self.sprints.iter().find(|s| {
-            s.get("id")
-                .and_then(Value::as_str)
-                .is_some_and(|id| id.to_lowercase() == name)
-        })
+    pub fn find_sprint(&self, name: &str) -> Option<&Sprint> {
+        self.sprints.iter().find(|s| s.is_named(name))
     }
 
     /// The sprint `task` is in (its `sprint`, compared case-insensitively), if the project has it (ATM-681: the one
     /// lookup).
     #[must_use]
-    pub fn sprint_of(&self, task: &Task) -> Option<&Map<String, Value>> {
-        self.find_sprint(task.get("sprint"))
+    pub fn sprint_of(&self, task: &Task) -> Option<&Sprint> {
+        self.find_sprint(task.sprint()?)
     }
 
     /// The ID of the sprint `task` is in, as the project writes it, if the project has that sprint.
     #[must_use]
     pub fn sprint_id_of(&self, task: &Task) -> Option<&str> {
-        self.sprint_of(task)
-            .and_then(|s| s.get("id"))
-            .and_then(Value::as_str)
+        self.sprint_of(task).map(Sprint::id)
     }
 
     /// The active sprint, if one is (ATM-681: the one lookup; the vocabulary allows one at most).
     #[must_use]
-    pub fn active_sprint(&self) -> Option<&Map<String, Value>> {
+    pub fn active_sprint(&self) -> Option<&Sprint> {
         self.sprints
             .iter()
-            .find(|s| s.get("state").and_then(Value::as_str) == Some("active"))
+            .find(|s| s.state() == SprintState::Active)
     }
 
     /// The release whose ID is `id` (exactly, as stored: ATM-681's one lookup), if there is one.
     #[must_use]
-    pub fn find_release(&self, id: &Value) -> Option<&Map<String, Value>> {
-        self.releases.iter().find(|r| r.get("id") == Some(id))
+    pub fn find_release(&self, id: &str) -> Option<&Release> {
+        self.releases.iter().find(|r| r.id() == id)
     }
 
     /// `release`, when `meta.releases` has it.
@@ -75,18 +68,10 @@ impl Vocabulary {
     /// # Errors
     /// An error naming the releases (exit code 2) when it doesn't.
     pub fn known_release(&self, release: &str) -> Result<()> {
-        if self
-            .releases
-            .iter()
-            .any(|r| r.get("id").and_then(Value::as_str) == Some(release))
-        {
+        if self.find_release(release).is_some() {
             return Ok(());
         }
-        let ids: Vec<&str> = self
-            .releases
-            .iter()
-            .filter_map(|r| r.get("id").and_then(Value::as_str))
-            .collect();
+        let ids: Vec<&str> = self.releases.iter().map(Release::id).collect();
         let known = if ids.is_empty() {
             "none yet: atm release add <R>".to_string()
         } else {
@@ -100,42 +85,29 @@ impl Vocabulary {
 
     /// A task's release: its own, else its sprint's (SR-2.6), if any.
     #[must_use]
-    pub fn effective_release(&self, task: &Task) -> Option<Value> {
-        if let Some(own) = task.get("release").filter(|r| truthy(r)) {
-            return Some(own.clone());
-        }
-        self.find_sprint(task.get("sprint"))
-            .and_then(|s| s.get("release"))
-            .filter(|r| !r.is_null())
-            .cloned()
+    pub fn effective_release<'a>(&'a self, task: &'a Task) -> Option<&'a str> {
+        task.release()
+            .filter(|own| !own.is_empty())
+            .or_else(|| self.sprint_of(task).and_then(Sprint::release))
+    }
+
+    /// The component whose ID is `id`, if the project has it.
+    #[must_use]
+    pub fn find_component(&self, id: &str) -> Option<&Component> {
+        self.components.iter().find(|c| c.id() == id)
     }
 
     /// A task's review mode: its own, else its first component's that has one, else the project's (SR-2.6).
     #[must_use]
     pub fn effective_review(&self, task: &Task) -> String {
-        let mode = |v: Option<&Value>| {
-            v.and_then(Value::as_str)
-                .filter(|m| REVIEW_MODES.contains(m))
-                .map(String::from)
-        };
-        if let Some(own) = mode(task.get("review")) {
+        let mode =
+            |given: Option<&str>| given.filter(|m| REVIEW_MODES.contains(m)).map(String::from);
+        if let Some(own) = mode(task.review_mode()) {
             return own;
         }
-        for component in task
-            .get("components")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            let found = self
-                .components
-                .iter()
-                .find(|c| c.get("id") == Some(component));
-            if let Some(m) = mode(found.and_then(|c| c.get("review"))) {
-                return m;
-            }
-        }
-        self.review.clone()
+        task.components()
+            .find_map(|id| mode(self.find_component(id).and_then(Component::review)))
+            .unwrap_or_else(|| self.review.clone())
     }
 
     /// 0 for the most urgent priority; a missing or unknown one ranks as the default priority.
@@ -333,7 +305,7 @@ mod tests {
 
     #[test]
     fn the_active_sprint_is_the_one_active_and_none_without() {
-        let id = |v: &Vocabulary| v.active_sprint().and_then(|s| s.get("id")).cloned();
+        let id = |v: &Vocabulary| v.active_sprint().map(|s| json!(s.id()));
         // The vocabulary refuses two active sprints, so there is at most one to find
         let one = vocab(json!({"sprints": [
             {"id": "A", "state": "closed"},
@@ -349,31 +321,29 @@ mod tests {
     #[test]
     fn a_release_is_found_by_its_exact_id() {
         let v = vocab(json!({"releases": [{"id": "1.0"}, {"id": "Beta"}]}));
-        assert!(v.find_release(&json!("1.0")).is_some());
-        assert!(v.find_release(&json!("Beta")).is_some());
-        assert!(
-            v.find_release(&json!("beta")).is_none(),
-            "not in another case"
-        );
-        assert!(v.find_release(&json!("2.0")).is_none());
-        assert!(
-            v.find_release(&json!(1.0)).is_none(),
-            "a number isn't the text"
-        );
+        assert!(v.find_release("1.0").is_some());
+        assert!(v.find_release("Beta").is_some());
+        assert!(v.find_release("beta").is_none(), "not in another case");
+        assert!(v.find_release("2.0").is_none());
     }
 
     #[test]
     fn a_sprint_is_found_by_its_name_in_any_case() {
         let v = vocab(json!({"sprints": [{"id": "Alpha", "release": "1.0"}]}));
-        assert!(v.find_sprint(Some(&json!("alpha"))).is_some());
-        assert!(v.find_sprint(Some(&json!(3))).is_none());
+        assert!(v.find_sprint("alpha").is_some());
+        assert!(v.find_sprint("Alph").is_none());
         assert_eq!(
             v.effective_release(&task(json!({"sprint": "ALPHA"}))),
-            Some(json!("1.0"))
+            Some("1.0")
         );
         assert_eq!(
             v.effective_release(&task(json!({"sprint": "Alpha", "release": "2.0"}))),
-            Some(json!("2.0"))
+            Some("2.0")
+        );
+        assert_eq!(
+            v.effective_release(&task(json!({"sprint": "Alpha", "release": ""}))),
+            Some("1.0"),
+            "an empty one of its own is none"
         );
         assert_eq!(v.effective_release(&task(json!({}))), None);
     }

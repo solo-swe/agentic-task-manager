@@ -1,20 +1,20 @@
 //! The project's releases as its sprints and tasks see them: a sprint's release must be one, and a planned release
 //! whose tasks are all merged is worth a word.
 
-use atm_common::py::{py_repr, truthy};
-use atm_common::{Kind, Task, Vocabulary};
+use atm_common::py::repr_str;
+use atm_common::{Kind, ReleaseState, Task, Vocabulary};
 use serde_json::Value;
 
 /// A sprint naming a release that isn't one of `meta.releases` is an error.
 pub(super) fn check_sprint_releases(vocab: &Vocabulary, errors: &mut Vec<String>) {
     for sprint in &vocab.sprints {
-        if let Some(release) = sprint.get("release").filter(|r| truthy(r))
+        if let Some(release) = sprint.release().filter(|r| !r.is_empty())
             && vocab.find_release(release).is_none()
         {
             errors.push(format!(
                 "the sprint {}: the release {} is not one of meta.releases",
-                py_repr(sprint.get("id").unwrap_or(&Value::Null)),
-                py_repr(release)
+                repr_str(sprint.id()),
+                repr_str(release)
             ));
         }
     }
@@ -28,21 +28,14 @@ pub(super) fn check_merged_releases(
     warnings: &mut Vec<String>,
 ) {
     for release in &vocab.releases {
-        let Some(id) = release.get("id") else {
-            continue;
-        };
-        if release
-            .get("state")
-            .and_then(Value::as_str)
-            .unwrap_or("planned")
-            != "planned"
-        {
+        let id = release.id();
+        if release.state() != ReleaseState::Planned {
             continue;
         }
         let mine: Vec<Task> = tasks
             .iter()
             .filter_map(|t| Task::from_value(t.clone()))
-            .filter(|t| vocab.effective_release(t).as_ref() == Some(id))
+            .filter(|t| vocab.effective_release(t) == Some(id))
             .filter(|t| t.kind(vocab) != Some(Kind::Skipped))
             .collect();
         if mine.is_empty() || !mine.iter().all(Task::is_merged) {
@@ -55,7 +48,7 @@ pub(super) fn check_merged_releases(
             .map(|number| number.to_string());
         warnings.push(format!(
             "the release {}: all its tasks are merged, but it is still planned: atm vcs pushed --pr {} releases it",
-            py_repr(id),
+            repr_str(id),
             pr.as_deref().unwrap_or("<n>")
         ));
     }

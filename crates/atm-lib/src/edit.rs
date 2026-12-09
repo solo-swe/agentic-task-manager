@@ -11,7 +11,7 @@ use atm_common::keys::{key_of, keys_format, next_task_number, project_key, resol
 use atm_common::py::{py_repr, py_str, repr_str, truthy};
 use atm_common::task::{ListField, TextField};
 use atm_common::vocabulary::REVIEW_MODES;
-use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{Error, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
@@ -109,13 +109,13 @@ fn check_labels(labels: &[Value]) -> Result<()> {
 
 /// The ID of the sprint called `name`, which a task can be put in: it must exist and not be closed (SR-2.5).
 pub(crate) fn open_sprint(vocab: &Vocabulary, name: &Value) -> Result<String> {
-    let state = |s: &Map<String, Value>| s.get("state").and_then(Value::as_str) == Some("closed");
-    let Some(sprint) = vocab.find_sprint(Some(name)) else {
-        let open: Vec<String> = vocab
+    let closed = |s: &Sprint| s.state() == SprintState::Closed;
+    let Some(sprint) = name.as_str().and_then(|n| vocab.find_sprint(n)) else {
+        let open: Vec<&str> = vocab
             .sprints
             .iter()
-            .filter(|s| !state(s))
-            .map(|s| py_str(&s["id"]))
+            .filter(|s| !closed(s))
+            .map(Sprint::id)
             .collect();
         let known = if open.is_empty() {
             "none yet: atm sprint add".to_string()
@@ -127,14 +127,13 @@ pub(crate) fn open_sprint(vocab: &Vocabulary, name: &Value) -> Result<String> {
             py_repr(name)
         )));
     };
-    let id = sprint.get("id").cloned().unwrap_or(Value::Null);
-    if state(sprint) {
+    if closed(sprint) {
         return Err(Error::Invalid(format!(
             "the sprint {} is closed; a task can only go into a planned or active sprint",
-            py_repr(&id)
+            repr_str(sprint.id())
         )));
     }
-    Ok(py_str(&id))
+    Ok(sprint.id().to_string())
 }
 
 /// `with`: who the work is done together with; `user` for now (SR-6.5).

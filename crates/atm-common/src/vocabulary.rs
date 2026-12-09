@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 use crate::error::{Error, Result};
 use crate::ids::{valid_branch, valid_short_id};
 use crate::py::{capitalize, py_repr, py_repr_opt, repr_str, strip, truthy};
+use crate::{Component, Release, Sprint};
 
 /// The vocabularies' one source, shared with the dashboard.
 const VOCABULARIES_JSON: &str = include_str!("../schema/vocabularies.json");
@@ -94,15 +95,15 @@ pub struct Vocabulary {
     /// The priority of a task without one (or with an unknown one); one of `priorities`.
     pub default_priority: String,
     /// The sprints, in order, each with its `state` filled in.
-    pub sprints: Vec<Map<String, Value>>,
+    pub sprints: Vec<Sprint>,
     /// The releases, in order, each with its `state` filled in.
-    pub releases: Vec<Map<String, Value>>,
+    pub releases: Vec<Release>,
     /// How new sprints are named: `people` or `time`.
     pub sprint_names: String,
     /// The project's review mode: `blocker`, `async`, `batch` or `none`.
     pub review: String,
     /// The components, in order, each with its `paths` filled in.
-    pub components: Vec<Map<String, Value>>,
+    pub components: Vec<Component>,
 }
 
 struct Defaults {
@@ -156,11 +157,11 @@ pub fn default_statuses() -> &'static [Status] {
 
 /// The workflows a project can follow: commits straight to the base branch, or through pull requests.
 pub const WORKFLOW_TYPES: [&str; 2] = ["direct", "pull-request"];
-const SPRINT_STATES: [&str; 3] = ["planned", "active", "closed"];
+const SPRINT_STATES: [&str; 3] = crate::SprintState::NAMES;
 const SPRINT_NAMING: [&str; 2] = ["people", "time"];
 /// The review modes (SR-3.8): a task's, a component's or the project's.
 pub const REVIEW_MODES: [&str; 4] = ["blocker", "async", "batch", "none"];
-const RELEASE_STATES: [&str; 3] = ["planned", "released", "archived"];
+const RELEASE_STATES: [&str; 3] = crate::ReleaseState::NAMES;
 /// The longest sprint name, in characters.
 pub const MAX_SPRINT_NAME: usize = 48;
 
@@ -408,15 +409,7 @@ pub fn workflow_of(meta: &Map<String, Value>) -> Result<Option<Map<String, Value
     Ok(Some(filled))
 }
 
-fn with_state(item: &Map<String, Value>) -> Map<String, Value> {
-    let mut filled = item.clone();
-    if !filled.contains_key("state") {
-        filled.insert("state".into(), Value::String("planned".into()));
-    }
-    filled
-}
-
-fn check_sprints(meta: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
+fn check_sprints(meta: &Map<String, Value>) -> Result<Vec<Sprint>> {
     let Some(value) = meta.get("sprints") else {
         return Ok(Vec::new());
     };
@@ -479,7 +472,7 @@ fn check_sprints(meta: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
                 )));
             }
         }
-        checked.push(with_state(s));
+        checked.push(Sprint::checked(s.clone()));
     }
     if active.len() > 1 {
         return Err(fail(format!(
@@ -490,7 +483,7 @@ fn check_sprints(meta: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
     Ok(checked)
 }
 
-fn check_releases(meta: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
+fn check_releases(meta: &Map<String, Value>) -> Result<Vec<Release>> {
     let Some(value) = meta.get("releases") else {
         return Ok(Vec::new());
     };
@@ -540,12 +533,12 @@ fn check_releases(meta: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> 
                 )));
             }
         }
-        checked.push(with_state(r));
+        checked.push(Release::checked(r.clone()));
     }
     Ok(checked)
 }
 
-fn check_components(meta: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
+fn check_components(meta: &Map<String, Value>) -> Result<Vec<Component>> {
     let Some(value) = meta.get("components") else {
         return Ok(Vec::new());
     };
@@ -595,11 +588,7 @@ fn check_components(meta: &Map<String, Value>) -> Result<Vec<Map<String, Value>>
                 repr_str(name)
             )));
         }
-        let mut filled = c.clone();
-        if !filled.contains_key("paths") {
-            filled.insert("paths".into(), Value::Array(Vec::new()));
-        }
-        checked.push(filled);
+        checked.push(Component::checked(c.clone()));
     }
     Ok(checked)
 }

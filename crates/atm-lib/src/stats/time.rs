@@ -260,7 +260,7 @@ pub(super) fn project_numbers(
         "tasks": {"total": items.len(), "done": count(Kind::Done), "open": open, "skipped": count(Kind::Skipped)},
         "sprints": {
             "total": vocab.sprints.len(),
-            "closed": vocab.sprints.iter().filter(|s| s.get("state").and_then(Value::as_str) == Some("closed")).count(),
+            "closed": vocab.sprints.iter().filter(|s| s.state() == atm_common::SprintState::Closed).count(),
         },
         "task_commits": items.iter().filter(|i| i.task.commit().is_some()).count(),
         "pull_requests": if prs.is_empty() && direct { Value::Null } else { json!(prs.len()) },

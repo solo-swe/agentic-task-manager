@@ -3,7 +3,7 @@
 
 use atm_common::PathText;
 use atm_common::archive::{archive_hint, open_in_closed_sprints};
-use atm_common::py::{dumps, py_str, truthy};
+use atm_common::py::{dumps, truthy};
 use atm_common::rules::unfinished_dependencies;
 use atm_common::{Kind, Result, Task, Vocabulary};
 use serde_json::{Map, Value, json};
@@ -43,15 +43,20 @@ fn active_sprint(vocab: &Vocabulary, tasks: &[&Task]) -> Value {
     let Some(active) = vocab.active_sprint() else {
         return Value::Null;
     };
-    let id = active.get("id").and_then(Value::as_str);
     let in_active: Vec<&&Task> = tasks
         .iter()
-        .filter(|t| vocab.sprint_id_of(t) == id)
+        .filter(|t| vocab.sprint_id_of(t) == Some(active.id()))
         .collect();
     let mut sprint = Map::new();
-    for key in ["id", "goal", "due", "release", "start"] {
-        if let Some(value) = active.get(key).filter(|v| truthy(v)) {
-            sprint.insert(key.into(), value.clone());
+    for (key, value) in [
+        ("id", Some(active.id())),
+        ("goal", active.goal()),
+        ("due", active.due()),
+        ("release", active.release()),
+        ("start", active.start()),
+    ] {
+        if let Some(value) = value.filter(|v| !v.is_empty()) {
+            sprint.insert(key.into(), json!(value));
         }
     }
     let kind = |t: &Task| t.kind(vocab);
@@ -243,15 +248,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         .map(|(bytes, _, id)| json!({"id": id, "bytes": bytes}))
         .collect();
 
-    let sprint_of = |t: &Task| {
-        vec![
-            vocab
-                .sprint_of(t)
-                .and_then(|s| s.get("id"))
-                .filter(|v| truthy(v))
-                .map_or_else(|| "backlog".into(), py_str),
-        ]
-    };
+    let sprint_of = |t: &Task| vec![vocab.sprint_id_of(t).unwrap_or("backlog").to_string()];
     let mut report = json!({
         "sprint": active_sprint(vocab, &all),
         "tasks": tasks.len(),

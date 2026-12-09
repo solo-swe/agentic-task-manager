@@ -389,12 +389,12 @@ pub fn timeline(
         sprints: vocabulary
             .sprints
             .iter()
-            .map(|s| Value::Object(s.clone()))
+            .map(atm_common::Sprint::to_value)
             .collect(),
         releases: vocabulary
             .releases
             .iter()
-            .map(|r| Value::Object(r.clone()))
+            .map(atm_common::Release::to_value)
             .collect(),
         reviews,
         inbox,

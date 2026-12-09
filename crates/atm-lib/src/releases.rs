@@ -7,7 +7,9 @@ use atm_common::py::{py_str, repr_str};
 use atm_common::task::TextField;
 use atm_common::time::{now_iso, parse_iso};
 use atm_common::vocabulary::is_date;
-use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{
+    Error, Kind, ProjectRecord, Release, ReleaseState, Result, Sprint, Task, Vocabulary,
+};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
@@ -20,17 +22,13 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
 
-fn release_id(release: &Map<String, Value>) -> String {
-    release.get("id").map(py_str).unwrap_or_default()
-}
-
-fn find_release<'v>(vocab: &'v Vocabulary, id: &str) -> Option<&'v Map<String, Value>> {
-    vocab.find_release(&Value::from(id))
+fn find_release<'v>(vocab: &'v Vocabulary, id: &str) -> Option<&'v Release> {
+    vocab.find_release(id)
 }
 
 /// No such release, naming the releases (exit code 2).
 fn unknown_release(vocab: &Vocabulary, id: &str) -> Error {
-    let ids: Vec<String> = vocab.releases.iter().map(release_id).collect();
+    let ids: Vec<&str> = vocab.releases.iter().map(Release::id).collect();
     let known = if ids.is_empty() {
         "none yet: atm release add <R>".to_string()
     } else {
@@ -47,13 +45,12 @@ fn release_overview(vocab: &Vocabulary, tasks: &[&Task], include_archived: bool)
     vocab
         .releases
         .iter()
-        .filter(|r| include_archived || r.get("state").and_then(Value::as_str) != Some("archived"))
+        .filter(|r| include_archived || r.state() != ReleaseState::Archived)
         .map(|r| {
-            let id = json!(release_id(r));
             let (mut by_kind, mut by_stage) = ([0usize; 6], [0usize; 3]);
             for task in tasks
                 .iter()
-                .filter(|t| vocab.effective_release(t).as_ref() == Some(&id))
+                .filter(|t| vocab.effective_release(t) == Some(r.id()))
             {
                 if let Some(kind) = task.kind(vocab)
                     && let Some(at) = Kind::ALL.iter().position(|k| *k == kind)
@@ -67,8 +64,8 @@ fn release_overview(vocab: &Vocabulary, tasks: &[&Task], include_archived: bool)
                     by_stage[at] += 1;
                 }
             }
-            let mut out = r.clone();
-            out.insert("tasks".into(), json!(by_kind.iter().sum::<usize>()));
+            let mut out = r.to_value();
+            out["tasks"] = json!(by_kind.iter().sum::<usize>());
             let kinds: Map<String, Value> = Kind::ALL
                 .iter()
                 .zip(by_kind)
@@ -81,9 +78,9 @@ fn release_overview(vocab: &Vocabulary, tasks: &[&Task], include_archived: bool)
                 .filter(|(_, n)| *n > 0)
                 .map(|(s, n)| ((*s).to_string(), json!(n)))
                 .collect();
-            out.insert("by_kind".into(), Value::Object(kinds));
-            out.insert("by_stage".into(), Value::Object(stages));
-            Value::Object(out)
+            out["by_kind"] = Value::Object(kinds);
+            out["by_stage"] = Value::Object(stages);
+            out
         })
         .collect()
 }
@@ -342,10 +339,9 @@ pub fn mark_release(
         let at = stored_release(&work.document, &vocab, id)?;
         let mut tasks: Vec<Task> = work.document.tasks().to_vec();
         tasks.extend(work.archive()?.tasks().iter().cloned());
-        let rid = json!(id);
         let mine: Vec<&Task> = tasks
             .iter()
-            .filter(|t| vocab.effective_release(t).as_ref() == Some(&rid))
+            .filter(|t| vocab.effective_release(t) == Some(id))
             .collect();
         let id_of = |t: &&Task| t.id().unwrap_or_default().to_string();
         let open: Vec<String> = mine
@@ -488,7 +484,7 @@ pub fn archive_release(project: &mut Project, id: &str) -> Result<Value> {
         if release.get("state").and_then(Value::as_str) == Some("archived") {
             return Err(invalid(format!(
                 "the release {} is already archived",
-                repr_str(&release_id(release))
+                repr_str(&release.get("id").map(py_str).unwrap_or_default())
             )));
         }
         release.insert("state".into(), json!("archived"));
@@ -524,11 +520,10 @@ pub fn release_notes(project: &Project, id: &str) -> Result<Value> {
 
 /// The tasks whose effective release is `id`.
 fn own_tasks<'t>(vocab: &Vocabulary, tasks: &[&'t Task], id: &str) -> Vec<&'t Task> {
-    let wanted = json!(id);
     tasks
         .iter()
         .copied()
-        .filter(|t| vocab.effective_release(t).as_ref() == Some(&wanted))
+        .filter(|t| vocab.effective_release(t) == Some(id))
         .collect()
 }
 
@@ -595,8 +590,8 @@ pub fn release_views(project: &Project) -> Result<Vec<Value>> {
         .releases
         .iter()
         .map(|r| {
-            let id = r.get("id").map(py_str).unwrap_or_default();
-            let own = own_tasks(vocab, &tasks, &id);
+            let id = r.id();
+            let own = own_tasks(vocab, &tasks, id);
             let counted: Vec<&&Task> = own
                 .iter()
                 .filter(|t| t.kind(vocab) != Some(Kind::Skipped))
@@ -605,27 +600,21 @@ pub fn release_views(project: &Project) -> Result<Vec<Value>> {
                 .iter()
                 .filter_map(|t| crate::query::task_stage(vocab, t))
                 .collect();
-            let sprints: Vec<Value> = vocab
+            let sprints: Vec<&str> = vocab
                 .sprints
                 .iter()
-                .filter(|s| s.get("release").and_then(Value::as_str) == Some(id.as_str()))
-                .filter_map(|s| s.get("id").cloned())
+                .filter(|s| s.release() == Some(id))
+                .map(Sprint::id)
                 .collect();
             let (groups, open) = notes_of(vocab, &own);
-            let mut view = r.clone();
-            view.insert("sprints".into(), json!(sprints));
-            view.insert("total".into(), json!(counted.len()));
-            view.insert("done".into(), json!(stages.len()));
-            view.insert(
-                "in_pr".into(),
-                json!(stages.iter().filter(|s| **s == "in_pr").count()),
-            );
-            view.insert(
-                "merged".into(),
-                json!(stages.iter().filter(|s| **s == "merged").count()),
-            );
-            view.insert("notes".into(), json!({"groups": groups, "open": open}));
-            Value::Object(view)
+            let mut view = r.to_value();
+            view["sprints"] = json!(sprints);
+            view["total"] = json!(counted.len());
+            view["done"] = json!(stages.len());
+            view["in_pr"] = json!(stages.iter().filter(|s| **s == "in_pr").count());
+            view["merged"] = json!(stages.iter().filter(|s| **s == "merged").count());
+            view["notes"] = json!({"groups": groups, "open": open});
+            view
         })
         .collect())
 }

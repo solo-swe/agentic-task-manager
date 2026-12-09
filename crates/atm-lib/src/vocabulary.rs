@@ -2,6 +2,7 @@
 //! the rest, each list as atm uses it, so the dashboard never parses `meta` again. A tolerant read has left out what
 //! doesn't work already, and says so in its problems.
 
+use atm_common::Component;
 use atm_common::vocabulary::{Term, Vocabulary, workflow_of};
 use serde_json::{Map, Value, json};
 
@@ -76,20 +77,17 @@ fn labels(meta: &Map<String, Value>) -> Vec<Value> {
 }
 
 /// The components as the dashboard shows them: the label their ID when they have none.
-fn components(list: &[Map<String, Value>]) -> Vec<Value> {
+fn components(list: &[Component]) -> Vec<Value> {
     list.iter()
-        .filter_map(|c| {
-            let id = c.get("id").and_then(Value::as_str).filter(|id| !id.is_empty())?;
-            let label = c
-                .get("label")
-                .and_then(Value::as_str)
-                .filter(|l| !l.is_empty())
-                .unwrap_or(id);
-            let mut out = json!({"id": id, "label": label, "paths": c.get("paths").cloned().unwrap_or(json!([]))});
-            if let Some(review) = c.get("review").filter(|r| r.is_string()) {
-                out["review"] = review.clone();
+        .filter(|c| !c.id().is_empty())
+        .map(|c| {
+            let label = c.label().filter(|l| !l.is_empty()).unwrap_or(c.id());
+            let mut out =
+                json!({"id": c.id(), "label": label, "paths": c.paths().collect::<Vec<_>>()});
+            if let Some(review) = c.review() {
+                out["review"] = json!(review);
             }
-            Some(out)
+            out
         })
         .collect()
 }
