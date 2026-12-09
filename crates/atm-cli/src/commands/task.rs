@@ -223,7 +223,7 @@ fn list(args: ListArgs, ctx: Context, cwd: &Path) -> Result<()> {
     if derived && tolerant {
         // The REST API's snapshot, as the dashboard reads a malformed task file (T-377), without its size
         let mut snapshot =
-            atm_lib::archive::task_snapshot(&Project::open_tolerant(cwd)?, &filters)?;
+            atm_lib::snapshot::task_snapshot(&Project::open_tolerant(cwd)?, &filters)?;
         if let Some(snapshot) = snapshot.as_object_mut() {
             snapshot.shift_remove("bytes");
         }

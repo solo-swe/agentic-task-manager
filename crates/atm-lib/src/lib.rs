@@ -33,6 +33,7 @@ pub mod review_requests;
 pub mod reviews;
 pub mod settings;
 pub mod shown;
+pub mod snapshot;
 pub mod sprints;
 pub mod state;
 pub mod stats;

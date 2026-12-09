@@ -19,11 +19,11 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::Project;
-use crate::archive::{project_stamp, task_snapshot};
 use crate::documents::{read_document, read_image};
 use crate::foreign;
 use crate::query::Filters;
 use crate::settings::get_logo;
+use crate::snapshot::{project_stamp, task_snapshot};
 use crate::summary::project_summary;
 use crate::worktrees::working_copies;
 use crate::worktrees::worktree_copies;
