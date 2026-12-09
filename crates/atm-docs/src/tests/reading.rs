@@ -4,6 +4,7 @@
 use serde_json::json;
 
 use super::fake::{FakeRepository, WorkingFile, id};
+use crate::served::{read_document, read_document_at};
 use crate::*;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";

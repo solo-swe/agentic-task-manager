@@ -7,11 +7,11 @@
 //! A component of its own (docs/code-review-design.md §3.1, ATM-570): no task model in it. atm-lib re-exports it as
 //! `atm_lib::documents`, the front ends' way in.
 
+use atm_common::document::{Document, DocumentKind};
 use atm_common::py::splitlines;
 use atm_common::time::format_iso;
 use atm_common::{Error, Result};
 use atm_vcs::Vcs;
-use serde_json::{Value, json};
 
 mod listing;
 pub use listing::{LIST_MAX, document_title, documents_stamp, list_documents};
@@ -173,7 +173,7 @@ fn path_shape(path: &str) -> Result<&str> {
 
 /// What a file is by its name: `markdown`, `image` (with its content type), `code` (with its fence language), or
 /// `text`; `binary` is found only by reading it.
-fn document_kind(path: &str) -> (&'static str, Option<&'static str>) {
+fn document_kind(path: &str) -> (DocumentKind, Option<&'static str>) {
     let name = path.rsplit('/').next().unwrap_or(path);
     // Python's `splitext`: the last dot's part, not counting leading dots
     let trimmed = name.trim_start_matches('.');
@@ -182,10 +182,10 @@ fn document_kind(path: &str) -> (&'static str, Option<&'static str>) {
         .map(|at| trimmed[at..].to_ascii_lowercase())
         .unwrap_or_default();
     if extension == ".md" || extension == ".markdown" {
-        return ("markdown", None);
+        return (DocumentKind::Markdown, None);
     }
     if let Some((_, kind)) = DOC_IMAGES.iter().find(|(e, _)| *e == extension) {
-        return ("image", Some(kind));
+        return (DocumentKind::Image, Some(kind));
     }
     let language = DOC_LANGUAGES
         .iter()
@@ -193,15 +193,15 @@ fn document_kind(path: &str) -> (&'static str, Option<&'static str>) {
         .or_else(|| DOC_LANGUAGES.iter().find(|(e, _)| *e == name))
         .map(|(_, l)| *l);
     match language {
-        Some(language) => ("code", Some(language)),
-        None => ("text", None),
+        Some(language) => (DocumentKind::Code, Some(language)),
+        None => (DocumentKind::Text, None),
     }
 }
 
 /// A file the viewer may show: its path, kind, language or content type, and `(size, mtime)`.
 struct ViewableFile<'p> {
     path: &'p str,
-    kind: &'static str,
+    kind: DocumentKind,
     detail: Option<&'static str>,
     stamp: (u64, u128),
 }
@@ -224,7 +224,7 @@ fn checked<'p>(vcs: Option<&Vcs>, path: &'p str) -> Result<ViewableFile<'p>> {
         )));
     }
     let (kind, detail) = document_kind(path);
-    let limit = if kind == "image" {
+    let limit = if kind == DocumentKind::Image {
         DOC_MAX_IMAGE_BYTES
     } else {
         DOC_MAX_BYTES
@@ -307,7 +307,7 @@ fn link_target(name: &str) -> String {
 ///
 /// # Errors
 /// `Invalid`, `NotFound`, `Refused` or `TooLarge`, by the checks above.
-pub fn read_document(vcs: Option<&Vcs>, path: &str) -> Result<Value> {
+pub fn read_document(vcs: Option<&Vcs>, path: &str) -> Result<Document> {
     let found = checked(vcs, path)?;
     let vcs = vcs.ok_or_else(|| Error::NotFound("no working copy".into()))?;
     let path = found.path;
@@ -316,21 +316,22 @@ pub fn read_document(vcs: Option<&Vcs>, path: &str) -> Result<Value> {
     #[allow(clippy::cast_possible_truncation)]
     // reason: nanoseconds since 1970 in seconds fit an i64
     let modified = format_iso((found.stamp.1 / 1_000_000_000) as i64);
-    Ok(json!({
-        "path": path,
-        "kind": rendered.kind,
-        "language": rendered.language,
-        "text": rendered.text,
-        "document": rendered.document,
-        "line_offset": rendered.line_offset,
-        "lines": rendered.lines,
-        "bytes": data.len(),
-        "modified_at": modified,
-        "tracked": vcs.tracked(path),
-        "commit": vcs.head(),
+    Ok(Document {
+        path: path.to_string(),
+        kind: rendered.kind,
+        language: rendered.language,
+        text: rendered.text,
+        document: rendered.document,
+        line_offset: rendered.line_offset,
+        lines: rendered.lines,
+        bytes: data.len(),
+        modified_at: Some(modified),
+        tracked: vcs.tracked(path),
+        commit: vcs.head(),
+        revision: None,
         // A file in a submodule lives in the submodule's repository: its folder, commit and web address (T-408)
-        "submodule": vcs.submodule_of(path),
-    }))
+        submodule: vcs.submodule_of(path),
+    })
 }
 
 /// A file of the project as a commit or a tree has it, for the viewer (a review's round, a document's history): the
@@ -341,24 +342,24 @@ pub fn read_document(vcs: Option<&Vcs>, path: &str) -> Result<Value> {
 /// # Errors
 /// `Invalid` for a path or revision that isn't one; `NotFound` when the commit or the file isn't there; `Refused` and
 /// `TooLarge` as [`read_document`].
-pub fn read_document_at(vcs: Option<&Vcs>, revision: &str, path: &str) -> Result<Value> {
+pub fn read_document_at(vcs: Option<&Vcs>, revision: &str, path: &str) -> Result<Document> {
     let found = file_at(vcs, revision, path)?;
     let rendered = render(found.path, found.kind, found.detail, &found.data);
-    Ok(json!({
-        "path": found.path,
-        "kind": rendered.kind,
-        "language": rendered.language,
-        "text": rendered.text,
-        "document": rendered.document,
-        "line_offset": rendered.line_offset,
-        "lines": rendered.lines,
-        "bytes": found.data.len(),
-        "modified_at": null,
-        "tracked": true,
-        "commit": found.commit,
-        "revision": found.object,
-        "submodule": null,
-    }))
+    Ok(Document {
+        path: found.path.to_string(),
+        kind: rendered.kind,
+        language: rendered.language,
+        text: rendered.text,
+        document: rendered.document,
+        line_offset: rendered.line_offset,
+        lines: rendered.lines,
+        bytes: found.data.len(),
+        modified_at: None,
+        tracked: Some(true),
+        commit: found.commit,
+        revision: Some(found.object),
+        submodule: None,
+    })
 }
 
 /// (bytes, content type) of an image as a commit or a tree has it, for an `<img>` (the files route's `at`: a review's
@@ -373,7 +374,7 @@ pub fn read_image_at(
     path: &str,
 ) -> Result<(Vec<u8>, &'static str)> {
     let found = file_at(vcs, revision, path)?;
-    let ("image", Some(content_type)) = (found.kind, found.detail) else {
+    let (DocumentKind::Image, Some(content_type)) = (found.kind, found.detail) else {
         return Err(Error::Refused(format!(
             "{}: only images are served as files",
             found.path
@@ -391,7 +392,7 @@ pub fn read_image_at(
 /// A file as a commit or a tree has it, checked, with its bytes: what [`read_document_at`] and [`read_image_at`] show.
 struct FileAt<'a> {
     path: &'a str,
-    kind: &'static str,
+    kind: DocumentKind,
     detail: Option<&'static str>,
     data: Vec<u8>,
     commit: Option<String>,
@@ -433,7 +434,7 @@ fn file_at<'a>(vcs: Option<&Vcs>, revision: &str, path: &'a str) -> Result<FileA
         )));
     }
     let (kind, detail) = document_kind(path);
-    let limit = if kind == "image" {
+    let limit = if kind == DocumentKind::Image {
         DOC_MAX_IMAGE_BYTES
     } else {
         DOC_MAX_BYTES
@@ -457,7 +458,7 @@ fn file_at<'a>(vcs: Option<&Vcs>, revision: &str, path: &'a str) -> Result<FileA
 
 /// A file's bytes as the viewer shows them.
 struct FileRendering {
-    kind: &'static str,
+    kind: DocumentKind,
     language: Option<&'static str>,
     text: Option<String>,
     document: String,
@@ -469,7 +470,7 @@ struct FileRendering {
 /// fence, an image as a Markdown image of its own name, a binary file (or an image that isn't one) as a line saying so.
 fn render(
     path: &str,
-    kind: &'static str,
+    kind: DocumentKind,
     detail: Option<&'static str>,
     data: &[u8],
 ) -> FileRendering {
@@ -477,11 +478,11 @@ fn render(
     let (mut kind, mut detail) = (kind, detail);
     let mut text = None;
     let mut line_offset = 0;
-    let document = if kind == "image" {
+    let document = if kind == DocumentKind::Image {
         if image_matches(data, detail.unwrap_or_default()) {
             format!("![{name}]({})\n", link_target(name))
         } else {
-            kind = "binary";
+            kind = DocumentKind::Binary;
             format!(
                 "*{name} isn't the image its name says: {} bytes.*\n",
                 data.len()
@@ -492,7 +493,7 @@ fn render(
         match std::str::from_utf8(data) {
             Ok(decoded) if !binary => {
                 text = Some(decoded.to_string());
-                if kind == "markdown" {
+                if kind == DocumentKind::Markdown {
                     decoded.to_string()
                 } else {
                     line_offset = 1;
@@ -500,7 +501,7 @@ fn render(
                 }
             }
             _ => {
-                kind = "binary";
+                kind = DocumentKind::Binary;
                 detail = None;
                 format!("*{name} is a binary file: {} bytes.*\n", data.len())
             }
@@ -509,7 +510,11 @@ fn render(
     let lines = text.as_deref().map_or(0, |t| splitlines(t).len());
     FileRendering {
         kind,
-        language: if kind == "code" { detail } else { None },
+        language: if kind == DocumentKind::Code {
+            detail
+        } else {
+            None
+        },
         text,
         document,
         line_offset,
@@ -524,7 +529,7 @@ fn render(
 /// `Refused` for any other file, as well as [`read_document`]'s errors.
 pub fn read_image(vcs: Option<&Vcs>, path: &str) -> Result<(Vec<u8>, &'static str)> {
     let found = checked(vcs, path)?;
-    let ("image", Some(content_type)) = (found.kind, found.detail) else {
+    let (DocumentKind::Image, Some(content_type)) = (found.kind, found.detail) else {
         return Err(Error::Refused(format!(
             "{}: only images are served as files",
             found.path
@@ -541,6 +546,8 @@ pub fn read_image(vcs: Option<&Vcs>, path: &str) -> Result<(Vec<u8>, &'static st
     Ok((data, content_type))
 }
 
+#[cfg(test)]
+mod served;
 #[cfg(test)]
 mod tests;
 

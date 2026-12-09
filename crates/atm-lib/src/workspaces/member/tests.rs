@@ -101,7 +101,7 @@ fn a_file_is_read_at_a_revision_only_by_its_full_object_id() {
     let home = TestDir::new();
     let found = member(&home);
     for refused in [
-        found.document_at("README.md", "HEAD"),
+        found.document_at("README.md", "HEAD").map(|_| json!(null)),
         found.image_at("a.png", "main").map(|_| json!(null)),
     ] {
         assert!(

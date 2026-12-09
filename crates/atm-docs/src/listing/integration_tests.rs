@@ -2,6 +2,7 @@
 //! query and the stamp, through git on throwaway repositories. A document's title, on its text, is `tests`.
 
 use super::*;
+use crate::served::list_documents;
 use atm_vcs::Vcs;
 
 /// A throwaway repository, empty until a test writes to it.

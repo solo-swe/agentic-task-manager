@@ -80,8 +80,9 @@ fn a_project_commit_moving_a_submodule_shows_the_files_changed_inside_it() {
     // Each side reads as the submodule's commits have it
     let read = |revision: &Value| {
         atm_lib::documents::read_document_at(Some(&vcs), revision.as_str().unwrap(), "lib/a.txt")
-            .unwrap()["text"]
-            .clone()
+            .unwrap()
+            .text
+            .unwrap_or_default()
     };
     assert_eq!(read(&a["before"]), "a\n");
     assert_eq!(read(&a["after"]), "a, changed\n");

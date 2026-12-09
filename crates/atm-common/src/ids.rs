@@ -102,9 +102,38 @@ pub fn valid_branch(value: &str) -> bool {
         && !value.contains("..")
 }
 
+/// Whether `text` is a git object's full ID: SHA-1's 40 hexadecimal digits, or SHA-256's 64. Anything shorter could
+/// name another object later, and a name (`HEAD`, a branch) moves.
+#[must_use]
+pub fn is_object_id(text: &str) -> bool {
+    matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_object_id_is_40_or_64_hexadecimal_digits_in_either_case() {
+        let (sha1, sha256) = (
+            "0123456789abcdef".repeat(3)[..40].to_string(),
+            "a".repeat(64),
+        );
+        for ok in [sha1.clone(), sha256, sha1.to_uppercase()] {
+            assert!(is_object_id(&ok), "{ok}");
+        }
+        for bad in [
+            "HEAD".to_string(),
+            "abc1234".into(),
+            sha1[..39].to_string(),
+            format!("{sha1}0"),
+            "g".repeat(40),
+            "é".repeat(20),
+            String::new(),
+        ] {
+            assert!(!is_object_id(&bad), "{bad}");
+        }
+    }
 
     #[test]
     fn task_ids_are_letters_digits_dot_underscore_dash() {

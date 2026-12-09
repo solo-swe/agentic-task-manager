@@ -1,10 +1,10 @@
 //! The changes a store makes to a review it holds, the same for every store: a store loads the review, applies one of
-//! these, and keeps the result its own way. Who may make them is [`crate::rules`]'.
+//! these, and keeps the result its own way. Who may make them is atm-review's rules'.
 
-use atm_common::{Error, Result};
-
-use crate::model::{Actor, Anchor, Chain, ChainId, Comment, CommentId, Review, Round};
-use crate::store::{CommentFilter, NewRound};
+use super::{
+    Actor, Anchor, Chain, ChainId, Comment, CommentFilter, CommentId, NewRound, Review, Round,
+};
+use crate::{Error, Result};
 
 /// The number in an ID like `c9` or `t4`.
 fn ordinal(id: &str) -> u32 {
@@ -181,12 +181,11 @@ impl Review {
 #[cfg(test)]
 mod tests {
     use super::ordinal;
-    use crate::model::{
-        Actor, Anchor, ChainId, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId,
-        ReviewRef, RoundKind, Status,
+    use crate::Error;
+    use crate::review::{
+        Actor, Anchor, ChainId, Comment, CommentFilter, CommentId, NewRound, Patch, Review,
+        ReviewHeader, ReviewId, ReviewRef, RoundKind, Status,
     };
-    use crate::store::{CommentFilter, NewRound};
-    use atm_common::Error;
 
     const AT: &str = "2026-11-17T03:31:00Z";
 

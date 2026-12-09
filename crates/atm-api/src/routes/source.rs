@@ -464,11 +464,11 @@ impl ProjectSource for Member {
     }
 
     fn document(&self, path: &str) -> Result<Value> {
-        Member::document(self, path)
+        Member::document(self, path).map(|document| document.to_value())
     }
 
     fn documents(&self, query: &str) -> Result<Value> {
-        Member::documents(self, query)
+        Member::documents(self, query).map(|list| list.to_value())
     }
 
     fn documents_stamp(&self) -> Result<Option<String>> {
@@ -484,7 +484,7 @@ impl ProjectSource for Member {
     }
 
     fn document_at(&self, path: &str, revision: &str) -> Result<Value> {
-        Member::document_at(self, path, revision)
+        Member::document_at(self, path, revision).map(|document| document.to_value())
     }
 
     fn reviews(&self, query: &ReviewQuery) -> Result<Value> {

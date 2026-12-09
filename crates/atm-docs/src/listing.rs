@@ -3,6 +3,7 @@
 //! own repository's rules; each with its title, size, time and whether git tracks it. At most [`LIST_MAX`], the first
 //! by path; a query matches titles and paths before that cut, so every document can be found.
 
+use atm_common::document::{DocumentKind, DocumentList, DocumentSummary};
 use atm_common::time::format_iso;
 use atm_common::{Error, Result};
 use atm_vcs::Vcs;
@@ -49,7 +50,7 @@ fn walk(vcs: &Vcs, prefix: &str, depth: usize, into: &mut Walk) {
     for file in listing.files {
         let path = format!("{prefix}{}", file.path);
         // Markdown only (§2), and nothing the viewer refuses: git's and atm's folders, environment and key files
-        if document_kind(&path).0 != "markdown" || document_path(&path).is_err() {
+        if document_kind(&path).0 != DocumentKind::Markdown || document_path(&path).is_err() {
             continue;
         }
         // A regular file reached through no symbolic link, as the viewer reads it
@@ -187,7 +188,7 @@ fn matches(words: &[String], title: &str, path: &str) -> bool {
 ///
 /// # Errors
 /// `Invalid` for a query of more than 200 characters.
-pub fn list_documents(vcs: Option<&Vcs>, query: &str) -> Result<Value> {
+pub fn list_documents(vcs: Option<&Vcs>, query: &str) -> Result<DocumentList> {
     let query = query.trim();
     if query.chars().count() > QUERY_MAX {
         return Err(Error::Invalid(format!(
@@ -195,7 +196,7 @@ pub fn list_documents(vcs: Option<&Vcs>, query: &str) -> Result<Value> {
         )));
     }
     let Some(walk) = found(vcs) else {
-        return Ok(json!({"git": false, "documents": [], "submodules": [], "more": 0}));
+        return Ok(DocumentList::without_git());
     };
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     let title = |f: &DocumentRecord| {
@@ -225,24 +226,22 @@ pub fn list_documents(vcs: Option<&Vcs>, query: &str) -> Result<Value> {
             }
         }
     }
-    let documents: Vec<Value> = shown
-        .iter()
-        .map(|(f, title)| {
-            json!({
-                "path": f.path,
-                "title": title,
-                "bytes": f.stamp.0,
-                "modified_at": format_iso(i64::try_from(f.stamp.1 / 1_000_000_000).unwrap_or(i64::MAX)),
-                "tracked": f.tracked,
-            })
+    let documents: Vec<DocumentSummary> = shown
+        .into_iter()
+        .map(|(f, title)| DocumentSummary {
+            path: f.path,
+            title,
+            bytes: f.stamp.0,
+            modified_at: format_iso(i64::try_from(f.stamp.1 / 1_000_000_000).unwrap_or(i64::MAX)),
+            tracked: f.tracked,
         })
         .collect();
-    Ok(json!({
-        "git": true,
-        "more": total - documents.len(),
-        "documents": documents,
-        "submodules": walk.submodules,
-    }))
+    Ok(DocumentList {
+        git: true,
+        more: total - documents.len(),
+        documents,
+        submodules: walk.submodules,
+    })
 }
 
 /// What a listing is made from, cheap to read, for its `ETag` (§3): each repository's `HEAD`, and every document's

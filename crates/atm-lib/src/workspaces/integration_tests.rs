@@ -77,9 +77,11 @@ fn a_members_documents_are_its_working_copys_markdown_with_a_stamp() {
         .unwrap();
     let member = workspace.member("one").unwrap();
     let listing = member.documents("").unwrap();
-    assert_eq!(listing["documents"][0]["path"], json!("README.md"));
-    assert_eq!(listing["documents"][0]["title"], json!("The project"));
-    assert_eq!(listing["documents"][0]["tracked"], json!(false));
+    let first = &listing.documents[0];
+    assert_eq!(
+        (first.path.as_str(), first.title.as_str(), first.tracked),
+        ("README.md", "The project", false)
+    );
     assert!(member.documents(&"x".repeat(201)).is_err());
     let stamp = member.documents_stamp().unwrap().unwrap();
     std::fs::write(project.join("NEW.md"), "# New\n").unwrap();

@@ -212,10 +212,11 @@ pub fn document_of(
     at: Option<&str>,
 ) -> Result<Value, AppError> {
     let member = member(workspaces, w, p)?;
-    Ok(match at.filter(|a| !a.is_empty()) {
+    let document = match at.filter(|a| !a.is_empty()) {
         Some(revision) => member.document_at(path, revision)?,
         None => member.document(path)?,
-    })
+    };
+    Ok(document.to_value())
 }
 
 /// `GET …/projects/<p>/documents` without a path (`?q=`): its documents, its submodules, and how many more past the
@@ -224,7 +225,7 @@ pub fn document_of(
 /// # Errors
 /// No such workspace or project; a query longer than 200 characters.
 pub fn documents_of(workspaces: &Workspaces, w: &str, p: &str, q: &str) -> Result<Value, AppError> {
-    Ok(member(workspaces, w, p)?.documents(q)?)
+    Ok(member(workspaces, w, p)?.documents(q)?.to_value())
 }
 
 /// `GET …/projects/<p>/reviews`: its reviews the filters keep, which need the user.

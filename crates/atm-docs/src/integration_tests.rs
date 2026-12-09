@@ -1,8 +1,10 @@
 //! atm-docs' integration tests: reading a file at a revision (a commit, a tree, a submodule's) and from the working
 //! copy, with each check on the way, through git on throwaway repositories.
 
+use crate::served::{read_document, read_document_at};
 use crate::*;
 use atm_vcs::Vcs;
+use serde_json::{Value, json};
 
 /// A throwaway repository: `a.md` committed twice (`one`, then `two`), the first commit tagged `first`.
 struct Repo(std::path::PathBuf);

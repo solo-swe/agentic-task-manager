@@ -8,59 +8,11 @@ use atm_common::subscription::{OnChange, Subscription};
 use crate::folder::UnreadableFolder;
 
 use crate::model::{
-    Actor, Anchor, Chain, Comment, CommentId, FileChange, Patch, Review, ReviewHeader, ReviewId,
-    ReviewRef, Round, RoundKind, Status,
+    Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
+    Round, Status,
 };
 
-/// A new review (§3.2): its header's fields, and its first round.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NewReview {
-    /// One line.
-    pub title: String,
-    /// The author's summary, in Markdown.
-    pub summary: String,
-    /// The keys of the tasks it reviews.
-    pub tasks: Vec<String>,
-    /// Whose change it is; none when not known yet (see `ReviewHeader::author`).
-    pub author: Option<Actor>,
-    /// Who decides it; empty: anyone but the author.
-    pub reviewers: Vec<Actor>,
-    /// Draft, open or live.
-    pub status: Status,
-    /// Its first round.
-    pub first: NewRound,
-}
-
-/// A new round: what it was made from, its files and its diff.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NewRound {
-    /// What it was made from.
-    pub kind: RoundKind,
-    /// The submodule its commits are in, none for the project's own (ATM-583).
-    pub submodule: Option<String>,
-    /// Its files.
-    pub files: Vec<FileChange>,
-    /// Its diff.
-    pub patch: Patch,
-    /// Who makes it.
-    pub by: Actor,
-}
-
-/// Which reviews to list; the default lists them all.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ReviewFilter {
-    /// Only these statuses (none: any).
-    pub statuses: Vec<Status>,
-    /// Only reviews of this task (its key).
-    pub task: Option<String>,
-}
-
-/// Which chains to list; the default lists them all.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct CommentFilter {
-    /// Only chains with an open top-level comment.
-    pub open_only: bool,
-}
+pub use crate::model::{CommentFilter, NewReview, NewRound, ReviewFilter};
 
 /// What holds a project's reviews: the folder under the task folder (ATM-563), or the memory, or (later) another
 /// system. Every method keeps what it is given; [`crate::rules::Reviews`] decides whether it may be given.

@@ -1,7 +1,12 @@
 //! A review and what it is made of (docs/code-review-design.md §3.2 to §3.6). Plain data: what may change it, and how,
-//! is [`crate::rules`]'.
+//! is atm-review's rules'.
 
 use serde::{Deserialize, Serialize};
+
+mod edits;
+mod requests;
+
+pub use requests::{CommentFilter, NewReview, NewRound, ReviewFilter};
 
 /// A review's identity: a UUID, which merges and references use underneath (§3.3). Stores give it; it never changes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -222,7 +227,7 @@ impl RoundKind {
     ///
     /// # Errors
     /// `Invalid`, naming the one that isn't.
-    pub fn check(&self) -> atm_common::Result<()> {
+    pub fn check(&self) -> crate::Result<()> {
         let commits: Vec<(&str, &String)> = match self {
             Self::Range { base, head } => vec![("base", base), ("head", head)],
             Self::Commits {
@@ -238,8 +243,8 @@ impl RoundKind {
             Self::Files => Vec::new(),
         };
         for (what, id) in commits {
-            if !atm_vcs::is_object_id(id) {
-                return Err(atm_common::Error::Invalid(format!(
+            if !crate::ids::is_object_id(id) {
+                return Err(crate::Error::Invalid(format!(
                     "its {what} {id:?} isn't a commit's full ID, as atm writes it"
                 )));
             }
@@ -607,7 +612,7 @@ mod tests {
             ),
         ] {
             match bad.check() {
-                Err(atm_common::Error::Invalid(message)) => {
+                Err(crate::Error::Invalid(message)) => {
                     assert!(message.contains(says), "{message}");
                 }
                 other => panic!("{bad:?}: {other:?}"),

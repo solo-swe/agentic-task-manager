@@ -182,6 +182,7 @@ fn every_kind_of_file_is_known_by_its_last_segments_extension_or_whole_name() {
         // A whole name is matched as it is written
         ("makefile", ("text", None)),
     ] {
-        assert_eq!(document_kind(path), kind, "{path}");
+        let (found, detail) = document_kind(path);
+        assert_eq!((found.name(), detail), kind, "{path}");
     }
 }

@@ -2,6 +2,7 @@
 //! rules on a fake repository. The listing through git is `integration_tests`.
 
 use super::*;
+use crate::served::list_documents;
 use crate::tests::fake::FakeRepository;
 
 /// The paths a listing gives, in its order

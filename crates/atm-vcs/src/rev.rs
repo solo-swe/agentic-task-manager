@@ -12,11 +12,7 @@ use atm_common::{Error, Result};
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Rev(String);
 
-/// Whether `text` is a full object ID: SHA-1's 40 hexadecimal digits, or SHA-256's 64.
-#[must_use]
-pub fn is_object_id(text: &str) -> bool {
-    matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_hexdigit())
-}
+pub use atm_common::ids::is_object_id;
 
 impl Rev {
     /// A revision by name or ID.

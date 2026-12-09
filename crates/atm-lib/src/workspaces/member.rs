@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use atm_common::document::{Document, DocumentList};
 use atm_common::{Error, ProjectEntry, Result};
 use atm_db::{OnChange, Subscription};
 use serde_json::Value;
@@ -135,7 +136,7 @@ impl Member {
     ///
     /// # Errors
     /// A path that is malformed, not there, too large or one atm doesn't show.
-    pub fn document(&self, path: &str) -> Result<Value> {
+    pub fn document(&self, path: &str) -> Result<Document> {
         read_document(self.project()?.vcs().as_ref(), path)
     }
 
@@ -144,7 +145,7 @@ impl Member {
     ///
     /// # Errors
     /// A project that can't be opened; a query longer than 200 characters.
-    pub fn documents(&self, query: &str) -> Result<Value> {
+    pub fn documents(&self, query: &str) -> Result<DocumentList> {
         crate::documents::list_documents(self.project()?.vcs().as_ref(), query)
     }
 
@@ -162,7 +163,7 @@ impl Member {
     ///
     /// # Errors
     /// As [`Member::document`], and a revision that isn't one, or doesn't have the file.
-    pub fn document_at(&self, path: &str, revision: &str) -> Result<Value> {
+    pub fn document_at(&self, path: &str, revision: &str) -> Result<Document> {
         checked_revision(revision)?;
         crate::documents::read_document_at(self.project()?.vcs().as_ref(), revision, path)
     }
