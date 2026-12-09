@@ -136,3 +136,89 @@ fn a_key_no_other_task_answers_to_reads_no_history() {
     );
     assert!(task_of(&p, Some(&store), &header, "ATM-99").is_err());
 }
+
+/// A review store whose first round is `round` and whose review.md is at `file`, in no working copy of its own
+fn mock_reviews(
+    round: Option<atm_review::Round>,
+    file: Option<&str>,
+) -> atm_review::MockReviewStore {
+    let mut store = atm_review::MockReviewStore::new();
+    store.expect_working_copy().return_const(None);
+    store.expect_first_round().return_const(round);
+    store.expect_file_of().return_const(file.map(str::to_owned));
+    store
+}
+
+fn round(kind: RoundKind, submodule: Option<&str>) -> atm_review::Round {
+    atm_review::Round {
+        number: 1,
+        kind,
+        submodule: submodule.map(str::to_owned),
+        files: Vec::new(),
+        by: Actor::from("claude:1"),
+        at: "2026-12-09T10:00:00Z".into(),
+    }
+}
+
+/// A history where `review.md` was added at [`HEAD`], whose tasks.json gave 12 to `holder`
+fn history_adding_review(holder: &str) -> Vcs {
+    let then = json!({"meta": {"format": 2, "key": "ATM"}, "tasks": [task(holder, 12, &[])]});
+    let mut git = MockVersionControl::new();
+    git.expect_first_commit_adding()
+        .returning(|file| (file == "reviews/CR-1/review.md").then(|| HEAD.to_owned()));
+    git.expect_blob_in()
+        .returning(|commit, _| (commit.as_str() == HEAD).then(|| (1, BLOB.to_owned())));
+    git.expect_blob_bytes()
+        .returning(move |_| Ok(then.to_string().into_bytes()));
+    Vcs::new(Arc::new(git))
+}
+
+#[test]
+fn a_review_without_a_rounds_commit_is_read_at_the_commit_that_added_its_file() {
+    let (_, header) = reviews(RoundKind::Files);
+    let store = mock_reviews(
+        Some(round(RoundKind::Files, None)),
+        Some("reviews/CR-1/review.md"),
+    );
+    let p = keyed_project().with_vcs(history_adding_review(MOVED));
+    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), MOVED);
+    // Its file never added: the holder now
+    let store = mock_reviews(None, Some("reviews/CR-9/review.md"));
+    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
+}
+
+#[test]
+fn a_commits_round_is_read_at_its_head_and_a_submodules_round_not_at_all() {
+    let (_, header) = reviews(RoundKind::Files);
+    let commits = RoundKind::Commits {
+        base: "1".repeat(40),
+        head: HEAD.into(),
+        commits: vec![HEAD.into()],
+    };
+    let p = keyed_project().with_vcs(history(MOVED));
+    let store = mock_reviews(Some(round(commits.clone(), None)), None);
+    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), MOVED);
+    // The submodule's commits have no tasks.json of the project's
+    let store = mock_reviews(Some(round(commits, Some("lib"))), None);
+    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
+}
+
+#[test]
+fn a_tasks_file_at_the_commit_that_isnt_task_data_tells_nothing() {
+    let (store, header) = reviews(range());
+    for bytes in [b"not json".to_vec(), br#"{"tasks": []}"#.to_vec()] {
+        let mut git = MockVersionControl::new();
+        git.expect_blob_in()
+            .returning(|_, _| Some((1, BLOB.to_owned())));
+        git.expect_blob_bytes()
+            .returning(move |_| Ok(bytes.clone()));
+        let p = keyed_project().with_vcs(Vcs::new(Arc::new(git)));
+        assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
+    }
+    // A blob that isn't named by a full SHA is never read
+    let mut git = MockVersionControl::new();
+    git.expect_blob_in()
+        .returning(|_, _| Some((1, "HEAD:tasks.json".to_owned())));
+    let p = keyed_project().with_vcs(Vcs::new(Arc::new(git)));
+    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
+}
