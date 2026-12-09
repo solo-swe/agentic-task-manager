@@ -3,185 +3,27 @@
 //! actor, which the front ends open **as the user** (`Member::project_as_user`), never as an agent. A review's
 //! decisions stay the user's (I23): these are the user's own actions in their page.
 //!
-//! The request bodies are the JSON the page sends (each with `deny_unknown_fields`), checked as the CLI checks its
-//! arguments: texts not empty and at most [`MAX_TEXT`] characters, files inside the repository (`GitVcs::paths`),
-//! revisions only as commits (atm-vcs).
+//! The request bodies are [`bodies`]', checked as the CLI checks its arguments: texts not empty and at most
+//! [`MAX_TEXT`] characters, files inside the repository (`GitVcs::paths`), revisions only as commits (atm-vcs).
+
+mod bodies;
+
+pub(crate) use bodies::checked_text;
+pub use bodies::{
+    ChangeToReview, CommentUpdate, Decision, DecisionKind, MAX_TEXT, NewComment, NewPoke, NewReply,
+    ReviewClosing, ReviewOpening, ReviewStart, ReviewTasks, RulesOverride, request_from,
+};
 
 use atm_common::{Error, Result};
-use serde::Deserialize;
 
 use crate::project::Project;
 use crate::reviews::{
     self, Actor, Anchor, CommentId, NewReview, NewRound, ReviewHeader, ReviewRef, ReviewStore,
-    Reviews, Side, Status, Verdict, rounds,
+    Reviews, Status, Verdict, rounds,
 };
 
-/// The longest text a request takes (a comment, a summary, a reason): a page's, not a file's.
-pub const MAX_TEXT: usize = 100_000;
-
-/// What a new review's first round is made from.
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct ChangeToReview {
-    /// A commit range, `BASE..HEAD`.
-    #[serde(default)]
-    pub range: Option<String>,
-    /// The working copy's changes, against `base` (else `HEAD`).
-    #[serde(default)]
-    pub uncommitted: bool,
-    #[serde(default)]
-    pub base: Option<String>,
-    /// Files as they are, from the project's root.
-    #[serde(default)]
-    pub files: Vec<String>,
-}
-
-/// How a new review starts.
-#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum ReviewStart {
-    /// Waiting on its reviewers (its tasks in progress go in review).
-    #[default]
-    Open,
-    /// The author's, not sent yet.
-    Draft,
-    /// Reviewed as it is made, on the working copy.
-    Live,
-}
-
-/// `POST …/reviews`: a new review.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct ReviewOpening {
-    pub title: String,
-    #[serde(default)]
-    pub summary: String,
-    #[serde(default)]
-    pub tasks: Vec<String>,
-    #[serde(default)]
-    pub reviewers: Vec<String>,
-    #[serde(default)]
-    pub start: ReviewStart,
-    /// What it reviews; a live review is always the working copy (its `base` only)
-    #[serde(default)]
-    pub change: ChangeToReview,
-}
-
-/// `POST …/reviews/<CR>/comments`: a new chain, on a file's lines (or the whole file), or the review as a whole.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct NewComment {
-    #[serde(default)]
-    pub path: Option<String>,
-    #[serde(default)]
-    pub lines: Option<(u32, u32)>,
-    #[serde(default)]
-    pub side: Side,
-    #[serde(default)]
-    pub quote: Option<String>,
-    /// The round it is on; the latest when none is named
-    #[serde(default)]
-    pub round: Option<u32>,
-    pub body: String,
-}
-
-/// `POST …/comments/<c>/replies`: a reply.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct NewReply {
-    pub body: String,
-}
-
-/// `POST …/reviews/<CR>/pokes`: a poke (ATM-611), with an optional message.
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct NewPoke {
-    #[serde(default)]
-    pub body: Option<String>,
-}
-
-/// `PATCH …/comments/<c>`: a comment's text (one's own), or a top-level comment's resolved box; one of them.
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct CommentUpdate {
-    #[serde(default)]
-    pub body: Option<String>,
-    #[serde(default)]
-    pub resolved: Option<bool>,
-}
-
-/// A reviewer's decision, as the page names it.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum DecisionKind {
-    Approve,
-    RequestChanges,
-    Comment,
-}
-
-/// `POST …/reviews/<CR>/decisions`: a reviewer's decision, with a comment on the whole review.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct Decision {
-    pub decision: DecisionKind,
-    #[serde(default)]
-    pub body: Option<String>,
-    /// The person's explicit override of who may decide (their own review, say), with why: recorded in the review
-    #[serde(default)]
-    pub override_rules: Option<RulesOverride>,
-}
-
-/// A person's override of a review's rule on who decides it, and why (docs/code-review-design.md §3.2).
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct RulesOverride {
-    pub reason: String,
-}
-
-/// `PATCH …/reviews/<CR>`: the review closed without approval (the one change of a review's own fields a page makes).
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct ReviewClosing {
-    /// Always `closed`.
-    pub status: Status,
-    pub reason: String,
-    /// Its tasks rejected too
-    #[serde(default)]
-    pub reject_tasks: bool,
-}
-
-/// `PUT …/reviews/<CR>/tasks`: the tasks it reviews, as a whole.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct ReviewTasks {
-    pub tasks: Vec<String>,
-}
-
-/// A page's JSON as the request it is.
-///
-/// # Errors
-/// `Invalid` naming what doesn't fit (an unknown field, a missing one).
-pub fn request_from<T: for<'de> Deserialize<'de>>(body: serde_json::Value) -> Result<T> {
-    serde_json::from_value(body).map_err(|e| Error::Invalid(format!("not this request: {e}")))
-}
-
-/// A request's text, checked: not empty, at most [`MAX_TEXT`] characters.
-pub(crate) fn checked_text<'t>(what: &str, text: &'t str) -> Result<&'t str> {
-    self::text(what, text)
-}
-
-fn text<'t>(what: &str, text: &'t str) -> Result<&'t str> {
-    if text.trim().is_empty() {
-        return Err(Error::Invalid(format!("{what} is empty")));
-    }
-    if text.chars().count() > MAX_TEXT {
-        return Err(Error::TooLarge(format!(
-            "{what} is longer than {MAX_TEXT} characters"
-        )));
-    }
-    Ok(text)
-}
-
+/// The first round of a review of `change`, made by `by`: a range (`BASE..`, its head `HEAD`), files from the
+/// project's root (never outside the repository), or the working copy's changes against `base` (else `HEAD`).
 fn first_round(project: &Project, change: &ChangeToReview, by: &Actor) -> Result<NewRound> {
     let vcs = reviews::vcs(project)?;
     if let Some(range) = &change.range {
@@ -191,7 +33,6 @@ fn first_round(project: &Project, change: &ChangeToReview, by: &Actor) -> Result
         return rounds::from_range(&vcs, base, if head.is_empty() { "HEAD" } else { head }, by);
     }
     if !change.files.is_empty() {
-        // From the project's root, never outside the repository
         let paths = vcs.paths(&change.files, None)?;
         return rounds::from_files(&vcs, &paths, by);
     }
@@ -222,7 +63,7 @@ pub fn open_review(project: &mut Project, opening: ReviewOpening) -> Result<Revi
     reviews::create(
         project,
         NewReview {
-            title: text("the title", &opening.title)?.to_string(),
+            title: checked_text("the title", &opening.title)?.to_string(),
             summary: opening.summary,
             tasks: opening.tasks,
             author: Some(by),
@@ -248,7 +89,7 @@ pub fn add_comment(
 ) -> Result<CommentId> {
     let mut store = reviews::store(project)?;
     let found = store.get_review(review)?;
-    let body = text("the comment", &comment.body)?;
+    let body = checked_text("the comment", &comment.body)?;
     let last = found.rounds.last().map_or(1, |r| r.number);
     // On a live review, a comment on what is there now (no round, or the working copy shown after the last
     // checkpoint) makes it a checkpoint first, and is anchored to it (§3.5, ATM-576)
@@ -289,7 +130,7 @@ pub fn poke_review(project: &Project, review: &ReviewRef, poke: &NewPoke) -> Res
     }
     let body = poke.body.as_deref().map_or("", str::trim);
     if !body.is_empty() {
-        text("the poke's message", body)?;
+        checked_text("the poke's message", body)?;
     }
     let mut store = reviews::store(project)?;
     Reviews::new(&mut store).poke(review, body, &by)
@@ -309,7 +150,7 @@ pub fn reply_to_comment(
     Reviews::new(&mut store).reply(
         review,
         comment,
-        text("the reply", &reply.body)?,
+        checked_text("the reply", &reply.body)?,
         &project.review_actor(),
     )
 }
@@ -328,7 +169,7 @@ pub fn update_comment(
     let by = project.review_actor();
     match (update.body, update.resolved) {
         (Some(body), None) => {
-            Reviews::new(&mut store).edit(review, comment, text("the comment", &body)?, &by)
+            Reviews::new(&mut store).edit(review, comment, checked_text("the comment", &body)?, &by)
         }
         (None, Some(resolved)) => Reviews::new(&mut store).resolve(review, comment, resolved, &by),
         _ => Err(Error::Invalid(
@@ -375,12 +216,12 @@ pub fn submit_decision_with(
     let body = decision
         .body
         .as_deref()
-        .map(|b| text("the comment", b))
+        .map(|b| checked_text("the comment", b))
         .transpose()?;
     let overriding = decision
         .override_rules
         .as_ref()
-        .map(|o| text("the reason for the override", &o.reason))
+        .map(|o| checked_text("the reason for the override", &o.reason))
         .transpose()?;
     // A person's drafts go with it; an agent has none (it comments at once)
     let by = project.review_actor();
@@ -434,7 +275,7 @@ pub fn close_review(
     reviews::close(
         project,
         review,
-        text("the reason", &closing.reason)?,
+        checked_text("the reason", &closing.reason)?,
         closing.reject_tasks,
     )?;
     Ok(reviews::store(project)?.get_review(review)?.header)
@@ -465,145 +306,4 @@ pub fn set_review_tasks(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn each_request_is_its_own_body_and_takes_nothing_else() {
-        let comment: NewComment =
-            request_from(json!({"path": "a.rs", "lines": [3, 4], "side": "old", "body": "Why?"}))
-                .unwrap();
-        assert_eq!((comment.lines, comment.side), (Some((3, 4)), Side::Old));
-        let decision: Decision = request_from(json!({"decision": "request_changes"})).unwrap();
-        assert_eq!(decision.decision, DecisionKind::RequestChanges);
-        let opening: ReviewOpening =
-            request_from(json!({"title": "Look", "change": {"files": ["a.rs"]}})).unwrap();
-        assert_eq!(opening.start, ReviewStart::Open);
-        // An unknown field (another author, an action), a missing one: refused, naming why
-        assert!(matches!(
-            request_from::<NewReply>(json!({"body": "x", "author": "claude:x"})),
-            Err(Error::Invalid(_))
-        ));
-        assert!(matches!(
-            request_from::<NewReply>(json!({})),
-            Err(Error::Invalid(_))
-        ));
-        assert!(matches!(
-            request_from::<Decision>(json!({"decision": "merge"})),
-            Err(Error::Invalid(_))
-        ));
-    }
-
-    #[test]
-    fn texts_are_checked_as_the_cli_checks_them() {
-        assert!(matches!(text("the reply", "  "), Err(Error::Invalid(_))));
-        assert!(matches!(
-            text("the reply", &"x".repeat(MAX_TEXT + 1)),
-            Err(Error::TooLarge(_))
-        ));
-        assert_eq!(text("the reply", "ok").unwrap(), "ok");
-        let at_limit = "x".repeat(MAX_TEXT);
-        assert_eq!(text("the reply", &at_limit).unwrap(), at_limit);
-        // characters, not bytes
-        let wide = "é".repeat(MAX_TEXT);
-        assert!(text("the reply", &wide).is_ok());
-        assert_eq!(
-            text("the title", "\n\t").unwrap_err().to_string(),
-            "the title is empty"
-        );
-    }
-
-    /// A project in memory: the request's own checks come before any review is read.
-    fn memory() -> Project {
-        Project::new(Box::new(
-            atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap(),
-        ))
-        .with_actor(Some("Hakan".into()))
-    }
-
-    #[test]
-    fn a_page_closes_a_review_and_changes_nothing_else_of_it() {
-        for status in [Status::Waiting, Status::Approved, Status::Draft] {
-            let closing = ReviewClosing {
-                status,
-                reason: "why".into(),
-                reject_tasks: false,
-            };
-            let error = close_review(&mut memory(), &ReviewRef("CR-1".into()), &closing);
-            assert_eq!(
-                error.unwrap_err().to_string(),
-                "a review is changed here only to closed",
-                "{status:?}"
-            );
-        }
-        let closing = ReviewClosing {
-            status: Status::Closed,
-            reason: " ".into(),
-            reject_tasks: true,
-        };
-        // the reason is checked once the review is: a project without reviews says so first
-        assert!(close_review(&mut memory(), &ReviewRef("CR-1".into()), &closing).is_err());
-    }
-
-    #[test]
-    fn a_decision_checks_its_texts_before_it_is_made() {
-        let decide = |decision: DecisionKind, body: Option<&str>, reason: Option<&str>| {
-            submit_decision(
-                &mut memory(),
-                &ReviewRef("CR-1".into()),
-                &Decision {
-                    decision,
-                    body: body.map(String::from),
-                    override_rules: reason.map(|r| RulesOverride { reason: r.into() }),
-                },
-            )
-            .unwrap_err()
-            .to_string()
-        };
-        assert_eq!(
-            decide(DecisionKind::Approve, Some(" "), None),
-            "the comment is empty"
-        );
-        assert_eq!(
-            decide(DecisionKind::Approve, None, Some("")),
-            "the reason for the override is empty"
-        );
-        let long = "x".repeat(MAX_TEXT + 1);
-        assert_eq!(
-            decide(DecisionKind::RequestChanges, Some(&long), None),
-            "the comment is longer than 100000 characters"
-        );
-    }
-
-    #[test]
-    fn the_page_bodies_take_their_defaults() {
-        let opening: ReviewOpening = request_from(json!({"title": "T"})).unwrap();
-        assert_eq!(
-            (opening.summary.as_str(), opening.start, opening.change),
-            ("", ReviewStart::Open, ChangeToReview::default())
-        );
-        let live: ReviewOpening =
-            request_from(json!({"title": "T", "start": "live", "change": {"base": "main"}}))
-                .unwrap();
-        assert_eq!(live.start, ReviewStart::Live);
-        let update: CommentUpdate = request_from(json!({})).unwrap();
-        assert_eq!(update, CommentUpdate::default());
-        let closing: ReviewClosing =
-            request_from(json!({"status": "closed", "reason": "r"})).unwrap();
-        assert!(!closing.reject_tasks);
-        for bad in [
-            json!({"title": "T", "start": "closed"}),
-            json!({"title": "T", "change": {"range": "a..b", "extra": 1}}),
-        ] {
-            assert!(matches!(
-                request_from::<ReviewOpening>(bad),
-                Err(Error::Invalid(_))
-            ));
-        }
-        assert!(matches!(
-            request_from::<ReviewTasks>(json!({"tasks": "T-1"})),
-            Err(Error::Invalid(_))
-        ));
-    }
-}
+mod tests;
