@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use atm_common::keys::task_order;
 use atm_common::py::repr_str;
 use atm_common::rules::unfinished_dependencies;
-use atm_common::time::{now, parse_iso};
+use atm_common::time::parse_iso;
 use atm_common::{Error, Kind, Result, Task, Vocabulary};
 use serde_json::{Map, Value};
 
@@ -210,9 +210,9 @@ fn select<'t>(
     })
 }
 
-/// Whether a task back from review may go to `agent`: always to the agent that worked on it; to others once one lease
-/// length has passed since the review ended (SR-3.9).
-fn offered_to(document: &Value, task: &Task, agent: Option<&str>) -> bool {
+/// Whether a task back from review may go to `agent` at `now`: always to the agent that worked on it; to others once
+/// one lease length has passed since the review ended (SR-3.9).
+fn offered_to(document: &Value, task: &Task, agent: Option<&str>, now: i64) -> bool {
     let Some(agent) = agent.filter(|a| !a.is_empty()) else {
         return true;
     };
@@ -228,7 +228,7 @@ fn offered_to(document: &Value, task: &Task, agent: Option<&str>) -> bool {
     };
     #[allow(clippy::cast_possible_truncation)] // reason: minutes of a lease in seconds fit an i64
     let lease = (lease_minutes(document) * 60.0) as i64;
-    now() >= reviewed.saturating_add(lease)
+    now >= reviewed.saturating_add(lease)
 }
 
 /// What the loop sees for a selection: the tasks it could take now in its order, the selection's tasks, the
@@ -267,7 +267,7 @@ fn waiting_elsewhere<'s>(
 
 /// Every task the loop could take now, in the order it takes them (tasks back from review first, then the
 /// selection's own order, the most urgent priority and the lowest ID): `loop next` hands out the first. `here` is the
-/// worktree it runs in (the working copy's folder; none outside git).
+/// worktree it runs in (the working copy's folder; none outside git); `now`, the time it decides at.
 ///
 /// # Errors
 /// A selection naming a task or sprint the project doesn't have (exit code 2); an archive that can't be read.
@@ -282,6 +282,7 @@ pub fn loop_order<'t>(
     agent: Option<&str>,
     with_user: bool,
     archived: &atm_common::rules::ArchivedTask,
+    now: i64,
 ) -> Result<LoopOrder<'t>> {
     let selected = select(vocab, tasks, sel)?;
     if let Some(problem) = selected.problem {
@@ -300,7 +301,7 @@ pub fn loop_order<'t>(
     for (t, r) in selected.tasks.iter().zip(&selected.rank) {
         let rework = kind(t) == Some(Kind::Review)
             && atm_common::rules::awaits_agent(t.get("review_state").and_then(Value::as_str))
-            && offered_to(document, t, agent);
+            && offered_to(document, t, agent, now);
         if rework {
             candidates.push((t, true, *r));
         }
@@ -376,9 +377,10 @@ pub fn next_task<'t>(
     agent: Option<&str>,
     with_user: bool,
     archived: &atm_common::rules::ArchivedTask,
+    now: i64,
 ) -> Result<(Option<&'t Task>, Option<String>)> {
     let order = loop_order(
-        vocab, document, tasks, store, here, sel, agent, with_user, archived,
+        vocab, document, tasks, store, here, sel, agent, with_user, archived, now,
     )?;
     if let Some(problem) = order.problem {
         return Ok((None, Some(problem)));

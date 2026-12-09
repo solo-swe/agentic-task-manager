@@ -5,31 +5,78 @@
 //! (`Project::with_store`).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use atm_common::{Error, Result};
+use atm_common::{Clock, Environment, Error, Result, SystemClock, SystemEnvironment};
 use atm_db::working::ChangeData;
 use atm_db::{ProjectSettings, Store};
 use atm_vcs::GitVcs;
 
 use crate::maintenance::StoreMaintenance;
 
-/// A project, as atm-lib works on it: everything goes through its store; changes are recorded as its actor's.
+/// A project, as atm-lib works on it: everything goes through its store; changes are recorded as its actor's, at its
+/// clock's time.
 pub struct Project {
     store: Box<dyn Store>,
     actor: Option<String>,
+    /// Where the time comes from (ATM-918): the system's, a fixed one in the unit tests
+    clock: Arc<dyn Clock>,
+    /// Where its environment variables come from (ATM-918): the process's, a fake in the unit tests
+    environment: Arc<dyn Environment>,
     /// Where it was opened from, and what its settings say: none for a store given directly.
     opened: Option<(PathBuf, ProjectSettings)>,
 }
 
 impl Project {
-    /// The project whose task data `store` holds, with no actor (reads need none).
+    /// The project whose task data `store` holds, with no actor (reads need none), on the system's clock and in the
+    /// process's environment.
     #[must_use]
     pub fn new(store: Box<dyn Store>) -> Self {
         Self {
             store,
             actor: None,
+            clock: Arc::new(SystemClock),
+            environment: Arc::new(SystemEnvironment),
             opened: None,
         }
+    }
+
+    /// The same project, on `clock`.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    /// The same project, in `environment`.
+    #[must_use]
+    pub fn with_environment(mut self, environment: Arc<dyn Environment>) -> Self {
+        self.environment = environment;
+        self
+    }
+
+    /// Environment variable `name`, in its environment (none when unset or empty).
+    #[must_use]
+    pub fn var(&self, name: &str) -> Option<String> {
+        self.environment.var(name)
+    }
+
+    /// Its clock.
+    #[must_use]
+    pub fn clock(&self) -> &Arc<dyn Clock> {
+        &self.clock
+    }
+
+    /// The current time, by its clock: seconds since 1970.
+    #[must_use]
+    pub fn now(&self) -> i64 {
+        self.clock.now()
+    }
+
+    /// The current time, by its clock, as atm writes it.
+    #[must_use]
+    pub fn now_iso(&self) -> String {
+        self.clock.now_iso()
     }
 
     /// The project on `store`, without a folder: tests' way in, on the in-memory store.
@@ -63,6 +110,8 @@ impl Project {
         Ok(Self {
             store: opened.store,
             actor: None,
+            clock: Arc::new(SystemClock),
+            environment: Arc::new(SystemEnvironment),
             opened: Some((opened.root, opened.settings)),
         })
     }
@@ -284,7 +333,8 @@ impl Project {
     #[must_use]
     pub fn store_maintenance(&self) -> Option<StoreMaintenance> {
         let (root, settings) = self.opened.as_ref()?;
-        (settings.store == atm_db::open::DEFAULT_STORE).then(|| StoreMaintenance::at(root))
+        (settings.store == atm_db::open::DEFAULT_STORE)
+            .then(|| StoreMaintenance::at(root).with_clock(Arc::clone(&self.clock)))
     }
 }
 
@@ -298,6 +348,26 @@ mod tests {
         let project = Project::with_store(Box::new(store));
         assert!(project.root().is_none() && project.vcs().is_none());
         assert!(project.store_maintenance().is_none());
+    }
+
+    #[test]
+    fn a_project_tells_the_time_by_its_clock() {
+        let store = atm_db::MemoryStore::new(vec![], vec![], &serde_json::Map::new()).unwrap();
+        let project = Project::with_store(Box::new(store)).with_clock(Arc::new(
+            atm_common::FixedClock::at_iso("2026-05-01T08:00:00Z"),
+        ));
+        assert_eq!(project.now_iso(), "2026-05-01T08:00:00Z");
+        assert_eq!(project.now(), project.clock().now());
+    }
+
+    #[test]
+    fn a_project_reads_variables_from_its_environment() {
+        let store = atm_db::MemoryStore::new(vec![], vec![], &serde_json::Map::new()).unwrap();
+        let project = Project::with_store(Box::new(store)).with_environment(Arc::new(
+            atm_common::FakeEnvironment::of(&[("ATM_SEED", "7")]),
+        ));
+        assert_eq!(project.var("ATM_SEED").as_deref(), Some("7"));
+        assert_eq!(project.var("HOME"), None);
     }
 }
 

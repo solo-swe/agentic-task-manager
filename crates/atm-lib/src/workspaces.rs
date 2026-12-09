@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use atm_common::home::state_dir;
-use atm_common::time::{format_iso, now};
+use atm_common::time::format_iso;
 use atm_common::{Error, Result};
 use atm_db::registry::{
     DEFAULT_WORKSPACE, FileRegistry, move_workspace, ordered_workspace_ids, read_recent,
@@ -414,6 +414,8 @@ impl Workspaces {
 /// changed, or the day did (the completions count by day), or a project its tasks depend on did (T-553).
 pub struct Workspace {
     registry: FileRegistry,
+    /// Where the time comes from: the day its summaries are counted by
+    clock: std::sync::Arc<dyn atm_common::Clock>,
     summaries: Mutex<HashMap<String, SummaryRecord>>,
 }
 
@@ -573,8 +575,9 @@ impl Member {
                 MAX_SERVED_BYTES / 1_000_000
             )));
         }
-        let now = atm_common::time::now() * 1000;
-        crate::stats::project_stats(&Workspace::project_tolerant(&self.entry)?, query, now)
+        let project = Workspace::project_tolerant(&self.entry)?;
+        let now = project.now() * 1000;
+        crate::stats::project_stats(&project, query, now)
     }
 
     /// What the other projects its tasks name are now ([`foreign::named_version`]): with [`Member::stamp`], what its
@@ -590,7 +593,7 @@ impl Member {
     #[must_use]
     pub fn claims(&self) -> Vec<Value> {
         self.project()
-            .map(|p| crate::query::held_claims(&p, atm_common::time::now()))
+            .map(|p| crate::query::held_claims(&p, p.now()))
             .unwrap_or_default()
     }
 
@@ -797,13 +800,13 @@ pub fn folder(entry: &Value) -> PathBuf {
     PathBuf::from(entry["path"].as_str().unwrap_or_default())
 }
 
-/// What the summary depends on: the task data, the claims, the day, the checked-out branch (on the card), the reviews
-/// and the inbox (its open items, ATM-761).
-fn summary_stamp(stamp: &Value) -> Value {
+/// What the summary depends on: the task data, the claims, the day (`now`'s), the checked-out branch (on the card),
+/// the reviews and the inbox (its open items, ATM-761).
+fn summary_stamp(stamp: &Value, now: i64) -> Value {
     json!([
         stamp["tasks"],
         stamp["claims"],
-        &format_iso(now())[..10],
+        &format_iso(now)[..10],
         stamp["head"],
         stamp["reviews"],
         stamp["inbox"]
@@ -836,6 +839,7 @@ impl Workspace {
     fn new(registry: FileRegistry) -> Self {
         Self {
             registry,
+            clock: std::sync::Arc::new(atm_common::SystemClock),
             summaries: Mutex::new(HashMap::new()),
         }
     }
@@ -1020,10 +1024,11 @@ impl Workspace {
     #[must_use]
     pub fn listing(&self) -> Listing<'_> {
         let entries = self.entries();
+        let now = self.clock.now();
         // Each project's parts read side by side (ATM-776): its stamp and, when it has data, its working copies, its
         // logo and the other projects its tasks name (their summaries, waiting and next, show them)
         let read = par_map(&entries, |e| {
-            let Some(stamp) = Self::data_stamp(e).map(|s| summary_stamp(&s)) else {
+            let Some(stamp) = Self::data_stamp(e).map(|s| summary_stamp(&s, now)) else {
                 return (
                     None,
                     Value::Array(Vec::new()),

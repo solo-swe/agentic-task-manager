@@ -59,10 +59,17 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 /// offset at that moment: the calendar fields of [`civil`] are then the local ones. UTC when the zone can't be read.
 #[must_use]
 pub fn local_now() -> i64 {
-    let now = now();
-    let offset = jiff::Timestamp::from_second(now)
-        .map_or(0, |at| jiff::tz::TimeZone::system().to_offset(at).seconds());
-    now + i64::from(offset)
+    local_of(now())
+}
+
+/// `at` in the local time zone (`TZ`, else the system's), as seconds since 1970 shifted by the zone's offset at that
+/// moment: the calendar fields of [`civil`] are then the local ones. UTC when the zone can't be read.
+#[must_use]
+pub fn local_of(at: i64) -> i64 {
+    let offset = jiff::Timestamp::from_second(at).map_or(0, |when| {
+        jiff::tz::TimeZone::system().to_offset(when).seconds()
+    });
+    at + i64::from(offset)
 }
 
 /// A `YYYY-MM-DD` date as days since 1970-01-01, or None when the text isn't a date.
@@ -95,8 +102,8 @@ fn date_days(date: &str) -> Option<i64> {
 /// The one due-date rule (ATM-720): the days from the project's day (today, local, by atm's clock) to `date`
 /// (`YYYY-MM-DD`): 0 on the day, 1 the day before, negative once it has passed; None for a text that isn't a date.
 #[must_use]
-pub fn days_until(date: &str) -> Option<i64> {
-    Some(date_days(date)? - local_now().div_euclid(86_400))
+pub fn days_until(date: &str, now: i64) -> Option<i64> {
+    Some(date_days(date)? - local_of(now).div_euclid(86_400))
 }
 
 /// When a due date (`YYYY-MM-DD`) has passed: the last second of that day in the local time zone, as atm writes a time;
@@ -207,16 +214,19 @@ mod tests {
 
     #[test]
     fn a_due_date_counts_days_from_the_local_day_today_zero_yesterday_minus_one() {
-        let (year, month, day, _, _) = civil(local_now());
+        let at = parse_iso("2026-05-12T12:00:00Z").unwrap();
+        let (year, month, day, _, _) = civil(local_of(at));
         let today = format!("{year:04}-{month:02}-{day:02}");
-        assert_eq!(days_until(&today), Some(0));
+        assert_eq!(days_until(&today, at), Some(0));
         let shifted = |by: i64| {
             let (y, m, d) = civil_from_days(date_days(&today).unwrap() + by);
             format!("{y:04}-{m:02}-{d:02}")
         };
-        assert_eq!(days_until(&shifted(1)), Some(1));
-        assert_eq!(days_until(&shifted(-1)), Some(-1));
-        assert_eq!(days_until(&shifted(30)), Some(30));
+        assert_eq!(days_until(&shifted(1), at), Some(1));
+        assert_eq!(days_until(&shifted(-1), at), Some(-1));
+        assert_eq!(days_until(&shifted(30), at), Some(30));
+        // The day is the local one: a day later by the clock is a day nearer
+        assert_eq!(days_until(&shifted(1), at + 86_400), Some(0));
         for bad in [
             "",
             "2026-5-01",
@@ -225,7 +235,7 @@ mod tests {
             "12 April",
             "2026-04-12T00:00:00Z",
         ] {
-            assert_eq!(days_until(bad), None, "{bad}");
+            assert_eq!(days_until(bad, at), None, "{bad}");
             assert_eq!(end_of_day(bad), None, "{bad}");
         }
     }

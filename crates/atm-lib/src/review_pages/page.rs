@@ -100,7 +100,7 @@ pub fn review_page(
     let (mut view, chains, drafts) = match working {
         Some(new) => {
             let number = latest + 1;
-            let (unstored, patch) = rounds::unstored(number, new, atm_common::time::now_iso());
+            let (unstored, patch) = rounds::unstored(number, new, project.now_iso());
             review.rounds.push(unstored);
             let diffs = RoundSequence {
                 store: &store,

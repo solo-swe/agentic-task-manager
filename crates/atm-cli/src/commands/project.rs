@@ -103,8 +103,9 @@ fn stats(tasks: Vec<String>, from: Option<i64>, to: Option<i64>, cwd: &Path) -> 
         from,
         to,
     };
-    let now = atm_common::time::now() * 1000;
-    print_json(&project_stats(&Project::open_tolerant(cwd)?, &query, now)?);
+    let project = Project::open_tolerant(cwd)?;
+    let now = project.now() * 1000;
+    print_json(&project_stats(&project, &query, now)?);
     Ok(())
 }
 
@@ -118,13 +119,14 @@ fn timeline(
     cwd: &Path,
 ) -> Result<()> {
     use atm_lib::timeline::{Bucket, lines, timeline, window_of};
-    let now = atm_common::time::now();
+    let project = Project::open(cwd)?;
+    let now = project.now();
     let window = window_of(from, to, now)?;
     let bucket = bucket
         .filter(|b| !b.trim().is_empty())
         .map(Bucket::parse)
         .transpose()?;
-    let shown = timeline(&Project::open(cwd)?, window, bucket, now)?;
+    let shown = timeline(&project, window, bucket, now)?;
     if ctx.json {
         print_json(&shown);
         return Ok(());
@@ -383,7 +385,7 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 report.insert("key_warning".into(), serde_json::json!(warning));
             }
             // When the work may be done, by the agents' pace (ATM-722): atm's forecast, the dashboard's too
-            let now = atm_common::time::now() * 1000;
+            let now = project.now() * 1000;
             let forecast =
                 project_stats(&project, &StatsQuery::default(), now)?["forecast"].clone();
             // The inbox's open items (ATM-760, docs/inbox-design.md §5): a line for the person; never the loop's

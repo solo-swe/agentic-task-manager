@@ -1,7 +1,6 @@
 //! The timeline's commands (docs/timeline-design.md §4, ATM-816), each the REST route of the same name: a project's
 //! timeline in a window, and All projects' (each project's sprints and releases). Read only.
 
-use atm_common::time::now;
 use atm_lib::timeline::{self, Bucket, across, window_of};
 use serde_json::Value;
 use tauri::State;
@@ -9,9 +8,9 @@ use tauri::State;
 use super::reads::{listed_projects, member};
 use super::state::{AppError, AppState, Json};
 
-/// Now, to the minute, as the routes take it
-fn this_minute() -> i64 {
-    let at = now();
+/// The state's now, to the minute, as the routes take it
+fn this_minute(state: &AppState) -> i64 {
+    let at = state.clock.now();
     at - at.rem_euclid(60)
 }
 
@@ -30,7 +29,7 @@ pub async fn project_timeline(
     to: Option<String>,
     bucket: Option<String>,
 ) -> Result<Json, AppError> {
-    let now = this_minute();
+    let now = this_minute(&state);
     let window = window_of(from.as_deref(), to.as_deref(), now)?;
     let bucket = bucket
         .filter(|b| !b.trim().is_empty())
@@ -53,7 +52,7 @@ pub async fn timeline(
     from: Option<String>,
     to: Option<String>,
 ) -> Result<Json, AppError> {
-    let now = this_minute();
+    let now = this_minute(&state);
     let window = window_of(from.as_deref(), to.as_deref(), now)?;
     let projects = listed_projects(&state.workspaces, &workspace)?
         .iter()

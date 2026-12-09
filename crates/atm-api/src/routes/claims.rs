@@ -19,7 +19,7 @@ pub(super) fn get_claims(project: &dyn ProjectSource, request: &HeaderMap) -> Re
         .map(|c| json!([c["task"], c["agent"]]))
         .collect();
     let tag = etag(&json!(["claims", project.stamp()["claims"], held]));
-    let body = || to_json(&stamped(json!({"claims": claims}))).into_bytes();
+    let body = || to_json(&stamped(json!({"claims": claims}), project.now())).into_bytes();
     send_conditional(request, &tag, body, "application/json", &[])
 }
 
@@ -28,7 +28,13 @@ pub(super) fn get_claims(project: &dyn ProjectSource, request: &HeaderMap) -> Re
 pub(super) fn get_worktrees(project: &dyn ProjectSource, request: &HeaderMap) -> Response {
     let stamp = project.stamp();
     let tag = etag(&json!(["worktrees", stamp["copies"], stamp["claims"]]));
-    let body = || to_json(&stamped(json!({"worktrees": project.worktrees()}))).into_bytes();
+    let body = || {
+        to_json(&stamped(
+            json!({"worktrees": project.worktrees()}),
+            project.now(),
+        ))
+        .into_bytes()
+    };
     send_conditional(request, &tag, body, "application/json", &[])
 }
 

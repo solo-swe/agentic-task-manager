@@ -5,7 +5,7 @@ use serde_json::{Map, Value, json};
 
 use crate::Task;
 use crate::py::truthy;
-use crate::time::{now, parse_iso};
+use crate::time::parse_iso;
 use crate::vocabulary::{Kind, Vocabulary};
 
 /// `meta.archive`, with the defaults for what it doesn't set (DM-2).
@@ -74,18 +74,18 @@ fn finished(vocab: &Vocabulary, task: &Task) -> bool {
 /// The tasks `atm db archive` would move (DM-5.1): done- and skipped-kind, not finished in the last `keep_days`, not
 /// in an open PR.
 #[must_use]
-pub fn archivable<'a>(document: &'a Value, vocab: &Vocabulary) -> Vec<&'a Task> {
-    archivable_by(document, vocab, None, None)
+pub fn archivable<'a>(document: &'a Value, vocab: &Vocabulary, now: i64) -> Vec<&'a Task> {
+    archivable_by(document, vocab, None, None, now)
 }
 
-/// The time `keep` days before now (`meta.archive.keep_days` without one).
+/// The time `keep` days before `now` (`meta.archive.keep_days` without one).
 #[must_use]
-pub fn recent_since(document: &Value, keep: Option<f64>) -> i64 {
+pub fn recent_since(document: &Value, keep: Option<f64>, now: i64) -> i64 {
     let days = keep.unwrap_or_else(|| archive_settings(document).keep_days);
     #[allow(clippy::cast_possible_truncation)]
     // reason: days of seconds fit an i64 for any sane setting
     {
-        now() - (days * 86_400.0) as i64
+        now - (days * 86_400.0) as i64
     }
 }
 
@@ -111,8 +111,9 @@ pub fn archivable_by<'a>(
     vocab: &Vocabulary,
     before: Option<i64>,
     keep: Option<f64>,
+    now: i64,
 ) -> Vec<&'a Task> {
-    let recent = recent_since(document, keep);
+    let recent = recent_since(document, keep, now);
     tasks_of(document)
         .filter(|t| finished(vocab, t))
         .filter(|t| !in_open_pr(t))
@@ -138,9 +139,9 @@ pub fn format_size(size: u64) -> String {
 /// more archivable tasks than `threshold_tasks`, and there is something to move. `{bytes, finished, archivable,
 /// auto, text}`.
 #[must_use]
-pub fn archive_hint(document: &Value, vocab: &Vocabulary, size: u64) -> Option<Value> {
+pub fn archive_hint(document: &Value, vocab: &Vocabulary, size: u64, now: i64) -> Option<Value> {
     let settings = archive_settings(document);
-    let movable = archivable(document, vocab).len();
+    let movable = archivable(document, vocab, now).len();
     #[allow(clippy::cast_precision_loss)] // reason: sizes and counts far below 2^52
     let (over_size, over_count) = (
         size as f64 > settings.threshold_kb * 1024.0,
@@ -206,27 +207,61 @@ mod tests {
         );
     }
 
+    /// The tests' now: 2026-05-01
+    const NOW: i64 = 1_777_593_600;
+
     #[test]
     fn archivable_tasks_are_finished_long_enough_ago_and_not_in_an_open_pr() {
         let doc = json!({"tasks": [
             {"id": "T-1", "status": "done", "completed_at": "2020-01-01T00:00:00Z"},
             {"id": "T-2", "status": "skipped", "skipped_at": "2020-01-01T00:00:00Z"},
             {"id": "T-3", "status": "done", "completed_at": "2020-01-01T00:00:00Z", "pr": {"number": 1}},
-            {"id": "T-4", "status": "done", "completed_at": "2999-01-01T00:00:00Z"},
+            {"id": "T-4", "status": "done", "completed_at": "2026-04-30T00:00:00Z"},
             {"id": "T-5", "status": "todo"},
-            {"id": "T-6", "status": "done"}
+            {"id": "T-6", "status": "done"},
+            {"id": "T-7", "status": "done", "completed_at": "2020-01-01T00:00:00Z", "sprint_review": "pending"}
         ]});
-        let ids: Vec<&Value> = archivable(&doc, &vocab(&doc))
-            .iter()
-            .map(|t| &t["id"])
-            .collect();
-        assert_eq!(ids, [&json!("T-1"), &json!("T-2"), &json!("T-6")]);
+        let ids = |now: i64| -> Vec<Value> {
+            archivable(&doc, &vocab(&doc), now)
+                .iter()
+                .map(|t| t["id"].clone())
+                .collect()
+        };
+        assert_eq!(ids(NOW), [json!("T-1"), json!("T-2"), json!("T-6")]);
+        // Finished more than the default 14 days before now: T-4 too
+        assert_eq!(
+            ids(NOW + 15 * 86_400),
+            [json!("T-1"), json!("T-2"), json!("T-4"), json!("T-6")]
+        );
+    }
+
+    #[test]
+    fn archivable_by_keeps_the_days_asked_and_only_what_was_finished_before_a_time() {
+        let doc = json!({"tasks": [
+            {"id": "T-1", "status": "done", "completed_at": "2026-04-20T00:00:00Z"},
+            {"id": "T-2", "status": "done", "completed_at": "2026-04-29T00:00:00Z"}
+        ]});
+        let ids = |before: Option<i64>, keep: Option<f64>| -> Vec<Value> {
+            archivable_by(&doc, &vocab(&doc), before, keep, NOW)
+                .iter()
+                .map(|t| t["id"].clone())
+                .collect()
+        };
+        // The default 14 days keep both; 7 days keep T-2 alone; none keeps nothing
+        assert_eq!(ids(None, None), Vec::<Value>::new());
+        assert_eq!(ids(None, Some(7.0)), [json!("T-1")]);
+        assert_eq!(ids(None, Some(0.0)), [json!("T-1"), json!("T-2")]);
+        assert_eq!(
+            ids(parse_iso("2026-04-21T00:00:00Z"), Some(0.0)),
+            [json!("T-1")]
+        );
+        assert_eq!(recent_since(&doc, Some(1.0), NOW), NOW - 86_400);
     }
 
     #[test]
     fn the_hint_comes_when_the_file_is_big_or_holds_many() {
         let doc = json!({"meta": {"archive": {"threshold_tasks": 0}}, "tasks": [{"id": "T-1", "status": "done"}]});
-        let hint = archive_hint(&doc, &vocab(&doc), 2048).unwrap();
+        let hint = archive_hint(&doc, &vocab(&doc), 2048, NOW).unwrap();
         assert_eq!(
             hint["text"],
             json!(
@@ -234,7 +269,7 @@ mod tests {
             )
         );
         let small = json!({"tasks": [{"id": "T-1", "status": "done"}]});
-        assert_eq!(archive_hint(&small, &vocab(&small), 2048), None);
+        assert_eq!(archive_hint(&small, &vocab(&small), 2048, NOW), None);
         assert_eq!(format_size(3 * 1_048_576 / 2), "1.5 MB");
     }
 

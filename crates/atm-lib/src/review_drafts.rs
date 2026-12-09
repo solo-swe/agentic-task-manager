@@ -281,7 +281,7 @@ pub fn add_draft_in(
         kept.next += 1;
         let draft = Draft {
             id: format!("d{}", kept.next),
-            at: atm_common::time::now_iso(),
+            at: project.now_iso(),
             body,
             place,
             unfinished: new.unfinished,
@@ -320,7 +320,7 @@ pub fn update_draft_in(
             .find(|d| d.id == id)
             .ok_or_else(|| no_draft(&found, id))?;
         draft.body = body;
-        draft.at = atm_common::time::now_iso();
+        draft.at = project.now_iso();
         let changed = draft.clone();
         Drafts::write(&file, kept)?;
         Ok(changed)

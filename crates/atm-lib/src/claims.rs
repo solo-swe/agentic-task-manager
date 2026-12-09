@@ -2,7 +2,7 @@
 //! renewal every command an agent runs makes of its own claims once they are ten minutes old (T-439), and the live
 //! claims. Each runs as one change of the store; the loop's next task is [`crate::changes::next_task_for`].
 
-use atm_common::time::{now, now_iso, parse_iso};
+use atm_common::time::{format_iso, parse_iso};
 use atm_common::{Error, Result, Vocabulary};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
@@ -35,9 +35,9 @@ fn no_live_claim(task_id: &str, gone: bool) -> Error {
     Error::Conflict(format!("{task_id} has no live claim{why}"))
 }
 
-fn renew(claim: &mut Value, document: &Value) {
-    claim["lease_expires_at"] = json!(lease_until(document));
-    claim["renewed_at"] = json!(now_iso());
+fn renew(claim: &mut Value, document: &Value, now: i64) {
+    claim["lease_expires_at"] = json!(lease_until(document, now));
+    claim["renewed_at"] = json!(format_iso(now));
 }
 
 /// Extend the actor's lease on a task (`atm claim heartbeat`; `claim hold`'s watcher with `expire` false: it renews a
@@ -49,6 +49,7 @@ fn renew(claim: &mut Value, document: &Value) {
 pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result<ClaimRenewal> {
     let agent = project.actor().map(String::from);
     let agent = agent.as_deref();
+    let now = project.now();
     // None where the change deferred its error: the store returns that error instead
     let outcome = project.change(|work: &mut ChangeData| {
         let document = work.document.clone();
@@ -59,7 +60,7 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
                 .and_then(|c| c.get("lease_expires_at"))
                 .and_then(Value::as_str)
                 .and_then(parse_iso)
-                .is_some_and(|until| until > now());
+                .is_some_and(|until| until > now);
             if !alive {
                 return Err(no_live_claim(task_id, false));
             }
@@ -67,7 +68,7 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
             let claim = claims
                 .get_mut(task_id)
                 .ok_or_else(|| no_live_claim(task_id, false))?;
-            renew(claim, &document);
+            renew(claim, &document, now);
             return Ok(Some(ClaimRenewal {
                 claim: claim.clone(),
                 minutes: lease_minutes(&document),
@@ -75,7 +76,7 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
             }));
         }
         let vocab = Vocabulary::of_document(&work.document)?;
-        let expired = crate::leases::expire(work, &vocab);
+        let expired = crate::leases::expire(work, &vocab, now);
         let claims = claims_of(&mut work.claims_store);
         if !claims.get(task_id).is_some_and(atm_common::py::truthy) {
             let own = own_lease_expired(&expired, &work.document, &vocab, task_id, agent, None);
@@ -91,7 +92,7 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
         let claim = claims_of(&mut work.claims_store)
             .get_mut(task_id)
             .ok_or_else(|| no_live_claim(task_id, false))?;
-        renew(claim, &document);
+        renew(claim, &document, now);
         Ok(Some(ClaimRenewal {
             claim: claim.clone(),
             minutes: lease_minutes(&document),
@@ -101,9 +102,9 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
     outcome.ok_or_else(|| no_live_claim(task_id, false))
 }
 
-/// The actor's live claims whose last renewal (else their start) is ten minutes old or more, by task.
-fn due(claims: &Map<String, Value>, agent: Option<&str>) -> Vec<String> {
-    let current = now();
+/// The actor's live claims whose last renewal (else their start) is ten minutes old or more at `now`, by task.
+fn due(claims: &Map<String, Value>, agent: Option<&str>, now: i64) -> Vec<String> {
+    let current = now;
     let when = |c: &Value, key: &str| c.get(key).and_then(Value::as_str).and_then(parse_iso);
     claims
         .iter()
@@ -128,23 +129,24 @@ fn due(claims: &Map<String, Value>, agent: Option<&str>) -> Vec<String> {
 pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Value>> {
     let agent = project.actor().map(String::from);
     let agent = agent.as_deref();
+    let now = project.now();
     let read = project.store().read_claims();
     let empty = Map::new();
     let claims = read
         .get("claims")
         .and_then(Value::as_object)
         .unwrap_or(&empty);
-    if due(claims, agent).is_empty() {
+    if due(claims, agent, now).is_empty() {
         return Ok(Vec::new());
     }
     project.change(|work: &mut ChangeData| {
         let document = work.document.clone();
         let claims = claims_of(&mut work.claims_store);
-        Ok(due(claims, agent)
+        Ok(due(claims, agent, now)
             .into_iter()
             .filter_map(|id| {
                 let claim = claims.get_mut(&id)?;
-                renew(claim, &document);
+                renew(claim, &document, now);
                 Some(claim.clone())
             })
             .collect())
@@ -165,9 +167,10 @@ pub struct LiveClaims {
 /// # Errors
 /// A store error.
 pub fn expire_claims(project: &mut Project) -> Result<LiveClaims> {
+    let now = project.now();
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
-        let expired = expire(work, &vocab);
+        let expired = expire(work, &vocab, now);
         let mut live: Vec<Value> = claims_of(&mut work.claims_store)
             .values()
             .cloned()

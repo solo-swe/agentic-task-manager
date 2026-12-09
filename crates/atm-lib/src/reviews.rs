@@ -37,7 +37,7 @@ pub fn store(project: &Project) -> Result<FileStore> {
     let root = project
         .root()
         .ok_or_else(|| Error::failed("this project has no folder to keep reviews in"))?;
-    FileStore::open(&root.join(TASK_DIR))
+    Ok(FileStore::open(&root.join(TASK_DIR))?.with_clock(std::sync::Arc::clone(project.clock())))
 }
 
 mod commands;

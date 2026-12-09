@@ -146,8 +146,9 @@ pub fn signal_process(pid: u32, kill: bool) -> bool {
         .unwrap_or(false)
 }
 
+/// The machine's processes, asked for real: this module is atm's way to them
 #[cfg(test)]
-mod tests {
+mod integration_tests {
     use super::*;
 
     #[test]

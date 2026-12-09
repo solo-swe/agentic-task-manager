@@ -29,7 +29,7 @@ use atm_common::inbox::{
     item_key, item_number, item_reference, next_number, next_reply_number, open_questions,
     replies_of, reply_id, state_of, waits_on_requester,
 };
-use atm_common::time::{now_iso, parse_iso};
+use atm_common::time::parse_iso;
 use atm_common::vocabulary::Kind;
 use atm_common::{Error, Result};
 use atm_db::working::ChangeData;
@@ -379,12 +379,12 @@ pub fn add(project: &mut Project, text: &str, from: Option<&str>) -> Result<Valu
     };
     let text = checked_text(text)?;
     let key = key_of(project)?;
+    let now = project.now_iso();
     let item = project.change(|work| {
         // Past every item ever numbered, the archived ones too: a number is never given twice
         let past_archive = next_number(work.inbox_archive()?);
         let inbox = work.inbox()?;
         let number = next_number(inbox).max(past_archive);
-        let now = now_iso();
         let mut item = json!({
             "id": item_id(number), "text": text, "state": InboxState::Created.as_str(),
             "created_at": now, "created_by": by, "updated_at": now,
@@ -408,10 +408,11 @@ pub fn edit(project: &mut Project, id: &str, text: &str) -> Result<Value> {
     let (number, name) = parsed(project, id)?;
     let by = person(project, "edits an inbox item")?;
     let text = checked_text(text)?;
+    let now = project.now_iso();
     let item = project.change(|work| {
         let item = item_in(work, (number, &name), &[InboxState::Created], "edited")?;
         item["text"] = json!(text);
-        item["updated_at"] = json!(now_iso());
+        item["updated_at"] = json!(now);
         item["updated_by"] = json!(by);
         Ok(item.clone())
     })?;
@@ -426,9 +427,9 @@ pub fn discard(project: &mut Project, id: &str, reason: &str) -> Result<Value> {
     let (number, name) = parsed(project, id)?;
     let reason = checked_reason(reason)?;
     let by = actor(project);
+    let now = project.now_iso();
     let item = project.change(|work| {
         let item = item_in(work, (number, &name), &[InboxState::Created], "discarded")?;
-        let now = now_iso();
         item["state"] = json!(InboxState::Discarded.as_str());
         item["reason"] = json!(reason);
         item["decided_at"] = json!(now);
@@ -446,6 +447,7 @@ pub fn discard(project: &mut Project, id: &str, reason: &str) -> Result<Value> {
 pub fn restore(project: &mut Project, id: &str) -> Result<Value> {
     let (number, name) = parsed(project, id)?;
     let by = person(project, "restores an inbox item")?;
+    let now = project.now_iso();
     let item = project.change(|work| {
         let item = item_in(work, (number, &name), &[InboxState::Discarded], "restored")?;
         if let Some(fields) = item.as_object_mut() {
@@ -454,7 +456,7 @@ pub fn restore(project: &mut Project, id: &str) -> Result<Value> {
             }
         }
         item["state"] = json!(InboxState::Created.as_str());
-        item["updated_at"] = json!(now_iso());
+        item["updated_at"] = json!(now);
         item["updated_by"] = json!(by);
         Ok(item.clone())
     })?;
@@ -521,6 +523,7 @@ pub fn reply(
             InboxState::Injected,
         ]
     };
+    let now = project.now_iso();
     project.change(|work| {
         let doing = if kind == ReplyKind::Question {
             "asked a question"
@@ -545,7 +548,6 @@ pub fn reply(
                 "{name} has {MAX_REPLIES} replies, as many as an item takes"
             )));
         }
-        let now = now_iso();
         let mut reply = json!({
             "id": reply_id(next_reply_number(item)), "kind": kind.as_str(),
             "by": by, "at": now, "body": body,
@@ -647,10 +649,10 @@ pub fn inject(
     let by = actor(project);
     // A task's `from` keeps the item's ID in its project (`IN-3`), as the file does
     let item_name = item_id(number);
+    let now = project.now_iso();
     let item = project.change(|work| {
         // The item first: a refusal (not open) changes no task
         let item = item_in(work, (number, &name), &[InboxState::Created], "injected")?;
-        let now = now_iso();
         if let Some(note) = &note {
             if replies_of(item).len() >= MAX_REPLIES {
                 return Err(Error::Refused(format!(
@@ -700,7 +702,7 @@ fn add_from(task: &mut Map<String, Value>, item: &str) {
 /// # Errors
 /// The store's.
 pub fn archive(project: &mut Project, keep_days: Option<f64>) -> Result<Vec<String>> {
-    let before = recent_since(project.store().document()?, keep_days);
+    let before = recent_since(project.store().document()?, keep_days, project.now());
     project.change(|work| {
         let inbox = work.inbox()?;
         let (moving, staying): (Vec<Value>, Vec<Value>) = items(inbox).into_iter().partition(|i| {

@@ -48,7 +48,7 @@ pub(super) fn get_inbox(project: &dyn ProjectSource, query: &str, request: &Head
     if unchanged(request, &tag) {
         return not_modified(&tag, &[]);
     }
-    ok_json(&stamped(listed), Some(&tag))
+    ok_json(&stamped(listed, project.now()), Some(&tag))
 }
 
 /// `GET …/inbox/asked` (ATM-814, docs/inbox-replies-design.md §4): *Asked of you*, the open items this project left in
@@ -63,16 +63,20 @@ pub(super) fn get_asked(project: &dyn ProjectSource, request: &HeaderMap) -> Res
     if unchanged(request, &tag) {
         return not_modified(&tag, &[]);
     }
-    ok_json(&stamped(serde_json::json!({ "asked": asked })), Some(&tag))
+    ok_json(
+        &stamped(serde_json::json!({ "asked": asked }), project.now()),
+        Some(&tag),
+    )
 }
 
-/// The answer to an inbox change: 201 with the item made, 200 with the item changed, or atm-lib's refusal.
-fn answer(made: bool, result: atm_common::Result<Value>) -> Response {
-    answer_as("item", made, result)
+/// The answer to an inbox change at `now`: 201 with the item made, 200 with the item changed, or atm-lib's refusal.
+fn answer(made: bool, result: atm_common::Result<Value>, now: i64) -> Response {
+    answer_as("item", made, result, now)
 }
 
-/// The answer to a change: 201 with what it made, 200 with what it changed, under `field`; or atm-lib's refusal.
-fn answer_as(field: &str, made: bool, result: atm_common::Result<Value>) -> Response {
+/// The answer to a change at `now`: 201 with what it made, 200 with what it changed, under `field`; or atm-lib's
+/// refusal.
+fn answer_as(field: &str, made: bool, result: atm_common::Result<Value>, now: i64) -> Response {
     match result {
         Ok(value) => send(
             if made {
@@ -80,7 +84,7 @@ fn answer_as(field: &str, made: bool, result: atm_common::Result<Value>) -> Resp
             } else {
                 StatusCode::OK
             },
-            to_json(&stamped(serde_json::json!({ field: value }))).into_bytes(),
+            to_json(&stamped(serde_json::json!({ field: value }), now)).into_bytes(),
             "application/json",
             None,
             &[],
@@ -136,40 +140,44 @@ pub(super) fn object(body: Value) -> atm_common::Result<Value> {
     }
 }
 
-fn add(inbox: &mut dyn InboxChanges, body: Value) -> Response {
+fn add(inbox: &mut dyn InboxChanges, body: Value, now: i64) -> Response {
     answer(
         true,
         object(body)
             .and_then(request_from::<NewItem>)
             .and_then(|item| inbox.add_item(&item)),
+        now,
     )
 }
 
-fn edit(inbox: &mut dyn InboxChanges, item: &str, body: Value) -> Response {
+fn edit(inbox: &mut dyn InboxChanges, item: &str, body: Value, now: i64) -> Response {
     answer(
         false,
         object(body)
             .and_then(request_from::<ItemEdit>)
             .and_then(|e| inbox.edit_item(item, &e)),
+        now,
     )
 }
 
-fn decide(inbox: &mut dyn InboxChanges, item: &str, body: Value) -> Response {
+fn decide(inbox: &mut dyn InboxChanges, item: &str, body: Value, now: i64) -> Response {
     answer(
         true,
         object(body)
             .and_then(request_from::<ItemDecision>)
             .and_then(|d| inbox.decide_item(item, &d)),
+        now,
     )
 }
 
-fn reply(inbox: &mut dyn InboxChanges, item: &str, body: Value) -> Response {
+fn reply(inbox: &mut dyn InboxChanges, item: &str, body: Value, now: i64) -> Response {
     answer_as(
         "reply",
         true,
         object(body)
             .and_then(request_from::<ItemReply>)
             .and_then(|r| inbox.reply_to_item(item, &r)),
+        now,
     )
 }
 
@@ -198,16 +206,17 @@ pub fn serve_inbox_change(
     let Some(workspace) = projects.source.workspace(w) else {
         return send_error(StatusCode::NOT_FOUND, "unknown workspace");
     };
+    let now = workspace.now();
     let mut inbox = match workspace.project(p).and_then(|m| m.inbox_as_user()) {
         Ok(inbox) => inbox,
         Err(e) => return error_response(&e),
     };
     let inbox = inbox.as_mut();
     match route {
-        Route::Add => add(inbox, body),
-        Route::Edit(item) => edit(inbox, item, body),
-        Route::Decide(item) => decide(inbox, item, body),
-        Route::Reply(item) => reply(inbox, item, body),
+        Route::Add => add(inbox, body, now),
+        Route::Edit(item) => edit(inbox, item, body, now),
+        Route::Decide(item) => decide(inbox, item, body, now),
+        Route::Reply(item) => reply(inbox, item, body, now),
     }
 }
 

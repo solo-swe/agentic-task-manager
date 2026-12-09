@@ -205,7 +205,7 @@ pub(crate) fn check_decision(
 ) -> Result<()> {
     let vocab: &Vocabulary = project.store().vocabulary()?;
     let tasks = project.store().list_tasks()?;
-    let stamp = atm_common::time::now_iso();
+    let stamp = project.now_iso();
     for id in ids {
         let Some(task) = project.store().get_task(id)? else {
             return Err(Error::NotFound(format!("no task {id}")));

@@ -69,12 +69,12 @@ fn route<'a>(
     })
 }
 
-/// The answer to a change: `status` with what atm-lib answered, stamped; or its refusal.
-fn answer(status: StatusCode, result: atm_common::Result<Value>) -> Response {
+/// The answer to a change: `status` with what atm-lib answered, stamped `now`; or its refusal.
+fn answer(status: StatusCode, result: atm_common::Result<Value>, now: i64) -> Response {
     match result {
         Ok(value) => send(
             status,
-            to_json(&stamped(value)).into_bytes(),
+            to_json(&stamped(value, now)).into_bytes(),
             "application/json",
             None,
             &[],
@@ -107,22 +107,26 @@ pub fn serve_workspace_change(
         Err((status, why)) => return send_error(status, why),
     };
     let changes = projects.source.changes();
+    let now = projects.source.now();
     let body = object(body);
     match route {
         Route::Create => answer(
             StatusCode::CREATED,
             body.and_then(request_from::<NewWorkspace>)
                 .and_then(|new| changes.create_workspace(&new)),
+            now,
         ),
         Route::Change(w) => answer(
             StatusCode::OK,
             body.and_then(request_from::<WorkspaceChange>)
                 .and_then(|change| changes.change_workspace(w, &change)),
+            now,
         ),
         Route::Delete(w) => answer(
             StatusCode::OK,
             body.and_then(|_| changes.delete_workspace(w))
                 .map(|()| json!({"workspace": w, "deleted": true})),
+            now,
         ),
         Route::AddProject(w) => {
             let added = body
@@ -133,26 +137,31 @@ pub fn serve_workspace_change(
                 Ok(value) if value["result"] == "added" => StatusCode::CREATED,
                 _ => StatusCode::OK,
             };
-            answer(status, added)
+            answer(status, added, now)
         }
         Route::RemoveProject(w, p) => answer(
             StatusCode::OK,
             body.and_then(|_| changes.remove_project(w, p)),
+            now,
         ),
     }
 }
 
 /// `GET /api/v2/workspaces`: the workspaces, with how many projects each lists, and the one opened last.
 pub(super) fn get_workspaces(projects: &Projects) -> Response {
-    ok_json(&stamped(projects.source.summary()), None)
+    ok_json(
+        &stamped(projects.source.summary(), projects.source.now()),
+        None,
+    )
 }
 
 /// `GET …/<w>/projects` (`/api/projects` for `default`): a workspace's projects, with their summaries. The `ETag`
 /// changes with its file, and with each project's task data, claims, worktrees, logo and the day; the list is made
 /// only when it changed.
 pub(super) fn get_projects(workspace: &dyn WorkspaceSource, request: &HeaderMap) -> Response {
+    let now = workspace.now();
     let ProjectList { stamp, projects } = workspace.projects();
-    let body = move || to_json(&stamped(json!({"projects": projects()}))).into_bytes();
+    let body = move || to_json(&stamped(json!({"projects": projects()}), now)).into_bytes();
     send_conditional(request, &etag(&stamp), body, "application/json", &[])
 }
 
@@ -166,7 +175,7 @@ pub(super) fn get_members(workspace: &dyn WorkspaceSource, request: &HeaderMap) 
     send_conditional(
         request,
         &tag,
-        || to_json(&stamped(body)).into_bytes(),
+        || to_json(&stamped(body, workspace.now())).into_bytes(),
         "application/json",
         &[],
     )
@@ -178,7 +187,10 @@ pub(super) fn get_members(workspace: &dyn WorkspaceSource, request: &HeaderMap) 
 pub(super) fn get_search(workspace: &dyn WorkspaceSource, query: &str) -> Response {
     // Stamped as every JSON answer is (ATM-672, audit H13); a reader takes the project entries, lists, beside it
     ok_json(
-        &stamped(json!(workspace.search(&parameter(query, "q")))),
+        &stamped(
+            json!(workspace.search(&parameter(query, "q"))),
+            workspace.now(),
+        ),
         None,
     )
 }

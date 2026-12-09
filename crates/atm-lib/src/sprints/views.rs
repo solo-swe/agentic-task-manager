@@ -62,14 +62,19 @@ fn carried_through(task: &Task, sprint: &str) -> usize {
 ///   waiting for the end-of-sprint review);
 /// - `days_left` (to its due date, by the project's day; negative once overdue) and `due_end` (when the due date has
 ///   passed), while it isn't closed.
-fn sprint_view(vocab: &Vocabulary, sprint: &Map<String, Value>, tasks: &[&Task]) -> Value {
+fn sprint_view(
+    vocab: &Vocabulary,
+    sprint: &Map<String, Value>,
+    tasks: &[&Task],
+    now: i64,
+) -> Value {
     let id = sprint_id(sprint);
     let own: Vec<&&Task> = tasks
         .iter()
         .filter(|t| vocab.sprint_of(t).is_some_and(|s| sprint_id(s) == id))
         .collect();
     let kinds: Vec<Option<Kind>> = own.iter().map(|t| vocab.kind_of(t.get("status"))).collect();
-    let numbers = crate::summary::sprint_numbers(sprint, &kinds);
+    let numbers = crate::summary::sprint_numbers(sprint, &kinds, now);
     let mut view = sprint.clone();
     for key in ["done", "total", "percent"] {
         view.insert(key.into(), numbers[key].clone());
@@ -89,16 +94,16 @@ fn sprint_view(vocab: &Vocabulary, sprint: &Map<String, Value>, tasks: &[&Task])
             &|t| t.get("sprint_review").and_then(Value::as_str) == Some("pending")
         )),
     );
-    due_fields(sprint, &mut view);
+    due_fields(sprint, &mut view, now);
     Value::Object(view)
 }
 
-/// An open sprint's `days_left` (to its due date, by the project's day) and `due_end` (when the date has passed); none
-/// for a closed one or one without a due date. The summary's sprints use it too.
-pub(crate) fn due_fields(sprint: &Map<String, Value>, into: &mut Map<String, Value>) {
+/// An open sprint's `days_left` (to its due date, by the project's day at `now`) and `due_end` (when the date has
+/// passed); none for a closed one or one without a due date. The summary's sprints use it too.
+pub(crate) fn due_fields(sprint: &Map<String, Value>, into: &mut Map<String, Value>, now: i64) {
     let open = sprint.get("state").and_then(Value::as_str) != Some("closed");
     if let Some(due) = sprint.get("due").and_then(Value::as_str).filter(|_| open) {
-        if let Some(days) = days_until(due) {
+        if let Some(days) = days_until(due, now) {
             into.insert("days_left".into(), json!(days));
         }
         if let Some(end) = end_of_day(due) {
@@ -143,7 +148,7 @@ fn with_planned<T>(
         &mut document,
         &mut archive,
         vocab,
-        &atm_common::time::now_iso(),
+        &project.now_iso(),
     );
     let (migrated, _, _) = Vocabulary::tolerant(document.get("meta"));
     let as_tasks = |list: &[Value]| -> Vec<Task> {
@@ -172,12 +177,13 @@ pub(crate) fn planned_vocabulary(project: &Project) -> Result<Vocabulary> {
 /// # Errors
 /// A task file that can't be read.
 pub fn sprint_views(project: &Project) -> Result<Value> {
+    let now = project.now();
     with_planned(project, |vocab, working, archived, from_phases| {
         let all: Vec<&Task> = working.iter().chain(archived).copied().collect();
         let sprints: Vec<Value> = vocab
             .sprints
             .iter()
-            .map(|s| sprint_view(vocab, s, &all))
+            .map(|s| sprint_view(vocab, s, &all, now))
             .collect();
         let backlog = working
             .iter()

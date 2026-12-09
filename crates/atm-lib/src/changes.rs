@@ -6,7 +6,7 @@ use atm_common::PathText;
 use atm_common::archive::archive_hint;
 use atm_common::py::{repr_str, truthy};
 use atm_common::rules::unfinished_dependencies;
-use atm_common::time::now_iso;
+use atm_common::time::format_iso;
 use atm_common::{Error, Kind, Result, Task, Vocabulary};
 use atm_db::working::{ChangeData, WorkLocation};
 use serde_json::{Map, Value, json};
@@ -112,11 +112,12 @@ fn archived_tasks(work: &mut ChangeData) -> Result<Vec<Task>> {
 }
 
 /// Apply what was decided in another worktree about a task waiting in this one (`resolved`): the answer, the passed
-/// or rejected review, the skip, as if given here. A task changed here in the meantime is left as it is.
+/// or rejected review, the skip, as if given here at `now`. A task changed here in the meantime is left as it is.
 fn apply_resolutions(
     work: &mut ChangeData,
     vocab: &Vocabulary,
     archived: &atm_common::rules::ArchivedTask,
+    now: i64,
 ) {
     let here = work.here().worktree.clone();
     let resolved = section(&mut work.claims_store, "resolved").clone();
@@ -161,7 +162,7 @@ fn apply_resolutions(
             vocab,
             &others,
             by,
-            &now_iso(),
+            &format_iso(now),
             archived,
         )
         .is_ok()
@@ -204,16 +205,17 @@ fn adopt_waiting(
     Some(record.get("worktree").cloned().unwrap_or(Value::Null))
 }
 
-/// A task started (`task state <id> in_progress` or `loop next --claim`): its claim, and it is no longer done or
-/// waiting anywhere (ATM-657: the loop's claim left both records behind). Returns the claim.
+/// A task started at `now` (`task state <id> in_progress` or `loop next --claim`): its claim, and it is no longer done
+/// or waiting anywhere (ATM-657: the loop's claim left both records behind). Returns the claim.
 fn record_start(
     store: &mut Map<String, Value>,
     here: &WorkLocation,
     document: &Value,
     task_id: &str,
     agent: Option<&str>,
+    now: i64,
 ) -> Value {
-    let record = claim_record(here, document, task_id, agent);
+    let record = claim_record(here, document, task_id, agent, now);
     section(store, "claims").insert(task_id.into(), record.clone());
     section(store, "completed").shift_remove(task_id); // starting a task again on purpose
     section(store, "waiting").shift_remove(task_id);
@@ -286,6 +288,8 @@ pub(crate) fn move_task_status(
 ) -> Result<StatusChange> {
     let agent = project.actor().map(String::from);
     let agent = agent.as_deref();
+    let now = project.now();
+    let stamp = format_iso(now);
     // None where the change deferred its error: the store returns that error instead
     let outcome = project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
@@ -295,8 +299,8 @@ pub(crate) fn move_task_status(
             Ok(archive.iter().rev().find(|t| id_of(t) == Some(id) && !t.is_empty()).cloned())
         };
         let in_archive = |id: &str| -> Result<bool> { Ok(archived_of(id)?.is_some()) };
-        let expired = expire(work, &vocab);
-        apply_resolutions(work, &vocab, &archived_of);
+        let expired = expire(work, &vocab, now);
+        apply_resolutions(work, &vocab, &archived_of, now);
         let here = work.here().clone();
         let (tasks, at) = snapshot(&work.document, task_id);
         let Some(at) = at else {
@@ -320,13 +324,13 @@ pub(crate) fn move_task_status(
         let mut task = tasks[at].clone();
         let waits_in = adopt_waiting(&mut task, &vocab, &work.claims_store, here.worktree.as_deref(), command);
         let others: Vec<&Task> = tasks.iter().collect();
-        let previous = change_status(&mut task, command, options, &vocab, &others, agent, &now_iso(), &archived_of)?;
+        let previous = change_status(&mut task, command, options, &vocab, &others, agent, &stamp, &archived_of)?;
         work.tasks()[at] = Value::Object(task.clone());
 
         let document = work.document.clone();
         match command {
             Command::Start => {
-                record_start(&mut work.claims_store, &here, &document, task_id, agent);
+                record_start(&mut work.claims_store, &here, &document, task_id, agent, now);
             }
             Command::Reopen => {
                 section(&mut work.claims_store, "claims").shift_remove(task_id);
@@ -337,12 +341,12 @@ pub(crate) fn move_task_status(
             }
         }
         if command == Command::Done {
-            section(&mut work.claims_store, "completed").insert(task_id.into(), completion_record(&here, task_id, agent));
+            section(&mut work.claims_store, "completed").insert(task_id.into(), completion_record(&here, task_id, agent, now));
         }
         // Blocked or in review, with its review's decision: recorded for every worktree (T-204); any other change
         // ends the wait
         if WAITING_COMMANDS.contains(&command) {
-            section(&mut work.claims_store, "waiting").insert(task_id.into(), waiting_entry(&here, &task));
+            section(&mut work.claims_store, "waiting").insert(task_id.into(), waiting_entry(&here, &task, now));
         } else {
             section(&mut work.claims_store, "waiting").shift_remove(task_id);
             let resolution = section(&mut work.claims_store, "resolved").shift_remove(task_id);
@@ -353,7 +357,7 @@ pub(crate) fn move_task_status(
                     "answers": options.answers,
                     "reason": options.reason,
                     "by": agent,
-                    "at": now_iso(),
+                    "at": stamp,
                     "worktree": waits_in,
                 });
                 section(&mut work.claims_store, "resolved").insert(task_id.into(), record);
@@ -365,8 +369,8 @@ pub(crate) fn move_task_status(
         let all_refs: Vec<&Task> = all.iter().collect();
         let unblocked = if command == Command::Done { newly_ready(&vocab, &all_refs, task_id, &archived_of)? } else { Vec::new() };
         // The archive hint after done, at most once a day per clone (CLI-5.2), so a loop doesn't repeat it
-        let today: String = now_iso().chars().take(10).collect();
-        let mut hint = if command == Command::Done { archive_hint(&work.document, &vocab, work.size()) } else { None };
+        let today: String = stamp.chars().take(10).collect();
+        let mut hint = if command == Command::Done { archive_hint(&work.document, &vocab, work.size(), now) } else { None };
         if hint.is_some() && section(&mut work.claims_store, "hints").get("archive").and_then(Value::as_str) == Some(today.as_str()) {
             hint = None;
         }
@@ -419,8 +423,7 @@ pub fn todo_command(project: &Project, task_id: &str, failing: bool) -> Result<C
     if kind == Some(Kind::Todo) {
         // Live claims only, and the project's own statuses (ATM-667, audit L10): an expired claim held nothing, and a
         // project's status IDs aren't the default ones
-        let store =
-            crate::leases::live_claims(&project.store().read_claims(), atm_common::time::now());
+        let store = crate::leases::live_claims(&project.store().read_claims(), project.now());
         let in_claims = store
             .get("claims")
             .and_then(Value::as_object)
@@ -482,6 +485,7 @@ pub fn next_task_for(
 ) -> Result<NextTask> {
     let agent = project.actor().map(String::from);
     let agent = agent.as_deref();
+    let now = project.now();
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let archive = archived_tasks(work)?;
@@ -492,8 +496,8 @@ pub fn next_task_for(
                 .find(|t| id_of(t) == Some(id) && !t.is_empty())
                 .cloned())
         };
-        let expired = expire(work, &vocab);
-        apply_resolutions(work, &vocab, &in_archive);
+        let expired = expire(work, &vocab, now);
+        apply_resolutions(work, &vocab, &in_archive, now);
         let (tasks, _) = snapshot(&work.document, "");
         let refs: Vec<&Task> = tasks.iter().collect();
         let here = work.here().clone();
@@ -507,6 +511,7 @@ pub fn next_task_for(
             agent,
             with_user,
             &in_archive,
+            now,
         )?;
         let mut task = found.cloned();
         let mut new = None;
@@ -523,7 +528,7 @@ pub fn next_task_for(
                 &vocab,
                 &refs,
                 agent,
-                &now_iso(),
+                &format_iso(now),
                 &in_archive,
             )?;
             if let Some(at) = work.document["tasks"].as_array().and_then(|list| {
@@ -539,6 +544,7 @@ pub fn next_task_for(
                 &document,
                 &task_id,
                 agent,
+                now,
             ));
         }
         Ok(NextTask {
@@ -558,6 +564,7 @@ pub fn next_task_for(
 /// An unknown task (it says when the task is archived), a note too long, a store error.
 pub fn add_task_note(project: &mut Project, task_id: &str, text: &str) -> Result<Task> {
     let actor = project.actor().map(String::from);
+    let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let (tasks, at) = snapshot(&work.document, task_id);
         let Some(at) = at else {
@@ -567,7 +574,6 @@ pub fn add_task_note(project: &mut Project, task_id: &str, text: &str) -> Result
             return Err(crate::lookup::no_task(task_id, archived));
         };
         let mut task = tasks[at].clone();
-        let stamp = now_iso();
         atm_common::edits::add_note(&mut task, "note", text, actor.as_deref(), &stamp, true)?;
         atm_common::edits::touch(&mut task, actor.as_deref(), &stamp);
         work.tasks()[at] = Value::Object(task.clone());

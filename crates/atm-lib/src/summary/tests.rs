@@ -1,7 +1,13 @@
+use std::sync::Arc;
+
+use atm_common::FixedClock;
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
 use super::*;
+
+/// The summaries' now, in these tests: 2026-05-01T08:00:00Z
+const NOW: i64 = 1_777_622_400;
 
 fn project(tasks: &Value, meta: &Value) -> Project {
     let list: Vec<Task> = tasks
@@ -13,6 +19,7 @@ fn project(tasks: &Value, meta: &Value) -> Project {
     Project::new(Box::new(
         MemoryStore::new(list, Vec::new(), meta.as_object().unwrap()).unwrap(),
     ))
+    .with_clock(Arc::new(FixedClock::at(NOW)))
 }
 
 #[test]
@@ -175,7 +182,7 @@ fn the_overall_percent_counts_done_of_the_unskipped_and_an_all_skipped_project_i
 #[test]
 fn a_sprint_without_counted_tasks_is_complete() {
     let sprint = json!({"id": "S", "state": "active"});
-    let numbers = sprint_numbers(sprint.as_object().unwrap(), &[Some(Kind::Skipped)]);
+    let numbers = sprint_numbers(sprint.as_object().unwrap(), &[Some(Kind::Skipped)], NOW);
     assert_eq!(
         (
             numbers["done"].clone(),
@@ -187,8 +194,27 @@ fn a_sprint_without_counted_tasks_is_complete() {
     let numbers = sprint_numbers(
         sprint.as_object().unwrap(),
         &[Some(Kind::Done), Some(Kind::Todo), None],
+        NOW,
     );
     assert_eq!(numbers["percent"], json!(33));
+}
+
+#[test]
+fn an_open_sprints_due_date_counts_its_days_from_now_a_closed_ones_doesnt() {
+    // Due two days after the tests' day, wherever the local zone puts it (08:00 UTC is that day from UTC-8 to UTC+15)
+    let open = json!({"id": "S", "state": "active", "due": "2026-05-03"});
+    let numbers = sprint_numbers(open.as_object().unwrap(), &[], NOW);
+    assert_eq!(numbers["days_left"], json!(2));
+    assert!(
+        numbers["due_end"]
+            .as_str()
+            .is_some_and(|e| e.starts_with("2026-05-0"))
+    );
+    let later = sprint_numbers(open.as_object().unwrap(), &[], NOW + 3 * 86_400);
+    assert_eq!(later["days_left"], json!(-1));
+    let closed = json!({"id": "S", "state": "closed", "due": "2026-05-03"});
+    let numbers = sprint_numbers(closed.as_object().unwrap(), &[], NOW);
+    assert!(numbers.get("days_left").is_none() && numbers.get("due_end").is_none());
 }
 
 #[test]
@@ -209,7 +235,7 @@ fn the_recent_sprints_are_the_open_ones_with_tasks_then_the_latest_closed_up_to_
     ]));
     let refs: Vec<&Task> = list.iter().collect();
     let kinds: Vec<Option<Kind>> = refs.iter().map(|t| v.kind_of(t.get("status"))).collect();
-    let ids: Vec<Value> = recent_sprints(&v, &refs, &kinds)
+    let ids: Vec<Value> = recent_sprints(&v, &refs, &kinds, NOW)
         .as_array()
         .unwrap()
         .iter()
@@ -443,14 +469,17 @@ fn the_active_sprints_board_shows_all_its_finished_work() {
 
 #[test]
 fn completions_are_counted_by_day_for_two_weeks_and_the_last_activity_is_the_latest_time() {
-    let today = format_iso(now());
+    let today = format_iso(NOW);
     let p = project(
         &json!([
             {"id": "T-1", "status": "done", "completed_at": today},
             {"id": "T-2", "status": "done", "completed_at": "2020-01-01T00:00:00Z",
              "notes": [{"at": "2999-01-01T00:00:00Z"}]},
             {"id": "T-3", "status": "skipped", "completed_at": today},
-            {"id": "T-4", "status": "done", "completed_at": "not a time"}
+            {"id": "T-4", "status": "done", "completed_at": "not a time"},
+            // 13 days ago: the first day counted; 14, out
+            {"id": "T-5", "status": "done", "completed_at": format_iso(NOW - 13 * 86_400)},
+            {"id": "T-6", "status": "done", "completed_at": format_iso(NOW - 14 * 86_400)}
         ]),
         &json!({}),
     );
@@ -458,7 +487,8 @@ fn completions_are_counted_by_day_for_two_weeks_and_the_last_activity_is_the_lat
     let days = s["completions_14d"].as_array().unwrap();
     assert_eq!(days.len(), 14);
     assert_eq!(days[13], json!(1), "today is the last");
-    assert_eq!(days.iter().filter_map(Value::as_u64).sum::<u64>(), 1);
+    assert_eq!(days[0], json!(1), "13 days ago is the first");
+    assert_eq!(days.iter().filter_map(Value::as_u64).sum::<u64>(), 2);
     assert_eq!(
         s["last_activity"],
         json!("2999-01-01T00:00:00Z"),

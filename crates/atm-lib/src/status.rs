@@ -222,7 +222,8 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     }
 
     // Live claims only, as `atm loop next` reads them (ATM-667)
-    let live = crate::leases::live_claims(&claims, atm_common::time::now());
+    let now = project.now();
+    let live = crate::leases::live_claims(&claims, now);
     let (next, reason) = next_task(
         vocab,
         document,
@@ -233,6 +234,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         None,
         false,
         &archived,
+        now,
     )?;
     // The largest first, by their size as one line of JSON, then by ID (both from the largest down)
     let mut largest: Vec<(usize, String, Value)> = tasks
@@ -285,7 +287,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     if !stranded.is_empty() {
         report["open_in_closed_sprints"] = Value::Array(stranded);
     }
-    if let Some(hint) = archive_hint(document, vocab, file_bytes) {
+    if let Some(hint) = archive_hint(document, vocab, file_bytes, project.now()) {
         report["suggest"] = json!({"archive": hint});
     }
     Ok(StatusReport {

@@ -12,6 +12,9 @@ fn task(value: Value) -> Task {
 /// The worktree the loop runs in, in these tests.
 const HERE: Option<&str> = Some("/work/here");
 
+/// The time the loop decides at, in these tests: 2026-05-01T08:00:00Z
+const NOW: i64 = 1_777_622_400;
+
 struct Fixture {
     document: Value,
     tasks: Vec<Task>,
@@ -56,6 +59,7 @@ impl Fixture {
             None,
             false,
             &|_| Ok(None),
+            NOW,
         )
         .unwrap();
         order
@@ -79,6 +83,7 @@ impl Fixture {
             None,
             false,
             &|_| Ok(None),
+            NOW,
         )
         .unwrap_err()
     }
@@ -107,6 +112,7 @@ impl Fixture {
             agent,
             with_user,
             &archived,
+            NOW,
         )
         .unwrap();
         (t.and_then(|t| t["id"].as_str().map(String::from)), reason)
@@ -323,6 +329,7 @@ fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does(
             None,
             false,
             &|_| Ok(None),
+            NOW,
         )
         .unwrap()
         .ready
@@ -380,7 +387,9 @@ fn a_task_back_from_review_waits_a_lease_for_the_agent_that_worked_on_it() {
             }]),
         )
     };
-    let recent = back("2999-01-01T00:00:00Z");
+    // Reviewed a minute ago, 30 minutes ago to the second (the lease run out), and long ago, by the tests' now (08:00)
+    let recent = back("2026-05-01T07:59:00Z");
+    let a_lease_ago = back("2026-05-01T07:30:00Z");
     let long_ago = back("2020-01-01T00:00:00Z");
     let unknown = back("not a time");
     for (f, agent, offered) in [
@@ -388,6 +397,7 @@ fn a_task_back_from_review_waits_a_lease_for_the_agent_that_worked_on_it() {
         (&recent, Some("claude:b"), false),
         (&recent, None, true),
         (&recent, Some(""), true),
+        (&a_lease_ago, Some("claude:b"), true),
         (&long_ago, Some("claude:b"), true),
         (&unknown, Some("claude:b"), true),
     ] {
@@ -449,6 +459,7 @@ fn an_archived_dependency_is_done() {
         None,
         false,
         &|id| Ok((id == "T-0").then(|| task(json!({"id": "T-0", "status": "done"})))),
+        NOW,
     )
     .unwrap();
     assert!(task.is_some());
@@ -473,6 +484,7 @@ fn an_archive_that_cant_be_read_is_an_error() {
         None,
         false,
         &|_| Err(Error::failed("archive unreadable")),
+        NOW,
     );
     assert_eq!(result.unwrap_err().to_string(), "archive unreadable");
 }
@@ -667,6 +679,7 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
         None,
         false,
         &|_| Ok(None),
+        NOW,
     )
     .unwrap_err();
     assert_eq!(
@@ -695,7 +708,7 @@ fn the_lease_is_the_projects_when_it_is_a_positive_number() {
         );
     }
     // A lease taken now still runs out, a year on at most, never overflowing
-    let until = crate::leases::lease_until(&json!({"meta": {"lease_minutes": 1e300}}));
+    let until = crate::leases::lease_until(&json!({"meta": {"lease_minutes": 1e300}}), NOW);
     let at = atm_common::time::parse_iso(&until).expect("a time");
-    assert!(at - atm_common::time::now() <= 366 * 24 * 3600, "{until}");
+    assert!(at - NOW <= 366 * 24 * 3600, "{until}");
 }

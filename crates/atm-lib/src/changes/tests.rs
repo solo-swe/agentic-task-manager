@@ -1,7 +1,13 @@
+use std::sync::Arc;
+
+use atm_common::FixedClock;
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
 use super::*;
+
+/// The changes' now, in these tests: 2026-05-01T08:00:00Z
+const NOW: i64 = 1_777_622_400;
 
 fn task(v: Value) -> Task {
     match v {
@@ -19,6 +25,7 @@ fn project(tasks: Value, actor: &str) -> Project {
         MemoryStore::new(list, Vec::new(), &Map::new()).unwrap(),
     ))
     .with_actor(Some(actor.into()))
+    .with_clock(Arc::new(FixedClock::at(NOW)))
 }
 
 #[test]
@@ -83,12 +90,14 @@ fn project_in(tasks: Value, actor: &str, branch: &str, claims: &Value) -> Projec
             "claims": claims, "completed": {}, "waiting": {}, "resolved": {}, "hints": {}
         })))
         .with_here(&format!("/wt/{branch}"), branch);
-    Project::new(Box::new(store)).with_actor(Some(actor.into()))
+    Project::new(Box::new(store))
+        .with_actor(Some(actor.into()))
+        .with_clock(Arc::new(FixedClock::at(NOW)))
 }
 
 /// A claim on `task_id` by `agent` in the worktree of `branch`, its lease running out `until` seconds from now.
 fn held(task_id: &str, agent: &str, branch: &str, until: i64) -> Value {
-    let at = |s: i64| atm_common::time::format_iso(atm_common::time::now() + s);
+    let at = |s: i64| atm_common::time::format_iso(NOW + s);
     json!({
         "task": task_id, "agent": agent, "branch": branch, "worktree": format!("/wt/{branch}"),
         "claimed_at": at(-60), "lease_expires_at": at(until)
@@ -117,12 +126,15 @@ fn a_free_task_is_claimed_with_this_working_copys_branch_and_worktree_and_a_leas
         (&claim["agent"], &claim["branch"], &claim["worktree"]),
         (&json!("alice"), &json!("main"), &json!("/wt/main"))
     );
-    let until = atm_common::time::parse_iso(claim["lease_expires_at"].as_str().unwrap()).unwrap();
-    let minutes = (until - atm_common::time::now()) / 60;
-    assert!(
-        (119..=120).contains(&minutes),
-        "the default lease is two hours: {minutes} min"
+    // Claimed now, the default lease two hours
+    assert_eq!(
+        (&claim["claimed_at"], &claim["lease_expires_at"]),
+        (
+            &json!("2026-05-01T08:00:00Z"),
+            &json!("2026-05-01T10:00:00Z")
+        )
     );
+    assert_eq!(started.task["started_at"], json!("2026-05-01T08:00:00Z"));
 }
 
 #[test]

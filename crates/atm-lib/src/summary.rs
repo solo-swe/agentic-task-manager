@@ -9,7 +9,7 @@ use atm_common::edits::is_agent;
 use atm_common::keys::{key_of, keys_format, label_of, number_of, project_key, with_key};
 use atm_common::py::{py_str, py_str_opt, strip, truthy};
 use atm_common::rules::{natural_cmp, unfinished_dependencies};
-use atm_common::time::{format_iso, now, parse_iso};
+use atm_common::time::{format_iso, parse_iso};
 use atm_common::{Kind, Result, Task, Vocabulary, started_by};
 use serde_json::{Map, Value, json};
 
@@ -67,6 +67,7 @@ fn count(kinds: &[Option<Kind>], kind: Kind) -> usize {
 pub(crate) fn sprint_numbers(
     sprint: &Map<String, Value>,
     own: &[Option<Kind>],
+    now: i64,
 ) -> Map<String, Value> {
     let done = count(own, Kind::Done);
     let total = own.len() - count(own, Kind::Skipped);
@@ -84,7 +85,7 @@ pub(crate) fn sprint_numbers(
     .cloned()
     .unwrap_or_default();
     // Days to its due date, by the one rule (ATM-720)
-    crate::sprints::due_fields(sprint, &mut numbers);
+    crate::sprints::due_fields(sprint, &mut numbers, now);
     numbers
 }
 
@@ -113,7 +114,7 @@ fn kinds_by_sprint(
 
 /// Up to four sprints with tasks for the overview's rings (SR-7.7), in the project's order: the active one and the
 /// planned ones first, then the most recently closed (by their end) to fill up. None without sprints.
-fn recent_sprints(vocab: &Vocabulary, tasks: &[&Task], kinds: &[Option<Kind>]) -> Value {
+fn recent_sprints(vocab: &Vocabulary, tasks: &[&Task], kinds: &[Option<Kind>], now: i64) -> Value {
     if vocab.sprints.is_empty() {
         return Value::Null;
     }
@@ -145,7 +146,7 @@ fn recent_sprints(vocab: &Vocabulary, tasks: &[&Task], kinds: &[Option<Kind>]) -
     let list: Vec<Value> = with_tasks
         .iter()
         .filter(|s| chosen.contains(&sprint_key(s)))
-        .map(|s| Value::Object(sprint_numbers(s, &own[&sprint_key(s)])))
+        .map(|s| Value::Object(sprint_numbers(s, &own[&sprint_key(s)], now)))
         .collect();
     Value::Array(list)
 }
@@ -159,7 +160,12 @@ fn in_sprint(vocab: &Vocabulary, task: &Task, sprint: &Map<String, Value>) -> bo
 }
 
 /// The active sprint for the overview's cards (SR-7.7), with its progress and goal; none when none is active.
-fn active_sprint_numbers(vocab: &Vocabulary, tasks: &[&Task], kinds: &[Option<Kind>]) -> Value {
+fn active_sprint_numbers(
+    vocab: &Vocabulary,
+    tasks: &[&Task],
+    kinds: &[Option<Kind>],
+    now: i64,
+) -> Value {
     let Some(active) = active_sprint(vocab) else {
         return Value::Null;
     };
@@ -169,7 +175,7 @@ fn active_sprint_numbers(vocab: &Vocabulary, tasks: &[&Task], kinds: &[Option<Ki
         .filter(|(t, _)| in_sprint(vocab, t, active))
         .map(|(_, k)| *k)
         .collect();
-    let mut numbers = sprint_numbers(active, &own);
+    let mut numbers = sprint_numbers(active, &own, now);
     numbers.insert(
         "goal".into(),
         active.get("goal").cloned().unwrap_or(Value::Null),
@@ -596,7 +602,7 @@ pub fn project_summary(project: &Project) -> Result<Value> {
         0
     };
 
-    let current = now();
+    let current = project.now();
     let claims = store.read_claims();
     let mut live: Vec<&Value> = claims
         .get("claims")
@@ -655,7 +661,7 @@ pub fn project_summary(project: &Project) -> Result<Value> {
     // What the loop takes next with its default selection, by the very rule `atm loop next` follows
     let here = store.working_copy().map(atm_common::PathText::shown);
     // Live claims only, as `atm loop next` reads them (ATM-667)
-    let live_claims = crate::leases::live_claims(&claims, atm_common::time::now());
+    let live_claims = crate::leases::live_claims(&claims, current);
     let order = loop_order(
         vocab,
         document,
@@ -666,6 +672,7 @@ pub fn project_summary(project: &Project) -> Result<Value> {
         None,
         false,
         &archived,
+        current,
     )?;
     let next_up: Vec<Value> = order
         .ready
@@ -807,8 +814,8 @@ pub fn project_summary(project: &Project) -> Result<Value> {
         "done": done,
         "skipped": skipped,
         "percent": overall,
-        "active_sprint": active_sprint_numbers(vocab, &tasks, &kinds),
-        "recent_sprints": recent_sprints(vocab, &tasks, &kinds),
+        "active_sprint": active_sprint_numbers(vocab, &tasks, &kinds, current),
+        "recent_sprints": recent_sprints(vocab, &tasks, &kinds, current),
         "agents_working": live.len(),
         "working": working,
         "next": next_up,

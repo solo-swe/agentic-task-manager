@@ -27,6 +27,11 @@ use super::source::{
     WorkspaceSource,
 };
 
+/// The fake atm-lib's time, unless a fake project says another: 2026-05-01T08:00:30Z
+pub(super) const FAKE_NOW: i64 = 1_777_622_430;
+/// [`FAKE_NOW`] as an answer is stamped with it
+pub(super) const FAKE_NOW_ISO: &str = "2026-05-01T08:00:30Z";
+
 /// One call a route made of atm-lib.
 #[derive(Debug, Clone)]
 #[allow(dead_code)] // reason: the fields are compared through Debug (PartialEq below), which dead-code analysis ignores
@@ -153,6 +158,8 @@ impl Default for FakeReviews {
 #[derive(Clone)]
 pub(super) struct FakeProject {
     pub stamp: Value,
+    /// Its clock's time ([`FAKE_NOW`] by default)
+    pub now: i64,
     pub tasks: Result<Value>,
     /// What its stats answer (ATM-722)
     pub stats: Result<Value>,
@@ -194,6 +201,7 @@ impl Default for FakeProject {
     fn default() -> Self {
         Self {
             stamp: json!({"tasks": [1, 1], "archive": null, "claims": [1, 1], "copies": [1]}),
+            now: FAKE_NOW,
             tasks: Ok(json!({"tasks": [], "meta": {}})),
             stats: Ok(json!({"progress": {}, "forecast": {}})),
             others: json!({}),
@@ -325,6 +333,10 @@ impl Source for Fake {
     fn changes(&self) -> &dyn WorkspaceChanges {
         self
     }
+
+    fn now(&self) -> i64 {
+        FAKE_NOW
+    }
 }
 
 impl WorkspaceChanges for Fake {
@@ -405,6 +417,10 @@ impl WorkspaceSource for RecordingFake<FakeWorkspace> {
             calls: self.calls.clone(),
         }))
     }
+
+    fn now(&self) -> i64 {
+        FAKE_NOW
+    }
 }
 
 impl RecordingFake<FakeProject> {
@@ -419,6 +435,10 @@ impl RecordingFake<FakeProject> {
 impl ProjectSource for RecordingFake<FakeProject> {
     fn stamp(&self) -> &Value {
         &self.fake.stamp
+    }
+
+    fn now(&self) -> i64 {
+        self.fake.now
     }
 
     fn tasks(&self, filters: &Filters) -> Result<Value> {
@@ -745,11 +765,19 @@ impl Answer {
         serde_json::from_slice(&self.body).unwrap_or(Value::Null)
     }
 
-    /// The body as JSON, without `generated_at`.
+    /// The body as JSON, without `generated_at`, which is the fake's time, first.
+    ///
+    /// # Panics
+    /// The body isn't stamped with the fake's time, first: the test fails.
     pub fn unstamped(&self) -> Value {
         let mut body = self.json();
         if let Some(map) = body.as_object_mut() {
-            map.remove("generated_at");
+            assert_eq!(
+                map.keys().next().map(String::as_str),
+                Some("generated_at"),
+                "stamped first"
+            );
+            assert_eq!(map.shift_remove("generated_at"), Some(json!(FAKE_NOW_ISO)));
         }
         body
     }

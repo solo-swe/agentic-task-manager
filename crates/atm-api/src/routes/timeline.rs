@@ -9,7 +9,6 @@
 //! `from` and `to` are dates (`2026-11-30`) or times; without them, the last 30 days. *Now* is to the minute, so a
 //! sprint or review still going changes the answer (and its `ETag`) once a minute, not on every poll.
 
-use atm_common::time::now;
 use atm_lib::timeline::{Bucket, Window, across, window_of};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -20,10 +19,9 @@ use super::source::{ProjectSource, WorkspaceSource};
 use super::{error_response, etag, not_modified, ok_json, stamped, unchanged};
 use crate::send_error;
 
-/// Now, to the minute
-fn this_minute() -> i64 {
-    let at = now();
-    at - at.rem_euclid(60)
+/// `now`, to the minute
+fn to_the_minute(now: i64) -> i64 {
+    now - now.rem_euclid(60)
 }
 
 /// The window and the bucket a query names, or why not
@@ -42,13 +40,13 @@ fn window_and_bucket(query: &str, now: i64) -> atm_common::Result<(Window, Optio
     Ok((window, bucket))
 }
 
-/// The answer, tagged by what it holds: a poll of it unchanged is a 304
-fn tagged(answer: &Value, request: &HeaderMap) -> Response {
+/// The answer, tagged by what it holds (a poll of it unchanged is a 304), stamped `now`
+fn tagged(answer: &Value, request: &HeaderMap, now: i64) -> Response {
     let tag = etag(answer);
     if unchanged(request, &tag) {
         return not_modified(&tag, &[]);
     }
-    ok_json(&stamped(answer.clone()), Some(&tag))
+    ok_json(&stamped(answer.clone(), now), Some(&tag))
 }
 
 /// `GET …/projects/<p>/timeline?from=&to=&bucket=`: the project's timeline in the window
@@ -57,7 +55,7 @@ pub(super) fn get_timeline(
     query: &str,
     request: &HeaderMap,
 ) -> Response {
-    get_timeline_at(project, query, request, this_minute())
+    get_timeline_at(project, query, request, to_the_minute(project.now()))
 }
 
 fn get_timeline_at(
@@ -71,7 +69,7 @@ fn get_timeline_at(
         Err(e) => return error_response(&e),
     };
     match project.timeline(window, bucket, now) {
-        Ok(timeline) => tagged(&timeline, request),
+        Ok(timeline) => tagged(&timeline, request, project.now()),
         Err(e) => error_response(&e),
     }
 }
@@ -83,7 +81,7 @@ pub(super) fn get_all_timeline(
     query: &str,
     request: &HeaderMap,
 ) -> Response {
-    get_all_timeline_at(workspace, query, request, this_minute())
+    get_all_timeline_at(workspace, query, request, to_the_minute(workspace.now()))
 }
 
 fn get_all_timeline_at(
@@ -123,7 +121,7 @@ fn get_all_timeline_at(
             Some((id.to_owned(), name.to_owned(), timeline))
         })
         .collect();
-    tagged(&across(window, projects), request)
+    tagged(&across(window, projects), request, workspace.now())
 }
 
 #[cfg(test)]

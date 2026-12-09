@@ -3,14 +3,24 @@
 //! `StoreMaintenance`; the CLI's `atm db` group reaches these through it, never through atm-db.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use atm_common::{PathText, Result};
+use atm_common::{Clock, PathText, Result, SystemClock};
 use atm_db::jsongit::paths::{DASHBOARD_FILE, Paths, find_paths, legacy_files};
 
-/// The JSON-in-git store's own operations, for the project at `root`.
-#[derive(Debug, Clone)]
+/// The JSON-in-git store's own operations, for the project at `root`, at its clock's time.
+#[derive(Clone)]
 pub struct StoreMaintenance {
     root: PathBuf,
+    clock: Arc<dyn Clock>,
+}
+
+impl std::fmt::Debug for StoreMaintenance {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoreMaintenance")
+            .field("root", &self.root)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What `atm db init` set up in the store's working copy.
@@ -34,12 +44,20 @@ pub struct Migration {
 }
 
 impl StoreMaintenance {
-    /// The store's operations for the project at or above `folder`.
+    /// The store's operations for the project at or above `folder`, on the system's clock.
     #[must_use]
     pub fn at(folder: &Path) -> Self {
         Self {
             root: folder.to_path_buf(),
+            clock: Arc::new(SystemClock),
         }
+    }
+
+    /// The same, on `clock`.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
     }
 
     fn paths(&self) -> Result<Paths> {
@@ -92,7 +110,7 @@ impl StoreMaintenance {
     /// The task folder's checks, a file that can't be moved, read or written.
     pub fn migrate(&self, register_it: bool) -> Result<Migration> {
         let paths = self.paths()?;
-        let result = atm_db::jsongit::migrate::migrate(&paths)?;
+        let result = atm_db::jsongit::migrate::migrate(&paths, self.clock.now())?;
         let tasks_exists = paths.tasks.is_file();
         if register_it && tasks_exists {
             atm_db::registry::register(&paths, true)?;

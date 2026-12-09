@@ -31,7 +31,7 @@ use std::path::Path;
 
 use atm_common::py::to_json;
 use atm_common::sha1::sha1_hex;
-use atm_common::time::now_iso;
+use atm_common::time::format_iso;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde_json::{Value, json};
@@ -82,9 +82,9 @@ fn etag(parts: &Value) -> String {
     format!("\"{}\"", &sha1_hex(to_json(parts).as_bytes())[..16])
 }
 
-/// `body` with `generated_at` first, as every JSON answer has it.
-fn stamped(body: Value) -> Value {
-    let mut out = json!({"generated_at": now_iso()});
+/// `body` with `generated_at` (`now`) first, as every JSON answer has it.
+fn stamped(body: Value, now: i64) -> Value {
+    let mut out = json!({"generated_at": format_iso(now)});
     if let (Some(out), Value::Object(body)) = (out.as_object_mut(), body) {
         out.extend(body);
     }
@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn a_json_answer_starts_with_when_it_was_made_then_the_body_in_its_order() {
-        let body = stamped(json!({"tasks": [], "meta": {}, "a": 1}));
+        let body = stamped(json!({"tasks": [], "meta": {}, "a": 1}), 1_777_622_400);
         let keys: Vec<&str> = body
             .as_object()
             .expect("an object")
@@ -337,14 +337,10 @@ mod tests {
             .map(String::as_str)
             .collect();
         assert_eq!(keys, ["generated_at", "tasks", "meta", "a"]);
-        assert!(
-            body["generated_at"]
-                .as_str()
-                .is_some_and(|t| t.ends_with('Z'))
-        );
+        assert_eq!(body["generated_at"], json!("2026-05-01T08:00:00Z"));
         // A body that isn't an object has nothing to add
         for other in [json!([1]), json!("x"), Value::Null] {
-            let only = stamped(other.clone());
+            let only = stamped(other.clone(), 0);
             assert_eq!(
                 only.as_object().map(serde_json::Map::len),
                 Some(1),

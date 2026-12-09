@@ -57,7 +57,7 @@ pub(super) fn get_reviews(project: &dyn ProjectSource, query: &str) -> Response 
         branch: first("branch"),
     };
     match project.reviews(&wanted) {
-        Ok(listed) => ok_json(&stamped(listed), None),
+        Ok(listed) => ok_json(&stamped(listed, project.now()), None),
         Err(e) => error_response(&e),
     }
 }
@@ -101,13 +101,13 @@ pub(super) fn get_review(
         return not_modified(tag, &[]);
     }
     match project.review(&reference, round, against) {
-        Ok(page) => ok_json(&stamped(page), tag.as_deref()),
+        Ok(page) => ok_json(&stamped(page, project.now()), tag.as_deref()),
         Err(e) => error_response(&e),
     }
 }
 
-/// The answer to a review request: 201 with what was made, 200 with what changed, or atm-lib's refusal.
-fn review_answer(made: bool, result: atm_common::Result<Value>) -> Response {
+/// The answer to a review request at `now`: 201 with what was made, 200 with what changed, or atm-lib's refusal.
+fn review_answer(now: i64, made: bool, result: atm_common::Result<Value>) -> Response {
     match result {
         Ok(body) => send(
             if made {
@@ -115,7 +115,7 @@ fn review_answer(made: bool, result: atm_common::Result<Value>) -> Response {
             } else {
                 StatusCode::OK
             },
-            to_json(&stamped(body)).into_bytes(),
+            to_json(&stamped(body, now)).into_bytes(),
             "application/json",
             None,
             &[],
@@ -129,8 +129,9 @@ fn as_json(header: &ReviewHeader) -> atm_common::Result<Value> {
 }
 
 /// `POST …/reviews`: a review opened (or a draft, or a live review).
-fn post_review(reviews: &mut dyn ReviewChanges, body: Value) -> Response {
+fn post_review(reviews: &mut dyn ReviewChanges, body: Value, now: i64) -> Response {
     review_answer(
+        now,
         true,
         request_from(body)
             .and_then(|opening| reviews.open_review(opening))
@@ -139,8 +140,14 @@ fn post_review(reviews: &mut dyn ReviewChanges, body: Value) -> Response {
 }
 
 /// `PATCH …/reviews/<CR>`: the review closed.
-fn patch_review(reviews: &mut dyn ReviewChanges, review: &ReviewRef, body: Value) -> Response {
+fn patch_review(
+    reviews: &mut dyn ReviewChanges,
+    review: &ReviewRef,
+    body: Value,
+    now: i64,
+) -> Response {
     review_answer(
+        now,
         false,
         request_from(body)
             .and_then(|closing| reviews.close_review(review, &closing))
@@ -149,8 +156,14 @@ fn patch_review(reviews: &mut dyn ReviewChanges, review: &ReviewRef, body: Value
 }
 
 /// `PUT …/reviews/<CR>/tasks`: the tasks it reviews, as a whole.
-fn put_review_tasks(reviews: &mut dyn ReviewChanges, review: &ReviewRef, body: Value) -> Response {
+fn put_review_tasks(
+    reviews: &mut dyn ReviewChanges,
+    review: &ReviewRef,
+    body: Value,
+    now: i64,
+) -> Response {
     review_answer(
+        now,
         false,
         request_from(body)
             .and_then(|tasks| reviews.set_review_tasks(review, &tasks))
@@ -159,8 +172,14 @@ fn put_review_tasks(reviews: &mut dyn ReviewChanges, review: &ReviewRef, body: V
 }
 
 /// `POST …/reviews/<CR>/decisions`: a reviewer's decision (or the user's, overriding who decides).
-fn post_decision(reviews: &mut dyn ReviewChanges, review: &ReviewRef, body: Value) -> Response {
+fn post_decision(
+    reviews: &mut dyn ReviewChanges,
+    review: &ReviewRef,
+    body: Value,
+    now: i64,
+) -> Response {
     review_answer(
+        now,
         true,
         request_from(body)
             .and_then(|decision| reviews.submit_decision(review, &decision))
@@ -169,8 +188,14 @@ fn post_decision(reviews: &mut dyn ReviewChanges, review: &ReviewRef, body: Valu
 }
 
 /// `POST …/reviews/<CR>/comments`: a new chain.
-fn post_comment(reviews: &mut dyn ReviewChanges, review: &ReviewRef, body: Value) -> Response {
+fn post_comment(
+    reviews: &mut dyn ReviewChanges,
+    review: &ReviewRef,
+    body: Value,
+    now: i64,
+) -> Response {
     review_answer(
+        now,
         true,
         request_from(body)
             .and_then(|comment| reviews.add_comment(review, comment))
@@ -184,8 +209,10 @@ fn patch_comment(
     review: &ReviewRef,
     comment: &CommentId,
     body: Value,
+    now: i64,
 ) -> Response {
     review_answer(
+        now,
         false,
         request_from(body)
             .and_then(|update| reviews.update_comment(review, comment, update))
@@ -199,8 +226,10 @@ fn post_reply(
     review: &ReviewRef,
     comment: &CommentId,
     body: Value,
+    now: i64,
 ) -> Response {
     review_answer(
+        now,
         true,
         request_from(body)
             .and_then(|reply| reviews.reply_to_comment(review, comment, &reply))
@@ -209,8 +238,14 @@ fn post_reply(
 }
 
 /// `POST …/reviews/<CR>/pokes` (ATM-611): a poke, with an optional message.
-fn post_poke(reviews: &mut dyn ReviewChanges, review: &ReviewRef, body: Value) -> Response {
+fn post_poke(
+    reviews: &mut dyn ReviewChanges,
+    review: &ReviewRef,
+    body: Value,
+    now: i64,
+) -> Response {
     review_answer(
+        now,
         true,
         request_from(body)
             .and_then(|poke| reviews.poke_review(review, &poke))
@@ -232,7 +267,10 @@ pub(super) fn get_drafts(project: &dyn ProjectSource, review: &str) -> Response 
         serde_json::to_value(&drafts).map_err(|e| atm_common::Error::failed(e.to_string()))
     }) {
         Ok(drafts) => ok_json(
-            &stamped(json!({ "review": reference.0, "drafts": drafts })),
+            &stamped(
+                json!({ "review": reference.0, "drafts": drafts }),
+                project.now(),
+            ),
             None,
         ),
         Err(e) => error_response(&e),
@@ -240,8 +278,14 @@ pub(super) fn get_drafts(project: &dyn ProjectSource, review: &str) -> Response 
 }
 
 /// `POST …/reviews/<CR>/drafts`: a draft.
-fn post_draft(reviews: &mut dyn ReviewChanges, review: &ReviewRef, body: Value) -> Response {
+fn post_draft(
+    reviews: &mut dyn ReviewChanges,
+    review: &ReviewRef,
+    body: Value,
+    now: i64,
+) -> Response {
     review_answer(
+        now,
         true,
         request_from(body)
             .and_then(|draft| reviews.add_draft(review, draft))
@@ -255,8 +299,10 @@ fn patch_draft(
     review: &ReviewRef,
     draft: &str,
     body: Value,
+    now: i64,
 ) -> Response {
     review_answer(
+        now,
         false,
         request_from(body)
             .and_then(|update| reviews.update_draft(review, draft, &update))
@@ -270,6 +316,7 @@ fn delete_draft(
     review: &ReviewRef,
     draft: &str,
     body: &Value,
+    now: i64,
 ) -> Response {
     if body.as_object().is_none_or(|o| !o.is_empty()) {
         return send_error(
@@ -278,6 +325,7 @@ fn delete_draft(
         );
     }
     review_answer(
+        now,
         false,
         reviews
             .remove_draft(review, draft)
@@ -366,23 +414,26 @@ pub fn serve_review_change(
     let Some(workspace) = projects.source.workspace(w) else {
         return send_error(StatusCode::NOT_FOUND, "unknown workspace");
     };
+    let now = workspace.now();
     let mut reviews = match workspace.project(p).and_then(|m| m.reviews_as_user()) {
         Ok(reviews) => reviews,
         Err(e) => return error_response(&e),
     };
     let reviews = reviews.as_mut();
     match route {
-        Route::OpenReview => post_review(reviews, body),
-        Route::CloseReview(review) => patch_review(reviews, &review, body),
-        Route::SetTasks(review) => put_review_tasks(reviews, &review, body),
-        Route::Decide(review) => post_decision(reviews, &review, body),
-        Route::Comment(review) => post_comment(reviews, &review, body),
-        Route::UpdateComment(review, comment) => patch_comment(reviews, &review, &comment, body),
-        Route::Reply(review, comment) => post_reply(reviews, &review, &comment, body),
-        Route::Poke(review) => post_poke(reviews, &review, body),
-        Route::AddDraft(review) => post_draft(reviews, &review, body),
-        Route::UpdateDraft(review, draft) => patch_draft(reviews, &review, &draft, body),
-        Route::RemoveDraft(review, draft) => delete_draft(reviews, &review, &draft, &body),
+        Route::OpenReview => post_review(reviews, body, now),
+        Route::CloseReview(review) => patch_review(reviews, &review, body, now),
+        Route::SetTasks(review) => put_review_tasks(reviews, &review, body, now),
+        Route::Decide(review) => post_decision(reviews, &review, body, now),
+        Route::Comment(review) => post_comment(reviews, &review, body, now),
+        Route::UpdateComment(review, comment) => {
+            patch_comment(reviews, &review, &comment, body, now)
+        }
+        Route::Reply(review, comment) => post_reply(reviews, &review, &comment, body, now),
+        Route::Poke(review) => post_poke(reviews, &review, body, now),
+        Route::AddDraft(review) => post_draft(reviews, &review, body, now),
+        Route::UpdateDraft(review, draft) => patch_draft(reviews, &review, &draft, body, now),
+        Route::RemoveDraft(review, draft) => delete_draft(reviews, &review, &draft, &body, now),
     }
 }
 

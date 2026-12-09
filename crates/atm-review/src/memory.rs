@@ -6,8 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use atm_common::subscription::{OnChange, Subscription};
-use atm_common::time::now_iso;
-use atm_common::{Error, Result};
+use atm_common::{Clock, Error, Result, SystemClock};
 
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
@@ -17,13 +16,25 @@ use crate::store::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore
 
 type Listeners = Arc<Mutex<Vec<(u64, OnChange)>>>;
 
-/// Reviews in memory.
-#[derive(Default)]
+/// Reviews in memory, stamped by its clock's time.
 pub struct MemoryStore {
     reviews: Vec<Review>,
     patches: HashMap<(ReviewId, u32), Patch>,
     listeners: Listeners,
     next_listener: AtomicU64,
+    clock: Arc<dyn Clock>,
+}
+
+impl Default for MemoryStore {
+    fn default() -> Self {
+        Self {
+            reviews: Vec::new(),
+            patches: HashMap::new(),
+            listeners: Listeners::default(),
+            next_listener: AtomicU64::new(0),
+            clock: Arc::new(SystemClock),
+        }
+    }
 }
 
 /// Removes its listener when the subscription is dropped.
@@ -52,6 +63,13 @@ impl MemoryStore {
         Self::default()
     }
 
+    /// The same store, its reviews stamped by `clock`.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
+    }
+
     fn by_id(&self, id: &ReviewId) -> Result<&Review> {
         self.reviews
             .iter()
@@ -61,13 +79,14 @@ impl MemoryStore {
 
     /// Apply `edit` to a review, mark it updated and tell the subscriptions.
     fn edit<T>(&mut self, id: &ReviewId, edit: impl FnOnce(&mut Review) -> Result<T>) -> Result<T> {
+        let stamp = self.clock.now_iso();
         let review = self
             .reviews
             .iter_mut()
             .find(|r| &r.header.id == id)
             .ok_or_else(|| Error::NotFound(format!("no review {}", id.0)))?;
         let out = edit(review)?;
-        review.header.updated = now_iso();
+        review.header.updated = stamp;
         tell(&self.listeners);
         Ok(out)
     }
@@ -102,7 +121,7 @@ impl ReviewStore for MemoryStore {
             .max()
             .unwrap_or(0)
             + 1;
-        let now = now_iso();
+        let now = self.clock.now_iso();
         let header = ReviewHeader {
             id: ReviewId::new(),
             reference: ReviewRef::numbered(number),
@@ -163,7 +182,8 @@ impl ReviewStore for MemoryStore {
     }
 
     fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<u32> {
-        let number = self.edit(id, |review| Ok(review.push_round(&round, &now_iso())))?;
+        let stamp = self.clock.now_iso();
+        let number = self.edit(id, |review| Ok(review.push_round(&round, &stamp)))?;
         self.patches.insert((id.clone(), number), round.patch);
         Ok(number)
     }
@@ -190,9 +210,8 @@ impl ReviewStore for MemoryStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        self.edit(id, |review| {
-            Ok(review.push_chain(anchor, body, by, &now_iso()))
-        })
+        let stamp = self.clock.now_iso();
+        self.edit(id, |review| Ok(review.push_chain(anchor, body, by, &stamp)))
     }
 
     fn add_poke(
@@ -202,9 +221,8 @@ impl ReviewStore for MemoryStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        self.edit(id, |review| {
-            Ok(review.push_poke(anchor, body, by, &now_iso()))
-        })
+        let stamp = self.clock.now_iso();
+        self.edit(id, |review| Ok(review.push_poke(anchor, body, by, &stamp)))
     }
 
     fn reply(
@@ -214,7 +232,8 @@ impl ReviewStore for MemoryStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        self.edit(id, |review| review.push_reply(to, body, by, &now_iso()))
+        let stamp = self.clock.now_iso();
+        self.edit(id, |review| review.push_reply(to, body, by, &stamp))
     }
 
     fn edit_comment(&mut self, id: &ReviewId, comment: &CommentId, body: &str) -> Result<()> {
@@ -337,5 +356,44 @@ mod tests {
             (2, 1)
         );
         drop(keep);
+    }
+
+    /// What it keeps is stamped by its clock: a review's creation and update, a round, a comment
+    #[test]
+    fn what_it_keeps_is_stamped_by_its_clock() {
+        let clock = Arc::new(atm_common::FixedClock::at_iso("2026-05-01T08:00:00Z"));
+        let mut store = MemoryStore::new().with_clock(clock.clone());
+        let by = Actor::from("claude:A");
+        let round = || NewRound {
+            kind: RoundKind::Files,
+            submodule: None,
+            files: Vec::new(),
+            patch: Patch::default(),
+            by: by.clone(),
+        };
+        let header = store
+            .create_review(NewReview {
+                title: "One".into(),
+                summary: String::new(),
+                tasks: Vec::new(),
+                author: Some(by.clone()),
+                reviewers: Vec::new(),
+                status: Status::Waiting,
+                first: round(),
+            })
+            .unwrap();
+        assert_eq!(header.updated, "2026-05-01T08:00:00Z");
+        clock.advance(60);
+        store.add_round(&header.id, round()).unwrap();
+        let comment = store
+            .add_comment(&header.id, Anchor::default(), "Fine.", &by)
+            .unwrap();
+        let review = store.get_review(&header.reference).unwrap();
+        assert_eq!(review.header.updated, "2026-05-01T08:01:00Z");
+        assert_eq!(review.rounds.last().unwrap().at, "2026-05-01T08:01:00Z");
+        assert_eq!(
+            store.get_comment(&header.id, &comment).unwrap().at,
+            "2026-05-01T08:01:00Z"
+        );
     }
 }

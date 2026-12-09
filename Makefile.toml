@@ -36,6 +36,8 @@ dependencies = ["unit-rust", "unit-dashboard"]
 [tasks.unit-rust]
 description = "The Rust unit tests: each crate's and the app's `src/` tests"
 clear = true
+# atm's state folder where nothing can be made: a unit test that reached the disk would fail, not write the user's
+env = { ATM_STATE_DIR = "/dev/null/atm-unit-tests" }
 command = "cargo"
 args = ["nextest", "run", "--locked", "--workspace", "-E", "${UNIT_TESTS}"]
 

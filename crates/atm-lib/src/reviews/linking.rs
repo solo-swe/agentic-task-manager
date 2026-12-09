@@ -176,7 +176,7 @@ pub(super) fn waiting_review(project: &Project, task: &Task) -> Result<Option<St
 /// another review already waits on: each says what to do instead.
 pub(crate) fn openings(project: &Project, ids: &[String]) -> Result<Vec<Opening>> {
     let me = project.actor().map(String::from);
-    let now = atm_common::time::now();
+    let now = project.now();
     let claims = crate::query::list_claims(project);
     let vocab: &Vocabulary = project.store().vocabulary()?;
     let mut planned = Vec::with_capacity(ids.len());

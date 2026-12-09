@@ -1,4 +1,7 @@
-use atm_common::Task;
+use std::sync::Arc;
+
+use atm_common::time::format_iso;
+use atm_common::{FixedClock, Task};
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
@@ -6,6 +9,8 @@ use super::*;
 
 const PERSON: &str = "Hakan Serce";
 const AGENT: &str = "claude:ab12";
+/// The inbox's now, in these tests: 2026-05-01T08:00:00Z
+const NOW: i64 = 1_777_622_400;
 
 fn task(v: Value) -> Task {
     match v {
@@ -26,7 +31,9 @@ fn project_with(inbox: Value, archive: Value, actor: &str) -> Project {
     )
     .unwrap()
     .with_inbox(inbox, archive);
-    Project::new(Box::new(store)).with_actor(Some(actor.to_string()))
+    Project::new(Box::new(store))
+        .with_actor(Some(actor.to_string()))
+        .with_clock(Arc::new(FixedClock::at(NOW)))
 }
 
 fn empty(actor: &str) -> Project {
@@ -637,7 +644,9 @@ fn archiving_moves_decided_items_older_than_the_days_kept_never_open_ones() {
             item("IN-1", "created", None),
             item("IN-2", "discarded", Some("2020-01-01T00:00:00Z")),
             item("IN-3", "injected", Some("2020-01-02T00:00:00Z")),
-            item("IN-4", "discarded", Some(&now_iso())),
+            item("IN-4", "discarded", Some(&format_iso(NOW))),
+            // Decided seven days before now to the second: kept, as the tasks' archive keeps them
+            item("IN-5", "discarded", Some(&format_iso(NOW - 7 * 86_400 + 1))),
         ]),
         atm_common::inbox::empty_inbox(),
         PERSON,
@@ -645,7 +654,7 @@ fn archiving_moves_decided_items_older_than_the_days_kept_never_open_ones() {
     assert_eq!(archive(&mut p, Some(7.0)).unwrap(), ["IN-2", "IN-3"]);
     assert_eq!(
         ids(&list(&p, Listing::All, false).unwrap()),
-        ["IN-4", "IN-1"]
+        ["IN-5", "IN-4", "IN-1"]
     );
     assert_eq!(
         ids(&list(&p, Listing::All, true).unwrap()),
@@ -653,8 +662,8 @@ fn archiving_moves_decided_items_older_than_the_days_kept_never_open_ones() {
     );
     // Nothing left to move: nothing changes
     assert_eq!(archive(&mut p, Some(7.0)).unwrap(), Vec::<String>::new());
-    // With no days kept, the recent decided one goes too; the open one never
-    assert_eq!(archive(&mut p, Some(0.0)).unwrap(), ["IN-4"]);
+    // With no days kept, the recent decided ones go too; the open one never
+    assert_eq!(archive(&mut p, Some(0.0)).unwrap(), ["IN-4", "IN-5"]);
     assert_eq!(ids(&list(&p, Listing::All, false).unwrap()), ["IN-1"]);
 }
 

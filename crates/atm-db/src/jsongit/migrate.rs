@@ -302,9 +302,9 @@ fn has_phases(document: &Value, archive: &Value) -> bool {
         })
 }
 
-/// [`phases_to_sprints`] on the files under the lock, staging them in git (not committing). The sprints it added, or
-/// none when there was nothing to convert.
-fn migrate_phases(paths: &Paths) -> Result<Option<Vec<Value>>> {
+/// [`phases_to_sprints`] on the files under the lock at `now`, staging them in git (not committing). The sprints it
+/// added, or none when there was nothing to convert.
+fn migrate_phases(paths: &Paths, now: i64) -> Result<Option<Vec<Value>>> {
     let precheck = || -> Result<bool> {
         Ok(has_phases(
             &load_tasks(paths)?.document,
@@ -324,7 +324,7 @@ fn migrate_phases(paths: &Paths) -> Result<Option<Vec<Value>>> {
             &mut document,
             tasks_mut(&mut archived),
             &loaded.vocabulary,
-            &atm_common::time::now_iso(),
+            &atm_common::time::format_iso(now),
         );
         if let Some(meta) = archived.get_mut("meta").and_then(Value::as_object_mut) {
             meta.shift_remove("phases");
@@ -612,7 +612,7 @@ fn ensure_gitignore(task_dir: &Path) -> Result<bool> {
 ///
 /// # Errors
 /// When a file can't be moved, read or written.
-pub fn migrate(paths: &Paths) -> Result<Map<String, Value>> {
+pub fn migrate(paths: &Paths, now: i64) -> Result<Map<String, Value>> {
     let root = &paths.root;
     let mut result: Map<String, Value> = json!({
         "moved": null,
@@ -692,7 +692,7 @@ pub fn migrate(paths: &Paths) -> Result<Map<String, Value>> {
     );
     result.insert(
         "sprints_from_phases".into(),
-        migrate_phases(paths)?.map_or(Value::Null, Value::Array),
+        migrate_phases(paths, now)?.map_or(Value::Null, Value::Array),
     );
     result.insert(
         "with_user_from_label".into(),
@@ -707,7 +707,7 @@ pub fn migrate(paths: &Paths) -> Result<Map<String, Value>> {
     // An unreadable file: the command the skill runs next reports the problem
     if let Ok(loaded) = load_tasks(paths) {
         let size = std::fs::metadata(&paths.tasks).map_or(0, |m| m.len());
-        if let Some(hint) = archive_hint(&loaded.document, &loaded.vocabulary, size) {
+        if let Some(hint) = archive_hint(&loaded.document, &loaded.vocabulary, size, now) {
             result.insert("suggest".into(), json!({"archive": hint}));
         }
     }

@@ -13,7 +13,7 @@ use atm_common::archive::{
 };
 use atm_common::keys::{keys_format, next_task_number};
 use atm_common::py::{py_str, py_str_opt};
-use atm_common::time::{format_iso, now_iso, parse_iso};
+use atm_common::time::{format_iso, parse_iso};
 use atm_common::{Error, Kind, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
 use serde_json::{Value, json};
@@ -112,9 +112,10 @@ fn kept_finished(
     before: Option<i64>,
     keep: Option<f64>,
     sprints: Option<&HashSet<String>>,
+    now: i64,
 ) -> Vec<Value> {
     let days = days_text(document, keep);
-    let recent = recent_since(document, keep);
+    let recent = recent_since(document, keep, now);
     let moved: Vec<Value> = moving.iter().map(id_of).collect();
     let mut kept = Vec::new();
     for t in tasks_of(document) {
@@ -166,16 +167,17 @@ fn parse_before(before: Option<&str>) -> Result<Option<i64>> {
         .ok_or_else(|| Error::Invalid(format!("--before {before}: use a date like 2026-05-01")))
 }
 
-/// What an archive would do: (moving, dropped, kept). Drops the archive's duplicates.
+/// What an archive at `now` would do: (moving, dropped, kept). Drops the archive's duplicates.
 fn plan_archive(
     document: &Value,
     archive: &mut Value,
     request: &ArchiveRequest,
     before: Option<i64>,
+    now: i64,
 ) -> Result<(Vec<Value>, Vec<Value>, Vec<Value>)> {
     let vocab = Vocabulary::of_document(document)?;
     let dropped = drop_duplicates(document, archive);
-    let mut moving: Vec<Value> = archivable_by(document, &vocab, before, request.keep_days)
+    let mut moving: Vec<Value> = archivable_by(document, &vocab, before, request.keep_days, now)
         .into_iter()
         .map(|t| Value::Object(t.clone()))
         .collect();
@@ -206,6 +208,7 @@ fn plan_archive(
         before,
         request.keep_days,
         names.as_ref(),
+        now,
     );
     Ok((moving, dropped, kept))
 }
@@ -218,6 +221,7 @@ fn plan_archive(
 /// A `--before` that isn't a date, an unknown sprint, a store error.
 pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Result<ArchiveReport> {
     let before = parse_before(request.before.as_deref())?;
+    let now = project.now();
     if request.dry_run {
         // Nothing changes: worked out on copies of what the store reads
         let store = project.store();
@@ -233,7 +237,7 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
             .map(|t| Value::Object(t.clone()))
             .collect();
         let mut archive = json!({"meta": {}, "tasks": archived});
-        let (moving, dropped, kept) = plan_archive(&document, &mut archive, request, before)?;
+        let (moving, dropped, kept) = plan_archive(&document, &mut archive, request, before, now)?;
         return Ok(ArchiveReport {
             moved: moving.iter().map(id_of).collect(),
             duplicates_dropped: dropped,
@@ -244,7 +248,7 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
     let (moved, duplicates_dropped, kept) = project.change(|work: &mut ChangeData| {
         let document = work.document.clone();
         let mut archive = work.archive()?.clone();
-        let (moving, dropped, kept) = plan_archive(&document, &mut archive, request, before)?;
+        let (moving, dropped, kept) = plan_archive(&document, &mut archive, request, before, now)?;
         let ids: Vec<Value> = moving.iter().map(id_of).collect();
         if !moving.is_empty() || !dropped.is_empty() {
             work.moving_into_archive();
@@ -269,7 +273,7 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
             if !archive.get("meta").is_some_and(Value::is_object) {
                 archive["meta"] = json!({});
             }
-            archive["meta"]["archived_at"] = json!(now_iso());
+            archive["meta"]["archived_at"] = json!(format_iso(now));
             let count = {
                 let list = archive["tasks"]
                     .as_array_mut()
@@ -314,6 +318,7 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<Unarchiv
         .cloned()
         .collect();
     let ids = ids.as_slice();
+    let now = project.now();
     let moves_back = project.change(|work: &mut ChangeData| {
         let mut archive = work.archive()?.clone();
         drop_duplicates(&work.document, &mut archive);
@@ -354,7 +359,7 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<Unarchiv
         work.tasks().extend(back);
         // Still finished and old: the next atm db archive would move it straight back (T-357)
         let vocab = Vocabulary::of_document(&work.document)?;
-        let again: Vec<Value> = archivable_by(&work.document, &vocab, None, None)
+        let again: Vec<Value> = archivable_by(&work.document, &vocab, None, None, now)
             .into_iter()
             .filter_map(|t| t.get("id").and_then(Value::as_str))
             .filter(|id| ids.iter().any(|i| i == id))
@@ -392,6 +397,7 @@ pub fn archive_hint_now(project: &Project) -> Result<Option<Value>> {
         store.document()?,
         store.vocabulary()?,
         store.sizes().0,
+        project.now(),
     ))
 }
 

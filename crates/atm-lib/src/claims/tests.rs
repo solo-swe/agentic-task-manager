@@ -1,8 +1,14 @@
+use std::sync::Arc;
+
+use atm_common::FixedClock;
 use atm_common::time::format_iso;
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
 use super::*;
+
+/// The tests' now: 2026-05-01T08:00:00Z
+const NOW: i64 = 1_777_622_400;
 
 #[allow(clippy::needless_pass_by_value)] // reason: the tests build the claims inline, with json!
 fn project(claims: Value, actor: &str) -> Project {
@@ -14,21 +20,28 @@ fn project(claims: Value, actor: &str) -> Project {
     )
     .unwrap()
     .with_claims(task(json!({ "claims": claims })));
-    Project::new(Box::new(store)).with_actor(Some(actor.into()))
+    Project::new(Box::new(store))
+        .with_actor(Some(actor.into()))
+        .with_clock(Arc::new(FixedClock::at(NOW)))
 }
 
+/// A claim taken `claimed` seconds from now, its lease running out `until` seconds from now
 fn claim(agent: &str, claimed: i64, until: i64) -> Value {
     json!({
         "task": "T-1", "agent": agent,
-        "claimed_at": format_iso(now() + claimed), "lease_expires_at": format_iso(now() + until)
+        "claimed_at": format_iso(NOW + claimed), "lease_expires_at": format_iso(NOW + until)
     })
 }
 
 #[test]
-fn a_heartbeat_renews_the_holders_claim_and_refuses_anyone_elses() {
+fn a_heartbeat_renews_the_holders_claim_from_now_and_refuses_anyone_elses() {
     let mut p = project(json!({"T-1": claim("alice", -60, 600)}), "alice");
     let renewed = renew_lease(&mut p, "T-1", true).unwrap();
-    assert!(renewed.claim.get("renewed_at").is_some());
+    assert_eq!(renewed.claim["renewed_at"], json!("2026-05-01T08:00:00Z"));
+    assert_eq!(
+        renewed.claim["lease_expires_at"],
+        json!("2026-05-01T10:00:00Z")
+    );
     assert!((renewed.minutes - 120.0).abs() < f64::EPSILON);
     let mut bob = project(json!({"T-1": claim("alice", -60, 600)}), "bob");
     assert_eq!(renew_lease(&mut bob, "T-1", false).unwrap_err().code(), 4);
@@ -42,13 +55,49 @@ fn a_heartbeat_renews_the_holders_claim_and_refuses_anyone_elses() {
 }
 
 #[test]
+fn the_watchers_renewal_needs_a_claim_still_held_at_now() {
+    // Running out this very second: no longer held
+    let mut ending = project(json!({"T-1": claim("alice", -60, 0)}), "alice");
+    assert_eq!(
+        renew_lease(&mut ending, "T-1", false)
+            .unwrap_err()
+            .to_string(),
+        "T-1 has no live claim"
+    );
+    let mut held = project(json!({"T-1": claim("alice", -60, 1)}), "alice");
+    assert_eq!(
+        renew_lease(&mut held, "T-1", false).unwrap().expired,
+        Vec::<Value>::new()
+    );
+}
+
+#[test]
+fn a_heartbeat_on_a_lease_that_ran_out_says_so() {
+    let mut p = project(json!({"T-1": claim("alice", -7000, -10)}), "alice");
+    let error = renew_lease(&mut p, "T-1", true).unwrap_err();
+    assert_eq!(error.code(), 4);
+    assert!(error.to_string().contains("your lease expired"), "{error}");
+}
+
+#[test]
 fn only_claims_ten_minutes_old_are_renewed_by_the_auto_heartbeat() {
     let mut fresh = project(json!({"T-1": claim("alice", -60, 600)}), "alice");
     assert_eq!(renew_due_claims(&mut fresh).unwrap().len(), 0);
-    let mut old = project(json!({"T-1": claim("alice", -700, 600)}), "alice");
-    assert_eq!(renew_due_claims(&mut old).unwrap().len(), 1);
+    // Ten minutes exactly: due
+    let mut old = project(
+        json!({"T-1": claim("alice", -AUTO_RENEW_AFTER_SECONDS, 600)}),
+        "alice",
+    );
+    let renewed = renew_due_claims(&mut old).unwrap();
+    assert_eq!(renewed[0]["renewed_at"], json!("2026-05-01T08:00:00Z"));
     let mut other = project(json!({"T-1": claim("alice", -700, 600)}), "bob");
     assert_eq!(renew_due_claims(&mut other).unwrap().len(), 0);
+    // A renewal ten minutes ago counts, not the start
+    let mut renewed_lately = project(
+        json!({"T-1": {"agent": "alice", "claimed_at": format_iso(NOW - 7000), "renewed_at": format_iso(NOW - 60), "lease_expires_at": format_iso(NOW + 600)}}),
+        "alice",
+    );
+    assert_eq!(renew_due_claims(&mut renewed_lately).unwrap().len(), 0);
 }
 
 #[test]

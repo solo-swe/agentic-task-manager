@@ -34,6 +34,8 @@ pub trait Source: Send + Sync {
     fn opened(&self, id: &str);
     /// The workspaces' changes (ATM-841).
     fn changes(&self) -> &dyn WorkspaceChanges;
+    /// The time, by atm's clock: what an answer is stamped with (`generated_at`).
+    fn now(&self) -> i64;
 }
 
 /// The workspaces' changes (ATM-841, docs/workspaces-sidebar-design.md §8), each one atm-lib call as the user at the
@@ -89,12 +91,16 @@ pub trait WorkspaceSource {
     /// # Errors
     /// `NotFound`: no such project, or its task data missing or refused.
     fn project(&self, id: &str) -> Result<Box<dyn ProjectSource>>;
+    /// The time, by atm's clock: what an answer is stamped with, and a timeline's *now*.
+    fn now(&self) -> i64;
 }
 
 /// One project of a workspace.
 pub trait ProjectSource {
     /// Its store's stamp (`{tasks, archive, claims, head, copies}`), for `ETag`s.
     fn stamp(&self) -> &Value;
+    /// The time, by its clock: what an answer is stamped with, and its timeline's *now*.
+    fn now(&self) -> i64;
     /// Its tasks the filters keep, with their derived values, its meta and its size.
     ///
     /// # Errors
@@ -342,6 +348,10 @@ impl Source for AtmLib {
     fn changes(&self) -> &dyn WorkspaceChanges {
         self
     }
+
+    fn now(&self) -> i64 {
+        atm_common::Clock::now(&atm_common::SystemClock)
+    }
 }
 
 impl WorkspaceChanges for AtmLib {
@@ -394,11 +404,19 @@ impl WorkspaceSource for Arc<Workspace> {
     fn project(&self, id: &str) -> Result<Box<dyn ProjectSource>> {
         Ok(Box::new(self.member(id)?))
     }
+
+    fn now(&self) -> i64 {
+        atm_common::Clock::now(&atm_common::SystemClock)
+    }
 }
 
 impl ProjectSource for Member {
     fn stamp(&self) -> &Value {
         &self.stamp
+    }
+
+    fn now(&self) -> i64 {
+        atm_common::Clock::now(&atm_common::SystemClock)
     }
 
     fn tasks(&self, filters: &Filters) -> Result<Value> {

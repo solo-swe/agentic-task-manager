@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 
 use atm_common::ids::task_key;
-use atm_common::time::{now, now_iso};
+use atm_common::time::format_iso;
 use atm_common::{Error, Kind, Result, Vocabulary};
 use atm_db::working::ChangeData;
 use serde_json::{Value, json};
@@ -90,6 +90,7 @@ pub fn delete_tasks(project: &mut Project, ids: &[String], force: bool) -> Resul
     }
     let foreign = foreign_dependents(project, &ids)?;
     let by = project.actor().unwrap_or("someone").to_string();
+    let now = project.now();
     project.change(|work: &mut ChangeData| {
         let archive = work.archive()?.clone();
         let live: Vec<Value> = work.tasks().clone();
@@ -98,8 +99,8 @@ pub fn delete_tasks(project: &mut Project, ids: &[String], force: bool) -> Resul
             live: &live,
             archived: &archived,
         };
-        let gone = refused_or_gone(work, &found, &ids, &foreign, force)?;
-        bury(work, &gone, &by)?;
+        let gone = refused_or_gone(work, &found, &ids, &foreign, force, now)?;
+        bury(work, &gone, &by, now)?;
         Ok(json!({
             "deleted": gone
                 .iter()
@@ -171,6 +172,7 @@ fn refused_or_gone(
     ids: &[String],
     foreign: &[(String, String)],
     force: bool,
+    now: i64,
 ) -> Result<Vec<(Value, String, bool)>> {
     let unknown: Vec<&str> = ids
         .iter()
@@ -187,7 +189,7 @@ fn refused_or_gone(
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    let at = now();
+    let at = now;
     let mut refusals = Vec::new();
     let mut gone = Vec::new();
     for (id, (task, in_archive)) in ids.iter().filter_map(|id| Some((id, found.get(id)?))) {
@@ -239,9 +241,9 @@ fn refused_or_gone(
     }
 }
 
-/// Remove the `gone` tasks from the working tasks and the archive, and leave their tombstones (`meta.deleted`), their
-/// numbers kept used (`meta.next_number` past the highest).
-fn bury(work: &mut ChangeData, gone: &[(Value, String, bool)], by: &str) -> Result<()> {
+/// Remove the `gone` tasks from the working tasks and the archive, and leave their tombstones (`meta.deleted`, at
+/// `now`), their numbers kept used (`meta.next_number` past the highest).
+fn bury(work: &mut ChangeData, gone: &[(Value, String, bool)], by: &str, now: i64) -> Result<()> {
     let gone_ids: Vec<Value> = gone
         .iter()
         .map(|(t, _, _)| t.get("id").cloned().unwrap_or(Value::Null))
@@ -268,7 +270,7 @@ fn bury(work: &mut ChangeData, gone: &[(Value, String, bool)], by: &str) -> Resu
             meta.insert("next_number".into(), json!(highest + 1));
         }
     }
-    let stamp = now_iso();
+    let stamp = format_iso(now);
     let mut deleted = meta
         .get("deleted")
         .and_then(Value::as_array)

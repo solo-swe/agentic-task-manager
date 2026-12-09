@@ -21,7 +21,7 @@ fn a_legacy_task_file_is_moved_and_the_folder_set_up() {
     std::fs::write(dir.path().join("docs/tasks.json"), r#"{"tasks": []}"#).unwrap();
     std::fs::write(dir.path().join("docs/tasks-dashboard.html"), "old").unwrap();
     let paths = find_paths(dir.path()).unwrap();
-    let result = migrate(&paths).unwrap();
+    let result = migrate(&paths, atm_common::time::now()).unwrap();
     assert_eq!(
         result["moved"],
         json!({"from": "docs/tasks.json", "to": ".agentic-task-manager/tasks.json", "git": false})
@@ -39,7 +39,7 @@ fn a_legacy_task_file_is_moved_and_the_folder_set_up() {
          dashboard now comes with atm: /atm-serve)."
     );
     // A second run has nothing to do
-    let again = migrate(&paths).unwrap();
+    let again = migrate(&paths, atm_common::time::now()).unwrap();
     assert_eq!(describe_migration(&again, &paths), ["Nothing to migrate."]);
 }
 
@@ -51,7 +51,7 @@ fn finish_times_and_with_user_are_filled_in_once() {
             {"id": "T-2", "status": "todo", "labels": ["interactive"]}
         ]}"#,
     );
-    let result = migrate(&paths).unwrap();
+    let result = migrate(&paths, atm_common::time::now()).unwrap();
     assert_eq!(
         (
             result["finish_times_filled"].clone(),
@@ -89,7 +89,7 @@ fn the_interactive_label_moves_to_with_user_everywhere_once() {
         r#"{"tasks": [{"id": "T-0", "status": "done", "completed_at": "2026-01-01T00:00:00Z", "labels": ["interactive"]}]}"#,
     )
     .unwrap();
-    let result = migrate(&paths).unwrap();
+    let result = migrate(&paths, atm_common::time::now()).unwrap();
     assert_eq!(result["interactive_label_moved"], json!(3));
     assert!(describe_migration(&result, &paths).contains(
         &"Moved the label interactive to `with: user` on 3 tasks, finished ones too: `with: user` alone says the work was done with you."
@@ -108,7 +108,7 @@ fn the_interactive_label_moves_to_with_user_everywhere_once() {
     again["tasks"][2]["labels"] = json!(["interactive"]);
     std::fs::write(&paths.tasks, serde_json::to_string(&again).unwrap()).unwrap();
     assert_eq!(
-        migrate(&paths).unwrap()["interactive_label_moved"],
+        migrate(&paths, atm_common::time::now()).unwrap()["interactive_label_moved"],
         json!(0)
     );
 }
@@ -129,7 +129,7 @@ fn key_final_is_dropped_from_the_tasks_and_the_archive_once() {
         r#"{"tasks": [{"id": "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8000", "number": 9, "key_final": true, "status": "done"}]}"#,
     )
     .unwrap();
-    let result = migrate(&paths).unwrap();
+    let result = migrate(&paths, atm_common::time::now()).unwrap();
     assert_eq!(result["key_final_dropped"], json!(3));
     assert!(
         describe_migration(&result, &paths)
@@ -153,7 +153,7 @@ fn key_final_is_dropped_from_the_tasks_and_the_archive_once() {
         json!(2),
         "nothing else changed"
     );
-    let again = migrate(&paths).unwrap();
+    let again = migrate(&paths, atm_common::time::now()).unwrap();
     assert_eq!(again["key_final_dropped"], json!(0));
     assert_eq!(describe_migration(&again, &paths), ["Nothing to migrate."]);
 }
@@ -166,7 +166,7 @@ fn what_a_merge_renumbered_is_said_once() {
             {"id": "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8009", "number": 9, "aliases": ["ATM-5"], "status": "todo"}
         ]}"#,
     );
-    let result = migrate(&paths).unwrap();
+    let result = migrate(&paths, atm_common::time::now()).unwrap();
     assert_eq!(
         result["renumbered"],
         json!([{"from": "ATM-5", "to": "ATM-9"}])
@@ -178,7 +178,7 @@ fn what_a_merge_renumbered_is_said_once() {
         read_json(&paths.tasks).unwrap()["meta"].get("renumbered"),
         None
     );
-    let again = migrate(&paths).unwrap();
+    let again = migrate(&paths, atm_common::time::now()).unwrap();
     assert_eq!(again["renumbered"], json!([]));
     assert_eq!(describe_migration(&again, &paths), ["Nothing to migrate."]);
 }

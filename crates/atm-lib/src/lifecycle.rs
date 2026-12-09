@@ -58,7 +58,7 @@ fn check_moves(
     }
     let vocab = project.store().vocabulary()?;
     let tasks = project.store().list_tasks()?;
-    let stamp = atm_common::time::now_iso();
+    let stamp = project.now_iso();
     for (id, commands) in moves {
         let Some(task) = project.store().get_task(id)? else {
             return Err(Error::NotFound(format!("no task {id}")));
@@ -296,14 +296,15 @@ pub fn check_live_approval(project: &Project, id: &str, options: &Options) -> Re
     )
 }
 
-/// What a lapse does to a task in progress (§3.3): back to to do, with a failure note naming the agent whose claim
-/// ran out, its commit kept. An event, never refused; `drop_expired_claims` applies it as it drops the claim.
+/// What a lapse at `now` does to a task in progress (§3.3): back to to do, with a failure note naming the agent whose
+/// claim ran out, its commit kept. An event, never refused; `drop_expired_claims` applies it as it drops the claim.
 pub fn lapse(
     task: &mut serde_json::Map<String, Value>,
     vocab: &atm_common::Vocabulary,
     claim: &Value,
+    now: i64,
 ) {
-    let stamp = atm_common::time::now_iso();
+    let stamp = atm_common::time::format_iso(now);
     // Its work ended when it was last touched (ATM-721), else at the latest when its lease ran out: never now, which
     // would count the time nobody worked on it
     let last = task

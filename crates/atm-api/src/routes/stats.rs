@@ -50,7 +50,7 @@ pub(super) fn stats_query(query: &str) -> atm_common::Result<StatsQuery> {
 /// (work going on, time idle since the last).
 pub(super) fn get_stats(project: &dyn ProjectSource, query: &str) -> Response {
     match stats_query(query).and_then(|q| project.stats(&q)) {
-        Ok(stats) => ok_json(&stamped(stats), None),
+        Ok(stats) => ok_json(&stamped(stats, project.now()), None),
         Err(e) => error_response(&e),
     }
 }

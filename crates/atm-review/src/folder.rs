@@ -20,7 +20,6 @@ use std::path::{Path, PathBuf};
 
 use atm_common::home::write_text_atomic;
 use atm_common::subscription::{OnChange, Subscription};
-use atm_common::time::now_iso;
 use atm_common::{Error, PathText, Result};
 use serde_json::json;
 
@@ -58,11 +57,21 @@ pub struct UnreadableFolder {
     pub problem: String,
 }
 
-/// A project's reviews in its task folder.
-#[derive(Debug, Clone)]
+/// A project's reviews in its task folder, stamped by its clock's time.
+#[derive(Clone)]
 pub struct FileStore {
     reviews_dir: PathBuf,
     counter_dir: PathBuf,
+    clock: std::sync::Arc<dyn atm_common::Clock>,
+}
+
+impl std::fmt::Debug for FileStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FileStore")
+            .field("reviews_dir", &self.reviews_dir)
+            .field("counter_dir", &self.counter_dir)
+            .finish_non_exhaustive()
+    }
 }
 
 fn io(path: &Path) -> impl Fn(std::io::Error) -> Error + '_ {
@@ -152,7 +161,15 @@ impl FileStore {
         Ok(Self {
             reviews_dir,
             counter_dir,
+            clock: std::sync::Arc::new(atm_common::SystemClock),
         })
+    }
+
+    /// The same store, stamping by `clock`.
+    #[must_use]
+    pub fn with_clock(mut self, clock: std::sync::Arc<dyn atm_common::Clock>) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// The folder the reviews are in.
@@ -418,7 +435,7 @@ impl FileStore {
         let _lock = atm_fs::lock::lock(&folder, None)?;
         let mut held = Self::read_review(&folder)?;
         let out = edit(&mut held.review)?;
-        held.review.header.updated = now_iso();
+        held.review.header.updated = self.clock.now_iso();
         Self::write_review(&held)?;
         Ok(out)
     }
@@ -466,7 +483,7 @@ impl ReviewStore for FileStore {
     fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
         let number = self.take_number()?;
         let id = ReviewId::new();
-        let now = now_iso();
+        let now = self.clock.now_iso();
         let folder = self.reviews_dir.join(folder_name(number, &id));
         std::fs::create_dir_all(&folder).map_err(io(&folder))?;
         let _lock = atm_fs::lock::lock(&folder, None)?;
@@ -529,8 +546,9 @@ impl ReviewStore for FileStore {
 
     fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<u32> {
         let folder = self.by_id(id)?.folder;
+        let stamp = self.clock.now_iso();
         self.change(id, |review| {
-            let number = review.push_round(&round, &now_iso());
+            let number = review.push_round(&round, &stamp);
             let added = review.rounds.last().expect("just added");
             Self::write_round(&folder, added, &round.patch)?;
             Ok(number)
@@ -560,9 +578,8 @@ impl ReviewStore for FileStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        self.change(id, |review| {
-            Ok(review.push_chain(anchor, body, by, &now_iso()))
-        })
+        let stamp = self.clock.now_iso();
+        self.change(id, |review| Ok(review.push_chain(anchor, body, by, &stamp)))
     }
 
     fn add_poke(
@@ -572,9 +589,8 @@ impl ReviewStore for FileStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        self.change(id, |review| {
-            Ok(review.push_poke(anchor, body, by, &now_iso()))
-        })
+        let stamp = self.clock.now_iso();
+        self.change(id, |review| Ok(review.push_poke(anchor, body, by, &stamp)))
     }
 
     fn reply(
@@ -584,7 +600,8 @@ impl ReviewStore for FileStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        self.change(id, |review| review.push_reply(to, body, by, &now_iso()))
+        let stamp = self.clock.now_iso();
+        self.change(id, |review| review.push_reply(to, body, by, &stamp))
     }
 
     fn edit_comment(&mut self, id: &ReviewId, comment: &CommentId, body: &str) -> Result<()> {

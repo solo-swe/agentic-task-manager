@@ -40,6 +40,8 @@ pub struct AppState {
     session: Session,
     /// The needs-you counts seen last, for the notifications (T-520)
     needs_you: BadgeTracker,
+    /// Where the commands' now comes from (the system's; a test's fixed one)
+    pub(super) clock: Arc<dyn atm_common::Clock>,
 }
 
 impl AppState {
@@ -47,6 +49,7 @@ impl AppState {
     #[must_use]
     pub fn new(workspaces: Workspaces) -> Self {
         Self {
+            clock: Arc::new(atm_common::SystemClock),
             workspaces,
             subscriptions: Mutex::new(HashMap::new()),
             next: AtomicU32::new(1),
@@ -57,6 +60,13 @@ impl AppState {
             session: Session::default(),
             needs_you: BadgeTracker::default(),
         }
+    }
+
+    /// The same state, its commands' now from `clock`.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Arc<dyn atm_common::Clock>) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// The needs-you counts seen last.

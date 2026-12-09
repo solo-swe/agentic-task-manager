@@ -9,7 +9,6 @@ use atm_common::edits::{set_sprint, status_for};
 use atm_common::ids::{new_task_uuid, task_key};
 use atm_common::keys::{key_of, keys_format, next_task_number, project_key, resolve};
 use atm_common::py::{py_repr, py_str, repr_str, truthy};
-use atm_common::time::now_iso;
 use atm_common::vocabulary::REVIEW_MODES;
 use atm_common::{Error, Kind, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
@@ -339,13 +338,17 @@ fn join(values: &[Value]) -> String {
 }
 
 /// Add `entries` (task fields; an `id` there is a placeholder the other entries' dependencies and related may use) to
-/// the change's document, all or none. Returns the new tasks.
-fn add_tasks(work: &mut ChangeData, entries: &[Task], actor: Option<&str>) -> Result<Vec<Task>> {
+/// the change's document at `stamp`, all or none. Returns the new tasks.
+fn add_tasks(
+    work: &mut ChangeData,
+    entries: &[Task],
+    actor: Option<&str>,
+    stamp: &str,
+) -> Result<Vec<Task>> {
     let vocab = Vocabulary::of_document(&work.document)?;
-    let stamp = now_iso();
     let mut tasks = entries
         .iter()
-        .map(|e| new_task(&vocab, e, actor, &stamp))
+        .map(|e| new_task(&vocab, e, actor, stamp))
         .collect::<Result<Vec<Task>>>()?;
     let placeholders: Vec<&Value> = entries
         .iter()
@@ -560,8 +563,9 @@ pub struct NewTasks {
 /// exist, a cycle): nothing is written then.
 pub fn add_new_tasks(project: &mut Project, entries: &[Task]) -> Result<NewTasks> {
     let actor = project.actor().map(String::from);
+    let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
-        let tasks = add_tasks(work, entries, actor.as_deref())?;
+        let tasks = add_tasks(work, entries, actor.as_deref(), &stamp)?;
         let vocab = Vocabulary::of_document(&work.document)?;
         Ok(NewTasks { tasks, vocab })
     })
@@ -639,13 +643,15 @@ fn strings(values: &[String]) -> Vec<Value> {
     values.iter().map(|v| json!(v)).collect()
 }
 
-/// Apply the edit to `task` (a copy: the caller writes it back only when this succeeds). Returns the fields changed.
+/// Apply the edit to `task` (a copy: the caller writes it back only when this succeeds), at `stamp`. Returns the fields
+/// changed.
 #[allow(clippy::too_many_lines)] // reason: one step per option, in the order the Python edit_task applies them
 fn edit_task(
     work: &mut ChangeData,
     task: &mut Task,
     edit: &TaskEdit,
     archived: &mut ArchiveIndex,
+    stamp: &str,
 ) -> Result<Vec<String>> {
     let vocab = Vocabulary::of_document(&work.document)?;
     let mut changed: Vec<String> = Vec::new();
@@ -687,7 +693,7 @@ fn edit_task(
             (_, true) | (None, _) => None,
             (Some(name), false) => Some(open_sprint(&vocab, &json!(name))?),
         };
-        if set_sprint(task, sprint.as_deref(), &now_iso()) {
+        if set_sprint(task, sprint.as_deref(), stamp) {
             changed.push("sprint".into());
         }
     }
@@ -851,6 +857,7 @@ pub fn edit_existing_task(
     edit: &TaskEdit,
 ) -> Result<TaskEditReport> {
     let actor = project.actor().map(String::from);
+    let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let mut archived = ArchiveIndex::default();
         let at = crate::lookup::task_at(work, task_id)?;
@@ -858,7 +865,7 @@ pub fn edit_existing_task(
             .as_object()
             .cloned()
             .unwrap_or_default();
-        let changed = edit_task(work, &mut task, edit, &mut archived)?;
+        let changed = edit_task(work, &mut task, edit, &mut archived, &stamp)?;
         // The cycle check sees the task as edited
         let mut all: Vec<Task> = work.document["tasks"]
             .as_array()
@@ -874,7 +881,7 @@ pub fn edit_existing_task(
             )));
         }
         if !changed.is_empty() {
-            atm_common::edits::touch(&mut task, actor.as_deref(), &now_iso());
+            atm_common::edits::touch(&mut task, actor.as_deref(), &stamp);
             work.tasks()[at] = Value::Object(task.clone());
         }
         let vocab = Vocabulary::of_document(&work.document)?;

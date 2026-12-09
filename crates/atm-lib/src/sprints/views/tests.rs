@@ -1,10 +1,15 @@
-use atm_common::Task;
-use atm_common::time::{civil, format_iso, local_now, parse_iso};
+use std::sync::Arc;
+
+use atm_common::time::{civil, format_iso, local_of, parse_iso};
+use atm_common::{FixedClock, Task};
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
 use super::sprint_views;
 use crate::project::Project;
+
+/// The views' now, in these tests: 2026-05-01T08:00:00Z
+const NOW: i64 = 1_777_622_400;
 
 fn tasks(v: Value) -> Vec<Task> {
     let Value::Array(items) = v else {
@@ -22,12 +27,12 @@ fn tasks(v: Value) -> Vec<Task> {
 fn views(working: Value, archive: Value, meta: &Value) -> Value {
     let store =
         MemoryStore::new(tasks(working), tasks(archive), meta.as_object().unwrap()).unwrap();
-    sprint_views(&Project::new(Box::new(store))).unwrap()
+    sprint_views(&Project::new(Box::new(store)).with_clock(Arc::new(FixedClock::at(NOW)))).unwrap()
 }
 
-/// The local day `by` days from today, as `YYYY-MM-DD`
+/// The local day `by` days from the tests' today, as `YYYY-MM-DD`
 fn day(by: i64) -> String {
-    let (year, month, day, _, _) = civil(local_now() + by * 86_400);
+    let (year, month, day, _, _) = civil(local_of(NOW) + by * 86_400);
     format!("{year:04}-{month:02}-{day:02}")
 }
 
@@ -135,7 +140,7 @@ fn an_open_sprints_due_date_ends_at_its_last_local_second() {
     );
     let end = parse_iso(v["sprints"][0]["due_end"].as_str().unwrap()).unwrap();
     // A second later it is the next local day
-    let next = format_iso(end + 1 + (local_now() - atm_common::time::now()));
+    let next = format_iso(local_of(end + 1));
     assert!(next.starts_with(&day(3)), "{next}");
     assert_eq!(v["sprints"][0]["days_left"], json!(2));
 }

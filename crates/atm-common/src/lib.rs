@@ -4,9 +4,11 @@
 //! Part of atm's Rust port (T-415): docs/porting-to-rust.md, docs/layered-architecture.md, docs/guides/rust.md.
 
 pub mod archive;
+pub mod clock;
 pub mod components;
 pub mod dashboard;
 pub mod edits;
+pub mod environment;
 pub mod error;
 pub mod home;
 pub mod ids;
@@ -26,6 +28,8 @@ pub mod time;
 pub mod vocabulary;
 pub mod workspace_icons;
 
+pub use clock::{Clock, FixedClock, SystemClock};
+pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
 pub use error::{Error, Result};
 pub use ids::TaskId;
 pub use pathtext::PathText;

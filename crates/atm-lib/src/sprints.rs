@@ -5,7 +5,7 @@
 use atm_common::edits::{set_sprint, touch};
 use atm_common::py::{py_repr, py_str, repr_str, truthy};
 use atm_common::sprint_names::generate_sprint_name;
-use atm_common::time::{now, now_iso};
+use atm_common::time::format_iso;
 use atm_common::vocabulary::{MAX_SPRINT_NAME, is_date};
 use atm_common::{Error, Kind, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
@@ -45,15 +45,16 @@ fn one_or_many<'a>(n: usize, one: &'a str, many: &'a str) -> &'a str {
     if n == 1 { one } else { many }
 }
 
-/// The local time's (month, day, hour, minute), for sprints named by the time.
-fn local_time() -> (i64, i64, i64, i64) {
-    let (_, month, day, hour, minute) = atm_common::time::civil(atm_common::time::local_now());
+/// `now`'s (month, day, hour, minute) in the local time zone, for sprints named by the time.
+fn local_time(now: i64) -> (i64, i64, i64, i64) {
+    let (_, month, day, hour, minute) = atm_common::time::civil(atm_common::time::local_of(now));
     (month, day, hour, minute)
 }
 
-fn new_name(vocab: &Vocabulary, taken: &[String]) -> String {
-    let seed = std::env::var("ATM_SEED").ok().filter(|s| !s.is_empty());
-    generate_sprint_name(&vocab.sprint_names, taken, local_time(), seed.as_deref())
+/// A generated name for a new sprint at `now`, none of `taken`; `seed` (the project's `ATM_SEED`) makes it the same
+/// every time, for atm's own tests.
+fn new_name(vocab: &Vocabulary, taken: &[String], now: i64, seed: Option<&str>) -> String {
+    generate_sprint_name(&vocab.sprint_names, taken, local_time(now), seed)
 }
 
 /// A sprint with its task counts: `{…sprint, tasks, by_kind, review_pending}`.
@@ -255,15 +256,18 @@ fn sprint_at(document: &mut Value, at: usize) -> &mut Map<String, Value> {
     entry.as_object_mut().expect("made an object just above")
 }
 
-/// A name for a new sprint: the one given (trimmed), else a generated one; refused when taken or too long.
+/// A name for a new sprint: the one given (trimmed), else one generated at `now` ([`new_name`], with `seed`); refused
+/// when taken or too long.
 fn checked_name(
     vocab: &Vocabulary,
     given: Option<&str>,
     taken: impl FnOnce() -> Vec<String>,
+    now: i64,
+    seed: Option<&str>,
 ) -> Result<String> {
     let name = match given.map(atm_common::py::strip).filter(|n| !n.is_empty()) {
         Some(name) => name.to_string(),
-        None => new_name(vocab, &taken()),
+        None => new_name(vocab, &taken(), now, seed),
     };
     if let Some(existing) = vocab.find_sprint(Some(&json!(name))) {
         return Err(invalid(format!(
@@ -310,13 +314,21 @@ pub fn add_sprint(
     due: Option<&str>,
     after: Option<&str>,
 ) -> Result<Value> {
+    let now = project.now();
+    let seed = project.var("ATM_SEED");
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let archived = work.archive()?["tasks"]
             .as_array()
             .cloned()
             .unwrap_or_default();
-        let sprint_name = checked_name(&vocab, name, || taken_names(&work.document, &archived))?;
+        let sprint_name = checked_name(
+            &vocab,
+            name,
+            || taken_names(&work.document, &archived),
+            now,
+            seed.as_deref(),
+        )?;
         let mut sprint = Map::new();
         sprint.insert("id".into(), json!(sprint_name));
         sprint.insert("state".into(), json!("planned"));
@@ -494,6 +506,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
 /// # Errors
 /// An unknown sprint, a closed or active one, another sprint active.
 pub fn start_sprint(project: &mut Project, name: &str) -> Result<Value> {
+    let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let at = stored_sprint(&work.document, &vocab, name)?;
@@ -525,7 +538,7 @@ pub fn start_sprint(project: &mut Project, name: &str) -> Result<Value> {
             )));
         }
         sprint.insert("state".into(), json!("active"));
-        sprint.insert("start".into(), json!(now_iso()));
+        sprint.insert("start".into(), json!(stamp));
         Ok(Value::Object(sprint.clone()))
     })
 }
@@ -639,6 +652,9 @@ pub fn close_sprint(
     reviewed: bool,
 ) -> Result<SprintClosure> {
     let actor = project.actor().map(String::from);
+    let when = project.now();
+    let seed = project.var("ATM_SEED");
+    let stamp = format_iso(when);
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let archived = work.archive()?["tasks"].as_array().cloned().unwrap_or_default();
@@ -653,7 +669,6 @@ pub fn close_sprint(
         let own = indices_in_sprint(document, &id);
         let own_archived: Vec<&Value> = archived.iter().filter(|t| in_sprint(t, &id)).collect();
         let task = |i: &usize| &document["tasks"][*i];
-        let when = now();
         let claimed: Vec<usize> = own
             .iter()
             .copied()
@@ -721,7 +736,8 @@ pub fn close_sprint(
                 "backlog" => {}
                 "new" => {
                     let taken = taken_names(document, &archived);
-                    let fresh = checked_name(&vocab, new_sprint, || taken)?;
+                    let fresh =
+                        checked_name(&vocab, new_sprint, || taken, when, seed.as_deref())?;
                     let mut sprint = Map::new();
                     sprint.insert("id".into(), json!(fresh));
                     sprint.insert("state".into(), json!("planned"));
@@ -742,7 +758,6 @@ pub fn close_sprint(
             }
             report.insert("to".into(), json!(target.clone().unwrap_or_else(|| "backlog".into())));
         }
-        let stamp = now_iso();
         for i in &unfinished {
             move_task(&mut work.document, *i, target.as_deref(), actor.as_deref(), &stamp, true);
         }
@@ -791,6 +806,8 @@ pub fn delete_sprint(
     force: bool,
 ) -> Result<SprintDeletion> {
     let actor = project.actor().map(String::from);
+    let when = project.now();
+    let stamp = format_iso(when);
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let archived = work.archive()?["tasks"].as_array().cloned().unwrap_or_default();
@@ -802,7 +819,6 @@ pub fn delete_sprint(
         let kind = |t: &Value| vocab.kind_of(t.get("status"));
         let task = |i: &usize| &document["tasks"][*i];
         let own = indices_in_sprint(document, &id);
-        let when = now();
         let claimed: Vec<usize> = own
             .iter()
             .copied()
@@ -853,7 +869,6 @@ pub fn delete_sprint(
         // With --force, the finished tasks still in it move too, so no task names a sprint that is gone
         let moving = if force { own.clone() } else { unfinished };
         let moved = task_ids_of(&moving, document);
-        let stamp = now_iso();
         for i in &moving {
             move_task(&mut work.document, *i, target.as_deref(), actor.as_deref(), &stamp, true);
         }
@@ -920,6 +935,8 @@ fn worked_on(
 /// An unknown task, one in progress or finished, a target that can't take it.
 pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec<Value>> {
     let actor = project.actor().map(String::from);
+    let now = project.now();
+    let stamp = format_iso(now);
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let mut plans: Vec<(usize, Option<String>)> = Vec::new();
@@ -930,12 +947,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
                 .cloned()
                 .unwrap_or_default();
             let kind = vocab.kind_of(task.get("status"));
-            if worked_on(
-                &Value::Object(task.clone()),
-                kind,
-                &work.claims_store,
-                now(),
-            ) {
+            if worked_on(&Value::Object(task.clone()), kind, &work.claims_store, now) {
                 return Err(invalid(format!(
                     "{task_id} is in progress (claimed): it stays where the work is happening"
                 )));
@@ -948,7 +960,6 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
             }
             plans.push((at, move_target(&vocab, &task, to)?));
         }
-        let stamp = now_iso();
         Ok(plans
             .into_iter()
             .map(|(at, target)| {

@@ -184,8 +184,24 @@ fn all_projects_take_no_bucket_and_a_bad_window_is_a_bad_request() {
 }
 
 #[test]
-fn now_is_to_the_minute() {
-    let at = this_minute();
-    assert_eq!(at % 60, 0);
-    assert!(now() - at < 60);
+fn now_is_the_sources_to_the_minute() {
+    assert_eq!(to_the_minute(NOW + 59), NOW);
+    assert_eq!(to_the_minute(NOW), NOW);
+    // A project's timeline asks for it at its clock's minute: 08:00:30 is 08:00
+    let (project, calls) = bound(FakeProject::default());
+    let got = answer(get_timeline(project.as_ref(), "", &plain()));
+    assert_eq!(got.status, StatusCode::OK);
+    let minute = super::super::test_support::FAKE_NOW - 30;
+    assert!(matches!(&calls.taken()[..], [Call::Timeline(_, _, None, at)] if *at == minute));
+    // All projects' at the workspace's
+    let (projects, calls) = Fake::with(FakeProject::default()).projects();
+    let default = projects.source.default_workspace();
+    calls.taken();
+    answer(get_all_timeline(default.as_ref(), "", &plain()));
+    assert!(
+        calls
+            .taken()
+            .iter()
+            .any(|c| matches!(c, Call::Timeline(_, _, None, at) if *at == minute))
+    );
 }

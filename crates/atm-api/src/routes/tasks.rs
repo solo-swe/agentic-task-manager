@@ -65,7 +65,7 @@ pub(super) fn get_tasks(project: &dyn ProjectSource, query: &str, request: &Head
         return not_modified(&tag, &[]);
     }
     match project.tasks(&task_filters(query)) {
-        Ok(snapshot) => ok_json(&stamped(snapshot), Some(&tag)),
+        Ok(snapshot) => ok_json(&stamped(snapshot, project.now()), Some(&tag)),
         // As every route maps them (ATM-664): a filter naming no such sprint or release 400, an unreadable task file 500
         Err(e) => error_response(&e),
     }
