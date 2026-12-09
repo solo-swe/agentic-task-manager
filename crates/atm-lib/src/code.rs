@@ -58,6 +58,44 @@ pub trait CommitRepository {
     fn remote_url(&self) -> Option<String>;
 }
 
+/// A project's version control, whatever it is (ATM-918): git in atm, a fake in a test.
+impl CommitRepository for atm_vcs::Vcs {
+    fn in_repository(&self) -> bool {
+        (**self).in_repository()
+    }
+    fn paths(&self, files: &[String], cwd: Option<&std::path::Path>) -> Result<Vec<String>> {
+        (**self).paths(files, cwd)
+    }
+    fn changes_under(
+        &self,
+        folders: &[String],
+        cwd: Option<&std::path::Path>,
+    ) -> Result<Vec<String>> {
+        (**self).changes_under(folders, cwd)
+    }
+    fn tracked(&self, relative: &str) -> Option<bool> {
+        (**self).tracked(relative)
+    }
+    fn file_stamp(&self, relative: &str) -> Option<(u64, u128)> {
+        (**self).file_stamp(relative)
+    }
+    fn commit(&self, files: &[String], message: &str) -> Result<String> {
+        (**self).commit(files, message)
+    }
+    fn resolve(&self, rev: &Rev) -> Option<String> {
+        (**self).resolve(rev)
+    }
+    fn in_history(&self, sha: &Rev) -> bool {
+        (**self).in_history(sha)
+    }
+    fn message(&self, sha: &Rev) -> Result<String> {
+        (**self).message(sha)
+    }
+    fn remote_url(&self) -> Option<String> {
+        (**self).remote_url()
+    }
+}
+
 impl CommitRepository for GitVcs {
     fn in_repository(&self) -> bool {
         GitVcs::in_repository(self)

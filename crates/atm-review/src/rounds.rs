@@ -129,6 +129,55 @@ impl RoundRepository for GitVcs {
     }
 }
 
+/// A project's version control, whatever it is (ATM-918): git in atm, a fake in a test.
+impl RoundRepository for atm_vcs::Vcs {
+    fn shown_folder(&self) -> Option<&str> {
+        (**self).shown_folder()
+    }
+    fn submodule_at(&self, folder: &str) -> Option<Self> {
+        (**self).submodule_at(folder)
+    }
+    fn resolve(&self, rev: &Rev) -> Option<String> {
+        (**self).resolve(rev)
+    }
+    fn diff_range(&self, base: &Rev, head: &Rev, leave_out: &[&str]) -> Result<Diff> {
+        (**self).diff_range(base, head, leave_out)
+    }
+    fn diff_working(&self, base: &Rev, leave_out: &[&str]) -> Result<Diff> {
+        (**self).diff_working(base, leave_out)
+    }
+    fn diff_files(&self, paths: &[String]) -> Result<Diff> {
+        (**self).diff_files(paths)
+    }
+    fn tree_of(&self, commit: &Rev) -> Result<String> {
+        (**self).tree_of(commit)
+    }
+    fn tree_after(&self, base: Option<&Rev>, patch: &str, skip: &[String]) -> Result<String> {
+        (**self).tree_after(base, patch, skip)
+    }
+    fn empty_tree(&self) -> Result<String> {
+        (**self).empty_tree()
+    }
+    fn diff_between(
+        &self,
+        from: &Rev,
+        to: &Rev,
+        only: &[String],
+        leave_out: &[&str],
+    ) -> Result<Diff> {
+        (**self).diff_between(from, to, only, leave_out)
+    }
+    fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(String, String)>> {
+        (**self).commits_between(base, head)
+    }
+    fn diff_trees(&self, from: &Rev, to: &Rev, paths: &[String]) -> Result<String> {
+        (**self).diff_trees(from, to, paths)
+    }
+    fn file_in(&self, tree: &Rev, path: &str) -> Option<String> {
+        (**self).file_in(tree, path)
+    }
+}
+
 /// What comparing rounds reads: a round's diff. A store's rounds, or those and one not stored: a live review's
 /// working copy now, shown before it is a checkpoint (ATM-576).
 pub trait RoundDiffs {

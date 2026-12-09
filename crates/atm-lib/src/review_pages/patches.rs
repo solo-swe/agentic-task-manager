@@ -113,7 +113,7 @@ pub(super) fn one_file(lines: &[&str]) -> Option<FilePatch> {
 /// has no `Subproject commit` lines (ATM-599: `markdown-rs`, moved into `crates/`, showed as a file not in its
 /// commit).
 pub(super) fn with_links(
-    repo: &atm_vcs::GitVcs,
+    repo: &atm_vcs::Vcs,
     patches: Vec<FilePatch>,
     before: Option<&String>,
     after: &String,

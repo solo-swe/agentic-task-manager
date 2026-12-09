@@ -46,6 +46,55 @@ pub trait DocumentRepository: Clone {
     fn submodule_at(&self, folder: &str) -> Option<Self>;
 }
 
+/// A project's version control, whatever it is (ATM-918): git in atm, a fake in a test.
+impl DocumentRepository for atm_vcs::Vcs {
+    fn in_repository(&self) -> bool {
+        (**self).in_repository()
+    }
+    fn file_stamp(&self, relative: &str) -> Option<(u64, u128)> {
+        (**self).file_stamp(relative)
+    }
+    fn ignored(&self, relative: &str) -> bool {
+        (**self).ignored(relative)
+    }
+    fn read_file(&self, relative: &str) -> Result<Vec<u8>> {
+        (**self).read_file(relative)
+    }
+    fn read_file_start(&self, relative: &str, limit: usize) -> Option<Vec<u8>> {
+        (**self).read_file_start(relative, limit)
+    }
+    fn tracked(&self, relative: &str) -> Option<bool> {
+        (**self).tracked(relative)
+    }
+    fn head(&self) -> Option<String> {
+        (**self).head()
+    }
+    fn submodule_of(&self, relative: &str) -> Option<Value> {
+        (**self).submodule_of(relative)
+    }
+    fn resolve(&self, rev: &Rev) -> Option<String> {
+        (**self).resolve(rev)
+    }
+    fn resolve_tree(&self, rev: &Rev) -> Option<String> {
+        (**self).resolve_tree(rev)
+    }
+    fn in_submodule(&self, relative: &str) -> Option<(Self, String)> {
+        (**self).in_submodule(relative)
+    }
+    fn blob_in(&self, object: &Rev, relative: &str) -> Option<(u64, String)> {
+        (**self).blob_in(object, relative)
+    }
+    fn blob_bytes(&self, blob: &Rev) -> Result<Vec<u8>> {
+        (**self).blob_bytes(blob)
+    }
+    fn listed_files(&self) -> Option<Listing> {
+        (**self).listed_files()
+    }
+    fn submodule_at(&self, folder: &str) -> Option<Self> {
+        (**self).submodule_at(folder)
+    }
+}
+
 impl DocumentRepository for GitVcs {
     fn in_repository(&self) -> bool {
         GitVcs::in_repository(self)

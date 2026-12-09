@@ -19,7 +19,7 @@ pub(super) fn round_of(review: &Review, number: u32) -> Result<&Round> {
 /// or what changed since round `against`, the increments between them added up; each file with its patch and the
 /// objects (a commit, or a tree) its two sides are read from.
 pub(super) fn view<S: RoundDiffs + ?Sized>(
-    vcs: &atm_vcs::GitVcs,
+    vcs: &atm_vcs::Vcs,
     store: &S,
     review: &Review,
     shown: u32,
@@ -115,7 +115,7 @@ pub(super) fn view<S: RoundDiffs + ?Sized>(
 /// A chain, with where it shows in round `shown`: `placed` its lines there (none for the review's or a whole file's),
 /// `drifted` the round and lines it was made on when its text is gone from there.
 pub(super) fn placed<S: RoundDiffs + ?Sized>(
-    vcs: &atm_vcs::GitVcs,
+    vcs: &atm_vcs::Vcs,
     store: &S,
     review: &Review,
     chain: &Chain,
@@ -130,7 +130,7 @@ pub(super) fn placed<S: RoundDiffs + ?Sized>(
 /// `in_view`, whether the view holds the increment of the round it was made on (ATM-725, [`rounds::in_view`]): a
 /// comment on another round is listed as such, not placed.
 pub(super) fn with_placement<S: RoundDiffs + ?Sized>(
-    vcs: &atm_vcs::GitVcs,
+    vcs: &atm_vcs::Vcs,
     store: &S,
     review: &Review,
     anchor: &Anchor,
@@ -162,7 +162,7 @@ pub(super) fn with_placement<S: RoundDiffs + ?Sized>(
 /// A view, its chains placed in it, and the user's drafts (ATM-612): a draft comment placed as a chain on its anchor
 /// is (one on what is there now, on the round shown, the newest), a reply as it is.
 pub(super) fn shown_with<S: RoundDiffs + ?Sized>(
-    vcs: &atm_vcs::GitVcs,
+    vcs: &atm_vcs::Vcs,
     diffs: &S,
     review: &Review,
     shown: u32,

@@ -19,6 +19,8 @@ mod files;
 pub use files::{ListedFile, ListedSubmodule, Listing};
 mod git;
 use git::{ask, run, run_fed, step};
+mod handle;
+pub use handle::{Vcs, VersionControl};
 mod history;
 mod paths;
 use paths::{real_path, relative_to};

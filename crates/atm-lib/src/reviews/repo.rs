@@ -11,6 +11,16 @@ pub trait Submodules: Clone {
     fn submodule_at(&self, folder: &str) -> Option<Self>;
 }
 
+/// A project's version control, whatever it is (ATM-918): git in atm, a fake in a test.
+impl Submodules for atm_vcs::Vcs {
+    fn submodule_containing(&self, dir: &std::path::Path) -> Option<String> {
+        (**self).submodule_containing(dir)
+    }
+    fn submodule_at(&self, folder: &str) -> Option<Self> {
+        (**self).submodule_at(folder)
+    }
+}
+
 impl Submodules for atm_vcs::GitVcs {
     fn submodule_containing(&self, dir: &std::path::Path) -> Option<String> {
         atm_vcs::GitVcs::submodule_containing(self, dir)
@@ -24,13 +34,10 @@ impl Submodules for atm_vcs::GitVcs {
 ///
 /// # Errors
 /// The project isn't in a git repository: reviews are of changes in git.
-pub fn vcs(project: &Project) -> Result<atm_vcs::GitVcs> {
-    project
-        .vcs()
-        .filter(atm_vcs::GitVcs::in_repository)
-        .ok_or_else(|| {
-            Error::failed("reviews are of changes in git: this project isn't in a git repository")
-        })
+pub fn vcs(project: &Project) -> Result<atm_vcs::Vcs> {
+    project.vcs().filter(|v| v.in_repository()).ok_or_else(|| {
+        Error::failed("reviews are of changes in git: this project isn't in a git repository")
+    })
 }
 /// The repository a round made in `cwd` is of (ATM-583): in a submodule, the submodule's (its revisions and
 /// uncommitted changes are its own), its files named as the project has them; else the project's (`vcs`).

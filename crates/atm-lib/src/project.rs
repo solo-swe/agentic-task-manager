@@ -10,7 +10,7 @@ use std::sync::Arc;
 use atm_common::{Clock, Environment, Error, Result, SystemClock, SystemEnvironment};
 use atm_db::working::ChangeData;
 use atm_db::{ProjectSettings, Store};
-use atm_vcs::GitVcs;
+use atm_vcs::Vcs;
 
 use crate::maintenance::StoreMaintenance;
 
@@ -23,6 +23,8 @@ pub struct Project {
     clock: Arc<dyn Clock>,
     /// Where its environment variables come from (ATM-918): the process's, a fake in the unit tests
     environment: Arc<dyn Environment>,
+    /// The version control it was given, over the one its settings name
+    vcs: Option<Vcs>,
     /// Where it was opened from, and what its settings say: none for a store given directly.
     opened: Option<(PathBuf, ProjectSettings)>,
 }
@@ -37,6 +39,7 @@ impl Project {
             actor: None,
             clock: Arc::new(SystemClock),
             environment: Arc::new(SystemEnvironment),
+            vcs: None,
             opened: None,
         }
     }
@@ -112,6 +115,7 @@ impl Project {
             actor: None,
             clock: Arc::new(SystemClock),
             environment: Arc::new(SystemEnvironment),
+            vcs: None,
             opened: Some((opened.root, opened.settings)),
         })
     }
@@ -296,11 +300,22 @@ impl Project {
         self.opened.as_ref().map(|(_, settings)| settings)
     }
 
-    /// Its version control, as its settings name it, when it was opened from a folder.
+    /// Its version control: the one it was given ([`Project::with_vcs`]), else as its settings name it when it was
+    /// opened from a folder.
     #[must_use]
-    pub fn vcs(&self) -> Option<GitVcs> {
+    pub fn vcs(&self) -> Option<Vcs> {
+        if let Some(given) = &self.vcs {
+            return Some(given.clone());
+        }
         let (root, settings) = self.opened.as_ref()?;
-        atm_vcs::open(root, &settings.vcs).ok()
+        atm_vcs::open(root, &settings.vcs).ok().map(Vcs::from)
+    }
+
+    /// The same project on `vcs` (ATM-918): a unit test's fake version control.
+    #[must_use]
+    pub fn with_vcs(mut self, vcs: Vcs) -> Self {
+        self.vcs = Some(vcs);
+        self
     }
 
     /// List it in the `default` workspace, which every project atm meets joins (refreshing its entry), and say the ID
@@ -358,6 +373,30 @@ mod tests {
         ));
         assert_eq!(project.now_iso(), "2026-05-01T08:00:00Z");
         assert_eq!(project.now(), project.clock().now());
+    }
+
+    #[test]
+    fn a_project_works_through_the_version_control_it_was_given() {
+        let task = serde_json::json!({"id": "T-1", "name": "Fix", "status": "in_progress"});
+        let store = atm_db::MemoryStore::new(
+            vec![task.as_object().unwrap().clone()],
+            vec![],
+            &serde_json::Map::new(),
+        )
+        .unwrap();
+        let git = crate::fake_vcs::FakeVcs::at("main", &[]);
+        let mut project = Project::with_store(Box::new(store)).with_vcs(git.handle());
+        let vcs = project.vcs();
+        let made =
+            crate::code::commit_task(&mut project, vcs.as_ref(), "T-1", &["a.rs".into()], None)
+                .unwrap();
+        let committed = git.state().committed.clone();
+        assert_eq!(committed.len(), 1);
+        assert_eq!(committed[0].1, "feat(T-1): Fix");
+        assert_eq!(made["commit"], serde_json::json!(git.state().head.clone()));
+        // Without one given, a project with no folder has none
+        let bare = atm_db::MemoryStore::new(vec![], vec![], &serde_json::Map::new()).unwrap();
+        assert!(Project::with_store(Box::new(bare)).vcs().is_none());
     }
 
     #[test]
