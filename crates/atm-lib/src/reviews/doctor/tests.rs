@@ -14,7 +14,7 @@ use crate::project::Project;
 use crate::reviews::{ReviewHeader, ReviewId, ReviewRef, ReviewStore, Status, create, store};
 
 fn document(p: &Project) -> Value {
-    p.store().document().unwrap().clone()
+    p.store().document().unwrap().to_value()
 }
 
 fn header(reference: &str, number: u32, status: Status, tasks: &[&str]) -> ReviewHeader {

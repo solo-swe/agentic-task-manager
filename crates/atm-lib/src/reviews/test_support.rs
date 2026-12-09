@@ -49,7 +49,7 @@ pub(crate) fn project_at(
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| t.as_object().unwrap().clone())
+        .map(|t| atm_common::Task::from_value(t.clone()).unwrap())
         .collect();
     let meta = json!({"project": "Reviews", "review": "blocker"});
     let store = atm_db::MemoryStore::new(list, Vec::new(), meta.as_object().unwrap())
@@ -74,7 +74,7 @@ pub(crate) fn as_actor(project: Project, actor: &str) -> Project {
 
 /// Task `id` as stored now
 pub(crate) fn task(project: &Project, id: &str) -> Value {
-    Value::Object(project.store().get_task(id).unwrap().unwrap().clone())
+    project.store().get_task(id).unwrap().unwrap().to_value()
 }
 
 /// Task `id`'s notes' texts, in order

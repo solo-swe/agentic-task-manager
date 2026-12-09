@@ -56,7 +56,7 @@ pub(crate) struct Item {
 
 impl Item {
     fn of(view: &Value, vocab: &Vocabulary, now: i64) -> Option<Self> {
-        let task = view.get("task")?.as_object()?.clone();
+        let task = Task::from_value(view.get("task")?.clone())?;
         let derived = view.get("derived");
         let text = |key: &str| derived.and_then(|d| d.get(key)).and_then(Value::as_str);
         let id = task.get("id").and_then(Value::as_str)?.to_string();
@@ -250,7 +250,7 @@ pub fn project_stats(project: &Project, query: &StatsQuery, now: i64) -> Result<
     let meta = project
         .store()
         .document()?
-        .get("meta")
+        .stored_meta()
         .cloned()
         .unwrap_or(Value::Null);
     let whole = forecast::forecast(&history, &history, vocab, now);

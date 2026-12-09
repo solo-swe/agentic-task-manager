@@ -95,10 +95,7 @@ fn an_expired_claim_is_taken_over_and_reported() {
 
 #[test]
 fn a_task_done_in_another_worktree_is_not_handed_out_here_before_the_branches_merge() {
-    let task: Task = json!({"id": "T-1", "status": "todo"})
-        .as_object()
-        .unwrap()
-        .clone();
+    let task = Task::from_value(json!({"id": "T-1", "status": "todo"})).unwrap();
     let store = MemoryStore::new(vec![task], Vec::new(), &Map::new())
         .unwrap()
         .with_claims(

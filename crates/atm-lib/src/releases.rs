@@ -6,7 +6,7 @@ use atm_common::ids::valid_short_id;
 use atm_common::py::{py_str, repr_str};
 use atm_common::time::{now_iso, parse_iso};
 use atm_common::vocabulary::is_date;
-use atm_common::{Error, Kind, Result, Task, Vocabulary};
+use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
@@ -132,13 +132,25 @@ fn release_fields(
     Ok(changed)
 }
 
+/// `meta.releases`, made a list first when it isn't one.
+fn releases_mut(document: &mut ProjectRecord) -> &mut Vec<Value> {
+    let meta = document.meta_mut();
+    if !meta.get("releases").is_some_and(Value::is_array) {
+        meta.insert("releases".into(), json!([]));
+    }
+    meta.get_mut("releases")
+        .and_then(Value::as_array_mut)
+        .expect("made a list just above")
+}
+
 /// The position in `meta.releases` of the release `id`, or an error naming the releases.
-fn stored_release(document: &Value, vocab: &Vocabulary, id: &str) -> Result<usize> {
+fn stored_release(document: &ProjectRecord, vocab: &Vocabulary, id: &str) -> Result<usize> {
     if find_release(vocab, id).is_none() {
         return Err(unknown_release(vocab, id));
     }
-    document["meta"]["releases"]
-        .as_array()
+    document
+        .setting("releases")
+        .and_then(Value::as_array)
         .and_then(|list| {
             list.iter()
                 .position(|r| r.get("id").and_then(Value::as_str) == Some(id))
@@ -146,8 +158,8 @@ fn stored_release(document: &Value, vocab: &Vocabulary, id: &str) -> Result<usiz
         .ok_or_else(|| unknown_release(vocab, id))
 }
 
-fn release_at(document: &mut Value, at: usize) -> &mut Map<String, Value> {
-    let entry = &mut document["meta"]["releases"][at];
+fn release_at(document: &mut ProjectRecord, at: usize) -> &mut Map<String, Value> {
+    let entry = &mut releases_mut(document)[at];
     if !entry.is_object() {
         *entry = json!({});
     }
@@ -165,13 +177,13 @@ pub struct AddedRelease {
 
 /// Give the release `id` every task of pull request `number` in `tasks`; the release records the PR's address.
 fn take_pr_tasks(
-    tasks: &mut [Value],
+    tasks: &mut [Task],
     number: i64,
     id: &str,
     release: &mut Map<String, Value>,
 ) -> Vec<String> {
     let mut own = Vec::new();
-    for task in tasks.iter_mut().filter_map(Value::as_object_mut) {
+    for task in tasks {
         let Some(pr) = task.get("pr").and_then(Value::as_object).cloned() else {
             continue;
         };
@@ -234,12 +246,13 @@ pub fn add_release(
         // the last PR given (the one that shipped it)
         for number in prs {
             let mut own = Vec::new();
-            if let Some(tasks) = work.document["tasks"].as_array_mut() {
-                own.extend(take_pr_tasks(tasks, *number, id, &mut release));
-            }
-            if let Some(tasks) = work.archive()?["tasks"].as_array_mut() {
-                own.extend(take_pr_tasks(tasks, *number, id, &mut release));
-            }
+            own.extend(take_pr_tasks(work.tasks(), *number, id, &mut release));
+            own.extend(take_pr_tasks(
+                work.archive()?.tasks_mut(),
+                *number,
+                id,
+                &mut release,
+            ));
             if own.is_empty() {
                 return Err(invalid(format!("no task is in pull request #{number}")));
             }
@@ -250,16 +263,7 @@ pub fn add_release(
             release.insert("state".into(), json!("released"));
             release.insert("released_at".into(), json!(at));
         }
-        if !work.document.get("meta").is_some_and(Value::is_object) {
-            work.document["meta"] = json!({});
-        }
-        let meta = &mut work.document["meta"];
-        if !meta.get("releases").is_some_and(Value::is_array) {
-            meta["releases"] = json!([]);
-        }
-        if let Some(list) = meta["releases"].as_array_mut() {
-            list.push(Value::Object(release.clone()));
-        }
+        releases_mut(&mut work.document).push(Value::Object(release.clone()));
         Vocabulary::of_document(&work.document)?;
         Ok(AddedRelease {
             release: Value::Object(release),
@@ -335,12 +339,11 @@ pub fn mark_release(
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let at = stored_release(&work.document, &vocab, id)?;
-        let mut tasks: Vec<Value> = work.document["tasks"].as_array().cloned().unwrap_or_default();
-        tasks.extend(work.archive()?["tasks"].as_array().cloned().unwrap_or_default());
+        let mut tasks: Vec<Task> = work.document.tasks().to_vec();
+        tasks.extend(work.archive()?.tasks().iter().cloned());
         let rid = json!(id);
         let mine: Vec<&Task> = tasks
             .iter()
-            .filter_map(Value::as_object)
             .filter(|t| vocab.effective_release(t).as_ref() == Some(&rid))
             .collect();
         let id_of = |t: &&Task| t.get("id").map(py_str).unwrap_or_default();
@@ -403,6 +406,18 @@ pub struct RenamedRelease {
     pub sprints: usize,
 }
 
+/// The tasks in `list` whose own release is `from` take `to`; how many.
+fn rename_tasks_release(list: &mut [Task], from: &str, to: &str) -> usize {
+    let mut n = 0;
+    for task in list {
+        if task.text("release") == Some(from) {
+            task.insert("release".into(), json!(to));
+            n += 1;
+        }
+    }
+    n
+}
+
 /// The objects in `list` whose `release` is `from` take `to`; how many.
 fn rename_release_in(list: Option<&mut Vec<Value>>, from: &str, to: &str) -> usize {
     let mut n = 0;
@@ -441,9 +456,10 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
         }
         release_at(&mut work.document, at).insert("id".into(), json!(new));
         let (tasks, archived) =
-            crate::lookup::in_both(work, |list| rename_release_in(list, id, new))?;
+            crate::lookup::in_both(work, |list| rename_tasks_release(list, id, new))?;
         let sprints = rename_release_in(
-            work.document["meta"]
+            work.document
+                .meta_mut()
                 .get_mut("sprints")
                 .and_then(Value::as_array_mut),
             id,

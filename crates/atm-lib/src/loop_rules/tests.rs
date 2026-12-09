@@ -3,10 +3,7 @@ use serde_json::{Value, json};
 use super::*;
 
 fn task(value: Value) -> Task {
-    match value {
-        Value::Object(map) => map,
-        other => panic!("not a task: {other}"),
-    }
+    Task::from_value(value).expect("a task")
 }
 
 /// The worktree the loop runs in, in these tests.
@@ -16,7 +13,7 @@ const HERE: Option<&str> = Some("/work/here");
 const NOW: i64 = 1_777_622_400;
 
 struct Fixture {
-    document: Value,
+    document: ProjectRecord,
     tasks: Vec<Task>,
 }
 
@@ -30,7 +27,7 @@ impl Fixture {
         document.insert("meta".into(), meta);
         document.insert("tasks".into(), tasks);
         Self {
-            document: Value::Object(document),
+            document: ProjectRecord::from_value(Value::Object(document)).expect("a record"),
             tasks: list,
         }
     }
@@ -499,16 +496,19 @@ fn a_lease_that_isnt_a_positive_number_is_the_default() {
         json!([30]),
         json!(false),
     ] {
-        let minutes = lease_minutes(&json!({"meta": {"lease_minutes": given}}));
+        let minutes = lease_of(json!({"meta": {"lease_minutes": given}}));
         assert!(
             (minutes - DEFAULT_LEASE_MINUTES).abs() < f64::EPSILON,
             "{given}"
         );
     }
-    assert!(
-        (lease_minutes(&json!({"meta": {"lease_minutes": " 45 "}})) - 45.0).abs() < f64::EPSILON
-    );
-    assert!((lease_minutes(&json!({"meta": {"lease_minutes": 0.5}})) - 0.5).abs() < f64::EPSILON);
+    assert!((lease_of(json!({"meta": {"lease_minutes": " 45 "}})) - 45.0).abs() < f64::EPSILON);
+    assert!((lease_of(json!({"meta": {"lease_minutes": 0.5}})) - 0.5).abs() < f64::EPSILON);
+}
+
+/// The lease of a project stored so
+fn lease_of(stored: Value) -> f64 {
+    lease_minutes(&ProjectRecord::from_value(stored).expect("a record"))
 }
 
 fn empty_store() -> Value {
@@ -690,25 +690,25 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
 
 #[test]
 fn the_lease_is_the_projects_when_it_is_a_positive_number() {
-    assert!((lease_minutes(&json!({})) - 120.0).abs() < f64::EPSILON);
-    assert!((lease_minutes(&json!({"meta": {"lease_minutes": 30}})) - 30.0).abs() < f64::EPSILON);
-    assert!((lease_minutes(&json!({"meta": {"lease_minutes": "15"}})) - 15.0).abs() < f64::EPSILON);
-    assert!((lease_minutes(&json!({"meta": {"lease_minutes": -1}})) - 120.0).abs() < f64::EPSILON);
+    assert!((lease_of(json!({})) - 120.0).abs() < f64::EPSILON);
+    assert!((lease_of(json!({"meta": {"lease_minutes": 30}})) - 30.0).abs() < f64::EPSILON);
+    assert!((lease_of(json!({"meta": {"lease_minutes": "15"}})) - 15.0).abs() < f64::EPSILON);
+    assert!((lease_of(json!({"meta": {"lease_minutes": -1}})) - 120.0).abs() < f64::EPSILON);
     // At most a year (ATM-666): a huge one is a year, one that isn't a number at all the default
     for huge in [json!(1e300), json!("1e300"), json!(MAX_LEASE_MINUTES * 2.0)] {
         assert!(
-            (lease_minutes(&json!({"meta": {"lease_minutes": huge}})) - MAX_LEASE_MINUTES).abs()
+            (lease_of(json!({"meta": {"lease_minutes": huge}})) - MAX_LEASE_MINUTES).abs()
                 < f64::EPSILON
         );
     }
     for not_finite in ["inf", "NaN", "-inf"] {
         assert!(
-            (lease_minutes(&json!({"meta": {"lease_minutes": not_finite}})) - 120.0).abs()
-                < f64::EPSILON
+            (lease_of(json!({"meta": {"lease_minutes": not_finite}})) - 120.0).abs() < f64::EPSILON
         );
     }
     // A lease taken now still runs out, a year on at most, never overflowing
-    let until = crate::leases::lease_until(&json!({"meta": {"lease_minutes": 1e300}}), NOW);
+    let long = ProjectRecord::from_value(json!({"meta": {"lease_minutes": 1e300}})).unwrap();
+    let until = crate::leases::lease_until(&long, NOW);
     let at = atm_common::time::parse_iso(&until).expect("a time");
     assert!(at - NOW <= 366 * 24 * 3600, "{until}");
 }

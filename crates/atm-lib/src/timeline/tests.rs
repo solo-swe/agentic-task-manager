@@ -5,7 +5,7 @@ use super::*;
 
 fn task(v: Value) -> Task {
     match v {
-        Value::Object(m) => m,
+        Value::Object(m) => m.into(),
         other => panic!("not a task: {other}"),
     }
 }

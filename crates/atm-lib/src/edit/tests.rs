@@ -4,10 +4,7 @@ use serde_json::{Value, json};
 use super::*;
 
 fn task(v: Value) -> Task {
-    match v {
-        Value::Object(m) => m,
-        other => panic!("not a task: {other}"),
-    }
+    Task::from_value(v).expect("a task")
 }
 
 fn list(tasks: Value) -> Vec<Task> {
@@ -23,18 +20,18 @@ fn project(tasks: Value, meta: Value) -> Project {
 
 fn project_with_archive(tasks: Value, archive: Value, meta: Value) -> Project {
     Project::new(Box::new(
-        MemoryStore::new(list(tasks), list(archive), &task(meta)).unwrap(),
+        MemoryStore::new(list(tasks), list(archive), task(meta).fields()).unwrap(),
     ))
     .with_actor(Some("claude:a".into()))
 }
 
 fn document(p: &Project) -> Value {
-    p.store().document().unwrap().clone()
+    p.store().document().unwrap().to_value()
 }
 
 fn feature(extra: Value) -> Task {
     let mut t = task(json!({"name": "a", "type": "feature"}));
-    t.extend(task(extra));
+    t.fields_mut().extend(Map::from(task(extra)));
     t
 }
 
@@ -551,7 +548,10 @@ fn ids_follow_the_pattern_and_never_go_behind_the_highest() {
     let mut p = project(json!([]), json!({"next_id": 12}));
     let added = add_new_tasks(&mut p, &[task(json!({"name": "a", "type": "feature"}))]).unwrap();
     assert_eq!(ids(&added), ["T-012"]);
-    assert_eq!(p.store().document().unwrap()["meta"]["next_id"], json!(13));
+    assert_eq!(
+        p.store().document().unwrap().to_value()["meta"]["next_id"],
+        json!(13)
+    );
 }
 
 #[test]
@@ -618,7 +618,7 @@ fn in_a_keys_file_new_tasks_get_a_uuid_the_next_number_and_references_by_key() {
     assert_eq!(added.tasks[1]["dependencies"], json!([uuids[0], existing]));
     assert_eq!(added.tasks[1]["related"], json!([existing]));
     assert_eq!(
-        p.store().document().unwrap()["meta"]["next_number"],
+        p.store().document().unwrap().to_value()["meta"]["next_number"],
         json!(7)
     );
 
@@ -684,7 +684,7 @@ fn a_bad_entry_refuses_the_whole_file() {
         .unwrap_err();
         assert!(err.to_string().contains(message), "{err} / {message}");
         assert_eq!(err.code(), 2);
-        assert_eq!(p.store().document().unwrap()["tasks"], json!([]));
+        assert_eq!(p.store().document().unwrap().to_value()["tasks"], json!([]));
     }
 }
 
@@ -763,7 +763,7 @@ fn an_edit_says_what_changed_and_writes_nothing_when_it_fails() {
         "these dependencies would make a cycle: T-1 -> T-2 -> T-1"
     );
     assert_eq!(
-        p.store().document().unwrap()["tasks"][0]["name"],
+        p.store().document().unwrap().to_value()["tasks"][0]["name"],
         json!("A")
     );
     for (edit, message) in [

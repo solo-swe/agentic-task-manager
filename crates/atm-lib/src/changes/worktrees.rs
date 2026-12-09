@@ -78,7 +78,7 @@ pub(super) fn apply_resolutions(
         )
         .is_ok()
         {
-            work.tasks()[at] = Value::Object(task);
+            work.tasks()[at] = task;
         }
     }
 }

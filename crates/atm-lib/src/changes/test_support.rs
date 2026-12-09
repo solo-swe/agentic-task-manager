@@ -17,7 +17,7 @@ fn tasks_of(tasks: &Value) -> Vec<Task> {
         .as_array()
         .expect("a list of tasks")
         .iter()
-        .map(|t| t.as_object().expect("a task").clone())
+        .map(|t| Task::from_value(t.clone()).expect("a task"))
         .collect()
 }
 

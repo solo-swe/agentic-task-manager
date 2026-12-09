@@ -13,7 +13,7 @@ fn tasks_of(tasks: &Value) -> Vec<Task> {
         .as_array()
         .expect("a list of tasks")
         .iter()
-        .map(|t| t.as_object().expect("a task").clone())
+        .map(|t| Task::from_value(t.clone()).expect("a task"))
         .collect()
 }
 
@@ -39,5 +39,5 @@ fn in_time(project: Project) -> Project {
 
 /// The project's `meta` as stored now
 pub(super) fn meta(p: &Project) -> Value {
-    p.store().document().unwrap()["meta"].clone()
+    p.store().document().unwrap().to_value()["meta"].clone()
 }

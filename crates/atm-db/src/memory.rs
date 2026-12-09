@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use atm_common::{Result, Task, Vocabulary};
+use atm_common::{ProjectRecord, Result, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::interface::Store;
@@ -13,7 +13,7 @@ use crate::working::{ChangeData, WorkLocation};
 /// Task data held in memory.
 #[derive(Debug, Clone)]
 pub struct MemoryStore {
-    document: Value,
+    document: ProjectRecord,
     archive: Vec<Task>,
     claims_store: Map<String, Value>,
     vocabulary: Vocabulary,
@@ -103,7 +103,7 @@ impl MemoryStore {
             .map(|k| (k.to_string(), Value::Object(Map::new())))
             .collect();
         Ok(Self {
-            document: json!({"meta": meta, "tasks": Value::Array(tasks.into_iter().map(Value::Object).collect())}),
+            document: ProjectRecord::of(meta.clone(), tasks),
             archive,
             claims_store,
             vocabulary: Vocabulary::of_meta(meta)?,
@@ -187,21 +187,8 @@ impl MemoryStore {
     }
 
     fn tasks(&self) -> impl Iterator<Item = &Task> {
-        self.document["tasks"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_object)
+        self.document.tasks().iter()
     }
-}
-
-fn objects(list: &Value) -> Vec<Task> {
-    list.as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_object)
-        .cloned()
-        .collect()
 }
 
 impl Store for MemoryStore {
@@ -233,8 +220,11 @@ impl Store for MemoryStore {
                 "the project has task data already",
             ));
         }
-        self.vocabulary = Vocabulary::of_document(document)?;
-        self.document = document.clone();
+        let record = ProjectRecord::from_value(document.clone()).ok_or_else(|| {
+            atm_common::Error::failed("not task data (an object with a 'tasks' list)")
+        })?;
+        self.vocabulary = Vocabulary::of_document(&record)?;
+        self.document = record;
         self.exists = true;
         self.listeners.tell();
         Ok(())
@@ -248,7 +238,7 @@ impl Store for MemoryStore {
         Ok(self.archive.iter().collect())
     }
 
-    fn document(&self) -> Result<&Value> {
+    fn document(&self) -> Result<&ProjectRecord> {
         Ok(&self.document)
     }
 
@@ -272,7 +262,7 @@ impl Store for MemoryStore {
 
     fn copy_tasks(&self, folder: &str) -> Vec<Value> {
         self.copy_at(folder)
-            .map(|s| s.tasks().cloned().map(Value::Object).collect())
+            .map(|s| s.tasks().map(Task::to_value).collect())
             .unwrap_or_default()
     }
 
@@ -310,7 +300,7 @@ impl Store for MemoryStore {
         );
         change(&mut work)?;
         if let Some(archive) = work.changed_archive() {
-            self.archive = objects(&archive["tasks"]);
+            self.archive = archive.tasks().to_vec();
         }
         if let Some(inbox) = work.changed_inbox() {
             self.inbox = inbox.clone();
@@ -335,10 +325,7 @@ mod tests {
     use super::*;
 
     fn task(v: Value) -> Task {
-        match v {
-            Value::Object(map) => map,
-            other => panic!("not a task: {other}"),
-        }
+        Task::from_value(v).expect("a task")
     }
 
     #[test]
@@ -353,7 +340,7 @@ mod tests {
         assert!(store.get_task("T-2").unwrap().is_some());
         assert!(store.get_archived_task("T-1").unwrap().is_some());
         assert_eq!(store.vocabulary().unwrap().default_priority, "P2");
-        assert_eq!(store.document().unwrap()["tasks"][0]["id"], "T-2");
+        assert_eq!(store.document().unwrap().tasks()[0]["id"], "T-2");
         assert_eq!(store.sizes(), (0, 0));
     }
 
@@ -362,7 +349,7 @@ mod tests {
         let mut store = MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
         store
             .change(&mut |work| {
-                work.tasks().push(json!({"id": "T-1"}));
+                work.tasks().push(task(json!({"id": "T-1"})));
                 work.claims_store
                     .insert("claims".into(), json!({"T-1": {}}));
                 Ok(())
@@ -415,7 +402,7 @@ mod tests {
         assert!(received.try_recv().is_err(), "nothing written");
         store
             .change(&mut |work| {
-                work.tasks().push(json!({"id": "T-1"}));
+                work.tasks().push(task(json!({"id": "T-1"})));
                 Ok(())
             })
             .unwrap();
@@ -442,7 +429,7 @@ mod tests {
             json!({"meta": {"project": "x", "default_priority": "P1"}, "tasks": [{"id": "T-1"}]});
         store.create(&first).unwrap();
         assert!(store.exists() && received.try_recv().is_ok());
-        assert_eq!(store.document().unwrap(), &first);
+        assert_eq!(store.document().unwrap().to_value(), first);
         assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
         assert_eq!(
             store.create(&first).unwrap_err().to_string(),

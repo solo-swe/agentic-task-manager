@@ -82,12 +82,9 @@ impl Scene {
         let task = json!({"id": POST, "number": 1, "key_final": true, "name": "a post", "status": "todo",
             "dependencies": [self.reference()]});
         let meta = json!({"id": "a", "format": 2, "key": "LFB", "next_number": 2});
-        let as_task = |v: Value| match v {
-            Value::Object(map) => map,
-            other => panic!("not a task: {other}"),
-        };
+        let as_task = |v: Value| atm_common::Task::from_value(v).expect("a task");
         Project::new(Box::new(
-            MemoryStore::new(vec![as_task(task)], Vec::new(), &as_task(meta)).unwrap(),
+            MemoryStore::new(vec![as_task(task)], Vec::new(), as_task(meta).fields()).unwrap(),
         ))
     }
 }

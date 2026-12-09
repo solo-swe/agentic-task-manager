@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use atm_common::{Error, Result, Task, Vocabulary};
+use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::{Map, Value};
 
 use crate::subscription::{OnChange, Subscription};
@@ -44,11 +44,11 @@ pub trait Store {
     /// The folder the project's files are in (its working copy), when the store has one.
     fn working_copy(&self) -> Option<&Path>;
 
-    /// The whole task document (`{meta, tasks}`), for the rules that still take it.
+    /// The project's record: its settings and its working tasks.
     ///
     /// # Errors
     /// When the task data can't be read.
-    fn document(&self) -> Result<&Value>;
+    fn document(&self) -> Result<&ProjectRecord>;
 
     /// The claims store, read without the lock (it is replaced atomically): `claims`, `completed`, `waiting`,
     /// `resolved`, `hints`.
@@ -93,7 +93,7 @@ pub trait Store {
     /// When there is no task data at all.
     fn raw(&self) -> Result<StoredData> {
         Ok(StoredData {
-            document: Some(self.document()?.clone()),
+            document: Some(self.document()?.to_value()),
             archive: self.list_archived()?.into_iter().cloned().collect(),
             archive_error: None,
         })

@@ -7,23 +7,24 @@ const C: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8093";
 const OLD: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8094";
 
 fn task(v: Value) -> Task {
-    match v {
-        Value::Object(m) => m,
-        other => panic!("not a task: {other}"),
-    }
+    Task::from_value(v).expect("a task")
+}
+
+fn record(v: Value) -> ProjectRecord {
+    ProjectRecord::from_value(v).expect("a record")
 }
 
 /// ATM (formerly T): ATM-527, ATM-538 holding the number another task moved off (its alias), ATM-541 that moved;
 /// ATM-12 archived
-fn project() -> (Value, Vec<Task>) {
-    let document = json!({
+fn project() -> (ProjectRecord, Vec<Task>) {
+    let document = record(json!({
         "meta": {"format": 2, "key": "ATM", "key_history": ["T"], "next_number": 542},
         "tasks": [
             {"id": A, "number": 527, "aliases": ["T-P1-03"]},
             {"id": B, "number": 538},
             {"id": C, "number": 541, "aliases": ["ATM-538"]}
         ]
-    });
+    }));
     let archive = vec![task(json!({"id": OLD, "number": 12}))];
     (document, archive)
 }
@@ -88,7 +89,7 @@ fn a_current_key_wins_over_an_alias_that_moved_off_it() {
     assert_eq!(found("ATM-541"), (C.into(), false, MatchKind::Key));
     // Once no task holds 538, the alias finds C
     let (mut document, archive) = project();
-    document["tasks"].as_array_mut().unwrap().remove(1);
+    document.tasks_mut().remove(1);
     let f = resolve(&document, &archive, "ATM-538").unwrap();
     assert_eq!(
         (f.task["id"].as_str().unwrap(), f.via),
@@ -138,7 +139,7 @@ fn what_finds_nothing_says_why() {
 #[test]
 fn two_tasks_with_one_number_are_named_not_guessed() {
     let (mut document, archive) = project();
-    document["tasks"][1]["number"] = json!(527);
+    document.tasks_mut()[1].insert("number".into(), json!(527));
     let e = resolve(&document, &archive, "ATM-527").unwrap_err();
     assert!(!matches!(e, Error::NotFound(_)));
     assert_eq!(
@@ -149,7 +150,7 @@ fn two_tasks_with_one_number_are_named_not_guessed() {
 
 #[test]
 fn a_legacy_file_matches_ids_exactly() {
-    let document = json!({"tasks": [{"id": "T-1"}, {"id": "T-10"}]});
+    let document = record(json!({"tasks": [{"id": "T-1"}, {"id": "T-10"}]}));
     let archive = vec![task(json!({"id": "T-0"}))];
     let f = resolve(&document, &archive, "T-10").unwrap();
     assert_eq!(
@@ -173,21 +174,21 @@ fn keys_numbers_and_order() {
     let tasks: Vec<&Task> = tasks_of(&document).collect();
     assert_eq!(key_of(&document, tasks[0]).as_deref(), Some("ATM-527"));
     assert_eq!(
-        key_of(&json!({"tasks": []}), tasks[0]),
+        key_of(&record(json!({"tasks": []})), tasks[0]),
         None,
         "legacy: no keys"
     );
     assert_eq!(next_task_number(&document, &archive), Ok(542));
     // Never at or below a number given, whatever meta says
     let mut behind = document.clone();
-    behind["meta"]["next_number"] = json!(3);
+    behind.meta_mut().insert("next_number".into(), json!(3));
     assert_eq!(next_task_number(&behind, &archive), Ok(542));
     assert_eq!(
-        next_task_number(&json!({"meta": {}, "tasks": []}), &[]),
+        next_task_number(&record(json!({"meta": {}, "tasks": []})), &[]),
         Ok(1)
     );
     // The largest number taken: none is left, rather than one wrapped round to 0 (ATM-666)
-    let full = json!({"meta": {}, "tasks": [{"id": "x", "number": u64::MAX}]});
+    let full = record(json!({"meta": {}, "tasks": [{"id": "x", "number": u64::MAX}]}));
     assert!(
         matches!(next_task_number(&full, &[]), Err(crate::Error::Invalid(m)) if m.contains("no number is left"))
     );

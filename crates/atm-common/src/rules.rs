@@ -307,14 +307,14 @@ mod tests {
     use serde_json::json;
 
     fn task(value: Value) -> Task {
-        match value {
-            Value::Object(map) => map,
-            other => panic!("not a task: {other}"),
-        }
+        Task::from_value(value).expect("a task")
     }
 
     fn vocab(meta: Value) -> Vocabulary {
-        Vocabulary::of_meta(&task(meta)).unwrap()
+        let Value::Object(meta) = meta else {
+            panic!("not settings: {meta}")
+        };
+        Vocabulary::of_meta(&meta).unwrap()
     }
 
     #[test]

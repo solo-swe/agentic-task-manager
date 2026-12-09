@@ -22,7 +22,7 @@ fn tasks_of(tasks: &Value) -> Vec<Task> {
         .as_array()
         .expect("a list of tasks")
         .iter()
-        .map(|t| t.as_object().expect("a task").clone())
+        .map(|t| Task::from_value(t.clone()).expect("a task"))
         .collect()
 }
 
@@ -63,5 +63,10 @@ pub(super) fn archived_ids(p: &Project) -> Vec<Value> {
 
 /// The project's `meta` as stored now
 pub(super) fn meta(p: &Project) -> Value {
-    p.store().document().unwrap()["meta"].clone()
+    p.store()
+        .document()
+        .unwrap()
+        .stored_meta()
+        .cloned()
+        .unwrap_or(Value::Null)
 }

@@ -10,7 +10,7 @@ use atm_common::keys::{key_of, keys_format, label_of, number_of, project_key, wi
 use atm_common::py::{py_str, py_str_opt, strip, truthy};
 use atm_common::rules::{natural_cmp, unfinished_dependencies};
 use atm_common::time::{format_iso, parse_iso};
-use atm_common::{Kind, Result, Task, Vocabulary, started_by};
+use atm_common::{Kind, ProjectRecord, Result, Task, Vocabulary, started_by};
 use serde_json::{Map, Value, json};
 
 use crate::loop_rules::{Selection, loop_order};
@@ -247,7 +247,7 @@ fn git_summary(project: &Project, tasks: &[&Task]) -> Value {
 
 /// `entry` with its task's key (ADR-007 §1), as the task views give it, in a keys-format project; as it is before task
 /// keys, or for no task.
-fn keyed(document: &Value, task: Option<&Task>, mut entry: Value) -> Value {
+fn keyed(document: &ProjectRecord, task: Option<&Task>, mut entry: Value) -> Value {
     if let Some(task) = task
         && let Some(key) = key_of(document, task)
         && let Some(map) = entry.as_object_mut()
@@ -260,7 +260,7 @@ fn keyed(document: &Value, task: Option<&Task>, mut entry: Value) -> Value {
 /// What the summary needs to show tasks by their keys: the document, and how a task it names reads.
 struct KeyContext<'a> {
     vocab: &'a Vocabulary,
-    document: &'a Value,
+    document: &'a ProjectRecord,
     /// A task (a dependency) by its label: its key, another project's by its key there, else
     /// its ID.
     label: &'a dyn Fn(&str) -> String,
@@ -547,7 +547,7 @@ fn agent_minutes(vocab: &Vocabulary, tasks: &[&Task], current: i64) -> i64 {
 /// how many tasks it has, and the agent time, archived tasks included; an unreadable archive is left out.
 fn project_stats(
     project: &Project,
-    document: &Value,
+    document: &ProjectRecord,
     vocab: &Vocabulary,
     tasks: &[&Task],
     current: i64,
@@ -561,7 +561,9 @@ fn project_stats(
         .filter_map(|t| time_of(t.get("created_at")))
         .collect();
     if created.is_empty() {
-        created.extend(time_of(document.get("meta").and_then(|m| m.get("created"))));
+        created.extend(time_of(
+            document.stored_meta().and_then(|m| m.get("created")),
+        ));
     }
     json!({
         "started": created.iter().min().map(|s| format_iso(*s)),
@@ -642,7 +644,7 @@ pub fn project_summary(project: &Project) -> Result<Value> {
                 .cloned()
         });
         match own {
-            Some(t) => label_of(&Value::Object(with_key(document, &t))),
+            Some(t) => label_of(&with_key(document, &t).into_value()),
             // One that can't be found there: its project's ID and the UUID's first 8 characters, as the dashboard
             // shortens it
             None if atm_common::rules::is_foreign_reference(id) => crate::foreign::label(id)
@@ -713,7 +715,7 @@ pub fn project_summary(project: &Project) -> Result<Value> {
             .filter_map(|n| time_of(n.get("at")));
         let times = ACTIVITY_FIELDS
             .iter()
-            .filter_map(|f| time_of(t.get(*f)))
+            .filter_map(|f| time_of(t.get(f)))
             .chain(notes);
         for time in times {
             last = Some(last.map_or(time, |l| l.max(time)));
@@ -834,7 +836,7 @@ pub fn project_summary(project: &Project) -> Result<Value> {
             })
             .collect::<Vec<_>>(),
         "git": git_summary(project, &tasks),
-        "description": description(document.get("meta")),
+        "description": description(document.stored_meta()),
         // Its short name (`meta.key`), which the app's tabs are titled by (ATM-754); null without one
         "key": project_key(document).filter(|k| !k.is_empty()),
         "last_activity": last.map(format_iso),

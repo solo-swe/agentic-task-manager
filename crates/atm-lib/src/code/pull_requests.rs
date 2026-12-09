@@ -5,7 +5,7 @@ use atm_common::edits::touch;
 use atm_common::py::{py_str, repr_str};
 use atm_common::repository::web_address;
 use atm_common::time::parse_iso;
-use atm_common::{Error, Kind, Result, Task, Vocabulary};
+use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
@@ -44,18 +44,17 @@ pub fn record_pr(
             .collect::<Result<Vec<usize>>>()?;
         let mut recorded = Vec::new();
         for at in found {
-            if let Some(task) = work.tasks()[at].as_object_mut() {
-                task.insert("pr".into(), json!({"number": number, "url": url}));
-                task.shift_remove("merged_at");
-                touch(task, actor.as_deref(), &stamp);
-                recorded.push(task.get("id").map(py_str).unwrap_or_default());
-            }
+            let task = &mut work.tasks()[at];
+            task.insert("pr".into(), json!({"number": number, "url": url}));
+            task.shift_remove("merged_at");
+            touch(task, actor.as_deref(), &stamp);
+            recorded.push(task.get("id").map(py_str).unwrap_or_default());
         }
         Ok(recorded)
     })
 }
 
-fn pr_number(task: &Value) -> Option<i64> {
+fn pr_number(task: &Task) -> Option<i64> {
     task.get("pr")
         .filter(|p| p.is_object())
         .and_then(|p| p.get("number"))
@@ -66,37 +65,32 @@ fn pr_number(task: &Value) -> Option<i64> {
 /// release, or its sprint's) is merged, in this PR or another (T-486); archived and skipped tasks don't hold it back.
 /// Returns the released IDs and, for the others, the tasks still keeping them planned.
 fn release_with_merge(
-    document: &mut Value,
+    document: &mut ProjectRecord,
     merged: &[usize],
     pr: i64,
     at: &str,
 ) -> Result<(Vec<String>, Map<String, Value>)> {
     let vocab = Vocabulary::of_document(document)?;
-    let tasks: Vec<Task> = document["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_object)
-        .cloned()
-        .collect();
-    let all = document["tasks"].as_array().cloned().unwrap_or_default();
+    let tasks: Vec<Task> = document.tasks().to_vec();
     let touched: Vec<Value> = merged
         .iter()
-        .filter_map(|i| all[*i].as_object())
-        .filter_map(|t| vocab.effective_release(t))
+        .filter_map(|i| vocab.effective_release(&tasks[*i]))
         .collect();
     let url = merged.iter().find_map(|i| {
-        all[*i]
+        tasks[*i]
             .get("pr")
             .and_then(|p| p.get("url"))
             .filter(|u| u.is_string())
             .cloned()
     });
     let (mut released, mut pending) = (Vec::new(), Map::new());
-    // Not `document["meta"]`: indexing a missing key for change would add a null meta
+    // Only a project that has releases: its settings aren't made for this
+    if !document.setting("releases").is_some_and(Value::is_array) {
+        return Ok((released, pending));
+    }
     let Some(entries) = document
-        .get_mut("meta")
-        .and_then(|m| m.get_mut("releases"))
+        .meta_mut()
+        .get_mut("releases")
         .and_then(Value::as_array_mut)
     else {
         return Ok((released, pending));
@@ -164,12 +158,12 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<&str>) -> Result<
     let actor = project.actor().map(String::from);
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
-        let in_pr: Vec<usize> = work.document["tasks"]
-            .as_array()
-            .into_iter()
-            .flatten()
+        let in_pr: Vec<usize> = work
+            .document
+            .tasks()
+            .iter()
             .enumerate()
-            .filter(|(_, t)| t.is_object() && pr_number(t) == Some(pr))
+            .filter(|(_, t)| pr_number(t) == Some(pr))
             .map(|(i, _)| i)
             .collect();
         if in_pr.is_empty() {
@@ -178,9 +172,7 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<&str>) -> Result<
         let when = at.map_or_else(|| stamp.clone(), String::from);
         let (mut changed, mut already) = (Vec::new(), Vec::new());
         for i in &in_pr {
-            let Some(task) = work.tasks()[*i].as_object_mut() else {
-                continue;
-            };
+            let task = &mut work.tasks()[*i];
             let id = task.get("id").cloned().unwrap_or(Value::Null);
             if task.get("merged_at").is_some_and(atm_common::py::truthy) {
                 already.push(id);

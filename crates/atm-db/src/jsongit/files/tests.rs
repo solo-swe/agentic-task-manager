@@ -168,7 +168,7 @@ fn the_last_task_with_an_id_wins() {
         json!({"id": "T-1", "v": 2}),
     ]
     .into_iter()
-    .filter_map(|t| t.as_object().cloned())
+    .filter_map(Task::from_value)
     .collect();
     assert_eq!(last_with_id(&tasks, "T-1").unwrap()["v"], json!(2));
     assert_eq!(last_with_id(&tasks, "T-9"), None);

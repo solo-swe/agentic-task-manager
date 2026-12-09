@@ -1,9 +1,9 @@
 //! A component taking over a label, and given to the tasks its globs match (T-324): on every task of both files, in
 //! the change that defines or edits it.
 
-use atm_common::Result;
 use atm_common::components::matches;
 use atm_common::py::{py_str, repr_str};
+use atm_common::{Result, Task};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value};
 
@@ -36,7 +36,7 @@ pub(super) fn label_text(meta: &Value, label: &str) -> Option<String> {
         .map(String::from)
 }
 
-fn list(task: &Map<String, Value>, key: &str) -> Vec<Value> {
+fn list(task: &Task, key: &str) -> Vec<Value> {
     task.get(key)
         .and_then(Value::as_array)
         .cloned()
@@ -46,7 +46,7 @@ fn list(task: &Map<String, Value>, key: &str) -> Vec<Value> {
 /// One task of either file: the label (if given) becomes the component, and with `assign` a task whose files the
 /// component's globs match gets it too. Returns whether the label moved and whether the task changed.
 fn move_one(
-    task: &mut Map<String, Value>,
+    task: &mut Task,
     component: &Map<String, Value>,
     label: Option<&str>,
     assign: bool,
@@ -80,8 +80,8 @@ fn move_one(
 }
 
 /// Whether a task of `tasks` has `label`.
-fn has_label(tasks: Option<&Vec<Value>>, label: &str) -> bool {
-    tasks.into_iter().flatten().any(|t| {
+fn has_label(tasks: &[Task], label: &str) -> bool {
+    tasks.iter().any(|t| {
         t.get("labels")
             .and_then(Value::as_array)
             .is_some_and(|l| l.iter().any(|x| x == label))
@@ -99,12 +99,13 @@ pub(super) fn move_and_assign(
 ) -> Result<ComponentMove> {
     let label = label.filter(|l| !l.is_empty());
     if let Some(label) = label {
-        let defined = work.document["meta"]
-            .get("labels")
+        let defined = work
+            .document
+            .setting("labels")
             .and_then(Value::as_array)
             .is_some_and(|list| list.iter().any(|e| label_entry(e) == Some(label)));
-        let used = has_label(work.document["tasks"].as_array(), label)
-            || has_label(work.archive()?["tasks"].as_array(), label);
+        let used =
+            has_label(work.document.tasks(), label) || has_label(work.archive()?.tasks(), label);
         if !defined && !used {
             return Err(invalid(format!(
                 "no task has the label {}",
@@ -115,7 +116,7 @@ pub(super) fn move_and_assign(
     let mut result = ComponentMove::default();
     crate::lookup::in_both(work, |tasks| {
         let mut n = 0;
-        for task in tasks.into_iter().flatten().filter_map(Value::as_object_mut) {
+        for task in tasks {
             if let (moved, true) = move_one(task, component, label, assign) {
                 let id = task.get("id").map(py_str).unwrap_or_default();
                 if moved {
@@ -129,12 +130,14 @@ pub(super) fn move_and_assign(
         n
     })?;
     if let Some(label) = label
-        && let Some(meta) = work.document.get_mut("meta").and_then(Value::as_object_mut)
-        && let Some(entries) = meta.get_mut("labels").and_then(Value::as_array_mut)
+        && work.document.setting("labels").is_some()
     {
-        entries.retain(|e| label_entry(e) != Some(label));
-        if entries.is_empty() {
-            meta.shift_remove("labels");
+        let meta = work.document.meta_mut();
+        if let Some(entries) = meta.get_mut("labels").and_then(Value::as_array_mut) {
+            entries.retain(|e| label_entry(e) != Some(label));
+            if entries.is_empty() {
+                meta.shift_remove("labels");
+            }
         }
     }
     Ok(result)

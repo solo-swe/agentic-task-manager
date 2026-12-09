@@ -5,7 +5,7 @@ use super::*;
 use crate::project::Project;
 
 fn task(v: &Value) -> atm_common::Task {
-    v.as_object().unwrap().clone()
+    Task::from_value(v.clone()).unwrap()
 }
 
 fn project(working: &[Value], archived: &[Value]) -> Project {
@@ -28,11 +28,10 @@ fn a_change_in_both_runs_on_the_working_tasks_then_the_archived_ones() {
     let counts = p
         .change(|work| {
             in_both(work, |list| {
-                let list = list.expect("both files have a task list");
                 seen.push(list.len());
                 list.iter_mut()
                     .filter(|t| t.get("x").is_some())
-                    .map(|t| t["x"] = json!(2))
+                    .map(|t| t.insert("x".into(), json!(2)))
                     .count()
             })
         })

@@ -5,7 +5,7 @@ use super::*;
 
 fn task(value: Value) -> Task {
     match value {
-        Value::Object(map) => map,
+        Value::Object(map) => map.into(),
         other => panic!("not a task: {other}"),
     }
 }
@@ -16,7 +16,7 @@ fn project_with(meta: Value, tasks: Value, archive: Value) -> Project {
         other => panic!("not a list: {other}"),
     };
     Project::new(Box::new(
-        MemoryStore::new(list(tasks), list(archive), &task(meta)).unwrap(),
+        MemoryStore::new(list(tasks), list(archive), task(meta).fields()).unwrap(),
     ))
 }
 

@@ -55,7 +55,7 @@ fn the_archive_is_read_by_id_and_may_be_missing() {
     let (dir, paths) = project(r#"{"tasks": []}"#);
     assert_eq!(
         load_archive(&paths).unwrap(),
-        [] as [serde_json::Map<std::string::String, serde_json::Value>; 0]
+        Vec::<atm_common::Task>::new()
     );
     std::fs::write(
         dir.path().join(TASK_DIR).join("tasks-archive.json"),

@@ -243,9 +243,9 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskView>> {
                     // Another project's task by its key there (ADR-007 §7)
                     |_| crate::foreign::label(id).unwrap_or_else(|| id.to_string()),
                     |f| {
-                        atm_common::keys::label_of(&Value::Object(atm_common::keys::with_key(
-                            document, f.task,
-                        )))
+                        atm_common::keys::label_of(
+                            &atm_common::keys::with_key(document, f.task).into_value(),
+                        )
                     },
                 )
             };

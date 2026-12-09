@@ -7,7 +7,7 @@ use atm_common::py::{py_repr, py_str, repr_str, truthy};
 use atm_common::sprint_names::generate_sprint_name;
 use atm_common::time::format_iso;
 use atm_common::vocabulary::{MAX_SPRINT_NAME, is_date};
-use atm_common::{Error, Kind, Result, Task, Vocabulary};
+use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
@@ -99,21 +99,15 @@ fn sprint_overview(vocab: &Vocabulary, tasks: &[&Task], include_closed: bool) ->
 }
 
 /// Every sprint name in use: the sprints, and the sprints tasks in either file name or named.
-fn taken_names(document: &Value, archived: &[Value]) -> Vec<String> {
+fn taken_names(document: &ProjectRecord, archived: &[Task]) -> Vec<String> {
     let mut names: Vec<String> = document
-        .get("meta")
-        .and_then(|m| m.get("sprints"))
+        .setting("sprints")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|s| id_of(s).map(String::from))
         .collect();
-    let tasks = document["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .chain(archived);
-    for task in tasks.filter(|t| t.is_object()) {
+    for task in document.tasks().iter().chain(archived) {
         names.extend(task.get("sprint").and_then(Value::as_str).map(String::from));
         names.extend(
             task.get("sprint_history")
@@ -214,21 +208,18 @@ pub fn backlog_tasks(project: &Project, finished: bool) -> Result<(Vec<Task>, Vo
     Ok((tasks, vocab.clone()))
 }
 
-fn sprints_mut(document: &mut Value) -> &mut Vec<Value> {
-    if !document.get("meta").is_some_and(Value::is_object) {
-        document["meta"] = json!({});
-    }
-    let meta = &mut document["meta"];
+fn sprints_mut(document: &mut ProjectRecord) -> &mut Vec<Value> {
+    let meta = document.meta_mut();
     if !meta.get("sprints").is_some_and(Value::is_array) {
-        meta["sprints"] = json!([]);
+        meta.insert("sprints".into(), json!([]));
     }
-    meta["sprints"]
-        .as_array_mut()
+    meta.get_mut("sprints")
+        .and_then(Value::as_array_mut)
         .expect("made a list just above")
 }
 
 /// The position in `meta.sprints` of the sprint called `name`, or an error naming the sprints.
-fn stored_sprint(document: &Value, vocab: &Vocabulary, name: &str) -> Result<usize> {
+fn stored_sprint(document: &ProjectRecord, vocab: &Vocabulary, name: &str) -> Result<usize> {
     let Some(found) = vocab.find_sprint(Some(&json!(name))) else {
         let ids: Vec<String> = vocab.sprints.iter().map(sprint_id).collect();
         let known = if ids.is_empty() {
@@ -242,13 +233,14 @@ fn stored_sprint(document: &Value, vocab: &Vocabulary, name: &str) -> Result<usi
         )));
     };
     let id = sprint_id(found);
-    document["meta"]["sprints"]
-        .as_array()
+    document
+        .setting("sprints")
+        .and_then(Value::as_array)
         .and_then(|list| list.iter().position(|s| id_of(s) == Some(id.as_str())))
         .ok_or_else(|| not_found(format!("no sprint {}", repr_str(name))))
 }
 
-fn sprint_at(document: &mut Value, at: usize) -> &mut Map<String, Value> {
+fn sprint_at(document: &mut ProjectRecord, at: usize) -> &mut Map<String, Value> {
     let entry = &mut sprints_mut(document)[at];
     if !entry.is_object() {
         *entry = json!({});
@@ -318,10 +310,7 @@ pub fn add_sprint(
     let seed = project.var("ATM_SEED");
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
-        let archived = work.archive()?["tasks"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
+        let archived = work.archive()?.tasks().to_vec();
         let sprint_name = checked_name(
             &vocab,
             name,
@@ -395,13 +384,10 @@ pub struct SprintRename {
 }
 
 /// A task's sprint and its history entries named `from` take the name `to`; whether any did.
-fn rename_in_task(task: &mut Value, from: &str, to: &str) -> bool {
+fn rename_in_task(task: &mut Task, from: &str, to: &str) -> bool {
     let same = |v: &Value| {
         v.as_str()
             .is_some_and(|s| s.to_lowercase() == from.to_lowercase())
-    };
-    let Some(task) = task.as_object_mut() else {
-        return false;
     };
     let mut changed = false;
     if task.get("sprint").is_some_and(same) {
@@ -441,10 +427,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
                 repr_str(&from)
             )));
         }
-        let archived = work.archive()?["tasks"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
+        let archived = work.archive()?.tasks().to_vec();
         // Another sprint's name, or one tasks' histories keep from a sprint deleted since: their records would merge
         let same_sprint = |n: &str| n.to_lowercase() == from.to_lowercase();
         if let Some(taken) = taken_names(&work.document, &archived)
@@ -478,18 +461,13 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
                 reports += 1;
             }
         }
-        let archived = match work
+        let archived = work
             .archive()?
-            .get_mut("tasks")
-            .and_then(Value::as_array_mut)
-        {
-            Some(list) => list
-                .iter_mut()
-                .map(|t| rename_in_task(t, &from, &to))
-                .filter(|changed| *changed)
-                .count(),
-            None => 0,
-        };
+            .tasks_mut()
+            .iter_mut()
+            .map(|t| rename_in_task(t, &from, &to))
+            .filter(|changed| *changed)
+            .count();
         Vocabulary::of_document(&work.document)?;
         Ok(SprintRename {
             from: from.clone(),
@@ -544,14 +522,14 @@ pub fn start_sprint(project: &mut Project, name: &str) -> Result<Value> {
 }
 
 /// Whether the task is in the sprint (names compare case-insensitively).
-fn in_sprint(task: &Value, id: &str) -> bool {
+fn in_sprint(task: &Task, id: &str) -> bool {
     task.get("sprint")
         .and_then(Value::as_str)
         .is_some_and(|s| s.to_lowercase() == id.to_lowercase())
 }
 
 /// The task's history entries for the sprint.
-fn history_in<'t>(task: &'t Value, id: &str) -> Vec<&'t Map<String, Value>> {
+fn history_in<'t>(task: &'t Task, id: &str) -> Vec<&'t Map<String, Value>> {
     task.get("sprint_history")
         .and_then(Value::as_array)
         .into_iter()
@@ -566,7 +544,7 @@ fn history_in<'t>(task: &'t Value, id: &str) -> Vec<&'t Map<String, Value>> {
 }
 
 /// Whether the task joined the sprint after it started: its last history entry for it begins after the start (SR-2.5).
-fn added_mid_sprint(task: &Value, sprint: &Map<String, Value>) -> bool {
+fn added_mid_sprint(task: &Task, sprint: &Map<String, Value>) -> bool {
     let entries = history_in(task, &sprint_id(sprint));
     let start = sprint
         .get("start")
@@ -595,11 +573,11 @@ pub struct SprintClosure {
     pub was_active: bool,
 }
 
-fn task_ids_of(tasks: &[usize], document: &Value) -> Vec<String> {
+fn task_ids_of(tasks: &[usize], document: &ProjectRecord) -> Vec<String> {
     tasks
         .iter()
         .map(|i| {
-            document["tasks"][*i]
+            document.tasks()[*i]
                 .get("id")
                 .map(py_str)
                 .unwrap_or_default()
@@ -607,11 +585,10 @@ fn task_ids_of(tasks: &[usize], document: &Value) -> Vec<String> {
         .collect()
 }
 
-fn indices_in_sprint(document: &Value, id: &str) -> Vec<usize> {
-    document["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
+fn indices_in_sprint(document: &ProjectRecord, id: &str) -> Vec<usize> {
+    document
+        .tasks()
+        .iter()
         .enumerate()
         .filter(|(_, t)| in_sprint(t, id))
         .map(|(i, _)| i)
@@ -619,16 +596,14 @@ fn indices_in_sprint(document: &Value, id: &str) -> Vec<usize> {
 }
 
 fn move_task(
-    document: &mut Value,
+    document: &mut ProjectRecord,
     at: usize,
     target: Option<&str>,
     actor: Option<&str>,
     stamp: &str,
     always_touch: bool,
 ) -> bool {
-    let Some(task) = document["tasks"][at].as_object_mut() else {
-        return false;
-    };
+    let task = &mut document.tasks_mut()[at];
     let moved = set_sprint(task, target, stamp);
     if moved || always_touch {
         touch(task, actor, stamp);
@@ -657,7 +632,7 @@ pub fn close_sprint(
     let stamp = format_iso(when);
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
-        let archived = work.archive()?["tasks"].as_array().cloned().unwrap_or_default();
+        let archived = work.archive()?.tasks().to_vec();
         let at = stored_sprint(&work.document, &vocab, name)?;
         let sprint = sprint_at(&mut work.document, at).clone();
         let id = sprint_id(&sprint);
@@ -665,10 +640,10 @@ pub fn close_sprint(
             return Err(invalid(format!("the sprint {} is already closed", repr_str(&id))));
         }
         let document = &work.document;
-        let kind = |t: &Value| vocab.kind_of(t.get("status"));
+        let kind = |t: &Task| vocab.kind_of(t.get("status"));
         let own = indices_in_sprint(document, &id);
-        let own_archived: Vec<&Value> = archived.iter().filter(|t| in_sprint(t, &id)).collect();
-        let task = |i: &usize| &document["tasks"][*i];
+        let own_archived: Vec<&Task> = archived.iter().filter(|t| in_sprint(t, &id)).collect();
+        let task = |i: &usize| &document.tasks()[*i];
         let claimed: Vec<usize> = own
             .iter()
             .copied()
@@ -762,10 +737,9 @@ pub fn close_sprint(
             move_task(&mut work.document, *i, target.as_deref(), actor.as_deref(), &stamp, true);
         }
         for i in &pending {
-            if let Some(task) = work.document["tasks"][*i].as_object_mut() {
-                task.insert("sprint_review".into(), json!("reviewed"));
-                touch(task, actor.as_deref(), &stamp);
-            }
+            let task = &mut work.tasks()[*i];
+            task.insert("sprint_review".into(), json!("reviewed"));
+            touch(task, actor.as_deref(), &stamp);
         }
         // The new sprint, if any, came after the closing one: its position didn't change
         let stored = sprint_at(&mut work.document, at);
@@ -810,14 +784,14 @@ pub fn delete_sprint(
     let stamp = format_iso(when);
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
-        let archived = work.archive()?["tasks"].as_array().cloned().unwrap_or_default();
+        let archived = work.archive()?.tasks().to_vec();
         let at = stored_sprint(&work.document, &vocab, name)?;
         let sprint = sprint_at(&mut work.document, at).clone();
         let id = sprint_id(&sprint);
         let state = sprint.get("state").and_then(Value::as_str).unwrap_or("planned").to_string();
         let document = &work.document;
-        let kind = |t: &Value| vocab.kind_of(t.get("status"));
-        let task = |i: &usize| &document["tasks"][*i];
+        let kind = |t: &Task| vocab.kind_of(t.get("status"));
+        let task = |i: &usize| &document.tasks()[*i];
         let own = indices_in_sprint(document, &id);
         let claimed: Vec<usize> = own
             .iter()
@@ -837,11 +811,11 @@ pub fn delete_sprint(
         // Its history: tasks that finished in it (archived ones too), or were in it and moved on
         let mut history: Vec<String> =
             task_ids_of(&own.iter().copied().filter(|i| !unfinished.contains(i)).collect::<Vec<_>>(), document);
-        let id_text = |t: &Value| t.get("id").map_or_else(|| "None".into(), py_str);
-        history.extend(archived.iter().filter(|t| t.is_object() && in_sprint(t, &id)).map(id_text));
-        let all = document["tasks"].as_array().into_iter().flatten().chain(&archived);
+        let id_text = |t: &Task| t.get("id").map_or_else(|| "None".into(), py_str);
+        history.extend(archived.iter().filter(|t| in_sprint(t, &id)).map(id_text));
+        let all = document.tasks().iter().chain(&archived);
         history.extend(
-            all.filter(|t| t.is_object() && !in_sprint(t, &id) && !history_in(t, &id).is_empty())
+            all.filter(|t| !in_sprint(t, &id) && !history_in(t, &id).is_empty())
                 .map(id_text),
         );
         if !history.is_empty() && state == "closed" {
@@ -916,14 +890,10 @@ fn move_target(vocab: &Vocabulary, task: &Task, to: &str) -> Result<Option<Strin
 
 /// Whether `task` is being worked on: in progress in this copy, or with a live claim in the claims store, which every
 /// worktree of the clone shares (ATM-668, audit L8: a task claimed in another worktree is still to do here).
-fn worked_on(
-    task: &Value,
-    kind: Option<Kind>,
-    claims_store: &Map<String, Value>,
-    now: i64,
-) -> bool {
+fn worked_on(task: &Task, kind: Option<Kind>, claims_store: &Map<String, Value>, now: i64) -> bool {
     kind == Some(Kind::Active)
-        || id_of(task)
+        || task
+            .id()
             .and_then(|id| claims_store.get("claims")?.get(id))
             .is_some_and(|claim| crate::leases::holder(claim, now).is_some())
 }
@@ -942,12 +912,9 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
         let mut plans: Vec<(usize, Option<String>)> = Vec::new();
         for task_id in ids {
             let at = crate::lookup::task_at(work, task_id)?;
-            let task = work.document["tasks"][at]
-                .as_object()
-                .cloned()
-                .unwrap_or_default();
+            let task = work.document.tasks()[at].clone();
             let kind = vocab.kind_of(task.get("status"));
-            if worked_on(&Value::Object(task.clone()), kind, &work.claims_store, now) {
+            if worked_on(&task, kind, &work.claims_store, now) {
                 return Err(invalid(format!(
                     "{task_id} is in progress (claimed): it stays where the work is happening"
                 )));
@@ -963,7 +930,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
         Ok(plans
             .into_iter()
             .map(|(at, target)| {
-                let before = work.document["tasks"][at]
+                let before = work.document.tasks()[at]
                     .get("sprint")
                     .cloned()
                     .unwrap_or(Value::Null);
@@ -975,7 +942,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
                     &stamp,
                     false,
                 );
-                let id = work.document["tasks"][at]
+                let id = work.document.tasks()[at]
                     .get("id")
                     .cloned()
                     .unwrap_or(Value::Null);

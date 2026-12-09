@@ -351,7 +351,7 @@ fn details(task_ids: &[String], ctx: Context, cwd: &Path) -> Result<()> {
                 if v.archived {
                     task.insert("archived".into(), Value::Bool(true));
                 }
-                Value::Object(task)
+                task.into_value()
             })
             .collect();
         print_json(&Value::Array(tasks));
@@ -479,7 +479,7 @@ fn heading(view: &TaskView, palette: &crate::output::Palette) -> Vec<String> {
             &format!(
                 "{}  {}",
                 // Its key (`~` while provisional) with task keys, else its ID (ADR-007 §1)
-                atm_common::keys::label_of(&Value::Object(task.clone())),
+                atm_common::keys::label_of(&task.to_value()),
                 task.get("name").map_or_else(String::new, py_str)
             ),
         ),

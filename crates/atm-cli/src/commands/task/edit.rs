@@ -8,7 +8,6 @@ use atm_lib::Project;
 use atm_lib::actor::agent_identity;
 use atm_lib::edit::{TaskEdit, edit_existing_task};
 use clap::Args;
-use serde_json::Value;
 
 use super::add::suggestion_line;
 use crate::commands::{Context, print_json};
@@ -146,7 +145,7 @@ pub fn edit(args: EditArgs, ctx: Context, cwd: &Path) -> Result<()> {
     }
     let edited = edit_existing_task(&mut project, &stored, &change)?;
     if ctx.json {
-        print_json(&Value::Object(edited.task));
+        print_json(&edited.task.into_value());
         return Ok(());
     }
     let id = py_str(&edited.task["id"]);

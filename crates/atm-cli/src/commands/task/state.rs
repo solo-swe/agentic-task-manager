@@ -217,7 +217,7 @@ pub fn report(command: Command, result: &StatusChange, ctx: Context, cwd: &Path)
         if let Some(stranded) = &result.stranded {
             out.insert("hint".into(), json!(stranded));
         }
-        print_json(&Value::Object(out));
+        print_json(&out.into_value());
         return;
     }
     let text = |v: Option<&Value>| atm_common::py::py_str_opt(v);

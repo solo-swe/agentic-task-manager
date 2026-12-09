@@ -317,6 +317,7 @@ version = "0.48.0"
 dependencies = [
  "dirs",
  "jiff",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "uuid",

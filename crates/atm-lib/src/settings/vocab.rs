@@ -1,7 +1,7 @@
 //! A vocabulary entry renamed (T-500): a status, type or priority gets a new ID or label, and every task using it
 //! follows, in both files.
 
-use atm_common::{Error, Result};
+use atm_common::{Error, Result, Task};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
@@ -57,10 +57,10 @@ pub struct RenamedTerm {
 }
 
 /// The tasks in `list` whose `field` is `from` get `to`; how many.
-fn rename_field(list: Option<&mut Vec<Value>>, field: &str, from: &str, to: &str) -> usize {
+fn rename_field(list: &mut [Task], field: &str, from: &str, to: &str) -> usize {
     let mut n = 0;
-    for task in list.into_iter().flatten().filter_map(Value::as_object_mut) {
-        if task.get(field).and_then(Value::as_str) == Some(from) {
+    for task in list {
+        if task.text(field) == Some(from) {
             task.insert(field.into(), json!(to));
             n += 1;
         }

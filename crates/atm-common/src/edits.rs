@@ -296,10 +296,7 @@ mod tests {
     use super::*;
 
     fn task(v: Value) -> Task {
-        match v {
-            Value::Object(m) => m,
-            other => panic!("not a task: {other}"),
-        }
+        Task::from_value(v).expect("a task")
     }
 
     #[test]
@@ -343,7 +340,7 @@ mod tests {
         back_to_todo(&mut t, &vocab, Some("bob"), now, true);
         // The attempt is kept, so its work still counts (ATM-721)
         assert_eq!(
-            Value::Object(t.clone()),
+            t.to_value(),
             json!({"id": "T-1", "status": "todo", "commit": "abc",
                    "attempts": [{"from": start, "to": now, "by": "a"}],
                    "updated_at": now, "updated_by": "bob"})

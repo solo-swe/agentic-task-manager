@@ -35,7 +35,7 @@ fn no_live_claim(task_id: &str, gone: bool) -> Error {
     Error::Conflict(format!("{task_id} has no live claim{why}"))
 }
 
-fn renew(claim: &mut Value, document: &Value, now: i64) {
+fn renew(claim: &mut Value, document: &atm_common::ProjectRecord, now: i64) {
     claim["lease_expires_at"] = json!(lease_until(document, now));
     claim["renewed_at"] = json!(format_iso(now));
 }

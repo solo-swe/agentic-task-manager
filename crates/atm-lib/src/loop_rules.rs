@@ -9,7 +9,7 @@ use atm_common::keys::task_order;
 use atm_common::py::repr_str;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::time::parse_iso;
-use atm_common::{Error, Kind, Result, Task, Vocabulary};
+use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::{Map, Value};
 
 /// How long a claim lasts without a renewal, in minutes (`meta.lease_minutes` sets a project's own): two hours
@@ -18,8 +18,8 @@ pub const DEFAULT_LEASE_MINUTES: f64 = 120.0;
 
 /// The project's lease length in minutes: `meta.lease_minutes` when it is a positive number (or a text of one).
 #[must_use]
-pub fn lease_minutes(document: &Value) -> f64 {
-    let given = document.get("meta").and_then(|m| m.get("lease_minutes"));
+pub fn lease_minutes(document: &ProjectRecord) -> f64 {
+    let given = document.setting("lease_minutes");
     let minutes = match given {
         None => Some(DEFAULT_LEASE_MINUTES),
         Some(Value::Number(n)) => n.as_f64(),
@@ -212,7 +212,7 @@ fn select<'t>(
 
 /// Whether a task back from review may go to `agent` at `now`: always to the agent that worked on it; to others once
 /// one lease length has passed since the review ended (SR-3.9).
-fn offered_to(document: &Value, task: &Task, agent: Option<&str>, now: i64) -> bool {
+fn offered_to(document: &ProjectRecord, task: &Task, agent: Option<&str>, now: i64) -> bool {
     let Some(agent) = agent.filter(|a| !a.is_empty()) else {
         return true;
     };
@@ -274,7 +274,7 @@ fn waiting_elsewhere<'s>(
 #[allow(clippy::too_many_arguments)] // reason: the loop's inputs, as the Python atm's loop_order takes them
 pub fn loop_order<'t>(
     vocab: &Vocabulary,
-    document: &Value,
+    document: &ProjectRecord,
     tasks: &[&'t Task],
     store: &Map<String, Value>,
     here: Option<&str>,
@@ -369,7 +369,7 @@ pub fn loop_order<'t>(
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // reason: the loop's inputs and each reason it gives, as the Python atm's next_task has them
 pub fn next_task<'t>(
     vocab: &Vocabulary,
-    document: &Value,
+    document: &ProjectRecord,
     tasks: &[&'t Task],
     store: &Map<String, Value>,
     here: Option<&str>,

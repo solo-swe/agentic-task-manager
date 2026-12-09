@@ -14,10 +14,10 @@ pub(super) fn task(id: &str, fields: &Value) -> Value {
 
 /// [`task`] as the object the checks take
 pub(super) fn task_object(id: &str, fields: &Value) -> Task {
-    task(id, fields).as_object().unwrap().clone()
+    Task::from_value(task(id, fields)).unwrap()
 }
 
 /// The vocabularies of a project with this `meta`
 pub(super) fn vocabulary(meta: &Value) -> Vocabulary {
-    Vocabulary::of_document(&json!({"meta": meta, "tasks": []})).unwrap()
+    Vocabulary::of_stored(&json!({"meta": meta, "tasks": []})).unwrap()
 }

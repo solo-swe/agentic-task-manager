@@ -126,7 +126,7 @@ fn with_planned<T>(
     let phased = vocab.sprints.is_empty()
         && (store
             .document()?
-            .get("meta")
+            .stored_meta()
             .and_then(|m| m.get("phases"))
             .is_some_and(truthy)
             || working
@@ -137,13 +137,10 @@ fn with_planned<T>(
         return Ok(f(vocab, &working, &archived, false));
     }
     let mut document = json!({
-        "meta": store.document()?.get("meta").cloned().unwrap_or_else(|| json!({})),
-        "tasks": working.iter().map(|t| Value::Object((*t).clone())).collect::<Vec<_>>(),
+        "meta": store.document()?.stored_meta().cloned().unwrap_or_else(|| json!({})),
+        "tasks": working.iter().map(|t| t.to_value()).collect::<Vec<_>>(),
     });
-    let mut archive: Vec<Value> = archived
-        .iter()
-        .map(|t| Value::Object((*t).clone()))
-        .collect();
+    let mut archive: Vec<Value> = archived.iter().map(|t| t.to_value()).collect();
     atm_db::jsongit::migrate::phases_to_sprints(
         &mut document,
         &mut archive,
@@ -152,7 +149,9 @@ fn with_planned<T>(
     );
     let (migrated, _, _) = Vocabulary::tolerant(document.get("meta"));
     let as_tasks = |list: &[Value]| -> Vec<Task> {
-        list.iter().filter_map(|t| t.as_object().cloned()).collect()
+        list.iter()
+            .filter_map(|t| Task::from_value(t.clone()))
+            .collect()
     };
     let working = as_tasks(document["tasks"].as_array().map_or(&[][..], Vec::as_slice));
     let archived = as_tasks(&archive);

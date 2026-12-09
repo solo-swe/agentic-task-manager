@@ -9,8 +9,8 @@ fn at(minutes: i64) -> String {
     atm_common::time::format_iso(parse_iso("2026-05-01T08:00:00Z").unwrap() + minutes * 60)
 }
 
-fn task(v: &Value) -> Map<String, Value> {
-    v.as_object().unwrap().clone()
+fn task(v: &Value) -> atm_common::Task {
+    atm_common::Task::from_value(v.clone()).unwrap()
 }
 
 /// A stretch of work: from, to (minutes from 08:00) and who

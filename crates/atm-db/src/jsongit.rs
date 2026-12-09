@@ -19,7 +19,7 @@ use atm_common::PathText;
 
 use atm_common::home::write_text_atomic;
 use atm_common::py::to_json;
-use atm_common::{Error, Result, Task, Vocabulary};
+use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::Value;
 
 use crate::git::checked_out_branch;
@@ -106,11 +106,14 @@ impl JsonGitStore {
     /// `tasks.json`, written only when its text changed: a change that changed nothing (`loop next`, a heartbeat)
     /// leaves the file and its time alone, so open dashboards don't reload for nothing. The same data in another
     /// layout (a file edited by hand) is unchanged too.
-    fn write_tasks(&self, document: &Value) -> Result<()> {
-        let text = to_json(document) + "\n";
+    fn write_tasks(&self, record: &ProjectRecord) -> Result<()> {
+        let text = to_json(record) + "\n";
         let stored = std::fs::read_to_string(&self.paths.tasks).unwrap_or_default();
-        let same =
-            stored == text || serde_json::from_str::<Value>(&stored).is_ok_and(|s| &s == document);
+        let same = stored == text
+            || serde_json::from_str::<Value>(&stored)
+                .ok()
+                .and_then(ProjectRecord::from_value)
+                .is_some_and(|s| &s == record);
         if same {
             return Ok(());
         }
@@ -118,7 +121,7 @@ impl JsonGitStore {
             .map_err(|e| Error::failed(format!("{}: {e}", self.paths.tasks.shown())))
     }
 
-    fn write_archive(&self, archive: &Value) -> Result<()> {
+    fn write_archive(&self, archive: &ProjectRecord) -> Result<()> {
         let file = self.paths.archive();
         write_text_atomic(&file, &(to_json(archive) + "\n"))
             .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
@@ -241,7 +244,7 @@ impl Store for JsonGitStore {
         Some(&self.paths.root)
     }
 
-    fn document(&self) -> Result<&Value> {
+    fn document(&self) -> Result<&ProjectRecord> {
         Ok(&self.loaded()?.document)
     }
 

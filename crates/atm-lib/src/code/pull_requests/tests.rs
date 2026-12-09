@@ -128,7 +128,8 @@ fn a_merge_releases_the_planned_releases_it_completes_when_their_last_task_was_m
     let merged = record_merge(&mut p, 7, Some("2026-05-02T00:00:00Z")).unwrap();
     assert_eq!(merged["released"], json!(["1.0"]));
     assert_eq!(merged["pending"], json!({"2.0": ["T-5"]}));
-    let releases = &p.store().document().unwrap()["meta"]["releases"];
+    let stored = p.store().document().unwrap().to_value();
+    let releases = &stored["meta"]["releases"];
     assert_eq!(
         releases[0],
         json!({"id": "1.0", "state": "released", "pr": {"number": 7, "url": URL}, "released_at": "2026-05-03T00:00:00Z"})
@@ -145,7 +146,7 @@ fn a_release_completed_by_a_pr_without_an_address_records_only_its_number() {
     );
     record_merge(&mut p, 7, Some("2026-05-02T00:00:00Z")).unwrap();
     assert_eq!(
-        p.store().document().unwrap()["meta"]["releases"][0],
+        p.store().document().unwrap().to_value()["meta"]["releases"][0],
         json!({"id": "1.0", "state": "released", "pr": {"number": 7}, "released_at": "2026-05-02T00:00:00Z"})
     );
 }

@@ -16,7 +16,7 @@ fn tasks_of(tasks: &Value) -> Vec<Task> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| t.as_object().unwrap().clone())
+        .map(|t| atm_common::Task::from_value(t.clone()).unwrap())
         .collect()
 }
 

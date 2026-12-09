@@ -18,7 +18,7 @@ use atm_common::archive::archivable_by;
 use atm_common::keys::{keys_format, next_task_number};
 use atm_common::py::py_str;
 use atm_common::time::{format_iso, parse_iso};
-use atm_common::{Error, Result, Task, Vocabulary};
+use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
 use serde_json::{Value, json};
 
@@ -52,29 +52,18 @@ pub struct ArchiveRequest {
     pub dry_run: bool,
 }
 
-fn tasks_of(document: &Value) -> impl Iterator<Item = &Task> {
-    document["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_object)
+fn tasks_of(document: &ProjectRecord) -> impl Iterator<Item = &Task> {
+    document.tasks().iter()
 }
 
-fn id_of(task: &Value) -> Value {
+fn id_of(task: &Task) -> Value {
     task.get("id").cloned().unwrap_or(Value::Null)
 }
 
 /// Tasks in both files keep their `tasks.json` copy (see the module's documentation). The dropped IDs.
-fn drop_duplicates(document: &Value, archive: &mut Value) -> Vec<Value> {
-    let ids: Vec<Value> = document["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(id_of)
-        .collect();
-    let Some(archived) = archive["tasks"].as_array_mut() else {
-        return Vec::new();
-    };
+fn drop_duplicates(document: &ProjectRecord, archive: &mut ProjectRecord) -> Vec<Value> {
+    let ids: Vec<Value> = document.tasks().iter().map(id_of).collect();
+    let archived = archive.tasks_mut();
     let dropped: Vec<Value> = archived
         .iter()
         .map(id_of)
@@ -101,17 +90,17 @@ fn parse_before(before: Option<&str>) -> Result<Option<i64>> {
 
 /// What an archive at `now` would do: (moving, dropped, kept). Drops the archive's duplicates.
 fn plan_archive(
-    document: &Value,
-    archive: &mut Value,
+    document: &ProjectRecord,
+    archive: &mut ProjectRecord,
     request: &ArchiveRequest,
     before: Option<i64>,
     now: i64,
-) -> Result<(Vec<Value>, Vec<Value>, Vec<Value>)> {
+) -> Result<(Vec<Task>, Vec<Value>, Vec<Value>)> {
     let vocab = Vocabulary::of_document(document)?;
     let dropped = drop_duplicates(document, archive);
-    let mut moving: Vec<Value> = archivable_by(document, &vocab, before, request.keep_days, now)
+    let mut moving: Vec<Task> = archivable_by(document, &vocab, before, request.keep_days, now)
         .into_iter()
-        .map(|t| Value::Object(t.clone()))
+        .cloned()
         .collect();
     let mut names = None;
     if !request.sprints.is_empty() {
@@ -149,35 +138,33 @@ fn plan_archive(
 /// ID or number past every archived one (DM-2.3; with task keys, numbers, ADR-007 §1) and the archive's count.
 fn write_archive(
     work: &mut ChangeData,
-    mut archive: Value,
-    moving: Vec<Value>,
+    mut archive: ProjectRecord,
+    moving: Vec<Task>,
     now: i64,
 ) -> Result<()> {
     let ids: Vec<Value> = moving.iter().map(id_of).collect();
     work.moving_into_archive();
-    if !work.document.get("meta").is_some_and(Value::is_object) {
-        work.document["meta"] = json!({});
-    }
     if keys_format(&work.document) {
-        let archived: Vec<Task> = tasks_of(&archive).cloned().collect();
-        let next = next_task_number(&work.document, &archived)?;
-        work.document["meta"]["next_number"] = json!(next);
+        let next = next_task_number(&work.document, archive.tasks())?;
+        work.document
+            .meta_mut()
+            .insert("next_number".into(), json!(next));
     } else {
         let next = next_free_number(&work.document);
-        work.document["meta"]["next_id"] = json!(next);
+        work.document
+            .meta_mut()
+            .insert("next_id".into(), json!(next));
     }
-    if !archive.get("meta").is_some_and(Value::is_object) {
-        archive["meta"] = json!({});
-    }
-    archive["meta"]["archived_at"] = json!(format_iso(now));
-    let list = archive["tasks"]
-        .as_array_mut()
-        .ok_or_else(|| Error::failed("the archive's tasks aren't a list"))?;
-    list.extend(moving);
-    let count = list.len();
+    archive
+        .meta_mut()
+        .insert("archived_at".into(), json!(format_iso(now)));
+    archive.tasks_mut().extend(moving);
+    let count = archive.tasks().len();
     work.tasks().retain(|t| !ids.contains(&id_of(t)));
     // The dashboard shows the count without loading the archive (dashboard D-5.4)
-    work.document["meta"]["archived"] = json!(count);
+    work.document
+        .meta_mut()
+        .insert("archived".into(), json!(count));
     *work.archive()? = archive;
     Ok(())
 }
@@ -194,19 +181,10 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
     if request.dry_run {
         // Nothing changes: worked out on copies of what the store reads
         let store = project.store();
-        let tasks: Vec<Value> = store
-            .list_tasks()?
-            .into_iter()
-            .map(|t| Value::Object(t.clone()))
-            .collect();
-        let document = json!({"meta": store.document()?.get("meta"), "tasks": tasks});
-        let archived: Vec<Value> = store
-            .list_archived()?
-            .into_iter()
-            .map(|t| Value::Object(t.clone()))
-            .collect();
-        let mut archive = json!({"meta": {}, "tasks": archived});
-        let (moving, dropped, kept) = plan_archive(&document, &mut archive, request, before, now)?;
+        let archived: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
+        let mut archive = ProjectRecord::of(serde_json::Map::new(), archived);
+        let (moving, dropped, kept) =
+            plan_archive(store.document()?, &mut archive, request, before, now)?;
         return Ok(ArchiveReport {
             moved: moving.iter().map(id_of).collect(),
             duplicates_dropped: dropped,

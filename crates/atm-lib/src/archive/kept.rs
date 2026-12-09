@@ -7,13 +7,13 @@ use atm_common::archive::{
 };
 use atm_common::py::{py_str, py_str_opt};
 use atm_common::time::format_iso;
-use atm_common::{Kind, Vocabulary};
+use atm_common::{Kind, ProjectRecord, Task, Vocabulary};
 use serde_json::{Value, json};
 
 use super::{id_of, tasks_of};
 
 /// A number of days as Python prints it: `--keep-days 3` is a float (`3.0`), `meta.archive.keep_days` as written.
-pub(super) fn days_text(document: &Value, keep: Option<f64>) -> String {
+pub(super) fn days_text(document: &ProjectRecord, keep: Option<f64>) -> String {
     if let Some(keep) = keep {
         return if keep.fract() == 0.0 {
             format!("{keep:.1}")
@@ -22,8 +22,7 @@ pub(super) fn days_text(document: &Value, keep: Option<f64>) -> String {
         };
     }
     let given = document
-        .get("meta")
-        .and_then(|m| m.get("archive"))
+        .setting("archive")
         .and_then(|a| a.get("keep_days"))
         .filter(|d| d.as_f64().is_some_and(|n| n >= 0.0));
     given.map_or_else(
@@ -39,9 +38,9 @@ pub(super) fn days_text(document: &Value, keep: Option<f64>) -> String {
 /// open PR, waiting for its sprint's review (ATM-668), finished in the last keep days, not before `--before`, not in
 /// the `--sprint` chosen. `[{id, reason}]`, in file order.
 pub(super) fn kept_finished(
-    document: &Value,
+    document: &ProjectRecord,
     vocab: &Vocabulary,
-    moving: &[Value],
+    moving: &[Task],
     before: Option<i64>,
     keep: Option<f64>,
     sprints: Option<&HashSet<String>>,

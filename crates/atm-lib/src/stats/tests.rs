@@ -12,7 +12,7 @@ fn at(minutes: i64) -> String {
 }
 
 fn task(v: &Value) -> atm_common::Task {
-    v.as_object().unwrap().clone()
+    Task::from_value(v.clone()).unwrap()
 }
 
 fn project(meta: &Value, tasks: &[Value], archive: &[Value]) -> Project {

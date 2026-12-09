@@ -91,7 +91,8 @@ fn holder_then(
         let commit = atm_vcs::Rev::object_id(commit).ok()?;
         let (_, blob) = vcs.blob_in(&commit, &tasks)?;
         let blob = atm_vcs::Rev::object_id(&blob).ok()?;
-        let document: Value = serde_json::from_slice(&vcs.blob_bytes(&blob).ok()?).ok()?;
+        let stored: Value = serde_json::from_slice(&vcs.blob_bytes(&blob).ok()?).ok()?;
+        let document = atm_common::ProjectRecord::from_value(stored)?;
         let found = keys::resolve::<Task>(&document, &[], key).ok()?;
         found.task.get("id")?.as_str().map(str::to_string)
     })

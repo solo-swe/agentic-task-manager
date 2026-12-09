@@ -107,25 +107,31 @@ fn the_days_kept_are_the_projects_or_those_asked_for() {
 
 #[test]
 fn the_days_kept_are_written_as_python_writes_them() {
-    let none = json!({"meta": {}});
-    assert_eq!(days_text(&none, Some(3.0)), "3.0");
-    assert_eq!(days_text(&none, Some(2.5)), "2.5");
+    let days = |stored: Value, keep: Option<f64>| {
+        days_text(
+            &atm_common::ProjectRecord::from_value(stored).unwrap(),
+            keep,
+        )
+    };
+    let none = || json!({"meta": {}});
+    assert_eq!(days(none(), Some(3.0)), "3.0");
+    assert_eq!(days(none(), Some(2.5)), "2.5");
     assert_eq!(
-        days_text(&json!({"meta": {"archive": {"keep_days": 7}}}), None),
+        days(json!({"meta": {"archive": {"keep_days": 7}}}), None),
         "7"
     );
     assert_eq!(
-        days_text(&json!({"meta": {"archive": {"keep_days": 1.5}}}), None),
+        days(json!({"meta": {"archive": {"keep_days": 1.5}}}), None),
         "1.5"
     );
     // The default, and a negative or missing setting: the default
-    assert_eq!(days_text(&none, None), "14");
+    assert_eq!(days(none(), None), "14");
     assert_eq!(
-        days_text(&json!({"meta": {"archive": {"keep_days": -1}}}), None),
+        days(json!({"meta": {"archive": {"keep_days": -1}}}), None),
         "14"
     );
     assert_eq!(
-        days_text(&json!({"meta": {"archive": {"keep_days": "7"}}}), None),
+        days(json!({"meta": {"archive": {"keep_days": "7"}}}), None),
         "14"
     );
 }

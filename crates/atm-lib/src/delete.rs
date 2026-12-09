@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use atm_common::ids::task_key;
 use atm_common::time::format_iso;
-use atm_common::{Error, Kind, Result, Vocabulary};
+use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
 use serde_json::{Value, json};
 
@@ -57,11 +57,8 @@ fn waits_for(task: &Value, id: &str) -> bool {
 }
 
 /// A task's key, from the document's `meta.key` and its number; its ID without them.
-fn key_of(document: &Value, task: &Value) -> String {
-    let prefix = document
-        .get("meta")
-        .and_then(|m| m.get("key"))
-        .and_then(Value::as_str);
+fn key_of(document: &ProjectRecord, task: &Value) -> String {
+    let prefix = document.key();
     match (prefix, task.get("number").and_then(Value::as_u64)) {
         (Some(prefix), Some(n)) => task_key(prefix, n),
         _ => task
@@ -93,8 +90,8 @@ pub fn delete_tasks(project: &mut Project, ids: &[String], force: bool) -> Resul
     let now = project.now();
     project.change(|work: &mut ChangeData| {
         let archive = work.archive()?.clone();
-        let live: Vec<Value> = work.tasks().clone();
-        let archived: Vec<Value> = archive["tasks"].as_array().cloned().unwrap_or_default();
+        let live: Vec<Value> = work.tasks().iter().map(Task::to_value).collect();
+        let archived: Vec<Value> = archive.tasks().iter().map(Task::to_value).collect();
         let found = ProjectTasks {
             live: &live,
             archived: &archived,
@@ -134,8 +131,7 @@ fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, 
     let own_id = project
         .store()
         .document()?
-        .get("meta")
-        .and_then(|m| m.get("id"))
+        .setting("id")
         .and_then(Value::as_str)
         .map(String::from);
     let Some(own_id) = own_id else {
@@ -153,7 +149,7 @@ fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, 
             .into_iter()
             .chain(other.store().list_archived().unwrap_or_default());
         for task in tasks {
-            let task = Value::Object(task.clone());
+            let task = task.to_value();
             for id in ids {
                 if waits_for(&task, &format!("{own_id}:{id}")) {
                     found.push((id.clone(), key_of(document, &task)));
@@ -248,18 +244,12 @@ fn bury(work: &mut ChangeData, gone: &[(Value, String, bool)], by: &str, now: i6
         .iter()
         .map(|(t, _, _)| t.get("id").cloned().unwrap_or(Value::Null))
         .collect();
-    let without = |t: &Value| !gone_ids.contains(&t.get("id").cloned().unwrap_or(Value::Null));
+    let without = |t: &Task| !gone_ids.contains(&t.get("id").cloned().unwrap_or(Value::Null));
     work.tasks().retain(without);
     if gone.iter().any(|(_, _, archived)| *archived) {
-        let archive = work.archive()?;
-        if let Some(list) = archive["tasks"].as_array_mut() {
-            list.retain(without);
-        }
+        work.archive()?.tasks_mut().retain(without);
     }
-    let mut meta = work.document["meta"]
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+    let mut meta = work.document.meta().cloned().unwrap_or_default();
     let highest = gone
         .iter()
         .filter_map(|(t, _, _)| t.get("number").and_then(Value::as_u64))
@@ -285,7 +275,7 @@ fn bury(work: &mut ChangeData, gone: &[(Value, String, bool)], by: &str, now: i6
         })
     }));
     meta.insert("deleted".into(), Value::Array(deleted));
-    work.document["meta"] = Value::Object(meta);
+    work.document.set_meta(meta);
     Ok(())
 }
 

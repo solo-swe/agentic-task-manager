@@ -34,7 +34,7 @@ use atm_common::vocabulary::Kind;
 use atm_common::{Error, Result};
 use atm_db::working::ChangeData;
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::project::Project;
 
@@ -348,12 +348,7 @@ pub fn project_name(project: &Project) -> Result<String> {
     let document = project.store().document()?;
     atm_common::keys::project_key(document)
         .filter(|k| !k.is_empty())
-        .or_else(|| {
-            document
-                .get("meta")
-                .and_then(|m| m.get("id"))
-                .and_then(Value::as_str)
-        })
+        .or_else(|| document.setting("id").and_then(Value::as_str))
         .map(String::from)
         .ok_or_else(|| Error::Invalid("this project has no key or ID to name it by".into()))
 }
@@ -671,12 +666,8 @@ pub fn inject(
         item["decided_by"] = json!(by);
         item["updated_at"] = json!(now);
         let item = item.clone();
-        for task in work.tasks().iter_mut().filter_map(Value::as_object_mut) {
-            if task
-                .get("id")
-                .and_then(Value::as_str)
-                .is_some_and(|t| ids.iter().any(|i| i == t))
-            {
+        for task in work.tasks().iter_mut() {
+            if task.id().is_some_and(|t| ids.iter().any(|i| i == t)) {
                 add_from(task, &item_name);
             }
         }
@@ -685,7 +676,7 @@ pub fn inject(
     named(project, item)
 }
 
-fn add_from(task: &mut Map<String, Value>, item: &str) {
+fn add_from(task: &mut Task, item: &str) {
     let from = task.entry("from").or_insert_with(|| json!([]));
     if !from.is_array() {
         *from = json!([]);
@@ -931,8 +922,7 @@ pub fn asked_of(project: &Project) -> Result<Vec<Value>> {
                 return Vec::new();
             };
             let id = document
-                .get("meta")
-                .and_then(|m| m.get("id"))
+                .setting("id")
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned();

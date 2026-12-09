@@ -10,9 +10,12 @@ fn object(v: Value) -> Map<String, Value> {
     }
 }
 
-fn list(v: Value) -> Vec<Map<String, Value>> {
+fn list(v: Value) -> Vec<atm_common::Task> {
     match v {
-        Value::Array(items) => items.into_iter().map(object).collect(),
+        Value::Array(items) => items
+            .into_iter()
+            .map(|item| atm_common::Task::from(object(item)))
+            .collect(),
         other => panic!("not a list: {other}"),
     }
 }
@@ -69,7 +72,7 @@ fn a_task_is_deleted_and_leaves_a_tombstone_its_number_kept_used() {
         json!([{"id": "u5", "key": "ATM-5", "name": "task 5", "archived": false}])
     );
     assert_eq!(ids(&p), ["u1"]);
-    let document = p.store().document().unwrap();
+    let document = p.store().document().unwrap().to_value();
     let tombstone = &document["meta"]["deleted"][0];
     assert_eq!(
         (&tombstone["id"], &tombstone["key"], &tombstone["by"]),
@@ -93,7 +96,7 @@ fn an_archived_task_and_several_at_once() {
     assert_eq!(ids(&p), ["u1"]);
     assert_eq!(p.store().list_archived().unwrap().len(), 0);
     assert_eq!(
-        p.store().document().unwrap()["meta"]["deleted"]
+        p.store().document().unwrap().to_value()["meta"]["deleted"]
             .as_array()
             .unwrap()
             .len(),

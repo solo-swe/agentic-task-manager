@@ -124,7 +124,7 @@ fn read_entries(path: &str, cwd: &Path) -> Result<Vec<Task>> {
         Value::Array(items) => items
             .into_iter()
             .map(|e| match e {
-                Value::Object(task) => Ok(task),
+                Value::Object(task) => Ok(Task::from(task)),
                 _ => Err(refused()),
             })
             .collect(),
@@ -155,7 +155,7 @@ fn entry(args: AddArgs, description: Option<String>) -> Task {
     fields.insert("review".into(), json!(args.review));
     fields.insert("with".into(), json!(args.with_user));
     fields.insert("related".into(), list(args.related));
-    fields
+    Task::from(fields)
 }
 
 /// Run `atm task add` in `cwd`.
@@ -197,7 +197,7 @@ pub fn add(args: AddArgs, ctx: Context, cwd: &Path) -> Result<()> {
     let added = add_new_tasks(&mut project, &entries)?;
     if ctx.json {
         print_json(&Value::Array(
-            added.tasks.into_iter().map(Value::Object).collect(),
+            added.tasks.into_iter().map(Task::into_value).collect(),
         ));
         return Ok(());
     }

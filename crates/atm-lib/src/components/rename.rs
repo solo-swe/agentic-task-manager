@@ -2,7 +2,7 @@
 
 use atm_common::ids::valid_short_id;
 use atm_common::py::repr_str;
-use atm_common::{Result, Vocabulary};
+use atm_common::{Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
 use serde_json::{Value, json};
 
@@ -23,9 +23,9 @@ pub struct RenamedComponent {
 }
 
 /// The tasks in `list` whose `components` hold `from` hold `to` in its place; how many.
-fn rename_component_in(list: Option<&mut Vec<Value>>, from: &str, to: &str) -> usize {
+fn rename_component_in(list: &mut [Task], from: &str, to: &str) -> usize {
     let mut n = 0;
-    for task in list.into_iter().flatten().filter_map(Value::as_object_mut) {
+    for task in list {
         let Some(components) = task.get_mut("components").and_then(Value::as_array_mut) else {
             continue;
         };
@@ -76,7 +76,9 @@ pub fn rename_component(project: &mut Project, id: &str, new: &str) -> Result<Re
                 repr_str(new)
             )));
         }
-        work.document["meta"]["components"][at]["id"] = json!(new);
+        if let Some(component) = super::components_mut(&mut work.document)[at].as_object_mut() {
+            component.insert("id".into(), json!(new));
+        }
         let (tasks, archived) =
             crate::lookup::in_both(work, |list| rename_component_in(list, id, new))?;
         Vocabulary::of_document(&work.document)?;

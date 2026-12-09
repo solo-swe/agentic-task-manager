@@ -9,6 +9,10 @@ use super::{JsonGitStore, claims, paths};
 use crate::Store;
 use crate::test_dir::TestDir;
 
+fn task(stored: serde_json::Value) -> atm_common::Task {
+    atm_common::Task::from_value(stored).expect("a task")
+}
+
 fn project_with(tasks: &str) -> (TestDir, JsonGitStore) {
     let dir = TestDir::new();
     let folder = dir.path().join(TASK_DIR);
@@ -41,7 +45,7 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
     assert_eq!(store.list_tasks().unwrap().len(), 1);
     store
         .change(&mut |work| {
-            work.tasks().push(json!({"id": "T-2"}));
+            work.tasks().push(task(json!({"id": "T-2"})));
             work.claims_store
                 .insert("claims".into(), json!({"T-2": {"task": "T-2"}}));
             Ok(())
@@ -73,7 +77,7 @@ fn a_change_with_an_unreadable_claims_store_fails_and_writes_nothing() {
     let mut ran = false;
     let result = store.change(&mut |work| {
         ran = true;
-        work.tasks().push(json!({"id": "T-2"}));
+        work.tasks().push(task(json!({"id": "T-2"})));
         Ok(())
     });
     assert!(result.unwrap_err().to_string().contains("can't be read"));
@@ -104,7 +108,7 @@ fn a_failed_change_writes_nothing_and_a_deferred_error_comes_after_the_write() {
     let (_dir, mut store) = project_with("{\"tasks\": []}");
     let error = store
         .change(&mut |work| {
-            work.tasks().push(json!({"id": "T-1"}));
+            work.tasks().push(task(json!({"id": "T-1"})));
             Err(Error::failed("no"))
         })
         .unwrap_err();
@@ -112,7 +116,7 @@ fn a_failed_change_writes_nothing_and_a_deferred_error_comes_after_the_write() {
     assert_eq!(store.list_tasks().unwrap().len(), 0);
     let error = store
         .change(&mut |work| {
-            work.tasks().push(json!({"id": "T-1"}));
+            work.tasks().push(task(json!({"id": "T-1"})));
             work.defer(Error::failed("later"));
             Ok(())
         })
@@ -128,10 +132,7 @@ fn a_move_into_the_archive_writes_the_archive() {
         .change(&mut |work| {
             let task = work.tasks().remove(0);
             work.moving_into_archive();
-            work.archive()?["tasks"]
-                .as_array_mut()
-                .expect("a list")
-                .push(task);
+            work.archive()?.tasks_mut().push(task);
             Ok(())
         })
         .unwrap();
@@ -146,7 +147,7 @@ fn the_inbox_and_its_archive_are_written_when_a_change_changed_them() {
     let (_dir, mut store) = project_with("{\"tasks\": []}");
     store
         .change(&mut |work| {
-            work.tasks().push(json!({"id": "T-1"}));
+            work.tasks().push(task(json!({"id": "T-1"})));
             Ok(())
         })
         .unwrap();
@@ -204,7 +205,7 @@ fn an_inbox_that_isnt_one_is_refused_and_a_change_that_asks_for_it_writes_nothin
     );
     let error = store
         .change(&mut |work| {
-            work.tasks().push(json!({"id": "T-9"}));
+            work.tasks().push(task(json!({"id": "T-9"})));
             work.inbox().map(|_| ())
         })
         .unwrap_err();

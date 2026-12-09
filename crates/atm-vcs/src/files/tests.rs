@@ -189,7 +189,8 @@ fn whether_git_tracks_a_file_and_none_outside_a_repository() {
 
 #[test]
 fn the_listing_is_the_tracked_files_once_the_submodules_and_the_untracked_not_ignored() {
-    let tracked = "100644 b1 0\ta.md\x00100644 b2 1\tc.md\x00100644 b3 2\tc.md\x00160000 s1 0\tlib\0";
+    let tracked =
+        "100644 b1 0\ta.md\x00100644 b2 1\tc.md\x00100644 b3 2\tc.md\x00160000 s1 0\tlib\0";
     let untracked = "n.md\0nested-repo/\0";
     let git = Arc::new(
         ScriptedGit::new()

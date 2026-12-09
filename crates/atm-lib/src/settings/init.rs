@@ -91,7 +91,7 @@ pub fn init_meta(project: &mut Project, new: &Map<String, Value>) -> Result<(boo
         meta.insert("next_number".into(), json!(1));
         let document = json!({"meta": meta, "tasks": []});
         // Refused, naming the problem, before anything is written
-        atm_common::Vocabulary::of_document(&document)?;
+        atm_common::Vocabulary::of_stored(&document)?;
         project.store_mut().create(&document)?;
         return Ok((true, keys));
     }

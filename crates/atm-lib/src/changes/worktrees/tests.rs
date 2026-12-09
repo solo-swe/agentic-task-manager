@@ -23,13 +23,10 @@ fn waiting_in(worktree: &str, status: &str) -> Map<String, Value> {
 
 /// T-1 here, `status` in this copy, after `command` adopts what `store` says of it; and the worktree it waits in
 fn adopted(store: &Map<String, Value>, status: &str, command: Command) -> (Value, Option<Value>) {
-    let mut task = json!({"id": "T-1", "status": status})
-        .as_object()
-        .unwrap()
-        .clone();
-    let vocab = Vocabulary::of_document(&json!({})).unwrap();
+    let mut task = atm_common::Task::from_value(json!({"id": "T-1", "status": status})).unwrap();
+    let vocab = Vocabulary::of_stored(&json!({})).unwrap();
     let waits_in = adopt_waiting(&mut task, &vocab, store, Some("/wt/here"), command);
-    (Value::Object(task), waits_in)
+    (task.into_value(), waits_in)
 }
 
 #[test]

@@ -2,8 +2,8 @@
 //! what atm-lib reads and changes inside a store's `change`, and what the store then writes. Until the code that
 //! still takes the whole task document has moved, the copy is the whole document.
 
-use atm_common::{Error, Result};
-use serde_json::{Map, Value, json};
+use atm_common::{Error, ProjectRecord, Result, Task};
+use serde_json::{Map, Value};
 
 /// Where a change runs: its working copy and the branch checked out there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,15 +16,15 @@ pub struct WorkLocation {
 
 /// The data one change works on, to read and change in place.
 pub struct ChangeData {
-    /// The task document (`{meta, tasks}`).
-    pub document: Value,
+    /// The project's record: its settings and its working tasks.
+    pub document: ProjectRecord,
     /// The claims store: `claims`, `completed`, `waiting`, `resolved`, `hints`.
     pub claims_store: Map<String, Value>,
     here: WorkLocation,
     size: u64,
     load_archive: Box<dyn Fn() -> Result<Value>>,
-    archive: Option<Value>,
-    before_archive: Option<Value>,
+    archive: Option<ProjectRecord>,
+    before_archive: Option<ProjectRecord>,
     before_store: Map<String, Value>,
     archive_first: bool,
     deferred: Option<Error>,
@@ -79,7 +79,7 @@ impl ChangeData {
     /// and how to read the archive document (only when the change asks for it).
     #[must_use]
     pub fn new(
-        document: Value,
+        document: ProjectRecord,
         claims_store: Map<String, Value>,
         here: WorkLocation,
         size: u64,
@@ -156,16 +156,8 @@ impl ChangeData {
     }
 
     /// The working tasks, to read and change in place.
-    ///
-    /// # Panics
-    /// Never: `tasks` is made a list first when it isn't one.
-    pub fn tasks(&mut self) -> &mut Vec<Value> {
-        if !self.document["tasks"].is_array() {
-            self.document["tasks"] = json!([]);
-        }
-        self.document["tasks"]
-            .as_array_mut()
-            .expect("the tasks were made a list just above")
+    pub fn tasks(&mut self) -> &mut Vec<Task> {
+        self.document.tasks_mut()
     }
 
     /// Where the change runs.
@@ -180,15 +172,17 @@ impl ChangeData {
         self.size
     }
 
-    /// The archive document (`{meta, tasks}`), to read and change in place; read on first use.
+    /// The archive (its settings and the archived tasks), to read and change in place; read on first use.
     ///
     /// # Errors
     /// When the archive exists but can't be read.
-    pub fn archive(&mut self) -> Result<&mut Value> {
+    pub fn archive(&mut self) -> Result<&mut ProjectRecord> {
         let archive = if let Some(archive) = self.archive.take() {
             archive
         } else {
-            let archive = (self.load_archive)()?;
+            let archive = ProjectRecord::from_value((self.load_archive)()?).ok_or_else(|| {
+                Error::failed("the archive is not valid (expected an object with a 'tasks' list)")
+            })?;
             self.before_archive = Some(archive.clone());
             archive
         };
@@ -209,7 +203,7 @@ impl ChangeData {
 
     /// The archive, when it was asked for and changed: the store writes it then, and only then.
     #[must_use]
-    pub fn changed_archive(&self) -> Option<&Value> {
+    pub fn changed_archive(&self) -> Option<&ProjectRecord> {
         self.archive
             .as_ref()
             .filter(|a| Some(*a) != self.before_archive.as_ref())
@@ -236,11 +230,12 @@ impl ChangeData {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn working() -> ChangeData {
         let store = json!({"claims": {}, "hints": {}});
         ChangeData::new(
-            json!({"meta": {}, "tasks": [{"id": "T-1"}]}),
+            ProjectRecord::from_value(json!({"meta": {}, "tasks": [{"id": "T-1"}]})).unwrap(),
             store.as_object().unwrap().clone(),
             WorkLocation {
                 worktree: None,
@@ -270,10 +265,10 @@ mod tests {
         assert!(w.changed_archive().is_none());
         w.archive().unwrap();
         assert!(w.changed_archive().is_none());
-        w.archive().unwrap()["tasks"]
-            .as_array_mut()
+        w.archive()
             .unwrap()
-            .push(json!({"id": "T-0"}));
+            .tasks_mut()
+            .push(Task::from_value(json!({"id": "T-0"})).unwrap());
         w.moving_into_archive();
         assert!(w.changed_archive().is_some() && w.archive_first());
     }
@@ -312,8 +307,9 @@ mod tests {
     #[test]
     fn tasks_are_changed_in_place_and_errors_wait_for_the_write() {
         let mut w = working();
-        w.tasks().push(json!({"id": "T-2"}));
-        assert_eq!(w.document["tasks"].as_array().unwrap().len(), 2);
+        w.tasks()
+            .push(Task::from_value(json!({"id": "T-2"})).unwrap());
+        assert_eq!(w.document.tasks().len(), 2);
         w.defer(Error::failed("later"));
         assert_eq!(w.take_deferred(), Some(Error::failed("later")));
         assert_eq!((w.size(), w.here().branch.clone()), (10, None));

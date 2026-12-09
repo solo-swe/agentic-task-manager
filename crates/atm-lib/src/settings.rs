@@ -15,24 +15,16 @@ pub use logo::{get_logo, set_logo, unset_logo};
 pub use vocab::{RenamedTerm, VocabList, rename_term};
 pub use workflow::{WorkflowChange, get_workflow, set_workflow};
 
-use serde_json::{Map, Value, json};
+use atm_common::ProjectRecord;
+use serde_json::{Map, Value};
 
-fn meta_of(document: &Value) -> Map<String, Value> {
-    document
-        .get("meta")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default()
+fn meta_of(document: &ProjectRecord) -> Map<String, Value> {
+    document.meta().cloned().unwrap_or_default()
 }
 
-/// The document's `meta`, made an object first when it isn't one.
-fn meta_mut(document: &mut Value) -> &mut Map<String, Value> {
-    if !document.get("meta").is_some_and(Value::is_object) {
-        document["meta"] = json!({});
-    }
-    document["meta"]
-        .as_object_mut()
-        .expect("made an object just above")
+/// The project's settings, made an object first when they aren't one.
+fn meta_mut(document: &mut ProjectRecord) -> &mut Map<String, Value> {
+    document.meta_mut()
 }
 
 #[cfg(test)]

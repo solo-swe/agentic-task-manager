@@ -9,7 +9,7 @@ use atm_common::ids::{
     KEYS_FORMAT, file_format, valid_project_key, valid_task_id, valid_task_uuid,
 };
 use atm_common::py::repr_str;
-use atm_common::{Error, Result, Task, Vocabulary};
+use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::Value;
 
 use super::paths::Paths;
@@ -23,24 +23,29 @@ pub fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_str(text).ok()
 }
 
-/// A task file read and checked: its document and vocabularies.
+/// A task file read and checked: the project's record and vocabularies.
 #[derive(Debug, Clone)]
 pub struct TaskFile {
     /// The whole file, as stored.
-    pub document: Value,
+    pub document: ProjectRecord,
     /// Its vocabularies, checked.
     pub vocabulary: Vocabulary,
 }
 
 impl TaskFile {
-    /// The tasks, in the file's order (every one an object: [`load_tasks`] checked them).
+    /// The tasks, in the file's order.
     pub fn tasks(&self) -> impl Iterator<Item = &Task> {
-        self.document["tasks"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_object)
+        self.document.tasks().iter()
     }
+}
+
+/// The record a checked document is (every task an object: the checks before saw to it).
+fn record_of(document: Value, file: &str) -> Result<ProjectRecord> {
+    ProjectRecord::from_value(document).ok_or_else(|| {
+        Error::failed(format!(
+            "{file} is not a valid task file (expected an object with a 'tasks' list)"
+        ))
+    })
 }
 
 fn read_task_file(paths: &Paths) -> Result<Value> {
@@ -133,10 +138,35 @@ pub fn load_tasks(paths: &Paths) -> Result<TaskFile> {
     checked_tasks(read_task_file(paths)?, &paths.tasks.shown())
 }
 
+/// A task file read and checked, as the JSON it stores: what the migrations rewrite, whatever format it is in.
+#[derive(Debug, Clone)]
+pub struct StoredTaskFile {
+    /// The whole file, as stored.
+    pub document: Value,
+    /// Its vocabularies, checked.
+    pub vocabulary: Vocabulary,
+}
+
+/// `tasks.json` read as strictly as [`load_tasks`] reads it, as the JSON it stores.
+///
+/// # Errors
+/// As [`load_tasks`].
+pub fn load_stored(paths: &Paths) -> Result<StoredTaskFile> {
+    checked_document(read_task_file(paths)?, &paths.tasks.shown())
+}
+
 /// [`load_tasks`]'s checks of the task file `file`'s document, as read.
 fn checked_tasks(document: Value, file: &str) -> Result<TaskFile> {
+    let checked = checked_document(document, file)?;
+    Ok(TaskFile {
+        document: record_of(checked.document, file)?,
+        vocabulary: checked.vocabulary,
+    })
+}
+
+fn checked_document(document: Value, file: &str) -> Result<StoredTaskFile> {
     let format = checked_format(&document, file)?;
-    let vocabulary = Vocabulary::of_document(&document)?;
+    let vocabulary = Vocabulary::of_stored(&document)?;
     if format == KEYS_FORMAT
         && let Some(problem) = meta_key_problem(&document)
     {
@@ -181,7 +211,7 @@ fn checked_tasks(document: Value, file: &str) -> Result<TaskFile> {
             )));
         }
     }
-    Ok(TaskFile {
+    Ok(StoredTaskFile {
         document,
         vocabulary,
     })
@@ -259,7 +289,7 @@ fn tolerant_tasks(mut document: Value, file: &str) -> Result<(TaskFile, Problems
     document["meta"] = Value::Object(meta);
     Ok((
         TaskFile {
-            document,
+            document: record_of(document, file)?,
             vocabulary,
         },
         problems,
@@ -277,8 +307,7 @@ pub fn load_archive(paths: &Paths) -> Result<Vec<Task>> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(Value::as_object)
-        .cloned()
+        .filter_map(|entry| Task::from_value(entry.clone()))
         .collect())
 }
 

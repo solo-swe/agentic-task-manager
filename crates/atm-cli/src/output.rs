@@ -202,7 +202,7 @@ pub struct Palette {
 impl Palette {
     /// The palette of a project's task file (none when it can't be read: everything plain).
     #[must_use]
-    pub fn of_document(document: &serde_json::Value) -> Self {
+    pub fn of_document(document: &atm_common::ProjectRecord) -> Self {
         Palette {
             vocab: Vocabulary::of_document(document).ok(),
         }

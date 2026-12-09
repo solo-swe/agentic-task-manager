@@ -82,11 +82,13 @@ pub fn next_task_for(
                 &format_iso(now),
                 &in_archive,
             )?;
-            if let Some(at) = work.document["tasks"].as_array().and_then(|list| {
-                list.iter()
-                    .position(|v| v.get("id").and_then(Value::as_str) == Some(&task_id))
-            }) {
-                work.tasks()[at] = Value::Object(t.clone());
+            if let Some(at) = work
+                .document
+                .tasks()
+                .iter()
+                .position(|v| v.id() == Some(&task_id))
+            {
+                work.tasks()[at] = t.clone();
             }
             let document = work.document.clone();
             new = Some(record_start(

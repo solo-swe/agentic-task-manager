@@ -14,7 +14,7 @@ const NOW: i64 = 1_777_622_400;
 
 fn task(v: Value) -> Task {
     match v {
-        Value::Object(m) => m,
+        Value::Object(m) => m.into(),
         other => panic!("not a task: {other}"),
     }
 }

@@ -15,8 +15,10 @@ use crate::project::Project;
 /// # Errors
 /// A task file that can't be read.
 pub fn get_repository(project: &Project) -> Result<Option<String>> {
-    Ok(project.store().document()?["meta"]
-        .get("repository")
+    Ok(project
+        .store()
+        .document()?
+        .setting("repository")
         .filter(|r| atm_common::py::truthy(r))
         .map(py_str))
 }
@@ -44,21 +46,19 @@ pub fn set_repository(project: &mut Project, url: &str, previous: Option<&str>) 
         None => None,
     };
     project.change(|work: &mut ChangeData| {
-        if !work.document.get("meta").is_some_and(Value::is_object) {
-            work.document["meta"] = json!({});
-        }
-        let set_before = work.document["meta"]
-            .get("repository")
+        let set_before = work
+            .document
+            .setting("repository")
             .map(py_str)
             .unwrap_or_default();
         let before = old.clone().or_else(|| repository_url(&set_before));
-        work.document["meta"]["repository"] = json!(address);
+        work.document
+            .meta_mut()
+            .insert("repository".into(), json!(address));
         let mut moved = 0;
         if let Some(before) = before.as_deref().filter(|b| *b != address) {
             moved += move_pr_links(work.tasks(), before, &address);
-            if let Some(tasks) = work.archive()?["tasks"].as_array_mut() {
-                moved += move_pr_links(tasks, before, &address);
-            }
+            moved += move_pr_links(work.archive()?.tasks_mut(), before, &address);
         }
         Ok(json!({"repository": address, "moved_links": moved, "previous": before}))
     })
@@ -80,16 +80,16 @@ pub fn ensure_repository(project: &mut Project, vcs: Option<&Vcs>) -> Result<Opt
         return Ok(None);
     };
     project.change(|work: &mut ChangeData| {
-        if !work.document.get("meta").is_some_and(Value::is_object) {
-            work.document["meta"] = json!({});
-        }
-        if work.document["meta"]
-            .get("repository")
+        if work
+            .document
+            .setting("repository")
             .is_some_and(atm_common::py::truthy)
         {
             return Ok(None);
         }
-        work.document["meta"]["repository"] = json!(url);
+        work.document
+            .meta_mut()
+            .insert("repository".into(), json!(url));
         Ok(Some(url.clone()))
     })
 }

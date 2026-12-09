@@ -628,7 +628,7 @@ impl Vocabulary {
     ///
     /// # Errors
     /// When `meta` defines something that can't work; the message names it.
-    pub fn of_document(document: &Value) -> Result<Vocabulary> {
+    pub fn of_stored(document: &Value) -> Result<Vocabulary> {
         let empty = Map::new();
         Vocabulary::of_meta(
             document
@@ -636,6 +636,15 @@ impl Vocabulary {
                 .and_then(Value::as_object)
                 .unwrap_or(&empty),
         )
+    }
+
+    /// The vocabularies of a project's record (its settings, or none).
+    ///
+    /// # Errors
+    /// When the settings define something that can't work; the message names it.
+    pub fn of_document(record: &crate::ProjectRecord) -> Result<Vocabulary> {
+        let empty = Map::new();
+        Vocabulary::of_meta(record.meta().unwrap_or(&empty))
     }
 
     /// The vocabularies of `meta` as far as they work, and what doesn't (the dashboard reads them so, T-377): each
@@ -744,7 +753,7 @@ impl Vocabulary {
 
     /// A task's priority: its own when the project has it, else the default.
     #[must_use]
-    pub fn priority_of(&self, task: &Map<String, Value>) -> String {
+    pub fn priority_of(&self, task: &crate::Task) -> String {
         match task.get("priority").and_then(Value::as_str) {
             Some(p) if self.priorities.iter().any(|t| t.id == p) => p.to_string(),
             _ => self.default_priority.clone(),

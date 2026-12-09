@@ -9,8 +9,7 @@ use std::path::Path;
 use atm_common::PathText;
 
 use atm_common::home::write_text_atomic;
-use atm_common::ids::task_key;
-use atm_common::keys::{keys_format, project_key};
+use atm_common::ids::{KEYS_FORMAT, file_format, task_key};
 use atm_common::py::{py_repr, py_str, to_json};
 use atm_common::{Error, Kind, Result, Vocabulary};
 use serde_json::{Map, Value, json};
@@ -53,8 +52,8 @@ pub fn kind_rank(kind: Option<Kind>) -> u8 {
 /// The vocabulary to rank statuses by: this branch's, else the other's, else the defaults. A merge never fails over
 /// a vocabulary; the next atm command reports it.
 fn merge_vocabulary(ours: &Value, theirs: &Value) -> Vocabulary {
-    Vocabulary::of_document(ours)
-        .or_else(|_| Vocabulary::of_document(theirs))
+    Vocabulary::of_stored(ours)
+        .or_else(|_| Vocabulary::of_stored(theirs))
         .or_else(|_| Vocabulary::of_meta(&Map::new()))
         .expect("the default vocabularies are valid")
 }
@@ -452,6 +451,19 @@ fn lookup<'a>(
     id: &Value,
 ) -> Option<&'a Map<String, Value>> {
     tasks.iter().find(|(k, _)| k == id).map(|(_, t)| *t)
+}
+
+/// Whether a side, as stored, is in the keys format (its tasks stored by UUID, shown by key).
+fn keys_format(document: &Value) -> bool {
+    file_format(document) == Some(KEYS_FORMAT)
+}
+
+/// A side's project key (`meta.key`), as stored.
+fn project_key(document: &Value) -> Option<&str> {
+    document
+        .get("meta")
+        .and_then(|m| m.get("key"))
+        .and_then(Value::as_str)
 }
 
 /// The three versions in one format (ADR-007 §6): when a side is in the keys format, every side still in the old one

@@ -9,7 +9,7 @@ fn view(task: Value) -> TaskView {
         panic!("not a task: {task}")
     };
     TaskView {
-        task,
+        task: task.into(),
         archived: false,
         priority: "P2".into(),
         started_by: None,

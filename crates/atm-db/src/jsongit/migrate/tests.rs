@@ -6,7 +6,7 @@ use super::*;
 mod files;
 
 fn vocabulary() -> Vocabulary {
-    Vocabulary::of_document(&json!({})).unwrap()
+    Vocabulary::of_stored(&json!({})).unwrap()
 }
 
 #[test]

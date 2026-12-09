@@ -11,7 +11,7 @@ fn tasks_of(tasks: &Value) -> Vec<Task> {
         .as_array()
         .expect("a list of tasks")
         .iter()
-        .map(|t| t.as_object().expect("a task").clone())
+        .map(|t| atm_common::Task::from_value(t.clone()).expect("a task"))
         .collect()
 }
 
@@ -29,10 +29,10 @@ pub(super) fn project(tasks: &Value, archived: &Value, meta: &Value) -> Project 
 
 /// The project's task document as stored now: `{meta, tasks}`
 pub(super) fn document(p: &Project) -> Value {
-    p.store().document().unwrap().clone()
+    p.store().document().unwrap().to_value()
 }
 
 /// Archived task `id` as stored now
 pub(super) fn archived(p: &Project, id: &str) -> Value {
-    Value::Object(p.store().get_archived_task(id).unwrap().unwrap().clone())
+    p.store().get_archived_task(id).unwrap().unwrap().to_value()
 }

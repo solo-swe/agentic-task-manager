@@ -4,10 +4,7 @@ use serde_json::{Value, json};
 use super::*;
 
 fn task(v: Value) -> Task {
-    match v {
-        Value::Object(m) => m,
-        other => panic!("not a task: {other}"),
-    }
+    Task::from_value(v).expect("a task")
 }
 
 fn list(tasks: Value) -> Vec<Task> {
@@ -23,13 +20,13 @@ fn project(tasks: Value, meta: Value) -> Project {
 
 fn project_with_archive(tasks: Value, archive: Value, meta: Value) -> Project {
     Project::new(Box::new(
-        MemoryStore::new(list(tasks), list(archive), &task(meta)).unwrap(),
+        MemoryStore::new(list(tasks), list(archive), task(meta).fields()).unwrap(),
     ))
     .with_actor(Some("alice".into()))
 }
 
 fn document(p: &Project) -> Value {
-    p.store().document().unwrap().clone()
+    p.store().document().unwrap().to_value()
 }
 
 fn sprint_ids(p: &Project) -> Vec<String> {
@@ -654,7 +651,7 @@ fn closing_carries_the_unfinished_tasks_and_records_the_report() {
     );
     assert!(closed.was_active);
     assert_eq!(closed.created.unwrap()["id"], json!("Later"));
-    let doc = p.store().document().unwrap();
+    let doc = p.store().document().unwrap().to_value();
     assert_eq!(doc["tasks"][1]["sprint"], json!("Later"));
     assert_eq!(doc["meta"]["sprints"][1]["id"], json!("Later"));
 }
@@ -670,7 +667,10 @@ fn a_sprint_with_a_history_is_deleted_only_with_force() {
     assert_eq!(gone.moved.len(), 0);
     let forced = delete_sprint(&mut p, "S", None, true).unwrap();
     assert_eq!(forced.moved, ["T-1"]);
-    assert_eq!(p.store().document().unwrap()["meta"]["sprints"], json!([]));
+    assert_eq!(
+        p.store().document().unwrap().to_value()["meta"]["sprints"],
+        json!([])
+    );
 }
 
 #[test]

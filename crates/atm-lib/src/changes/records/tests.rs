@@ -1,6 +1,7 @@
 //! What a status change writes to the clone's shared records: the claim taken or dropped, done recorded until the
 //! branches merge, a wait recorded for every worktree or ended, and a decision kept for the worktree it waits in.
 
+use atm_common::{ProjectRecord, Task};
 use atm_db::working::WorkLocation;
 use serde_json::{Map, Value, json};
 
@@ -32,14 +33,14 @@ fn after(
     options: &Options,
     waits_in: Option<Value>,
 ) -> Map<String, Value> {
-    let task = json!({"id": "T-1", "status": status});
-    let document = json!({"tasks": [task]});
+    let task = Task::from_value(json!({"id": "T-1", "status": status})).unwrap();
+    let document = ProjectRecord::from_value(json!({"tasks": [task]})).unwrap();
     record_change(
         &mut store,
         &here(),
         &document,
         command,
-        task.as_object().unwrap(),
+        &task,
         options,
         waits_in,
         Some("claude:a"),
@@ -58,7 +59,7 @@ fn a_start_claims_the_task_here_and_it_is_no_longer_done_or_waiting_anywhere() {
     let claim = record_start(
         &mut store,
         &here(),
-        &json!({"tasks": [{"id": "T-1"}]}),
+        &ProjectRecord::from_value(json!({"tasks": [{"id": "T-1"}]})).unwrap(),
         "T-1",
         Some("claude:a"),
         NOW,

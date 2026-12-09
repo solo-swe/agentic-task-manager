@@ -9,10 +9,10 @@ use serde_json::Value;
 /// JSON as atm prints it: two-space indent, `": "` between a key and its value, non-ASCII as it is.
 ///
 /// # Panics
-/// Never: a `serde_json::Value` always serializes.
+/// Never: what atm writes is JSON values (and the model's types over them), which always serialize.
 #[must_use]
-pub fn to_json(value: &Value) -> String {
-    serde_json::to_string_pretty(value).expect("a serde_json Value always serializes")
+pub fn to_json<T: serde::Serialize + ?Sized>(value: &T) -> String {
+    serde_json::to_string_pretty(value).expect("JSON values always serialize")
 }
 
 /// JSON on one line as Python's `json.dumps(value, ensure_ascii=False)` writes it, `", "` and `": "` between the

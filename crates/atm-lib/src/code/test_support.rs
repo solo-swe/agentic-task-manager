@@ -30,8 +30,7 @@ pub(super) fn project(
         v.as_array()
             .into_iter()
             .flatten()
-            .filter_map(Value::as_object)
-            .cloned()
+            .filter_map(|t| Task::from_value(t.clone()))
             .collect()
     };
     let store = MemoryStore::new(

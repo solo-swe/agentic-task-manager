@@ -14,7 +14,7 @@ fn store(tasks: &Value) -> MemoryStore {
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| t.as_object().unwrap().clone())
+        .map(|t| atm_common::Task::from_value(t.clone()).unwrap())
         .collect();
     MemoryStore::new(tasks, Vec::new(), &Map::new()).unwrap()
 }

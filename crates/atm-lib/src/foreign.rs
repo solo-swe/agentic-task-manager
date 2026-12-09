@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use atm_common::keys::{key_of, keys_format, project_key, resolve};
-use atm_common::{Error, Kind, Result, Task, Vocabulary};
+use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::{Value, json};
 
 use crate::project::Project;
@@ -55,7 +55,7 @@ struct Registry {
 /// A registered project's task data, as read.
 struct Snapshot {
     meta_id: Option<String>,
-    document: Value,
+    document: ProjectRecord,
     archive: Vec<Task>,
     vocabulary: Option<Vocabulary>,
     /// Changes each time the data read differs from what was cached ([`version`]).
@@ -217,8 +217,7 @@ fn read(project: &Project) -> Option<Snapshot> {
     let store = project.store();
     let document = store.document().ok()?.clone();
     let meta_id = document
-        .get("meta")
-        .and_then(|m| m.get("id"))
+        .setting("id")
         .and_then(Value::as_str)
         .map(String::from);
     Some(Snapshot {
@@ -580,11 +579,7 @@ fn look_up(projects: &[ForeignProject], reference: &str) -> Value {
     };
     let snapshot = &other.snapshot;
     let document = &snapshot.document;
-    let name = document
-        .get("meta")
-        .and_then(|m| m.get("project"))
-        .cloned()
-        .unwrap_or(Value::Null);
+    let name = document.setting("project").cloned().unwrap_or(Value::Null);
     let places = &other.places;
     let Ok(found) = resolve(document, &snapshot.archive, uuid) else {
         return json!({

@@ -10,7 +10,7 @@ use atm_common::ids::{new_task_uuid, task_key};
 use atm_common::keys::{key_of, keys_format, next_task_number, project_key, resolve};
 use atm_common::py::{py_repr, py_str, repr_str, truthy};
 use atm_common::vocabulary::REVIEW_MODES;
-use atm_common::{Error, Kind, Result, Task, Vocabulary};
+use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
@@ -25,16 +25,12 @@ fn split_id(id: &str) -> Option<(&str, &str)> {
     (digits > 0).then(|| id.split_at(id.len() - digits))
 }
 
-pub(crate) fn task_ids(document: &Value) -> impl Iterator<Item = &str> {
-    document["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|t| t.get("id").and_then(Value::as_str))
+pub(crate) fn task_ids(document: &ProjectRecord) -> impl Iterator<Item = &str> {
+    document.tasks().iter().filter_map(Task::id)
 }
 
 /// The project's ID pattern: the prefix and digit count of its last numbered task ID (`T-001`: `("T-", 3)`).
-fn id_format(document: &Value) -> (String, usize) {
+fn id_format(document: &ProjectRecord) -> (String, usize) {
     let ids: Vec<&str> = task_ids(document).collect();
     ids.iter()
         .rev()
@@ -45,7 +41,7 @@ fn id_format(document: &Value) -> (String, usize) {
 }
 
 /// `meta.next_id`, but never behind the highest ID in the file (tasks added by hand, or by an older atm).
-fn next_number(document: &Value, prefix: &str) -> i128 {
+fn next_number(document: &ProjectRecord, prefix: &str) -> i128 {
     let floor = task_ids(document)
         .filter_map(split_id)
         .filter(|(p, _)| *p == prefix)
@@ -53,7 +49,7 @@ fn next_number(document: &Value, prefix: &str) -> i128 {
         .max()
         .unwrap_or(0)
         + 1;
-    match document.get("meta").and_then(|m| m.get("next_id")) {
+    match document.setting("next_id") {
         Some(Value::Number(n)) if n.is_i64() || n.is_u64() => n
             .as_i64()
             .map_or(floor, |stored| i128::from(stored).max(floor)),
@@ -62,22 +58,21 @@ fn next_number(document: &Value, prefix: &str) -> i128 {
 }
 
 /// The number the next new task gets, in the project's pattern (`meta.next_id`, never behind the file's IDs).
-pub(crate) fn next_free_number(document: &Value) -> i128 {
+pub(crate) fn next_free_number(document: &ProjectRecord) -> i128 {
     let (prefix, _) = id_format(document);
     next_number(document, &prefix)
 }
 
 /// `count` new IDs in the project's pattern; advances `meta.next_id`.
-fn allocate_ids(document: &mut Value, count: usize) -> Vec<String> {
+fn allocate_ids(document: &mut ProjectRecord, count: usize) -> Vec<String> {
     let (prefix, width) = id_format(document);
     let first = next_number(document, &prefix);
     let ids = (0..count)
         .map(|n| format!("{prefix}{:0width$}", first + n as i128))
         .collect();
-    if !document.get("meta").is_some_and(Value::is_object) {
-        document["meta"] = json!({});
-    }
-    document["meta"]["next_id"] = json!(first + count as i128);
+    document
+        .meta_mut()
+        .insert("next_id".into(), json!(first + count as i128));
     ids
 }
 
@@ -191,7 +186,7 @@ fn new_task(vocab: &Vocabulary, fields: &Task, actor: Option<&str>, stamp: &str)
             priorities.join(", ")
         )));
     }
-    let mut task = Map::new();
+    let mut task = Task::new();
     task.insert("id".into(), Value::Null);
     task.insert("name".into(), json!(py_str(&fields["name"])));
     task.insert("type".into(), type_.clone());
@@ -418,22 +413,14 @@ fn add_tasks(
             task.insert("related".into(), Value::Array(related));
         }
     }
-    let current: Vec<Task> = work.document["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_object)
-        .cloned()
-        .collect();
-    let all: Vec<&Task> = current.iter().chain(tasks.iter()).collect();
+    let all: Vec<&Task> = work.document.tasks().iter().chain(tasks.iter()).collect();
     if let Some(cycle) = find_cycle(&all) {
         return Err(Error::Invalid(format!(
             "these dependencies would make a cycle: {}",
             cycle.join(" -> ")
         )));
     }
-    work.tasks()
-        .extend(tasks.iter().cloned().map(Value::Object));
+    work.tasks().extend(tasks.iter().cloned());
     Ok(tasks)
 }
 
@@ -445,13 +432,7 @@ fn add_keyed_tasks(
     mut tasks: Vec<Task>,
     placeholders: &[&Value],
 ) -> Result<Vec<Task>> {
-    let archive: Vec<Task> = work.archive()?["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_object)
-        .cloned()
-        .collect();
+    let archive: Vec<Task> = work.archive()?.tasks().to_vec();
     let first = next_task_number(&work.document, &archive)?;
     // The last of the new numbers fits too (ATM-666): never one wrapped round to a number given already
     first
@@ -516,14 +497,7 @@ fn add_keyed_tasks(
             task.insert("related".into(), Value::Array(kept));
         }
     }
-    let current: Vec<Task> = work.document["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_object)
-        .cloned()
-        .collect();
-    let all: Vec<&Task> = current.iter().chain(tasks.iter()).collect();
+    let all: Vec<&Task> = work.document.tasks().iter().chain(tasks.iter()).collect();
     if let Some(cycle) = find_cycle(&all) {
         let shown = |id: &str| {
             all.iter()
@@ -540,9 +514,10 @@ fn add_keyed_tasks(
                 .join(" -> ")
         )));
     }
-    work.document["meta"]["next_number"] = json!(first + tasks.len() as u64);
-    work.tasks()
-        .extend(tasks.iter().cloned().map(Value::Object));
+    work.document
+        .meta_mut()
+        .insert("next_number".into(), json!(first + tasks.len() as u64));
+    work.tasks().extend(tasks.iter().cloned());
     Ok(tasks)
 }
 
@@ -861,18 +836,10 @@ pub fn edit_existing_task(
     project.change(|work: &mut ChangeData| {
         let mut archived = ArchiveIndex::default();
         let at = crate::lookup::task_at(work, task_id)?;
-        let mut task = work.document["tasks"][at]
-            .as_object()
-            .cloned()
-            .unwrap_or_default();
+        let mut task = work.document.tasks()[at].clone();
         let changed = edit_task(work, &mut task, edit, &mut archived, &stamp)?;
         // The cycle check sees the task as edited
-        let mut all: Vec<Task> = work.document["tasks"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|t| t.as_object().cloned().unwrap_or_default())
-            .collect();
+        let mut all: Vec<Task> = work.document.tasks().to_vec();
         all[at].clone_from(&task);
         if let Some(cycle) = find_cycle(&all.iter().collect::<Vec<_>>()) {
             return Err(Error::Invalid(format!(
@@ -882,7 +849,7 @@ pub fn edit_existing_task(
         }
         if !changed.is_empty() {
             atm_common::edits::touch(&mut task, actor.as_deref(), &stamp);
-            work.tasks()[at] = Value::Object(task.clone());
+            work.tasks()[at] = task.clone();
         }
         let vocab = Vocabulary::of_document(&work.document)?;
         Ok(TaskEditReport {
@@ -903,9 +870,9 @@ pub struct RelabeledTasks {
 }
 
 /// The tasks in `list` with the label `from` get `to` in its place (one, if they had both); how many.
-fn relabel_in(list: Option<&mut Vec<Value>>, from: &str, to: &str) -> usize {
+fn relabel_in(list: &mut [Task], from: &str, to: &str) -> usize {
     let mut n = 0;
-    for task in list.into_iter().flatten().filter_map(Value::as_object_mut) {
+    for task in list {
         let Some(labels) = task.get_mut("labels").and_then(Value::as_array_mut) else {
             continue;
         };
@@ -951,11 +918,13 @@ pub fn relabel(project: &mut Project, from: &str, to: &str) -> Result<RelabeledT
                 repr_str(from)
             )));
         }
-        if let Some(entries) = work
-            .document
-            .get_mut("meta")
-            .and_then(|m| m.get_mut("labels"))
-            .and_then(Value::as_array_mut)
+        // Only where the project lists its labels: a project without settings gets none for this
+        if work.document.setting("labels").is_some()
+            && let Some(entries) = work
+                .document
+                .meta_mut()
+                .get_mut("labels")
+                .and_then(Value::as_array_mut)
         {
             for entry in entries.iter_mut() {
                 if entry.as_str() == Some(from) {

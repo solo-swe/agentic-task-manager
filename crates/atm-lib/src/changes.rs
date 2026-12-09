@@ -15,7 +15,7 @@ pub use note::add_task_note;
 pub use todo::todo_command;
 
 use atm_common::time::format_iso;
-use atm_common::{Error, Result, Task, Vocabulary, task_id as id_of};
+use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary, task_id as id_of};
 use atm_db::working::ChangeData;
 use serde_json::Value;
 
@@ -72,30 +72,15 @@ pub struct StatusChange {
 }
 
 /// The tasks as a list to read, and the index of the one with this ID (the first, as `find_task` takes it).
-fn snapshot(document: &Value, task_id: &str) -> (Vec<Task>, Option<usize>) {
-    let tasks: Vec<Task> = document["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_object)
-        .cloned()
-        .collect();
-    let at = document["tasks"].as_array().and_then(|list| {
-        list.iter()
-            .position(|t| t.get("id").and_then(Value::as_str) == Some(task_id))
-    });
+fn snapshot(document: &ProjectRecord, task_id: &str) -> (Vec<Task>, Option<usize>) {
+    let tasks = document.tasks().to_vec();
+    let at = tasks.iter().position(|t| t.id() == Some(task_id));
     (tasks, at)
 }
 
 /// The archived tasks a change can see (its own read of the archive).
 fn archived_tasks(work: &mut ChangeData) -> Result<Vec<Task>> {
-    Ok(work.archive()?["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_object)
-        .cloned()
-        .collect())
+    Ok(work.archive()?.tasks().to_vec())
 }
 
 /// One status command on a task, as the project's actor.
@@ -205,7 +190,7 @@ pub(crate) fn move_task_status(
             &stamp,
             &archived_of,
         )?;
-        work.tasks()[at] = Value::Object(task.clone());
+        work.tasks()[at] = task.clone();
         let document = work.document.clone();
         records::record_change(
             &mut work.claims_store,

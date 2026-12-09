@@ -48,9 +48,9 @@ pub fn check_data(
     archived: &[Task],
 ) -> (Vec<String>, Vec<String>) {
     let (mut errors, mut warnings) = (Vec::new(), Vec::new());
-    let vocab = Vocabulary::of_document(document).unwrap_or_else(|e| {
+    let vocab = Vocabulary::of_stored(document).unwrap_or_else(|e| {
         errors.push(e.to_string());
-        Vocabulary::of_document(&json!({})).expect("the defaults work")
+        Vocabulary::of_stored(&json!({})).expect("the defaults work")
     });
     let tasks: Vec<Value> = document["tasks"].as_array().cloned().unwrap_or_default();
     let ids: Vec<Value> = tasks
@@ -100,7 +100,7 @@ pub fn check_data(
         };
         task::check_task(
             &vocab,
-            task,
+            &Task::from(task.clone()),
             &known,
             root,
             files,
@@ -113,7 +113,9 @@ pub fn check_data(
         .filter(|t| t.get("id").is_some_and(Value::is_string) && t.is_object())
         .cloned()
         .collect();
-    for t in open_in_closed_sprints(&vocab, &json!({"tasks": well_formed})) {
+    let well_formed =
+        atm_common::ProjectRecord::from_value(json!({"tasks": well_formed})).unwrap_or_default();
+    for t in open_in_closed_sprints(&vocab, &well_formed) {
         let (id, sprint) = (py_str(&t["id"]), py_str(&t["sprint"]));
         warnings.push(format!(
             "{id}: {} in the closed sprint {}, where the loop won't take it: atm sprint move {id} --to backlog (or \
@@ -129,6 +131,7 @@ pub fn check_data(
         .filter_map(Value::as_object)
         .filter(|t| t.get("dependencies").is_none_or(Value::is_array))
         .cloned()
+        .map(Task::from)
         .collect();
     let refs: Vec<&Task> = graph.iter().collect();
     if let Some(cycle) = find_cycle(&refs) {
@@ -141,7 +144,10 @@ pub fn check_data(
 /// naming the others; none when no other registered project uses this project's key.
 #[must_use]
 pub fn shared_key_warning(project: &Project, document: &Value) -> Option<String> {
-    let key = atm_common::keys::project_key(document)?;
+    let key = document
+        .get("meta")
+        .and_then(|m| m.get("key"))
+        .and_then(Value::as_str)?;
     let root = project.root()?;
     let others = crate::workspaces::Workspaces::open().key_users(key, root);
     if others.is_empty() {

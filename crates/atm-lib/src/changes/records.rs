@@ -2,7 +2,7 @@
 //! branches merge), those waiting (blocked or in review), and the decisions still to be applied where a task waits.
 
 use atm_common::time::format_iso;
-use atm_common::{Task, task_id as id_of};
+use atm_common::{ProjectRecord, Task, task_id as id_of};
 use atm_db::working::WorkLocation;
 use serde_json::{Map, Value, json};
 
@@ -23,7 +23,7 @@ const WAITING_COMMANDS: [Command; 5] = [
 pub(super) fn record_start(
     store: &mut Map<String, Value>,
     here: &WorkLocation,
-    document: &Value,
+    document: &ProjectRecord,
     task_id: &str,
     agent: Option<&str>,
     now: i64,
@@ -42,7 +42,7 @@ pub(super) fn record_start(
 pub(super) fn record_change(
     store: &mut Map<String, Value>,
     here: &WorkLocation,
-    document: &Value,
+    document: &ProjectRecord,
     command: Command,
     task: &Task,
     options: &Options,

@@ -2,7 +2,6 @@
 
 use atm_common::{Result, Task, task_id as id_of};
 use atm_db::working::ChangeData;
-use serde_json::Value;
 
 use super::{archived_tasks, snapshot};
 use crate::project::Project;
@@ -25,7 +24,7 @@ pub fn add_task_note(project: &mut Project, task_id: &str, text: &str) -> Result
         let mut task = tasks[at].clone();
         atm_common::edits::add_note(&mut task, "note", text, actor.as_deref(), &stamp, true)?;
         atm_common::edits::touch(&mut task, actor.as_deref(), &stamp);
-        work.tasks()[at] = Value::Object(task.clone());
+        work.tasks()[at] = task.clone();
         Ok(task)
     })
 }

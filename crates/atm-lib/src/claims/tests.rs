@@ -12,14 +12,14 @@ const NOW: i64 = 1_777_622_400;
 
 #[allow(clippy::needless_pass_by_value)] // reason: the tests build the claims inline, with json!
 fn project(claims: Value, actor: &str) -> Project {
-    let task = |v: Value| v.as_object().unwrap().clone();
+    let task = |v: Value| atm_common::Task::from_value(v).unwrap();
     let store = MemoryStore::new(
         vec![task(json!({"id": "T-1", "status": "in_progress"}))],
         Vec::new(),
         &Map::new(),
     )
     .unwrap()
-    .with_claims(task(json!({ "claims": claims })));
+    .with_claims(task(json!({ "claims": claims })).into());
     Project::new(Box::new(store))
         .with_actor(Some(actor.into()))
         .with_clock(Arc::new(FixedClock::at(NOW)))
@@ -107,5 +107,5 @@ fn an_expired_claim_is_dropped_and_its_task_goes_back_to_todo() {
     assert_eq!(live.claims.len(), 0);
     assert_eq!(live.expired.len(), 1);
     let document = p.store().document().unwrap();
-    assert_eq!(document["tasks"][0]["status"], json!("todo"));
+    assert_eq!(document.tasks()[0]["status"], json!("todo"));
 }

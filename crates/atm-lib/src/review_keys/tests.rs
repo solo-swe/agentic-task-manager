@@ -26,7 +26,7 @@ fn keyed_project() -> Project {
     let meta = json!({"format": 2, "key": "ATM", "next_number": 14});
     let tasks = [task(KEPT, 12, &[]), task(MOVED, 13, &["ATM-12"])]
         .into_iter()
-        .map(|t| t.as_object().unwrap().clone())
+        .map(|t| atm_common::Task::from_value(t.clone()).unwrap())
         .collect();
     Project::new(Box::new(
         atm_db::MemoryStore::new(tasks, Vec::new(), meta.as_object().unwrap()).unwrap(),

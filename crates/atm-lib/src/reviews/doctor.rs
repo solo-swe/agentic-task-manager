@@ -44,7 +44,7 @@ fn stranded(
     headers: &[ReviewHeader],
     warned: &std::collections::HashSet<String>,
 ) -> Vec<String> {
-    let Ok(vocab) = Vocabulary::of_document(document) else {
+    let Ok(vocab) = Vocabulary::of_stored(document) else {
         return Vec::new();
     };
     let undecided = |task: &Value| {

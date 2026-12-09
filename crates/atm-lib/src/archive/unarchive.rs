@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use atm_common::archive::archivable_by;
-use atm_common::{Error, Result, Vocabulary};
+use atm_common::{Error, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
 use serde_json::{Value, json};
 
@@ -52,25 +52,19 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<Unarchiv
         let mut archive = work.archive()?.clone();
         drop_duplicates(&work.document, &mut archive);
         let found = |id: &str| {
-            archive["tasks"]
-                .as_array()
-                .into_iter()
-                .flatten()
+            archive
+                .tasks()
+                .iter()
                 .rev()
-                .find(|t| t.get("id").and_then(Value::as_str) == Some(id))
+                .find(|t| t.id() == Some(id))
                 .cloned()
         };
         let missing: Vec<&String> = ids.iter().filter(|i| found(i).is_none()).collect();
         if !missing.is_empty() {
-            let live: Vec<Value> = work.document["tasks"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(id_of)
-                .collect();
+            let live: Vec<Value> = work.document.tasks().iter().map(id_of).collect();
             return Err(not_archived(&missing, &live));
         }
-        let back: Vec<Value> = ids.iter().filter_map(|i| found(i)).collect();
+        let back: Vec<Task> = ids.iter().filter_map(|i| found(i)).collect();
         work.tasks().extend(back);
         // Still finished and old: the next atm db archive would move it straight back (T-357)
         let vocab = Vocabulary::of_document(&work.document)?;
@@ -80,19 +74,14 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<Unarchiv
             .filter(|id| ids.iter().any(|i| i == id))
             .map(|id| json!(id))
             .collect();
-        if let Some(list) = archive["tasks"].as_array_mut() {
-            list.retain(|t| {
-                !t.get("id")
-                    .and_then(Value::as_str)
-                    .is_some_and(|id| ids.iter().any(|i| i == id))
-            });
-        }
-        let left = archive["tasks"].as_array().map_or(0, Vec::len);
-        if !work.document.get("meta").is_some_and(Value::is_object) {
-            work.document["meta"] = json!({});
-        }
+        archive
+            .tasks_mut()
+            .retain(|t| !t.id().is_some_and(|id| ids.iter().any(|i| i == id)));
+        let left = archive.tasks().len();
         // The dashboard shows the count without loading the archive (dashboard D-5.4)
-        work.document["meta"]["archived"] = json!(left);
+        work.document
+            .meta_mut()
+            .insert("archived".into(), json!(left));
         *work.archive()? = archive;
         Ok(again)
     })?;

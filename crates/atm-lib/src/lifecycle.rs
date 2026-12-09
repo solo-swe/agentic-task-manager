@@ -298,12 +298,7 @@ pub fn check_live_approval(project: &Project, id: &str, options: &Options) -> Re
 
 /// What a lapse at `now` does to a task in progress (§3.3): back to to do, with a failure note naming the agent whose
 /// claim ran out, its commit kept. An event, never refused; `drop_expired_claims` applies it as it drops the claim.
-pub fn lapse(
-    task: &mut serde_json::Map<String, Value>,
-    vocab: &atm_common::Vocabulary,
-    claim: &Value,
-    now: i64,
-) {
+pub fn lapse(task: &mut atm_common::Task, vocab: &atm_common::Vocabulary, claim: &Value, now: i64) {
     let stamp = atm_common::time::format_iso(now);
     // Its work ended when it was last touched (ATM-721), else at the latest when its lease ran out: never now, which
     // would count the time nobody worked on it

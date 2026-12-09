@@ -20,7 +20,7 @@ fn mentions(text: &str, id: &str) -> bool {
 
 /// The names a commit's message may call the task by: its ID, and with task keys (ADR-007 §9) its key, the key with
 /// each earlier prefix, and its aliases. The first after the ID is the one shown.
-fn names_of(document: &Value, task: &atm_common::Task) -> Vec<String> {
+fn names_of(document: &atm_common::ProjectRecord, task: &atm_common::Task) -> Vec<String> {
     let id = task.get("id").map(py_str).unwrap_or_default();
     let mut names: Vec<String> = vec![id];
     if let (Some(key), Some(n)) = (
@@ -29,8 +29,8 @@ fn names_of(document: &Value, task: &atm_common::Task) -> Vec<String> {
     ) {
         names.push(key);
         names.extend(
-            document["meta"]
-                .get("key_history")
+            document
+                .setting("key_history")
                 .and_then(Value::as_array)
                 .into_iter()
                 .flatten()

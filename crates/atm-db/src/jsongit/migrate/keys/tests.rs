@@ -130,8 +130,9 @@ fn every_old_id_still_finds_its_task() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| t.as_object().unwrap().clone())
+        .map(|t| atm_common::Task::from_value(t.clone()).unwrap())
         .collect();
+    let document = atm_common::ProjectRecord::from_value(document).unwrap();
     for (old, number, via) in [
         ("T-012", 12, MatchKind::EarlierPrefix),
         ("T-12", 12, MatchKind::EarlierPrefix),

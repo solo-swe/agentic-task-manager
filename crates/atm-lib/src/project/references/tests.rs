@@ -19,7 +19,7 @@ fn tasks(list: &Value) -> Vec<Task> {
     list.as_array()
         .unwrap()
         .iter()
-        .map(|t| t.as_object().unwrap().clone())
+        .map(|t| atm_common::Task::from_value(t.clone()).unwrap())
         .collect()
 }
 
@@ -127,7 +127,7 @@ fn a_task_is_handed_on_by_its_key_or_before_task_keys_its_id() {
     let task = project.store().get_task("T-1").unwrap().unwrap().clone();
     assert_eq!(project.task_label(&task), "T-1");
     assert_eq!(
-        project.task_key(&serde_json::Map::new()),
+        project.task_key(&atm_common::Task::new()),
         "",
         "a task without an ID"
     );

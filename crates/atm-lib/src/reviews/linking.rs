@@ -58,12 +58,9 @@ pub(super) fn link(
     let entry = json!({ "id": header.id.0, "ref": header.reference.0 });
     project.change(|work| {
         for task in work.tasks().iter_mut() {
-            if !id_of(task).is_some_and(|id| ids.iter().any(|i| i == id)) {
+            if !task.id().is_some_and(|id| ids.iter().any(|i| i == id)) {
                 continue;
             }
-            let Some(task) = task.as_object_mut() else {
-                continue;
-            };
             let mut links: Vec<Value> = task
                 .get("code_reviews")
                 .and_then(Value::as_array)

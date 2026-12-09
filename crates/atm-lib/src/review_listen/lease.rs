@@ -145,7 +145,7 @@ pub fn watch_state(project: &Project, me: &str) -> Result<WatchState> {
         .filter(|t| {
             ["started_by", "completed_by"]
                 .iter()
-                .any(|f| t.get(*f).and_then(Value::as_str) == Some(me))
+                .any(|f| t.get(f).and_then(Value::as_str) == Some(me))
         })
         .map(|t| project.task_key(t))
         .collect();

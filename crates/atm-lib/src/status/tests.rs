@@ -5,7 +5,7 @@ use super::*;
 
 fn task(value: Value) -> Task {
     match value {
-        Value::Object(map) => map,
+        Value::Object(map) => map.into(),
         other => panic!("not a task: {other}"),
     }
 }
@@ -15,9 +15,9 @@ fn project(meta: Value, tasks: Value, claims: Value) -> Project {
         Value::Array(items) => items.into_iter().map(task).collect(),
         other => panic!("not a list: {other}"),
     };
-    let store = MemoryStore::new(list, Vec::new(), &task(meta))
+    let store = MemoryStore::new(list, Vec::new(), task(meta).fields())
         .unwrap()
-        .with_claims(task(claims));
+        .with_claims(task(claims).into());
     Project::new(Box::new(store))
 }
 
@@ -25,7 +25,7 @@ fn store(claims: Value, waiting: Value) -> Value {
     let mut store = task(json!({"completed": {}, "resolved": {}, "hints": {}}));
     store.insert("claims".into(), claims);
     store.insert("waiting".into(), waiting);
-    Value::Object(store)
+    store.into_value()
 }
 
 #[test]

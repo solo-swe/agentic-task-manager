@@ -54,9 +54,7 @@ pub(super) fn record_on_task(project: &mut Project, task_id: &str, sha: &str) ->
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let at = task_at(work, task_id)?;
-        let Some(task) = work.tasks()[at].as_object_mut() else {
-            return Ok(Task::new());
-        };
+        let task = &mut work.tasks()[at];
         task.insert("commit".into(), json!(sha));
         touch(task, actor.as_deref(), &stamp);
         Ok(task.clone())
@@ -156,12 +154,7 @@ pub fn commit_task(
             store.get_archived_task(task_id)?.is_some(),
         ));
     };
-    let meta = store
-        .document()?
-        .get("meta")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
+    let meta = store.document()?.meta().cloned().unwrap_or_default();
     let workflow = workflow_of(&meta)?;
     let template = workflow
         .as_ref()

@@ -43,7 +43,7 @@ fn an_empty_meta_has_the_defaults() {
 #[test]
 fn a_document_without_a_meta_object_has_the_defaults() {
     assert_eq!(
-        Vocabulary::of_document(&json!({"meta": 3})).unwrap(),
+        Vocabulary::of_stored(&json!({"meta": 3})).unwrap(),
         Vocabulary::of_meta(&Map::new()).unwrap()
     );
 }
@@ -109,7 +109,7 @@ fn the_default_priority_is_p2_or_the_middle_one() {
 #[test]
 fn a_tasks_priority_is_its_own_or_the_default() {
     let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
-    let task = |v: Value| v.as_object().unwrap().clone();
+    let task = |v: Value| crate::Task::from_value(v).unwrap();
     assert_eq!(vocab.priority_of(&task(json!({"priority": "P0"}))), "P0");
     assert_eq!(vocab.priority_of(&task(json!({"priority": "P9"}))), "P2");
     assert_eq!(vocab.priority_of(&task(json!({"priority": 1}))), "P2");

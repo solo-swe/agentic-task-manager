@@ -17,7 +17,7 @@ use atm_common::{Error, Kind, Result, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use super::claims::{CLAIMS_SNAPSHOT, read_store, write_claims_snapshot};
-use super::files::{archive_document, load_tasks, read_json};
+use super::files::{archive_document, load_stored, read_json};
 use super::lock::lock;
 use super::paths::{DASHBOARD_FILE, Paths, legacy_files};
 use super::setup::{ensure_merge_driver, in_git, is_tracked, rel, stage};
@@ -35,14 +35,14 @@ pub use phases::{describe_sprints_from_phases, phases_to_sprints};
 pub fn migrate_to_keys(paths: &Paths) -> Result<Option<KeysReport>> {
     let report = {
         let _locks = super::claims::locked_with_claims(paths)?;
-        let mut document = load_tasks(paths)?.document;
+        let mut document = load_stored(paths)?.document;
         let mut archived = archive_document(paths)?;
         let mut store = super::claims::load_store(paths)?;
         let before = store.clone();
         let Some(report) = to_keys_format(&mut document, &mut archived, &mut store) else {
             return Ok(None);
         };
-        Vocabulary::of_document(&document)?;
+        Vocabulary::of_stored(&document)?;
         write_json(&paths.tasks, &document)?;
         let archive = paths.archive();
         if archive.is_file() {
@@ -252,7 +252,7 @@ fn tasks_mut(document: &mut Value) -> &mut Vec<Value> {
 /// task. How many tasks were filled in.
 fn backfill_finish_times(paths: &Paths) -> Result<usize> {
     let precheck = || -> Result<bool> {
-        let loaded = load_tasks(paths)?;
+        let loaded = load_stored(paths)?;
         let vocab = &loaded.vocabulary;
         let mut tasks = loaded.document["tasks"]
             .as_array()
@@ -269,7 +269,7 @@ fn backfill_finish_times(paths: &Paths) -> Result<usize> {
         return Ok(0);
     }
     let _lock = lock(&paths.dir, None)?;
-    let loaded = load_tasks(paths)?;
+    let loaded = load_stored(paths)?;
     let vocab = loaded.vocabulary;
     let mut document = loaded.document;
     let mut filled = fill_finish_times(&vocab, tasks_mut(&mut document));
@@ -307,7 +307,7 @@ fn has_phases(document: &Value, archive: &Value) -> bool {
 fn migrate_phases(paths: &Paths, now: i64) -> Result<Option<Vec<Value>>> {
     let precheck = || -> Result<bool> {
         Ok(has_phases(
-            &load_tasks(paths)?.document,
+            &load_stored(paths)?.document,
             &archive_document(paths)?,
         ))
     };
@@ -317,7 +317,7 @@ fn migrate_phases(paths: &Paths, now: i64) -> Result<Option<Vec<Value>>> {
     let archive = paths.archive();
     let written = {
         let _lock = lock(&paths.dir, None)?;
-        let loaded = load_tasks(paths)?;
+        let loaded = load_stored(paths)?;
         let mut document = loaded.document;
         let mut archived = archive_document(paths)?;
         let added = phases_to_sprints(
@@ -329,7 +329,7 @@ fn migrate_phases(paths: &Paths, now: i64) -> Result<Option<Vec<Value>>> {
         if let Some(meta) = archived.get_mut("meta").and_then(Value::as_object_mut) {
             meta.shift_remove("phases");
         }
-        Vocabulary::of_document(&document)?;
+        Vocabulary::of_stored(&document)?;
         write_json(&paths.tasks, &document)?;
         let mut written = vec![paths.tasks.clone()];
         if archive.is_file() {
@@ -356,12 +356,12 @@ fn take_renumbered(paths: &Paths) -> Result<Vec<Value>> {
             .unwrap_or_default()
     };
     // A file that can't be read: nothing to say here (the command the skill runs next reports the problem)
-    if load_tasks(paths).map_or(true, |loaded| listed(&loaded.document).is_empty()) {
+    if load_stored(paths).map_or(true, |loaded| listed(&loaded.document).is_empty()) {
         return Ok(Vec::new());
     }
     let moved = {
         let _lock = lock(&paths.dir, None)?;
-        let mut document = load_tasks(paths)?.document;
+        let mut document = load_stored(paths)?.document;
         let moved = listed(&document);
         if let Some(meta) = document.get_mut("meta").and_then(Value::as_object_mut) {
             meta.shift_remove("renumbered");
@@ -390,7 +390,7 @@ fn drop_key_final(paths: &Paths) -> Result<usize> {
         with_key_final(document["tasks"].as_array().map_or(&[][..], Vec::as_slice))
     };
     let precheck = || -> Result<usize> {
-        Ok(count(&load_tasks(paths)?.document) + count(&archive_document(paths)?))
+        Ok(count(&load_stored(paths)?.document) + count(&archive_document(paths)?))
     };
     if precheck().unwrap_or(0) == 0 {
         return Ok(0);
@@ -398,7 +398,7 @@ fn drop_key_final(paths: &Paths) -> Result<usize> {
     let archive = paths.archive();
     let (written, dropped) = {
         let _lock = lock(&paths.dir, None)?;
-        let mut document = load_tasks(paths)?.document;
+        let mut document = load_stored(paths)?.document;
         let mut archived = archive_document(paths)?;
         let dropped = count(&document) + count(&archived);
         let strip = |tasks: &mut [Value]| {
@@ -460,7 +460,7 @@ fn interactive_tasks(document: &Value, vocab: &Vocabulary) -> Vec<usize> {
 /// in `tasks.json`; nothing is written when none has the label. How many tasks it changed.
 fn migrate_interactive(paths: &Paths) -> Result<usize> {
     let precheck = || -> Result<bool> {
-        let loaded = load_tasks(paths)?;
+        let loaded = load_stored(paths)?;
         Ok(!interactive_tasks(&loaded.document, &loaded.vocabulary).is_empty())
     };
     if !precheck().unwrap_or(false) {
@@ -468,7 +468,7 @@ fn migrate_interactive(paths: &Paths) -> Result<usize> {
     }
     let count = {
         let _lock = lock(&paths.dir, None)?;
-        let loaded = load_tasks(paths)?;
+        let loaded = load_stored(paths)?;
         let mut document = loaded.document;
         let found = interactive_tasks(&document, &loaded.vocabulary);
         for &i in &found {
@@ -540,7 +540,7 @@ fn migrate_interactive_label(paths: &Paths) -> Result<usize> {
         })
     };
     let precheck = || -> Result<bool> {
-        let document = load_tasks(paths)?.document;
+        let document = load_stored(paths)?.document;
         Ok(!label_moved(&document)
             && (has_label(&document) || has_label(&archive_document(paths)?)))
     };
@@ -550,7 +550,7 @@ fn migrate_interactive_label(paths: &Paths) -> Result<usize> {
     let archive = paths.archive();
     let (written, moved) = {
         let _lock = lock(&paths.dir, None)?;
-        let mut document = load_tasks(paths)?.document;
+        let mut document = load_stored(paths)?.document;
         let mut archived = archive_document(paths)?;
         let mut moved = move_interactive_label(tasks_mut(&mut document));
         let in_archive = move_interactive_label(tasks_mut(&mut archived));
@@ -705,7 +705,7 @@ pub fn migrate(paths: &Paths, now: i64) -> Result<Map<String, Value>> {
     result.insert("key_final_dropped".into(), json!(drop_key_final(paths)?));
     result.insert("renumbered".into(), Value::Array(take_renumbered(paths)?));
     // An unreadable file: the command the skill runs next reports the problem
-    if let Ok(loaded) = load_tasks(paths) {
+    if let Ok(loaded) = super::files::load_tasks(paths) {
         let size = std::fs::metadata(&paths.tasks).map_or(0, |m| m.len());
         if let Some(hint) = archive_hint(&loaded.document, &loaded.vocabulary, size, now) {
             result.insert("suggest".into(), json!({"archive": hint}));

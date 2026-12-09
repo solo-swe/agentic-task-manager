@@ -485,7 +485,7 @@ pub fn read_problems(project: &Project) -> Result<Vec<String>> {
 fn search_text(task: &Task) -> String {
     let mut strings: Vec<&str> = ["id", "name", "description", "type"]
         .iter()
-        .filter_map(|f| task.get(*f).and_then(Value::as_str))
+        .filter_map(|f| task.get(f).and_then(Value::as_str))
         .collect();
     if let Some(labels) = task.get("labels").and_then(Value::as_array) {
         strings.extend(labels.iter().filter_map(Value::as_str));

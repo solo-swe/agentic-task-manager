@@ -15,7 +15,7 @@ pub use rename::{RenamedComponent, rename_component};
 use atm_common::ids::valid_short_id;
 use atm_common::py::{py_str, repr_str};
 use atm_common::vocabulary::REVIEW_MODES;
-use atm_common::{Error, Result, Vocabulary};
+use atm_common::{Error, ProjectRecord, Result, Vocabulary};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
@@ -26,10 +26,22 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
 
+/// `meta.components`, made a list first when it isn't one.
+fn components_mut(document: &mut ProjectRecord) -> &mut Vec<Value> {
+    let meta = document.meta_mut();
+    if !meta.get("components").is_some_and(Value::is_array) {
+        meta.insert("components".into(), json!([]));
+    }
+    meta.get_mut("components")
+        .and_then(Value::as_array_mut)
+        .expect("made a list just above")
+}
+
 /// The place of component `id` in `meta.components`; refused, naming the components there, when there is none.
-fn component_at(document: &Value, id: &str) -> Result<usize> {
-    let components = document["meta"]["components"]
-        .as_array()
+fn component_at(document: &ProjectRecord, id: &str) -> Result<usize> {
+    let components = document
+        .setting("components")
+        .and_then(Value::as_array)
         .map(Vec::as_slice)
         .unwrap_or_default();
     components
@@ -129,9 +141,6 @@ pub fn add_component(
                 repr_str(id)
             )));
         }
-        if !work.document.get("meta").is_some_and(Value::is_object) {
-            work.document["meta"] = json!({});
-        }
         let mut component = Map::new();
         component.insert("id".into(), json!(id));
         // The name shown: the label given, else the label's own text (meta.labels), else none
@@ -141,7 +150,7 @@ pub fn add_component(
             .or_else(|| {
                 from_label
                     .filter(|l| !l.is_empty())
-                    .and_then(|l| label_text(&work.document["meta"], l))
+                    .and_then(|l| label_text(work.document.stored_meta()?, l))
             });
         if let Some(shown) = shown {
             component.insert("label".into(), json!(shown));
@@ -150,13 +159,7 @@ pub fn add_component(
         if let Some(review) = review.filter(|r| !r.is_empty()) {
             component.insert("review".into(), json!(review));
         }
-        let meta = &mut work.document["meta"];
-        if !meta.get("components").is_some_and(Value::is_array) {
-            meta["components"] = json!([]);
-        }
-        if let Some(list) = meta["components"].as_array_mut() {
-            list.push(Value::Object(component.clone()));
-        }
+        components_mut(&mut work.document).push(Value::Object(component.clone()));
         let moved = move_and_assign(work, &component, from_label, assign)?;
         Vocabulary::of_document(&work.document)?; // checks meta.components, as atm db init would
         Ok((Value::Object(component), moved))

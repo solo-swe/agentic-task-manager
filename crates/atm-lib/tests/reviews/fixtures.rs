@@ -73,7 +73,7 @@ pub fn round() -> NewRound {
 }
 
 pub fn task(project: &Project, id: &str) -> Value {
-    Value::Object(project.store().get_task(id).unwrap().unwrap().clone())
+    project.store().get_task(id).unwrap().unwrap().to_value()
 }
 
 /// A project of `tasks`, its claims `claims` (by task ID), as `actor`.
@@ -118,8 +118,8 @@ pub fn renumber(project: &mut Project, id: &str, to: u64) {
         .change(&mut |work| {
             for task in work.tasks() {
                 if task.get("id").and_then(Value::as_str) == Some(id) {
-                    task["number"] = to.into();
-                    task["aliases"] = json!([key]);
+                    task.insert("number".into(), to.into());
+                    task.insert("aliases".into(), json!([key]));
                 }
             }
             Ok(())

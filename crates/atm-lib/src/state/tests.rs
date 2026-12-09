@@ -6,7 +6,7 @@ mod docs;
 
 fn task(v: Value) -> Task {
     match v {
-        Value::Object(m) => m,
+        Value::Object(m) => m.into(),
         other => panic!("not a task: {other}"),
     }
 }
@@ -184,7 +184,7 @@ fn start_needs_done_dependencies_and_records_who() {
         json!("todo")
     );
     assert_eq!(
-        Value::Object(t),
+        t.into_value(),
         json!({
             "id": "T-1", "status": "in_progress", "updated_at": "2026-01-01T00:00:00Z", "updated_by": "bob",
             "started_at": "2026-01-01T00:00:00Z", "started_by": "bob"

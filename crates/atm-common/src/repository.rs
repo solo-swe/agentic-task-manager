@@ -86,7 +86,7 @@ pub fn repository_url(text: &str) -> Option<String> {
 
 /// Point the tasks' recorded PR links (`pr.url`) on the `old` address at the `new` one, after the repository moved.
 /// Only the link changes: no timestamps or actors, so the history stays as it was. Returns how many moved.
-pub fn move_pr_links(tasks: &mut [Value], old: &str, new: &str) -> usize {
+pub fn move_pr_links(tasks: &mut [crate::Task], old: &str, new: &str) -> usize {
     let mut moved = 0;
     for pr in tasks
         .iter_mut()
@@ -166,11 +166,14 @@ mod tests {
 
     #[test]
     fn pr_links_move_with_the_repository() {
-        let mut tasks = vec![
+        let mut tasks: Vec<crate::Task> = [
             json!({"pr": {"number": 1, "url": "https://a.com/o/r/pull/1"}}),
             json!({"pr": {"number": 2, "url": "https://b.com/x/pull/2"}}),
             json!({"id": "T-3"}),
-        ];
+        ]
+        .into_iter()
+        .filter_map(crate::Task::from_value)
+        .collect();
         assert_eq!(
             move_pr_links(&mut tasks, "https://a.com/o/r", "https://c.com/o/r"),
             1

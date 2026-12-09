@@ -37,7 +37,7 @@ pub fn edit_component(
     check_options(add_paths, review)?;
     project.change(|work: &mut ChangeData| {
         let at = component_at(&work.document, id)?;
-        let mut component = work.document["meta"]["components"][at]
+        let mut component = super::components_mut(&mut work.document)[at]
             .as_object()
             .cloned()
             .unwrap_or_default();
@@ -78,7 +78,7 @@ pub fn edit_component(
                 "--assign gives {id} to the tasks its globs match, and it has none: add --add-path"
             )));
         }
-        work.document["meta"]["components"][at] = Value::Object(component.clone());
+        super::components_mut(&mut work.document)[at] = Value::Object(component.clone());
         let moved = move_and_assign(work, &component, from_label, assign)?;
         Vocabulary::of_document(&work.document)?; // checks meta.components, as atm db init would
         Ok(EditedComponent {

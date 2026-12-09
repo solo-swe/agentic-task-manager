@@ -240,7 +240,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let mut largest: Vec<(usize, String, Value)> = tasks
         .iter()
         .map(|t| {
-            let size = dumps(&Value::Object((*t).clone())).chars().count();
+            let size = dumps(&t.to_value()).chars().count();
             (
                 size,
                 py_str_opt(t.get("id")),

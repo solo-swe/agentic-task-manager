@@ -4,10 +4,7 @@ use serde_json::{Value, json};
 use super::*;
 
 fn task(v: Value) -> Task {
-    match v {
-        Value::Object(m) => m,
-        other => panic!("not a task: {other}"),
-    }
+    Task::from_value(v).expect("a task")
 }
 
 fn list(tasks: Value) -> Vec<Task> {
@@ -23,12 +20,12 @@ fn project(tasks: Value, meta: Value) -> Project {
 
 fn project_with_archive(tasks: Value, archive: Value, meta: Value) -> Project {
     Project::new(Box::new(
-        MemoryStore::new(list(tasks), list(archive), &task(meta)).unwrap(),
+        MemoryStore::new(list(tasks), list(archive), task(meta).fields()).unwrap(),
     ))
 }
 
 fn document(p: &Project) -> Value {
-    p.store().document().unwrap().clone()
+    p.store().document().unwrap().to_value()
 }
 
 /// The refusal's message, with the store left as it was.

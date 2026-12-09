@@ -2,8 +2,8 @@
 //! whose tasks are all merged is worth a word.
 
 use atm_common::py::{py_repr, py_str, truthy};
-use atm_common::{Kind, Vocabulary};
-use serde_json::{Map, Value};
+use atm_common::{Kind, Task, Vocabulary};
+use serde_json::Value;
 
 /// A sprint naming a release that isn't one of `meta.releases` is an error.
 pub(super) fn check_sprint_releases(vocab: &Vocabulary, errors: &mut Vec<String>) {
@@ -39,13 +39,13 @@ pub(super) fn check_merged_releases(
         {
             continue;
         }
-        let mine: Vec<&Map<String, Value>> = tasks
+        let mine: Vec<Task> = tasks
             .iter()
-            .filter_map(Value::as_object)
+            .filter_map(|t| Task::from_value(t.clone()))
             .filter(|t| vocab.effective_release(t).as_ref() == Some(id))
             .filter(|t| vocab.kind_of(t.get("status")) != Some(Kind::Skipped))
             .collect();
-        let merged = |t: &&Map<String, Value>| t.get("merged_at").is_some_and(truthy);
+        let merged = |t: &Task| t.get("merged_at").is_some_and(truthy);
         if mine.is_empty() || !mine.iter().all(merged) {
             continue;
         }

@@ -15,6 +15,7 @@ pub mod ids;
 pub mod inbox;
 pub mod keys;
 pub mod pathtext;
+pub mod project_record;
 pub mod py;
 pub mod repository;
 pub mod rules;
@@ -24,6 +25,7 @@ pub mod sha256;
 pub mod skills;
 pub mod sprint_names;
 pub mod subscription;
+pub mod task;
 pub mod time;
 pub mod vocabulary;
 pub mod workspace_icons;
@@ -33,6 +35,8 @@ pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
 pub use error::{Error, Result};
 pub use ids::TaskId;
 pub use pathtext::PathText;
+pub use project_record::ProjectRecord;
+pub use task::Task;
 pub use vocabulary::{Kind, Vocabulary};
 
 /// atm's version: the workspace's, its one source (the dashboard is stamped with it).
@@ -45,10 +49,6 @@ pub const TASKS_FILE: &str = "tasks.json";
 /// The archive of finished tasks, in the task folder.
 pub const ARCHIVE_FILE: &str = "tasks-archive.json";
 
-/// A task as the task file stores it: a JSON object, its fields in their order. atm reads the fields it knows and
-/// keeps the others as they are.
-pub type Task = serde_json::Map<String, serde_json::Value>;
-
 /// Who started a task: `started_by`, or `agent` in files written before v4.
 #[must_use]
 pub fn started_by(task: &Task) -> Option<&serde_json::Value> {
@@ -60,7 +60,7 @@ pub fn started_by(task: &Task) -> Option<&serde_json::Value> {
 /// A task's ID, when it has one as text (ATM-681: the one copy).
 #[must_use]
 pub fn task_id(task: &Task) -> Option<&str> {
-    task.get("id").and_then(serde_json::Value::as_str)
+    task.id()
 }
 
 /// Whether `label` is a label atm accepts: lowercase letters, digits, `-` and `_`, 1 to 32 characters.
@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     fn started_by_falls_back_to_agent() {
-        let task = |v: serde_json::Value| v.as_object().unwrap().clone();
+        let task = |v: serde_json::Value| Task::from_value(v).unwrap();
         assert_eq!(
             started_by(&task(json!({"started_by": "a", "agent": "b"}))),
             Some(&json!("a"))
@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn a_tasks_id_is_its_text_id_only() {
-        let task = |v: serde_json::Value| v.as_object().unwrap().clone();
+        let task = |v: serde_json::Value| Task::from_value(v).unwrap();
         assert_eq!(task_id(&task(json!({"id": "T-1"}))), Some("T-1"));
         assert_eq!(task_id(&task(json!({"id": 7}))), None);
         assert_eq!(task_id(&task(json!({}))), None);

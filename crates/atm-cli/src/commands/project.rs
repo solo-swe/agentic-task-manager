@@ -153,15 +153,15 @@ fn key(command: KeyCommand, ctx: Context, cwd: &Path) -> Result<()> {
             let project = Project::open(cwd)?;
             let document = project.store().document()?;
             let key = atm_common::keys::project_key(document).map(String::from);
-            let history = document["meta"]
-                .get("key_history")
+            let history = document
+                .setting("key_history")
                 .cloned()
                 .unwrap_or_else(|| serde_json::json!([]));
             if ctx.json {
                 print_json(&serde_json::json!({
                     "key": key,
                     "history": history,
-                    "format": atm_common::ids::file_format(document),
+                    "format": document.format(),
                 }));
             } else {
                 match key {
@@ -380,7 +380,10 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
             let project = Project::open(cwd)?;
             let mut status = status_report(&project, &filters)?;
             // Another registered project with this project's key (ADR-007 §8)
-            let shared = atm_lib::check::shared_key_warning(&project, project.store().document()?);
+            let shared = atm_lib::check::shared_key_warning(
+                &project,
+                &project.store().document()?.to_value(),
+            );
             if let (Some(warning), Some(report)) = (&shared, status.report.as_object_mut()) {
                 report.insert("key_warning".into(), serde_json::json!(warning));
             }

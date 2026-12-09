@@ -57,7 +57,7 @@ fn doctor_names_a_decided_review_whose_task_still_waits_and_the_command_that_rec
     store
         .set_status(&header.id, Status::Approved, &"Hakan".into())
         .unwrap();
-    let document = project.store().document().unwrap().clone();
+    let document = project.store().document().unwrap().to_value();
     let (errors, warnings) = atm_lib::reviews::check(&project, &document);
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(
@@ -79,7 +79,7 @@ fn doctor_names_a_decided_review_whose_task_still_waits_and_the_command_that_rec
         )
         .unwrap();
     }
-    let document = hakan.store().document().unwrap().clone();
+    let document = hakan.store().document().unwrap().to_value();
     assert_eq!(
         atm_lib::reviews::check(&hakan, &document),
         (Vec::new(), Vec::new())
