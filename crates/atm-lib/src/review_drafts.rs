@@ -444,3 +444,5 @@ fn send_kept(
 
 #[cfg(test)]
 mod integration_tests;
+#[cfg(test)]
+mod tests;

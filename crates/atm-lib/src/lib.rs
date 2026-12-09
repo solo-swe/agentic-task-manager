@@ -40,6 +40,8 @@ pub mod stats;
 pub mod status;
 pub mod summary;
 pub mod tasks;
+#[cfg(test)]
+mod test_dir;
 pub mod timeline;
 pub mod vocabulary;
 pub mod waiting;

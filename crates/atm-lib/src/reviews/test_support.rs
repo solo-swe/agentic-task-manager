@@ -13,33 +13,33 @@ use super::{
 use crate::project::{GivenReviews, Project};
 
 /// The tests' now: 2026-05-01T08:00:00Z
-pub(super) const NOW: &str = "2026-05-01T08:00:00Z";
+pub(crate) const NOW: &str = "2026-05-01T08:00:00Z";
 
 /// A lease that hasn't run out at [`NOW`]
-pub(super) const LATER: &str = "2026-05-01T12:00:00Z";
+pub(crate) const LATER: &str = "2026-05-01T12:00:00Z";
 
 /// The agent whose work is reviewed, and the person reviewing it
-pub(super) const AGENT: &str = "claude:1";
-pub(super) const HAKAN: &str = "Hakan";
+pub(crate) const AGENT: &str = "claude:1";
+pub(crate) const HAKAN: &str = "Hakan";
 
 /// A task in progress, started by [`AGENT`]
-pub(super) fn in_progress(id: &str) -> Value {
+pub(crate) fn in_progress(id: &str) -> Value {
     json!({"id": id, "name": id, "type": "feature", "status": "in_progress", "started_by": AGENT})
 }
 
 /// A task in `status`, started by no one
-pub(super) fn with_status(id: &str, status: &str) -> Value {
+pub(crate) fn with_status(id: &str, status: &str) -> Value {
     json!({"id": id, "name": id, "type": "feature", "status": status})
 }
 
 /// A claim on `task` by `agent`, its lease running out at `until`
-pub(super) fn claim(task: &str, agent: &str, until: &str) -> Value {
+pub(crate) fn claim(task: &str, agent: &str, until: &str) -> Value {
     json!({"task": task, "agent": agent, "claimed_at": NOW, "lease_expires_at": until})
 }
 
 /// A project of `tasks` (reviewed `blocker`), its claims `claims` (by task ID), worked on by `actor` at `clock`'s time,
 /// keeping its reviews in memory
-pub(super) fn project_at(
+pub(crate) fn project_at(
     tasks: &Value,
     claims: &Value,
     actor: &str,
@@ -63,22 +63,22 @@ pub(super) fn project_at(
 }
 
 /// [`project_at`] at [`NOW`], with no claims
-pub(super) fn project(tasks: &Value, actor: &str) -> Project {
+pub(crate) fn project(tasks: &Value, actor: &str) -> Project {
     project_at(tasks, &json!({}), actor, &Arc::new(FixedClock::at_iso(NOW)))
 }
 
 /// The same project, worked on by `actor` now
-pub(super) fn as_actor(project: Project, actor: &str) -> Project {
+pub(crate) fn as_actor(project: Project, actor: &str) -> Project {
     project.with_actor(Some(actor.into()))
 }
 
 /// Task `id` as stored now
-pub(super) fn task(project: &Project, id: &str) -> Value {
+pub(crate) fn task(project: &Project, id: &str) -> Value {
     Value::Object(project.store().get_task(id).unwrap().unwrap().clone())
 }
 
 /// Task `id`'s notes' texts, in order
-pub(super) fn notes(project: &Project, id: &str) -> Vec<String> {
+pub(crate) fn notes(project: &Project, id: &str) -> Vec<String> {
     task(project, id)["notes"]
         .as_array()
         .into_iter()
@@ -88,7 +88,7 @@ pub(super) fn notes(project: &Project, id: &str) -> Vec<String> {
 }
 
 /// Review `reference` as stored now
-pub(super) fn review(project: &Project, reference: &str) -> Review {
+pub(crate) fn review(project: &Project, reference: &str) -> Review {
     store(project)
         .unwrap()
         .get_review(&ReviewRef(reference.into()))
@@ -96,7 +96,7 @@ pub(super) fn review(project: &Project, reference: &str) -> Review {
 }
 
 /// Whether the project has review `reference`
-pub(super) fn has_review(project: &Project, reference: &str) -> bool {
+pub(crate) fn has_review(project: &Project, reference: &str) -> bool {
     store(project)
         .unwrap()
         .get_review(&ReviewRef(reference.into()))
@@ -104,7 +104,7 @@ pub(super) fn has_review(project: &Project, reference: &str) -> bool {
 }
 
 /// A round of a range, made by `by`
-pub(super) fn round(by: &str) -> NewRound {
+pub(crate) fn round(by: &str) -> NewRound {
     NewRound {
         kind: RoundKind::Range {
             base: "a".repeat(40),
@@ -118,7 +118,7 @@ pub(super) fn round(by: &str) -> NewRound {
 }
 
 /// A review of `tasks` titled "The change", `status`, by `author` (none: not known yet), decided by Hakan
-pub(super) fn new_review(tasks: &[&str], status: Status, author: Option<&str>) -> NewReview {
+pub(crate) fn new_review(tasks: &[&str], status: Status, author: Option<&str>) -> NewReview {
     NewReview {
         title: "The change".into(),
         summary: String::new(),
@@ -131,6 +131,6 @@ pub(super) fn new_review(tasks: &[&str], status: Status, author: Option<&str>) -
 }
 
 /// The tasks of a project, as a list `project` takes
-pub(super) fn tasks(list: &[Value]) -> Value {
+pub(crate) fn tasks(list: &[Value]) -> Value {
     Value::Array(list.to_vec())
 }

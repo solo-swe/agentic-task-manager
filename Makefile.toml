@@ -86,14 +86,15 @@ clear = true
 # Coverage is the unit tests': every case has a unit test, what it integrates with faked; the integration tests don't
 # count (`integration` runs them on this same build). The build in a folder of its own, set in the script rather than
 # as the task's `env`, which cargo-make would keep for the tasks after it. `show-env` gives cargo the wrapper that
-# instruments the workspace's crates; cargo doesn't see the instrumentation, so on CI, whose cache may hold artifacts
-# built without it, `clean --workspace` removes the workspace's own first. Locally the folder holds only instrumented
-# builds, so they are kept.
+# instruments the workspace's crates. `clean --workspace` removes the workspace's own builds first, every time: on CI,
+# whose cache may hold artifacts built without the instrumentation, and locally, where a test binary from before a
+# dependency or a feature changed is still in the folder and the report would count its old code too (ATM-918).
+# Dependencies stay built.
 script = '''
 set -e
 export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
 eval "$(cargo llvm-cov show-env --sh)"
-if [ -n "${CI:-}" ]; then cargo llvm-cov clean --workspace; else cargo llvm-cov clean --profraw-only; fi
+cargo llvm-cov clean --workspace
 cargo nextest run --locked --workspace -E "$UNIT_TESTS"
 # atm's code, all of it; not the integration tests' own code and helpers, compiled into the same binaries but never run
 # by a unit run
