@@ -174,30 +174,8 @@ pub fn ensure_inbox_merge(paths: &Paths) -> Result<bool> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_launcher_is_quoted_for_the_shell() {
-        let command = launcher_command();
-        assert!(command.starts_with('\'') && command.ends_with("' db merge-driver %O %A %B %P"));
-        assert_eq!(rel(Path::new("/p"), Path::new("/p/a/b")), "a/b");
-        assert_eq!(rel(Path::new("/p"), Path::new("/q")), "/q");
-    }
-}
+mod tests;
 
 /// A folder and git, for real
 #[cfg(test)]
-mod integration_tests {
-    use super::*;
-
-    #[test]
-    fn outside_git_there_is_nothing_to_set_up() {
-        let dir = crate::test_dir::TestDir::new();
-        let paths = super::super::paths::find_paths(dir.path()).unwrap();
-        if !in_git(dir.path()) {
-            assert!(!ensure_merge_driver(&paths).unwrap());
-            assert!(!ensure_archive_merge(&paths).unwrap());
-        }
-    }
-}
+mod integration_tests;

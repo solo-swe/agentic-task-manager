@@ -1,0 +1,13 @@
+//! A folder and git, for real.
+
+use super::{ensure_archive_merge, ensure_merge_driver, in_git};
+
+#[test]
+fn outside_git_there_is_nothing_to_set_up() {
+    let dir = crate::test_dir::TestDir::new();
+    let paths = super::super::paths::find_paths(dir.path()).unwrap();
+    if !in_git(dir.path()) {
+        assert!(!ensure_merge_driver(&paths).unwrap());
+        assert!(!ensure_archive_merge(&paths).unwrap());
+    }
+}
