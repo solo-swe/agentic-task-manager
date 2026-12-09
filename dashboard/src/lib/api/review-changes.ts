@@ -8,9 +8,9 @@ import { apiWorkspace } from './workspace';
 /** What a change answered, or why it was refused */
 export type ChangeResult = { ok: true; body: Record<string, unknown> } | { ok: false; message: string };
 
-/** The session token the server put in the page, or null (a page atm didn't serve) */
+/** The session token the server put in the page, or null (a page atm didn't serve, or no page: Node) */
 export function sessionToken(): string | null {
-  return document.querySelector<HTMLMetaElement>('meta[name="atm-session"]')?.content || null;
+  return globalThis.document?.querySelector<HTMLMetaElement>('meta[name="atm-session"]')?.content || null;
 }
 
 /** The token: the page's; in development (`pnpm run dev`, whose page is Vite's) the dev server's copy of the API's

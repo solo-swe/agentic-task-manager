@@ -104,7 +104,8 @@ Commands (run in `dashboard/`):
   into `dist/assets/compmd/<version>/`), both into `dist/`, never committed
 - `pnpm run size` — the build, with what the single file is made of, largest first (before a guardrail change)
 - `pnpm test` / `pnpm run test:coverage` — the Vitest unit tests (`tests/unit/`, in Node; those still needing the
-  browser's globals in jsdom, `UNIT_WITH_DOM` in `vitest.config.ts`; 90% line threshold on `src/lib`)
+  browser's globals in jsdom, `UNIT_WITH_DOM` in `vitest.config.ts`; their line coverage of all the dashboard's code,
+  nothing excluded, is held at a floor there that only goes up)
 - `pnpm run test:integration` — the components rendered in jsdom (`*.component.test.ts`) and CompMD's real
   processor (`*.integration.test.ts`)
 - `pnpm run test:checks` — the repository checks (`tests/checks/`: American English, tokens, security invariants, CI

@@ -49,7 +49,8 @@ jobs:
       - run: node scripts/check-versions.mjs
       # The lints and the repository checks (Vitest's `checks` project)
       - run: pnpm run check
-      # The unit tests, with the 90% line threshold on src/lib (AGENTS.md, Testing conventions; ATM-918)
+      # The unit tests, with their line coverage of all the dashboard's code held at its floor (AGENTS.md, Testing
+      # conventions; ATM-918)
       - run: pnpm run test:coverage
       # The integration tests: the components rendered in jsdom, CompMD's real processor
       - run: pnpm run test:integration

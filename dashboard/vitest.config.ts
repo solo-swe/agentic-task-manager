@@ -17,23 +17,15 @@ const help = fileURLToPath(new URL('../docs/help.md', import.meta.url));
  * this list once what it reads is given to it (a parameter, a stub of the module, a fake), and runs in Node with the
  * other unit tests (ATM-918) */
 const UNIT_WITH_DOM = [
-  'api-agents',
   'appearance',
-  'changes',
   'compmd-runtime',
   'compmd',
   'context-menus',
   'external-links',
   'find',
-  'http',
   'images',
-  'inbox',
-  'ipc',
-  'links',
-  'menu-actions',
   'navigation',
   'render-turns',
-  'review-changes',
   'scroll',
   'shell',
   'unsent',
@@ -97,11 +89,10 @@ export default defineConfig({
     server: { deps: { inline: [/@compmd[+/]sandbox/, /@compmd[+/]textmate/] } },
     coverage: {
       provider: 'v8',
-      include: ['src/lib/**'],
-      // The 90% is for the logic; the components (in src/lib/<area>/ since T-430) are covered by their component
-      // tests and the e2e suite
-      exclude: ['src/lib/**/*.svelte'],
-      thresholds: { lines: 90 },
+      // All the dashboard's code, components too, measured by the unit tests alone (ATM-918): nothing left out
+      include: ['src/**/*.{ts,js,svelte}', 'build/**/*.ts'],
+      // Where it stands (unit tests only, ATM-918), never lower: raised as unit tests are added
+      thresholds: { lines: 39 },
     },
   },
 });

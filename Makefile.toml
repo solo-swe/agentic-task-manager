@@ -21,9 +21,6 @@ default_to_workspace = false
 # named `integration_tests`; every other `src/` test is a unit test
 UNIT_TESTS = "(kind(lib) | kind(bin)) & not test(/(^|::)integration_tests::/)"
 INTEGRATION_TESTS = "kind(test) | test(/(^|::)integration_tests::/)"
-# The tests' own code, left out of the coverage report: test modules in files of their own, and the test folders' helper
-TEST_CODE = "(/tests?|/integration_tests)(/|\\.rs$)|/test_dir\\.rs$|/test_support\\.rs$"
-
 # While developing
 
 [tasks.dev]
@@ -77,7 +74,7 @@ args = ["--dir", "dashboard", "run", "check"]
 # Coverage and the integration tests, on one instrumented build
 
 [tasks.coverage]
-description = "The unit tests on an instrumented build, with the line coverage they give: Rust's (cargo-llvm-cov) and the dashboard's (fails below 90% of `src/lib`'s lines)"
+description = "The unit tests on an instrumented build, with the line coverage they give: Rust's (cargo-llvm-cov) and the dashboard's (all its code; fails below the floor in `vitest.config.ts`)"
 clear = true
 dependencies = ["coverage-rust", "coverage-dashboard"]
 
@@ -96,11 +93,11 @@ export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
 eval "$(cargo llvm-cov show-env --sh)"
 if [ -n "${CI:-}" ]; then cargo llvm-cov clean --workspace; else cargo llvm-cov clean --profraw-only; fi
 cargo nextest run --locked --workspace -E "$UNIT_TESTS"
-cargo llvm-cov report --ignore-filename-regex "$TEST_CODE" --show-missing-lines
+cargo llvm-cov report --show-missing-lines
 '''
 
 [tasks.coverage-dashboard]
-description = "The dashboard's unit tests with their line coverage (fails below 90% of `src/lib`'s lines)"
+description = "The dashboard's unit tests with their line coverage of all its code (fails below the floor in `vitest.config.ts`)"
 clear = true
 command = "pnpm"
 args = ["--dir", "dashboard", "run", "test:coverage"]

@@ -31,6 +31,25 @@ export class MemoryStorage implements Storage {
   }
 }
 
+/** A page's `document` as far as the dashboard's logic reads it: the `<meta name>` tags the server and the build stamp
+ * in (the session token, the version, the build ID). `meta` sets one (null takes it out); install it with
+ * `vi.stubGlobal('document', page)` */
+export class FakeDocument {
+  #meta = new Map<string, string>();
+
+  meta(name: string, content: string | null): this {
+    if (content === null) this.#meta.delete(name);
+    else this.#meta.set(name, content);
+    return this;
+  }
+
+  querySelector(selector: string): { content: string } | null {
+    const name = /^meta\[name="([^"]+)"\]$/.exec(selector)?.[1];
+    const content = name === undefined ? undefined : this.#meta.get(name);
+    return content === undefined ? null : { content };
+  }
+}
+
 /** One entry of a page's history: its address and the state written with it */
 interface PageEntry {
   url: URL;

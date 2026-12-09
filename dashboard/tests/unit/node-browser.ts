@@ -9,6 +9,9 @@ if (typeof document === 'undefined') {
   const page = new FakePage();
   const install = (name: string, value: unknown) =>
     Object.defineProperty(globalThis, name, { get: () => value, configurable: true });
+  // `window` is the global object, as in a browser: what a page sets on it (Tauri's IPC mock, `__TAURI_INTERNALS__`)
+  // is a global
+  install('window', globalThis);
   install('localStorage', new MemoryStorage());
   install('sessionStorage', new MemoryStorage());
   install('location', page.location);

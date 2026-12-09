@@ -1,5 +1,6 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeDocument } from './browser.fakes';
 import { inboxListOf, withInboxList } from '../../src/lib/address';
 import { askedUrl, inboxUrl, type Fetch } from '../../src/lib/api/http';
 import {
@@ -25,13 +26,9 @@ vi.mock('../../src/lib/api/http', async (actual) => ({
 }));
 
 const TOKEN = 'b'.repeat(64);
+/** The page, with the server's session token in it, or none */
 function withToken(token: string | null) {
-  document.head.querySelector('meta[name="atm-session"]')?.remove();
-  if (token === null) return;
-  const meta = document.createElement('meta');
-  meta.name = 'atm-session';
-  meta.content = token;
-  document.head.prepend(meta);
+  vi.stubGlobal('document', new FakeDocument().meta('atm-session', token));
 }
 
 beforeEach(() => {

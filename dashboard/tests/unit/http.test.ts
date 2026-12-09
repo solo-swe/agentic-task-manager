@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FakeDocument } from './browser.fakes';
 import {
   fetchFile,
   fetchProjectFile,
@@ -176,16 +177,14 @@ describe('the review routes’ addresses', () => {
 
   // ATM-672, audit H9: what the browser keeps for good is kept per atm version, the page's own
   it('a file or an image at a revision names atm’s version, so another atm’s answer is another address', () => {
-    const meta = document.head.appendChild(document.createElement('meta'));
-    meta.name = 'atm-dashboard-version';
-    meta.content = '0.43.0';
+    vi.stubGlobal('document', new FakeDocument().meta('atm-dashboard-version', '0.43.0'));
     try {
       expect(v1DocumentAtUrl('p1', 'a.md', '3fa1')).toBe('/api/v1/projects/p1/documents?path=a.md&at=3fa1&v=0.43.0');
       expect(v1FileUrl('p1', 'a.png', '3fa1')).toBe('/api/v1/projects/p1/files?path=a.png&at=3fa1&v=0.43.0');
       // The working copy's file: asked again each time, no version needed
       expect(v1FileUrl('p1', 'a.png')).toBe('/api/v1/projects/p1/files?path=a.png');
     } finally {
-      meta.remove();
+      vi.unstubAllGlobals();
     }
   });
 });
