@@ -226,6 +226,17 @@ pub fn merge_versions(
     theirs: &Path,
     path: Option<&str>,
 ) -> Result<Vec<String>> {
+    merge_versions_on(base, ours, theirs, path, || tasks_on_base_branch(ours))
+}
+
+/// [`merge_versions`], the task UUIDs on the base branch from `on_base` (asked only for a task file).
+fn merge_versions_on(
+    base: &Path,
+    ours: &Path,
+    theirs: &Path,
+    path: Option<&str>,
+    on_base: impl FnOnce() -> Vec<String>,
+) -> Result<Vec<String>> {
     let name = path.map(|p| p.rsplit('/').next().unwrap_or(p));
     // The inbox and its archive, item by item (ATM-759)
     if matches!(
@@ -249,7 +260,7 @@ pub fn merge_versions(
     }
     if !matches!(name, Some("comments.md" | "review.md")) {
         // A number clash moves the task that isn't on the base branch (ADR-009), read from git
-        let on_base = tasks_on_base_branch(ours);
+        let on_base = on_base();
         return atm_db::jsongit::merge::merge_files_with(base, ours, theirs, &|id| {
             on_base.iter().any(|known| known == id)
         });
@@ -273,3 +284,6 @@ pub fn merge_versions(
         .map_err(|e| atm_common::Error::failed(format!("{}: {e}", ours.display())))?;
     Ok(conflicts)
 }
+
+#[cfg(test)]
+mod tests;

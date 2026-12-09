@@ -1,0 +1,223 @@
+//! The JSON-in-git store's own operations, in a test's own project folder (outside git): where its files are, its
+//! setup, bringing an old task folder up to date, the task-keys migration, the lock hook, and the merge driver routing
+//! each file git merges to its merge.
+
+use std::cell::Cell;
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+
+use atm_common::{FixedClock, TASK_DIR};
+use serde_json::{Value, json};
+
+use super::{StoreMaintenance, StoreSetup, merge_versions_on};
+use crate::test_dir::TestDir;
+
+fn project(dir: &TestDir) -> StoreMaintenance {
+    StoreMaintenance::at(dir.path())
+        .with_clock(Arc::new(FixedClock::at_iso("2026-12-09T10:00:00Z")))
+}
+
+fn write_json(path: &Path, value: &Value) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, value.to_string()).unwrap();
+}
+
+fn tasks_file(dir: &TestDir) -> std::path::PathBuf {
+    dir.path().join(TASK_DIR).join("tasks.json")
+}
+
+#[test]
+fn the_task_paths_say_where_the_files_are_and_a_legacy_file_left_behind() {
+    let dir = TestDir::new();
+    fs::create_dir_all(dir.path().join(TASK_DIR)).unwrap();
+    let store = project(&dir);
+    assert!(format!("{store:?}").starts_with("StoreMaintenance { root:"));
+    let paths = store.task_paths().unwrap();
+    assert_eq!(paths["tasks_exists"], false);
+    assert_eq!(paths["legacy"], Value::Null);
+    assert!(
+        paths["dashboard"]
+            .as_str()
+            .unwrap()
+            .ends_with("tasks-dashboard.html")
+    );
+    // A task file where an older atm kept it, its dashboard beside it
+    write_json(&dir.path().join("docs/tasks.json"), &json!({"tasks": []}));
+    fs::write(dir.path().join("docs/tasks-dashboard.html"), "").unwrap();
+    let paths = store.task_paths().unwrap();
+    assert!(
+        paths["legacy"]["tasks"]
+            .as_str()
+            .unwrap()
+            .ends_with("docs/tasks.json")
+    );
+    assert!(
+        paths["legacy"]["dashboard"]
+            .as_str()
+            .unwrap()
+            .ends_with("docs/tasks-dashboard.html")
+    );
+}
+
+#[test]
+fn outside_git_the_setup_adds_no_merge_driver() {
+    let dir = TestDir::new();
+    assert_eq!(
+        project(&dir).set_up().unwrap(),
+        StoreSetup {
+            git: false,
+            gitattributes_added: false
+        }
+    );
+}
+
+#[test]
+fn a_migration_moves_a_legacy_task_file_into_the_task_folder() {
+    let dir = TestDir::new();
+    let store = project(&dir);
+    // Nothing to bring up to date
+    let nothing = store.migrate(false).unwrap();
+    assert!(!nothing.tasks_exists);
+    // A task file an older atm left in docs/
+    write_json(
+        &dir.path().join("docs/tasks.json"),
+        &json!({"meta": {}, "tasks": []}),
+    );
+    let moved = store.migrate(false).unwrap();
+    assert!(moved.tasks_exists);
+    assert!(tasks_file(&dir).is_file() && !dir.path().join("docs/tasks.json").exists());
+    assert_ne!(moved.lines, Vec::<String>::new(), "it says what it did");
+}
+
+#[test]
+fn the_keys_migration_numbers_a_projects_ids_once() {
+    let dir = TestDir::new();
+    write_json(
+        &tasks_file(&dir),
+        &json!({"meta": {"id": "p1", "project": "My App"}, "tasks": [
+            {"id": "T-001", "name": "One", "status": "todo"},
+            {"id": "T-002", "name": "Two", "status": "todo", "dependencies": ["T-001"]},
+        ]}),
+    );
+    let store = project(&dir);
+    let (report, lines) = store.migrate_to_keys().unwrap().expect("a project of IDs");
+    assert_eq!(report["tasks"], 2);
+    assert_eq!(report["old_prefix"], "T");
+    assert_eq!(
+        report["renumbered"],
+        json!([]),
+        "T-001 and T-002 keep their numbers"
+    );
+    assert_ne!(lines, Vec::<String>::new());
+    // A project with keys already
+    assert_eq!(store.migrate_to_keys().unwrap(), None);
+}
+
+#[test]
+fn the_lock_hook_logs_taking_and_releasing_the_lock() {
+    let dir = TestDir::new();
+    fs::create_dir_all(dir.path().join(TASK_DIR)).unwrap();
+    project(&dir).hold_lock_for_test(-1.0).unwrap();
+    let log = fs::read_to_string(dir.path().join(TASK_DIR).join(".lock-test.log")).unwrap();
+    let pid = std::process::id();
+    assert_eq!(log, format!("acquire {pid}\nrelease {pid}\n"));
+}
+
+/// Three versions of a file git merges, in the test's folder.
+fn versions(dir: &TestDir, base: &str, ours: &str, theirs: &str) -> [std::path::PathBuf; 3] {
+    let paths = ["base", "ours", "theirs"].map(|n| dir.path().join(n));
+    for (path, text) in paths.iter().zip([base, ours, theirs]) {
+        fs::write(path, text).unwrap();
+    }
+    paths
+}
+
+fn never_asked() -> Vec<String> {
+    panic!("the base branch is asked only for a task file")
+}
+
+#[test]
+fn a_task_file_is_merged_task_by_task_asking_the_base_branch_once() {
+    let dir = TestDir::new();
+    let doc = |tasks: Value| json!({"meta": {}, "tasks": tasks}).to_string();
+    let one = json!({"id": "T-1", "name": "One", "status": "todo"});
+    let two = json!({"id": "T-2", "name": "Two", "status": "todo"});
+    let three = json!({"id": "T-3", "name": "Three", "status": "todo"});
+    let [base, ours, theirs] = versions(
+        &dir,
+        &doc(json!([one])),
+        &doc(json!([one, two])),
+        &doc(json!([one, three])),
+    );
+    let asked = Cell::new(0);
+    let conflicts = merge_versions_on(&base, &ours, &theirs, None, || {
+        asked.set(asked.get() + 1);
+        Vec::new()
+    })
+    .unwrap();
+    assert_eq!((conflicts, asked.get()), (Vec::<String>::new(), 1));
+    let merged: Value = serde_json::from_str(&fs::read_to_string(&ours).unwrap()).unwrap();
+    let ids: Vec<&str> = merged["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["T-1", "T-2", "T-3"]);
+}
+
+#[test]
+fn the_inbox_is_merged_item_by_item_an_empty_version_being_an_empty_inbox() {
+    let dir = TestDir::new();
+    let empty = atm_common::inbox::empty_inbox().to_string();
+    let [base, ours, theirs] = versions(&dir, "", &empty, &empty);
+    let conflicts = merge_versions_on(
+        &base,
+        &ours,
+        &theirs,
+        Some(".agentic-task-manager/inbox.json"),
+        never_asked,
+    )
+    .unwrap();
+    assert_eq!(conflicts, Vec::<String>::new());
+    let merged: Value = serde_json::from_str(&fs::read_to_string(&ours).unwrap()).unwrap();
+    assert_eq!(merged, atm_common::inbox::empty_inbox());
+    // A version that isn't JSON is refused, naming it
+    fs::write(&theirs, "not json").unwrap();
+    let refused = merge_versions_on(
+        &base,
+        &ours,
+        &theirs,
+        Some("inbox-archive.json"),
+        never_asked,
+    )
+    .unwrap_err();
+    assert!(refused.to_string().contains("theirs"), "{refused}");
+}
+
+#[test]
+fn a_reviews_files_are_merged_by_the_review_merge() {
+    let dir = TestDir::new();
+    // comments.md, the base missing when both branches added it
+    let [base, ours, theirs] = versions(&dir, "", "", "");
+    fs::remove_file(&base).unwrap();
+    let conflicts = merge_versions_on(
+        &base,
+        &ours,
+        &theirs,
+        Some("reviews/CR-1-ab12/comments.md"),
+        never_asked,
+    )
+    .unwrap();
+    assert_eq!(conflicts, Vec::<String>::new());
+    // review.md whose header can't be read: git's to merge, by hand, ours as it was
+    fs::write(&ours, "no header").unwrap();
+    assert!(merge_versions_on(&base, &ours, &theirs, Some("review.md"), never_asked).is_err());
+    assert_eq!(fs::read_to_string(&ours).unwrap(), "no header");
+    // A side that can't be read
+    fs::remove_file(&theirs).unwrap();
+    let refused =
+        merge_versions_on(&base, &ours, &theirs, Some("comments.md"), never_asked).unwrap_err();
+    assert!(refused.to_string().contains("theirs"), "{refused}");
+}
