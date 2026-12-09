@@ -9,6 +9,12 @@ use serde_json::{Map, Value, json};
 use crate::ProjectEntry;
 use crate::workspace_icons::is_workspace_icon;
 
+mod changes;
+
+pub use changes::{
+    AddedProject, ListedProject, ProjectList, PrunedProjects, Registration, RemovedProject,
+};
+
 const PROJECTS: &str = "projects";
 /// The file format's version.
 const VERSION: u64 = 1;

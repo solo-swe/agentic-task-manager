@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use atm_common::workspace_record::{AddedProject, RemovedProject};
 use atm_common::{Error, Result};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -18,6 +19,28 @@ pub struct KnownProject {
     pub workspace: String,
     /// Its ID there.
     pub project: String,
+}
+
+/// What adding a folder the user picked did (ATM-840).
+#[derive(Debug, Clone, PartialEq)]
+pub enum FolderAddition {
+    /// The folder has no project yet: its root, for the page to offer setting one up there.
+    NoProject(PathBuf),
+    /// Its project joined the workspace.
+    Added(AddedProject),
+}
+
+impl FolderAddition {
+    /// The addition as it is served: `{result: "no_project", folder}`, or the addition's own fields.
+    #[must_use]
+    pub fn to_value(&self) -> Value {
+        match self {
+            Self::NoProject(root) => {
+                json!({"result": "no_project", "folder": root.to_string_lossy()})
+            }
+            Self::Added(added) => added.to_value(),
+        }
+    }
 }
 
 /// The project's root for a folder the user picked (ATM-840): it must be an absolute path to a folder, and its task
@@ -43,7 +66,7 @@ impl Workspaces {
     ///
     /// # Errors
     /// No such workspace or project, the state folder's lock or the file.
-    pub fn remove_listed_project(&self, id: &str, project: &str) -> Result<Value> {
+    pub fn remove_listed_project(&self, id: &str, project: &str) -> Result<RemovedProject> {
         let found = self.existing(id)?;
         let entry = found.find(project).ok_or_else(|| {
             Error::NotFound(format!("no project {project} in the workspace {id}"))
@@ -57,7 +80,7 @@ impl Workspaces {
     /// # Errors
     /// No such workspace or project, a path for a project, the project's folder no longer a project, the state
     /// folder's lock or the file.
-    pub fn add_known_project(&self, id: &str, from: &str, project: &str) -> Result<Value> {
+    pub fn add_known_project(&self, id: &str, from: &str, project: &str) -> Result<AddedProject> {
         if project.contains(['/', '\\']) || project.starts_with('~') {
             return Err(Error::Invalid(format!(
                 "{project}: a project is named by its ID, never by a path"
@@ -79,13 +102,14 @@ impl Workspaces {
     /// # Errors
     /// No such workspace, not an absolute path to a folder, a symlinked task folder, a project that opted out of the
     /// dashboard, the state folder's lock or the file.
-    pub fn add_folder(&self, id: &str, folder: &Path) -> Result<Value> {
+    pub fn add_folder(&self, id: &str, folder: &Path) -> Result<FolderAddition> {
         let to = self.existing(id)?;
         let root = project_folder(folder)?;
         if !has_task_file(&root) {
-            return Ok(json!({"result": "no_project", "folder": root.to_string_lossy()}));
+            return Ok(FolderAddition::NoProject(root));
         }
         to.add_project(Some(&folder.to_string_lossy()), folder)
+            .map(FolderAddition::Added)
     }
 
     /// Set up a project in `folder` (`atm db init`'s work, the project named after its folder) and add it to workspace
@@ -95,7 +119,7 @@ impl Workspaces {
     ///
     /// # Errors
     /// As [`Self::add_folder`], and what setting it up refuses (a store or git error).
-    pub fn set_up_folder(&self, id: &str, folder: &Path) -> Result<Value> {
+    pub fn set_up_folder(&self, id: &str, folder: &Path) -> Result<AddedProject> {
         let to = self.existing(id)?;
         let root = project_folder(folder)?;
         let set_up = !has_task_file(&root);
@@ -109,7 +133,7 @@ impl Workspaces {
             crate::settings::set_up_project(&root, Some(&meta))?;
         }
         let mut added = to.add_project(Some(&root.to_string_lossy()), &root)?;
-        added["set_up"] = json!(set_up);
+        added.set_up = Some(set_up);
         Ok(added)
     }
 

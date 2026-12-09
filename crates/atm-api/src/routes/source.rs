@@ -373,10 +373,13 @@ impl WorkspaceChanges for AtmLib {
     fn add_known_project(&self, id: &str, known: &KnownProject) -> Result<Value> {
         self.0
             .add_known_project(id, &known.workspace, &known.project)
+            .map(|added| added.to_value())
     }
 
     fn remove_project(&self, id: &str, project: &str) -> Result<Value> {
-        self.0.remove_listed_project(id, project)
+        self.0
+            .remove_listed_project(id, project)
+            .map(|removed| removed.to_value())
     }
 }
 
@@ -399,6 +402,9 @@ impl WorkspaceSource for Arc<Workspace> {
 
     fn members(&self) -> Vec<Value> {
         Workspace::members(self)
+            .iter()
+            .map(atm_common::workspace_record::ListedProject::to_value)
+            .collect()
     }
 
     fn project(&self, id: &str) -> Result<Box<dyn ProjectSource>> {

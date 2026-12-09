@@ -5,8 +5,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use atm_common::py::py_str;
-use atm_common::{Error, Result};
+use atm_common::workspace_record::Registration;
+use atm_common::{Error, ProjectEntry, Result};
 use atm_lib::Workspaces;
 use atm_lib::workspaces::Workspace;
 use clap::Subcommand;
@@ -101,17 +101,18 @@ fn workspace(workspaces: &Workspaces, id: Option<&str>) -> Result<Arc<Workspace>
         .ok_or_else(|| Error::NotFound(format!("no workspace {id} (see `atm workspace list`)")))
 }
 
-fn describe_entry(entry: &Value) -> String {
+/// A project's entry in a line: its ID, name and folder (`None` for one the file doesn't give).
+fn describe_entry(entry: &ProjectEntry) -> String {
     format!(
         "{}  {}  {}",
-        py_str(&entry["id"]),
-        py_str(&entry["name"]),
-        py_str(&entry["path"])
+        entry.id().unwrap_or("None"),
+        entry.name().unwrap_or("None"),
+        entry.path()
     )
 }
 
-fn damaged_notice(workspace: &str, result: &Value) {
-    if let Some(damaged) = result["damaged"].as_str() {
+fn damaged_notice(workspace: &str, damaged: Option<&str>) {
+    if let Some(damaged) = damaged {
         println!(
             "The workspace {workspace} (workspaces/{workspace}.json) was unreadable: moved it to {damaged} and started an empty one."
         );
@@ -288,20 +289,20 @@ fn add_project(
     }
     let result = found.add_project(folder, cwd)?;
     if ctx.json {
-        print_json(&result);
+        print_json(&result.to_value());
         return Ok(());
     }
-    damaged_notice(found.id(), &result);
-    let verb = if result["result"] == "added" {
+    damaged_notice(found.id(), result.damaged.as_deref());
+    let verb = if result.result == Registration::Added {
         "Added to"
     } else {
         "Already in"
     };
-    println!(
-        "{verb} {}: {}",
-        found.id(),
-        describe_entry(&result["project"])
-    );
+    let described = result
+        .project
+        .as_ref()
+        .map_or_else(|| "None  None  None".to_string(), describe_entry);
+    println!("{verb} {}: {described}", found.id());
     Ok(())
 }
 
@@ -322,12 +323,12 @@ fn remove_project(
     }
     let result = found.remove_project(target, cwd)?;
     if ctx.json {
-        print_json(&result);
+        print_json(&result.to_value());
     } else {
         println!(
             "Removed from {}: {}",
             found.id(),
-            describe_entry(&result["removed"])
+            describe_entry(&result.removed)
         );
     }
     Ok(())
@@ -347,11 +348,11 @@ fn prune(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<()> 
     }
     let result = found.prune()?;
     if ctx.json {
-        print_json(&result);
+        print_json(&result.to_value());
         return Ok(());
     }
-    damaged_notice(found.id(), &result);
-    let removed = result["removed"].as_array().cloned().unwrap_or_default();
+    damaged_notice(found.id(), result.damaged.as_deref());
+    let removed = result.removed;
     if removed.is_empty() {
         println!(
             "Nothing to prune: every project in {} is there.",
@@ -412,11 +413,11 @@ fn projects(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<(
     let found = workspace(workspaces, id)?;
     let result = found.list_projects()?;
     if ctx.json {
-        print_json(&result);
+        print_json(&result.to_value());
         return Ok(());
     }
-    damaged_notice(found.id(), &result);
-    let listed = result["projects"].as_array().cloned().unwrap_or_default();
+    damaged_notice(found.id(), result.damaged.as_deref());
+    let listed = result.projects;
     if listed.is_empty() {
         if found.id() == DEFAULT {
             println!(
@@ -430,12 +431,8 @@ fn projects(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<(
         }
     }
     for e in &listed {
-        let missing = if e["missing"] == true {
-            "  (not found)"
-        } else {
-            ""
-        };
-        println!("{}{missing}", describe_entry(e));
+        let missing = if e.missing { "  (not found)" } else { "" };
+        println!("{}{missing}", describe_entry(&e.entry));
     }
     Ok(())
 }

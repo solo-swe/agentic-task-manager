@@ -84,15 +84,6 @@ impl ProjectEntry {
     pub fn to_value(&self) -> Value {
         Value::Object(self.fields.clone())
     }
-
-    /// The entry as a listing gives it: as the file has it, with whether its folder has no readable task file now
-    /// (`missing`), which is read when it is listed and never stored.
-    #[must_use]
-    pub fn listed(&self, missing: bool) -> Value {
-        let mut listed = self.fields.clone();
-        listed.insert("missing".into(), json!(missing));
-        Value::Object(listed)
-    }
 }
 
 impl Serialize for ProjectEntry {

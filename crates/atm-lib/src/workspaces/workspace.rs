@@ -5,6 +5,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use atm_common::workspace_record::{
+    AddedProject, ListedProject, ProjectList, PrunedProjects, RemovedProject,
+};
 use atm_common::{Error, ProjectEntry, Result};
 use atm_db::registry::{DEFAULT_WORKSPACE, FileRegistry};
 use atm_db::{OnChange, Subscription};
@@ -88,10 +91,13 @@ impl Workspace {
     /// missing, …}`. For the Workspaces screen (ATM-844), which lists any workspace's projects: read without the lock,
     /// never writing, and not opening it (no `recent.json`), unlike [`Self::listing`]'s readers.
     #[must_use]
-    pub fn members(&self) -> Vec<Value> {
+    pub fn members(&self) -> Vec<ListedProject> {
         self.entries()
-            .iter()
-            .map(|entry| entry.listed(atm_db::registry::is_missing(entry)))
+            .into_iter()
+            .map(|entry| ListedProject {
+                missing: atm_db::registry::is_missing(&entry),
+                entry,
+            })
             .collect()
     }
 
@@ -189,35 +195,35 @@ impl Workspace {
         Ok(Subscription::merged(parts))
     }
 
-    /// `{projects: the entries, each with missing, damaged}`.
+    /// Its projects, each with whether it is missing, read under the lock (a damaged file is replaced).
     ///
     /// # Errors
     /// The state folder's lock or the workspace's file.
-    pub fn list_projects(&self) -> Result<Value> {
+    pub fn list_projects(&self) -> Result<ProjectList> {
         self.registry.list_projects()
     }
 
-    /// Add the project at `target` (a folder in it; `cwd` when none): `{result, project, damaged}`.
+    /// Add the project at `target` (a folder in it; `cwd` when none).
     ///
     /// # Errors
     /// Not a folder, no task file there, a project that opted out of the dashboard, the lock or the file.
-    pub fn add_project(&self, target: Option<&str>, cwd: &Path) -> Result<Value> {
+    pub fn add_project(&self, target: Option<&str>, cwd: &Path) -> Result<AddedProject> {
         self.registry.add_project(target, cwd)
     }
 
-    /// Remove the project with the ID or path `target`: `{removed, damaged}`.
+    /// Remove the project with the ID or path `target`.
     ///
     /// # Errors
     /// No such project, the lock or the file.
-    pub fn remove_project(&self, target: &str, cwd: &Path) -> Result<Value> {
+    pub fn remove_project(&self, target: &str, cwd: &Path) -> Result<RemovedProject> {
         self.registry.remove_project(target, cwd)
     }
 
-    /// Remove the projects whose task folder is gone: `{removed, damaged}`.
+    /// Remove the projects whose task folder is gone.
     ///
     /// # Errors
     /// The lock or the file.
-    pub fn prune(&self) -> Result<Value> {
+    pub fn prune(&self) -> Result<PrunedProjects> {
         self.registry.prune()
     }
 }

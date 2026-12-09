@@ -13,7 +13,10 @@ use atm_common::home::{ensure_home, state_dir, write_private_atomic};
 use atm_common::py::to_json;
 use atm_common::sha1::sha1_hex;
 use atm_common::time::{format_iso, now, now_iso, parse_iso};
-use atm_common::workspace_record::LookField;
+use atm_common::workspace_record::{
+    AddedProject, ListedProject, LookField, ProjectList, PrunedProjects, Registration,
+    RemovedProject,
+};
 use atm_common::{
     Error, ProjectEntry, ProjectRecord, Result, TASK_DIR, TASKS_FILE, WorkspaceRecord,
 };
@@ -82,7 +85,7 @@ pub fn adopt_legacy_projects(legacy: &Path, home: &Path) -> Result<Vec<String>> 
         }
         let folder = Path::new(path);
         if let Some(project) = stored_project(folder)
-            && update_entry(&mut registry, folder, &project) == "added"
+            && update_entry(&mut registry, folder, &project) == Registration::Added
         {
             added.push(path.to_string());
         }
@@ -216,35 +219,34 @@ fn seen_long_ago(entry: &ProjectEntry) -> bool {
         .is_none_or(|seen| now() - seen >= SEEN_EVERY)
 }
 
-/// Add, refresh or (when the project opted out) remove the entry for `path`. Returns what happened: `added`,
-/// `updated`, `unchanged`, `removed` or `unlisted`.
+/// Add, refresh or (when the project opted out) remove the entry for `path`. Returns what happened.
 fn update_entry(
     registry: &mut WorkspaceRecord,
     path: &Path,
     project: &ProjectRecord,
-) -> &'static str {
+) -> Registration {
     let key = text(path);
     let at = registry.position(&key);
     if !project.on_dashboard() {
         if let Some(at) = at {
             registry.remove(at);
-            return "removed";
+            return Registration::Removed;
         }
-        return "unlisted";
+        return Registration::Unlisted;
     }
     let stamp = now_iso();
     let id = unique_id(registry, &key, &project_id(project, &key));
     let name = project_name(project, path);
     let Some(entry) = at.and_then(|at| registry.project_mut(at)) else {
         registry.add(ProjectEntry::new(&id, &name, &key, &stamp));
-        return "added";
+        return Registration::Added;
     };
     let changed = entry.id() != Some(id.as_str()) || entry.name() != Some(name.as_str());
     if !changed && !seen_long_ago(entry) {
-        return "unchanged";
+        return Registration::Unchanged;
     }
     entry.refresh(&id, &name, &stamp);
-    "updated"
+    Registration::Updated
 }
 
 /// The project of `paths`, by its main worktree, and what it stores of itself; none without a tasks.json.
@@ -280,11 +282,11 @@ pub fn register(paths: &Paths, wait: bool) -> Result<Option<&'static str>> {
     let file = registry_file(&home);
     let (mut registry, _) = read_registry(&file)?;
     let result = update_entry(&mut registry, &path, &project);
-    if !matches!(result, "unchanged" | "unlisted") {
+    if !matches!(result, Registration::Unchanged | Registration::Unlisted) {
         write_registry(&file, &registry)?;
     }
     drop(held);
-    Ok(Some(result))
+    Ok(Some(result.name()))
 }
 
 /// (id, listed) of the project of `paths` as the registry has it: the ID it gave the project (`meta.id`, or another
@@ -478,11 +480,11 @@ impl FileRegistry {
         lock(&self.home, None)
     }
 
-    /// `{projects: the entries, each with missing (no readable tasks.json there now), damaged}`.
+    /// Its projects, each with whether it is missing (no readable tasks.json there now).
     ///
     /// # Errors
     /// The registry's lock or file.
-    pub fn list_projects(&self) -> Result<Value> {
+    pub fn list_projects(&self) -> Result<ProjectList> {
         if self.workspace == DEFAULT_WORKSPACE {
             adopt_moved_away_projects(&self.home);
         }
@@ -492,19 +494,22 @@ impl FileRegistry {
             write_registry(&self.file(), &registry)?;
         }
         drop(held);
-        let projects: Vec<Value> = registry
+        let projects = registry
             .projects()
             .iter()
-            .map(|e| e.listed(is_missing(e)))
+            .map(|e| ListedProject {
+                entry: e.clone(),
+                missing: is_missing(e),
+            })
             .collect();
-        Ok(json!({"projects": projects, "damaged": damaged}))
+        Ok(ProjectList { projects, damaged })
     }
 
-    /// Register the project at `target` (a folder in it; here when none): `{result, project: its entry, damaged}`.
+    /// Register the project at `target` (a folder in it; here when none): what that did, and its entry.
     ///
     /// # Errors
     /// Not a folder, no tasks.json there, a project that opted out of the dashboard, the registry's lock or file.
-    pub fn add_project(&self, target: Option<&str>, cwd: &Path) -> Result<Value> {
+    pub fn add_project(&self, target: Option<&str>, cwd: &Path) -> Result<AddedProject> {
         let (path, stored) = resolve_project(target, cwd)?;
         if !stored.on_dashboard() {
             return Err(Error::failed(format!(
@@ -519,15 +524,20 @@ impl FileRegistry {
         drop(held);
         let project = registry
             .position(&text(&path))
-            .map_or(Value::Null, |at| registry.projects()[at].to_value());
-        Ok(json!({"result": result, "project": project, "damaged": damaged}))
+            .map(|at| registry.projects()[at].clone());
+        Ok(AddedProject {
+            result,
+            project,
+            damaged,
+            set_up: None,
+        })
     }
 
-    /// Unregister the project with the ID or path `target`: `{removed: its entry, damaged}`.
+    /// Unregister the project with the ID or path `target`: its entry.
     ///
     /// # Errors
     /// No target, no such project, the registry's lock or file.
-    pub fn remove_project(&self, target: &str, cwd: &Path) -> Result<Value> {
+    pub fn remove_project(&self, target: &str, cwd: &Path) -> Result<RemovedProject> {
         if target.is_empty() {
             return Err(Error::Invalid(
                 "remove needs a project ID or path (see `atm workspace projects`)".into(),
@@ -563,14 +573,14 @@ impl FileRegistry {
                 self.workspace
             ))
         })?;
-        Ok(json!({"removed": removed.to_value(), "damaged": damaged}))
+        Ok(RemovedProject { removed, damaged })
     }
 
-    /// Unregister the projects whose task folder is gone: `{removed: their entries, damaged}`.
+    /// Unregister the projects whose task folder is gone: their entries.
     ///
     /// # Errors
     /// The registry's lock or file.
-    pub fn prune(&self) -> Result<Value> {
+    pub fn prune(&self) -> Result<PrunedProjects> {
         let held = self.locked()?;
         let (mut registry, damaged) = read_registry(&self.file())?;
         let gone = registry.take(is_missing);
@@ -578,7 +588,10 @@ impl FileRegistry {
             write_registry(&self.file(), &registry)?;
         }
         drop(held);
-        Ok(json!({"removed": gone, "damaged": damaged}))
+        Ok(PrunedProjects {
+            removed: gone,
+            damaged,
+        })
     }
 
     /// Make the workspace's file, with no projects, unless it is there already. Whether it made it.

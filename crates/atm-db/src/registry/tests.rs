@@ -34,15 +34,27 @@ fn an_entry_is_added_kept_and_removed_when_the_project_opts_out() {
     let mut registry = WorkspaceRecord::empty();
     let path = Path::new("/w/proj");
     let m = project(json!({"id": "proj", "project": "Proj"}));
-    assert_eq!(update_entry(&mut registry, path, &m), "added");
-    assert_eq!(update_entry(&mut registry, path, &m), "unchanged");
+    assert_eq!(update_entry(&mut registry, path, &m), Registration::Added);
+    assert_eq!(
+        update_entry(&mut registry, path, &m),
+        Registration::Unchanged
+    );
     assert_eq!(registry.projects()[0].name(), Some("Proj"));
     let renamed = project(json!({"id": "proj", "project": "New"}));
-    assert_eq!(update_entry(&mut registry, path, &renamed), "updated");
+    assert_eq!(
+        update_entry(&mut registry, path, &renamed),
+        Registration::Updated
+    );
     assert_eq!(registry.projects()[0].name(), Some("New"));
     let out = project(json!({"id": "proj", "dashboard": {"listed": false}}));
-    assert_eq!(update_entry(&mut registry, path, &out), "removed");
-    assert_eq!(update_entry(&mut registry, path, &out), "unlisted");
+    assert_eq!(
+        update_entry(&mut registry, path, &out),
+        Registration::Removed
+    );
+    assert_eq!(
+        update_entry(&mut registry, path, &out),
+        Registration::Unlisted
+    );
     assert_eq!(registry.projects(), []);
 }
 
@@ -107,7 +119,11 @@ fn an_unchanged_entry_last_seen_a_day_ago_or_at_an_unreadable_time_is_refreshed(
         let mut registry = workspace(json!({"version": 1, "projects": [
             {"id": "proj", "name": "Proj", "path": "/w/proj", "added_at": "2000-01-01T00:00:00Z", "seen_at": seen}
         ]}));
-        assert_eq!(update_entry(&mut registry, path, &m), "updated", "{seen}");
+        assert_eq!(
+            update_entry(&mut registry, path, &m),
+            Registration::Updated,
+            "{seen}"
+        );
         let entry = registry.projects()[0].to_value();
         assert_ne!(entry["seen_at"], seen);
         assert_eq!(

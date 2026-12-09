@@ -54,7 +54,7 @@ fn a_missing_project_is_listed_as_missing_and_never_searched() {
     );
     assert!(workspace.search("anything").is_empty());
     assert!(workspace.find("gone").is_some() && workspace.find("x").is_none());
-    assert_eq!(workspace.members()[0]["missing"], json!(true));
+    assert!(workspace.members()[0].missing);
 }
 
 #[test]

@@ -137,10 +137,10 @@ pub fn add_project_in(
     from: &ProjectSource,
 ) -> Result<Value, AppError> {
     Ok(match from {
-        ProjectSource::Known { workspace, project } => {
-            workspaces.add_known_project(id, workspace, project)?
-        }
-        ProjectSource::Folder { path } => workspaces.add_folder(id, Path::new(path))?,
+        ProjectSource::Known { workspace, project } => workspaces
+            .add_known_project(id, workspace, project)?
+            .to_value(),
+        ProjectSource::Folder { path } => workspaces.add_folder(id, Path::new(path))?.to_value(),
     })
 }
 
@@ -150,7 +150,7 @@ pub fn add_project_in(
 /// # Errors
 /// As [`add_project_in`] for a folder, and what setting it up refuses.
 pub fn set_up_project_in(workspaces: &Workspaces, id: &str, path: &str) -> Result<Value, AppError> {
-    Ok(workspaces.set_up_folder(id, Path::new(path))?)
+    Ok(workspaces.set_up_folder(id, Path::new(path))?.to_value())
 }
 
 /// Remove project `project` (its ID) from workspace `id` only; its folder and tasks stay: `{removed, damaged}`.
@@ -162,7 +162,7 @@ pub fn remove_project_in(
     id: &str,
     project: &str,
 ) -> Result<Value, AppError> {
-    Ok(workspaces.remove_listed_project(id, project)?)
+    Ok(workspaces.remove_listed_project(id, project)?.to_value())
 }
 
 /// Remove from workspace `id` the projects whose folder is gone (`atm workspace prune`): `{removed, damaged}`.
@@ -170,7 +170,7 @@ pub fn remove_project_in(
 /// # Errors
 /// No such workspace, the state folder's lock or the file.
 pub fn prune_in(workspaces: &Workspaces, id: &str) -> Result<Value, AppError> {
-    Ok(workspace(workspaces, id)?.prune()?)
+    Ok(workspace(workspaces, id)?.prune()?.to_value())
 }
 
 /// A change made: the menus list the workspaces and the shown one's projects (ATM-846), so they are made again.

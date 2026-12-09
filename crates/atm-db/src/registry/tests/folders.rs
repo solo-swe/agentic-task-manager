@@ -209,7 +209,7 @@ fn listing_marks_each_project_missing_or_not_and_replaces_a_damaged_file() {
         &registry.file(),
         &json!({"projects": [{"id": "here", "path": here}, {"id": "gone", "path": gone}]}),
     );
-    let listed = registry.list_projects().unwrap();
+    let listed = registry.list_projects().unwrap().to_value();
     assert_eq!(listed["damaged"], Value::Null);
     let missing: Vec<&Value> = listed["projects"]
         .as_array()
@@ -219,7 +219,7 @@ fn listing_marks_each_project_missing_or_not_and_replaces_a_damaged_file() {
         .collect();
     assert_eq!(missing, [&json!(false), &json!(true)]);
     std::fs::write(registry.file(), "{not json").unwrap();
-    let listed = registry.list_projects().unwrap();
+    let listed = registry.list_projects().unwrap().to_value();
     assert!(listed["damaged"].is_string());
     assert_eq!(listed["projects"], json!([]));
     assert_eq!(
@@ -233,7 +233,15 @@ fn adding_a_project_lists_it_once_by_its_folder_relative_to_here() {
     let dir = crate::test_dir::TestDir::new();
     let registry = FileRegistry::workspace(&dir.path().join("state"), "work");
     let path = a_project(dir.path(), "one");
-    let added = registry.add_project(Some("one"), dir.path()).unwrap();
+    let added = registry
+        .add_project(Some("one"), dir.path())
+        .unwrap()
+        .to_value();
+    assert_eq!(
+        added.get("set_up"),
+        None,
+        "only an addition that could set it up says"
+    );
     assert_eq!(added["result"], json!("added"));
     assert_eq!(added["project"]["id"], json!("one"));
     assert_eq!(added["project"]["path"], json!(path));
@@ -242,7 +250,7 @@ fn adding_a_project_lists_it_once_by_its_folder_relative_to_here() {
     let again = registry
         .add_project(None, &dir.path().join("one").join(TASK_DIR))
         .unwrap();
-    assert_eq!(again["result"], json!("unchanged"));
+    assert_eq!(again.result, Registration::Unchanged);
     assert_eq!(registry.entries().len(), 1);
 }
 
@@ -285,9 +293,9 @@ fn a_project_is_removed_by_its_id_or_its_path_and_an_unknown_one_is_an_error() {
         registry.add_project(Some(name), dir.path()).unwrap();
     }
     let removed = registry.remove_project("one", Path::new("/")).unwrap();
-    assert_eq!(removed["removed"]["id"], json!("one"));
+    assert_eq!(removed.removed.id(), Some("one"));
     let removed = registry.remove_project("two", dir.path()).unwrap();
-    assert_eq!(removed["removed"]["id"], json!("two"));
+    assert_eq!(removed.removed.id(), Some("two"));
     assert_eq!(registry.entries(), []);
     let error = registry.remove_project("one", dir.path()).unwrap_err();
     assert_eq!(
@@ -313,7 +321,7 @@ fn removing_by_path_finds_the_project_by_a_folder_inside_it() {
     let removed = registry
         .remove_project(TASK_DIR, &dir.path().join("one"))
         .unwrap();
-    assert_eq!(removed["removed"]["id"], json!("x"));
+    assert_eq!(removed.removed.id(), Some("x"));
 }
 
 #[test]
@@ -328,10 +336,10 @@ fn pruning_removes_the_projects_whose_task_file_is_gone_and_keeps_the_rest() {
         &json!({"projects": [entry("gone", &gone), entry("here", &here)]}),
     );
     let pruned = registry.prune().unwrap();
-    assert_eq!(pruned["removed"], json!([entry("gone", &gone)]));
+    assert_eq!(stored(&pruned.removed), [entry("gone", &gone)]);
     assert_eq!(stored(&registry.entries()), [entry("here", &here)]);
     // Nothing more to prune: nothing removed
-    assert_eq!(registry.prune().unwrap()["removed"], json!([]));
+    assert_eq!(registry.prune().unwrap().removed, []);
 }
 
 #[test]

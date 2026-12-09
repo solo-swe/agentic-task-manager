@@ -58,14 +58,3 @@ fn a_refresh_changes_how_it_is_known_and_when_it_was_seen_and_nothing_else() {
         })
     );
 }
-
-#[test]
-fn a_listed_entry_says_whether_its_project_is_missing_and_the_file_never_does() {
-    let entry = ProjectEntry::new("a", "A", "/work/a", AT);
-    for missing in [true, false] {
-        let listed = entry.listed(missing);
-        assert_eq!(listed["missing"], missing);
-        assert_eq!(listed["id"], "a");
-    }
-    assert_eq!(entry.to_value().get("missing"), None);
-}
