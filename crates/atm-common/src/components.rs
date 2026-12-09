@@ -2,7 +2,7 @@
 //! the parts of a project (`meta.components`, each with globs over its files), the components a task's files suggest,
 //! and the IDs a task may name. Listing, defining and changing them is atm-lib's.
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::Component;
 use crate::error::{Error, Result};
@@ -129,20 +129,6 @@ pub fn fnmatchcase(text: &str, glob: &str) -> bool {
 /// (`dashboard/**` is everything under dashboard/).
 pub(crate) fn glob_matches(path: &str, glob: &str) -> bool {
     fnmatchcase(path, glob)
-}
-
-/// Whether `path` (a task's file, relative to the project) is in a component as a command gives it, before it is
-/// one of the project's (`{id, paths}`): one of its globs matches. A component the project has answers itself
-/// ([`crate::Component::holds`]).
-#[must_use]
-pub fn matches(component: &Map<String, Value>, path: &str) -> bool {
-    component
-        .get("paths")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .any(|glob| glob_matches(path, glob))
 }
 
 /// The components the files are in, in the project's order.

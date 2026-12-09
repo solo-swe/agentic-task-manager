@@ -1,12 +1,11 @@
 //! A component taking over a label, and given to the tasks its globs match (T-324): on every task of both files, in
 //! the change that defines or edits it.
 
-use atm_common::components::matches;
 use atm_common::py::repr_str;
 use atm_common::task::ListField;
-use atm_common::{Result, Task};
+use atm_common::{Component, Result, Task};
 use atm_db::working::ChangeData;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use super::invalid;
 
@@ -48,15 +47,15 @@ fn list(task: &Task, field: ListField) -> Vec<Value> {
 /// component's globs match gets it too. Returns whether the label moved and whether the task changed.
 fn move_one(
     task: &mut Task,
-    component: &Map<String, Value>,
+    component: &Component,
     label: Option<&str>,
     assign: bool,
 ) -> (bool, bool) {
-    let id = component.get("id").cloned().unwrap_or(Value::Null);
+    let id = Value::from(component.id());
     let labels = list(task, ListField::Labels);
     let moved = label.is_some_and(|l| labels.iter().any(|x| x == l));
     let mut current = list(task, ListField::Components);
-    let matched = assign && !current.contains(&id) && task.files().any(|f| matches(component, f));
+    let matched = assign && !current.contains(&id) && task.files().any(|f| component.holds(f));
     if !(moved || matched) {
         return (false, false);
     }
@@ -82,7 +81,7 @@ fn has_label(tasks: &[Task], label: &str) -> bool {
 /// likely a typo) is refused before anything changes.
 pub(super) fn move_and_assign(
     work: &mut ChangeData,
-    component: &Map<String, Value>,
+    component: &Component,
     label: Option<&str>,
     assign: bool,
 ) -> Result<ComponentMove> {

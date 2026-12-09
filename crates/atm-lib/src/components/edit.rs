@@ -1,11 +1,11 @@
 //! `atm component edit`: a component's name, review mode and globs, and what it takes over.
 
-use atm_common::{Result, Vocabulary};
+use atm_common::{ComponentField, Result, Vocabulary};
 use atm_db::working::ChangeData;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::moving::{ComponentMove, move_and_assign};
-use super::{check_options, component_at, invalid};
+use super::{check_options, component_place, invalid};
 use crate::project::Project;
 
 /// What `atm component edit` did: the component after it, the fields changed, and what moved.
@@ -36,53 +36,43 @@ pub fn edit_component(
 ) -> Result<EditedComponent> {
     check_options(add_paths, review)?;
     project.change(|work: &mut ChangeData| {
-        let at = component_at(&work.document, id)?;
-        let mut component = super::components_mut(&mut work.document)[at]
-            .as_object()
-            .cloned()
-            .unwrap_or_default();
+        let vocab = Vocabulary::of_document(&work.document)?;
+        let at = component_place(&vocab, id)?;
+        let mut components = vocab.components.clone();
+        let component = &mut components[at];
         let mut changed = Vec::new();
-        for (key, value) in [("label", label), ("review", review)] {
-            match value {
-                Some("") if component.contains_key(key) => {
-                    component.shift_remove(key);
-                    changed.push(key.to_string());
-                }
-                Some(value)
-                    if !value.is_empty()
-                        && component.get(key).and_then(Value::as_str) != Some(value) =>
-                {
-                    component.insert(key.into(), json!(value));
-                    changed.push(key.to_string());
-                }
-                _ => {}
+        for (field, value) in [
+            (ComponentField::Label, label),
+            (ComponentField::Review, review),
+        ] {
+            let Some(value) = value else { continue };
+            let did = if value.is_empty() {
+                component.unset(field)
+            } else {
+                component.set(field, value)
+            };
+            if did {
+                changed.push(field.name().to_string());
             }
         }
-        let mut paths: Vec<Value> = component
-            .get("paths")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let before = paths.len();
+        let mut added = false;
         for glob in add_paths {
-            if !paths.iter().any(|p| p == glob.as_str()) {
-                paths.push(json!(glob));
-            }
+            added |= component.add_path(glob);
         }
-        if paths.len() > before {
-            component.insert("paths".into(), Value::Array(paths.clone()));
+        if added {
             changed.push("paths".into());
         }
-        if assign && paths.is_empty() {
+        if assign && component.paths().next().is_none() {
             return Err(invalid(format!(
                 "--assign gives {id} to the tasks its globs match, and it has none: add --add-path"
             )));
         }
-        super::components_mut(&mut work.document)[at] = Value::Object(component.clone());
+        let component = component.clone();
+        work.document.set_components(&components);
         let moved = move_and_assign(work, &component, from_label, assign)?;
         Vocabulary::of_document(&work.document)?; // checks meta.components, as atm db init would
         Ok(EditedComponent {
-            component: Value::Object(component),
+            component: component.to_value(),
             changed,
             moved,
         })

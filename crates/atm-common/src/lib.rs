@@ -34,13 +34,13 @@ pub mod vocabulary;
 pub mod workspace_icons;
 
 pub use clock::{Clock, FixedClock, SystemClock};
-pub use component::Component;
+pub use component::{Component, ComponentField};
 pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
 pub use error::{Error, Result};
 pub use ids::TaskId;
 pub use pathtext::PathText;
 pub use project_record::ProjectRecord;
-pub use release::{Release, ReleaseState};
+pub use release::{Release, ReleaseField, ReleaseState};
 pub use sprint::{Sprint, SprintField, SprintState};
 pub use task::Task;
 pub use vocabulary::{Kind, Vocabulary};

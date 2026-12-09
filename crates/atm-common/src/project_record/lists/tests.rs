@@ -1,9 +1,9 @@
-//! Sprints stored again as the file had them: what a command didn't change is unchanged, and the list keeps its place
-//! among the settings.
+//! Sprints, releases and components stored again as the file had them: what a command didn't change is unchanged, and
+//! the list keeps its place among the settings.
 
 use serde_json::json;
 
-use crate::{ProjectRecord, Sprint, SprintField, Vocabulary};
+use crate::{Component, ComponentField, ProjectRecord, Release, Sprint, SprintField, Vocabulary};
 
 fn record(stored: serde_json::Value) -> ProjectRecord {
     ProjectRecord::from_value(stored).expect("a record")
@@ -35,6 +35,60 @@ fn a_changed_and_a_new_sprint_are_stored_in_the_order_given() {
     assert_eq!(
         project.setting("sprints"),
         Some(&json!([{"id": "First", "state": "planned"}, {"id": "A", "goal": "Ship"}]))
+    );
+}
+
+#[test]
+fn releases_are_stored_as_the_file_had_them_but_for_what_changed() {
+    let stored = json!({"meta": {"releases": [{"id": "1.0", "x": 1}, {"id": "2.0", "state": "released"}]}, "tasks": []});
+    let mut project = record(stored.clone());
+    let mut releases = Vocabulary::of_document(&project).unwrap().releases;
+    project.set_releases(&releases);
+    assert_eq!(
+        project.to_value(),
+        stored,
+        "no state is written for the one that had none"
+    );
+    releases[0].archive();
+    releases.push(Release::planned("3.0"));
+    project.set_releases(&releases);
+    assert_eq!(
+        project.setting("releases"),
+        Some(&json!([
+            {"id": "1.0", "x": 1, "state": "archived"},
+            {"id": "2.0", "state": "released"},
+            {"id": "3.0", "state": "planned"}
+        ]))
+    );
+    let mut none = record(json!({"tasks": []}));
+    none.set_releases(&[Release::planned("1.0")]);
+    assert_eq!(
+        none.setting("releases"),
+        Some(&json!([{"id": "1.0", "state": "planned"}]))
+    );
+}
+
+#[test]
+fn components_are_stored_as_the_file_had_them_but_for_what_changed() {
+    let stored = json!({"meta": {"components": [{"id": "cli"}, {"id": "ui", "paths": ["dashboard/**"]}]}, "tasks": []});
+    let mut project = record(stored.clone());
+    let mut components = Vocabulary::of_document(&project).unwrap().components;
+    project.set_components(&components);
+    assert_eq!(
+        project.to_value(),
+        stored,
+        "no paths are written for the one that had none"
+    );
+    components[0].set(ComponentField::Label, "CLI");
+    components.push(Component::new("docs", None, &[]));
+    project.set_components(&components);
+    assert_eq!(
+        project.setting("components"),
+        Some(&json!([
+            {"id": "cli", "label": "CLI"},
+            {"id": "ui", "paths": ["dashboard/**"]},
+            {"id": "docs", "paths": []}
+        ]))
     );
 }
 

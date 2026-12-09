@@ -32,7 +32,28 @@ impl ReleaseState {
     }
 }
 
-/// A release as the project's vocabulary checked it, its state filled in when the file gave none.
+/// What a person sets on a release, beside its ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReleaseField {
+    /// What people call it.
+    Name,
+    /// The day it is planned for.
+    Target,
+}
+
+impl ReleaseField {
+    /// The field's name in the task file, which the commands report a change by.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Target => "target",
+        }
+    }
+}
+
+/// A release as the project's vocabulary checked it, kept as the file has it: one without a state is planned, and
+/// says so where it is served, not in the file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Release {
     fields: Map<String, Value>,
@@ -40,11 +61,81 @@ pub struct Release {
 
 impl Release {
     /// The release a checked `meta.releases` entry is: the vocabulary's to make, once the entry passed its checks.
-    pub(crate) fn checked(mut fields: Map<String, Value>) -> Self {
-        if !fields.contains_key("state") {
-            fields.insert("state".into(), Value::String("planned".into()));
-        }
+    pub(crate) fn checked(fields: Map<String, Value>) -> Self {
         Self { fields }
+    }
+
+    /// A new release `id`, planned. Whether the ID may be used is the releases' rules' to check, and the vocabulary's
+    /// when the project is read again.
+    #[must_use]
+    pub fn planned(id: &str) -> Self {
+        let mut fields = Map::new();
+        fields.insert("id".into(), Value::String(id.into()));
+        fields.insert("state".into(), Value::String("planned".into()));
+        Self { fields }
+    }
+
+    /// The entry as the task file keeps it.
+    pub(crate) fn stored(&self) -> &Map<String, Value> {
+        &self.fields
+    }
+
+    fn put(&mut self, field: &str, value: &str) {
+        self.fields
+            .insert(field.into(), Value::String(value.into()));
+    }
+
+    /// The field becomes `value`. Whether that changed it.
+    pub fn set(&mut self, field: ReleaseField, value: &str) -> bool {
+        if self.text(field.name()) == Some(value) {
+            return false;
+        }
+        self.put(field.name(), value);
+        true
+    }
+
+    /// The field goes. Whether the release had it.
+    pub fn unset(&mut self, field: ReleaseField) -> bool {
+        self.fields.shift_remove(field.name()).is_some()
+    }
+
+    /// Its ID is `id` from now on (the tasks and sprints that name it follow in the same change).
+    pub fn rename(&mut self, id: &str) {
+        self.put("id", id);
+    }
+
+    /// It is released, at `at`.
+    pub fn release(&mut self, at: &str) {
+        self.put("state", "released");
+        self.put("released_at", at);
+    }
+
+    /// It is planned again: when it was released goes.
+    pub fn plan_again(&mut self) {
+        self.put("state", "planned");
+        self.fields.shift_remove("released_at");
+    }
+
+    /// It leaves the open releases, kept for the record.
+    pub fn archive(&mut self) {
+        self.put("state", "archived");
+    }
+
+    /// It is released by the merge of pull request `number` (at `url`, when its address is known), at `at`.
+    pub fn release_by_pull_request(&mut self, number: i64, url: Option<&str>, at: &str) {
+        self.put("state", "released");
+        self.record_pull_request(number, url);
+        self.put("released_at", at);
+    }
+
+    /// The pull request that released it is `number`, at `url` when its address is known.
+    pub fn record_pull_request(&mut self, number: i64, url: Option<&str>) {
+        let mut record = Map::new();
+        record.insert("number".into(), Value::from(number));
+        if let Some(url) = url {
+            record.insert("url".into(), Value::String(url.into()));
+        }
+        self.fields.insert("pr".into(), Value::Object(record));
     }
 
     fn text(&self, field: &str) -> Option<&str> {
@@ -91,16 +182,20 @@ impl Release {
         self.fields.get("pr").and_then(Value::as_object)
     }
 
-    /// The release as the task file has it, for what atm serves and prints of it.
+    /// The release for what atm serves and prints of it: as the task file has it, with its state said.
     #[must_use]
     pub fn to_value(&self) -> Value {
-        Value::Object(self.fields.clone())
+        let mut served = self.fields.clone();
+        if !served.contains_key("state") {
+            served.insert("state".into(), Value::String(self.state().name().into()));
+        }
+        Value::Object(served)
     }
 }
 
 impl Serialize for Release {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.fields.serialize(serializer)
+        self.to_value().serialize(serializer)
     }
 }
 

@@ -4,9 +4,8 @@ use atm_common::ids::valid_short_id;
 use atm_common::py::repr_str;
 use atm_common::{Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
-use serde_json::json;
 
-use super::{component_at, invalid};
+use super::{component_place, invalid};
 use crate::project::Project;
 
 /// What a component's rename changed: its IDs, and how many tasks follow it.
@@ -47,22 +46,23 @@ pub fn rename_component(project: &mut Project, id: &str, new: &str) -> Result<Re
         )));
     }
     project.change(|work: &mut ChangeData| {
-        let at = component_at(&work.document, id)?;
+        let vocab = Vocabulary::of_document(&work.document)?;
+        let at = component_place(&vocab, id)?;
         if new == id {
             return Err(invalid(format!(
                 "the component is already {}",
                 repr_str(id)
             )));
         }
-        if component_at(&work.document, new).is_ok() {
+        if vocab.find_component(new).is_some() {
             return Err(invalid(format!(
                 "there is already a component {}",
                 repr_str(new)
             )));
         }
-        if let Some(component) = super::components_mut(&mut work.document)[at].as_object_mut() {
-            component.insert("id".into(), json!(new));
-        }
+        let mut components = vocab.components.clone();
+        components[at].rename(new);
+        work.document.set_components(&components);
         let (tasks, archived) =
             crate::lookup::in_both(work, |list| rename_component_in(list, id, new))?;
         Vocabulary::of_document(&work.document)?;

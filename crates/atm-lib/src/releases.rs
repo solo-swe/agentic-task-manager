@@ -3,12 +3,12 @@
 //! archive one, and draft its notes. A task's release is its own, else its sprint's.
 
 use atm_common::ids::valid_short_id;
-use atm_common::py::{py_str, repr_str};
+use atm_common::py::repr_str;
 use atm_common::task::TextField;
 use atm_common::time::{now_iso, parse_iso};
 use atm_common::vocabulary::is_date;
 use atm_common::{
-    Error, Kind, ProjectRecord, Release, ReleaseState, Result, Sprint, Task, Vocabulary,
+    Error, Kind, Release, ReleaseField, ReleaseState, Result, Sprint, SprintField, Task, Vocabulary,
 };
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
@@ -103,7 +103,7 @@ pub fn list_releases(project: &Project, include_archived: bool) -> Result<(Vec<V
 /// `name` and `target` on a release (`None` leaves one as it is); an empty value removes the field. Returns the names
 /// changed.
 fn release_fields(
-    release: &mut Map<String, Value>,
+    release: &mut Release,
     name: Option<&str>,
     target: Option<&str>,
 ) -> Result<Vec<String>> {
@@ -116,52 +116,34 @@ fn release_fields(
         )));
     }
     let mut changed = Vec::new();
-    for (key, value) in [("name", name), ("target", target)] {
+    for (field, value) in [(ReleaseField::Name, name), (ReleaseField::Target, target)] {
         let Some(value) = value else { continue };
-        if value.is_empty() {
-            if release.shift_remove(key).is_some() {
-                changed.push(key.to_string());
-            }
-        } else if release.get(key).and_then(Value::as_str) != Some(value) {
-            release.insert(key.into(), json!(value));
-            changed.push(key.to_string());
+        let did = if value.is_empty() {
+            release.unset(field)
+        } else {
+            release.set(field, value)
+        };
+        if did {
+            changed.push(field.name().to_string());
         }
     }
     Ok(changed)
 }
 
-/// `meta.releases`, made a list first when it isn't one.
-fn releases_mut(document: &mut ProjectRecord) -> &mut Vec<Value> {
-    let meta = document.meta_mut();
-    if !meta.get("releases").is_some_and(Value::is_array) {
-        meta.insert("releases".into(), json!([]));
-    }
-    meta.get_mut("releases")
-        .and_then(Value::as_array_mut)
-        .expect("made a list just above")
-}
-
-/// The position in `meta.releases` of the release `id`, or an error naming the releases.
-fn stored_release(document: &ProjectRecord, vocab: &Vocabulary, id: &str) -> Result<usize> {
-    if find_release(vocab, id).is_none() {
-        return Err(unknown_release(vocab, id));
-    }
-    document
-        .setting("releases")
-        .and_then(Value::as_array)
-        .and_then(|list| {
-            list.iter()
-                .position(|r| r.get("id").and_then(Value::as_str) == Some(id))
-        })
+/// The place among the project's releases of the release `id`, or an error naming the releases.
+fn release_place(vocab: &Vocabulary, id: &str) -> Result<usize> {
+    vocab
+        .releases
+        .iter()
+        .position(|r| r.id() == id)
         .ok_or_else(|| unknown_release(vocab, id))
 }
 
-fn release_at(document: &mut ProjectRecord, at: usize) -> &mut Map<String, Value> {
-    let entry = &mut releases_mut(document)[at];
-    if !entry.is_object() {
-        *entry = json!({});
-    }
-    entry.as_object_mut().expect("made an object just above")
+/// Store the change's releases, and check the project's settings as they are now.
+fn store_releases(work: &mut ChangeData, releases: &[Release]) -> Result<()> {
+    work.document.set_releases(releases);
+    Vocabulary::of_document(&work.document)?;
+    Ok(())
 }
 
 /// What `atm release add` added: the release, and the tasks its pull requests gave it.
@@ -174,12 +156,7 @@ pub struct AddedRelease {
 }
 
 /// Give the release `id` every task of pull request `number` in `tasks`; the release records the PR's address.
-fn take_pr_tasks(
-    tasks: &mut [Task],
-    number: i64,
-    id: &str,
-    release: &mut Map<String, Value>,
-) -> Vec<String> {
+fn take_pr_tasks(tasks: &mut [Task], number: i64, id: &str, release: &mut Release) -> Vec<String> {
     let mut own = Vec::new();
     for task in tasks {
         let Some(pr) = task.pull_request().cloned() else {
@@ -190,8 +167,8 @@ fn take_pr_tasks(
         }
         task.set(TextField::Release, id);
         own.push(task.id().unwrap_or_default().to_string());
-        if let Some(url) = pr.get("url").filter(|u| u.is_string()) {
-            release.insert("pr".into(), json!({"number": number, "url": url}));
+        if let Some(url) = pr.get("url").and_then(Value::as_str) {
+            release.record_pull_request(number, Some(url));
         }
     }
     own
@@ -235,9 +212,7 @@ pub fn add_release(
                 repr_str(id)
             )));
         }
-        let mut release = Map::new();
-        release.insert("id".into(), json!(id));
-        release.insert("state".into(), json!("planned"));
+        let mut release = Release::planned(id);
         release_fields(&mut release, name, target)?;
         let mut given = Vec::new();
         // A release recovered from pull requests (SR-8.2): their tasks, in both files, go into it; the release records
@@ -258,13 +233,13 @@ pub fn add_release(
         }
         if let Some(at) = released_at {
             // One that shipped already: released at that time (its PR's merge, for one recovered from PRs)
-            release.insert("state".into(), json!("released"));
-            release.insert("released_at".into(), json!(at));
+            release.release(at);
         }
-        releases_mut(&mut work.document).push(Value::Object(release.clone()));
-        Vocabulary::of_document(&work.document)?;
+        let mut releases = vocab.releases.clone();
+        releases.push(release.clone());
+        store_releases(work, &releases)?;
         Ok(AddedRelease {
-            release: Value::Object(release),
+            release: release.to_value(),
             tasks: given,
         })
     })
@@ -283,14 +258,13 @@ pub fn edit_release(
 ) -> Result<(Value, Vec<String>)> {
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
-        let at = stored_release(&work.document, &vocab, id)?;
-        let mut release = release_at(&mut work.document, at).clone();
-        let changed = release_fields(&mut release, name, target)?;
+        let at = release_place(&vocab, id)?;
+        let mut releases = vocab.releases.clone();
+        let changed = release_fields(&mut releases[at], name, target)?;
         if !changed.is_empty() {
-            release_at(&mut work.document, at).clone_from(&release);
-            Vocabulary::of_document(&work.document)?;
+            store_releases(work, &releases)?;
         }
-        Ok((Value::Object(release), changed))
+        Ok((releases[at].to_value(), changed))
     })
 }
 
@@ -336,7 +310,8 @@ pub fn mark_release(
     }
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
-        let at = stored_release(&work.document, &vocab, id)?;
+        let at = release_place(&vocab, id)?;
+        let mut releases = vocab.releases.clone();
         let mut tasks: Vec<Task> = work.document.tasks().to_vec();
         tasks.extend(work.archive()?.tasks().iter().cloned());
         let mine: Vec<&Task> = tasks
@@ -355,7 +330,7 @@ pub fn mark_release(
             .filter(|t| !t.is_merged())
             .map(id_of)
             .collect();
-        let release = release_at(&mut work.document, at);
+        let release = &mut releases[at];
         match mark {
             Mark::Released(date) => {
                 if !open.is_empty() && !force {
@@ -370,16 +345,12 @@ pub fn mark_release(
                     )));
                 }
                 let when = date.map_or_else(now_iso, |d| format!("{d}T00:00:00Z"));
-                release.insert("state".into(), json!("released"));
-                release.insert("released_at".into(), json!(when));
+                release.release(&when);
             }
-            Mark::Planned => {
-                release.insert("state".into(), json!("planned"));
-                release.shift_remove("released_at");
-            }
+            Mark::Planned => release.plan_again(),
         }
-        let release = Value::Object(release.clone());
-        Vocabulary::of_document(&work.document)?;
+        let release = release.to_value();
+        store_releases(work, &releases)?;
         Ok(MarkedRelease {
             release,
             open: open.clone(),
@@ -414,14 +385,12 @@ fn rename_tasks_release(list: &mut [Task], from: &str, to: &str) -> usize {
     n
 }
 
-/// The objects in `list` whose `release` is `from` take `to`; how many.
-fn rename_release_in(list: Option<&mut Vec<Value>>, from: &str, to: &str) -> usize {
+/// The sprints delivering to `from` deliver to `to`; how many.
+fn rename_sprints_release(sprints: &mut [Sprint], from: &str, to: &str) -> usize {
     let mut n = 0;
-    for entry in list.into_iter().flatten().filter_map(Value::as_object_mut) {
-        if entry.get("release").and_then(Value::as_str) == Some(from) {
-            entry.insert("release".into(), json!(to));
-            n += 1;
-        }
+    for sprint in sprints.iter_mut().filter(|s| s.release() == Some(from)) {
+        sprint.set(SprintField::Release, to);
+        n += 1;
     }
     n
 }
@@ -440,7 +409,7 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
     }
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
-        let at = stored_release(&work.document, &vocab, id)?;
+        let at = release_place(&vocab, id)?;
         if new == id {
             return Err(invalid(format!("the release is already {}", repr_str(id))));
         }
@@ -450,18 +419,16 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
                 repr_str(new)
             )));
         }
-        release_at(&mut work.document, at).insert("id".into(), json!(new));
+        let mut releases = vocab.releases.clone();
+        releases[at].rename(new);
         let (tasks, archived) =
             crate::lookup::in_both(work, |list| rename_tasks_release(list, id, new))?;
-        let sprints = rename_release_in(
-            work.document
-                .meta_mut()
-                .get_mut("sprints")
-                .and_then(Value::as_array_mut),
-            id,
-            new,
-        );
-        Vocabulary::of_document(&work.document)?;
+        let mut delivering = vocab.sprints.clone();
+        let sprints = rename_sprints_release(&mut delivering, id, new);
+        if sprints > 0 {
+            work.document.set_sprints(&delivering);
+        }
+        store_releases(work, &releases)?;
         Ok(RenamedRelease {
             from: id.to_string(),
             to: new.to_string(),
@@ -479,16 +446,19 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
 pub fn archive_release(project: &mut Project, id: &str) -> Result<Value> {
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
-        let at = stored_release(&work.document, &vocab, id)?;
-        let release = release_at(&mut work.document, at);
-        if release.get("state").and_then(Value::as_str) == Some("archived") {
+        let at = release_place(&vocab, id)?;
+        let mut releases = vocab.releases.clone();
+        let release = &mut releases[at];
+        if release.state() == ReleaseState::Archived {
             return Err(invalid(format!(
                 "the release {} is already archived",
-                repr_str(&release.get("id").map(py_str).unwrap_or_default())
+                repr_str(release.id())
             )));
         }
-        release.insert("state".into(), json!("archived"));
-        Ok(Value::Object(release.clone()))
+        release.archive();
+        let archived = release.to_value();
+        work.document.set_releases(&releases);
+        Ok(archived)
     })
 }
 

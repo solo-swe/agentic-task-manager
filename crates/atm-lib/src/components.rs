@@ -13,11 +13,11 @@ pub use moving::ComponentMove;
 pub use rename::{RenamedComponent, rename_component};
 
 use atm_common::ids::valid_short_id;
-use atm_common::py::{py_str, repr_str};
+use atm_common::py::repr_str;
 use atm_common::vocabulary::REVIEW_MODES;
-use atm_common::{Error, ProjectRecord, Result, Vocabulary};
+use atm_common::{Component, ComponentField, Error, Result, Vocabulary};
 use atm_db::working::ChangeData;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::project::Project;
 use moving::{label_text, move_and_assign};
@@ -26,32 +26,14 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
 
-/// `meta.components`, made a list first when it isn't one.
-fn components_mut(document: &mut ProjectRecord) -> &mut Vec<Value> {
-    let meta = document.meta_mut();
-    if !meta.get("components").is_some_and(Value::is_array) {
-        meta.insert("components".into(), json!([]));
-    }
-    meta.get_mut("components")
-        .and_then(Value::as_array_mut)
-        .expect("made a list just above")
-}
-
-/// The place of component `id` in `meta.components`; refused, naming the components there, when there is none.
-fn component_at(document: &ProjectRecord, id: &str) -> Result<usize> {
-    let components = document
-        .setting("components")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    components
+/// The place of component `id` among the project's; refused, naming the components there, when there is none.
+fn component_place(vocab: &Vocabulary, id: &str) -> Result<usize> {
+    vocab
+        .components
         .iter()
-        .position(|c| c.get("id").and_then(Value::as_str) == Some(id))
+        .position(|c| c.id() == id)
         .ok_or_else(|| {
-            let ids: Vec<String> = components
-                .iter()
-                .map(|c| c.get("id").map(py_str).unwrap_or_default())
-                .collect();
+            let ids: Vec<&str> = vocab.components.iter().map(Component::id).collect();
             let listed = if ids.is_empty() {
                 "none yet".to_string()
             } else {
@@ -130,14 +112,13 @@ pub fn add_component(
         ));
     }
     project.change(|work: &mut ChangeData| {
-        if component_at(&work.document, id).is_ok() {
+        let vocab = Vocabulary::of_document(&work.document)?;
+        if vocab.find_component(id).is_some() {
             return Err(invalid(format!(
                 "there is already a component {} (atm component edit changes it)",
                 repr_str(id)
             )));
         }
-        let mut component = Map::new();
-        component.insert("id".into(), json!(id));
         // The name shown: the label given, else the label's own text (meta.labels), else none
         let shown = label
             .filter(|l| !l.is_empty())
@@ -147,17 +128,16 @@ pub fn add_component(
                     .filter(|l| !l.is_empty())
                     .and_then(|l| label_text(work.document.stored_meta()?, l))
             });
-        if let Some(shown) = shown {
-            component.insert("label".into(), json!(shown));
-        }
-        component.insert("paths".into(), json!(paths));
+        let mut component = Component::new(id, shown.as_deref(), paths);
         if let Some(review) = review.filter(|r| !r.is_empty()) {
-            component.insert("review".into(), json!(review));
+            component.set(ComponentField::Review, review);
         }
-        components_mut(&mut work.document).push(Value::Object(component.clone()));
+        let mut components = vocab.components.clone();
+        components.push(component.clone());
+        work.document.set_components(&components);
         let moved = move_and_assign(work, &component, from_label, assign)?;
         Vocabulary::of_document(&work.document)?; // checks meta.components, as atm db init would
-        Ok((Value::Object(component), moved))
+        Ok((component.to_value(), moved))
     })
 }
 

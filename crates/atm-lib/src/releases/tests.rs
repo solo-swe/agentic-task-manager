@@ -174,7 +174,16 @@ fn editing_a_release_leaves_what_isnt_given_and_refuses_an_unknown_one() {
     );
     let (release, changed) = edit_release(&mut p, "1.0", Some("One"), None).unwrap();
     assert_eq!(changed.len(), 0);
-    assert_eq!(release, json!({"id": "1.0", "name": "One"}));
+    assert_eq!(
+        release,
+        json!({"id": "1.0", "name": "One", "state": "planned"}),
+        "returned as it is served, its state said"
+    );
+    assert_eq!(
+        p.store().document().unwrap().setting("releases"),
+        Some(&json!([{"id": "1.0", "name": "One"}])),
+        "the file is left as it was"
+    );
     assert_eq!(
         refused(&mut p, |p| edit_release(p, "2.0", Some("x"), None)),
         "no release '2.0'; the releases: 1.0"

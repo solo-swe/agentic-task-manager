@@ -5,7 +5,7 @@ use atm_common::edits::touch;
 use atm_common::py::repr_str;
 use atm_common::repository::web_address;
 use atm_common::time::parse_iso;
-use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{Error, Kind, ProjectRecord, ReleaseState, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
@@ -76,38 +76,15 @@ fn release_with_merge(
         tasks[*i]
             .pull_request()
             .and_then(|p| p.get("url"))
-            .filter(|u| u.is_string())
-            .cloned()
+            .and_then(Value::as_str)
     });
     let (mut released, mut pending) = (Vec::new(), Map::new());
-    // Only a project that has releases: its settings aren't made for this
-    if !document.setting("releases").is_some_and(Value::is_array) {
-        return Ok((released, pending));
-    }
-    let Some(entries) = document
-        .meta_mut()
-        .get_mut("releases")
-        .and_then(Value::as_array_mut)
-    else {
-        return Ok((released, pending));
-    };
-    for release in entries.iter_mut().filter_map(Value::as_object_mut) {
-        let Some(id) = release
-            .get("id")
-            .and_then(Value::as_str)
-            .filter(|id| touched.contains(id))
-            .map(String::from)
-        else {
-            continue;
-        };
-        if release
-            .get("state")
-            .and_then(Value::as_str)
-            .unwrap_or("planned")
-            != "planned"
-        {
+    let mut all = vocab.releases.clone();
+    for release in &mut all {
+        if !touched.contains(&release.id()) || release.state() != ReleaseState::Planned {
             continue;
         }
+        let id = release.id().to_string();
         let mine: Vec<&Task> = tasks
             .iter()
             .filter(|t| vocab.effective_release(t) == Some(id.as_str()))
@@ -129,15 +106,12 @@ fn release_with_merge(
             .filter_map(|m| parse_iso(m).map(|when| (when, m)))
             .max_by_key(|(when, _)| *when)
             .map_or(at, |(_, m)| m);
-        release.insert("state".into(), json!("released"));
-        let mut record = Map::new();
-        record.insert("number".into(), json!(pr));
-        if let Some(url) = &url {
-            record.insert("url".into(), url.clone());
-        }
-        release.insert("pr".into(), Value::Object(record));
-        release.insert("released_at".into(), json!(last));
+        release.release_by_pull_request(pr, url, last);
         released.push(id);
+    }
+    // Only a project that has releases: its settings aren't made for this
+    if !released.is_empty() {
+        document.set_releases(&all);
     }
     Ok((released, pending))
 }
