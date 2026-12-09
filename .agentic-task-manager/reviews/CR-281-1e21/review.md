@@ -2,12 +2,12 @@
 id = "01a24e69-70d9-750e-8b2a-1cd85a7f1e21"
 number = 281
 title = "CompMD 0.17.0: controls on code blocks and images, CEL extensions"
-status = "open"
+status = "approved"
 tasks = ["ATM-917"]
 author = "claude:c8e6a7cf"
 reviewers = []
 created = 2026-12-07T02:51:02Z
-updated = 2026-12-07T02:51:02Z
+updated = 2026-12-07T06:00:39Z
 +++
 
 CompMD 0.16.0 → 0.17.0: the five `@compmd/*` packages, the `tauri-plugin-compmd` and `compmd-host` crates, and the Mermaid and wireframe packs at 0.4.1 (card and columns are already at their newest, 0.3.0). 0.16.1 was skipped: only 0.17.0 is the newest.
