@@ -324,3 +324,6 @@ pub fn set_tasks(
     }
     Ok(header)
 }
+
+#[cfg(test)]
+mod tests;

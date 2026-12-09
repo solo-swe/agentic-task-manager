@@ -238,3 +238,6 @@ pub(crate) fn openings(project: &Project, ids: &[String]) -> Result<Vec<Opening>
     }
     Ok(planned)
 }
+
+#[cfg(test)]
+mod tests;

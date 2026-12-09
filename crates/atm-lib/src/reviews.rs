@@ -71,4 +71,6 @@ pub use repo::*;
 #[cfg(test)]
 mod integration_tests;
 #[cfg(test)]
+mod test_support;
+#[cfg(test)]
 mod tests;
