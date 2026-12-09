@@ -136,8 +136,10 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
 - The e2e suite's fixture gets its task views and summaries from the binary too (`pnpm run test:e2e` builds it).
 
 ## Testing conventions
-- **Unit or integration (ATM-918).** A unit test tests its unit alone: everything it integrates with (another layer
-  or module, disk, git, a process, the network, the UI, the browser's DOM) is replaced by a fake. A test that goes
+- **Unit or integration (ATM-918).** A unit test tests its unit alone: everything it integrates with (another layer,
+  disk, git, the clock, the environment, a process, the network, the UI, the browser's DOM; in the dashboard, another
+  module with rules of its own, stubbed with `vi.mock`) is replaced by a fake. Pure helpers and value types stay
+  real. A test that goes
   through any of them is an integration or e2e test. Coverage is measured on the unit tests only; the integration and
   e2e tests run in CI. In Rust, both run under cargo-nextest: the integration tests are a crate's `tests/` folder,
   and, where they need the crate's private items, a `src/` module named `integration_tests` beside its unit `tests`;
@@ -160,8 +162,15 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   makes, the status and body it maps each answer to, its `ETag`s and headers. The rules below (who may claim a task,
   from which worktree) are that layer's own unit tests. Going through the layers together is what the integration
   tests are for: a crate's `tests/`, the CLI suite (`tests/scripts/`) for behavior as users run it, e2e for the
-  dashboard's flows. Fakes are hand-written, beside the tests that use them; a mocking library is a dependency like
-  any other.
+  dashboard's flows. The seams atm has: the task store (`MemoryStore`), the review store (atm-review's
+  `MemoryStore`), the clock (`FixedClock`), the environment (`FakeEnvironment`), version control (`VersionControl`,
+  mocked with mockall's `MockVersionControl`, atm-vcs's `mock` feature) and atm-api's `Source`. A fake is hand-written
+  where it is small; a trait's mock is mockall's.
+- **No abstraction only for a test (ATM-918).** A trait earns its place when it names something real that the code
+  works with: say it in a sentence with what uses it ("the project's version control resolves a revision"). One
+  added only so a test can swap it, with one implementation, duplicating another's methods, or with an escape hatch
+  back to the concrete type, is a sign to stop. Code that only glues rules already unit-tested (an orchestrator
+  calling a store and the rules) is tested where it really runs: the integration tests.
 - e2e specs import `test`/`expect` from `tests/e2e/helpers.ts`. `tasks.json` is never served from disk: use the
   `tasksServer` fixture (`openDashboard(page, tasksServer, 'standard')` or an inline object), which plays atm serve's
   API: `api/projects` lists one project (`FIXTURE_PROJECT`), its tasks are served by the v1 route the dashboard loads
