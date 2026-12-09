@@ -5,12 +5,10 @@
 //! round was made at (a range's head, a working round's base), or else at the commit that added its `review.md`, says
 //! which task held that number then. Nothing is rewritten, and a key that isn't ambiguous costs no git read.
 
-use std::path::Path;
-
 use atm_common::keys::{self, MatchKind};
 use atm_common::{Result, TASK_DIR, Task};
-use atm_review::folder::FileStore;
-use atm_review::{ReviewHeader, RoundKind};
+use atm_review::{ReviewHeader, ReviewStore, RoundKind};
+use atm_vcs::Vcs;
 use serde_json::Value;
 
 use crate::project::Project;
@@ -22,7 +20,7 @@ use crate::project::Project;
 /// The project has no task by that key, or its tasks can't be read.
 pub fn task_of(
     project: &Project,
-    reviews: Option<&FileStore>,
+    reviews: Option<&dyn ReviewStore>,
     header: &ReviewHeader,
     key: &str,
 ) -> Result<String> {
@@ -49,7 +47,7 @@ pub fn task_of(
     if moved.is_empty() {
         return Ok(id);
     }
-    Ok(match holder_then(reviews, header, key) {
+    Ok(match holder_then(project, reviews, header, key) {
         Some(then) if then == id || moved.contains(&then) => then,
         _ => id,
     })
@@ -57,10 +55,18 @@ pub fn task_of(
 
 /// The task (its ID) that held `key` when the review was made: in `tasks.json` at its first round's commit, then at
 /// the commit that added its `review.md`; none when neither can be read (a commit gone after a squash, a review
-/// never committed, no git).
-fn holder_then(reviews: &FileStore, header: &ReviewHeader, key: &str) -> Option<String> {
-    let working_copy = reviews.folder().parent()?.parent()?;
-    let vcs = atm_vcs::GitVcs::new(working_copy);
+/// never committed, no git). Read with the git of the working copy `reviews` keeps them in (another worktree's own
+/// history, for a review found there), else the project's version control.
+fn holder_then(
+    project: &Project,
+    reviews: &dyn ReviewStore,
+    header: &ReviewHeader,
+    key: &str,
+) -> Option<String> {
+    let vcs = match reviews.working_copy() {
+        Some(working_copy) => Vcs::git(&working_copy),
+        None => project.vcs()?,
+    };
     let mut commits = Vec::new();
     // A submodule's round is of the submodule's commits, which have no tasks.json of the project's
     if let Some(round) = reviews
@@ -73,7 +79,7 @@ fn holder_then(reviews: &FileStore, header: &ReviewHeader, key: &str) -> Option<
             RoundKind::Files => {}
         }
     }
-    if let Some(review_md) = relative(working_copy, &reviews.folder_of(header).join("review.md"))
+    if let Some(review_md) = reviews.file_of(header)
         && let Some(added) = vcs.first_commit_adding(&review_md)
     {
         commits.push(added);
@@ -91,44 +97,12 @@ fn holder_then(reviews: &FileStore, header: &ReviewHeader, key: &str) -> Option<
     })
 }
 
-/// `path` from `root`, with `/` between its parts, as git names files; none outside `root`.
-fn relative(root: &Path, path: &Path) -> Option<String> {
-    let parts: Vec<String> = path
-        .strip_prefix(root)
-        .ok()?
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect();
-    (!parts.is_empty()).then(|| parts.join("/"))
-}
-
-#[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use super::*;
-
-    #[test]
-    fn a_path_from_the_root_is_named_as_git_names_it() {
-        let root = Path::new("/r");
-        assert_eq!(
-            relative(
-                root,
-                Path::new("/r/.agentic-task-manager/reviews/CR-1-abcd/review.md")
-            )
-            .as_deref(),
-            Some(".agentic-task-manager/reviews/CR-1-abcd/review.md")
-        );
-        assert_eq!(relative(root, Path::new("/elsewhere/review.md")), None);
-        assert_eq!(relative(root, root), None);
-    }
-}
-
 /// Which task a review's key names, read from a project's files and git history, for real
 #[cfg(test)]
 mod integration_tests {
     use std::path::{Path, PathBuf};
 
+    use atm_review::folder::FileStore;
     use atm_review::{Actor, NewReview, NewRound, Patch, ReviewFilter, ReviewStore, Status};
     use serde_json::json;
 

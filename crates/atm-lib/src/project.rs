@@ -14,6 +14,10 @@ use atm_vcs::Vcs;
 
 use crate::maintenance::StoreMaintenance;
 
+/// A review store a project was given, shared by everything that reads or writes its reviews (as file stores on one
+/// folder share it).
+pub type GivenReviews = Arc<std::sync::Mutex<dyn atm_review::ReviewStore + Send>>;
+
 /// A project, as atm-lib works on it: everything goes through its store; changes are recorded as its actor's, at its
 /// clock's time.
 pub struct Project {
@@ -25,6 +29,8 @@ pub struct Project {
     environment: Arc<dyn Environment>,
     /// The version control it was given, over the one its settings name
     vcs: Option<Vcs>,
+    /// The review store it was given, over the folder under its task folder
+    reviews: Option<GivenReviews>,
     /// Where it was opened from, and what its settings say: none for a store given directly.
     opened: Option<(PathBuf, ProjectSettings)>,
 }
@@ -40,6 +46,7 @@ impl Project {
             clock: Arc::new(SystemClock),
             environment: Arc::new(SystemEnvironment),
             vcs: None,
+            reviews: None,
             opened: None,
         }
     }
@@ -116,6 +123,7 @@ impl Project {
             clock: Arc::new(SystemClock),
             environment: Arc::new(SystemEnvironment),
             vcs: None,
+            reviews: None,
             opened: Some((opened.root, opened.settings)),
         })
     }
@@ -316,6 +324,19 @@ impl Project {
     pub fn with_vcs(mut self, vcs: Vcs) -> Self {
         self.vcs = Some(vcs);
         self
+    }
+
+    /// The same project keeping its reviews in `reviews` (ATM-918), not its task folder: a unit test's store in memory.
+    #[must_use]
+    pub fn with_reviews(mut self, reviews: GivenReviews) -> Self {
+        self.reviews = Some(reviews);
+        self
+    }
+
+    /// The review store it was given ([`Project::with_reviews`]), if any.
+    #[must_use]
+    pub fn given_reviews(&self) -> Option<GivenReviews> {
+        self.reviews.clone()
     }
 
     /// List it in the `default` workspace, which every project atm meets joins (refreshing its entry), and say the ID

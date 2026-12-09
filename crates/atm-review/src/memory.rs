@@ -23,6 +23,8 @@ pub struct MemoryStore {
     listeners: Listeners,
     next_listener: AtomicU64,
     clock: Arc<dyn Clock>,
+    /// How many writes it has kept: its stamp moves with each
+    changes: u64,
 }
 
 impl Default for MemoryStore {
@@ -33,6 +35,7 @@ impl Default for MemoryStore {
             listeners: Listeners::default(),
             next_listener: AtomicU64::new(0),
             clock: Arc::new(SystemClock),
+            changes: 0,
         }
     }
 }
@@ -87,6 +90,7 @@ impl MemoryStore {
             .ok_or_else(|| Error::NotFound(format!("no review {}", id.0)))?;
         let out = edit(review)?;
         review.header.updated = stamp;
+        self.changes += 1;
         tell(&self.listeners);
         Ok(out)
     }
@@ -148,6 +152,7 @@ impl ReviewStore for MemoryStore {
                 at: now,
             }],
         });
+        self.changes += 1;
         tell(&self.listeners);
         Ok(header)
     }
@@ -251,6 +256,10 @@ impl ReviewStore for MemoryStore {
             .map_err(|_| Error::failed("the review store's listeners are poisoned"))?
             .push((id, on_change));
         Ok(Subscription::new(ListenerGuard(self.listeners.clone(), id)))
+    }
+
+    fn stamp(&self) -> (u64, u128) {
+        (self.reviews.len() as u64, u128::from(self.changes))
     }
 }
 

@@ -1,7 +1,7 @@
 //! What the agent hasn't read (ATM-708): the inbox, and the line every command says while there is some.
 
 use super::{
-    FileStore, HashMap, HashSet, Path, PathBuf, Project, Result, Status, Value, cursor_file,
+    HashMap, HashSet, Path, PathBuf, Project, Result, ReviewStore, Status, Value, cursor_file,
     is_agent, look, read_cursor, reviews, save_cursor, starting_point,
 };
 
@@ -34,7 +34,7 @@ type Start = (HashSet<String>, HashMap<String, Status>, Option<String>);
 
 /// Where the inbox starts: its own cursor; the first time, the watch's (what was told before the inbox existed counts
 /// as read, once), else from now. With the time it was written: only the reviews changed since can hold what is unread.
-pub(super) fn inbox_start(store: &FileStore, root: Option<&Path>, me: &str) -> Result<Start> {
+pub(super) fn inbox_start(store: &dyn ReviewStore, root: Option<&Path>, me: &str) -> Result<Start> {
     let file = inbox_file(root, me);
     if let Some(cursor) = read_cursor(&file) {
         return Ok((

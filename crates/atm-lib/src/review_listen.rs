@@ -22,8 +22,7 @@ use serde_json::{Value, json};
 
 use crate::project::Project;
 use crate::reviews::{
-    self, Chain, Comment, FileStore, Review, ReviewFilter, ReviewHeader, ReviewRef, ReviewStore,
-    Status,
+    self, Chain, Comment, Review, ReviewFilter, ReviewHeader, ReviewRef, ReviewStore, Status,
 };
 
 /// How often a watch wakes with nothing told (ATM-727), only to see whether its time is up or its shell is gone, and to

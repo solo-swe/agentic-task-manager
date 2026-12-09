@@ -1,0 +1,160 @@
+//! A store held another way is a store too: boxed (whatever kind it is), or shared by its holders, each call made
+//! under its lock (as file stores on one folder share what they read and write).
+
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use atm_common::Result;
+use atm_common::subscription::{OnChange, Subscription};
+
+use super::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore};
+use crate::folder::UnreadableFolder;
+use crate::model::{
+    Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
+    Round, Status,
+};
+
+/// The shared store, locked for one call; a lock a panic left behind is still the store's.
+fn locked<S: ?Sized>(store: &Mutex<S>) -> MutexGuard<'_, S> {
+    store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// `impl ReviewStore for $holder`, each method the held store's, reached by `$get` (shared) and `$get_mut`
+/// (exclusive).
+macro_rules! held_store {
+    ($holder:ty, $this:ident => $get:expr, $get_mut:expr) => {
+        impl<S: ReviewStore + ?Sized> ReviewStore for $holder {
+            fn list_reviews(&self, filter: &ReviewFilter) -> Result<Vec<ReviewHeader>> {
+                let $this = self;
+                $get.list_reviews(filter)
+            }
+            fn get_review(&self, reference: &ReviewRef) -> Result<Review> {
+                let $this = self;
+                $get.get_review(reference)
+            }
+            fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
+                let $this = self;
+                $get_mut.create_review(new)
+            }
+            fn set_status(&mut self, id: &ReviewId, status: Status, by: &Actor) -> Result<()> {
+                let $this = self;
+                $get_mut.set_status(id, status, by)
+            }
+            fn edit_summary(&mut self, id: &ReviewId, title: &str, summary: &str) -> Result<()> {
+                let $this = self;
+                $get_mut.edit_summary(id, title, summary)
+            }
+            fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<String>) -> Result<()> {
+                let $this = self;
+                $get_mut.set_tasks(id, tasks)
+            }
+            fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<()> {
+                let $this = self;
+                $get_mut.set_author(id, author)
+            }
+            fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<u32> {
+                let $this = self;
+                $get_mut.add_round(id, round)
+            }
+            fn round_diff(&self, id: &ReviewId, round: u32) -> Result<Patch> {
+                let $this = self;
+                $get.round_diff(id, round)
+            }
+            fn list_comments(&self, id: &ReviewId, filter: &CommentFilter) -> Result<Vec<Chain>> {
+                let $this = self;
+                $get.list_comments(id, filter)
+            }
+            fn get_comment(&self, id: &ReviewId, comment: &CommentId) -> Result<Comment> {
+                let $this = self;
+                $get.get_comment(id, comment)
+            }
+            fn add_comment(
+                &mut self,
+                id: &ReviewId,
+                anchor: Anchor,
+                body: &str,
+                by: &Actor,
+            ) -> Result<CommentId> {
+                let $this = self;
+                $get_mut.add_comment(id, anchor, body, by)
+            }
+            fn add_poke(
+                &mut self,
+                id: &ReviewId,
+                anchor: Anchor,
+                body: &str,
+                by: &Actor,
+            ) -> Result<CommentId> {
+                let $this = self;
+                $get_mut.add_poke(id, anchor, body, by)
+            }
+            fn reply(
+                &mut self,
+                id: &ReviewId,
+                to: &CommentId,
+                body: &str,
+                by: &Actor,
+            ) -> Result<CommentId> {
+                let $this = self;
+                $get_mut.reply(id, to, body, by)
+            }
+            fn edit_comment(
+                &mut self,
+                id: &ReviewId,
+                comment: &CommentId,
+                body: &str,
+            ) -> Result<()> {
+                let $this = self;
+                $get_mut.edit_comment(id, comment, body)
+            }
+            fn resolve(
+                &mut self,
+                id: &ReviewId,
+                top_level: &CommentId,
+                resolved: bool,
+            ) -> Result<()> {
+                let $this = self;
+                $get_mut.resolve(id, top_level, resolved)
+            }
+            fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
+                let $this = self;
+                $get.subscribe(on_change)
+            }
+            fn reviews(&self) -> Result<Vec<Review>> {
+                let $this = self;
+                $get.reviews()
+            }
+            fn problems(&self) -> Result<Vec<String>> {
+                let $this = self;
+                $get.problems()
+            }
+            fn unreadable(&self) -> Result<Vec<UnreadableFolder>> {
+                let $this = self;
+                $get.unreadable()
+            }
+            fn first_round(&self, header: &ReviewHeader) -> Option<Round> {
+                let $this = self;
+                $get.first_round(header)
+            }
+            fn stamp(&self) -> (u64, u128) {
+                let $this = self;
+                $get.stamp()
+            }
+            fn working_copy(&self) -> Option<std::path::PathBuf> {
+                let $this = self;
+                $get.working_copy()
+            }
+            fn file_of(&self, header: &ReviewHeader) -> Option<String> {
+                let $this = self;
+                $get.file_of(header)
+            }
+        }
+    };
+}
+
+held_store!(Box<S>, this => (**this), (**this));
+held_store!(Arc<Mutex<S>>, this => locked(this), locked(this));
+
+#[cfg(test)]
+mod tests;

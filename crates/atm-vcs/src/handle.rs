@@ -44,6 +44,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn in_history(&self, sha: &Rev) -> bool;
     fn message(&self, sha: &Rev) -> Result<String>;
     fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(String, String)>>;
+    fn first_commit_adding(&self, relative: &str) -> Option<String>;
     fn blob_in(&self, object: &Rev, relative: &str) -> Option<(u64, String)>;
     fn blob_bytes(&self, blob: &Rev) -> Result<Vec<u8>>;
     fn gitlink_in(&self, object: &Rev, relative: &str) -> Option<String>;
@@ -176,6 +177,9 @@ impl VersionControl for GitVcs {
     }
     fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(String, String)>> {
         GitVcs::commits_between(self, base, head)
+    }
+    fn first_commit_adding(&self, relative: &str) -> Option<String> {
+        GitVcs::first_commit_adding(self, relative)
     }
     fn blob_in(&self, object: &Rev, relative: &str) -> Option<(u64, String)> {
         GitVcs::blob_in(self, object, relative)

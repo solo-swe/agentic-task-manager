@@ -464,6 +464,45 @@ impl FileStore {
 }
 
 impl ReviewStore for FileStore {
+    // Its folder read once for all of them, and its stamp from the files' times: the store's own ways
+    fn reviews(&self) -> Result<Vec<Review>> {
+        FileStore::reviews(self)
+    }
+
+    fn problems(&self) -> Result<Vec<String>> {
+        FileStore::problems(self)
+    }
+
+    fn unreadable(&self) -> Result<Vec<UnreadableFolder>> {
+        FileStore::unreadable(self)
+    }
+
+    fn first_round(&self, header: &ReviewHeader) -> Option<Round> {
+        FileStore::first_round(self, header)
+    }
+
+    fn stamp(&self) -> (u64, u128) {
+        FileStore::stamp(self)
+    }
+
+    fn working_copy(&self) -> Option<PathBuf> {
+        // The reviews' folder is `<working copy>/<task folder>/reviews`
+        Some(self.reviews_dir.parent()?.parent()?.to_path_buf())
+    }
+
+    fn file_of(&self, header: &ReviewHeader) -> Option<String> {
+        let task_dir = self
+            .reviews_dir
+            .parent()?
+            .file_name()?
+            .to_string_lossy()
+            .into_owned();
+        Some(format!(
+            "{task_dir}/{REVIEWS_DIR}/{}/{REVIEW_FILE}",
+            folder_name(header.number, &header.id)
+        ))
+    }
+
     fn list_reviews(&self, filter: &ReviewFilter) -> Result<Vec<ReviewHeader>> {
         let (held, ..) = self.read_all()?;
         let mut headers: Vec<ReviewHeader> = held

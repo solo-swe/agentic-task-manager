@@ -12,7 +12,7 @@ fn a_project_without_a_folder_or_git_has_no_reviews() {
         atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap(),
     ));
     assert_eq!(
-        atm_lib::reviews::store(&memory).unwrap_err().to_string(),
+        atm_lib::reviews::store(&memory).err().unwrap().to_string(),
         "this project has no folder to keep reviews in"
     );
     assert_eq!(

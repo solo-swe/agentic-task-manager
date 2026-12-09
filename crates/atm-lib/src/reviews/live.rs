@@ -26,7 +26,7 @@ pub fn live_approval_for(project: &Project, task: &str) -> Result<Option<ReviewH
     };
     for header in naming(
         project,
-        &reviews,
+        &*reviews,
         reviews.list_reviews(&filter)?,
         Some(&key),
     ) {

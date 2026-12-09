@@ -1,7 +1,7 @@
 //! Where an agent's watch was (ATM-624): what it told or passed over, and each review's status as it last saw it.
 
 use super::{
-    Comment, FileStore, HashMap, HashSet, Path, PathBuf, Result, Review, ReviewHeader, Status,
+    Comment, HashMap, HashSet, Path, PathBuf, Result, Review, ReviewHeader, ReviewStore, Status,
     sha256_hex,
 };
 
@@ -69,9 +69,9 @@ pub(super) fn save_cursor(
     }
 }
 
-/// Every review the store holds, whole, in one read of the folder (ATM-708: a read per review read them all each
-/// time, a hundred reviews ten thousand times a look).
-pub(super) fn all_reviews(store: &FileStore) -> Result<Vec<Review>> {
+/// Every review the store holds, whole, in one read (ATM-708: a read per review read them all each time, a hundred
+/// reviews ten thousand times a look).
+pub(super) fn all_reviews(store: &dyn ReviewStore) -> Result<Vec<Review>> {
     store.reviews()
 }
 
@@ -79,7 +79,7 @@ pub(super) fn all_reviews(store: &FileStore) -> Result<Vec<Review>> {
 /// a decided one, ATM-600). From the last watch's cursor (ATM-624); from `since`, what came after it is left to tell;
 /// else from now, the cursor written so the next watch starts here.
 pub(super) fn starting_point(
-    store: &FileStore,
+    store: &dyn ReviewStore,
     file: &Path,
     since: Option<&str>,
 ) -> Result<(HashSet<String>, HashMap<String, Status>)> {

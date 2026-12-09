@@ -1,9 +1,8 @@
 //! A review's tasks: linked to it, and what opening a review does to each (ATM-631).
 
 use super::{
-    Actor, Command, Error, FileStore, Kind, Options, Project, Result, ReviewHeader, ReviewRef,
-    ReviewStore, Status, Task, Value, Vocabulary, change_task_status, is_agent, json, review_keys,
-    store,
+    Actor, Command, Error, Kind, Options, Project, Result, ReviewHeader, ReviewRef, ReviewStore,
+    Status, Task, Value, Vocabulary, change_task_status, is_agent, json, review_keys, store,
 };
 
 pub(super) fn id_of(task: &Value) -> Option<&str> {
@@ -93,7 +92,7 @@ pub(super) fn resolve(project: &Project, keys: &[String]) -> Result<Vec<String>>
 /// a decision reaches the task it was about even when a merge gave its old number to another.
 pub(crate) fn named(
     project: &Project,
-    reviews: &FileStore,
+    reviews: &dyn ReviewStore,
     header: &ReviewHeader,
 ) -> Result<Vec<String>> {
     header

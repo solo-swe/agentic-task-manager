@@ -5,9 +5,11 @@
 use atm_common::Result;
 use atm_common::subscription::{OnChange, Subscription};
 
+use crate::folder::UnreadableFolder;
+
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, FileChange, Patch, Review, ReviewHeader, ReviewId,
-    ReviewRef, RoundKind, Status,
+    ReviewRef, Round, RoundKind, Status,
 };
 
 /// A new review (§3.2): its header's fields, and its first round.
@@ -177,4 +179,62 @@ pub trait ReviewStore {
     /// # Errors
     /// When the store can't be watched.
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription>;
+
+    /// Every review it can read, whole, with its comments (ATM-606: what waits on the user, in one read). A store
+    /// that reads them in one go says so; the default reads each.
+    ///
+    /// # Errors
+    /// When the reviews can't be read.
+    fn reviews(&self) -> Result<Vec<Review>> {
+        self.list_reviews(&ReviewFilter::default())?
+            .iter()
+            .map(|h| self.get_review(&ReviewRef(h.id.0.clone())))
+            .collect()
+    }
+
+    /// What it holds that atm can't read, a line each (for `atm doctor`); none for a store that only keeps what it
+    /// was given.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn problems(&self) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
+    /// The reviews it holds but can't read, by where they are (ATM-617: `atm review list` and the Reviews tab list
+    /// them); none for a store that only keeps what it was given.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn unreadable(&self) -> Result<Vec<UnreadableFolder>> {
+        Ok(Vec::new())
+    }
+
+    /// The first round of the review `header` is of; none when it has no readable one (ATM-630: the commit it was
+    /// made at says which task its keys meant then).
+    fn first_round(&self, header: &ReviewHeader) -> Option<Round> {
+        self.get_review(&ReviewRef(header.id.0.clone()))
+            .ok()?
+            .rounds
+            .into_iter()
+            .find(|r| r.number == 1)
+    }
+
+    /// What changes when any review does, without reading one (ATM-606, for a summary's cache and its `ETag`): two
+    /// numbers that move with every change.
+    fn stamp(&self) -> (u64, u128);
+
+    /// The working copy whose files it keeps the reviews in (its git has their history); none for a store that keeps
+    /// them elsewhere.
+    fn working_copy(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+
+    /// The file a review's header is kept in, from [`ReviewStore::working_copy`] (`/` between its parts, as git names
+    /// files); none for a store that keeps them elsewhere.
+    fn file_of(&self, _header: &ReviewHeader) -> Option<String> {
+        None
+    }
 }
+
+mod shared;

@@ -155,7 +155,7 @@ pub fn check_set_tasks(
 ) -> Result<Vec<String>> {
     review_next(review, &ReviewEvent::SetTasks, by)?;
     let store = reviews::store(project)?;
-    let named = reviews::named(project, &store, &review.header).unwrap_or_default();
+    let named = reviews::named(project, &*store, &review.header).unwrap_or_default();
     let fresh: Vec<String> = added
         .iter()
         .filter(|id| !named.contains(id))
@@ -213,7 +213,7 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
             Event::Submit { .. } => ("decision", "recorded"),
         };
         let store = reviews::store(project)?;
-        reviews::named(project, &store, &review.header).map_err(|e| {
+        reviews::named(project, &*store, &review.header).map_err(|e| {
             Error::failed(format!(
                 "{reference}'s {what} can't reach its tasks, so it isn't {kept}: {e}"
             ))

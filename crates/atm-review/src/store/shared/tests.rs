@@ -1,0 +1,159 @@
+//! A boxed store and a shared one keep the store contract; a shared store's holders see one another's writes; and
+//! what every store has by default: all its reviews whole, no problems, a review's first round, a stamp that moves.
+
+use std::sync::{Arc, Mutex};
+
+use crate::memory::MemoryStore;
+use crate::model::{Actor, Anchor, Patch, ReviewHeader, RoundKind, Status};
+use crate::store::{NewReview, NewRound, ReviewStore};
+use crate::store_contract as contract;
+
+type Shared = Arc<Mutex<MemoryStore>>;
+
+fn boxed() -> Box<dyn ReviewStore> {
+    Box::new(MemoryStore::new())
+}
+
+fn shared() -> Shared {
+    Arc::new(Mutex::new(MemoryStore::new()))
+}
+
+fn round(kind: RoundKind) -> NewRound {
+    NewRound {
+        kind,
+        submodule: None,
+        files: Vec::new(),
+        patch: Patch("diff".into()),
+        by: Actor::from("claude:A"),
+    }
+}
+
+fn create(store: &mut dyn ReviewStore, title: &str) -> ReviewHeader {
+    store
+        .create_review(NewReview {
+            title: title.into(),
+            summary: String::new(),
+            tasks: Vec::new(),
+            author: Some(Actor::from("claude:A")),
+            reviewers: Vec::new(),
+            status: Status::Waiting,
+            first: round(RoundKind::Files),
+        })
+        .unwrap()
+}
+
+#[test]
+fn a_boxed_store_keeps_the_contract() {
+    contract::an_empty_store_lists_and_finds_nothing(&mut boxed());
+    contract::a_new_review_is_kept_numbered_with_its_first_round(&mut boxed());
+    contract::reviews_are_listed_newest_first_and_filtered(&mut boxed());
+    contract::a_reviews_header_and_rounds_are_changed_as_asked(&mut boxed());
+    contract::comments_are_kept_replied_to_edited_and_resolved(&mut boxed());
+    contract::every_method_on_a_review_it_hasnt_is_not_found(&mut boxed());
+}
+
+#[test]
+fn a_shared_store_keeps_the_contract() {
+    contract::an_empty_store_lists_and_finds_nothing(&mut shared());
+    contract::a_new_review_is_kept_numbered_with_its_first_round(&mut shared());
+    contract::reviews_are_listed_newest_first_and_filtered(&mut shared());
+    contract::a_reviews_header_and_rounds_are_changed_as_asked(&mut shared());
+    contract::comments_are_kept_replied_to_edited_and_resolved(&mut shared());
+    contract::every_method_on_a_review_it_hasnt_is_not_found(&mut shared());
+}
+
+#[test]
+fn a_shared_stores_holders_see_one_anothers_writes() {
+    let mut one = shared();
+    let other = Arc::clone(&one);
+    let header = create(&mut one, "One");
+    assert_eq!(
+        other.get_review(&header.reference).unwrap().header.title,
+        "One"
+    );
+    // Told of each other's writes too
+    let told = Arc::new(Mutex::new(0));
+    let count = Arc::clone(&told);
+    let _watch = other
+        .subscribe(Arc::new(move || *count.lock().unwrap() += 1))
+        .unwrap();
+    one.set_status(&header.id, Status::Closed, &Actor::from("Hakan"))
+        .unwrap();
+    assert_eq!(*told.lock().unwrap(), 1);
+}
+
+#[test]
+fn a_shared_store_whose_holder_panicked_is_still_the_store() {
+    let store = shared();
+    let held = Arc::clone(&store);
+    let _ = std::thread::spawn(move || {
+        let _guard = held.lock().unwrap();
+        panic!("a holder failing while it holds the lock");
+    })
+    .join();
+    assert!(store.is_poisoned());
+    assert_eq!(store.reviews().unwrap(), Vec::new());
+}
+
+#[test]
+fn every_review_whole_and_no_problems_by_default() {
+    let mut store = boxed();
+    let (a, b) = (create(&mut *store, "A"), create(&mut *store, "B"));
+    store
+        .add_comment(&a.id, Anchor::default(), "Fine.", &Actor::from("Hakan"))
+        .unwrap();
+    let all = store.reviews().unwrap();
+    let titles: Vec<&str> = all.iter().map(|r| r.header.title.as_str()).collect();
+    assert_eq!(titles, ["B", "A"], "newest first, as listed");
+    assert_eq!(all[1].chains.len(), 1, "whole: with its comments");
+    assert_eq!(store.problems().unwrap(), Vec::<String>::new());
+    assert_eq!(all[0].header.id, b.id);
+}
+
+#[test]
+fn a_reviews_first_round_by_default_and_none_for_a_review_it_hasnt() {
+    let mut store = boxed();
+    let header = create(&mut *store, "A");
+    store
+        .add_round(
+            &header.id,
+            round(RoundKind::Working {
+                base: "1111111111111111111111111111111111111111".into(),
+            }),
+        )
+        .unwrap();
+    let first = store.first_round(&header).unwrap();
+    assert_eq!((first.number, first.kind), (1, RoundKind::Files));
+    let mut elsewhere = boxed();
+    let theirs = create(&mut *elsewhere, "Theirs");
+    let mut mine = boxed();
+    assert_eq!(mine.first_round(&theirs), None);
+    create(&mut *mine, "Mine");
+    assert_eq!(mine.first_round(&theirs), None, "another store's review");
+}
+
+#[test]
+fn a_memory_stores_stamp_moves_with_each_write_and_only_then() {
+    let mut store = MemoryStore::new();
+    assert_eq!(store.stamp(), (0, 0));
+    let header = create(&mut store, "A");
+    let created = store.stamp();
+    assert_eq!(created, (1, 1));
+    store.get_review(&header.reference).unwrap();
+    assert_eq!(store.stamp(), created, "a read changes nothing");
+    store
+        .set_status(&header.id, Status::Closed, &Actor::from("Hakan"))
+        .unwrap();
+    assert_eq!(store.stamp(), (1, 2));
+    // A refused write changes nothing either
+    assert!(
+        store
+            .set_status(
+                &crate::model::ReviewId("gone".into()),
+                Status::Closed,
+                &Actor::from("Hakan")
+            )
+            .is_err()
+    );
+    assert_eq!(store.stamp(), (1, 2));
+}

@@ -3,21 +3,21 @@
 use atm_common::Vocabulary;
 
 use super::{
-    FileStore, Kind, Project, ReviewFilter, ReviewHeader, ReviewStore, Status, Value, id_of,
-    kind_of, names_task, store, task_reference,
+    Kind, Project, ReviewFilter, ReviewHeader, ReviewStore, Status, Value, id_of, kind_of,
+    names_task, store, task_reference,
 };
 
 /// The states of a review a task waits on (ATM-770): waiting, live, or sent back (a draft puts no task in review)
 const AWAITED: [Status; 3] = [Status::Waiting, Status::Live, Status::ChangesRequested];
 
 /// The references of the reviews a task waits on (ATM-770): those waiting, live or sent back that name task `id` (as
-/// stored), by whatever key they were written with. None when the project has no folder to keep reviews in (nothing
-/// to say either way).
+/// stored), by whatever key they were written with. None when the project keeps its reviews nowhere (no review store
+/// given, no folder: nothing to say either way).
 ///
 /// # Errors
 /// The reviews can't be read.
 pub fn awaited_reviews(project: &Project, id: &str) -> atm_common::Result<Option<Vec<String>>> {
-    if project.root().is_none() {
+    if project.root().is_none() && project.given_reviews().is_none() {
         return Ok(None);
     }
     let reviews = store(project)?;
@@ -26,7 +26,9 @@ pub fn awaited_reviews(project: &Project, id: &str) -> atm_common::Result<Option
         reviews
             .list_reviews(&ReviewFilter::default())?
             .into_iter()
-            .filter(|h| AWAITED.contains(&h.status) && names_task(project, Some(&reviews), h, &key))
+            .filter(|h| {
+                AWAITED.contains(&h.status) && names_task(project, Some(&*reviews), h, &key)
+            })
             .map(|h| h.reference.0)
             .collect(),
     ))
@@ -38,7 +40,7 @@ pub fn awaited_reviews(project: &Project, id: &str) -> atm_common::Result<Option
 fn stranded(
     project: &Project,
     document: &Value,
-    reviews: &FileStore,
+    reviews: &dyn ReviewStore,
     headers: &[ReviewHeader],
     warned: &std::collections::HashSet<String>,
 ) -> Vec<String> {
@@ -158,7 +160,7 @@ pub fn check(project: &Project, document: &Value) -> (Vec<String>, Vec<String>) 
             }
         }
     }
-    warnings.extend(stranded(project, document, &store, &headers, &warned));
+    warnings.extend(stranded(project, document, &*store, &headers, &warned));
     let known: std::collections::HashSet<&str> = headers.iter().map(|h| h.id.0.as_str()).collect();
     for task in document["tasks"].as_array().into_iter().flatten() {
         for link in task

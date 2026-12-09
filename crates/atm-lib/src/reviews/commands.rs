@@ -286,7 +286,7 @@ pub fn set_tasks(
         .iter()
         .filter(|t| {
             !remove.contains(t)
-                && review_keys::task_of(project, Some(&reviews), &header, t)
+                && review_keys::task_of(project, Some(&*reviews), &header, t)
                     .ok()
                     .is_none_or(|id| !removed.contains(&id))
         })

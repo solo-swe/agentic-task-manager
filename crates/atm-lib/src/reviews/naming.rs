@@ -1,7 +1,7 @@
 //! How a review names its tasks: by the key each had, found now by whatever key it has (ATM-630).
 
 use super::{
-    FileStore, Project, Result, ReviewFilter, ReviewHeader, ReviewLocation, TASK_DIR,
+    FileStore, Project, Result, ReviewFilter, ReviewHeader, ReviewLocation, ReviewStore, TASK_DIR,
     list_everywhere, review_keys,
 };
 
@@ -10,7 +10,7 @@ use super::{
 #[must_use]
 pub fn key_now(
     project: &Project,
-    reviews: Option<&FileStore>,
+    reviews: Option<&dyn ReviewStore>,
     header: &ReviewHeader,
     key: &str,
 ) -> String {
@@ -37,7 +37,7 @@ pub fn task_reference(project: &Project, reference: &str) -> String {
 #[must_use]
 pub fn names_task(
     project: &Project,
-    reviews: Option<&FileStore>,
+    reviews: Option<&dyn ReviewStore>,
     header: &ReviewHeader,
     wanted: &str,
 ) -> bool {
@@ -51,7 +51,7 @@ pub fn names_task(
 /// with
 pub(super) fn naming(
     project: &Project,
-    reviews: &FileStore,
+    reviews: &dyn ReviewStore,
     headers: Vec<ReviewHeader>,
     wanted: Option<&str>,
 ) -> Vec<ReviewHeader> {
@@ -85,7 +85,12 @@ pub fn list_naming(
             wanted.as_deref().is_none_or(|key| {
                 // Read from the working copy it was found in: a review in another worktree is that copy's
                 let reviews = FileStore::open(&f.working_copy.join(TASK_DIR)).ok();
-                names_task(project, reviews.as_ref(), &f.header, key)
+                names_task(
+                    project,
+                    reviews.as_ref().map(|r| r as &dyn ReviewStore),
+                    &f.header,
+                    key,
+                )
             })
         })
         .collect())

@@ -1,8 +1,8 @@
 //! `atm review wait`: until a reviewer submits on a review, or decides it.
 
 use super::{
-    Arc, Chain, Comment, Duration, FileStore, HashSet, Instant, Project, Receiver, Result,
-    ReviewHeader, ReviewRef, ReviewStore, Status, Value, channel, json, reviews,
+    Arc, Chain, Comment, Duration, HashSet, Instant, Project, Receiver, Result, ReviewHeader,
+    ReviewRef, ReviewStore, Status, Value, channel, json, reviews,
 };
 
 /// What [`wait`] waits for.
@@ -63,7 +63,7 @@ pub(super) fn decided(status: Status) -> bool {
 
 /// Be told of the store's changes on the returned channel, while the subscription (the first value) is kept.
 pub(super) fn listen(
-    store: &FileStore,
+    store: &dyn ReviewStore,
 ) -> Result<(atm_common::subscription::Subscription, Receiver<()>)> {
     let (sent, received) = channel();
     let subscription = store.subscribe(Arc::new(move || {

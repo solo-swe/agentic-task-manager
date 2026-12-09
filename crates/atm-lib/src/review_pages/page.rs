@@ -1,14 +1,14 @@
 //! A review's page, and a live review's working copy as the round after the stored ones (ATM-576).
 
 use super::{
-    Error, FileStore, Patch, Project, Result, ReviewFilter, ReviewId, ReviewRef, ReviewStore,
-    RoundDiffs, Status, Value, drafts_of, json, list_everywhere, me, needs, reviews, reviews_stamp,
-    rounds, shown_with,
+    Error, Patch, Project, Result, ReviewFilter, ReviewId, ReviewRef, ReviewStore, RoundDiffs,
+    Status, Value, drafts_of, json, list_everywhere, me, needs, reviews, reviews_stamp, rounds,
+    shown_with,
 };
 
 /// A store's rounds, and the working copy now as the round after them, not stored (ATM-576)
 pub(super) struct RoundSequence<'a> {
-    store: &'a FileStore,
+    store: &'a dyn ReviewStore,
     number: u32,
     patch: Patch,
 }
@@ -103,7 +103,7 @@ pub fn review_page(
             let (unstored, patch) = rounds::unstored(number, new, project.now_iso());
             review.rounds.push(unstored);
             let diffs = RoundSequence {
-                store: &store,
+                store: &*store,
                 number,
                 patch,
             };

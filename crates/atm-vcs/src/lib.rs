@@ -19,7 +19,8 @@ mod files;
 pub use files::{ListedFile, ListedSubmodule, Listing};
 mod git;
 use git::{ask, run, run_fed, step};
-#[allow(clippy::needless_lifetimes, clippy::ref_option_ref)] // reason: mockall's macro needs a nested reference's lifetime named, and writes `&Option<&T>` in the mock it makes
+#[allow(clippy::needless_lifetimes, clippy::ref_option_ref)]
+// reason: mockall's macro needs a nested reference's lifetime named, and writes `&Option<&T>` in the mock it makes
 mod handle;
 #[cfg(feature = "mock")]
 pub use handle::MockVersionControl;

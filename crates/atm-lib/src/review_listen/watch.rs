@@ -5,8 +5,8 @@ use std::sync::mpsc::Sender;
 use atm_db::subscription::{OnChange, PathFilter, Subscription, watch_tree_where};
 
 use super::{
-    Arc, Duration, FileStore, HashMap, HashSet, Instant, Lease, Ownership, Path, PathBuf, Project,
-    RECHECK, Receiver, Result, Review, ReviewFilter, ReviewHeader, ReviewStore, Status, Value,
+    Arc, Duration, HashMap, HashSet, Instant, Lease, Ownership, Path, PathBuf, Project, RECHECK,
+    Receiver, Result, Review, ReviewFilter, ReviewHeader, ReviewStore, Status, Value,
     about_my_work, all_reviews, channel, cursor_file, decided, decision_about_my_work, heard,
     inbox_file, is_agent, json, keyed_now, lease_file, old_seen_key, parse_iso, reviews,
     save_cursor, seen_key, starting_point, with_parents, work_of,
@@ -34,7 +34,7 @@ impl Sources {
         })
     }
 
-    fn of(store: &FileStore, root: Option<&Path>) -> Result<Self> {
+    fn of(store: &dyn ReviewStore, root: Option<&Path>) -> Result<Self> {
         let (sent, told) = channel();
         let reviews = store.subscribe(Self::notice(&sent))?;
         // The task file alone: atm's lock files come and go beside it on every command
@@ -60,7 +60,7 @@ impl Sources {
     }
 
     /// The working copy watched while a live review is open, not otherwise (a project outside git has none to watch).
-    fn follow_working_copy(&mut self, project: &Project, store: &FileStore) {
+    fn follow_working_copy(&mut self, project: &Project, store: &dyn ReviewStore) {
         let live = ReviewFilter {
             statuses: vec![Status::Live],
             task: None,
@@ -188,7 +188,7 @@ pub(super) fn look(
     project: &Project,
     root: Option<&Path>,
     me: &str,
-    store: &FileStore,
+    store: &dyn ReviewStore,
     changed_since: Option<&str>,
     seen: &mut HashSet<String>,
     statuses: &mut HashMap<String, Status>,

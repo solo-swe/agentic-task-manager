@@ -85,7 +85,7 @@ impl Wholes {
     pub(super) fn of(
         &mut self,
         found: &reviews::ReviewLocation,
-        store: &FileStore,
+        store: &dyn ReviewStore,
     ) -> Result<Review> {
         let copy = self.0.entry(found.working_copy.clone()).or_insert_with(|| {
             FileStore::open(&found.working_copy.join(TASK_DIR))

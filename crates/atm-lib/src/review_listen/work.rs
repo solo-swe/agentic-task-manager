@@ -1,8 +1,8 @@
 //! What is the agent's work: the tasks it held and their files, so a comment or a decision is told to the agent it is about.
 
 use super::{
-    Chain, Comment, FileStore, HashMap, Kind, Path, PathBuf, Project, Review, ReviewHeader, Status,
-    Value, reviews,
+    Chain, Comment, HashMap, Kind, Path, PathBuf, Project, Review, ReviewHeader, ReviewStore,
+    Status, Value, reviews,
 };
 
 /// What the agent works on, as atm's records have it now.
@@ -178,7 +178,7 @@ pub(super) fn about_my_work(
 /// the key it had (an alias now), an older one `~KEY` or an earlier prefix's; each resolved as every command resolves
 /// one, so the agent's work is found whatever key its review was written with; an old key another task holds now as
 /// the review in `store` meant it ([`reviews::key_now`]). One the project doesn't have stays.
-pub(super) fn keyed_now(project: &Project, store: &FileStore, header: &mut ReviewHeader) {
+pub(super) fn keyed_now(project: &Project, store: &dyn ReviewStore, header: &mut ReviewHeader) {
     header.tasks = header
         .tasks
         .iter()
