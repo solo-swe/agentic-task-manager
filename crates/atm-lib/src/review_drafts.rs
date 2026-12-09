@@ -102,10 +102,10 @@ pub struct Drafts {
 }
 
 impl Drafts {
-    /// The user's own, in atm's state folder.
+    /// The user's own, in atm's state folder as `project`'s environment names it.
     #[must_use]
-    pub fn of_user() -> Self {
-        Self::at(&atm_common::home::state_dir().join("drafts"))
+    pub fn of_user(project: &Project) -> Self {
+        Self::at(&project.state_dir().join("drafts"))
     }
 
     /// In `dir`.
@@ -221,7 +221,7 @@ pub fn list_drafts_in(
 /// # Errors
 /// As [`list_drafts_in`].
 pub fn list_drafts(project: &Project, review: &ReviewRef) -> Result<Vec<Draft>> {
-    list_drafts_in(project, review, &Drafts::of_user())
+    list_drafts_in(project, review, &Drafts::of_user(project))
 }
 
 /// A new draft on `review` (`atm review draft`).
@@ -297,7 +297,7 @@ pub fn add_draft_in(
 /// # Errors
 /// As [`add_draft_in`].
 pub fn add_draft(project: &Project, review: &ReviewRef, new: NewDraft) -> Result<Draft> {
-    add_draft_in(project, review, new, &Drafts::of_user())
+    add_draft_in(project, review, new, &Drafts::of_user(project))
 }
 
 /// A draft's text changed (`atm review draft --edit`).
@@ -337,7 +337,7 @@ pub fn update_draft(
     id: &str,
     update: &DraftUpdate,
 ) -> Result<Draft> {
-    update_draft_in(project, review, id, update, &Drafts::of_user())
+    update_draft_in(project, review, id, update, &Drafts::of_user(project))
 }
 
 /// A draft thrown away (`atm review draft --remove`).
@@ -366,7 +366,7 @@ pub fn remove_draft_in(
 /// # Errors
 /// As [`remove_draft_in`].
 pub fn remove_draft(project: &Project, review: &ReviewRef, id: &str) -> Result<()> {
-    remove_draft_in(project, review, id, &Drafts::of_user())
+    remove_draft_in(project, review, id, &Drafts::of_user(project))
 }
 
 fn no_draft(review: &reviews::Review, id: &str) -> Error {

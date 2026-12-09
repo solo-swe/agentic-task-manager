@@ -22374,7 +22374,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-08T22:23:09Z",
-      "updated_at": "2026-12-09T18:56:36Z",
+      "updated_at": "2026-12-09T19:00:11Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:c8e6a7cf",
       "sprint_history": [
@@ -22387,7 +22387,7 @@
       "review": "async",
       "with": "user",
       "number": 918,
-      "commit": "f939514c10de1afcb56c0832a4800eec57ab3008",
+      "commit": "86b7d8819d4ba7505ad668a642c6faecc15b8043",
       "attempts": [
         {
           "from": "2026-12-08T22:23:12Z",

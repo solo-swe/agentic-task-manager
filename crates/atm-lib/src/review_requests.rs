@@ -190,12 +190,8 @@ pub fn submit_decision(
     review: &ReviewRef,
     decision: &Decision,
 ) -> Result<ReviewHeader> {
-    submit_decision_with(
-        project,
-        review,
-        decision,
-        &crate::review_drafts::Drafts::of_user(),
-    )
+    let drafts = crate::review_drafts::Drafts::of_user(project);
+    submit_decision_with(project, review, decision, &drafts)
 }
 
 /// [`submit_decision`], with the drafts kept in `drafts`.
