@@ -40,7 +40,7 @@ command = "cargo"
 args = ["nextest", "run", "--locked", "--workspace", "-E", "${UNIT_TESTS}"]
 
 [tasks.unit-dashboard]
-description = "The dashboard's unit tests (Vitest's `unit` and `unit-dom` projects, `dashboard/tests/unit/`)"
+description = "The dashboard's unit tests (Vitest's `unit` project, `dashboard/tests/unit/`, in Node)"
 clear = true
 command = "pnpm"
 args = ["--dir", "dashboard", "test"]

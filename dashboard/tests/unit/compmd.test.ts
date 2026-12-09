@@ -12,7 +12,10 @@ import {
   frontmatter,
   FRONTMATTER_LINES,
   gutterRows,
+  hrefOf,
   legibleRows,
+  LINK_SELECTOR,
+  linkAt,
   loadCompmd,
   resetCompmd,
   safeDecode,
@@ -25,6 +28,7 @@ import {
 } from '../../src/lib/compmd';
 import type { Task } from '../../src/lib/types';
 import compmdConfig from '../../compmd.config.json';
+import { FakeLink } from './dom.fakes';
 
 // The Mermaid pack's version, as the build configuration pins it
 const MERMAID = compmdConfig.packs['@comp-markdown/mermaid'].version;
@@ -337,27 +341,62 @@ describe('links', () => {
 });
 
 describe('the links CompMD renders', () => {
-  function rendered(html: string) {
-    const root = document.createElement('div');
-    root.innerHTML = html;
-    externalLinks(root);
-    return root;
+  /** What CompMD drew, faked: its links, found by the selector the unit asks for (dom.fakes.ts) */
+  function rendered(...links: FakeLink[]) {
+    const asked: string[] = [];
+    const root = {
+      querySelectorAll: (selector: string) => {
+        asked.push(selector);
+        return links;
+      },
+    };
+    externalLinks(root as unknown as ParentNode);
+    expect(asked).toEqual([LINK_SELECTOR]);
+    return links;
   }
+  const opensInNewTab = (link: FakeLink) =>
+    link.getAttribute('target') === '_blank' && link.getAttribute('rel') === 'noopener noreferrer';
 
   // ATM-676 (audit D4): an image map's area and a diagram's SVG link are links too
+  it('the links are HTML’s a and area and an SVG a, by href or xlink:href', () => {
+    for (const part of ['a[href]', 'area[href]', 'a[*|href]']) expect(LINK_SELECTOR.split(', ')).toContain(part);
+  });
+
+  it('a link’s address: its href, else its xlink:href, trimmed; none is empty', () => {
+    const href = (attributes: Record<string, string>) => hrefOf(new FakeLink(attributes) as unknown as Element);
+    expect(href({ href: ' https://example.com ' })).toBe('https://example.com');
+    expect(href({ 'xlink:href': 'https://old.example.com' })).toBe('https://old.example.com');
+    expect(href({ href: '#a', 'xlink:href': '#b' })).toBe('#a');
+    expect(href({})).toBe('');
+  });
+
+  it('the link a click is on: the closest one to what it landed on; none off a link or off an element', () => {
+    vi.stubGlobal('Element', FakeLink);
+    try {
+      const link = new FakeLink({ href: 'https://example.com' });
+      const span = new FakeLink({}, link);
+      expect(linkAt(span as unknown as Element)).toBe(link);
+      expect(span.closestAsked).toBe(LINK_SELECTOR);
+      expect(linkAt(new FakeLink({}, null) as unknown as Element)).toBeNull();
+      expect(linkAt(null)).toBeNull();
+      expect(linkAt({} as EventTarget)).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('an area and an SVG link open in a new tab as a link does', () => {
-    const root = rendered(
-      '<map><area id="web-area" href="https://example.com"></map>' +
-        '<svg><a id="old-svg" xlink:href="https://example.com"><text>y</text></a></svg>',
+    const [area, svg] = rendered(
+      new FakeLink({ href: 'https://example.com' }),
+      new FakeLink({ 'xlink:href': 'https://example.com' }),
     );
-    expect(root.querySelector('#web-area')?.getAttribute('target')).toBe('_blank');
-    expect(root.querySelector('#old-svg')?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(opensInNewTab(area)).toBe(true);
+    expect(opensInNewTab(svg)).toBe(true);
   });
 
   it('`#` links and links to the dashboard itself stay, to open here', () => {
-    const root = rendered(`<a id="anchor" href="#routes">r</a><a id="here" href="${location.origin}/board">b</a>`);
-    expect(root.querySelector('#anchor')?.hasAttribute('target')).toBe(false);
-    expect(root.querySelector('#here')?.hasAttribute('target')).toBe(false);
+    const links = rendered(new FakeLink({ href: '#routes' }), new FakeLink({ href: `${location.origin}/board` }));
+    for (const link of links) expect(link.hasAttribute('target')).toBe(false);
   });
 
   it('a task link or anchor with a malformed % is no task and doesn’t throw (ATM-676, audit D9)', () => {
@@ -368,11 +407,8 @@ describe('the links CompMD renders', () => {
   });
 
   it('web and mail links open in a new tab, without access to the page', () => {
-    const root = rendered('<a href="https://example.com">site</a> <a href="mailto:a@b.c">mail</a>');
-    for (const a of root.querySelectorAll('a')) {
-      expect(a.getAttribute('target')).toBe('_blank');
-      expect(a.getAttribute('rel')).toBe('noopener noreferrer');
-    }
+    const links = rendered(new FakeLink({ href: 'https://example.com' }), new FakeLink({ href: 'mailto:a@b.c' }));
+    for (const link of links) expect(opensInNewTab(link)).toBe(true);
   });
 
   it('a link to the dashboard itself opens in place: its address; any other one opens in a new tab', () => {
@@ -403,14 +439,14 @@ describe('the links CompMD renders', () => {
     expect(dashboardAddress('http://localhost/projects/p1', app)).toBeNull();
     expect(dashboardAddress('tauri://localhost/projects/p1', page)).toBeNull();
     expect(dashboardAddress('atm://localhost/projects/p1', 'atm://localhost/projects/p2')).toBeNull();
-    const here = `${location.origin}${location.pathname}#doc=docs/x.md`;
-    const a = rendered(`<a href="${here}">the design</a>`).querySelector('a');
-    expect(a?.getAttribute('target')).toBeNull();
+    // The page's own address by default
+    const [design] = rendered(new FakeLink({ href: `${location.origin}${location.pathname}#doc=docs/x.md` }));
+    expect(design.getAttribute('target')).toBeNull();
   });
 
   it('a # link stays, for the panel to scroll', () => {
-    const a = rendered('<a href="#setup">setup</a>').querySelector('a');
-    expect(a?.getAttribute('href')).toBe('#setup');
-    expect(a?.hasAttribute('target')).toBe(false);
+    const [setup] = rendered(new FakeLink({ href: '#setup' }));
+    expect(setup.getAttribute('href')).toBe('#setup');
+    expect(setup.hasAttribute('target')).toBe(false);
   });
 });

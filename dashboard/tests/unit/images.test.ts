@@ -19,12 +19,37 @@ async function images() {
 
 const png = (bytes: number[]) => new Response(new Uint8Array(bytes), { headers: { 'Content-Type': 'image/png' } });
 
+/** The browser's FileReader, faked: a blob read as a `data:` URL of its type and bytes, or, when `failing`, an error */
+class FakeFileReader {
+  static failing = false;
+  result: string | null = null;
+  error: Error | null = null;
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  readAsDataURL(blob: Blob) {
+    void blob.arrayBuffer().then((bytes) => {
+      if (FakeFileReader.failing) {
+        this.error = new Error('unreadable');
+        this.onerror?.();
+        return;
+      }
+      this.result = `data:${blob.type};base64,${Buffer.from(bytes).toString('base64')}`;
+      this.onload?.();
+    });
+  }
+}
+
 beforeEach(() => {
   where.app = false;
   ipcFetch.mockReset();
+  FakeFileReader.failing = false;
+  vi.stubGlobal('FileReader', FakeFileReader);
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('imageSource', () => {
   it('in the browser is the URL itself, asking nothing', async () => {
@@ -70,9 +95,7 @@ describe('imageSource', () => {
   it('in the app is null when the image can’t be read', async () => {
     where.app = true;
     ipcFetch.mockResolvedValue(png([1]));
-    vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader) {
-      this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>);
-    });
+    FakeFileReader.failing = true;
     const { imageSource } = await images();
     expect(await imageSource('/p/p1/logo')).toBeNull();
   });

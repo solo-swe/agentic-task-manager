@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cutOff, scrollBehavior, scrollToTask } from '../../src/lib/scroll';
+import { compactAt, COMPACT_AFTER_PX, cutOff, scrollBehavior, scrollToTask } from '../../src/lib/scroll';
 
 describe('scrollBehavior (T-345)', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -44,25 +44,40 @@ describe('cutOff', () => {
 });
 
 describe('scrollToTask', () => {
+  /** The page, faked: the cards it holds by element id */
+  const page = (cards: Record<string, unknown>) =>
+    vi.stubGlobal('document', { getElementById: (id: string) => cards[id] ?? null });
+
   afterEach(() => {
     vi.useRealTimers();
-    document.body.innerHTML = '';
+    vi.unstubAllGlobals();
   });
 
   it('scrolls the card into view and highlights it for a moment', () => {
     vi.useFakeTimers();
-    document.body.innerHTML = '<div id="task-T-001"></div>';
-    const card = document.getElementById('task-T-001')!;
-    card.scrollIntoView = vi.fn();
+    const card = { scrollIntoView: vi.fn(), style: { borderColor: '', boxShadow: '' } };
+    page({ 'task-T-001': card });
     scrollToTask('T-001');
     expect(card.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
     expect(card.style.borderColor).toBe('var(--yellow)');
-    vi.advanceTimersByTime(2000);
+    expect(card.style.boxShadow).not.toBe('');
+    vi.advanceTimersByTime(1999);
+    expect(card.style.borderColor).toBe('var(--yellow)');
+    vi.advanceTimersByTime(1);
     expect(card.style.borderColor).toBe('');
     expect(card.style.boxShadow).toBe('');
   });
 
   it('does nothing for a task without a card', () => {
+    page({});
     expect(() => scrollToTask('T-404')).not.toThrow();
+  });
+});
+
+describe('compactAt', () => {
+  it('compact once scrolled past the point, not at it', () => {
+    expect(compactAt(0)).toBe(false);
+    expect(compactAt(COMPACT_AFTER_PX)).toBe(false);
+    expect(compactAt(COMPACT_AFTER_PX + 1)).toBe(true);
   });
 });

@@ -2,9 +2,36 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { followScheme, resetRuntime, sandboxOf } from '../../src/lib/compmd-runtime';
 import type { CompmdModule } from '../../src/lib/compmd';
 
+/** The browser's MutationObserver, faked: what each one was asked to observe, and whether it still does. `notify()`
+ * plays a change of an attribute it observes (the browser's own filter is the browser's, not the unit's) */
+class FakeObserver {
+  static made: FakeObserver[] = [];
+  target: unknown = null;
+  options: MutationObserverInit | null = null;
+  connected = false;
+  constructor(private readonly callback: () => void) {
+    FakeObserver.made.push(this);
+  }
+  observe(target: unknown, options: MutationObserverInit) {
+    this.target = target;
+    this.options = options;
+    this.connected = true;
+  }
+  disconnect() {
+    this.connected = false;
+  }
+  notify() {
+    if (this.connected) this.callback();
+  }
+}
+
 // ATM-646: what every rendered text shares, made once for the document
 describe('CompMD for the whole document', () => {
-  afterEach(() => resetRuntime());
+  afterEach(() => {
+    resetRuntime();
+    vi.unstubAllGlobals();
+    FakeObserver.made = [];
+  });
 
   const module = () => {
     const sandbox = { open: vi.fn() };
@@ -22,27 +49,33 @@ describe('CompMD for the whole document', () => {
     expect(b.compmd.createSandbox).toHaveBeenCalledTimes(1);
   });
 
-  it("one observer on <html> tells every view the dashboard's theme changed; it goes with the last view", async () => {
-    const changed = () => new Promise((r) => setTimeout(r, 0));
+  it("one observer of <html>'s theme and mode tells every view; it goes with the last view, and a new view makes another", () => {
+    const html = {};
+    vi.stubGlobal('document', { documentElement: html });
+    vi.stubGlobal('MutationObserver', FakeObserver);
     const one = { scheme: vi.fn() };
     const two = { scheme: vi.fn() };
     const stopOne = followScheme(one);
     const stopTwo = followScheme(two);
-    document.documentElement.setAttribute('data-mode', 'dark');
-    await changed();
+    expect(FakeObserver.made).toHaveLength(1);
+    const [observer] = FakeObserver.made;
+    expect(observer.target).toBe(html);
+    expect(observer.options).toEqual({ attributes: true, attributeFilter: ['data-theme', 'data-mode'] });
+    observer.notify();
     expect([one.scheme.mock.calls.length, two.scheme.mock.calls.length]).toEqual([1, 1]);
-    // Other attributes aren't the theme
-    document.documentElement.setAttribute('lang', 'en');
-    await changed();
-    expect(one.scheme).toHaveBeenCalledTimes(1);
-    // A view gone isn't told; the last one gone, nothing is
+    // A view gone isn't told; the last one gone, the observer is too
     stopOne();
-    document.documentElement.setAttribute('data-theme', 'paper');
-    await changed();
+    observer.notify();
     expect([one.scheme.mock.calls.length, two.scheme.mock.calls.length]).toEqual([1, 2]);
     stopTwo();
-    document.documentElement.setAttribute('data-mode', 'light');
-    await changed();
-    expect(two.scheme).toHaveBeenCalledTimes(2);
+    expect(observer.connected).toBe(false);
+    followScheme(one);
+    expect(FakeObserver.made).toHaveLength(2);
+  });
+
+  it('without a MutationObserver (no browser) a view is followed by nothing, and stopping is harmless', () => {
+    vi.stubGlobal('MutationObserver', undefined);
+    const stop = followScheme({ scheme: vi.fn() });
+    expect(() => stop()).not.toThrow();
   });
 });

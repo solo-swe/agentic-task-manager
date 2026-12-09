@@ -103,11 +103,11 @@ Commands (run in `dashboard/`):
 - `pnpm run build` — single-file build, and the CompMD runtime the details panel loads (`vite.compmd.config.ts`,
   into `dist/assets/compmd/<version>/`), both into `dist/`, never committed
 - `pnpm run size` — the build, with what the single file is made of, largest first (before a guardrail change)
-- `pnpm test` / `pnpm run test:coverage` — the Vitest unit tests (`tests/unit/`, in Node; those still needing the
-  browser's globals in jsdom, `UNIT_WITH_DOM` in `vitest.config.ts`; their line coverage of all the dashboard's code,
-  nothing excluded, is held at a floor there that only goes up)
-- `pnpm run test:integration` — the components rendered in jsdom (`*.component.test.ts`) and CompMD's real
-  processor (`*.integration.test.ts`)
+- `pnpm test` / `pnpm run test:coverage` — the Vitest unit tests (`tests/unit/`, in Node, with no DOM: what they read
+  of the browser is faked, `tests/unit/browser.fakes.ts` and `dom.fakes.ts`; their line coverage of all the
+  dashboard's code, nothing excluded, is held at a floor in `vitest.config.ts` that only goes up)
+- `pnpm run test:integration` — the components rendered in jsdom (`*.component.test.ts`), what needs a real page
+  (selectors matched on it) and CompMD's real processor (`*.integration.test.ts`)
 - `pnpm run test:checks` — the repository checks (`tests/checks/`: American English, tokens, security invariants, CI
   workflow, skills, …); `pnpm run check` runs them too
 - `pnpm run test:e2e` — build, then the Playwright e2e suite without the screenshots

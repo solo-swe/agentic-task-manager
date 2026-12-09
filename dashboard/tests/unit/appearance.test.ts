@@ -57,7 +57,8 @@ describe('appearance', () => {
   });
 
   it('applies theme, mode, text size and layout as attributes on the root element', () => {
-    const root = document.createElement('html');
+    // The root element is the function's parameter: a fake one with the dataset it writes
+    const root = { dataset: {} } as HTMLElement;
     applyAppearance(root, 'default', 'light');
     expect(root.dataset).toMatchObject({ theme: 'default', mode: 'light', docSize: 'medium', layout: 'project' });
     applyAppearance(root, 'default', 'dark', 'large', 'tab');

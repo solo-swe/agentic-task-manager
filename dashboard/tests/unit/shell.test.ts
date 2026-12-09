@@ -15,6 +15,7 @@ import {
   saveTabs,
   setWindowTitle,
 } from '../../src/lib/api/shell';
+import { FakeLink } from './dom.fakes';
 
 describe('the app’s window (T-511)', () => {
   afterEach(() => {
@@ -129,43 +130,69 @@ describe('the app’s window (T-511)', () => {
     expect(logged).toHaveBeenCalled();
   });
 
-  it('drags the window from a bar’s free space, maximizes it on a double click, and leaves its controls alone', async () => {
-    const asked: string[] = [];
-    mockIPC((command) => void asked.push(command));
-    const bar = document.createElement('div');
-    const button = document.createElement('button');
-    bar.append(button);
-    const down = (target: Element, detail: number, button = 0) => {
-      const e = new MouseEvent('mousedown', { button, detail, bubbles: true, cancelable: true });
-      Object.defineProperty(e, 'target', { value: target });
-      onBarMouseDown(e);
+  describe('a press on a bar', () => {
+    /** The bar the listener is on, faked: its band on the page, 40 high */
+    class FakeBar {
+      getBoundingClientRect() {
+        return { top: 0, bottom: 40 };
+      }
+    }
+    /** What was pressed, faked: a control (it is its own closest control) or the bar's free space (none) */
+    const control = new FakeLink();
+    const space = new FakeLink({}, null);
+    /** A mouse-down on `target` (`button`, the click's `detail`, at `clientY`), with the bar as its listener's element
+     * or none; whether it was kept from the page */
+    function press(target: FakeLink, init: { detail?: number; button?: number; clientY?: number; bar?: boolean } = {}) {
+      const e = {
+        target,
+        currentTarget: init.bar === false ? null : new FakeBar(),
+        button: init.button ?? 0,
+        detail: init.detail ?? 1,
+        clientY: init.clientY ?? 20,
+        preventDefault: vi.fn(),
+      };
+      onBarMouseDown(e as unknown as MouseEvent);
+      return e.preventDefault.mock.calls.length > 0;
+    }
+    const settled = async () => {
+      await Promise.resolve();
+      await Promise.resolve();
     };
-    down(bar, 1);
-    down(bar, 2);
-    down(button, 1);
-    down(bar, 1, 2);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(asked).toEqual(['start_dragging', 'toggle_maximize']);
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('drags the window from its free space, maximizes it on a double click, and leaves its controls alone', async () => {
+      vi.stubGlobal('Element', FakeBar);
+      const asked: string[] = [];
+      mockIPC((command) => void asked.push(command));
+      expect(press(space)).toBe(true);
+      expect(press(space, { detail: 2 })).toBe(true);
+      expect(press(control)).toBe(false);
+      for (const part of ['button', 'a', 'input', '[role="menuitem"]', '[role="tab"]', '[data-no-drag]'])
+        expect(control.closestAsked).toContain(part);
+      // Another button than the main one
+      expect(press(space, { button: 2 })).toBe(false);
+      await settled();
+      expect(asked).toEqual(['start_dragging', 'toggle_maximize']);
+    });
 
     // ATM-863: a popover the bar holds is drawn below its band; a press there is the popover's, never a drag
-    asked.length = 0;
-    const popover = document.createElement('section');
-    bar.append(popover);
-    bar.getBoundingClientRect = () => ({ top: 0, bottom: 40, left: 0, right: 800 }) as DOMRect;
-    const pressAt = (clientY: number) => {
-      const e = new MouseEvent('mousedown', { button: 0, detail: 1, clientY, bubbles: true, cancelable: true });
-      popover.dispatchEvent(e);
-      return e.defaultPrevented;
-    };
-    bar.addEventListener('mousedown', onBarMouseDown);
-    expect(pressAt(120)).toBe(false);
-    expect(pressAt(20)).toBe(true);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(asked).toEqual(['start_dragging']);
+    it('a press outside the bar’s band (on a popover it holds) is left to the page; a listener off an element drags', async () => {
+      vi.stubGlobal('Element', FakeBar);
+      const asked: string[] = [];
+      mockIPC((command) => void asked.push(command));
+      expect(press(space, { clientY: 120 })).toBe(false);
+      expect(press(space, { clientY: -1 })).toBe(false);
+      expect(press(space, { clientY: 40 })).toBe(true);
+      expect(press(space, { clientY: 120, bar: false })).toBe(true);
+      await settled();
+      expect(asked).toEqual(['start_dragging', 'start_dragging']);
+    });
+  });
 
-    asked.length = 0;
+  it('minimizes and closes the window; a failure is only logged', async () => {
+    const asked: string[] = [];
+    mockIPC((command) => void asked.push(command));
     await minimizeWindow();
     await closeWindow();
     expect(asked).toEqual(['minimize', 'close_window']);

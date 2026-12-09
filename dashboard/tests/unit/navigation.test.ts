@@ -1,10 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   backEntry,
   currentAddress,
   entryState,
   navigate,
   originOf,
+  restoreScroll,
+  scrollOf,
   type EntryState,
   type Router,
 } from '../../src/lib/navigation';
@@ -317,26 +319,74 @@ describe('a tab’s own history (the app)', () => {
 
   it('each entry keeps the scroll of its page, restored on Back and on a switch back to its tab', async () => {
     const { nav, actions } = await app();
-    const board = document.body.appendChild(document.createElement('div'));
-    board.id = 'kanban-board';
-    try {
-      board.scrollTop = 120;
-      board.scrollLeft = 30;
-      // jsdom keeps what is set: what the page would scroll to
-      expect(nav.scrollOf()).toEqual({ 'kanban-board': { top: 120, left: 30 } });
-      nav.navigate('/projects/abc/list');
-      board.scrollTop = 0;
-      board.scrollLeft = 0;
-      nav.back();
-      expect([board.scrollTop, board.scrollLeft]).toEqual([120, 30]);
-      // Left for another tab and back
-      board.scrollTop = 64;
-      actions.open('/board');
-      board.scrollTop = 0;
-      actions.step(-1);
-      expect(board.scrollTop).toBe(64);
-    } finally {
-      board.remove();
-    }
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const board = scrolled('kanban-board');
+    page(board, scrolled('header'));
+    board.scrollTop = 120;
+    board.scrollLeft = 30;
+    // The elements not scrolled aren't kept
+    expect(nav.scrollOf()).toEqual({ 'kanban-board': { top: 120, left: 30 } });
+    nav.navigate('/projects/abc/list');
+    board.scrollTop = 0;
+    board.scrollLeft = 0;
+    nav.back();
+    expect([board.scrollTop, board.scrollLeft]).toEqual([120, 30]);
+    // Left for another tab and back
+    board.scrollTop = 64;
+    actions.open('/board');
+    board.scrollTop = 0;
+    actions.step(-1);
+    expect(board.scrollTop).toBe(64);
+  });
+});
+
+/** An element with an ID, faked: where it is scrolled */
+const scrolled = (id: string, top = 0, left = 0) => ({ id, scrollTop: top, scrollLeft: left });
+type Scrolled = ReturnType<typeof scrolled>;
+
+/** The page, faked: the elements with an ID it holds, as the scroll memo asks for them */
+function page(...elements: Scrolled[]) {
+  const doc = {
+    querySelectorAll: (selector: string) => (selector === '[id]' ? elements : []),
+    getElementById: (id: string) => elements.find((el) => el.id === id) ?? null,
+  };
+  vi.stubGlobal('document', doc);
+  return doc;
+}
+
+describe('the scroll an entry keeps', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('the scrolled elements with an ID, across and down, at most twenty', () => {
+    const many = Array.from({ length: 25 }, (_, i) => scrolled(`e${i}`, i + 1));
+    const root = page(scrolled('still'), scrolled('across', 0, 5), ...many);
+    const memo = scrollOf(root as unknown as ParentNode);
+    expect(memo.across).toEqual({ top: 0, left: 5 });
+    expect(memo.still).toBeUndefined();
+    expect(Object.keys(memo)).toHaveLength(20);
+    // The page's document by default
+    expect(scrollOf()).toEqual(memo);
+  });
+
+  it('restored now, and again after the next two frames (a view drawn late); an element gone is skipped', () => {
+    const frames: (() => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (draw: () => void) => frames.push(draw));
+    const late = scrolled('late');
+    const doc = page(late);
+    restoreScroll({ late: { top: 40, left: 2 }, gone: { top: 9, left: 9 } }, doc as unknown as Document);
+    expect([late.scrollTop, late.scrollLeft]).toEqual([40, 2]);
+    // Redrawn at the top meanwhile: put back after the second frame
+    late.scrollTop = 0;
+    frames.shift()!();
+    expect(late.scrollTop).toBe(0);
+    frames.shift()!();
+    expect(late.scrollTop).toBe(40);
+  });
+
+  it('with no frames to wait for (no browser), restored once', () => {
+    vi.stubGlobal('requestAnimationFrame', undefined);
+    const board = scrolled('board');
+    restoreScroll({ board: { top: 7, left: 0 } }, page(board) as unknown as Document);
+    expect(board.scrollTop).toBe(7);
   });
 });
