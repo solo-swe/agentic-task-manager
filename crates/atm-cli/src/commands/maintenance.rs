@@ -139,50 +139,6 @@ fn is_task_reference(word: &str) -> bool {
     })
 }
 
-#[cfg(test)]
-mod warning_tests {
-    use super::{is_task_reference, warning_lines};
-
-    #[test]
-    fn warnings_saying_the_same_of_several_tasks_are_grouped() {
-        let w: Vec<String> = [
-            "T-1: its files match no component",
-            "meta.x: something",
-            "T-2: its files match no component",
-            "T-3: another thing",
-            "T-4: its files match no component",
-        ]
-        .map(String::from)
-        .to_vec();
-        assert_eq!(
-            warning_lines(&w, None),
-            [
-                "warning: its files match no component: 3 tasks",
-                "  T-1 T-2 T-4",
-                "warning: meta.x: something",
-                "warning: T-3: another thing",
-            ]
-        );
-        assert_eq!(warning_lines(&w, Some(10))[1..3], ["  T-1 T-2", "  T-4"]);
-    }
-
-    #[test]
-    fn task_references_are_ids_keys_and_uuids() {
-        for yes in [
-            "T-1",
-            "ATM-538",
-            "~ATM-540",
-            "T-P1-03",
-            "0195f0a4-1b2c-7d3e-8f40-0123456789ab",
-        ] {
-            assert!(is_task_reference(yes), "{yes}");
-        }
-        for no in ["meta.x", "tasks.json", "-1", "T-", "a b-1"] {
-            assert!(!is_task_reference(no), "{no}");
-        }
-    }
-}
-
 /// What `atm service` is asked to do.
 #[derive(Debug, Clone)]
 pub struct ServiceArgs {
@@ -844,55 +800,9 @@ pub fn serve(home: &Path, port: u16) -> u8 {
     }
 }
 
+#[cfg(test)]
+mod tests;
+
 /// Stopping a process: this test binary, started and stopped for real
 #[cfg(all(test, unix))]
-mod integration_tests {
-    use super::*;
-
-    /// Not a test: what [`stubborn`] runs, this test binary sleeping. Run only by it (`--ignored`, by name)
-    #[test]
-    #[ignore = "run by `stubborn`, as its process"]
-    fn sleeper() {
-        std::thread::sleep(Duration::from_secs(60));
-    }
-
-    /// A process to stop: this test binary, sleeping. No shell (I5): atm starts only git and itself (I24). (A server
-    /// that ignores SIGTERM, ended with SIGKILL, is `serve.test.mjs`'s, T-390: no signal can be ignored from here
-    /// without a library for it.)
-    fn sleeping() -> std::process::Child {
-        let own_binary = std::env::current_exe().expect("the test binary");
-        std::process::Command::new(own_binary)
-            .args([
-                "--ignored",
-                "--exact",
-                "commands::maintenance::integration_tests::sleeper",
-            ])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .expect("the test binary")
-    }
-
-    /// The process found is ended by its SIGTERM, and counts as gone once it is
-    #[test]
-    fn a_process_asked_to_stop_is_gone() {
-        let mut child = sleeping();
-        let found = ProcessIdentity::find(child.id()).expect("it runs");
-        assert!(found.signal(false));
-        assert!(wait_gone(found, STOP_WAIT, false));
-        let _ = child.wait();
-        assert!(!found.alive());
-    }
-
-    /// A process found earlier and gone since: a later process given its pid isn't it, so it counts as gone and gets no
-    /// signal
-    #[test]
-    fn a_process_gone_counts_as_gone_without_any_signal() {
-        let mut child = sleeping();
-        let found = ProcessIdentity::find(child.id()).expect("it runs");
-        child.kill().unwrap();
-        let _ = child.wait();
-        assert!(wait_gone(found, Duration::from_millis(500), true));
-        assert!(!found.signal(true));
-    }
-}
+mod integration_tests;
