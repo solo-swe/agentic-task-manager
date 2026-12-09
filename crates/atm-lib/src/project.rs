@@ -377,23 +377,11 @@ mod tests {
 
     #[test]
     fn a_project_works_through_the_version_control_it_was_given() {
-        let task = serde_json::json!({"id": "T-1", "name": "Fix", "status": "in_progress"});
-        let store = atm_db::MemoryStore::new(
-            vec![task.as_object().unwrap().clone()],
-            vec![],
-            &serde_json::Map::new(),
-        )
-        .unwrap();
-        let git = crate::fake_vcs::FakeVcs::at("main", &[]);
-        let mut project = Project::with_store(Box::new(store)).with_vcs(git.handle());
-        let vcs = project.vcs();
-        let made =
-            crate::code::commit_task(&mut project, vcs.as_ref(), "T-1", &["a.rs".into()], None)
-                .unwrap();
-        let committed = git.state().committed.clone();
-        assert_eq!(committed.len(), 1);
-        assert_eq!(committed[0].1, "feat(T-1): Fix");
-        assert_eq!(made["commit"], serde_json::json!(git.state().head.clone()));
+        let mut git = atm_vcs::MockVersionControl::new();
+        git.expect_head().return_const(Some("abc".to_owned()));
+        let store = atm_db::MemoryStore::new(vec![], vec![], &serde_json::Map::new()).unwrap();
+        let project = Project::with_store(Box::new(store)).with_vcs(Vcs::new(Arc::new(git)));
+        assert_eq!(project.vcs().and_then(|v| v.head()).as_deref(), Some("abc"));
         // Without one given, a project with no folder has none
         let bare = atm_db::MemoryStore::new(vec![], vec![], &serde_json::Map::new()).unwrap();
         assert!(Project::with_store(Box::new(bare)).vcs().is_none());

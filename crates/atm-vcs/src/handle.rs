@@ -1,7 +1,7 @@
 //! Version control as a project holds it (ATM-918): [`VersionControl`], what atm asks of it, behind a [`Vcs`] handle
-//! that is cheap to clone. Git's ([`GitVcs`]) in atm; a fake in a unit test, given to the project, so the code that
-//! orchestrates a review or a commit through it is tested without a repository. Each method is [`GitVcs`]'s of the
-//! same name.
+//! that is cheap to clone. Git's ([`GitVcs`]) in atm; in a unit test, `MockVersionControl` (the `mock` feature), so
+//! the rules that read a repository (a review's rounds, a document at a commit, a task's commit) are tested without
+//! one. Each method is [`GitVcs`]'s of the same name.
 
 use std::fmt;
 use std::path::Path;
@@ -14,10 +14,11 @@ use crate::{Diff, GitVcs, Listing, Rev};
 
 /// What atm asks of a project's version control.
 #[allow(missing_docs, clippy::missing_errors_doc)] // reason: each is GitVcs's method of the same name, documented there
+#[cfg_attr(feature = "mock", mockall::automock)]
 pub trait VersionControl: Send + Sync + fmt::Debug {
     // The repository and its submodules
     fn in_repository(&self) -> bool;
-    fn shown_folder(&self) -> Option<&str>;
+    fn shown_folder(&self) -> Option<String>;
     fn submodule_at(&self, folder: &str) -> Option<Vcs>;
     fn submodule_containing(&self, dir: &Path) -> Option<String>;
     fn in_submodule(&self, relative: &str) -> Option<(Vcs, String)>;
@@ -32,8 +33,8 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn working_state(&self) -> Option<String>;
     fn listed_files(&self) -> Option<Listing>;
     // Committing
-    fn paths(&self, files: &[String], cwd: Option<&Path>) -> Result<Vec<String>>;
-    fn changes_under(&self, folders: &[String], cwd: Option<&Path>) -> Result<Vec<String>>;
+    fn paths<'a>(&self, files: &[String], cwd: Option<&'a Path>) -> Result<Vec<String>>;
+    fn changes_under<'a>(&self, folders: &[String], cwd: Option<&'a Path>) -> Result<Vec<String>>;
     fn commit(&self, files: &[String], message: &str) -> Result<String>;
     fn remote_url(&self) -> Option<String>;
     // History and objects
@@ -47,20 +48,21 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn blob_bytes(&self, blob: &Rev) -> Result<Vec<u8>>;
     fn gitlink_in(&self, object: &Rev, relative: &str) -> Option<String>;
     // Diffs and trees
-    fn diff_range(&self, base: &Rev, head: &Rev, leave_out: &[&str]) -> Result<Diff>;
-    fn diff_working(&self, base: &Rev, leave_out: &[&str]) -> Result<Diff>;
+    fn diff_range<'a>(&self, base: &Rev, head: &Rev, leave_out: &[&'a str]) -> Result<Diff>;
+    fn diff_working<'a>(&self, base: &Rev, leave_out: &[&'a str]) -> Result<Diff>;
     fn diff_files(&self, paths: &[String]) -> Result<Diff>;
-    fn diff_between(
+    fn diff_between<'a>(
         &self,
         from: &Rev,
         to: &Rev,
         only: &[String],
-        leave_out: &[&str],
+        leave_out: &[&'a str],
     ) -> Result<Diff>;
     fn diff_trees(&self, from: &Rev, to: &Rev, paths: &[String]) -> Result<String>;
     fn empty_tree(&self) -> Result<String>;
     fn tree_of(&self, commit: &Rev) -> Result<String>;
-    fn tree_after(&self, base: Option<&Rev>, patch: &str, skip: &[String]) -> Result<String>;
+    fn tree_after<'a>(&self, base: Option<&'a Rev>, patch: &str, skip: &[String])
+    -> Result<String>;
     fn file_in(&self, tree: &Rev, path: &str) -> Option<String>;
 }
 
@@ -106,8 +108,8 @@ impl VersionControl for GitVcs {
     fn in_repository(&self) -> bool {
         GitVcs::in_repository(self)
     }
-    fn shown_folder(&self) -> Option<&str> {
-        GitVcs::shown_folder(self)
+    fn shown_folder(&self) -> Option<String> {
+        GitVcs::shown_folder(self).map(String::from)
     }
     fn submodule_at(&self, folder: &str) -> Option<Vcs> {
         GitVcs::submodule_at(self, folder).map(Vcs::from)

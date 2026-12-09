@@ -1,6 +1,6 @@
 //! The code side of tasks (the Python atm's `lib/code.py`): committing a task's files and recording the commit, the
 //! pull request that contains tasks, its merge (docs/v4/atm-cli.md §4.5, data-model.md §4), and the repository's web
-//! address. The commit goes through the project's version control ([`atm_vcs::GitVcs`]); tasks.json travels with
+//! address. The commit goes through the project's version control ([`atm_vcs::Vcs`]); tasks.json travels with
 //! every code commit.
 
 use atm_common::edits::touch;
@@ -10,130 +10,13 @@ use atm_common::time::parse_iso;
 use atm_common::vocabulary::workflow_of;
 use atm_common::{Error, Kind, Result, TASK_DIR, TASKS_FILE, Task, Vocabulary};
 use atm_db::working::ChangeData;
-use atm_vcs::{GitVcs, Rev};
+use atm_vcs::Vcs;
 use serde_json::{Map, Value, json};
 
 use crate::lookup::{no_task, task_at};
 use crate::project::Project;
 
-/// The repository a task's files are committed in (ATM-918): git's ([`GitVcs`]) in atm, a fake in the unit tests, so
-/// the rules here (what goes in a commit, its message, what a recorded commit must be) are tested without git. Each
-/// method is [`GitVcs`]'s of the same name.
-pub trait CommitRepository {
-    /// Whether it is a repository at all.
-    fn in_repository(&self) -> bool;
-    /// Files named relative to `cwd` (the repository's root without one), relative to the repository, checked.
-    ///
-    /// # Errors
-    /// A path outside the repository, or one git refuses.
-    fn paths(&self, files: &[String], cwd: Option<&std::path::Path>) -> Result<Vec<String>>;
-    /// Every changed file under the folders, relative to the repository.
-    ///
-    /// # Errors
-    /// A folder outside the repository, or the repository's root.
-    fn changes_under(
-        &self,
-        folders: &[String],
-        cwd: Option<&std::path::Path>,
-    ) -> Result<Vec<String>>;
-    /// Whether git tracks a file; none outside a repository.
-    fn tracked(&self, relative: &str) -> Option<bool>;
-    /// A regular file's `(size, mtime)`; none when there is none.
-    fn file_stamp(&self, relative: &str) -> Option<(u64, u128)>;
-    /// Commit exactly `files` with `message`: the new commit's SHA.
-    ///
-    /// # Errors
-    /// What git refuses (a hook, nothing to commit).
-    fn commit(&self, files: &[String], message: &str) -> Result<String>;
-    /// A revision's commit; none when it names none.
-    fn resolve(&self, rev: &Rev) -> Option<String>;
-    /// Whether a commit is an ancestor of `HEAD`.
-    fn in_history(&self, sha: &Rev) -> bool;
-    /// A commit's message.
-    ///
-    /// # Errors
-    /// It isn't a commit here.
-    fn message(&self, sha: &Rev) -> Result<String>;
-    /// The `origin` remote's address; none without one.
-    fn remote_url(&self) -> Option<String>;
-}
-
-/// A project's version control, whatever it is (ATM-918): git in atm, a fake in a test.
-impl CommitRepository for atm_vcs::Vcs {
-    fn in_repository(&self) -> bool {
-        (**self).in_repository()
-    }
-    fn paths(&self, files: &[String], cwd: Option<&std::path::Path>) -> Result<Vec<String>> {
-        (**self).paths(files, cwd)
-    }
-    fn changes_under(
-        &self,
-        folders: &[String],
-        cwd: Option<&std::path::Path>,
-    ) -> Result<Vec<String>> {
-        (**self).changes_under(folders, cwd)
-    }
-    fn tracked(&self, relative: &str) -> Option<bool> {
-        (**self).tracked(relative)
-    }
-    fn file_stamp(&self, relative: &str) -> Option<(u64, u128)> {
-        (**self).file_stamp(relative)
-    }
-    fn commit(&self, files: &[String], message: &str) -> Result<String> {
-        (**self).commit(files, message)
-    }
-    fn resolve(&self, rev: &Rev) -> Option<String> {
-        (**self).resolve(rev)
-    }
-    fn in_history(&self, sha: &Rev) -> bool {
-        (**self).in_history(sha)
-    }
-    fn message(&self, sha: &Rev) -> Result<String> {
-        (**self).message(sha)
-    }
-    fn remote_url(&self) -> Option<String> {
-        (**self).remote_url()
-    }
-}
-
-impl CommitRepository for GitVcs {
-    fn in_repository(&self) -> bool {
-        GitVcs::in_repository(self)
-    }
-    fn paths(&self, files: &[String], cwd: Option<&std::path::Path>) -> Result<Vec<String>> {
-        GitVcs::paths(self, files, cwd)
-    }
-    fn changes_under(
-        &self,
-        folders: &[String],
-        cwd: Option<&std::path::Path>,
-    ) -> Result<Vec<String>> {
-        GitVcs::changes_under(self, folders, cwd)
-    }
-    fn tracked(&self, relative: &str) -> Option<bool> {
-        GitVcs::tracked(self, relative)
-    }
-    fn file_stamp(&self, relative: &str) -> Option<(u64, u128)> {
-        GitVcs::file_stamp(self, relative)
-    }
-    fn commit(&self, files: &[String], message: &str) -> Result<String> {
-        GitVcs::commit(self, files, message)
-    }
-    fn resolve(&self, rev: &Rev) -> Option<String> {
-        GitVcs::resolve(self, rev)
-    }
-    fn in_history(&self, sha: &Rev) -> bool {
-        GitVcs::in_history(self, sha)
-    }
-    fn message(&self, sha: &Rev) -> Result<String> {
-        GitVcs::message(self, sha)
-    }
-    fn remote_url(&self) -> Option<String> {
-        GitVcs::remote_url(self)
-    }
-}
-
-fn needs_git<V: CommitRepository>(vcs: Option<&V>) -> Result<&V> {
+fn needs_git(vcs: Option<&Vcs>) -> Result<&Vcs> {
     vcs.filter(|v| v.in_repository())
         .ok_or_else(|| Error::failed("atm vcs commit needs a git repository"))
 }
@@ -187,9 +70,9 @@ fn record_on_task(project: &mut Project, task_id: &str, sha: &str) -> Result<Tas
 /// commit checks them.
 ///
 /// # Errors
-/// No git repository; what [`GitVcs::paths`] refuses.
-pub fn repository_paths<V: CommitRepository>(
-    vcs: Option<&V>,
+/// No git repository; what [`Vcs::paths`] refuses.
+pub fn repository_paths(
+    vcs: Option<&Vcs>,
     files: &[String],
     cwd: &std::path::Path,
 ) -> Result<Vec<String>> {
@@ -201,10 +84,10 @@ pub fn repository_paths<V: CommitRepository>(
 /// it): another agent's unfinished work in the same tree.
 ///
 /// # Errors
-/// No git repository; what [`GitVcs::changes_under`] refuses; a file another agent's claimed task lists.
-pub fn folder_changes<V: CommitRepository>(
+/// No git repository; what [`Vcs::changes_under`] refuses; a file another agent's claimed task lists.
+pub fn folder_changes(
     project: &Project,
-    vcs: Option<&V>,
+    vcs: Option<&Vcs>,
     task_id: &str,
     folders: &[String],
     cwd: &std::path::Path,
@@ -254,9 +137,9 @@ pub fn folder_changes<V: CommitRepository>(
 ///
 /// # Errors
 /// No git repository or no files, an unknown task, an empty message, what git refuses.
-pub fn commit_task<V: CommitRepository>(
+pub fn commit_task(
     project: &mut Project,
-    vcs: Option<&V>,
+    vcs: Option<&Vcs>,
     task_id: &str,
     files: &[String],
     message: Option<&str>,
@@ -340,9 +223,9 @@ fn mentions(text: &str, id: &str) -> bool {
 ///
 /// # Errors
 /// No git repository, an option given as the revision, no such commit, one not on the current branch.
-pub fn record_commit<V: CommitRepository>(
+pub fn record_commit(
     project: &mut Project,
-    vcs: Option<&V>,
+    vcs: Option<&Vcs>,
     task_id: &str,
     rev: &str,
 ) -> Result<Value> {
@@ -644,15 +527,12 @@ pub fn set_repository(project: &mut Project, url: &str, previous: Option<&str>) 
 ///
 /// # Errors
 /// A store error.
-pub fn ensure_repository<V: CommitRepository>(
-    project: &mut Project,
-    vcs: Option<&V>,
-) -> Result<Option<String>> {
+pub fn ensure_repository(project: &mut Project, vcs: Option<&Vcs>) -> Result<Option<String>> {
     if !project.store().exists() {
         return Ok(None);
     }
     let Some(url) = vcs
-        .and_then(CommitRepository::remote_url)
+        .and_then(|v| v.remote_url())
         .and_then(|remote| repository_url(&remote))
     else {
         return Ok(None);
@@ -688,7 +568,7 @@ pub fn default_base(cwd: &std::path::Path) -> String {
 /// control; none outside a repository. A front end names a revision so (ATM-671) without knowing which VCS it is.
 #[must_use]
 pub fn head_commit(root: &std::path::Path) -> Option<String> {
-    GitVcs::new(root).head()
+    Vcs::git(root).head()
 }
 
 #[cfg(test)]

@@ -31,7 +31,7 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
     .unwrap();
     git(&["add", "-A"]);
     git(&["commit", "-q", "-m", "base"]);
-    let vcs = atm_vcs::GitVcs::new(root);
+    let vcs = atm_vcs::Vcs::git(root);
     let agent = Actor::from("claude:0f56a916");
 
     // Round 1: line 3 changed
@@ -104,13 +104,13 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
 }
 
 /// A throwaway repository, its files committed as `base`.
-fn repo(files: &[(&str, &[u8])]) -> (crate::test_dir::TestDir, atm_vcs::GitVcs) {
+fn repo(files: &[(&str, &[u8])]) -> (crate::test_dir::TestDir, atm_vcs::Vcs) {
     let dir = crate::test_dir::TestDir::new();
     git(dir.path(), &["init", "-q"]);
     write(dir.path(), files);
     git(dir.path(), &["add", "-A"]);
     git(dir.path(), &["commit", "-q", "-m", "base"]);
-    let vcs = atm_vcs::GitVcs::new(dir.path());
+    let vcs = atm_vcs::Vcs::git(dir.path());
     (dir, vcs)
 }
 

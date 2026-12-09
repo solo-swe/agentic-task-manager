@@ -21,5 +21,10 @@ serde_json.workspace = true
 toml.workspace = true
 uuid.workspace = true
 
+[dev-dependencies]
+# The rounds' rules on a mock repository (ATM-918)
+atm-vcs = { workspace = true, features = ["mock"] }
+mockall.workspace = true
+
 [lints]
 workspace = true

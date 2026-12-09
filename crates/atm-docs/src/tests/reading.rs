@@ -13,21 +13,21 @@ fn a_working_copy_file_is_read_with_its_size_time_tracking_commit_and_submodule(
     let mut vcs = FakeRepository::with_files(&[("a.md", "# A\n"), ("lib/b.rs", "fn b() {}\n")]);
     vcs.submodules.push(("lib".into(), None));
     vcs.file("a.md").tracked = false;
-    let read = read_document(Some(&vcs), "a.md").unwrap();
+    let read = read_document(Some(&vcs.handle()), "a.md").unwrap();
     assert_eq!(read["document"], json!("# A\n"));
     assert_eq!(read["bytes"], json!(4));
     assert_eq!(read["modified_at"], json!("2026-05-01T08:00:00Z"));
     assert_eq!(read["tracked"], json!(false));
     assert_eq!(read["commit"], json!(id("HEAD")));
     assert_eq!(read["submodule"], json!(null));
-    let in_lib = read_document(Some(&vcs), "lib/b.rs").unwrap();
+    let in_lib = read_document(Some(&vcs.handle()), "lib/b.rs").unwrap();
     assert_eq!(in_lib["submodule"], json!({"path": "lib"}));
     assert_eq!(
         (in_lib["kind"].as_str(), in_lib["language"].as_str()),
         (Some("code"), Some("rust"))
     );
     assert_eq!(
-        document_stamp(Some(&vcs), "a.md").unwrap(),
+        document_stamp(Some(&vcs.handle()), "a.md").unwrap(),
         (4, 1_777_622_400_000_000_000)
     );
 }
@@ -42,10 +42,12 @@ fn a_file_that_isnt_a_regular_one_there_or_that_git_ignores_isnt_read() {
         ("none.md", "none.md: not in the project"),
         ("b.md", "b.md: git ignores it, so it isn't shown"),
     ] {
-        let refused = read_document(Some(&vcs), path).unwrap_err();
+        let refused = read_document(Some(&vcs.handle()), path).unwrap_err();
         assert_eq!(refused.to_string(), expected);
         assert_eq!(
-            document_stamp(Some(&vcs), path).unwrap_err().to_string(),
+            document_stamp(Some(&vcs.handle()), path)
+                .unwrap_err()
+                .to_string(),
             expected
         );
     }
@@ -60,9 +62,9 @@ fn a_document_up_to_1_mb_and_an_image_up_to_5_mb_are_read_and_larger_ones_refuse
     };
     for (path, at_limit) in [("a.txt", 1_000_000), ("a.png", 5_000_000)] {
         vcs.working.insert(path.into(), sized(at_limit));
-        assert!(document_stamp(Some(&vcs), path).is_ok(), "{path}");
+        assert!(document_stamp(Some(&vcs.handle()), path).is_ok(), "{path}");
         vcs.working.insert(path.into(), sized(at_limit + 1));
-        let refused = document_stamp(Some(&vcs), path).unwrap_err();
+        let refused = document_stamp(Some(&vcs.handle()), path).unwrap_err();
         assert!(matches!(refused, Error::TooLarge(_)), "{path}");
         assert_eq!(
             refused.to_string(),
@@ -77,20 +79,24 @@ fn an_image_is_served_only_when_it_is_one_and_its_bytes_say_so() {
     vcs.file("logo.png").data = PNG.to_vec();
     vcs.file("fake.png").data = b"not a png".to_vec();
     assert_eq!(
-        read_image(Some(&vcs), "logo.png").unwrap(),
+        read_image(Some(&vcs.handle()), "logo.png").unwrap(),
         (PNG.to_vec(), "image/png")
     );
     assert_eq!(
-        read_image(Some(&vcs), "a.md").unwrap_err().to_string(),
+        read_image(Some(&vcs.handle()), "a.md")
+            .unwrap_err()
+            .to_string(),
         "a.md: only images are served as files"
     );
     assert_eq!(
-        read_image(Some(&vcs), "fake.png").unwrap_err().to_string(),
+        read_image(Some(&vcs.handle()), "fake.png")
+            .unwrap_err()
+            .to_string(),
         "fake.png: isn't the image its name says"
     );
     // Shown in the viewer as what it is
     assert_eq!(
-        read_document(Some(&vcs), "fake.png").unwrap()["kind"],
+        read_document(Some(&vcs.handle()), "fake.png").unwrap()["kind"],
         json!("binary")
     );
 }
@@ -99,7 +105,7 @@ fn an_image_is_served_only_when_it_is_one_and_its_bytes_say_so() {
 fn a_file_at_a_revision_is_read_as_the_commit_has_it_naming_the_commit() {
     let mut vcs = FakeRepository::with_files(&[("a.md", "# Now")]);
     vcs.commit("first", &[("a.md", b"# Then\n")]);
-    let read = read_document_at(Some(&vcs), "first", "a.md").unwrap();
+    let read = read_document_at(Some(&vcs.handle()), "first", "a.md").unwrap();
     assert_eq!(read["document"], json!("# Then\n"));
     assert_eq!(read["commit"], json!(id("first")));
     assert_eq!(read["revision"], json!(id("first")));
@@ -117,7 +123,7 @@ fn a_file_in_a_tree_is_read_with_no_commit() {
         tree.clone(),
         [("a.md".to_owned(), b"# Tree\n".to_vec())].into(),
     );
-    let read = read_document_at(Some(&vcs), &tree, "a.md").unwrap();
+    let read = read_document_at(Some(&vcs.handle()), &tree, "a.md").unwrap();
     assert_eq!(read["document"], json!("# Tree\n"));
     assert_eq!(
         (read["commit"].clone(), read["revision"].clone()),
@@ -132,7 +138,7 @@ fn a_revision_the_project_hasnt_is_looked_for_in_the_submodule_the_file_is_in() 
     let mut vcs = FakeRepository::default();
     vcs.submodules.push(("lib".into(), Some(lib)));
     let sha = id("lib-head");
-    let read = read_document_at(Some(&vcs), &sha, "lib/a.md").unwrap();
+    let read = read_document_at(Some(&vcs.handle()), &sha, "lib/a.md").unwrap();
     assert_eq!(
         (read["document"].clone(), read["path"].clone()),
         (json!("# In lib\n"), json!("lib/a.md"))
@@ -147,7 +153,7 @@ fn a_revision_the_project_hasnt_is_looked_for_in_the_submodule_the_file_is_in() 
         ),
         ("nowhere", "lib/a.md", "nowhere: no such commit".to_owned()),
     ] {
-        let refused = read_document_at(Some(&vcs), revision, path).unwrap_err();
+        let refused = read_document_at(Some(&vcs.handle()), revision, path).unwrap_err();
         assert!(matches!(refused, Error::NotFound(_)));
         assert_eq!(refused.to_string(), expected);
     }
@@ -168,7 +174,7 @@ fn a_file_at_a_revision_passes_the_working_copys_checks() {
     );
     vcs.file("ignored.log").ignored = true;
     let read = |path: &str| {
-        read_document_at(Some(&vcs), "c", path)
+        read_document_at(Some(&vcs.handle()), "c", path)
             .unwrap_err()
             .to_string()
     };
@@ -179,10 +185,10 @@ fn a_file_at_a_revision_passes_the_working_copys_checks() {
     assert_eq!(read("a.txt"), "a.txt: larger than 1 MB");
     assert_eq!(read("big.png"), "big.png: larger than 5 MB");
     // A revision is a commit's name, never an option
-    let invalid = read_document_at(Some(&vcs), "--output=x", "a.md").unwrap_err();
+    let invalid = read_document_at(Some(&vcs.handle()), "--output=x", "a.md").unwrap_err();
     assert!(matches!(invalid, Error::Invalid(_)), "{invalid}");
     assert_eq!(
-        read_image_at(Some(&vcs), "c", "a.md")
+        read_image_at(Some(&vcs.handle()), "c", "a.md")
             .unwrap_err()
             .to_string(),
         "a.md: only images are served as files"
@@ -194,11 +200,11 @@ fn an_image_at_a_revision_is_its_bytes_only_when_they_are_the_image() {
     let mut vcs = FakeRepository::default();
     vcs.commit("c", &[("logo.png", PNG), ("fake.png", b"nope")]);
     assert_eq!(
-        read_image_at(Some(&vcs), "c", "logo.png").unwrap(),
+        read_image_at(Some(&vcs.handle()), "c", "logo.png").unwrap(),
         (PNG.to_vec(), "image/png")
     );
     assert_eq!(
-        read_image_at(Some(&vcs), "c", "fake.png")
+        read_image_at(Some(&vcs.handle()), "c", "fake.png")
             .unwrap_err()
             .to_string(),
         "fake.png: isn't the image its name says"

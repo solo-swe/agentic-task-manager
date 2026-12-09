@@ -1,11 +1,10 @@
 //! The paths atm-docs takes: their shape, hidden files, key files, and a file's kind by its name.
 
-use super::fake::FakeRepository;
 use crate::*;
 
 #[test]
 fn without_a_working_copy_nothing_is_read_but_a_bad_path_is_still_named() {
-    let none: Option<&FakeRepository> = None;
+    let none: Option<&atm_vcs::Vcs> = None;
     assert!(matches!(
         read_document(none, "a.md"),
         Err(Error::NotFound(_))

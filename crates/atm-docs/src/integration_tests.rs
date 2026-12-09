@@ -2,7 +2,7 @@
 //! copy, with each check on the way, through git on throwaway repositories.
 
 use crate::*;
-use atm_vcs::GitVcs;
+use atm_vcs::Vcs;
 
 /// A throwaway repository: `a.md` committed twice (`one`, then `two`), the first commit tagged `first`.
 struct Repo(std::path::PathBuf);
@@ -34,8 +34,8 @@ impl Repo {
         self.git(&["commit", "-q", "-m", file]);
     }
 
-    fn vcs(&self) -> GitVcs {
-        GitVcs::new(&self.0)
+    fn vcs(&self) -> Vcs {
+        Vcs::git(&self.0)
     }
 }
 
@@ -427,7 +427,7 @@ fn outside_git_a_file_is_read_with_no_tracking_and_no_commit() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("a.md"), "# A\n").unwrap();
-    let vcs = GitVcs::new(&dir);
+    let vcs = Vcs::git(&dir);
     let read = read_document(Some(&vcs), "a.md");
     let _ = std::fs::remove_dir_all(&dir);
     let read = read.unwrap();

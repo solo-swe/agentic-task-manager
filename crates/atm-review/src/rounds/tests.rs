@@ -252,8 +252,8 @@ fn a_chain_about_the_review_or_a_whole_file_or_on_the_round_shown_isnt_moved() {
         })
         .unwrap();
     let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
-    // No repository: none of these need one
-    let vcs = atm_vcs::GitVcs::new(std::path::Path::new("/nonexistent/atm-review"));
+    // None of these asks the repository: a mock with nothing expected fails any call
+    let vcs = atm_vcs::Vcs::new(std::sync::Arc::new(atm_vcs::MockVersionControl::new()));
     let on = |path: Option<&str>, lines| Anchor {
         round: 1,
         path: path.map(String::from),

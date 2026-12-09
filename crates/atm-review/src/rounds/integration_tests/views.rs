@@ -6,13 +6,13 @@ use crate::model::{Actor, Review, ReviewRef, Status};
 use crate::rules::Reviews;
 use crate::store::{NewReview, NewRound, ReviewStore};
 use atm_common::TASK_DIR;
-use atm_vcs::{GitVcs, Rev};
+use atm_vcs::{Rev, Vcs};
 
 /// A repository with a base commit and three more, each changing what the one before left; the task folder changes
 /// too, which no view shows
 struct Repo {
     dir: crate::test_dir::TestDir,
-    vcs: GitVcs,
+    vcs: Vcs,
     /// The base, then the three commits
     commits: Vec<String>,
 }
@@ -50,7 +50,7 @@ impl Repo {
             git(&["commit", "-q", "-m", &format!("step {n}")]);
             commits.push(git(&["rev-parse", "HEAD"]).trim().to_string());
         }
-        let vcs = GitVcs::new(&root);
+        let vcs = Vcs::git(&root);
         Self { dir, vcs, commits }
     }
 

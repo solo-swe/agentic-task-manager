@@ -5,12 +5,12 @@ use crate::memory::MemoryStore;
 use crate::model::{Actor, Review, ReviewRef, RoundKind, Status};
 use crate::rules::Reviews;
 use crate::store::{NewReview, NewRound, ReviewStore};
-use atm_vcs::GitVcs;
+use atm_vcs::Vcs;
 
 /// A repository made of commits, each a message and the files it writes
 struct Repo {
     _dir: crate::test_dir::TestDir,
-    vcs: GitVcs,
+    vcs: Vcs,
     /// Each commit's SHA, in order
     commits: Vec<String>,
 }
@@ -36,7 +36,7 @@ impl Repo {
             git(&["commit", "-q", "-m", message]);
             commits.push(git(&["rev-parse", "HEAD"]).trim().to_string());
         }
-        let vcs = GitVcs::new(&root);
+        let vcs = Vcs::git(&root);
         Self {
             _dir: dir,
             vcs,

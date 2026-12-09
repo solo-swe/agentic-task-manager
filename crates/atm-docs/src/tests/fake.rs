@@ -1,13 +1,13 @@
 //! A repository for the unit tests (ATM-918): files in a working copy and in commits, held in memory, with what git
-//! would say of each (ignored, tracked, its submodule).
+//! would say of each (ignored, tracked, its submodule); [`FakeRepository::handle`] is a mock version control answering
+//! from them.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use atm_common::{Error, Result};
-use atm_vcs::{ListedFile, ListedSubmodule, Listing, Rev};
+use atm_vcs::{ListedFile, ListedSubmodule, Listing, MockVersionControl, Rev, Vcs};
 use serde_json::{Value, json};
-
-use crate::DocumentRepository;
 
 /// A full object ID made from `name`.
 pub(crate) fn id(name: &str) -> String {
@@ -88,7 +88,53 @@ impl FakeRepository {
     }
 }
 
-impl DocumentRepository for FakeRepository {
+impl FakeRepository {
+    /// The version control the viewer reads it through: a mock answering from what it holds.
+    pub(crate) fn handle(&self) -> Vcs {
+        let mut git = MockVersionControl::new();
+        let held = self.clone();
+        let it = held.clone();
+        git.expect_in_repository()
+            .returning(move || it.in_repository());
+        let it = held.clone();
+        git.expect_file_stamp().returning(move |p| it.file_stamp(p));
+        let it = held.clone();
+        git.expect_ignored().returning(move |p| it.ignored(p));
+        let it = held.clone();
+        git.expect_read_file().returning(move |p| it.read_file(p));
+        let it = held.clone();
+        git.expect_read_file_start()
+            .returning(move |p, limit| it.read_file_start(p, limit));
+        let it = held.clone();
+        git.expect_tracked().returning(move |p| Some(it.tracked(p)));
+        git.expect_head().return_const(held.head.clone());
+        let it = held.clone();
+        git.expect_submodule_of()
+            .returning(move |p| it.submodule_of(p));
+        let it = held.clone();
+        git.expect_resolve().returning(move |rev| it.resolve(rev));
+        let it = held.clone();
+        git.expect_resolve_tree()
+            .returning(move |rev| it.resolve_tree(rev));
+        let it = held.clone();
+        git.expect_in_submodule().returning(move |p| {
+            it.in_submodule(p)
+                .map(|(sub, inside)| (sub.handle(), inside))
+        });
+        let it = held.clone();
+        git.expect_blob_in()
+            .returning(move |object, p| it.blob_in(object, p));
+        let it = held.clone();
+        git.expect_blob_bytes()
+            .returning(move |blob| it.blob_bytes(blob));
+        let it = held.clone();
+        git.expect_listed_files()
+            .returning(move || it.listed_files());
+        git.expect_submodule_at()
+            .returning(move |folder| held.submodule_at(folder).map(|s| s.handle()));
+        Vcs::new(Arc::new(git))
+    }
+
     fn in_repository(&self) -> bool {
         !self.not_a_repository
     }
@@ -112,11 +158,8 @@ impl DocumentRepository for FakeRepository {
         let data = &self.working.get(relative)?.data;
         Some(data[..data.len().min(limit)].to_vec())
     }
-    fn tracked(&self, relative: &str) -> Option<bool> {
-        Some(self.working.get(relative).is_some_and(|f| f.tracked))
-    }
-    fn head(&self) -> Option<String> {
-        self.head.clone()
+    fn tracked(&self, relative: &str) -> bool {
+        self.working.get(relative).is_some_and(|f| f.tracked)
     }
     fn submodule_of(&self, relative: &str) -> Option<Value> {
         self.submodule_part(relative)
@@ -134,7 +177,7 @@ impl DocumentRepository for FakeRepository {
             .contains_key(rev.as_str())
             .then(|| rev.as_str().to_owned())
     }
-    fn in_submodule(&self, relative: &str) -> Option<(Self, String)> {
+    fn in_submodule(&self, relative: &str) -> Option<(FakeRepository, String)> {
         let (folder, inside) = self.submodule_part(relative)?;
         let sub = self
             .submodules
@@ -190,7 +233,7 @@ impl DocumentRepository for FakeRepository {
                 .collect(),
         })
     }
-    fn submodule_at(&self, folder: &str) -> Option<Self> {
+    fn submodule_at(&self, folder: &str) -> Option<FakeRepository> {
         self.submodules
             .iter()
             .find(|(f, _)| f == folder)

@@ -21,5 +21,10 @@ serde_json.workspace = true
 # The actor's host name (`user@host`, when nothing else names who works)
 sysinfo.workspace = true
 
+[dev-dependencies]
+# Rules that read a repository, on a mock one (ATM-918)
+atm-vcs = { workspace = true, features = ["mock"] }
+mockall.workspace = true
+
 [lints]
 workspace = true

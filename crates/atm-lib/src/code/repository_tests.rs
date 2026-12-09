@@ -1,20 +1,23 @@
-//! Committing a task's files and recording a commit (ATM-918), on a fake repository and the in-memory store: what goes
+//! Committing a task's files and recording a commit (ATM-918), on a mock repository and the in-memory store: what goes
 //! in a commit, its message, which commits can be recorded, another agent's files refused. Through git, the CLI suite.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use atm_common::{Error, FixedClock, Result, TASK_DIR};
+use atm_common::{Error, FixedClock, TASK_DIR};
 use atm_db::MemoryStore;
-use atm_vcs::Rev;
+use atm_vcs::{MockVersionControl, Vcs};
 use serde_json::{Map, Value, json};
 
-use super::{CommitRepository, commit_task, ensure_repository, folder_changes, record_commit};
+use super::{commit_task, ensure_repository, folder_changes, record_commit};
 use crate::project::Project;
 
-/// A repository that commits nothing: it answers what it was given and records each commit asked of it.
-#[derive(Default)]
+/// A commit asked of the repository: its files and its message
+type CommitRequest = (Vec<String>, String);
+
+/// What a test's repository holds; [`FakeRepository::handle`] is a mock answering from it, which commits nothing and
+/// records each commit asked of it.
+#[derive(Clone, Default)]
 struct FakeRepository {
     not_a_repository: bool,
     /// Files git knows: tracked ones, and others there
@@ -26,58 +29,66 @@ struct FakeRepository {
     commits: HashMap<String, (String, String, bool)>,
     remote: Option<String>,
     refuse_commit: Option<String>,
-    committed: RefCell<Vec<(Vec<String>, String)>>,
+    committed: Arc<Mutex<Vec<CommitRequest>>>,
 }
 
-impl CommitRepository for FakeRepository {
-    fn in_repository(&self) -> bool {
-        !self.not_a_repository
+impl FakeRepository {
+    fn committed(&self) -> Vec<CommitRequest> {
+        self.committed.lock().unwrap().clone()
     }
-    fn paths(&self, files: &[String], _cwd: Option<&std::path::Path>) -> Result<Vec<String>> {
-        match files.iter().find(|f| f.starts_with("../")) {
-            Some(outside) => Err(Error::Invalid(format!(
-                "{outside} is outside the repository"
-            ))),
-            None => Ok(files.to_vec()),
-        }
-    }
-    fn changes_under(&self, _: &[String], _: Option<&std::path::Path>) -> Result<Vec<String>> {
-        Ok(self.changed.clone())
-    }
-    fn tracked(&self, relative: &str) -> Option<bool> {
-        Some(self.tracked.iter().any(|t| t == relative))
-    }
-    fn file_stamp(&self, relative: &str) -> Option<(u64, u128)> {
-        self.present.iter().any(|p| p == relative).then_some((1, 1))
-    }
-    fn commit(&self, files: &[String], message: &str) -> Result<String> {
-        if let Some(why) = &self.refuse_commit {
-            return Err(Error::failed(why.clone()));
-        }
-        self.committed
-            .borrow_mut()
-            .push((files.to_vec(), message.to_owned()));
-        Ok("c0ffee".repeat(6) + "c0ff")
-    }
-    fn resolve(&self, rev: &Rev) -> Option<String> {
-        self.commits
-            .get(rev.as_str())
-            .map(|(sha, _, _)| sha.clone())
-    }
-    fn in_history(&self, sha: &Rev) -> bool {
-        self.commits
-            .values()
-            .any(|(s, _, on_head)| s == sha.as_str() && *on_head)
-    }
-    fn message(&self, sha: &Rev) -> Result<String> {
-        self.commits
-            .values()
-            .find(|(s, _, _)| s == sha.as_str())
-            .map(|(_, message, _)| message.clone())
-            .ok_or_else(|| Error::NotFound(sha.to_string()))
-    }
-    fn remote_url(&self) -> Option<String> {
-        self.remote.clone()
+
+    fn handle(&self) -> Vcs {
+        let mut git = MockVersionControl::new();
+        let held = self.clone();
+        git.expect_in_repository()
+            .return_const(!held.not_a_repository);
+        git.expect_paths().returning(|files, _| {
+            match files.iter().find(|f| f.starts_with("../")) {
+                Some(outside) => Err(Error::Invalid(format!(
+                    "{outside} is outside the repository"
+                ))),
+                None => Ok(files.to_vec()),
+            }
+        });
+        let changed = held.changed.clone();
+        git.expect_changes_under()
+            .returning(move |_, _| Ok(changed.clone()));
+        let tracked = held.tracked.clone();
+        git.expect_tracked()
+            .returning(move |relative| Some(tracked.iter().any(|t| t == relative)));
+        let present = held.present.clone();
+        git.expect_file_stamp()
+            .returning(move |relative| present.iter().any(|p| p == relative).then_some((1, 1)));
+        let (refuse, committed) = (held.refuse_commit.clone(), held.committed.clone());
+        git.expect_commit().returning(move |files, message| {
+            if let Some(why) = &refuse {
+                return Err(Error::failed(why.clone()));
+            }
+            committed
+                .lock()
+                .unwrap()
+                .push((files.to_vec(), message.to_owned()));
+            Ok("c0ffee".repeat(6) + "c0ff")
+        });
+        let commits = held.commits.clone();
+        git.expect_resolve()
+            .returning(move |rev| commits.get(rev.as_str()).map(|(sha, _, _)| sha.clone()));
+        let commits = held.commits.clone();
+        git.expect_in_history().returning(move |sha| {
+            commits
+                .values()
+                .any(|(s, _, on_head)| s == sha.as_str() && *on_head)
+        });
+        let commits = held.commits.clone();
+        git.expect_message().returning(move |sha| {
+            commits
+                .values()
+                .find(|(s, _, _)| s == sha.as_str())
+                .map(|(_, message, _)| message.clone())
+                .ok_or_else(|| Error::NotFound(sha.to_string()))
+        });
+        git.expect_remote_url().return_const(held.remote);
+        Vcs::new(Arc::new(git))
     }
 }
 
@@ -115,8 +126,15 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
         tracked: vec![inbox.clone()],
         ..FakeRepository::default()
     };
-    let made = commit_task(&mut p, Some(&vcs), "T-1", &["src/a.rs".into()], None).unwrap();
-    let (files, message) = vcs.committed.borrow()[0].clone();
+    let made = commit_task(
+        &mut p,
+        Some(&vcs.handle()),
+        "T-1",
+        &["src/a.rs".into()],
+        None,
+    )
+    .unwrap();
+    let (files, message) = vcs.committed()[0].clone();
     assert_eq!(
         files,
         [
@@ -138,18 +156,18 @@ fn the_workflows_template_and_trailer_rule_make_the_message() {
     let meta = json!({"workflow": {"type": "direct", "commit_template": "{type}({id}): {name}\n\nCo-Authored-By: x", "trailers": "forbid"}});
     let mut p = project(meta, json!({}), "claude:me");
     let vcs = FakeRepository::default();
-    commit_task(&mut p, Some(&vcs), "T-1", &["a".into()], None).unwrap();
-    assert_eq!(vcs.committed.borrow()[0].1, "bugfix(T-1): Fix it");
+    commit_task(&mut p, Some(&vcs.handle()), "T-1", &["a".into()], None).unwrap();
+    assert_eq!(vcs.committed()[0].1, "bugfix(T-1): Fix it");
     // A message given replaces the template, its fields filled the same way
     commit_task(
         &mut p,
-        Some(&vcs),
+        Some(&vcs.handle()),
         "T-1",
         &["a".into()],
         Some("{name} ({uuid})"),
     )
     .unwrap();
-    assert_eq!(vcs.committed.borrow()[1].1, "Fix it (T-1)");
+    assert_eq!(vcs.committed()[1].1, "Fix it (T-1)");
 }
 
 #[test]
@@ -159,12 +177,11 @@ fn a_commit_is_refused_without_git_files_a_live_task_or_a_message() {
         not_a_repository: true,
         ..FakeRepository::default()
     };
-    let refused =
-        |p: &mut Project, vcs: Option<&FakeRepository>, id: &str, files: &[String], message| {
-            commit_task(p, vcs, id, files, message)
-                .unwrap_err()
-                .to_string()
-        };
+    let refused = |p: &mut Project, vcs: Option<&Vcs>, id: &str, files: &[String], message| {
+        commit_task(p, vcs, id, files, message)
+            .unwrap_err()
+            .to_string()
+    };
     let mut p = plain();
     let a = ["a".to_string()];
     assert_eq!(
@@ -172,27 +189,30 @@ fn a_commit_is_refused_without_git_files_a_live_task_or_a_message() {
         "atm vcs commit needs a git repository"
     );
     assert_eq!(
-        refused(&mut p, Some(&outside), "T-1", &a, None),
+        refused(&mut p, Some(&outside.handle()), "T-1", &a, None),
         "atm vcs commit needs a git repository"
     );
     assert!(
-        refused(&mut p, Some(&vcs), "T-1", &[], None).starts_with("atm vcs commit needs --file")
+        refused(&mut p, Some(&vcs.handle()), "T-1", &[], None)
+            .starts_with("atm vcs commit needs --file")
     );
-    assert!(refused(&mut p, Some(&vcs), "T-9", &a, None).contains("T-9"));
-    assert!(refused(&mut p, Some(&vcs), "T-0", &a, None).contains("archived"));
+    assert!(refused(&mut p, Some(&vcs.handle()), "T-9", &a, None).contains("T-9"));
+    assert!(refused(&mut p, Some(&vcs.handle()), "T-0", &a, None).contains("archived"));
     assert_eq!(
-        refused(&mut p, Some(&vcs), "T-1", &a, Some("  ")),
+        refused(&mut p, Some(&vcs.handle()), "T-1", &a, Some("  ")),
         "the commit message is empty"
     );
-    assert!(refused(&mut p, Some(&vcs), "T-1", &["../x".into()], None).contains("outside"));
-    assert!(vcs.committed.borrow().is_empty(), "nothing committed");
+    assert!(
+        refused(&mut p, Some(&vcs.handle()), "T-1", &["../x".into()], None).contains("outside")
+    );
+    assert!(vcs.committed().is_empty(), "nothing committed");
     // What git refuses, and the task left as it was
     let hooked = FakeRepository {
         refuse_commit: Some("the pre-commit hook said no".into()),
         ..FakeRepository::default()
     };
     assert_eq!(
-        refused(&mut p, Some(&hooked), "T-1", &a, None),
+        refused(&mut p, Some(&hooked.handle()), "T-1", &a, None),
         "the pre-commit hook said no"
     );
     assert!(
@@ -215,7 +235,7 @@ fn a_folder_with_a_file_another_agents_claimed_task_lists_is_refused() {
     let p = project(json!({}), claims.clone(), "claude:me");
     let refused = folder_changes(
         &p,
-        Some(&vcs),
+        Some(&vcs.handle()),
         "T-1",
         &["src".into()],
         std::path::Path::new("."),
@@ -230,7 +250,7 @@ fn a_folder_with_a_file_another_agents_claimed_task_lists_is_refused() {
     assert!(
         folder_changes(
             &mine,
-            Some(&vcs),
+            Some(&vcs.handle()),
             "T-1",
             &["src".into()],
             std::path::Path::new(".")
@@ -240,7 +260,7 @@ fn a_folder_with_a_file_another_agents_claimed_task_lists_is_refused() {
     assert!(
         folder_changes(
             &p,
-            Some(&vcs),
+            Some(&vcs.handle()),
             "T-2",
             &["src".into()],
             std::path::Path::new(".")
@@ -254,7 +274,7 @@ fn a_folder_with_a_file_another_agents_claimed_task_lists_is_refused() {
     assert_eq!(
         folder_changes(
             &p,
-            Some(&elsewhere),
+            Some(&elsewhere.handle()),
             "T-1",
             &["src".into()],
             std::path::Path::new(".")
@@ -278,7 +298,7 @@ fn with_commit(name: &str, message: &str, on_head: bool) -> FakeRepository {
 fn a_commit_on_the_branch_is_recorded_with_a_hint_when_its_message_names_another_task() {
     let mut p = plain();
     let named = with_commit("abc1234", "fix(T-1): the fix\n\nbody", true);
-    let recorded = record_commit(&mut p, Some(&named), "T-1", "abc1234").unwrap();
+    let recorded = record_commit(&mut p, Some(&named.handle()), "T-1", "abc1234").unwrap();
     assert_eq!(
         recorded,
         json!({"task": "T-1", "commit": SHA, "recorded": true, "summary": "fix(T-1): the fix", "hint": null})
@@ -288,7 +308,7 @@ fn a_commit_on_the_branch_is_recorded_with_a_hint_when_its_message_names_another
         json!(SHA)
     );
     let unnamed = with_commit("abc1234", "fix(T-12): another", true);
-    let recorded = record_commit(&mut p, Some(&unnamed), "T-1", "abc1234").unwrap();
+    let recorded = record_commit(&mut p, Some(&unnamed.handle()), "T-1", "abc1234").unwrap();
     assert_eq!(
         recorded["hint"],
         json!("its message doesn't mention T-1: is it the task's commit?")
@@ -300,7 +320,7 @@ fn a_commit_is_recorded_only_when_it_is_one_on_the_current_branch() {
     let mut p = plain();
     let off_branch = with_commit("abc1234", "fix(T-1)", false);
     let refused = |vcs: &FakeRepository, rev: &str, p: &mut Project| {
-        record_commit(p, Some(vcs), "T-1", rev).unwrap_err()
+        record_commit(p, Some(&vcs.handle()), "T-1", rev).unwrap_err()
     };
     let option = refused(&off_branch, "--all", &mut p);
     assert!(matches!(option, Error::Invalid(_)));
@@ -334,7 +354,9 @@ fn the_repositorys_address_is_filled_from_the_remote_only_when_there_is_none() {
     };
     let mut p = plain();
     assert_eq!(
-        ensure_repository(&mut p, Some(&vcs)).unwrap().as_deref(),
+        ensure_repository(&mut p, Some(&vcs.handle()))
+            .unwrap()
+            .as_deref(),
         Some("https://github.com/solo/atm")
     );
     assert_eq!(
@@ -346,8 +368,11 @@ fn the_repositorys_address_is_filled_from_the_remote_only_when_there_is_none() {
         json!({}),
         "claude:me",
     );
-    assert_eq!(ensure_repository(&mut set, Some(&vcs)).unwrap(), None);
-    for nothing in [None, Some(&FakeRepository::default())] {
+    assert_eq!(
+        ensure_repository(&mut set, Some(&vcs.handle())).unwrap(),
+        None
+    );
+    for nothing in [None, Some(&FakeRepository::default().handle())] {
         assert_eq!(ensure_repository(&mut plain(), nothing).unwrap(), None);
     }
 }
