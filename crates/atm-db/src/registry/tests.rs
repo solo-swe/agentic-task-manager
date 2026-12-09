@@ -1,5 +1,7 @@
-//! The registry's unit tests: its rules on values. Its tests through the registry's files and the folder watcher are
-//! `integration_tests`.
+//! The registry's unit tests: its rules on values, and the registry through its files (`folders`). With the folder
+//! watcher, its tests are `integration_tests`.
+
+mod folders;
 
 use super::*;
 
