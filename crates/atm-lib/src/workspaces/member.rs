@@ -1,0 +1,243 @@
+//! One of a workspace's projects, found by its ID with its data there: what each read about one project (the REST
+//! API's routes, the app's commands) is answered from, so both answer the same.
+
+use std::path::PathBuf;
+
+use atm_common::{Error, Result};
+use atm_db::{OnChange, Subscription};
+use serde_json::Value;
+
+use super::workspace::too_large;
+use super::{MAX_SERVED_BYTES, Workspace, folder};
+use crate::Project;
+use crate::documents::{read_document, read_image};
+use crate::foreign;
+use crate::query::Filters;
+use crate::snapshot::task_snapshot;
+use crate::worktrees::worktree_copies;
+
+/// A full git object ID: 40 hex digits (SHA-1) or 64 (SHA-256), in lower case as git writes them. Anything shorter
+/// could name another object later; a name (`HEAD`, a branch) moves; an expression (`HEAD~1`, `:/fix`) is git's to
+/// work out. A file is read at a revision a page names only by one (ATM-671, audit H6), the REST routes and the app's
+/// commands alike.
+#[must_use]
+pub fn is_object_id(revision: &str) -> bool {
+    matches!(revision.len(), 40 | 64)
+        && revision
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// `revision` as a page may name one, or why not.
+fn checked_revision(revision: &str) -> Result<()> {
+    if is_object_id(revision) {
+        Ok(())
+    } else {
+        Err(Error::Invalid(format!(
+            "at={revision}: a revision is a full object ID"
+        )))
+    }
+}
+
+/// Refused for task data over [`MAX_SERVED_BYTES`].
+fn not_too_large(stamp: &Value) -> Result<()> {
+    if too_large(stamp) {
+        return Err(Error::TooLarge(format!(
+            "larger than {} MB",
+            MAX_SERVED_BYTES / 1_000_000
+        )));
+    }
+    Ok(())
+}
+
+/// One of a workspace's projects, found by its ID with its data there.
+pub struct Member {
+    /// Its entry in the workspace (`id`, `name`, `path`, …).
+    pub entry: Value,
+    /// Its store's stamp (`{tasks, archive, claims, head, copies}`), for `ETag`s.
+    pub stamp: Value,
+}
+
+impl Member {
+    /// The project, opened.
+    ///
+    /// # Errors
+    /// As [`Project::open`].
+    pub fn project(&self) -> Result<Project> {
+        Workspace::project(&self.entry)
+    }
+
+    /// The project, opened to act as the user at the machine (the app's and the browser's review requests, ATM-572):
+    /// never an agent's identity, whatever environment the server runs in.
+    ///
+    /// # Errors
+    /// As [`Project::open`].
+    pub fn project_as_user(&self) -> Result<Project> {
+        let root = folder(&self.entry);
+        Ok(Project::open(&root)?.with_actor(Some(crate::actor::user_identity(&root))))
+    }
+
+    /// Its tasks the filters keep, each with its derived values, and in the same snapshot its meta and how big its
+    /// task data is; read tolerantly (a malformed task file is shown with what is wrong with it, T-377).
+    ///
+    /// # Errors
+    /// `TooLarge` for task data over [`MAX_SERVED_BYTES`]; a filter naming no such sprint or release; an unreadable
+    /// task file.
+    pub fn tasks(&self, filters: &Filters) -> Result<Value> {
+        not_too_large(&self.stamp)?;
+        task_snapshot(&Workspace::project_tolerant(&self.entry)?, filters)
+    }
+
+    /// Its stats, progress and forecast for `query`'s slice and period, now ([`crate::stats::project_stats`]); read
+    /// tolerantly, as its tasks are.
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn stats(&self, query: &crate::stats::StatsQuery) -> Result<Value> {
+        not_too_large(&self.stamp)?;
+        let project = Workspace::project_tolerant(&self.entry)?;
+        let now = project.now() * 1000;
+        crate::stats::project_stats(&project, query, now)
+    }
+
+    /// What the other projects its tasks name are now ([`foreign::named_version`]): with [`Member::stamp`], what its
+    /// task views depend on, for the tasks route's `ETag` (docs/cross-project-freshness-design.md §5.3 D). Null when
+    /// it can't be opened.
+    #[must_use]
+    pub fn others_version(&self) -> Value {
+        Workspace::project_tolerant(&self.entry).map_or(Value::Null, |p| foreign::named_version(&p))
+    }
+
+    /// The claims of all its worktrees held now, from the shared claims store: an expired lease is left out, by atm's
+    /// clock (ATM-724).
+    #[must_use]
+    pub fn claims(&self) -> Vec<Value> {
+        self.project()
+            .map(|p| crate::query::held_claims(&p, p.now()))
+            .unwrap_or_default()
+    }
+
+    /// Its working copies, main first, and the tasks that differ in the others.
+    #[must_use]
+    pub fn worktrees(&self) -> Vec<Value> {
+        self.project()
+            .map(|p| worktree_copies(&p))
+            .unwrap_or_default()
+    }
+
+    /// Its logo's file and content type, if it has one.
+    #[must_use]
+    pub fn logo(&self) -> Option<(PathBuf, &'static str)> {
+        Workspace::logo(&self.entry)
+    }
+
+    /// The document at `path` in its working copy, as the viewer shows it.
+    ///
+    /// # Errors
+    /// A path that is malformed, not there, too large or one atm doesn't show.
+    pub fn document(&self, path: &str) -> Result<Value> {
+        read_document(self.project()?.vcs().as_ref(), path)
+    }
+
+    /// Its documents, for the Documents page (ATM-764, docs/documents-design.md §2–§3): its Markdown files where git
+    /// has them, its submodules' too, those `query` names (titles and paths), at most 500.
+    ///
+    /// # Errors
+    /// A project that can't be opened; a query longer than 200 characters.
+    pub fn documents(&self, query: &str) -> Result<Value> {
+        crate::documents::list_documents(self.project()?.vcs().as_ref(), query)
+    }
+
+    /// What its documents' listing is made from, for its `ETag` (none without git): the same while it is.
+    ///
+    /// # Errors
+    /// A project that can't be opened.
+    pub fn documents_stamp(&self) -> Result<Option<String>> {
+        Ok(crate::documents::documents_stamp(
+            self.project()?.vcs().as_ref(),
+        ))
+    }
+
+    /// The document at `path` as the commit or tree `revision` has it (a review's round's side).
+    ///
+    /// # Errors
+    /// As [`Member::document`], and a revision that isn't one, or doesn't have the file.
+    pub fn document_at(&self, path: &str, revision: &str) -> Result<Value> {
+        checked_revision(revision)?;
+        crate::documents::read_document_at(self.project()?.vcs().as_ref(), revision, path)
+    }
+
+    /// Its reviews the query keeps, the latest activity first, which need the user.
+    ///
+    /// # Errors
+    /// As [`crate::review_pages::list_reviews`].
+    pub fn reviews(&self, query: &crate::review_pages::ReviewQuery) -> Result<Value> {
+        crate::review_pages::list_reviews(&self.project_as_user()?, query)
+    }
+
+    /// A review's page for one view: round `round` (the latest when none), against round `against` when given.
+    ///
+    /// # Errors
+    /// As [`crate::review_pages::review_page`].
+    pub fn review(
+        &self,
+        review: &crate::reviews::ReviewRef,
+        round: Option<u32>,
+        against: Option<u32>,
+    ) -> Result<Value> {
+        crate::review_pages::review_page(&self.project_as_user()?, review, round, against)
+    }
+
+    /// What a live review's page of its working copy now is made from (ATM-607); none for any other page.
+    ///
+    /// # Errors
+    /// As [`crate::review_pages::live_page_stamp`].
+    pub fn live_review_stamp(
+        &self,
+        review: &crate::reviews::ReviewRef,
+        round: Option<u32>,
+        against: Option<u32>,
+    ) -> Result<Option<Value>> {
+        crate::review_pages::live_page_stamp(&self.project_as_user()?, review, round, against)
+    }
+
+    /// The image at `path` in its working copy, and its content type.
+    ///
+    /// # Errors
+    /// As [`Member::document`], and a file that isn't an image.
+    pub fn image(&self, path: &str) -> Result<(Vec<u8>, &'static str)> {
+        read_image(self.project()?.vcs().as_ref(), path)
+    }
+
+    /// The image at `path` as the commit or tree `revision` has it, and its content type (a review's image file, its
+    /// sides, ATM-689).
+    ///
+    /// # Errors
+    /// As [`Member::document_at`], and a file that isn't an image.
+    pub fn image_at(&self, path: &str, revision: &str) -> Result<(Vec<u8>, &'static str)> {
+        checked_revision(revision)?;
+        crate::documents::read_image_at(self.project()?.vcs().as_ref(), revision, path)
+    }
+
+    /// Be told when its data changes (its store's subscription), until the subscription is dropped. `on_change` runs
+    /// on the store's thread.
+    ///
+    /// # Errors
+    /// As [`Project::open`]; a store that can't be watched.
+    pub fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
+        // Only what the page shows changing (ATM-767): a lease renewed alone tells nothing
+        let shown = crate::shown::on_shown_change(folder(&self.entry), on_change);
+        self.project()?.store().subscribe(shown)
+    }
+
+    /// Be told when its working copy changes as a live review shows it (ATM-607), until the subscription is dropped.
+    ///
+    /// # Errors
+    /// As [`crate::reviews::subscribe_working_copy`].
+    pub fn subscribe_working_copy(&self, on_change: OnChange) -> Result<Subscription> {
+        crate::reviews::subscribe_working_copy(&self.project()?, on_change)
+    }
+}
+
+#[cfg(test)]
+mod tests;

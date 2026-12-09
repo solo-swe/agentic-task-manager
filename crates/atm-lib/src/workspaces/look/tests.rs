@@ -1,0 +1,113 @@
+//! A workspace made with its look (none left behind when the look is refused, a taken ID a conflict), changed in
+//! look and place, and what is refused (ATM-839, ATM-840, ATM-841).
+
+use atm_common::Error;
+use serde_json::json;
+
+use super::super::Workspaces;
+use super::{NewWorkspace, WorkspaceChange, WorkspaceOrder};
+use crate::test_dir::TestDir;
+
+fn new(id: &str, color: Option<&str>) -> NewWorkspace {
+    NewWorkspace {
+        id: id.into(),
+        name: Some("Home".into()),
+        icon: Some("house".into()),
+        color: color.map(String::from),
+    }
+}
+
+#[test]
+fn a_workspace_is_made_with_its_look_or_without_one() {
+    let home = TestDir::new();
+    let workspaces = Workspaces::at(home.path());
+    assert_eq!(
+        workspaces.create_with(&new("home", Some("green"))).unwrap(),
+        json!({"workspace": "home", "created": true, "name": "Home", "icon": "house", "color": "green"})
+    );
+    let plain = NewWorkspace {
+        id: "plain".into(),
+        ..NewWorkspace::default()
+    };
+    assert_eq!(
+        workspaces.create_with(&plain).unwrap(),
+        json!({"workspace": "plain", "created": true})
+    );
+}
+
+#[test]
+fn a_taken_id_is_a_conflict_and_a_refused_look_leaves_no_workspace() {
+    let home = TestDir::new();
+    let workspaces = Workspaces::at(home.path());
+    workspaces.create_with(&new("home", None)).unwrap();
+    assert!(matches!(
+        workspaces.create_with(&new("home", None)),
+        Err(Error::Conflict(_))
+    ));
+    assert!(workspaces.create_with(&new("odd", Some("teal"))).is_err());
+    assert!(workspaces.get("odd").is_none(), "no workspace left behind");
+}
+
+#[test]
+fn a_workspace_s_look_is_set_or_cleared_and_its_place_moved() {
+    let home = TestDir::new();
+    let workspaces = Workspaces::at(home.path());
+    workspaces.create_with(&new("home", Some("green"))).unwrap();
+    let moved = workspaces
+        .change(
+            "home",
+            &WorkspaceChange {
+                color: Some(String::new()),
+                order: Some(WorkspaceOrder {
+                    before: Some("default".into()),
+                }),
+                ..WorkspaceChange::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        moved,
+        json!({"workspace": "home", "name": "Home", "icon": "house", "order": ["home", "default"]})
+    );
+    assert_eq!(workspaces.ids(), ["home", "default"]);
+    // Only its place: to the end
+    let place_only = WorkspaceChange {
+        order: Some(WorkspaceOrder::default()),
+        ..WorkspaceChange::default()
+    };
+    assert_eq!(
+        workspaces.change("home", &place_only).unwrap()["order"],
+        json!(["default", "home"])
+    );
+}
+
+#[test]
+fn nothing_to_change_or_an_unknown_workspace_is_refused() {
+    let home = TestDir::new();
+    let workspaces = Workspaces::at(home.path());
+    workspaces.create("home").unwrap();
+    assert_eq!(
+        workspaces
+            .change("home", &WorkspaceChange::default())
+            .unwrap_err()
+            .to_string(),
+        "say what to change: its name, icon, color or order"
+    );
+    let named = WorkspaceChange {
+        name: Some("N".into()),
+        ..WorkspaceChange::default()
+    };
+    assert_eq!(
+        workspaces.change("nope", &named).unwrap_err(),
+        Error::NotFound("unknown workspace".into())
+    );
+    assert!(workspaces.edit("nope", Some("N"), None, None).is_err());
+}
+
+#[test]
+fn the_bodies_take_their_defaults_and_nothing_else() {
+    let change: WorkspaceChange = serde_json::from_value(json!({"order": {}})).unwrap();
+    assert_eq!(change.order, Some(WorkspaceOrder::default()));
+    assert!(serde_json::from_value::<NewWorkspace>(json!({"id": "x", "extra": 1})).is_err());
+    assert!(serde_json::from_value::<WorkspaceChange>(json!({"move": "x"})).is_err());
+}

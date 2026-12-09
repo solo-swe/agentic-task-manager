@@ -1,0 +1,235 @@
+//! A workspace's projects as the dashboard lists them (each one's summary, worktrees and logo, the summaries kept
+//! until what they are made from changes), read side by side, and search across them.
+
+use std::path::PathBuf;
+
+use atm_common::time::format_iso;
+use serde_json::{Map, Value, json};
+
+use super::workspace::{file_stamp, too_large};
+use super::{SEARCH_QUERY_CAP, SEARCH_RESULTS_CAP, Workspace};
+use crate::foreign;
+use crate::summary::project_summary;
+use crate::worktrees::working_copies;
+
+/// A project's summary, and what it was worked out from: the project's stamp, and the other projects its tasks
+/// depend on, by ID, with their [`foreign::version`].
+pub(super) struct SummaryRecord {
+    stamp: Value,
+    others: Vec<String>,
+    version: Value,
+    summary: Value,
+}
+
+/// A workspace's projects as the dashboard lists them, read once: what the list depends on (`stamp`, for an `ETag`)
+/// and, computed only when asked, the list itself.
+pub struct Listing<'a> {
+    workspace: &'a Workspace,
+    entries: Vec<Value>,
+    stamps: Vec<Option<Value>>,
+    trees: Vec<Value>,
+    logos: Vec<Option<(PathBuf, &'static str)>>,
+    /// What the list depends on: the workspace's file, and each project's task data, claims, worktrees, logo and the
+    /// day.
+    pub stamp: Value,
+}
+
+impl Listing<'_> {
+    /// Each project: `id`, `name`, `path`, `missing`, `summary`, `worktrees` and `logo` (its route, relative to the
+    /// dashboard, when it has one).
+    #[must_use]
+    pub fn projects(&self) -> Vec<Value> {
+        // The summaries side by side (ATM-776): a cold start works out every project's, the slowest alone the wait
+        let indices: Vec<usize> = (0..self.entries.len()).collect();
+        let summaries = par_map(&indices, |&i| {
+            self.stamps[i]
+                .as_ref()
+                .map_or(Value::Null, |s| self.workspace.summary(&self.entries[i], s))
+        });
+        self.entries
+            .iter()
+            .zip(summaries)
+            .zip(self.trees.iter().zip(&self.logos))
+            .map(|((entry, summary), (tree, logo))| {
+                let shown = !summary.is_null();
+                json!({
+                    "id": entry.get("id"),
+                    "name": entry.get("name"),
+                    "path": entry["path"],
+                    "missing": !shown,
+                    "summary": summary,
+                    "worktrees": if shown { tree.clone() } else { json!([]) },
+                    // Relative to the dashboard, like the project's files; a new one shows as a new ETag
+                    "logo": (logo.is_some() && shown)
+                        .then(|| self.workspace.logo_route(&atm_common::py::py_str_opt(entry.get("id")))),
+                })
+            })
+            .collect()
+    }
+}
+
+/// `f` of each of `items`, in their order, worked out on as many threads as the machine runs at once (ATM-776: a
+/// workspace's projects are read side by side, not one after another). One item, or one core: on this thread.
+pub(crate) fn par_map<T: Sync, U: Send>(items: &[T], f: impl Fn(&T) -> U + Sync) -> Vec<U> {
+    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    if items.len() < 2 || threads < 2 {
+        return items.iter().map(f).collect();
+    }
+    let size = items.len().div_ceil(threads);
+    let f = &f;
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = items
+            .chunks(size)
+            .map(|part| scope.spawn(move || part.iter().map(f).collect::<Vec<U>>()))
+            .collect();
+        parts
+            .into_iter()
+            .flat_map(|part| part.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    })
+}
+
+/// What the summary depends on: the task data, the claims, the day (`now`'s), the checked-out branch (on the card),
+/// the reviews and the inbox (its open items, ATM-761).
+fn summary_stamp(stamp: &Value, now: i64) -> Value {
+    json!([
+        stamp["tasks"],
+        stamp["claims"],
+        &format_iso(now)[..10],
+        stamp["head"],
+        stamp["reviews"],
+        stamp["inbox"]
+    ])
+}
+
+impl Workspace {
+    fn summary(&self, entry: &Value, stamp: &Value) -> Value {
+        let key = entry["path"].as_str().unwrap_or_default().to_string();
+        // The cache is held only to look and to keep, never while a summary is worked out: the projects' summaries are
+        // worked out side by side (ATM-776, Listing::projects)
+        {
+            let cache = self
+                .summaries
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(cached) = cache.get(&key)
+                && cached.stamp == *stamp
+                && foreign::version(&cached.others) == cached.version
+            {
+                return cached.summary.clone();
+            }
+        }
+        // An unreadable tasks.json or an unusable vocabulary: listed as missing
+        let project = Self::project(entry);
+        let others = project
+            .as_ref()
+            .map(foreign::referenced)
+            .unwrap_or_default();
+        // Before the summary, so a change in another project meanwhile is seen on the next use
+        let version = foreign::version(&others);
+        let summary = project
+            .and_then(|p| project_summary(&p))
+            .unwrap_or(Value::Null);
+        self.summaries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(
+                key,
+                SummaryRecord {
+                    stamp: stamp.clone(),
+                    others,
+                    version,
+                    summary: summary.clone(),
+                },
+            );
+        summary
+    }
+
+    /// Its projects, as the dashboard lists them (see [`Listing`]).
+    #[must_use]
+    pub fn listing(&self) -> Listing<'_> {
+        let entries = self.entries();
+        let now = self.clock.now();
+        // Each project's parts read side by side (ATM-776): its stamp and, when it has data, its working copies, its
+        // logo and the other projects its tasks name (their summaries, waiting and next, show them)
+        let read = par_map(&entries, |e| {
+            let Some(stamp) = Self::data_stamp(e).map(|s| summary_stamp(&s, now)) else {
+                return (
+                    None,
+                    Value::Array(Vec::new()),
+                    None,
+                    Value::Null,
+                    Value::Null,
+                );
+            };
+            let project = Self::project(e).ok();
+            let tree = Value::Array(project.as_ref().map(working_copies).unwrap_or_default());
+            let logo = Self::logo(e);
+            let logo_stamp = logo
+                .as_ref()
+                .map_or(Value::Null, |(file, _)| file_stamp(file));
+            let other = project.as_ref().map_or(Value::Null, foreign::named_version);
+            (Some(stamp), tree, logo, logo_stamp, other)
+        });
+        let mut stamps = Vec::with_capacity(read.len());
+        let mut trees = Vec::with_capacity(read.len());
+        let mut logos = Vec::with_capacity(read.len());
+        let mut logo_stamps = Vec::with_capacity(read.len());
+        let mut others = Vec::with_capacity(read.len());
+        for (stamp, tree, logo, logo_stamp, other) in read {
+            stamps.push(stamp);
+            trees.push(tree);
+            logos.push(logo);
+            logo_stamps.push(logo_stamp);
+            others.push(other);
+        }
+        let stamp = json!([self.stamp(), stamps, trees, logo_stamps, others]);
+        Listing {
+            workspace: self,
+            entries,
+            stamps,
+            trees,
+            logos,
+            stamp,
+        }
+    }
+
+    /// Per project, the IDs of the working tasks (not the archive) in which every word of `query` appears,
+    /// case-insensitively (the project's name counts as part of every task's text); at most
+    /// [`SEARCH_RESULTS_CAP`] each, and only the first [`SEARCH_QUERY_CAP`] characters of the query count. Projects
+    /// that are missing, broken or too large are left out.
+    #[must_use]
+    pub fn search(&self, query: &str) -> Map<String, Value> {
+        let q: String = query.chars().take(SEARCH_QUERY_CAP).collect();
+        let mut results = Map::new();
+        if q.split_whitespace().next().is_none() {
+            return results;
+        }
+        for entry in self.entries() {
+            let Some(stamp) = Self::data_stamp(&entry) else {
+                continue;
+            };
+            if too_large(&stamp) {
+                continue;
+            }
+            let name = entry
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let ids = Self::project(&entry)
+                .and_then(|p| crate::query::search_tasks(&p, &q, name))
+                .unwrap_or_default();
+            if !ids.is_empty() {
+                let id = atm_common::py::py_str_opt(entry.get("id"));
+                results.insert(
+                    id,
+                    json!(ids.into_iter().take(SEARCH_RESULTS_CAP).collect::<Vec<_>>()),
+                );
+            }
+        }
+        results
+    }
+}
+
+#[cfg(test)]
+mod tests;

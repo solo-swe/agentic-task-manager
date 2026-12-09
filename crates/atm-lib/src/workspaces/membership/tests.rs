@@ -1,0 +1,251 @@
+//! The projects a workspace lists (ATM-840): a known project joining by its ID, a picked folder joining (set up first
+//! when it has none), what a picked folder can't be, a project removed by its ID, and projects sharing a short name.
+
+use std::path::PathBuf;
+
+use atm_common::Error;
+use serde_json::{Value, json};
+
+use super::super::Workspaces;
+use super::super::test_support::{a_project, ids_in};
+use crate::test_dir::TestDir;
+
+#[test]
+fn a_known_project_joins_another_workspace_by_its_id() {
+    let home = TestDir::new();
+    let workspaces = Workspaces::at(home.path());
+    let app = a_project(home.path(), "app");
+    workspaces
+        .default_workspace()
+        .add_project(Some(&app.to_string_lossy()), home.path())
+        .unwrap();
+    workspaces.create("work").unwrap();
+    let added = workspaces
+        .add_known_project("work", "default", "app-id")
+        .unwrap();
+    assert_eq!(added["result"], json!("added"), "{added}");
+    assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
+    let again = workspaces
+        .add_known_project("work", "default", "app-id")
+        .unwrap();
+    assert_ne!(again["result"], json!("added"), "{again}");
+    assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
+    // A path for a project is never taken (ATM-841)
+    for path in ["/Users/ana/app", "../app", "~/app", "C:\\app"] {
+        assert!(
+            matches!(
+                workspaces.add_known_project("work", "default", path),
+                Err(Error::Invalid(_))
+            ),
+            "{path}"
+        );
+    }
+    for (to, from, project) in [
+        ("nope", "default", "app-id"),
+        ("work", "nope", "app-id"),
+        ("work", "default", "nope"),
+    ] {
+        assert!(
+            matches!(
+                workspaces.add_known_project(to, from, project),
+                Err(Error::NotFound(_))
+            ),
+            "{to} {from} {project}"
+        );
+    }
+}
+
+#[test]
+fn a_listed_project_is_removed_from_one_workspace_by_its_id() {
+    let home = TestDir::new();
+    let workspaces = Workspaces::at(home.path());
+    workspaces.create("home").unwrap();
+    let app = a_project(home.path(), "app");
+    workspaces.add_folder("home", &app).unwrap();
+    workspaces
+        .default_workspace()
+        .add_project(Some(&app.to_string_lossy()), home.path())
+        .unwrap();
+    let removed = workspaces.remove_listed_project("home", "app-id").unwrap();
+    assert_eq!(removed["removed"]["id"], json!("app-id"));
+    assert_eq!(
+        ids_in(&workspaces.get("home").unwrap()),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        ids_in(&workspaces.default_workspace()),
+        vec!["app-id"],
+        "the other workspace keeps it"
+    );
+    assert!(
+        app.join(atm_common::TASK_DIR).join("tasks.json").is_file(),
+        "its folder stays"
+    );
+    for (w, p) in [("home", "app-id"), ("nope", "app-id")] {
+        assert!(matches!(
+            workspaces.remove_listed_project(w, p),
+            Err(Error::NotFound(_))
+        ));
+    }
+}
+
+#[test]
+fn a_picked_folder_joins_with_its_project_a_folder_in_it_too() {
+    let home = TestDir::new();
+    let workspaces = Workspaces::at(home.path());
+    workspaces.create("work").unwrap();
+    let app = a_project(home.path(), "app");
+    assert_eq!(
+        workspaces.add_folder("work", &app).unwrap()["result"],
+        json!("added")
+    );
+    std::fs::create_dir_all(app.join("src")).unwrap();
+    assert_ne!(
+        workspaces.add_folder("work", &app.join("src")).unwrap()["result"],
+        json!("no_project")
+    );
+    assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
+}
+
+#[test]
+fn a_folder_without_a_project_says_so_and_joins_once_set_up_there_only() {
+    let home = TestDir::new();
+    let workspaces = Workspaces::at(home.path());
+    workspaces.create("work").unwrap();
+    let plain = home.path().join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    assert_eq!(
+        workspaces.add_folder("work", &plain).unwrap(),
+        json!({"result": "no_project", "folder": plain.to_string_lossy()})
+    );
+    assert!(
+        !plain.join(atm_common::TASK_DIR).exists(),
+        "nothing written"
+    );
+    let set = workspaces.set_up_folder("work", &plain).unwrap();
+    assert_eq!(
+        (&set["result"], &set["set_up"]),
+        (&json!("added"), &json!(true)),
+        "{set}"
+    );
+    let data: Value = serde_json::from_str(
+        &std::fs::read_to_string(plain.join(atm_common::TASK_DIR).join("tasks.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        (&data["meta"]["project"], &data["meta"]["key"]),
+        (&json!("plain"), &json!("PLAIN")),
+        "{data}"
+    );
+    let id = data["meta"]["id"].as_str().unwrap().to_string();
+    assert!(ids_in(&workspaces.get("work").unwrap()).contains(&id));
+    assert!(
+        !ids_in(&workspaces.default_workspace()).contains(&id),
+        "not default too"
+    );
+}
+
+#[test]
+fn a_folder_set_up_already_is_only_added_its_data_untouched() {
+    let home = TestDir::new();
+    let workspaces = Workspaces::at(home.path());
+    workspaces.create("work").unwrap();
+    let app = a_project(home.path(), "app");
+    let file = app.join(atm_common::TASK_DIR).join("tasks.json");
+    let before = std::fs::read_to_string(&file).unwrap();
+    let again = workspaces.set_up_folder("work", &app).unwrap();
+    assert_eq!(again["set_up"], json!(false), "{again}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+}
+
+#[test]
+fn a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused() {
+    let home = TestDir::new();
+    let workspaces = Workspaces::at(home.path());
+    workspaces.create("work").unwrap();
+    let file = home.path().join("file.txt");
+    std::fs::write(&file, "text").unwrap();
+    let app = a_project(home.path(), "app");
+    for folder in [
+        PathBuf::from("relative/app"),
+        file.clone(),
+        home.path().join("gone"),
+    ] {
+        for result in [
+            workspaces.add_folder("work", &folder),
+            workspaces.set_up_folder("work", &folder),
+        ] {
+            assert!(
+                matches!(result, Err(Error::Invalid(_))),
+                "{folder:?}: {result:?}"
+            );
+        }
+    }
+    #[cfg(unix)]
+    {
+        let linked = home.path().join("linked");
+        std::fs::create_dir_all(&linked).unwrap();
+        std::os::unix::fs::symlink(
+            app.join(atm_common::TASK_DIR),
+            linked.join(atm_common::TASK_DIR),
+        )
+        .unwrap();
+        for result in [
+            workspaces.add_folder("work", &linked),
+            workspaces.set_up_folder("work", &linked),
+        ] {
+            let message = format!("{result:?}");
+            assert!(result.is_err() && message.contains("symlink"), "{message}");
+        }
+    }
+    assert!(matches!(
+        workspaces.add_folder("nope", &app),
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(
+        workspaces.set_up_folder("nope", &app),
+        Err(Error::NotFound(_))
+    ));
+    assert_eq!(
+        ids_in(&workspaces.get("work").unwrap()),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn the_projects_sharing_a_short_name_are_found_in_every_workspace_but_the_one_asking() {
+    let home = TestDir::new();
+    let workspaces = Workspaces::at(home.path());
+    let keyed = |name: &str, key: &str| {
+        let folder = home.path().join(name);
+        let file = folder.join(atm_common::TASK_DIR).join("tasks.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let meta = json!({"id": format!("{name}-id"), "project": name, "format": 2, "key": key, "next_number": 1});
+        std::fs::write(&file, json!({"meta": meta, "tasks": []}).to_string()).unwrap();
+        folder
+    };
+    let (mine, other, unrelated) = (
+        keyed("mine", "ATM"),
+        keyed("other", "atm"),
+        keyed("unrelated", "XYZ"),
+    );
+    workspaces.create("work").unwrap();
+    for folder in [&mine, &other, &unrelated] {
+        workspaces
+            .default_workspace()
+            .add_project(Some(&folder.to_string_lossy()), home.path())
+            .unwrap();
+    }
+    workspaces.add_folder("work", &other).unwrap();
+    assert_eq!(
+        workspaces.key_users("ATM", &mine),
+        [
+            ("default".to_string(), "other".to_string()),
+            ("work".to_string(), "other".to_string())
+        ]
+    );
+    assert_eq!(
+        workspaces.key_users("NONE", &mine),
+        Vec::<(String, String)>::new()
+    );
+}

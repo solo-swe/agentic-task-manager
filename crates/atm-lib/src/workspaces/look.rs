@@ -1,0 +1,149 @@
+//! A workspace's look and place (ATM-839, ATM-840, ATM-841): made with its name, icon and color, changed, and moved
+//! among the others; and the request bodies that ask for them.
+
+use atm_common::{Error, Result};
+use atm_db::registry::{FileRegistry, move_workspace};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::Workspaces;
+
+/// A new workspace (the server's POST body; the app's `create_workspace`): its ID and, when given, its look.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewWorkspace {
+    /// Its ID, a file name.
+    pub id: String,
+    /// The name it shows.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// One of the workspace icons, a Lucide name (ATM-885).
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// One of the project colors.
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+/// A workspace's change (the server's PATCH body; the app's `edit_workspace`): each of its look given is set, an
+/// empty one cleared; `order` moves it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WorkspaceChange {
+    /// The name it shows.
+    pub name: Option<String>,
+    /// One of the workspace icons, a Lucide name (ATM-885).
+    pub icon: Option<String>,
+    /// One of the project colors.
+    pub color: Option<String>,
+    /// Where it moves to.
+    pub order: Option<WorkspaceOrder>,
+}
+
+/// Where a workspace moves to: just before `before`, or to the end without one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WorkspaceOrder {
+    /// The workspace it goes before.
+    pub before: Option<String>,
+}
+
+/// `more`'s fields into `answer`.
+fn merge_into(answer: &mut Value, more: &Value) {
+    if let (Some(to), Some(from)) = (answer.as_object_mut(), more.as_object()) {
+        to.extend(from.iter().map(|(k, v)| (k.clone(), v.clone())));
+    }
+}
+
+impl Workspaces {
+    /// Change how workspace `id` looks (ATM-839): each of `name`, `icon` (a Lucide name, ATM-885) and `color` (one of
+    /// [`atm_db::registry::WORKSPACE_COLORS`]) given is set, or cleared when empty. `{workspace, name?, icon?, color?}`.
+    ///
+    /// # Errors
+    /// No such workspace, a value that isn't one, the state folder's lock or the file.
+    pub fn edit(
+        &self,
+        id: &str,
+        name: Option<&str>,
+        icon: Option<&str>,
+        color: Option<&str>,
+    ) -> Result<Value> {
+        let look = FileRegistry::workspace(&self.home, id).edit_look(name, icon, color)?;
+        let mut answer = json!({"workspace": id});
+        for (field, value) in look {
+            answer[field] = value;
+        }
+        Ok(answer)
+    }
+
+    /// Move workspace `id` just before `before`, or to the end without one (ATM-839): the order afterwards.
+    ///
+    /// # Errors
+    /// No such workspace, `before` the workspace itself, the state folder's lock or the order's file.
+    pub fn move_before(&self, id: &str, before: Option<&str>) -> Result<Vec<String>> {
+        move_workspace(&self.home, id, before)
+    }
+
+    /// Make a workspace with its look (the app's `create_workspace`, the server's POST; ATM-840, ATM-841):
+    /// `{workspace, created: true, name?, icon?, color?}`. A look atm refuses leaves no workspace behind.
+    ///
+    /// # Errors
+    /// An ID that isn't one, one taken (`Conflict`), a look that isn't one, the state folder's lock or the file.
+    pub fn create_with(&self, new: &NewWorkspace) -> Result<Value> {
+        let id = new.id.as_str();
+        if !self.create(id)? {
+            return Err(Error::Conflict(format!(
+                "there is a workspace {id} already"
+            )));
+        }
+        let mut answer = json!({"workspace": id, "created": true});
+        if new.name.is_some() || new.icon.is_some() || new.color.is_some() {
+            match self.edit(
+                id,
+                new.name.as_deref(),
+                new.icon.as_deref(),
+                new.color.as_deref(),
+            ) {
+                Ok(set) => merge_into(&mut answer, &set),
+                Err(error) => {
+                    let _ = self.delete(id);
+                    return Err(error);
+                }
+            }
+        }
+        Ok(answer)
+    }
+
+    /// Change workspace `id`'s look, its place, or both (the app's `edit_workspace`, the server's PATCH):
+    /// `{workspace, name?, icon?, color?, order?: the order after the move}`.
+    ///
+    /// # Errors
+    /// No such workspace, nothing to change, a look that isn't one, `before` the workspace itself or none, the state
+    /// folder's lock or the files.
+    pub fn change(&self, id: &str, change: &WorkspaceChange) -> Result<Value> {
+        self.existing(id)?;
+        let looks = change.name.is_some() || change.icon.is_some() || change.color.is_some();
+        if !looks && change.order.is_none() {
+            return Err(Error::Invalid(
+                "say what to change: its name, icon, color or order".into(),
+            ));
+        }
+        let mut answer = json!({"workspace": id});
+        if looks {
+            let set = self.edit(
+                id,
+                change.name.as_deref(),
+                change.icon.as_deref(),
+                change.color.as_deref(),
+            )?;
+            merge_into(&mut answer, &set);
+        }
+        if let Some(order) = &change.order {
+            answer["order"] = json!(self.move_before(id, order.before.as_deref())?);
+        }
+        Ok(answer)
+    }
+}
+
+#[cfg(test)]
+mod tests;
