@@ -1,7 +1,9 @@
-//! The rounds' unit tests: reading hunks and following anchors, on values. Rounds made from repositories, through git,
-//! are `integration_tests`.
+//! The rounds' unit tests: reading hunks and following anchors, on values, and the rules on a fake repository
+//! (`repository`). Rounds made from repositories, through git, are `integration_tests`.
 
 use super::{Hunk, Placement, follow, hunks};
+
+mod repository;
 
 /// A hunk that replaces `old_len` lines with `new_len` (or inserts, with no old lines).
 fn hunk(old_start: u32, old_len: u32, new_start: u32, new_len: u32) -> Hunk {

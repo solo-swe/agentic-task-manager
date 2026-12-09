@@ -15,6 +15,120 @@ use crate::model::{
 };
 use crate::store::{NewRound, ReviewStore};
 
+/// The repository rounds are made from and compared in (ATM-918): git's ([`GitVcs`]) in atm, a fake in the unit tests,
+/// so the rules here (which repository, which base, the review's own commits, an anchor followed) are tested without a
+/// git repository. Each method is [`GitVcs`]'s of the same name.
+pub trait RoundRepository: Clone {
+    /// The submodule's folder this repository is, from the project's root; none for the project's own.
+    fn shown_folder(&self) -> Option<&str>;
+    /// The submodule checked out at `folder`, a repository of its own; none when there is none there.
+    fn submodule_at(&self, folder: &str) -> Option<Self>;
+    /// A revision's commit, as a full SHA; none when it names none.
+    fn resolve(&self, rev: &Rev) -> Option<String>;
+    /// The diff from commit `base` to commit `head`, `leave_out` left out.
+    ///
+    /// # Errors
+    /// Either isn't a commit, or git fails.
+    fn diff_range(&self, base: &Rev, head: &Rev, leave_out: &[&str]) -> Result<Diff>;
+    /// The diff from commit `base` to the working tree, new files included, `leave_out` left out.
+    ///
+    /// # Errors
+    /// `base` isn't a commit, or git fails.
+    fn diff_working(&self, base: &Rev, leave_out: &[&str]) -> Result<Diff>;
+    /// `paths` as they are, each as a file added to an empty tree.
+    ///
+    /// # Errors
+    /// A path outside the repository, a file git can't read, or git fails.
+    fn diff_files(&self, paths: &[String]) -> Result<Diff>;
+    /// A commit's tree.
+    ///
+    /// # Errors
+    /// It isn't a commit here.
+    fn tree_of(&self, commit: &Rev) -> Result<String>;
+    /// The tree `base` (the empty tree without one) becomes with `patch` applied, `skip` (binary files) left as they
+    /// were.
+    ///
+    /// # Errors
+    /// The base isn't here, or the patch doesn't apply to it.
+    fn tree_after(&self, base: Option<&Rev>, patch: &str, skip: &[String]) -> Result<String>;
+    /// The empty tree.
+    ///
+    /// # Errors
+    /// Git fails.
+    fn empty_tree(&self) -> Result<String>;
+    /// The diff between two commits or trees, only `only` when it names any, `leave_out` left out.
+    ///
+    /// # Errors
+    /// Either isn't here, or git fails.
+    fn diff_between(
+        &self,
+        from: &Rev,
+        to: &Rev,
+        only: &[String],
+        leave_out: &[&str],
+    ) -> Result<Diff>;
+    /// The commits after `base` up to `head`, oldest first, as (SHA, message).
+    ///
+    /// # Errors
+    /// Either isn't a commit here, or git fails.
+    fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(String, String)>>;
+    /// The patch between two trees, of `paths` alone.
+    ///
+    /// # Errors
+    /// Either isn't a tree here, or git fails.
+    fn diff_trees(&self, from: &Rev, to: &Rev, paths: &[String]) -> Result<String>;
+    /// A file's text in a tree; none when it isn't there.
+    fn file_in(&self, tree: &Rev, path: &str) -> Option<String>;
+}
+
+impl RoundRepository for GitVcs {
+    fn shown_folder(&self) -> Option<&str> {
+        GitVcs::shown_folder(self)
+    }
+    fn submodule_at(&self, folder: &str) -> Option<Self> {
+        GitVcs::submodule_at(self, folder)
+    }
+    fn resolve(&self, rev: &Rev) -> Option<String> {
+        GitVcs::resolve(self, rev)
+    }
+    fn diff_range(&self, base: &Rev, head: &Rev, leave_out: &[&str]) -> Result<Diff> {
+        GitVcs::diff_range(self, base, head, leave_out)
+    }
+    fn diff_working(&self, base: &Rev, leave_out: &[&str]) -> Result<Diff> {
+        GitVcs::diff_working(self, base, leave_out)
+    }
+    fn diff_files(&self, paths: &[String]) -> Result<Diff> {
+        GitVcs::diff_files(self, paths)
+    }
+    fn tree_of(&self, commit: &Rev) -> Result<String> {
+        GitVcs::tree_of(self, commit)
+    }
+    fn tree_after(&self, base: Option<&Rev>, patch: &str, skip: &[String]) -> Result<String> {
+        GitVcs::tree_after(self, base, patch, skip)
+    }
+    fn empty_tree(&self) -> Result<String> {
+        GitVcs::empty_tree(self)
+    }
+    fn diff_between(
+        &self,
+        from: &Rev,
+        to: &Rev,
+        only: &[String],
+        leave_out: &[&str],
+    ) -> Result<Diff> {
+        GitVcs::diff_between(self, from, to, only, leave_out)
+    }
+    fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(String, String)>> {
+        GitVcs::commits_between(self, base, head)
+    }
+    fn diff_trees(&self, from: &Rev, to: &Rev, paths: &[String]) -> Result<String> {
+        GitVcs::diff_trees(self, from, to, paths)
+    }
+    fn file_in(&self, tree: &Rev, path: &str) -> Option<String> {
+        GitVcs::file_in(self, tree, path)
+    }
+}
+
 /// What comparing rounds reads: a round's diff. A store's rounds, or those and one not stored: a live review's
 /// working copy now, shown before it is a checkpoint (ATM-576).
 pub trait RoundDiffs {
@@ -67,7 +181,7 @@ pub fn file_changes(files: Vec<ChangedFile>) -> Vec<FileChange> {
 }
 
 /// A round made with `vcs`: the project's repository, or a submodule's ([`GitVcs::submodule_at`]), which it records.
-fn round(vcs: &GitVcs, kind: RoundKind, diff: Diff, by: &Actor) -> NewRound {
+fn round<V: RoundRepository>(vcs: &V, kind: RoundKind, diff: Diff, by: &Actor) -> NewRound {
     NewRound {
         kind,
         submodule: vcs.shown_folder().map(String::from),
@@ -81,7 +195,7 @@ fn round(vcs: &GitVcs, kind: RoundKind, diff: Diff, by: &Actor) -> NewRound {
 ///
 /// # Errors
 /// `NotFound` when that submodule isn't checked out in this clone.
-pub fn repository(vcs: &GitVcs, round: &Round) -> Result<GitVcs> {
+pub fn repository<V: RoundRepository>(vcs: &V, round: &Round) -> Result<V> {
     match &round.submodule {
         None => Ok(vcs.clone()),
         Some(folder) => vcs.submodule_at(folder).ok_or_else(|| {
@@ -95,7 +209,7 @@ pub fn repository(vcs: &GitVcs, round: &Round) -> Result<GitVcs> {
 
 /// The one repository two rounds are compared in; `Invalid` when they are of different ones (the project's and a
 /// submodule's): their trees are in different repositories.
-fn shared_repository(vcs: &GitVcs, a: &Round, b: &Round) -> Result<GitVcs> {
+fn shared_repository<V: RoundRepository>(vcs: &V, a: &Round, b: &Round) -> Result<V> {
     if a.submodule != b.submodule {
         let name = |r: &Round| {
             r.submodule.as_ref().map_or_else(
@@ -118,7 +232,12 @@ fn shared_repository(vcs: &GitVcs, a: &Round, b: &Round) -> Result<GitVcs> {
 ///
 /// # Errors
 /// Either isn't a commit, or git fails.
-pub fn from_range(vcs: &GitVcs, base: &str, head: &str, by: &Actor) -> Result<NewRound> {
+pub fn from_range<V: RoundRepository>(
+    vcs: &V,
+    base: &str,
+    head: &str,
+    by: &Actor,
+) -> Result<NewRound> {
     let (base, head) = (commit(vcs, base)?, commit(vcs, head)?);
     let diff = vcs.diff_range(&base, &head, &[TASK_DIR])?;
     let (base, head) = (base.to_string(), head.to_string());
@@ -126,7 +245,7 @@ pub fn from_range(vcs: &GitVcs, base: &str, head: &str, by: &Actor) -> Result<Ne
 }
 
 /// A revision someone named, as its commit's full SHA: what a round records.
-fn commit(vcs: &GitVcs, rev: &str) -> Result<Rev> {
+fn commit<V: RoundRepository>(vcs: &V, rev: &str) -> Result<Rev> {
     vcs.resolve(&Rev::new(rev)?)
         .ok_or_else(|| Error::Invalid(format!("{rev} isn't a commit here")))
         .and_then(|sha| Rev::object_id(&sha))
@@ -143,7 +262,7 @@ fn recorded(id: &str) -> Result<Rev> {
 ///
 /// # Errors
 /// `base` isn't a commit, or git fails.
-pub fn from_working(vcs: &GitVcs, base: &str, by: &Actor) -> Result<NewRound> {
+pub fn from_working<V: RoundRepository>(vcs: &V, base: &str, by: &Actor) -> Result<NewRound> {
     let base = commit(vcs, base)?;
     let diff = vcs.diff_working(&base, &[TASK_DIR])?;
     let base = base.to_string();
@@ -154,7 +273,7 @@ pub fn from_working(vcs: &GitVcs, base: &str, by: &Actor) -> Result<NewRound> {
 ///
 /// # Errors
 /// A file git can't read, or git fails.
-pub fn from_files(vcs: &GitVcs, paths: &[String], by: &Actor) -> Result<NewRound> {
+pub fn from_files<V: RoundRepository>(vcs: &V, paths: &[String], by: &Actor) -> Result<NewRound> {
     if paths.is_empty() {
         return Err(Error::Invalid("name at least one file to review".into()));
     }
@@ -166,7 +285,7 @@ pub fn from_files(vcs: &GitVcs, paths: &[String], by: &Actor) -> Result<NewRound
 ///
 /// # Errors
 /// The base is gone from this clone, or the diff doesn't apply to it; the round's submodule isn't checked out here.
-pub fn tree(vcs: &GitVcs, round: &Round, patch: &Patch) -> Result<Rev> {
+pub fn tree<V: RoundRepository>(vcs: &V, round: &Round, patch: &Patch) -> Result<Rev> {
     let vcs = &repository(vcs, round)?;
     let binary: Vec<String> = round
         .files
@@ -193,8 +312,8 @@ pub fn tree(vcs: &GitVcs, round: &Round, patch: &Patch) -> Result<Rev> {
 ///
 /// # Errors
 /// No such round, or no round before a round of own commits; a tree can't be had here, as [`tree`]'s.
-pub fn round_tree<S: RoundDiffs + ?Sized>(
-    vcs: &GitVcs,
+pub fn round_tree<V: RoundRepository, S: RoundDiffs + ?Sized>(
+    vcs: &V,
     store: &S,
     review: &Review,
     number: u32,
@@ -270,8 +389,8 @@ pub struct RoundView {
 /// # Errors
 /// No such round, a start not before `to`, rounds of different repositories, or a round's tree can't be had here (its
 /// base is gone from this clone).
-pub fn between<S: RoundDiffs + ?Sized>(
-    vcs: &GitVcs,
+pub fn between<V: RoundRepository, S: RoundDiffs + ?Sized>(
+    vcs: &V,
     store: &S,
     review: &Review,
     since: RoundStart,
@@ -363,8 +482,8 @@ pub fn in_view(since: RoundStart, to: u32, made_on: u32) -> bool {
 /// work (it changed what that work changed), the range is kept whole, saying so. A review with no tasks has nothing to
 /// tell its commits by: its range is kept as above.
 #[must_use]
-pub fn as_increment<S: RoundDiffs + ?Sized>(
-    vcs: &GitVcs,
+pub fn as_increment<V: RoundRepository, S: RoundDiffs + ?Sized>(
+    vcs: &V,
     store: &S,
     review: &Review,
     new: NewRound,
@@ -465,12 +584,12 @@ pub fn as_increment<S: RoundDiffs + ?Sized>(
 
 /// The round before's files with `mine` applied, oldest first, each as it changed its first parent (atm's task folder
 /// left out): the diff from the round before to that.
-fn own_commits_applied<S: RoundDiffs + ?Sized>(
-    vcs: &GitVcs,
+fn own_commits_applied<V: RoundRepository, S: RoundDiffs + ?Sized>(
+    vcs: &V,
     store: &S,
     review: &Review,
     previous: &Round,
-    repo: &GitVcs,
+    repo: &V,
     mine: &[(String, String)],
 ) -> Result<Diff> {
     let start = round_tree(vcs, store, review, previous.number)?;
@@ -526,8 +645,8 @@ fn mentions(text: &str, name: &str) -> bool {
 ///
 /// # Errors
 /// As [`between`]'s.
-pub fn compare<S: RoundDiffs + ?Sized>(
-    vcs: &GitVcs,
+pub fn compare<V: RoundRepository, S: RoundDiffs + ?Sized>(
+    vcs: &V,
     store: &S,
     review: &Review,
     from: u32,
@@ -741,8 +860,8 @@ pub fn follow(
 ///
 /// # Errors
 /// No such round, or a round's tree can't be had here.
-pub fn place<S: RoundDiffs + ?Sized>(
-    vcs: &GitVcs,
+pub fn place<V: RoundRepository, S: RoundDiffs + ?Sized>(
+    vcs: &V,
     store: &S,
     review: &Review,
     anchor: &Anchor,
