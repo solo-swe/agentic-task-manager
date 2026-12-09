@@ -1,5 +1,7 @@
-//! The folder store's unit tests: how review folders are named, on values. The store through its files, in folders of
-//! their own, is `integration_tests`.
+//! The folder store's unit tests: how review folders are named, on values, and the store in a test's own task folder
+//! (`folders`). With git and the file system's watcher, it is `integration_tests`.
+
+mod folders;
 
 use super::{folder_name, folder_number};
 use crate::model::ReviewId;
