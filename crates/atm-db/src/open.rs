@@ -123,42 +123,4 @@ pub fn settings_path(root: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
-mod integration_tests {
-    use super::*;
-    use crate::test_dir::TestDir;
-
-    #[test]
-    fn without_a_settings_file_a_project_is_json_git_on_git() {
-        let dir = TestDir::new();
-        std::fs::create_dir_all(dir.path().join(TASK_DIR)).unwrap();
-        let opened = open(dir.path(), false).unwrap();
-        assert_eq!(opened.settings, ProjectSettings::default());
-        assert_eq!(opened.root, dir.path());
-    }
-
-    #[test]
-    fn the_settings_file_names_the_store_and_one_atm_doesnt_know_is_refused() {
-        let dir = TestDir::new();
-        let task_dir = dir.path().join(TASK_DIR);
-        std::fs::create_dir_all(&task_dir).unwrap();
-        std::fs::write(
-            task_dir.join(SETTINGS_FILE),
-            r#"{"store": "json-git", "vcs": "git"}"#,
-        )
-        .unwrap();
-        assert!(open(dir.path(), true).is_ok());
-        std::fs::write(task_dir.join(SETTINGS_FILE), r#"{"store": "cloud"}"#).unwrap();
-        let refused = open(dir.path(), false).err().unwrap().to_string();
-        assert!(
-            refused.contains("isn't one atm knows (json-git)"),
-            "{refused}"
-        );
-        for bad in ["[1]", "{\"store\": 3}", "not json"] {
-            std::fs::write(task_dir.join(SETTINGS_FILE), bad).unwrap();
-            assert!(
-                matches!(read_settings(&task_dir), Err(Error::Invalid(_))),
-                "{bad}"
-            );
-        }
-    }
-}
+mod tests;

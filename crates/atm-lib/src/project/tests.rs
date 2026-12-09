@@ -1,0 +1,87 @@
+//! A project given its store: its clock, environment, actor, version control and reviews, and a change made through it.
+
+use std::sync::{Arc, Mutex};
+
+use atm_common::{Error, FakeEnvironment, FixedClock};
+use atm_db::MemoryStore;
+use atm_vcs::Vcs;
+use serde_json::{Map, json};
+
+use super::Project;
+
+fn bare() -> Project {
+    Project::with_store(Box::new(
+        MemoryStore::new(vec![], vec![], &Map::new()).unwrap(),
+    ))
+}
+
+#[test]
+fn a_project_given_its_store_has_no_folder_and_no_maintenance() {
+    let project = bare();
+    assert!(project.root().is_none() && project.vcs().is_none() && project.settings().is_none());
+    assert!(project.store_maintenance().is_none());
+    assert!(project.given_reviews().is_none());
+}
+
+#[test]
+fn a_project_tells_the_time_by_its_clock() {
+    let project = bare().with_clock(Arc::new(FixedClock::at_iso("2026-05-01T08:00:00Z")));
+    assert_eq!(project.now_iso(), "2026-05-01T08:00:00Z");
+    assert_eq!(project.now(), project.clock().now());
+}
+
+#[test]
+fn a_project_works_through_the_version_control_it_was_given() {
+    let mut git = atm_vcs::MockVersionControl::new();
+    git.expect_head().return_const(Some("abc".to_owned()));
+    let project = bare().with_vcs(Vcs::new(Arc::new(git)));
+    assert_eq!(project.vcs().and_then(|v| v.head()).as_deref(), Some("abc"));
+}
+
+#[test]
+fn a_project_reads_variables_and_its_state_folder_from_its_environment() {
+    let project = bare().with_environment(Arc::new(FakeEnvironment::of(&[
+        ("ATM_SEED", "7"),
+        ("ATM_STATE_DIR", "/state/atm"),
+    ])));
+    assert_eq!(project.var("ATM_SEED").as_deref(), Some("7"));
+    assert_eq!(project.var("HOME"), None);
+    assert_eq!(project.state_dir(), std::path::Path::new("/state/atm"));
+}
+
+#[test]
+fn a_reviewer_is_the_actor_or_someone() {
+    assert_eq!(bare().actor(), None);
+    assert_eq!(bare().review_actor().0, "someone");
+    let project = bare().with_actor(Some("claude:1".into()));
+    assert_eq!(
+        (project.actor(), project.review_actor().0.as_str()),
+        (Some("claude:1"), "claude:1")
+    );
+}
+
+#[test]
+fn a_project_keeps_the_review_store_it_was_given() {
+    let reviews: super::GivenReviews = Arc::new(Mutex::new(atm_review::memory::MemoryStore::new()));
+    let project = bare().with_reviews(Arc::clone(&reviews));
+    assert!(Arc::ptr_eq(&project.given_reviews().unwrap(), &reviews));
+}
+
+#[test]
+fn a_change_gives_back_its_value_and_a_failed_one_writes_nothing() {
+    let mut project = bare();
+    let added = project
+        .change(|work| {
+            work.tasks().push(json!({"id": "T-1"}));
+            Ok(7)
+        })
+        .unwrap();
+    assert_eq!(added, 7);
+    assert!(project.store().get_task("T-1").unwrap().is_some());
+    let refused = project.change(|work| -> atm_common::Result<()> {
+        work.tasks().push(json!({"id": "T-2"}));
+        Err(Error::Invalid("no".into()))
+    });
+    assert_eq!(refused, Err(Error::Invalid("no".into())));
+    assert!(project.store_mut().get_task("T-2").unwrap().is_none());
+}

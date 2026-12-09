@@ -108,6 +108,25 @@ thread_local! {
     static TEST_FRESH_FOR: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
 }
 
+/// A test's own state folder for the other-project lookups made on its thread, while it lives.
+#[cfg(test)]
+pub(crate) struct TestStateFolder;
+
+#[cfg(test)]
+impl TestStateFolder {
+    pub(crate) fn at(folder: &Path) -> Self {
+        TEST_HOME.with(|h| *h.borrow_mut() = Some(folder.to_path_buf()));
+        Self
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestStateFolder {
+    fn drop(&mut self) {
+        TEST_HOME.with(|h| *h.borrow_mut() = None);
+    }
+}
+
 fn home() -> PathBuf {
     #[cfg(test)]
     if let Some(home) = TEST_HOME.with(|h| h.borrow().clone()) {
