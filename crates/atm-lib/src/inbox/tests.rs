@@ -74,7 +74,44 @@ fn ids(listed: &InboxPage) -> Vec<String> {
     listed
         .items
         .iter()
-        .map(|i| i["id"].as_str().unwrap().to_string())
+        .map(|i| i.item.id().to_string())
+        .collect()
+}
+
+// Each move and read as it is served: these tests check what the front ends are given
+
+fn add(project: &mut Project, text: &str, from: Option<&str>) -> Result<Value> {
+    super::add(project, text, from).map(|item| item.to_value())
+}
+
+fn edit(project: &mut Project, id: &str, text: &str) -> Result<Value> {
+    super::edit(project, id, text).map(|item| item.to_value())
+}
+
+fn discard(project: &mut Project, id: &str, reason: &str) -> Result<Value> {
+    super::discard(project, id, reason).map(|item| item.to_value())
+}
+
+fn restore(project: &mut Project, id: &str) -> Result<Value> {
+    super::restore(project, id).map(|item| item.to_value())
+}
+
+fn inject(project: &mut Project, id: &str, tasks: &[String], note: Option<&str>) -> Result<Value> {
+    super::inject(project, id, tasks, note).map(|item| item.to_value())
+}
+
+fn decide(project: &mut Project, id: &str, decision: &ItemDecision) -> Result<Value> {
+    super::decide(project, id, decision).map(|item| item.to_value())
+}
+
+fn show(project: &Project, id: &str) -> Result<Value> {
+    super::show(project, id).map(|item| item.to_value())
+}
+
+fn asked_in(name: &str, there: (&str, &str), there_key: Option<&str>, inbox: &Inbox) -> Vec<Value> {
+    super::asked_in(name, there, there_key, inbox)
+        .iter()
+        .map(|asked| json!(asked))
         .collect()
 }
 
@@ -125,7 +162,7 @@ fn items_are_named_with_the_projects_key_and_found_by_either_name() {
         assert_eq!(show(&p, name).unwrap()["key"], "ATM-IN-1", "{name}");
     }
     assert_eq!(
-        list(&p, Listing::Open, false).unwrap().items[0]["key"],
+        list(&p, Listing::Open, false).unwrap().items[0].key(),
         "ATM-IN-1"
     );
     assert_eq!(
@@ -595,8 +632,8 @@ fn an_injected_item_is_read_with_what_its_tasks_are_now() {
     );
     // The listing's answer has them too; an item of no tasks none
     let all = list(&p, Listing::All, false).unwrap();
-    assert_eq!(all.items[1]["task_states"], shown["task_states"]);
-    assert!(all.items[0].get("task_states").is_none());
+    assert_eq!(all.items[1].to_value()["task_states"], shown["task_states"]);
+    assert_eq!(all.items[0].task_states, None);
     assert!(show(&p, "IN-2").unwrap().get("task_states").is_none());
 }
 

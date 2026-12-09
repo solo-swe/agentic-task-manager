@@ -25,14 +25,14 @@ use atm_common::Task;
 use atm_common::archive::recent_since;
 use atm_common::edits::is_agent;
 use atm_common::inbox::{
-    Inbox, InboxItem, InboxState, MAX_REPLIES, NewReply, ReplyKind, checked_body, checked_reason,
-    checked_text, item_id, item_key, item_reference,
+    ChangedItem, Inbox, InboxItem, InboxState, MAX_REPLIES, NewReply, ReplyKind, ShownItem,
+    TaskState, checked_body, checked_reason, checked_text, item_id, item_key, item_reference,
 };
 use atm_common::time::parse_iso;
 use atm_common::vocabulary::Kind;
 use atm_common::{Error, Result};
 use atm_db::working::ChangeData;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::project::Project;
@@ -52,7 +52,7 @@ pub enum Listing {
 /// inbox, or archive, whatever the listing).
 #[derive(Debug, Clone, PartialEq)]
 pub struct InboxPage {
-    pub items: Vec<Value>,
+    pub items: Vec<ShownItem>,
     pub created: usize,
     pub discarded: usize,
     pub injected: usize,
@@ -63,7 +63,7 @@ pub struct InboxPage {
 /// unless skipped). A task of this project is read from its store, the archive too, with its `sprint` when it is in
 /// one (ATM-798); a key of another registered project's task as ADR-007 §7 reads one (`foreign`), with its `project`
 /// and no sprint (only those fields are read from another project). None for an item with no tasks.
-fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<Value>>> {
+fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskState>>> {
     let keys: Vec<&str> = item.tasks().collect();
     if keys.is_empty() {
         return Ok(None);
@@ -79,7 +79,7 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<Value>>
         ]
     };
     let mut lookup = crate::foreign::Lookup::default();
-    let states: Vec<Value> = keys
+    let states: Vec<TaskState> = keys
         .iter()
         .map(|key| {
             let named = |task: &&&Task| refs_of(task).iter().any(|n| n.eq_ignore_ascii_case(key));
@@ -94,34 +94,36 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<Value>>
                     (true, _) => Some(Kind::Done),
                     (false, kind) => kind,
                 };
-                let mut state = json!({
-                    "key": key, "found": true,
-                    "name": task.name().unwrap_or_default(),
-                    "status": task.status(),
-                    "kind": kind.map(Kind::as_str),
-                    "archived": archived,
-                });
-                // Its sprint, when it is in one: the inbox page tells planned work from work not planned yet (ATM-798)
-                if let Some(sprint) = task.sprint().filter(|s| !s.is_empty()) {
-                    state["sprint"] = json!(sprint);
-                }
-                return state;
+                return TaskState::Own {
+                    key: (*key).to_string(),
+                    found: true,
+                    name: task.name().unwrap_or_default().to_string(),
+                    status: task.status().map(String::from),
+                    kind: kind.map(|k| k.as_str().to_string()),
+                    archived,
+                    // Its sprint, when it is in one: the inbox page tells planned work from work not planned yet
+                    // (ATM-798)
+                    sprint: task.sprint().filter(|s| !s.is_empty()).map(String::from),
+                };
             }
             // Another registered project's task, by its key
-            match crate::foreign::resolve_in_other_project(key, project.root()) {
-                Ok(Some(reference)) => {
-                    let view = lookup.view(&reference);
-                    if view["found"] == json!(true) {
-                        return json!({
-                            "key": key, "found": true, "project": view["project_name"],
-                            "name": view["name"], "status": view["status"],
-                            "kind": view.get("kind").cloned().unwrap_or(Value::Null),
-                            "archived": view["archived"],
-                        });
-                    }
-                    json!({"key": key, "found": false})
-                }
-                _ => json!({"key": key, "found": false}),
+            let Ok(Some(reference)) = crate::foreign::resolve_in_other_project(key, project.root())
+            else {
+                return TaskState::missing(key);
+            };
+            let view = lookup.view(&reference);
+            if view["found"] != json!(true) {
+                return TaskState::missing(key);
+            }
+            let text = |name: &str| view.get(name).and_then(Value::as_str).map(String::from);
+            TaskState::Elsewhere {
+                key: (*key).to_string(),
+                found: true,
+                project: text("project_name"),
+                name: text("name"),
+                status: text("status"),
+                kind: text("kind"),
+                archived: view["archived"] == json!(true),
             }
         })
         .collect();
@@ -130,8 +132,12 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<Value>>
 
 /// An item as the project lists and shows it: named with `key`, with what its tasks are now and where its thread
 /// stands.
-fn served(project: &Project, key: Option<&str>, item: &InboxItem) -> Result<Value> {
-    Ok(item.served(key, task_states(project, item)?))
+fn shown(project: &Project, key: Option<&str>, item: &InboxItem) -> Result<ShownItem> {
+    Ok(ShownItem {
+        item: item.clone(),
+        project_key: key.map(String::from),
+        task_states: task_states(project, item)?,
+    })
 }
 
 /// The project's inbox (or its archive, `archived`) as `which` lists it, each injected item with what its tasks are
@@ -157,7 +163,7 @@ pub fn list(project: &Project, which: Listing, archived: bool) -> Result<InboxPa
             Listing::Open => i.state() == InboxState::Created,
             Listing::In(state) => i.state() == state,
         })
-        .map(|i| served(project, key.as_deref(), i))
+        .map(|i| shown(project, key.as_deref(), i))
         .collect::<Result<_>>()?;
     Ok(InboxPage {
         items,
@@ -172,10 +178,9 @@ pub fn list(project: &Project, which: Listing, archived: bool) -> Result<InboxPa
 /// `who` added. The counts stay the whole inbox's.
 #[must_use]
 pub fn added_by(mut listed: InboxPage, who: &str, from: Option<&str>) -> InboxPage {
-    listed.items.retain(|i| {
-        i.get("created_by").and_then(Value::as_str) == Some(who)
-            && i.get("from_project").and_then(Value::as_str) == from
-    });
+    listed
+        .items
+        .retain(|i| i.item.created_by() == Some(who) && i.item.from_project() == from);
     listed
 }
 
@@ -185,13 +190,13 @@ pub fn added_by(mut listed: InboxPage, who: &str, from: Option<&str>) -> InboxPa
 /// # Errors
 /// `Invalid` for no item ID or another project's; `NotFound` for no such item; an inbox or task data that can't be
 /// read.
-pub fn show(project: &Project, id: &str) -> Result<Value> {
+pub fn show(project: &Project, id: &str) -> Result<ShownItem> {
     let (number, name) = parsed(project, id)?;
     let key = key_of(project)?;
     for archived in [false, true] {
         let inbox = project.store().inbox(archived)?;
         if let Some(item) = inbox.items().iter().find(|i| i.number() == number) {
-            return served(project, key.as_deref(), item);
+            return shown(project, key.as_deref(), item);
         }
     }
     Err(no_item(&name))
@@ -209,8 +214,11 @@ pub fn key_of(project: &Project) -> Result<Option<String>> {
 }
 
 /// An item given out by `project`, with its name
-fn named(project: &Project, item: &InboxItem) -> Result<Value> {
-    Ok(item.named(key_of(project)?.as_deref()))
+fn named(project: &Project, item: InboxItem) -> Result<ChangedItem> {
+    Ok(ChangedItem {
+        item,
+        project_key: key_of(project)?,
+    })
 }
 
 /// The item `id` names in `project` (`ATM-IN-3` or `IN-3`, any case) and its name; another project's key is refused,
@@ -298,7 +306,7 @@ pub fn project_name(project: &Project) -> Result<String> {
 ///
 /// # Errors
 /// `Refused` for an agent adding to its own project's inbox; `Invalid` text or origin; the store's.
-pub fn add(project: &mut Project, text: &str, from: Option<&str>) -> Result<Value> {
+pub fn add(project: &mut Project, text: &str, from: Option<&str>) -> Result<ChangedItem> {
     let from = from.map(str::trim);
     let by = match from {
         None => person(project, "adds to its project's inbox")?,
@@ -321,14 +329,17 @@ pub fn add(project: &mut Project, text: &str, from: Option<&str>) -> Result<Valu
         inbox.add(item.clone());
         Ok(item)
     })?;
-    Ok(item.named(key.as_deref()))
+    Ok(ChangedItem {
+        item,
+        project_key: key,
+    })
 }
 
 /// Change an open item's text, as the person acting.
 ///
 /// # Errors
 /// `Refused` for an agent or an item no longer open; `Invalid` text or ID; `NotFound`; the store's.
-pub fn edit(project: &mut Project, id: &str, text: &str) -> Result<Value> {
+pub fn edit(project: &mut Project, id: &str, text: &str) -> Result<ChangedItem> {
     let (number, name) = parsed(project, id)?;
     let by = person(project, "edits an inbox item")?;
     let text = checked_text(text)?;
@@ -338,14 +349,14 @@ pub fn edit(project: &mut Project, id: &str, text: &str) -> Result<Value> {
         item.edit(&text, &by, &now);
         Ok(item.clone())
     })?;
-    named(project, &item)
+    named(project, item)
 }
 
 /// Discard an open item, saying why.
 ///
 /// # Errors
 /// `Refused` for an item no longer open; `Invalid` reason or ID; `NotFound`; the store's.
-pub fn discard(project: &mut Project, id: &str, reason: &str) -> Result<Value> {
+pub fn discard(project: &mut Project, id: &str, reason: &str) -> Result<ChangedItem> {
     let (number, name) = parsed(project, id)?;
     let reason = checked_reason(reason)?;
     let by = actor(project);
@@ -355,14 +366,14 @@ pub fn discard(project: &mut Project, id: &str, reason: &str) -> Result<Value> {
         item.discard(&reason, &by, &now);
         Ok(item.clone())
     })?;
-    named(project, &item)
+    named(project, item)
 }
 
 /// Bring a discarded item back to open, as the person acting: its reason and decision go.
 ///
 /// # Errors
 /// `Refused` for an agent or an item that isn't discarded; `Invalid` ID; `NotFound`; the store's.
-pub fn restore(project: &mut Project, id: &str) -> Result<Value> {
+pub fn restore(project: &mut Project, id: &str) -> Result<ChangedItem> {
     let (number, name) = parsed(project, id)?;
     let by = person(project, "restores an inbox item")?;
     let now = project.now_iso();
@@ -371,7 +382,7 @@ pub fn restore(project: &mut Project, id: &str) -> Result<Value> {
         item.restore(&by, &now);
         Ok(item.clone())
     })?;
-    named(project, &item)
+    named(project, item)
 }
 
 /// A reply on item `id` (docs/inbox-replies-design.md §2–§3, ATM-810): a note, a question, or an answer to question
@@ -514,7 +525,7 @@ pub fn inject(
     id: &str,
     tasks: &[String],
     note: Option<&str>,
-) -> Result<Value> {
+) -> Result<ChangedItem> {
     let note = note.map(checked_body).transpose()?;
     let (number, name) = parsed(project, id)?;
     if tasks.is_empty() {
@@ -571,7 +582,7 @@ pub fn inject(
         }
         Ok(item)
     })?;
-    named(project, &item)
+    named(project, item)
 }
 
 fn add_from(task: &mut Task, item: &str) {
@@ -670,7 +681,7 @@ pub struct ItemDecision {
 ///
 /// # Errors
 /// `Invalid` for a discard without a reason or a restore with one; what [`discard`] and [`restore`] refuse.
-pub fn decide(project: &mut Project, id: &str, decision: &ItemDecision) -> Result<Value> {
+pub fn decide(project: &mut Project, id: &str, decision: &ItemDecision) -> Result<ChangedItem> {
     match (decision.decision, decision.reason.as_deref()) {
         (ItemDecisionKind::Discarded, Some(reason)) => discard(project, id, reason),
         (ItemDecisionKind::Discarded, None) => {
@@ -769,26 +780,39 @@ fn asked_of_requester(item: &InboxItem, name: &str) -> bool {
         && item.waits_on_requester()
 }
 
-/// The items `inbox` (another project's, `there`: `{id, name}`, and its key) holds that the project named `name` left,
-/// with a question waiting on it: each `{project, project_name, item}`, the item with its thread (ATM-814, the
-/// requester's *Asked of you*) and its name there (`key`, ATM-831), oldest question first as the inbox lists them.
+/// An item this project left in another's inbox, with a question waiting on it (ATM-814, the requester's *Asked of
+/// you*).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AskedItem {
+    /// The ID of the project whose inbox it is in.
+    pub project: String,
+    /// What that project is called.
+    pub project_name: String,
+    /// The item, with its thread and its name there (ATM-831); what its tasks are isn't read.
+    pub item: ShownItem,
+}
+
+/// The items `inbox` (another project's, `there`: its ID and name, and its key) holds that the project named `name`
+/// left, with a question waiting on it, oldest question first as the inbox lists them.
 #[must_use]
 pub fn asked_in(
     name: &str,
     there: (&str, &str),
     there_key: Option<&str>,
     inbox: &Inbox,
-) -> Vec<Value> {
+) -> Vec<AskedItem> {
     inbox
         .items()
         .iter()
         .filter(|i| asked_of_requester(i, name))
-        .map(|i| {
-            json!({
-                "project": there.0,
-                "project_name": there.1,
-                "item": i.served(there_key, None),
-            })
+        .map(|i| AskedItem {
+            project: there.0.to_string(),
+            project_name: there.1.to_string(),
+            item: ShownItem {
+                item: i.clone(),
+                project_key: there_key.map(String::from),
+                task_states: None,
+            },
         })
         .collect()
 }
@@ -799,7 +823,7 @@ pub fn asked_in(
 ///
 /// # Errors
 /// When this project has no name to be known by elsewhere.
-pub fn asked_of(project: &Project) -> Result<Vec<Value>> {
+pub fn asked_of(project: &Project) -> Result<Vec<AskedItem>> {
     let name = project_name(project)?;
     Ok(crate::foreign::other_projects(project.root())
         .iter()

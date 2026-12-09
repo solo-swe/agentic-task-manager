@@ -5,12 +5,13 @@
 
 use std::path::Path;
 
+use atm_common::inbox::{ChangedItem, InboxItem, InboxState, ReplyKind, ShownItem};
 use atm_common::{Error, Result};
 use atm_lib::Project;
 use atm_lib::actor::agent_identity;
 use atm_lib::inbox;
 use clap::{Args, Subcommand};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{Context, print_json};
 
@@ -158,13 +159,10 @@ fn text_of(text: Text, cwd: &Path) -> Result<String> {
     }
 }
 
-fn field<'v>(item: &'v Value, key: &str) -> &'v str {
-    item.get(key).and_then(Value::as_str).unwrap_or_default()
-}
-
 /// The text's first line, as the item's title: cut at 80 characters
-fn title(item: &Value) -> String {
-    let first = field(item, "text")
+fn title(item: &InboxItem) -> String {
+    let first = item
+        .text()
         .lines()
         .map(str::trim)
         .find(|l| !l.is_empty())
@@ -178,14 +176,14 @@ fn title(item: &Value) -> String {
 
 /// What an injected item's tasks are now, as one line's end: `ATM-760 (done), ATM-761 (in_progress)`; a task not
 /// found says so (ATM-773). Without their states, their keys.
-fn tasks_line(item: &Value) -> String {
-    if let Some(states) = item.get("task_states").and_then(Value::as_array) {
+fn tasks_line(shown: &ShownItem) -> String {
+    if let Some(states) = &shown.task_states {
         return states
             .iter()
             .map(|s| {
-                let key = field(s, "key");
-                if s.get("found") == Some(&json!(true)) {
-                    format!("{key} ({})", field(s, "status"))
+                let key = s.key();
+                if s.found() {
+                    format!("{key} ({})", s.status().unwrap_or_default())
                 } else {
                     format!("{key} (not found)")
                 }
@@ -193,32 +191,23 @@ fn tasks_line(item: &Value) -> String {
             .collect::<Vec<_>>()
             .join(", ");
     }
-    item.get("tasks")
-        .and_then(Value::as_array)
-        .map(|t| {
-            t.iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
-        .unwrap_or_default()
+    shown.item.tasks().collect::<Vec<_>>().join(", ")
 }
 
 /// One line per item: its ID, its state, its title, what became of it, and its thread's state (ATM-810): a question
 /// waiting on its requester, else how many replies
-fn line(item: &Value) -> String {
-    let state = field(item, "state");
+fn line(shown: &ShownItem) -> String {
+    let item = &shown.item;
+    let state = item.state();
     let outcome = match state {
-        "discarded" => format!(" · {}", field(item, "reason")),
-        "injected" => format!(" → {}", tasks_line(item)),
-        _ => String::new(),
+        InboxState::Discarded => format!(" · {}", item.reason().unwrap_or_default()),
+        InboxState::Injected => format!(" → {}", tasks_line(shown)),
+        InboxState::Created => String::new(),
     };
-    let replies = replies_of(item).len();
-    let open = item
-        .get("open_questions")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    let thread = if item.get("waiting_on_requester") == Some(&json!(true)) {
+    let state = state.as_str();
+    let replies = item.reply_count();
+    let open = item.open_questions().len();
+    let thread = if item.waits_on_requester() {
         format!(
             " · {open} question{} waiting on the requester",
             if open == 1 { "" } else { "s" }
@@ -231,39 +220,26 @@ fn line(item: &Value) -> String {
     } else {
         String::new()
     };
-    format!(
-        "{}  {state}  {}{outcome}{thread}",
-        name_of(item),
-        title(item)
-    )
-}
-
-/// The replies of an item as it is served, oldest first; none when it has none.
-fn replies_of(item: &Value) -> &[Value] {
-    item.get("replies")
-        .and_then(Value::as_array)
-        .map_or(&[], Vec::as_slice)
+    format!("{}  {state}  {}{outcome}{thread}", shown.key(), title(item))
 }
 
 /// An item's thread, a reply a block: its ID, kind, who (and from where), when, then its text indented
-fn print_thread(item: &Value) {
-    for reply in replies_of(item) {
-        let kind = match (field(reply, "kind"), field(reply, "answers")) {
-            ("answer", question) => format!("answer to {question}"),
-            ("question", _) if reply.get("open") == Some(&json!(true)) => "question (open)".into(),
-            (kind, _) => kind.to_string(),
+fn print_thread(item: &InboxItem) {
+    for reply in item.thread() {
+        let kind = match reply.kind {
+            Some(ReplyKind::Answer) => {
+                format!("answer to {}", reply.answers.as_deref().unwrap_or_default())
+            }
+            Some(ReplyKind::Question) if reply.open => "question (open)".into(),
+            Some(kind) => kind.as_str().to_string(),
+            None => String::new(),
         };
-        let from = match field(reply, "from_project") {
-            "" => String::new(),
-            project => format!(", from {project}"),
+        let from = match reply.from_project.as_deref() {
+            None | Some("") => String::new(),
+            Some(project) => format!(", from {project}"),
         };
-        println!(
-            "  {}  {kind} · {}{from} · {}",
-            field(reply, "id"),
-            field(reply, "by"),
-            field(reply, "at")
-        );
-        for text in field(reply, "body").lines() {
+        println!("  {}  {kind} · {}{from} · {}", reply.id, reply.by, reply.at);
+        for text in reply.body.lines() {
             println!("      {text}");
         }
     }
@@ -310,20 +286,12 @@ fn item_and_project<'a>(
     }
 }
 
-/// How an item is named: its key (`ATM-IN-3`, ATM-831), else its ID
-fn name_of(item: &Value) -> &str {
-    match field(item, "key") {
-        "" => field(item, "id"),
-        key => key,
-    }
-}
-
 /// What a move did, as one line, or the item as JSON
-fn report(ctx: Context, item: &Value, did: &str) {
+fn report(ctx: Context, item: &ChangedItem, did: &str) {
     if ctx.json {
-        print_json(item);
+        print_json(&item.to_value());
     } else {
-        println!("{}: {did}", name_of(item));
+        println!("{}: {did}", item.key());
     }
 }
 
@@ -379,57 +347,48 @@ fn list(ctx: Context, cwd: &Path, of: &ListOf) -> Result<()> {
 fn show(ctx: Context, cwd: &Path, item: &str, project: Option<&str>) -> Result<()> {
     let here = inbox::key_of(&Project::open(cwd)?)?;
     let (id, project) = item_and_project(item, project, here.as_deref())?;
-    let item = inbox::show(&inbox_project(cwd, project)?, id)?;
+    let shown = inbox::show(&inbox_project(cwd, project)?, id)?;
     if ctx.json {
-        print_json(&item);
+        print_json(&shown.to_value());
         return Ok(());
     }
-    println!("{}", line(&item));
+    let item = &shown.item;
+    println!("{}", line(&shown));
     println!(
         "  created {} by {}{}",
-        field(&item, "created_at"),
-        field(&item, "created_by"),
-        match field(&item, "from_project") {
-            "" => String::new(),
-            from => format!(", from {from}"),
+        item.created_at().unwrap_or_default(),
+        item.created_by().unwrap_or_default(),
+        match item.from_project() {
+            None | Some("") => String::new(),
+            Some(from) => format!(", from {from}"),
         }
     );
-    if !field(&item, "decided_at").is_empty() {
+    if let Some(decided_at) = item.decided_at().filter(|at| !at.is_empty()) {
         println!(
-            "  decided {} by {}",
-            field(&item, "decided_at"),
-            field(&item, "decided_by")
+            "  decided {decided_at} by {}",
+            item.decided_by().unwrap_or_default()
         );
     }
-    for state in item
-        .get("task_states")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        if state.get("found") == Some(&json!(true)) {
+    for state in shown.task_states.iter().flatten() {
+        if state.found() {
             println!(
                 "  {}  {}  {}{}",
-                field(state, "key"),
-                field(state, "status"),
-                field(state, "name"),
-                if state.get("archived") == Some(&json!(true)) {
-                    " (archived)"
-                } else {
-                    ""
-                }
+                state.key(),
+                state.status().unwrap_or_default(),
+                state.name().unwrap_or_default(),
+                if state.archived() { " (archived)" } else { "" }
             );
         } else {
-            println!("  {}  not found", field(state, "key"));
+            println!("  {}  not found", state.key());
         }
     }
     println!();
-    for text in field(&item, "text").lines() {
+    for text in item.text().lines() {
         println!("  {text}");
     }
-    if !replies_of(&item).is_empty() {
+    if item.reply_count() > 0 {
         println!();
-        print_thread(&item);
+        print_thread(item);
     }
     Ok(())
 }
@@ -486,7 +445,7 @@ fn reply(ctx: Context, cwd: &Path, to: &ReplyTo) -> Result<()> {
         println!(
             "{}: {} {}",
             id.to_ascii_uppercase(),
-            field(&reply, "id"),
+            reply["id"].as_str().unwrap_or_default(),
             match kind {
                 atm_common::inbox::ReplyKind::Answer =>
                     format!("answers {}", answers.unwrap_or_default()),
@@ -518,14 +477,14 @@ fn add_elsewhere(
     let item = inbox::add(&mut there, &text, Some(&from))?;
     if ctx.json {
         // With its project, so the agent can ask about it later (atm inbox show --project, ATM-773)
-        let mut answer = item.clone();
+        let mut answer = item.to_value();
         answer["project"] = json!(to);
         print_json(&answer);
     } else {
         println!(
             "{}: added to {to}'s inbox · {}",
-            name_of(&item),
-            title(&item)
+            item.key(),
+            title(&item.item)
         );
     }
     Ok(())
@@ -544,16 +503,7 @@ fn inject(
         return Ok(());
     }
     let item = inbox::inject(&mut opened(cwd, agent)?, item, tasks, note)?;
-    let keys = item
-        .get("tasks")
-        .and_then(Value::as_array)
-        .map(|t| {
-            t.iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
-        .unwrap_or_default();
+    let keys = item.item.tasks().collect::<Vec<_>>().join(", ");
     report(ctx, &item, &format!("injected → {keys}"));
     Ok(())
 }
@@ -575,7 +525,7 @@ pub fn run(command: InboxCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 return Ok(());
             }
             let item = inbox::add(&mut opened(cwd, agent.as_deref())?, &text, None)?;
-            report(ctx, &item, &format!("added · {}", title(&item)));
+            report(ctx, &item, &format!("added · {}", title(&item.item)));
         }
         InboxCommand::Add {
             text,

@@ -8,9 +8,11 @@ use crate::{Error, Result};
 
 mod item;
 mod record;
+mod view;
 
 pub use item::{InboxItem, NewReply};
 pub use record::Inbox;
+pub use view::{ChangedItem, ShownItem, TaskState, ThreadReply};
 
 /// The inbox's file, in the task folder.
 pub const INBOX_FILE: &str = "inbox.json";

@@ -6,7 +6,9 @@
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
-use super::{InboxState, ReplyKind, item_id, item_key, item_number, reply_id, reply_number};
+use super::{
+    InboxState, ReplyKind, ThreadReply, item_id, item_key, item_number, reply_id, reply_number,
+};
 
 /// A reply to add to an item's thread: what it is, who wrote it and when, and what it says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +78,47 @@ impl InboxItem {
         self.text_field("state")
             .and_then(InboxState::parse)
             .unwrap_or(InboxState::Created)
+    }
+
+    /// What was noted.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        self.text_field("text").unwrap_or_default()
+    }
+
+    /// Why it was discarded.
+    #[must_use]
+    pub fn reason(&self) -> Option<&str> {
+        self.text_field("reason")
+    }
+
+    /// Who discarded or injected it.
+    #[must_use]
+    pub fn decided_by(&self) -> Option<&str> {
+        self.text_field("decided_by")
+    }
+
+    /// Its thread as it reads now, oldest first: each reply, a question with whether it is still open.
+    #[must_use]
+    pub fn thread(&self) -> Vec<ThreadReply> {
+        let open = self.open_questions();
+        self.replies()
+            .iter()
+            .map(|reply| {
+                let text = |name: &str| reply.get(name).and_then(Value::as_str);
+                let id = text("id").unwrap_or_default();
+                ThreadReply {
+                    id: id.to_string(),
+                    kind: text("kind").and_then(ReplyKind::parse),
+                    by: text("by").unwrap_or_default().to_string(),
+                    at: text("at").unwrap_or_default().to_string(),
+                    body: text("body").unwrap_or_default().to_string(),
+                    answers: text("answers").map(String::from),
+                    from_project: text("from_project").map(String::from),
+                    open: open.iter().any(|o| o == id),
+                }
+            })
+            .collect()
     }
 
     /// When it was noted.

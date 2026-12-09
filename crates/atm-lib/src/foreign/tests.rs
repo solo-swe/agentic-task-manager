@@ -242,7 +242,8 @@ fn an_inbox_item_s_task_in_another_project_is_read_as_that_project_has_it() {
             Inbox::empty(),
         );
     let a = Project::new(Box::new(store));
-    let states = |a: &Project| crate::inbox::show(a, "IN-1").unwrap()["task_states"].clone();
+    let states =
+        |a: &Project| crate::inbox::show(a, "IN-1").unwrap().to_value()["task_states"].clone();
     assert_eq!(
         states(&a),
         json!([

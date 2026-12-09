@@ -534,7 +534,8 @@ impl ProjectSource for Member {
     }
 
     fn asked_of(&self) -> Result<Vec<Value>> {
-        inbox::asked_of(&self.project()?)
+        let asked = inbox::asked_of(&self.project()?)?;
+        Ok(asked.iter().map(|item| serde_json::json!(item)).collect())
     }
 
     fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Value> {
@@ -545,15 +546,15 @@ impl ProjectSource for Member {
 impl InboxChanges for Project {
     fn add_item(&mut self, item: &NewItem) -> Result<Value> {
         // The page's: the user adding to the project shown, its own inbox
-        inbox::add(self, &item.text, None)
+        inbox::add(self, &item.text, None).map(|added| added.to_value())
     }
 
     fn edit_item(&mut self, id: &str, edit: &ItemEdit) -> Result<Value> {
-        inbox::edit(self, id, &edit.text)
+        inbox::edit(self, id, &edit.text).map(|edited| edited.to_value())
     }
 
     fn decide_item(&mut self, id: &str, decision: &ItemDecision) -> Result<Value> {
-        inbox::decide(self, id, decision)
+        inbox::decide(self, id, decision).map(|decided| decided.to_value())
     }
 
     fn reply_to_item(&mut self, id: &str, reply: &ItemReply) -> Result<Value> {

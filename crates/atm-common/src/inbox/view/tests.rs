@@ -1,0 +1,205 @@
+//! An item given out after a move or where it is shown, what its tasks are now, and its thread as it reads.
+
+use serde_json::{Value, json};
+
+use super::{ChangedItem, ShownItem, TaskState};
+use crate::inbox::{Inbox, InboxItem, ReplyKind};
+
+const AT: &str = "2026-12-09T10:00:00Z";
+
+fn item(stored: Value) -> InboxItem {
+    let mut holding = serde_json::Map::new();
+    holding.insert("items".into(), Value::Array(vec![stored]));
+    let inbox = Inbox::from_value(Value::Object(holding)).expect("an inbox");
+    inbox.items()[0].clone()
+}
+
+fn own() -> TaskState {
+    TaskState::Own {
+        key: "ATM-7".into(),
+        found: true,
+        name: "Seven".into(),
+        status: Some("done".into()),
+        kind: Some("done".into()),
+        archived: true,
+        sprint: None,
+    }
+}
+
+fn elsewhere() -> TaskState {
+    TaskState::Elsewhere {
+        key: "LFB-2".into(),
+        found: true,
+        project: Some("Library".into()),
+        name: None,
+        status: Some("todo".into()),
+        kind: None,
+        archived: false,
+    }
+}
+
+#[test]
+fn a_tasks_state_is_served_by_where_it_was_found() {
+    assert_eq!(
+        serde_json::to_value(own()).unwrap(),
+        json!({
+            "key": "ATM-7", "found": true, "name": "Seven", "status": "done", "kind": "done",
+            "archived": true
+        })
+    );
+    let in_sprint = TaskState::Own {
+        key: "ATM-8".into(),
+        found: true,
+        name: "Eight".into(),
+        status: None,
+        kind: None,
+        archived: false,
+        sprint: Some("S1".into()),
+    };
+    let served = serde_json::to_value(in_sprint).unwrap();
+    assert_eq!(
+        (&served["sprint"], &served["status"]),
+        (&json!("S1"), &json!(null))
+    );
+    assert_eq!(
+        serde_json::to_value(elsewhere()).unwrap(),
+        json!({
+            "key": "LFB-2", "found": true, "project": "Library", "name": null, "status": "todo",
+            "kind": null, "archived": false
+        })
+    );
+    assert_eq!(
+        serde_json::to_value(TaskState::missing("ATM-9")).unwrap(),
+        json!({"key": "ATM-9", "found": false})
+    );
+}
+
+#[test]
+fn a_tasks_state_is_read_whatever_it_is() {
+    let missing = TaskState::missing("ATM-9");
+    for (state, key, found, status, name, archived) in [
+        (own(), "ATM-7", true, Some("done"), Some("Seven"), true),
+        (elsewhere(), "LFB-2", true, Some("todo"), None, false),
+        (missing, "ATM-9", false, None, None, false),
+    ] {
+        assert_eq!(
+            (
+                state.key(),
+                state.found(),
+                state.status(),
+                state.name(),
+                state.archived()
+            ),
+            (key, found, status, name, archived)
+        );
+    }
+}
+
+#[test]
+fn an_item_after_a_move_is_served_as_the_file_has_it_with_its_name() {
+    let changed = ChangedItem {
+        item: InboxItem::new(3, "an idea", "Ada", AT, None),
+        project_key: Some("ATM".into()),
+    };
+    assert_eq!(changed.key(), "ATM-IN-3");
+    let served = changed.to_value();
+    assert_eq!(
+        (&served["id"], &served["key"]),
+        (&json!("IN-3"), &json!("ATM-IN-3"))
+    );
+    assert_eq!(
+        served.get("open_questions"),
+        None,
+        "its thread isn't read for it"
+    );
+    assert_eq!(serde_json::to_value(&changed).unwrap(), served);
+    let unkeyed = ChangedItem {
+        project_key: None,
+        ..changed
+    };
+    assert_eq!(unkeyed.key(), "IN-3");
+}
+
+#[test]
+fn a_shown_item_is_served_with_its_tasks_states_and_where_its_thread_stands() {
+    let mut injected = InboxItem::new(4, "an idea", "Ada", AT, None);
+    injected.inject(&["ATM-7".into(), "ATM-9".into()], "Ada", AT);
+    let shown = ShownItem {
+        item: injected,
+        project_key: None,
+        task_states: Some(vec![own(), TaskState::missing("ATM-9")]),
+    };
+    assert_eq!(shown.key(), "IN-4");
+    let served = shown.to_value();
+    assert_eq!(
+        served["task_states"],
+        json!([
+            {"key": "ATM-7", "found": true, "name": "Seven", "status": "done", "kind": "done", "archived": true},
+            {"key": "ATM-9", "found": false}
+        ])
+    );
+    assert_eq!(
+        (
+            &served["key"],
+            &served["waiting_on_requester"],
+            &served["open_questions"]
+        ),
+        (&json!("IN-4"), &json!(false), &json!([]))
+    );
+    assert_eq!(serde_json::to_value(&shown).unwrap(), served);
+    let unread = ShownItem {
+        task_states: None,
+        ..shown
+    };
+    assert_eq!(unread.to_value().get("task_states"), None);
+}
+
+#[test]
+fn a_thread_reads_each_reply_with_whether_a_question_is_still_open() {
+    let asked = item(
+        json!({"id": "IN-1", "state": "created", "text": "t", "replies": [
+            {"id": "r1", "kind": "question", "by": "claude:1", "at": AT, "body": "a?"},
+            {"id": "r2", "kind": "answer", "answers": "r1", "by": "Ada", "at": AT, "body": "a", "from_project": "LFB"},
+            {"id": "r3", "kind": "question", "by": "claude:1", "at": AT, "body": "b?"},
+            {"id": "r4", "kind": "shout"},
+            7
+        ]}),
+    );
+    let thread = asked.thread();
+    assert_eq!(thread.len(), 5);
+    assert_eq!(
+        thread
+            .iter()
+            .map(|r| (r.id.as_str(), r.kind, r.open))
+            .collect::<Vec<_>>(),
+        [
+            ("r1", Some(ReplyKind::Question), false),
+            ("r2", Some(ReplyKind::Answer), false),
+            ("r3", Some(ReplyKind::Question), true),
+            ("r4", None, false),
+            ("", None, false),
+        ]
+    );
+    let answer = &thread[1];
+    assert_eq!(
+        (
+            answer.by.as_str(),
+            answer.at.as_str(),
+            answer.body.as_str(),
+            answer.answers.as_deref(),
+            answer.from_project.as_deref()
+        ),
+        ("Ada", AT, "a", Some("r1"), Some("LFB"))
+    );
+    assert_eq!(
+        (asked.text(), asked.reason(), asked.decided_by()),
+        ("t", None, None)
+    );
+    let mut discarded = asked.clone();
+    discarded.discard("no", "Ada", AT);
+    assert_eq!(
+        (discarded.reason(), discarded.decided_by()),
+        (Some("no"), Some("Ada"))
+    );
+    assert_eq!(item(json!({"id": "IN-2", "state": "created"})).thread(), []);
+}
