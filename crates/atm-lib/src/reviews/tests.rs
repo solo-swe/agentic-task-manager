@@ -11,6 +11,8 @@ use super::{
 };
 use crate::project::{GivenReviews, Project};
 
+mod folders;
+
 fn tasks() -> atm_db::MemoryStore {
     let task =
         serde_json::json!({"id": "T-1", "name": "a", "type": "feature", "status": "in_review"});

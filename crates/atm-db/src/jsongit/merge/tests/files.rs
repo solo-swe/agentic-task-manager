@@ -1,5 +1,5 @@
-//! The merge driver's integration tests: git's three files, read and written for real. The merge itself, on values, is
-//! `tests`.
+//! The merge driver on its files: git's three files, read and written in a folder of the test's own. The merge
+//! itself, on values, is the tests above.
 
 use super::*;
 

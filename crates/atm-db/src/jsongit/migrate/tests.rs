@@ -1,7 +1,9 @@
 //! The migrations' unit tests: each step on a document, as `migrate` takes it from the files. `migrate` on a project's
-//! files is `integration_tests`.
+//! files, in a folder of the test's own, is `files`.
 
 use super::*;
+
+mod files;
 
 fn vocabulary() -> Vocabulary {
     Vocabulary::of_document(&json!({})).unwrap()

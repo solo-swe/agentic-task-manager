@@ -1,5 +1,5 @@
-//! Unit tests of the reviews' private parts; the rest, through the real store and git, are the integration tests
-//! in `tests/reviews/` (ATM-711).
+//! A decision checked on a project in a folder of the test's own, its task file as written; the flows through git are
+//! the integration tests in `tests/reviews/` (ATM-711).
 
 use std::path::Path;
 
@@ -59,7 +59,8 @@ fn a_decision_is_checked_on_every_task_before_anything_is_written() {
     let ids = ["T-1".to_string(), "T-2".to_string()];
     // A request for changes without its reason: refused, naming the task in review it can't reach
     let refused =
-        super::check_decision(&p, &ids, Command::RequestChanges, &Options::default()).unwrap_err();
+        super::super::check_decision(&p, &ids, Command::RequestChanges, &Options::default())
+            .unwrap_err();
     assert!(
         refused
             .to_string()
@@ -71,12 +72,13 @@ fn a_decision_is_checked_on_every_task_before_anything_is_written() {
         reason: Some("CR-1 round 1: 1 open comment".into()),
         ..Options::default()
     };
-    super::check_decision(&p, &ids, Command::RequestChanges, &options).unwrap();
-    super::check_decision(&p, &ids, Command::Approve, &options).unwrap();
+    super::super::check_decision(&p, &ids, Command::RequestChanges, &options).unwrap();
+    super::super::check_decision(&p, &ids, Command::Approve, &options).unwrap();
     // Checking writes nothing
     assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
     // An unknown task is named
     let missing =
-        super::check_decision(&p, &["T-9".to_string()], Command::Approve, &options).unwrap_err();
+        super::super::check_decision(&p, &["T-9".to_string()], Command::Approve, &options)
+            .unwrap_err();
     assert_eq!(missing.to_string(), "no task T-9");
 }

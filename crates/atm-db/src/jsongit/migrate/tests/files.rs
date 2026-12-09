@@ -1,5 +1,5 @@
-//! The migrations' integration tests: `migrate` on a project in a folder of its own, its files read and written, moved
-//! and staged for real. The steps on a document are `tests`.
+//! `migrate` on a project in a folder of the test's own, its files read, written and moved. The steps on a document
+//! are the tests above.
 
 use super::*;
 use crate::jsongit::paths::find_paths;

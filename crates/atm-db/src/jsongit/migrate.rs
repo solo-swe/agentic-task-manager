@@ -819,6 +819,3 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> 
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod integration_tests;

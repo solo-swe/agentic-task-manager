@@ -1,5 +1,7 @@
 use super::*;
 
+mod files;
+
 /// A small seeded generator (xorshift), so the property tests are random but repeatable.
 struct Rng(u64);
 
