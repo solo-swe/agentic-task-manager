@@ -56,6 +56,21 @@ fn the_texts_are_read_and_absent_when_the_file_has_none_or_another_kind_of_value
 }
 
 #[test]
+fn a_project_is_on_the_dashboard_unless_it_opted_out() {
+    assert!(!with_meta(json!({"dashboard": {"listed": false}})).on_dashboard());
+    for listed in [
+        json!({}),
+        json!({"dashboard": {}}),
+        json!({"dashboard": {"listed": true}}),
+        json!({"dashboard": {"listed": "false"}}),
+        json!({"dashboard": false}),
+    ] {
+        assert!(with_meta(listed.clone()).on_dashboard(), "{listed}");
+    }
+    assert!(record(json!({"tasks": []})).on_dashboard());
+}
+
+#[test]
 fn a_setting_written_keeps_the_others_and_their_order() {
     let mut project = with_meta(json!({"project": "Atlas", "key": "ATL"}));
     project.set_project_id("ab12cd34");

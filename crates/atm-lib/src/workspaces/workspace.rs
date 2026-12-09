@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use atm_common::{Error, Result};
+use atm_common::{Error, ProjectEntry, Result};
 use atm_db::registry::{DEFAULT_WORKSPACE, FileRegistry};
 use atm_db::{OnChange, Subscription};
 use serde_json::{Value, json};
@@ -23,12 +23,6 @@ pub struct Workspace {
     /// Where the time comes from: the day its summaries are counted by
     pub(super) clock: Arc<dyn atm_common::Clock>,
     pub(super) summaries: Mutex<HashMap<String, SummaryRecord>>,
-}
-
-/// A project entry's folder.
-#[must_use]
-pub fn folder(entry: &Value) -> PathBuf {
-    PathBuf::from(entry["path"].as_str().unwrap_or_default())
 }
 
 /// `[size, nanosecond mtime]` of a file, null if it doesn't exist.
@@ -86,7 +80,7 @@ impl Workspace {
 
     /// Its projects' entries as its file has them now (read without the lock, on every request).
     #[must_use]
-    pub fn entries(&self) -> Vec<Value> {
+    pub fn entries(&self) -> Vec<ProjectEntry> {
         self.registry.entries()
     }
 
@@ -96,11 +90,8 @@ impl Workspace {
     #[must_use]
     pub fn members(&self) -> Vec<Value> {
         self.entries()
-            .into_iter()
-            .map(|mut entry| {
-                entry["missing"] = json!(atm_db::registry::is_missing(&entry));
-                entry
-            })
+            .iter()
+            .map(|entry| entry.listed(atm_db::registry::is_missing(entry)))
             .collect()
     }
 
@@ -112,32 +103,30 @@ impl Workspace {
 
     /// The entry of its project `id`.
     #[must_use]
-    pub fn find(&self, id: &str) -> Option<Value> {
-        self.entries()
-            .into_iter()
-            .find(|e| e.get("id").and_then(Value::as_str) == Some(id))
+    pub fn find(&self, id: &str) -> Option<ProjectEntry> {
+        self.entries().into_iter().find(|e| e.id() == Some(id))
     }
 
     /// The project of `entry`.
     ///
     /// # Errors
     /// As [`Project::open`].
-    pub fn project(entry: &Value) -> Result<Project> {
-        Project::open(&folder(entry))
+    pub fn project(entry: &ProjectEntry) -> Result<Project> {
+        Project::open(&entry.folder())
     }
 
     /// The project of `entry`, read tolerantly (to show it).
     ///
     /// # Errors
     /// As [`Project::open_tolerant`].
-    pub fn project_tolerant(entry: &Value) -> Result<Project> {
-        Project::open_tolerant(&folder(entry))
+    pub fn project_tolerant(entry: &ProjectEntry) -> Result<Project> {
+        Project::open_tolerant(&entry.folder())
     }
 
     /// The project's store stamp (`{tasks, archive, claims, head, copies}`) and its reviews' (`reviews`, ATM-606: what
     /// waits on the user is in its summary), or none when it is missing or refused.
     #[must_use]
-    pub fn data_stamp(entry: &Value) -> Option<Value> {
+    pub fn data_stamp(entry: &ProjectEntry) -> Option<Value> {
         let project = Self::project(entry).ok()?;
         let mut stamp = project_stamp(&project);
         if stamp["tasks"].is_null() {
@@ -154,7 +143,7 @@ impl Workspace {
 
     /// The file and content type of a project's logo (`meta.logo`, or one found), if it has one.
     #[must_use]
-    pub fn logo(entry: &Value) -> Option<(PathBuf, &'static str)> {
+    pub fn logo(entry: &ProjectEntry) -> Option<(PathBuf, &'static str)> {
         let project = Self::project_tolerant(entry).ok()?;
         let (found, _) = get_logo(&project).ok()?;
         found.map(|logo| (logo.file, logo.content_type))
@@ -184,7 +173,7 @@ impl Workspace {
         for entry in self.entries() {
             if let Ok(project) = Self::project(&entry) {
                 // Only what the page shows changing (ATM-767): a lease renewed alone tells nothing
-                let shown = crate::shown::on_shown_change(folder(&entry), Arc::clone(&on_change));
+                let shown = crate::shown::on_shown_change(entry.folder(), Arc::clone(&on_change));
                 parts.push(project.store().subscribe(shown)?);
                 // Its reviews too, when it has some (ATM-606: what waits on the user is in its summary); a project
                 // without a reviews folder isn't given one

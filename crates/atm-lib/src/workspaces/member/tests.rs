@@ -5,7 +5,7 @@ use atm_common::Error;
 use serde_json::json;
 
 use super::super::test_support::a_project_with;
-use super::super::{MAX_SERVED_BYTES, Workspaces, file_stamp, folder, too_large};
+use super::super::{MAX_SERVED_BYTES, Workspaces, file_stamp, too_large};
 use super::{Member, is_object_id};
 use crate::query::Filters;
 use crate::test_dir::TestDir;
@@ -28,7 +28,7 @@ fn member(home: &TestDir) -> Member {
 fn a_member_is_found_by_its_id_with_its_data_there() {
     let home = TestDir::new();
     let found = member(&home);
-    assert_eq!(found.entry["id"], "app-id");
+    assert_eq!(found.entry.id(), Some("app-id"));
     assert!(found.stamp["tasks"].is_array());
     let workspace = Workspaces::at(home.path()).default_workspace();
     assert_eq!(
@@ -37,7 +37,9 @@ fn a_member_is_found_by_its_id_with_its_data_there() {
     );
     // Its task data gone: not found
     std::fs::remove_file(
-        folder(&found.entry)
+        found
+            .entry
+            .folder()
             .join(atm_common::TASK_DIR)
             .join("tasks.json"),
     )
@@ -126,11 +128,6 @@ fn task_data_is_too_large_to_show_only_past_the_limit_and_a_files_stamp_is_its_s
     let stamp = file_stamp(&file);
     assert_eq!(stamp[0], json!(3));
     assert!(stamp[1].as_str().is_some_and(|t| t.parse::<u128>().is_ok()));
-    assert_eq!(
-        folder(&json!({})),
-        std::path::PathBuf::new(),
-        "an entry without a path"
-    );
 }
 
 #[test]

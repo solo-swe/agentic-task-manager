@@ -50,6 +50,12 @@ impl ProjectRecord {
         self.text_setting("project")
     }
 
+    /// Whether the project shows on the dashboard: unless it opted out (`meta.dashboard.listed` is false).
+    #[must_use]
+    pub fn on_dashboard(&self) -> bool {
+        self.setting("dashboard").and_then(|d| d.get("listed")) != Some(&Value::Bool(false))
+    }
+
     /// What the project is, in a line or two (`meta.description`).
     #[must_use]
     pub fn description(&self) -> Option<&str> {

@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use atm_common::ProjectEntry;
 use atm_common::time::format_iso;
 use serde_json::{Map, Value, json};
 
@@ -25,7 +26,7 @@ pub(super) struct SummaryRecord {
 /// and, computed only when asked, the list itself.
 pub struct Listing<'a> {
     workspace: &'a Workspace,
-    entries: Vec<Value>,
+    entries: Vec<ProjectEntry>,
     stamps: Vec<Option<Value>>,
     trees: Vec<Value>,
     logos: Vec<Option<(PathBuf, &'static str)>>,
@@ -53,15 +54,15 @@ impl Listing<'_> {
             .map(|((entry, summary), (tree, logo))| {
                 let shown = !summary.is_null();
                 json!({
-                    "id": entry.get("id"),
-                    "name": entry.get("name"),
-                    "path": entry["path"],
+                    "id": entry.id(),
+                    "name": entry.name(),
+                    "path": entry.path(),
                     "missing": !shown,
                     "summary": summary,
                     "worktrees": if shown { tree.clone() } else { json!([]) },
                     // Relative to the dashboard, like the project's files; a new one shows as a new ETag
                     "logo": (logo.is_some() && shown)
-                        .then(|| self.workspace.logo_route(&atm_common::py::py_str_opt(entry.get("id")))),
+                        .then(|| self.workspace.logo_route(entry.id().unwrap_or_default())),
                 })
             })
             .collect()
@@ -103,8 +104,8 @@ fn summary_stamp(stamp: &Value, now: i64) -> Value {
 }
 
 impl Workspace {
-    fn summary(&self, entry: &Value, stamp: &Value) -> Value {
-        let key = entry["path"].as_str().unwrap_or_default().to_string();
+    fn summary(&self, entry: &ProjectEntry, stamp: &Value) -> Value {
+        let key = entry.path().to_string();
         // The cache is held only to look and to keep, never while a summary is worked out: the projects' summaries are
         // worked out side by side (ATM-776, Listing::projects)
         {
@@ -212,17 +213,13 @@ impl Workspace {
             if too_large(&stamp) {
                 continue;
             }
-            let name = entry
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
+            let name = entry.name().unwrap_or_default();
             let ids = Self::project(&entry)
                 .and_then(|p| crate::query::search_tasks(&p, &q, name))
                 .unwrap_or_default();
             if !ids.is_empty() {
-                let id = atm_common::py::py_str_opt(entry.get("id"));
                 results.insert(
-                    id,
+                    entry.id().unwrap_or_default().to_string(),
                     json!(ids.into_iter().take(SEARCH_RESULTS_CAP).collect::<Vec<_>>()),
                 );
             }

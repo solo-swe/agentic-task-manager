@@ -16,7 +16,7 @@ pub use listing::Listing;
 pub use look::{NewWorkspace, WorkspaceChange, WorkspaceOrder};
 pub use member::{Member, is_object_id};
 pub use membership::KnownProject;
-pub use workspace::{Workspace, file_stamp, folder, too_large};
+pub use workspace::{Workspace, file_stamp, too_large};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

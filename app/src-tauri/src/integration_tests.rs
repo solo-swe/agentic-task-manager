@@ -1728,7 +1728,7 @@ fn cli_steps<'a>(cli: &'a atm_lib::Workspaces, project: &'a Path, gone: &'a Path
             Box::new(|| {
                 let home = cli.get("home").expect("home");
                 let entry = home.find("abcd1234").expect("listed");
-                home.remove_project("abcd1234", &atm_lib::workspaces::folder(&entry))
+                home.remove_project("abcd1234", &entry.folder())
                     .expect("removed");
             }),
         ),

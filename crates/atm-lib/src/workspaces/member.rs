@@ -3,12 +3,12 @@
 
 use std::path::PathBuf;
 
-use atm_common::{Error, Result};
+use atm_common::{Error, ProjectEntry, Result};
 use atm_db::{OnChange, Subscription};
 use serde_json::Value;
 
 use super::workspace::too_large;
-use super::{MAX_SERVED_BYTES, Workspace, folder};
+use super::{MAX_SERVED_BYTES, Workspace};
 use crate::Project;
 use crate::documents::{read_document, read_image};
 use crate::foreign;
@@ -52,8 +52,8 @@ fn not_too_large(stamp: &Value) -> Result<()> {
 
 /// One of a workspace's projects, found by its ID with its data there.
 pub struct Member {
-    /// Its entry in the workspace (`id`, `name`, `path`, …).
-    pub entry: Value,
+    /// Its entry in the workspace: its ID, name and folder there.
+    pub entry: ProjectEntry,
     /// Its store's stamp (`{tasks, archive, claims, head, copies}`), for `ETag`s.
     pub stamp: Value,
 }
@@ -73,7 +73,7 @@ impl Member {
     /// # Errors
     /// As [`Project::open`].
     pub fn project_as_user(&self) -> Result<Project> {
-        let root = folder(&self.entry);
+        let root = self.entry.folder();
         Ok(Project::open(&root)?.with_actor(Some(crate::actor::user_identity(&root))))
     }
 
@@ -226,7 +226,7 @@ impl Member {
     /// As [`Project::open`]; a store that can't be watched.
     pub fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         // Only what the page shows changing (ATM-767): a lease renewed alone tells nothing
-        let shown = crate::shown::on_shown_change(folder(&self.entry), on_change);
+        let shown = crate::shown::on_shown_change(self.entry.folder(), on_change);
         self.project()?.store().subscribe(shown)
     }
 

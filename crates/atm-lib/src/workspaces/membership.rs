@@ -8,7 +8,7 @@ use atm_common::{Error, Result};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::{Workspace, Workspaces, folder};
+use super::{Workspace, Workspaces};
 
 /// A project atm knows, joining a workspace (the server's POST body): its ID in the workspace that lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -48,7 +48,7 @@ impl Workspaces {
         let entry = found.find(project).ok_or_else(|| {
             Error::NotFound(format!("no project {project} in the workspace {id}"))
         })?;
-        found.remove_project(project, &folder(&entry))
+        found.remove_project(project, &entry.folder())
     }
 
     /// Add to workspace `id` the project `project` of workspace `from` (ATM-840): a project atm knows, named by its ID
@@ -67,7 +67,7 @@ impl Workspaces {
         let entry = self.existing(from)?.find(project).ok_or_else(|| {
             Error::NotFound(format!("no project {project} in the workspace {from}"))
         })?;
-        let path = folder(&entry);
+        let path = entry.folder();
         to.add_project(Some(&path.to_string_lossy()), &path)
     }
 
@@ -125,7 +125,7 @@ impl Workspaces {
                 continue;
             };
             for entry in workspace.entries() {
-                let path = folder(&entry);
+                let path = entry.folder();
                 if std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone()) == except {
                     continue;
                 }
@@ -138,10 +138,7 @@ impl Workspaces {
                 if atm_common::keys::project_key(document)
                     .is_some_and(|k| k.eq_ignore_ascii_case(key))
                 {
-                    let name = entry
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or_else(|| entry["id"].as_str().unwrap_or_default());
+                    let name = entry.name().or(entry.id()).unwrap_or_default();
                     found.push((id.clone(), name.to_string()));
                 }
             }

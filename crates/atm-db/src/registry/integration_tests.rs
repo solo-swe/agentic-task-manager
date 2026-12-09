@@ -28,7 +28,7 @@ fn a_registry_subscription_tells_when_the_list_or_the_workspaces_change() {
     let dir = scratch("subscribe");
     let home = dir.join("state");
     let registry = FileRegistry::at(&home);
-    write_registry(&registry.file(), &empty_registry()).unwrap();
+    write_registry(&registry.file(), &WorkspaceRecord::empty()).unwrap();
     let (on_change, received) = told();
     let subscription = registry.subscribe(on_change).unwrap();
     std::thread::sleep(Duration::from_millis(200));

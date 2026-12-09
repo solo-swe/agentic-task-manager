@@ -13,7 +13,10 @@ use atm_common::home::{ensure_home, state_dir, write_private_atomic};
 use atm_common::py::to_json;
 use atm_common::sha1::sha1_hex;
 use atm_common::time::{format_iso, now, now_iso, parse_iso};
-use atm_common::{Error, Result, TASK_DIR, TASKS_FILE};
+use atm_common::workspace_record::LookField;
+use atm_common::{
+    Error, ProjectEntry, ProjectRecord, Result, TASK_DIR, TASKS_FILE, WorkspaceRecord,
+};
 use serde_json::{Map, Value, json};
 
 use crate::jsongit::files::read_json;
@@ -72,15 +75,13 @@ pub fn adopt_legacy_projects(legacy: &Path, home: &Path) -> Result<Vec<String>> 
     let file = registry_file(home);
     let (mut registry, _) = read_registry(&file)?;
     let mut added = Vec::new();
-    for entry in entries(&theirs) {
-        let Some(path) = entry.get("path").and_then(Value::as_str) else {
-            continue;
-        };
-        if position(&registry, path).is_some() {
+    for entry in WorkspaceRecord::listed_in(&theirs) {
+        let path = entry.path();
+        if registry.position(path).is_some() {
             continue;
         }
         let folder = Path::new(path);
-        if let Some(project) = project_meta(folder)
+        if let Some(project) = stored_project(folder)
             && update_entry(&mut registry, folder, &project) == "added"
         {
             added.push(path.to_string());
@@ -109,7 +110,6 @@ fn adopt_moved_away_projects(home: &Path) {
     }
 }
 
-const REGISTRY_VERSION: u64 = 1;
 /// Seconds between `seen_at` updates, so the registry isn't rewritten on every command.
 const SEEN_EVERY: i64 = 24 * 3600;
 
@@ -125,26 +125,14 @@ fn text(path: &Path) -> String {
     path.shown()
 }
 
-fn entries(registry: &Value) -> &[Value] {
-    registry["projects"].as_array().map_or(&[], Vec::as_slice)
-}
-
-fn entries_mut(registry: &mut Value) -> &mut Vec<Value> {
-    if !registry["projects"].is_array() {
-        registry["projects"] = json!([]);
-    }
-    registry["projects"]
-        .as_array_mut()
-        .expect("made a list just above")
-}
-
 /// The ID for the project at `path`: `wanted` unless another project already has it or it isn't a valid ID; then one
 /// made from the path, so two projects never shadow each other (F18).
-fn unique_id(registry: &Value, path: &str, wanted: &str) -> String {
-    let taken = entries(registry)
+fn unique_id(registry: &WorkspaceRecord, path: &str, wanted: &str) -> String {
+    let taken = registry
+        .projects()
         .iter()
-        .filter(|e| e.get("path").and_then(Value::as_str) != Some(path))
-        .any(|e| e.get("id").and_then(Value::as_str) == Some(wanted));
+        .filter(|e| e.path() != path)
+        .any(|e| e.id() == Some(wanted));
     if valid_project_id(wanted) && !taken {
         return wanted.to_string();
     }
@@ -157,35 +145,26 @@ fn unique_id(registry: &Value, path: &str, wanted: &str) -> String {
     format!("{base}-{suffix}")
 }
 
-/// The meta of the project at `path`, or none without a readable tasks.json.
-fn project_meta(path: &Path) -> Option<Map<String, Value>> {
+/// What the project at `path` stores of itself, or none without a readable tasks.json (one with a list of tasks).
+fn stored_project(path: &Path) -> Option<ProjectRecord> {
     let data = read_json(&path.join(TASK_DIR).join(TASKS_FILE))?;
     if !data.get("tasks").is_some_and(Value::is_array) {
         return None;
     }
-    Some(
-        data.get("meta")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default(),
-    )
+    ProjectRecord::from_value(data)
 }
 
 /// `meta.id`, else `p` and 7 hex characters of the path's SHA-1 (stable until `meta.id` is set).
-fn project_id(meta: &Map<String, Value>, path: &str) -> String {
-    match meta
-        .get("id")
-        .and_then(Value::as_str)
-        .filter(|i| !i.is_empty())
-    {
+fn project_id(project: &ProjectRecord, path: &str) -> String {
+    match project.project_id().filter(|i| !i.is_empty()) {
         Some(id) => id.to_string(),
         None => format!("p{}", &sha1_hex(path.as_bytes())[..7]),
     }
 }
 
-fn project_name(meta: &Map<String, Value>, path: &Path) -> String {
-    meta.get("project")
-        .and_then(Value::as_str)
+fn project_name(project: &ProjectRecord, path: &Path) -> String {
+    project
+        .project_name()
         .filter(|p| !p.is_empty())
         .map_or_else(
             || {
@@ -197,41 +176,20 @@ fn project_name(meta: &Map<String, Value>, path: &Path) -> String {
         )
 }
 
-/// Whether the project shows on the dashboard: unless `meta.dashboard.listed` is false.
-fn listed(meta: &Map<String, Value>) -> bool {
-    meta.get("dashboard").and_then(|d| d.get("listed")) != Some(&Value::Bool(false))
-}
-
 /// Whether a project entry's folder has no readable task file now (the listings' `missing`).
 #[must_use]
-pub fn is_missing(entry: &Value) -> bool {
-    entry
-        .get("path")
-        .and_then(Value::as_str)
-        .is_none_or(|p| project_meta(Path::new(p)).is_none())
-}
-
-fn empty_registry() -> Value {
-    json!({"version": REGISTRY_VERSION, "projects": []})
+pub fn is_missing(entry: &ProjectEntry) -> bool {
+    stored_project(&entry.folder()).is_none()
 }
 
 /// The registry and, when its file was unreadable, where it was moved (`default.json.damaged-<time>`; an empty
 /// registry replaces it). Called holding the registry's lock.
-fn read_registry(path: &Path) -> Result<(Value, Option<String>)> {
+fn read_registry(path: &Path) -> Result<(WorkspaceRecord, Option<String>)> {
     if !path.exists() {
-        return Ok((empty_registry(), None));
+        return Ok((WorkspaceRecord::empty(), None));
     }
-    let data = read_json(path);
-    let usable = data
-        .as_ref()
-        .and_then(|d| d.get("projects"))
-        .and_then(Value::as_array)
-        .is_some_and(|list| {
-            list.iter()
-                .all(|e| e.get("path").is_some_and(Value::is_string))
-        });
-    if let (true, Some(data)) = (usable, data) {
-        return Ok((data, None));
+    if let Some(registry) = read_json(path).and_then(WorkspaceRecord::from_value) {
+        return Ok((registry, None));
     }
     let stamp: String = format_iso(now())
         .chars()
@@ -239,70 +197,61 @@ fn read_registry(path: &Path) -> Result<(Value, Option<String>)> {
         .collect();
     let damaged = format!("{}.damaged-{stamp}", path.shown());
     std::fs::rename(path, &damaged).map_err(|e| Error::failed(format!("{}: {e}", path.shown())))?;
-    Ok((empty_registry(), Some(damaged)))
+    Ok((WorkspaceRecord::empty(), Some(damaged)))
 }
 
-fn write_registry(path: &Path, registry: &Value) -> Result<()> {
+fn write_registry(path: &Path, registry: &WorkspaceRecord) -> Result<()> {
     if let Some(folder) = path.parent() {
         ensure_home(folder).map_err(|e| Error::failed(format!("{}: {e}", folder.shown())))?;
     }
-    write_private_atomic(path, &(to_json(registry) + "\n"))
+    write_private_atomic(path, &(to_json(&registry.to_value()) + "\n"))
         .map_err(|e| Error::failed(format!("{}: {e}", path.shown())))
 }
 
-fn position(registry: &Value, path: &str) -> Option<usize> {
-    entries(registry)
-        .iter()
-        .position(|e| e.get("path").and_then(Value::as_str) == Some(path))
-}
-
 /// Whether the entry's `seen_at` is a day old (or unreadable): time to refresh it.
-fn seen_long_ago(entry: &Value) -> bool {
+fn seen_long_ago(entry: &ProjectEntry) -> bool {
     entry
-        .get("seen_at")
-        .and_then(Value::as_str)
+        .seen_at()
         .and_then(parse_iso)
         .is_none_or(|seen| now() - seen >= SEEN_EVERY)
 }
 
 /// Add, refresh or (when the project opted out) remove the entry for `path`. Returns what happened: `added`,
 /// `updated`, `unchanged`, `removed` or `unlisted`.
-fn update_entry(registry: &mut Value, path: &Path, meta: &Map<String, Value>) -> &'static str {
+fn update_entry(
+    registry: &mut WorkspaceRecord,
+    path: &Path,
+    project: &ProjectRecord,
+) -> &'static str {
     let key = text(path);
-    let at = position(registry, &key);
-    if !listed(meta) {
+    let at = registry.position(&key);
+    if !project.on_dashboard() {
         if let Some(at) = at {
-            entries_mut(registry).remove(at);
+            registry.remove(at);
             return "removed";
         }
         return "unlisted";
     }
     let stamp = now_iso();
-    let id = unique_id(registry, &key, &project_id(meta, &key));
-    let name = project_name(meta, path);
-    let Some(at) = at else {
-        entries_mut(registry).push(json!({
-            "id": id, "name": name, "path": key, "added_at": stamp, "seen_at": stamp,
-        }));
+    let id = unique_id(registry, &key, &project_id(project, &key));
+    let name = project_name(project, path);
+    let Some(entry) = at.and_then(|at| registry.project_mut(at)) else {
+        registry.add(ProjectEntry::new(&id, &name, &key, &stamp));
         return "added";
     };
-    let entry = &mut entries_mut(registry)[at];
-    let changed = entry.get("id").and_then(Value::as_str) != Some(id.as_str())
-        || entry.get("name").and_then(Value::as_str) != Some(name.as_str());
+    let changed = entry.id() != Some(id.as_str()) || entry.name() != Some(name.as_str());
     if !changed && !seen_long_ago(entry) {
         return "unchanged";
     }
-    entry["id"] = json!(id);
-    entry["name"] = json!(name);
-    entry["seen_at"] = json!(stamp);
+    entry.refresh(&id, &name, &stamp);
     "updated"
 }
 
-/// The project of `paths`, by its main worktree, and its meta; none without a tasks.json.
-fn registered_folder(paths: &Paths) -> Option<(PathBuf, Map<String, Value>)> {
+/// The project of `paths`, by its main worktree, and what it stores of itself; none without a tasks.json.
+fn registered_folder(paths: &Paths) -> Option<(PathBuf, ProjectRecord)> {
     let path = main_worktree(&paths.root);
-    let meta = project_meta(&path).or_else(|| project_meta(&paths.root))?;
-    Some((path, meta))
+    let project = stored_project(&path).or_else(|| stored_project(&paths.root))?;
+    Some((path, project))
 }
 
 fn home() -> Result<PathBuf> {
@@ -318,7 +267,7 @@ fn home() -> Result<PathBuf> {
 /// # Errors
 /// The registry's lock or file, when waiting.
 pub fn register(paths: &Paths, wait: bool) -> Result<Option<&'static str>> {
-    let Some((path, meta)) = registered_folder(paths) else {
+    let Some((path, project)) = registered_folder(paths) else {
         return Ok(None);
     };
     let home = home()?;
@@ -330,7 +279,7 @@ pub fn register(paths: &Paths, wait: bool) -> Result<Option<&'static str>> {
     };
     let file = registry_file(&home);
     let (mut registry, _) = read_registry(&file)?;
-    let result = update_entry(&mut registry, &path, &meta);
+    let result = update_entry(&mut registry, &path, &project);
     if !matches!(result, "unchanged" | "unlisted") {
         write_registry(&file, &registry)?;
     }
@@ -343,24 +292,19 @@ pub fn register(paths: &Paths, wait: bool) -> Result<Option<&'static str>> {
 #[must_use]
 pub fn registered_id(paths: &Paths) -> (String, bool) {
     let path = main_worktree(&paths.root);
-    let meta = project_meta(&path)
-        .or_else(|| project_meta(&paths.root))
+    let project = stored_project(&path)
+        .or_else(|| stored_project(&paths.root))
         .unwrap_or_default();
     let key = text(&path);
     let registry = read_json(&registry_file(&state_dir())).unwrap_or(Value::Null);
-    let given = registry
-        .get("projects")
-        .and_then(Value::as_array)
+    let given = WorkspaceRecord::listed_in(&registry)
         .into_iter()
-        .flatten()
-        .find(|e| e.get("path").and_then(Value::as_str) == Some(key.as_str()))
-        .and_then(|e| e.get("id"))
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())
-        .map(String::from);
+        .find(|e| e.path() == key)
+        .and_then(|e| e.id().map(String::from))
+        .filter(|id| !id.is_empty());
     (
-        given.unwrap_or_else(|| project_id(&meta, &key)),
-        listed(&meta),
+        given.unwrap_or_else(|| project_id(&project, &key)),
+        project.on_dashboard(),
     )
 }
 
@@ -372,20 +316,18 @@ pub fn registered_id(paths: &Paths) -> (String, bool) {
 pub fn register_if_needed(paths: &Paths) -> Result<Option<&'static str>> {
     let path = text(&main_worktree(&paths.root));
     let registry = read_json(&registry_file(&state_dir())).unwrap_or(Value::Null);
-    let entry = registry
-        .get("projects")
-        .and_then(Value::as_array)
+    let entry = WorkspaceRecord::listed_in(&registry)
         .into_iter()
-        .flatten()
-        .find(|e| e.get("path").and_then(Value::as_str) == Some(path.as_str()));
-    if entry.is_some_and(|e| !seen_long_ago(e)) {
+        .find(|e| e.path() == path);
+    if entry.is_some_and(|e| !seen_long_ago(&e)) {
         return Ok(Some("unchanged"));
     }
     register(paths, false)
 }
 
-/// The main worktree folder of the project at `target` (a folder in it; here when none), and its meta.
-fn resolve_project(target: Option<&str>, cwd: &Path) -> Result<(PathBuf, Map<String, Value>)> {
+/// The main worktree folder of the project at `target` (a folder in it; here when none), and what it stores of
+/// itself.
+fn resolve_project(target: Option<&str>, cwd: &Path) -> Result<(PathBuf, ProjectRecord)> {
     let folder = match target.filter(|t| !t.is_empty()) {
         Some(t) => crate::jsongit::logo::normalize(&cwd.join(expand_home(t))),
         None => cwd.to_path_buf(),
@@ -398,15 +340,15 @@ fn resolve_project(target: Option<&str>, cwd: &Path) -> Result<(PathBuf, Map<Str
     }
     let paths = find_paths(&folder)?;
     let path = main_worktree(&paths.root);
-    let meta = project_meta(&path)
-        .or_else(|| project_meta(&paths.root))
+    let project = stored_project(&path)
+        .or_else(|| stored_project(&paths.root))
         .ok_or_else(|| {
             Error::failed(format!(
                 "no tasks.json in {}. Run /atm-create-tasks there first.",
                 path.join(TASK_DIR).shown()
             ))
         })?;
-    Ok((path, meta))
+    Ok((path, project))
 }
 
 /// `~` and `~/…` as the user's home folder, as Python's `expanduser` reads them.
@@ -498,21 +440,12 @@ impl FileRegistry {
     /// The entries as the file has them now, without the lock (the server reads them on every request): those with
     /// a `path`.
     #[must_use]
-    pub fn entries(&self) -> Vec<Value> {
+    pub fn entries(&self) -> Vec<ProjectEntry> {
         if self.workspace == DEFAULT_WORKSPACE {
             adopt_moved_away_projects(&self.home);
         }
         let registry = read_json(&self.file()).unwrap_or(Value::Null);
-        registry
-            .get("projects")
-            .and_then(Value::as_array)
-            .map(|list| {
-                list.iter()
-                    .filter(|e| e.get("path").is_some_and(Value::is_string))
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default()
+        WorkspaceRecord::listed_in(&registry)
     }
 
     /// The file's size and modification time, null while there is none: it changes when the list does.
@@ -559,13 +492,10 @@ impl FileRegistry {
             write_registry(&self.file(), &registry)?;
         }
         drop(held);
-        let projects: Vec<Value> = entries(&registry)
+        let projects: Vec<Value> = registry
+            .projects()
             .iter()
-            .map(|e| {
-                let mut entry = e.clone();
-                entry["missing"] = json!(is_missing(e));
-                entry
-            })
+            .map(|e| e.listed(is_missing(e)))
             .collect();
         Ok(json!({"projects": projects, "damaged": damaged}))
     }
@@ -575,8 +505,8 @@ impl FileRegistry {
     /// # Errors
     /// Not a folder, no tasks.json there, a project that opted out of the dashboard, the registry's lock or file.
     pub fn add_project(&self, target: Option<&str>, cwd: &Path) -> Result<Value> {
-        let (path, meta) = resolve_project(target, cwd)?;
-        if !listed(&meta) {
+        let (path, stored) = resolve_project(target, cwd)?;
+        if !stored.on_dashboard() {
             return Err(Error::failed(format!(
                 "{} opts out of the dashboard (meta.dashboard.listed is false)",
                 path.shown()
@@ -584,11 +514,12 @@ impl FileRegistry {
         }
         let held = self.locked()?;
         let (mut registry, damaged) = read_registry(&self.file())?;
-        let result = update_entry(&mut registry, &path, &meta);
+        let result = update_entry(&mut registry, &path, &stored);
         write_registry(&self.file(), &registry)?;
         drop(held);
-        let project = position(&registry, &text(&path))
-            .map_or(Value::Null, |at| entries(&registry)[at].clone());
+        let project = registry
+            .position(&text(&path))
+            .map_or(Value::Null, |at| registry.projects()[at].to_value());
         Ok(json!({"result": result, "project": project, "damaged": damaged}))
     }
 
@@ -616,15 +547,12 @@ impl FileRegistry {
         }
         let held = self.locked()?;
         let (mut registry, damaged) = read_registry(&self.file())?;
-        let matches = |e: &Value, key: &str| {
-            e.get(key)
-                .and_then(Value::as_str)
-                .is_some_and(|v| candidates.iter().any(|c| c == v))
-        };
-        let at = entries(&registry)
+        let named = |value: &str| candidates.iter().any(|c| c == value);
+        let at = registry
+            .projects()
             .iter()
-            .position(|e| matches(e, "id") || matches(e, "path"));
-        let removed = at.map(|at| entries_mut(&mut registry).remove(at));
+            .position(|e| e.id().is_some_and(named) || named(e.path()));
+        let removed = at.map(|at| registry.remove(at));
         if removed.is_some() || damaged.is_some() {
             write_registry(&self.file(), &registry)?;
         }
@@ -635,7 +563,7 @@ impl FileRegistry {
                 self.workspace
             ))
         })?;
-        Ok(json!({"removed": removed, "damaged": damaged}))
+        Ok(json!({"removed": removed.to_value(), "damaged": damaged}))
     }
 
     /// Unregister the projects whose task folder is gone: `{removed: their entries, damaged}`.
@@ -645,10 +573,8 @@ impl FileRegistry {
     pub fn prune(&self) -> Result<Value> {
         let held = self.locked()?;
         let (mut registry, damaged) = read_registry(&self.file())?;
-        let (gone, kept): (Vec<Value>, Vec<Value>) =
-            entries(&registry).iter().cloned().partition(is_missing);
+        let gone = registry.take(is_missing);
         if !gone.is_empty() || damaged.is_some() {
-            *entries_mut(&mut registry) = kept;
             write_registry(&self.file(), &registry)?;
         }
         drop(held);
@@ -670,7 +596,7 @@ impl FileRegistry {
         let file = self.file();
         let made = !file.exists();
         if made {
-            write_registry(&file, &empty_registry())?;
+            write_registry(&file, &WorkspaceRecord::empty())?;
         }
         drop(held);
         Ok(made)
@@ -743,18 +669,7 @@ impl FileRegistry {
     #[must_use]
     pub fn look(&self) -> Map<String, Value> {
         let registry = read_json(&self.file()).unwrap_or(Value::Null);
-        LOOK_FIELDS
-            .iter()
-            .filter_map(|field| {
-                registry
-                    .get(*field)
-                    .and_then(Value::as_str)
-                    .filter(|v| {
-                        *field != "icon" || atm_common::workspace_icons::is_workspace_icon(v)
-                    })
-                    .map(|v| ((*field).to_string(), json!(v)))
-            })
-            .collect()
+        WorkspaceRecord::look_of(&registry)
     }
 
     /// Change how the workspace looks: each of `name`, `icon` and `color` given is set, or cleared when empty; one not
@@ -789,14 +704,14 @@ impl FileRegistry {
             return Err(self.unknown());
         }
         let (mut registry, _damaged) = read_registry(&self.file())?;
-        for (field, value) in [("name", name), ("icon", icon), ("color", color)] {
+        for (field, value) in [
+            (LookField::Name, name),
+            (LookField::Icon, icon),
+            (LookField::Color, color),
+        ] {
             match value {
-                Some("") => {
-                    if let Some(map) = registry.as_object_mut() {
-                        map.remove(field);
-                    }
-                }
-                Some(v) => registry[field] = json!(v),
+                Some("") => registry.unset_look(field),
+                Some(v) => registry.set_look(field, v),
                 None => {}
             }
         }
@@ -805,9 +720,6 @@ impl FileRegistry {
         Ok(self.look())
     }
 }
-
-/// The fields of a workspace's file that say how it looks (ATM-839).
-const LOOK_FIELDS: [&str; 3] = ["name", "icon", "color"];
 
 /// The colors a workspace can have (ATM-839): the projects' palette (ATM-795), by name, in its order.
 pub const WORKSPACE_COLORS: [&str; 8] = [

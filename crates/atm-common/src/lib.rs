@@ -16,6 +16,7 @@ pub mod ids;
 pub mod inbox;
 pub mod keys;
 pub mod pathtext;
+pub mod project_entry;
 pub mod project_record;
 pub mod py;
 pub mod release;
@@ -32,6 +33,7 @@ pub mod task;
 pub mod time;
 pub mod vocabulary;
 pub mod workspace_icons;
+pub mod workspace_record;
 
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use component::{Component, ComponentField};
@@ -39,11 +41,13 @@ pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
 pub use error::{Error, Result};
 pub use ids::TaskId;
 pub use pathtext::PathText;
+pub use project_entry::ProjectEntry;
 pub use project_record::ProjectRecord;
 pub use release::{Release, ReleaseField, ReleaseState};
 pub use sprint::{Sprint, SprintField, SprintState};
 pub use task::Task;
 pub use vocabulary::{Kind, Vocabulary};
+pub use workspace_record::WorkspaceRecord;
 
 /// atm's version: the workspace's, its one source (the dashboard is stamped with it).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

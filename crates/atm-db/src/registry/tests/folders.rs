@@ -3,11 +3,15 @@
 
 use super::super::*;
 
-fn meta(v: Value) -> Map<String, Value> {
-    match v {
-        Value::Object(m) => m,
-        other => panic!("not an object: {other}"),
-    }
+/// A workspace's file holding `stored`, whatever it is (a file atm wouldn't write, too)
+fn put(file: &Path, stored: &Value) {
+    std::fs::create_dir_all(file.parent().expect("a folder")).unwrap();
+    std::fs::write(file, to_json(stored) + "\n").unwrap();
+}
+
+/// What a registry's entries store
+fn stored(entries: &[ProjectEntry]) -> Vec<Value> {
+    entries.iter().map(ProjectEntry::to_value).collect()
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -29,10 +33,10 @@ fn a_project(dir: &Path, id: &str) -> String {
 }
 
 fn listed_paths(home: &Path) -> Vec<String> {
-    let registry = read_json(&registry_file(home)).unwrap_or(Value::Null);
-    entries(&registry)
+    FileRegistry::at(home)
+        .entries()
         .iter()
-        .filter_map(|e| e.get("path").and_then(Value::as_str).map(String::from))
+        .map(|e| e.path().to_string())
         .collect()
 }
 
@@ -49,11 +53,10 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
         a_project(&dir, "other"),
     );
     // The state folder already lists `kept`; the older atm lists `kept`, `theirs`, and a folder that's gone
-    write_registry(
+    put(
         &registry_file(&home),
         &json!({"version": 1, "projects": [{"id": "kept", "name": "kept", "path": kept}]}),
-    )
-    .unwrap();
+    );
     let gone = dir.join("gone").shown();
     let older = |paths: &[&str]| {
         let projects: Vec<Value> = paths
@@ -73,11 +76,10 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
     );
     assert_eq!(listed_paths(&home), vec![kept.clone(), theirs.clone()]);
     // Unchanged since: nothing is taken in again, so a project removed from `default` stays removed
-    write_registry(
+    put(
         &registry_file(&home),
         &json!({"version": 1, "projects": [{"id": "kept", "name": "kept", "path": kept}]}),
-    )
-    .unwrap();
+    );
     assert_eq!(
         adopt_legacy_projects(&legacy, &home).unwrap(),
         Vec::<String>::new()
@@ -102,7 +104,10 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
 fn a_missing_registry_reads_as_empty_and_an_unreadable_one_is_moved_aside() {
     let dir = crate::test_dir::TestDir::new();
     let file = dir.path().join("default.json");
-    assert_eq!(read_registry(&file).unwrap(), (empty_registry(), None));
+    assert_eq!(
+        read_registry(&file).unwrap(),
+        (WorkspaceRecord::empty(), None)
+    );
     for text in [
         "{not json",
         "[]",
@@ -112,7 +117,7 @@ fn a_missing_registry_reads_as_empty_and_an_unreadable_one_is_moved_aside() {
     ] {
         std::fs::write(&file, text).unwrap();
         let (registry, damaged) = read_registry(&file).unwrap();
-        assert_eq!(registry, empty_registry(), "{text}");
+        assert_eq!(registry, WorkspaceRecord::empty(), "{text}");
         let damaged = damaged.expect("said where it went");
         assert!(damaged.contains("default.json.damaged-"), "{damaged}");
         assert_eq!(std::fs::read_to_string(&damaged).unwrap(), text);
@@ -120,8 +125,9 @@ fn a_missing_registry_reads_as_empty_and_an_unreadable_one_is_moved_aside() {
         std::fs::remove_file(&damaged).unwrap();
     }
     std::fs::write(&file, r#"{"version": 1, "projects": [{"path": "/w/a"}]}"#).unwrap();
+    let (read, damaged) = read_registry(&file).unwrap();
     assert_eq!(
-        read_registry(&file).unwrap(),
+        (read.to_value(), damaged),
         (json!({"version": 1, "projects": [{"path": "/w/a"}]}), None)
     );
 }
@@ -166,13 +172,15 @@ fn a_workspaces_file_is_its_id_in_the_workspaces_folder_and_only_default_always_
 fn entries_are_those_with_a_path_and_none_without_a_file() {
     let dir = crate::test_dir::TestDir::new();
     let registry = FileRegistry::workspace(dir.path(), "work");
-    assert_eq!(registry.entries(), Vec::<Value>::new());
-    write_registry(
+    assert_eq!(registry.entries(), []);
+    put(
         &registry.file(),
         &json!({"projects": [{"id": "a", "path": "/w/a"}, {"id": "b"}, {"id": "c", "path": 3}]}),
-    )
-    .unwrap();
-    assert_eq!(registry.entries(), [json!({"id": "a", "path": "/w/a"})]);
+    );
+    assert_eq!(
+        stored(&registry.entries()),
+        [json!({"id": "a", "path": "/w/a"})]
+    );
 }
 
 #[test]
@@ -183,11 +191,10 @@ fn the_stamp_is_null_without_a_file_and_changes_with_the_list() {
     registry.create().unwrap();
     let before = registry.stamp();
     assert!(before.is_array());
-    write_registry(
+    put(
         &registry.file(),
         &json!({"version": 1, "projects": [{"path": "/w/a"}]}),
-    )
-    .unwrap();
+    );
     assert_ne!(registry.stamp(), before);
 }
 
@@ -198,11 +205,10 @@ fn listing_marks_each_project_missing_or_not_and_replaces_a_damaged_file() {
     let registry = FileRegistry::workspace(&home, "work");
     let here = a_project(dir.path(), "here");
     let gone = dir.path().join("gone").shown();
-    write_registry(
+    put(
         &registry.file(),
         &json!({"projects": [{"id": "here", "path": here}, {"id": "gone", "path": gone}]}),
-    )
-    .unwrap();
+    );
     let listed = registry.list_projects().unwrap();
     assert_eq!(listed["damaged"], Value::Null);
     let missing: Vec<&Value> = listed["projects"]
@@ -216,7 +222,10 @@ fn listing_marks_each_project_missing_or_not_and_replaces_a_damaged_file() {
     let listed = registry.list_projects().unwrap();
     assert!(listed["damaged"].is_string());
     assert_eq!(listed["projects"], json!([]));
-    assert_eq!(read_json(&registry.file()), Some(empty_registry()));
+    assert_eq!(
+        read_json(&registry.file()),
+        Some(WorkspaceRecord::empty().to_value())
+    );
 }
 
 #[test]
@@ -279,7 +288,7 @@ fn a_project_is_removed_by_its_id_or_its_path_and_an_unknown_one_is_an_error() {
     assert_eq!(removed["removed"]["id"], json!("one"));
     let removed = registry.remove_project("two", dir.path()).unwrap();
     assert_eq!(removed["removed"]["id"], json!("two"));
-    assert_eq!(registry.entries(), Vec::<Value>::new());
+    assert_eq!(registry.entries(), []);
     let error = registry.remove_project("one", dir.path()).unwrap_err();
     assert_eq!(
         error.to_string(),
@@ -297,11 +306,10 @@ fn removing_by_path_finds_the_project_by_a_folder_inside_it() {
     let registry = FileRegistry::workspace(&dir.path().join("state"), "work");
     let path = a_project(dir.path(), "one");
     // Listed under another ID, so only its path finds it
-    write_registry(
+    put(
         &registry.file(),
         &json!({"projects": [{"id": "x", "path": path}]}),
-    )
-    .unwrap();
+    );
     let removed = registry
         .remove_project(TASK_DIR, &dir.path().join("one"))
         .unwrap();
@@ -315,14 +323,13 @@ fn pruning_removes_the_projects_whose_task_file_is_gone_and_keeps_the_rest() {
     let here = a_project(dir.path(), "here");
     let gone = dir.path().join("gone").shown();
     let entry = |id: &str, path: &str| json!({"id": id, "path": path});
-    write_registry(
+    put(
         &registry.file(),
         &json!({"projects": [entry("gone", &gone), entry("here", &here)]}),
-    )
-    .unwrap();
+    );
     let pruned = registry.prune().unwrap();
     assert_eq!(pruned["removed"], json!([entry("gone", &gone)]));
-    assert_eq!(registry.entries(), [entry("here", &here)]);
+    assert_eq!(stored(&registry.entries()), [entry("here", &here)]);
     // Nothing more to prune: nothing removed
     assert_eq!(registry.prune().unwrap()["removed"], json!([]));
 }
@@ -333,7 +340,10 @@ fn a_workspace_is_made_once_and_only_with_a_valid_id() {
     let work = FileRegistry::workspace(dir.path(), "work");
     assert!(work.create().unwrap());
     assert!(!work.create().unwrap(), "already there");
-    assert_eq!(read_json(&work.file()), Some(empty_registry()));
+    assert_eq!(
+        read_json(&work.file()),
+        Some(WorkspaceRecord::empty().to_value())
+    );
     for id in [".hidden", "a b", ""] {
         let error = FileRegistry::workspace(dir.path(), id)
             .create()
@@ -545,7 +555,9 @@ fn what_was_opened_last_is_written_and_read_back_and_is_empty_without_a_readable
     let dir = crate::test_dir::TestDir::new();
     let home = dir.path().join("state");
     assert_eq!(read_recent(&home), Map::new());
-    let recent = meta(json!({"workspace": "work", "projects": {"work": "one"}}));
+    let Value::Object(recent) = json!({"workspace": "work", "projects": {"work": "one"}}) else {
+        unreachable!("an object")
+    };
     write_recent(&home, &recent).unwrap();
     assert_eq!(read_recent(&home), recent);
     for text in ["[1]", "{not json"] {

@@ -27,7 +27,7 @@ use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::{Value, json};
 
 use crate::project::Project;
-use crate::workspaces::{Workspaces, folder};
+use crate::workspaces::Workspaces;
 
 /// How long a cached project or registry stands without being read again, even when its stamp is unchanged.
 pub const FRESH_FOR: Duration = Duration::from_secs(5);
@@ -169,9 +169,9 @@ fn registry() -> Arc<Vec<ProjectRegistration>> {
     let mut projects: Vec<ProjectRegistration> = Vec::new();
     for workspace in &listed {
         for entry in workspace.entries() {
-            let path = folder(&entry);
+            let path = entry.folder();
             let real = real(&path);
-            let place = json!({"workspace": workspace.id(), "project": entry.get("id")});
+            let place = json!({"workspace": workspace.id(), "project": entry.id()});
             match projects.iter_mut().find(|p| p.real == real) {
                 Some(known) => known.places.push(place),
                 None => projects.push(ProjectRegistration {

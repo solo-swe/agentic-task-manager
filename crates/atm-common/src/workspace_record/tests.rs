@@ -1,0 +1,146 @@
+//! A workspace's file is a record only when every entry is a project with a folder; it is written back as it was
+//! read, its projects added and taken in order, and its look given only where it is set and usable.
+
+use serde_json::{Value, json};
+
+use super::{LookField, WorkspaceRecord};
+use crate::ProjectEntry;
+
+const AT: &str = "2026-12-09T10:00:00Z";
+
+fn record(stored: Value) -> WorkspaceRecord {
+    WorkspaceRecord::from_value(stored).expect("a record")
+}
+
+fn entry(id: &str) -> ProjectEntry {
+    ProjectEntry::new(id, id, &format!("/work/{id}"), AT)
+}
+
+fn ids_of(entries: &[ProjectEntry]) -> Vec<&str> {
+    entries.iter().filter_map(ProjectEntry::id).collect()
+}
+
+fn ids(record: &WorkspaceRecord) -> Vec<&str> {
+    ids_of(record.projects())
+}
+
+#[test]
+fn an_empty_workspace_is_the_first_version_with_no_projects() {
+    let empty = WorkspaceRecord::empty();
+    assert_eq!(
+        serde_json::to_string(&empty).unwrap(),
+        r#"{"version":1,"projects":[]}"#
+    );
+    assert_eq!(empty, WorkspaceRecord::default());
+    assert_eq!(record(empty.to_value()), empty);
+    assert!(empty.look().is_empty());
+}
+
+#[test]
+fn a_file_atm_cant_use_is_no_record() {
+    for damaged in [
+        json!([]),
+        json!({}),
+        json!({"projects": {}}),
+        json!({"projects": [{"id": "a"}]}),
+        json!({"projects": [{"id": "a", "path": "/work/a"}, {"id": "b", "path": 7}]}),
+        json!({"projects": ["/work/a"]}),
+    ] {
+        assert_eq!(
+            WorkspaceRecord::from_value(damaged.clone()),
+            None,
+            "{damaged}"
+        );
+    }
+}
+
+#[test]
+fn a_record_read_and_written_again_is_unchanged_with_what_atm_doesnt_know() {
+    let stored = json!({
+        "name": "Work",
+        "projects": [{"path": "/work/b", "id": "b", "pinned": true}, {"id": "a", "path": "/work/a"}],
+        "version": 1,
+        "extra": [1, 2]
+    });
+    let read = record(stored.clone());
+    assert_eq!(
+        serde_json::to_string(&read).unwrap(),
+        serde_json::to_string(&stored).unwrap()
+    );
+    assert_eq!(ids(&read), ["b", "a"]);
+}
+
+#[test]
+fn a_reader_that_never_writes_sees_the_entries_with_a_folder_of_any_file() {
+    let damaged =
+        json!({"projects": [{"id": "a", "path": "/work/a"}, {"id": "b"}, 4], "name": "Work"});
+    let listed = WorkspaceRecord::listed_in(&damaged);
+    assert_eq!(ids_of(&listed), ["a"]);
+    assert_eq!(
+        WorkspaceRecord::look_of(&damaged),
+        record(json!({"name": "Work", "projects": []})).look()
+    );
+    for nothing in [json!(null), json!([]), json!({"projects": "all"})] {
+        assert_eq!(WorkspaceRecord::listed_in(&nothing), [], "{nothing}");
+        assert!(WorkspaceRecord::look_of(&nothing).is_empty(), "{nothing}");
+    }
+}
+
+#[test]
+fn projects_are_added_last_found_by_their_folder_and_removed_keeping_the_order() {
+    let mut workspace = WorkspaceRecord::empty();
+    for id in ["a", "b", "c", "d"] {
+        workspace.add(entry(id));
+    }
+    assert_eq!(workspace.position("/work/c"), Some(2));
+    assert_eq!(workspace.position("/work/x"), None);
+    workspace
+        .project_mut(2)
+        .expect("the third")
+        .refresh("c2", "C", AT);
+    assert_eq!(workspace.projects()[2].name(), Some("C"));
+    assert!(workspace.project_mut(9).is_none());
+    assert_eq!(workspace.remove(0).id(), Some("a"));
+    assert_eq!(ids(&workspace), ["b", "c2", "d"]);
+    let gone = workspace.take(|e| e.id() != Some("c2"));
+    assert_eq!(ids_of(&gone), ["b", "d"]);
+    assert_eq!(ids(&workspace), ["c2"]);
+    assert_eq!(workspace.take(|_| false), []);
+}
+
+#[test]
+fn the_look_gives_what_is_set_and_an_icon_only_when_it_is_a_workspace_icon() {
+    let mut workspace = WorkspaceRecord::empty();
+    workspace.set_look(LookField::Color, "blue");
+    workspace.set_look(LookField::Name, "Work");
+    workspace.set_look(LookField::Icon, "rocket");
+    assert_eq!(
+        serde_json::to_string(&workspace.look()).unwrap(),
+        r#"{"name":"Work","icon":"rocket","color":"blue"}"#,
+        "in the look's order, whatever the file's"
+    );
+    workspace.set_look(LookField::Icon, "🚀");
+    assert_eq!(
+        Value::Object(workspace.look()),
+        json!({"name": "Work", "color": "blue"}),
+        "an emoji from before the icons shows as the initial"
+    );
+    assert_eq!(
+        workspace.to_value()["icon"],
+        "🚀",
+        "the file keeps what it has"
+    );
+    workspace.unset_look(LookField::Name);
+    workspace.unset_look(LookField::Name);
+    assert_eq!(Value::Object(workspace.look()), json!({"color": "blue"}));
+    let odd = record(json!({"projects": [], "name": 7, "color": null}));
+    assert!(odd.look().is_empty());
+}
+
+#[test]
+fn each_look_field_has_its_name() {
+    assert_eq!(
+        LookField::ALL.map(LookField::name),
+        ["name", "icon", "color"]
+    );
+}
