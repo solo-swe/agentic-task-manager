@@ -22,6 +22,8 @@ pub struct MemoryStore {
     /// The inbox and its archive (ATM-759)
     inbox: Value,
     inbox_archive: Value,
+    /// Whether it holds task data: a project's store before `atm db init` holds none, until it is created
+    exists: bool,
 }
 
 /// Who is told of a memory store's changes: each live subscription's callback, by a number of its own. A clone of the
@@ -102,7 +104,20 @@ impl MemoryStore {
             },
             inbox: atm_common::inbox::empty_inbox(),
             inbox_archive: atm_common::inbox::empty_inbox(),
+            exists: true,
         })
+    }
+
+    /// A store holding no task data yet, as a project's before `atm db init`: its first data is what
+    /// [`Store::create`] writes.
+    ///
+    /// # Panics
+    /// Never: the default vocabularies always work.
+    #[must_use]
+    pub fn without_data() -> Self {
+        let mut store = Self::new(Vec::new(), Vec::new(), &Map::new()).expect("the defaults work");
+        store.exists = false;
+        store
     }
 
     /// The same store with this inbox and inbox archive (ATM-759).
@@ -172,6 +187,23 @@ impl Store for MemoryStore {
 
     fn working_copy(&self) -> Option<&std::path::Path> {
         self.here.worktree.as_deref().map(std::path::Path::new)
+    }
+
+    fn exists(&self) -> bool {
+        self.exists
+    }
+
+    fn create(&mut self, document: &Value) -> Result<()> {
+        if self.exists {
+            return Err(atm_common::Error::failed(
+                "the project has task data already",
+            ));
+        }
+        self.vocabulary = Vocabulary::of_document(document)?;
+        self.document = document.clone();
+        self.exists = true;
+        self.listeners.tell();
+        Ok(())
     }
 
     fn get_archived_task(&self, id: &str) -> Result<Option<&Task>> {
@@ -331,5 +363,35 @@ mod tests {
         drop(subscription);
         store.change(&mut |_| Ok(())).unwrap();
         assert!(received.try_recv().is_err(), "nothing once dropped");
+    }
+
+    /// A store without data, as a project's before `atm db init`: its first data is what it is created with, once
+    #[test]
+    fn a_store_without_data_is_created_once_with_its_first_data() {
+        let mut store = MemoryStore::without_data();
+        assert!(!store.exists());
+        let (on_change, received) = crate::subscription::told();
+        let _subscription = store.subscribe(on_change).unwrap();
+        let bad = json!({"meta": {"types": []}, "tasks": []});
+        assert!(store.create(&bad).is_err());
+        assert!(
+            !store.exists(),
+            "vocabularies that can't work: nothing created"
+        );
+        let first =
+            json!({"meta": {"project": "x", "default_priority": "P1"}, "tasks": [{"id": "T-1"}]});
+        store.create(&first).unwrap();
+        assert!(store.exists() && received.try_recv().is_ok());
+        assert_eq!(store.document().unwrap(), &first);
+        assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
+        assert_eq!(
+            store.create(&first).unwrap_err().to_string(),
+            "the project has task data already"
+        );
+        assert!(
+            MemoryStore::new(Vec::new(), Vec::new(), &Map::new())
+                .unwrap()
+                .exists()
+        );
     }
 }
