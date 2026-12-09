@@ -3,13 +3,65 @@
 
 use serde_json::{Value, json};
 
-use super::{Sprint, SprintState};
+use super::{Sprint, SprintField, SprintState};
 
 fn sprint(stored: Value) -> Sprint {
     match stored {
         Value::Object(fields) => Sprint::checked(fields),
         other => panic!("not an object: {other}"),
     }
+}
+
+const AT: &str = "2026-05-01T08:00:00Z";
+
+#[test]
+fn a_new_sprint_is_planned_and_takes_its_fields_one_by_one() {
+    let mut new = Sprint::planned("Alpha");
+    assert_eq!(new.to_value(), json!({"id": "Alpha", "state": "planned"}));
+    for (field, name) in [
+        (SprintField::Goal, "goal"),
+        (SprintField::Release, "release"),
+        (SprintField::Due, "due"),
+    ] {
+        assert_eq!(field.name(), name);
+        assert!(new.set(field, "v"), "{name}");
+        assert!(!new.set(field, "v"), "the same value is no change");
+        assert_eq!(new.to_value()[name], json!("v"));
+    }
+    assert!(new.unset(SprintField::Goal) && !new.unset(SprintField::Goal));
+    assert_eq!(new.goal(), None);
+}
+
+#[test]
+fn a_sprint_is_started_closed_and_renamed_where_it_is() {
+    let mut s = sprint(json!({"id": "Alpha", "goal": "Ship"}));
+    assert_eq!(s.stored().get("state"), None, "kept as the file has it");
+    s.start(AT);
+    assert_eq!((s.state(), s.started_at()), (SprintState::Active, Some(AT)));
+    let report = json!({"done": ["T-1"], "carried": ["T-2"], "added": [], "to": "Beta"});
+    s.close(AT, report.as_object().unwrap().clone());
+    assert_eq!((s.state(), s.ended_at()), (SprintState::Closed, Some(AT)));
+    assert_eq!(s.carried_to(), Some("Beta"));
+    s.rename_carried_to("Gamma");
+    assert_eq!(s.carried_to(), Some("Gamma"));
+    s.rename("First");
+    assert_eq!(
+        serde_json::to_string(&s).unwrap(),
+        format!(
+            r#"{{"id":"First","goal":"Ship","state":"closed","start":"{AT}","end":"{AT}","report":{{"done":["T-1"],"carried":["T-2"],"added":[],"to":"Gamma"}}}}"#
+        ),
+        "its name stays first"
+    );
+}
+
+#[test]
+fn a_sprint_that_carried_nothing_names_no_sprint_to_rename() {
+    let mut none = sprint(json!({"id": "A", "report": {"done": []}}));
+    none.rename_carried_to("B");
+    assert_eq!(none.carried_to(), None);
+    let mut open = sprint(json!({"id": "A"}));
+    open.rename_carried_to("B");
+    assert_eq!(open.to_value(), json!({"id": "A", "state": "planned"}));
 }
 
 #[test]
@@ -52,8 +104,8 @@ fn its_fields_are_read_and_absent_when_it_has_none() {
             full.goal(),
             full.due(),
             full.release(),
-            full.start(),
-            full.end()
+            full.started_at(),
+            full.ended_at()
         ],
         ["Ship", "2026-12-01", "1.0", "a", "b"].map(Some)
     );
@@ -64,8 +116,8 @@ fn its_fields_are_read_and_absent_when_it_has_none() {
             bare.goal(),
             bare.due(),
             bare.release(),
-            bare.start(),
-            bare.end()
+            bare.started_at(),
+            bare.ended_at()
         ],
         [None; 5]
     );

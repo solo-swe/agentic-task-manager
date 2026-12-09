@@ -53,7 +53,7 @@ fn active_sprint(vocab: &Vocabulary, tasks: &[&Task]) -> Value {
         ("goal", active.goal()),
         ("due", active.due()),
         ("release", active.release()),
-        ("start", active.start()),
+        ("start", active.started_at()),
     ] {
         if let Some(value) = value.filter(|v| !v.is_empty()) {
             sprint.insert(key.into(), json!(value));

@@ -137,8 +137,16 @@ fn editing_a_sprint_changes_removes_or_leaves_each_field() {
     );
     let (sprint, changed) = edit_sprint(&mut p, "a", Some("new"), None, Some("")).unwrap();
     assert_eq!(changed, ["goal", "due"]);
-    assert_eq!(sprint, json!({"id": "A", "goal": "new"}));
-    assert_eq!(document(&p)["meta"]["sprints"][0], sprint);
+    assert_eq!(
+        sprint,
+        json!({"id": "A", "goal": "new", "state": "planned"}),
+        "returned as it is served, its state said"
+    );
+    assert_eq!(
+        document(&p)["meta"]["sprints"][0],
+        json!({"id": "A", "goal": "new"}),
+        "stored as the file had it, but for what changed"
+    );
     let (_, changed) = edit_sprint(&mut p, "A", Some("new"), None, Some("")).unwrap();
     assert!(changed.is_empty(), "the same values change nothing");
     assert_eq!(

@@ -9,6 +9,8 @@ use serde_json::{Map, Value};
 use crate::Task;
 use crate::ids::{KEYS_FORMAT, LEGACY_FORMAT};
 
+mod lists;
+
 const TASKS: &str = "tasks";
 const META: &str = "meta";
 

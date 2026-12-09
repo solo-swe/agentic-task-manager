@@ -138,7 +138,7 @@ fn recent_sprints(vocab: &Vocabulary, tasks: &[&Task], kinds: &[Option<Kind>], n
         .map(|s| sprint_key(s))
         .collect();
     let mut ended: Vec<&Sprint> = with_tasks.iter().copied().filter(|s| closed(s)).collect();
-    let end = |s: &Sprint| s.end().unwrap_or_default().to_string();
+    let end = |s: &Sprint| s.ended_at().unwrap_or_default().to_string();
     // Newest end first; a stable sort, as Python's sorted(reverse=True) keeps equal ones in order
     ended.sort_by_key(|s| std::cmp::Reverse(end(s)));
     let room = RECENT_SPRINTS - chosen.len();

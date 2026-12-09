@@ -3,11 +3,13 @@
 //! backlog. Each write is one store change; a task's sprint changes only through `set_sprint`, which keeps its history.
 
 use atm_common::edits::{set_sprint, touch};
-use atm_common::py::{py_repr, py_str, repr_str};
+use atm_common::py::{py_repr, repr_str};
 use atm_common::sprint_names::generate_sprint_name;
 use atm_common::time::format_iso;
 use atm_common::vocabulary::{MAX_SPRINT_NAME, is_date};
-use atm_common::{Error, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary};
+use atm_common::{
+    Error, Kind, ProjectRecord, Result, Sprint, SprintField, SprintState, Task, Vocabulary,
+};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
@@ -28,17 +30,8 @@ fn not_found(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
 
-fn id_of(value: &Value) -> Option<&str> {
-    value.get("id").and_then(Value::as_str)
-}
-
 fn sprint_id(sprint: &Sprint) -> String {
     sprint.id().to_string()
-}
-
-/// The name of a `meta.sprints` entry as a change holds it, before the vocabulary checks it again.
-fn entry_id(sprint: &Map<String, Value>) -> String {
-    sprint.get("id").map(py_str).unwrap_or_default()
 }
 
 fn is_finished(kind: Option<Kind>) -> bool {
@@ -100,14 +93,8 @@ fn sprint_overview(vocab: &Vocabulary, tasks: &[&Task], include_closed: bool) ->
 }
 
 /// Every sprint name in use: the sprints, and the sprints tasks in either file name or named.
-fn taken_names(document: &ProjectRecord, archived: &[Task]) -> Vec<String> {
-    let mut names: Vec<String> = document
-        .setting("sprints")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|s| id_of(s).map(String::from))
-        .collect();
+fn taken_names(vocab: &Vocabulary, document: &ProjectRecord, archived: &[Task]) -> Vec<String> {
+    let mut names: Vec<String> = vocab.sprints.iter().map(sprint_id).collect();
     for task in document.tasks().iter().chain(archived) {
         names.extend(task.sprint().map(String::from));
         names.extend(
@@ -121,7 +108,7 @@ fn taken_names(document: &ProjectRecord, archived: &[Task]) -> Vec<String> {
 /// `goal`, `release` and `due` on a sprint (`None` leaves one as it is); an empty value removes the field; a release
 /// must be one of `meta.releases` (SR-2.2). Returns the names changed.
 fn apply_fields(
-    sprint: &mut Map<String, Value>,
+    sprint: &mut Sprint,
     vocab: &Vocabulary,
     goal: Option<&str>,
     release: Option<&str>,
@@ -139,15 +126,19 @@ fn apply_fields(
         )));
     }
     let mut changed = Vec::new();
-    for (key, value) in [("goal", goal), ("release", release), ("due", due)] {
+    for (field, value) in [
+        (SprintField::Goal, goal),
+        (SprintField::Release, release),
+        (SprintField::Due, due),
+    ] {
         let Some(value) = value else { continue };
-        if value.is_empty() {
-            if sprint.shift_remove(key).is_some() {
-                changed.push(key.to_string());
-            }
-        } else if sprint.get(key).and_then(Value::as_str) != Some(value) {
-            sprint.insert(key.into(), json!(value));
-            changed.push(key.to_string());
+        let did = if value.is_empty() {
+            sprint.unset(field)
+        } else {
+            sprint.set(field, value)
+        };
+        if did {
+            changed.push(field.name().to_string());
         }
     }
     Ok(changed)
@@ -205,44 +196,31 @@ pub fn backlog_tasks(project: &Project, finished: bool) -> Result<(Vec<Task>, Vo
     Ok((tasks, vocab.clone()))
 }
 
-fn sprints_mut(document: &mut ProjectRecord) -> &mut Vec<Value> {
-    let meta = document.meta_mut();
-    if !meta.get("sprints").is_some_and(Value::is_array) {
-        meta.insert("sprints".into(), json!([]));
-    }
-    meta.get_mut("sprints")
-        .and_then(Value::as_array_mut)
-        .expect("made a list just above")
+/// The place among the project's sprints of the one called `name`, or an error naming the sprints.
+fn sprint_place(vocab: &Vocabulary, name: &str) -> Result<usize> {
+    vocab
+        .sprints
+        .iter()
+        .position(|s| s.is_named(name))
+        .ok_or_else(|| {
+            let ids: Vec<String> = vocab.sprints.iter().map(sprint_id).collect();
+            let known = if ids.is_empty() {
+                "none yet: atm sprint add".to_string()
+            } else {
+                ids.join(", ")
+            };
+            not_found(format!(
+                "no sprint {}; the sprints: {known}",
+                repr_str(name)
+            ))
+        })
 }
 
-/// The position in `meta.sprints` of the sprint called `name`, or an error naming the sprints.
-fn stored_sprint(document: &ProjectRecord, vocab: &Vocabulary, name: &str) -> Result<usize> {
-    let Some(found) = vocab.find_sprint(name) else {
-        let ids: Vec<String> = vocab.sprints.iter().map(sprint_id).collect();
-        let known = if ids.is_empty() {
-            "none yet: atm sprint add".to_string()
-        } else {
-            ids.join(", ")
-        };
-        return Err(not_found(format!(
-            "no sprint {}; the sprints: {known}",
-            repr_str(name)
-        )));
-    };
-    let id = sprint_id(found);
-    document
-        .setting("sprints")
-        .and_then(Value::as_array)
-        .and_then(|list| list.iter().position(|s| id_of(s) == Some(id.as_str())))
-        .ok_or_else(|| not_found(format!("no sprint {}", repr_str(name))))
-}
-
-fn sprint_at(document: &mut ProjectRecord, at: usize) -> &mut Map<String, Value> {
-    let entry = &mut sprints_mut(document)[at];
-    if !entry.is_object() {
-        *entry = json!({});
-    }
-    entry.as_object_mut().expect("made an object just above")
+/// Store the change's sprints, and check the project's settings as they are now.
+fn store_sprints(work: &mut ChangeData, sprints: &[Sprint]) -> Result<()> {
+    work.document.set_sprints(sprints);
+    Vocabulary::of_document(&work.document)?;
+    Ok(())
 }
 
 /// A name for a new sprint: the one given (trimmed), else one generated at `now` ([`new_name`], with `seed`); refused
@@ -311,32 +289,26 @@ pub fn add_sprint(
         let sprint_name = checked_name(
             &vocab,
             name,
-            || taken_names(&work.document, &archived),
+            || taken_names(&vocab, &work.document, &archived),
             now,
             seed.as_deref(),
         )?;
-        let mut sprint = Map::new();
-        sprint.insert("id".into(), json!(sprint_name));
-        sprint.insert("state".into(), json!("planned"));
+        let mut sprint = Sprint::planned(&sprint_name);
         apply_fields(&mut sprint, &vocab, goal, release, due)?;
-        let sprints = sprints_mut(&mut work.document);
+        let mut sprints = vocab.sprints.clone();
         let mut position = sprints.len();
         if let Some(after) = after.filter(|a| !a.is_empty()) {
-            let Some(previous) = vocab.find_sprint(after) else {
+            let Some(previous) = sprints.iter().position(|s| s.is_named(after)) else {
                 return Err(not_found(format!(
                     "no sprint {} to add it after",
                     repr_str(after)
                 )));
             };
-            let previous = sprint_id(previous);
-            position = sprints
-                .iter()
-                .position(|s| id_of(s) == Some(previous.as_str()))
-                .map_or(position, |i| i + 1);
+            position = previous + 1;
         }
-        sprints.insert(position, Value::Object(sprint.clone()));
-        Vocabulary::of_document(&work.document)?;
-        Ok(Value::Object(sprint))
+        sprints.insert(position, sprint.clone());
+        store_sprints(work, &sprints)?;
+        Ok(sprint.to_value())
     })
 }
 
@@ -354,14 +326,13 @@ pub fn edit_sprint(
 ) -> Result<(Value, Vec<String>)> {
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
-        let at = stored_sprint(&work.document, &vocab, name)?;
-        let mut sprint = sprint_at(&mut work.document, at).clone();
-        let changed = apply_fields(&mut sprint, &vocab, goal, release, due)?;
+        let at = sprint_place(&vocab, name)?;
+        let mut sprints = vocab.sprints.clone();
+        let changed = apply_fields(&mut sprints[at], &vocab, goal, release, due)?;
         if !changed.is_empty() {
-            sprint_at(&mut work.document, at).clone_from(&sprint);
-            Vocabulary::of_document(&work.document)?;
+            store_sprints(work, &sprints)?;
         }
-        Ok((Value::Object(sprint), changed))
+        Ok((sprints[at].to_value(), changed))
     })
 }
 
@@ -394,8 +365,9 @@ fn rename_in_task(task: &mut Task, from: &str, to: &str) -> bool {
 pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<SprintRename> {
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
-        let at = stored_sprint(&work.document, &vocab, name)?;
-        let from = entry_id(sprint_at(&mut work.document, at));
+        let at = sprint_place(&vocab, name)?;
+        let mut sprints = vocab.sprints.clone();
+        let from = sprint_id(&sprints[at]);
         let to = atm_common::py::strip(new).to_string();
         if to.is_empty() {
             return Err(invalid("a sprint needs a name"));
@@ -410,7 +382,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
         let archived = work.archive()?.tasks().to_vec();
         // Another sprint's name, or one tasks' histories keep from a sprint deleted since: their records would merge
         let same_sprint = |n: &str| n.to_lowercase() == from.to_lowercase();
-        if let Some(taken) = taken_names(&work.document, &archived)
+        if let Some(taken) = taken_names(&vocab, &work.document, &archived)
             .into_iter()
             .find(|n| n.to_lowercase() == to.to_lowercase() && !same_sprint(n))
         {
@@ -419,7 +391,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
                 repr_str(&taken)
             )));
         }
-        sprint_at(&mut work.document, at).insert("id".into(), json!(to));
+        sprints[at].rename(&to);
         let tasks = work
             .tasks()
             .iter_mut()
@@ -427,17 +399,9 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
             .filter(|changed| *changed)
             .count();
         let mut reports = 0;
-        for sprint in sprints_mut(&mut work.document)
-            .iter_mut()
-            .filter_map(|s| s.get_mut("report"))
-            .filter_map(Value::as_object_mut)
-        {
-            if sprint
-                .get("to")
-                .and_then(Value::as_str)
-                .is_some_and(same_sprint)
-            {
-                sprint.insert("to".into(), json!(to));
+        for sprint in &mut sprints {
+            if sprint.carried_to().is_some_and(same_sprint) {
+                sprint.rename_carried_to(&to);
                 reports += 1;
             }
         }
@@ -448,7 +412,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
             .map(|t| rename_in_task(t, &from, &to))
             .filter(|changed| *changed)
             .count();
-        Vocabulary::of_document(&work.document)?;
+        store_sprints(work, &sprints)?;
         Ok(SprintRename {
             from: from.clone(),
             to: to.clone(),
@@ -467,37 +431,34 @@ pub fn start_sprint(project: &mut Project, name: &str) -> Result<Value> {
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
-        let at = stored_sprint(&work.document, &vocab, name)?;
-        let sprint = sprint_at(&mut work.document, at);
-        let id = json!(entry_id(sprint));
-        match sprint
-            .get("state")
-            .and_then(Value::as_str)
-            .unwrap_or("planned")
-        {
-            "closed" => {
+        let at = sprint_place(&vocab, name)?;
+        let mut sprints = vocab.sprints.clone();
+        let sprint = &mut sprints[at];
+        match sprint.state() {
+            SprintState::Closed => {
                 return Err(invalid(format!(
                     "the sprint {} is closed; closed sprints aren't started again",
-                    py_repr(&id)
+                    repr_str(sprint.id())
                 )));
             }
-            "active" => {
+            SprintState::Active => {
                 return Err(invalid(format!(
                     "the sprint {} is already active",
-                    py_repr(&id)
+                    repr_str(sprint.id())
                 )));
             }
-            _ => {}
+            SprintState::Planned => {}
         }
         if let Some(active) = vocab.active_sprint() {
             return Err(invalid(format!(
                 "the sprint {} is active; close it first (one active sprint at a time)",
-                py_repr(&json!(sprint_id(active)))
+                repr_str(active.id())
             )));
         }
-        sprint.insert("state".into(), json!("active"));
-        sprint.insert("start".into(), json!(stamp));
-        Ok(Value::Object(sprint.clone()))
+        sprint.start(&stamp);
+        let started = sprint.to_value();
+        work.document.set_sprints(&sprints);
+        Ok(started)
     })
 }
 
@@ -519,12 +480,9 @@ fn history_in<'t>(task: &'t Task, id: &str) -> Vec<&'t Map<String, Value>> {
 }
 
 /// Whether the task joined the sprint after it started: its last history entry for it begins after the start (SR-2.5).
-fn added_mid_sprint(task: &Task, sprint: &Map<String, Value>) -> bool {
-    let entries = history_in(task, &entry_id(sprint));
-    let start = sprint
-        .get("start")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty());
+fn added_mid_sprint(task: &Task, sprint: &Sprint) -> bool {
+    let entries = history_in(task, sprint.id());
+    let start = sprint.started_at().filter(|s| !s.is_empty());
     match (entries.last(), start) {
         (Some(last), Some(start)) => last
             .get("from")
@@ -603,10 +561,11 @@ pub fn close_sprint(
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let archived = work.archive()?.tasks().to_vec();
-        let at = stored_sprint(&work.document, &vocab, name)?;
-        let sprint = sprint_at(&mut work.document, at).clone();
-        let id = entry_id(&sprint);
-        if sprint.get("state").and_then(Value::as_str) == Some("closed") {
+        let at = sprint_place(&vocab, name)?;
+        let mut sprints = vocab.sprints.clone();
+        let sprint = sprints[at].clone();
+        let id = sprint_id(&sprint);
+        if sprint.state() == SprintState::Closed {
             return Err(invalid(format!("the sprint {} is already closed", repr_str(&id))));
         }
         let document = &work.document;
@@ -680,15 +639,13 @@ pub fn close_sprint(
             match to {
                 "backlog" => {}
                 "new" => {
-                    let taken = taken_names(document, &archived);
+                    let taken = taken_names(&vocab, document, &archived);
                     let fresh =
                         checked_name(&vocab, new_sprint, || taken, when, seed.as_deref())?;
-                    let mut sprint = Map::new();
-                    sprint.insert("id".into(), json!(fresh));
-                    sprint.insert("state".into(), json!("planned"));
-                    sprints_mut(&mut work.document).insert(at + 1, Value::Object(sprint.clone()));
+                    let new = Sprint::planned(&fresh);
+                    created = Some(new.to_value());
+                    sprints.insert(at + 1, new);
                     target = Some(fresh);
-                    created = Some(Value::Object(sprint));
                 }
                 other => {
                     let to = open_sprint(&vocab, &json!(other))?;
@@ -712,13 +669,10 @@ pub fn close_sprint(
             touch(task, actor.as_deref(), &stamp);
         }
         // The new sprint, if any, came after the closing one: its position didn't change
-        let stored = sprint_at(&mut work.document, at);
-        let was_active = stored.get("state").and_then(Value::as_str) == Some("active");
-        stored.insert("state".into(), json!("closed"));
-        stored.insert("end".into(), json!(stamp));
-        stored.insert("report".into(), Value::Object(report));
-        let closed = Value::Object(stored.clone());
-        Vocabulary::of_document(&work.document)?;
+        let was_active = sprint.state() == SprintState::Active;
+        sprints[at].close(&stamp, report);
+        let closed = sprints[at].to_value();
+        store_sprints(work, &sprints)?;
         Ok(SprintClosure { sprint: closed, created, target, was_active })
     })
 }
@@ -755,10 +709,11 @@ pub fn delete_sprint(
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let archived = work.archive()?.tasks().to_vec();
-        let at = stored_sprint(&work.document, &vocab, name)?;
-        let sprint = sprint_at(&mut work.document, at).clone();
-        let id = entry_id(&sprint);
-        let state = sprint.get("state").and_then(Value::as_str).unwrap_or("planned").to_string();
+        let at = sprint_place(&vocab, name)?;
+        let mut sprints = vocab.sprints.clone();
+        let sprint = sprints[at].clone();
+        let id = sprint_id(&sprint);
+        let state = sprint.state().name().to_string();
         let document = &work.document;
         let kind = |t: &Task| t.kind(&vocab);
         let task = |i: &usize| &document.tasks()[*i];
@@ -816,9 +771,9 @@ pub fn delete_sprint(
         for i in &moving {
             move_task(&mut work.document, *i, target.as_deref(), actor.as_deref(), &stamp, true);
         }
-        sprints_mut(&mut work.document).remove(at);
-        Vocabulary::of_document(&work.document)?;
-        Ok(SprintDeletion { sprint: Value::Object(sprint), state, moved, target })
+        sprints.remove(at);
+        store_sprints(work, &sprints)?;
+        Ok(SprintDeletion { sprint: sprint.to_value(), state, moved, target })
     })
 }
 

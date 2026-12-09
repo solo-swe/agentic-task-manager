@@ -34,7 +34,7 @@ fn history(task: &Task) -> impl DoubleEndedIterator<Item = (String, String)> + '
 
 /// Pulled into the sprint after it started: its entry for the sprint begins after the sprint's start (SR-4.5).
 fn added_mid_sprint(task: &Task, sprint: &Sprint) -> bool {
-    let Some(start) = sprint.start() else {
+    let Some(start) = sprint.started_at() else {
         return false;
     };
     entered(task, sprint.id()).is_some_and(|from| from.as_str() > start)
