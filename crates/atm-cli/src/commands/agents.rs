@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use atm_common::Result;
 use atm_lib::Project;
-use atm_lib::agents::{install_skills, project_folder, skills_status, uninstall_skills};
+use atm_lib::agents::{
+    UserFolders, install_skills, project_folder, skills_status, uninstall_skills,
+};
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
@@ -208,6 +210,7 @@ fn status_lines(h: &Value) -> Vec<String> {
 /// An unknown harness; a folder or file that can't be written or removed.
 pub fn run(command: AgentsCommand, ctx: Context, cwd: &Path) -> Result<u8> {
     let version = atm_common::VERSION;
+    let folders = UserFolders::of_user();
     match command {
         AgentsCommand::Hooks { action } => run_hooks(action, ctx, cwd),
         AgentsCommand::Install {
@@ -216,7 +219,13 @@ pub fn run(command: AgentsCommand, ctx: Context, cwd: &Path) -> Result<u8> {
             copy,
         } => {
             let project = project_dir(&scope, cwd)?;
-            let result = install_skills(harness.as_deref(), project.as_deref(), copy, version)?;
+            let result = install_skills(
+                &folders,
+                harness.as_deref(),
+                project.as_deref(),
+                copy,
+                version,
+            )?;
             if ctx.json {
                 print_json(&json!({"written": result.written, "refused": result.refused}));
             } else {
@@ -254,7 +263,7 @@ pub fn run(command: AgentsCommand, ctx: Context, cwd: &Path) -> Result<u8> {
             Ok(u8::from(!result.refused.is_empty()))
         }
         AgentsCommand::Status { scope } => {
-            let report = skills_status(project_dir(&scope, cwd)?.as_deref(), version);
+            let report = skills_status(&folders, project_dir(&scope, cwd)?.as_deref(), version);
             if ctx.json {
                 print_json(&Value::Array(report));
                 return Ok(0);
@@ -264,8 +273,11 @@ pub fn run(command: AgentsCommand, ctx: Context, cwd: &Path) -> Result<u8> {
             Ok(0)
         }
         AgentsCommand::Uninstall { harness, scope } => {
-            let removed =
-                uninstall_skills(harness.as_deref(), project_dir(&scope, cwd)?.as_deref())?;
+            let removed = uninstall_skills(
+                &folders,
+                harness.as_deref(),
+                project_dir(&scope, cwd)?.as_deref(),
+            )?;
             if ctx.json {
                 print_json(&json!({"removed": removed}));
             } else if removed.is_empty() {

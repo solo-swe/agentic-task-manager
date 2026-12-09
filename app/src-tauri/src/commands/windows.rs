@@ -85,6 +85,7 @@ pub async fn subscribe_working_copy<R: Runtime>(
 #[specta::specta]
 pub async fn agents_status() -> Result<Json, AppError> {
     Ok(Json(json!(atm_lib::agents::skills_status(
+        &atm_lib::agents::UserFolders::of_user(),
         None,
         atm_common::VERSION
     ))))
@@ -99,8 +100,13 @@ pub async fn agents_status() -> Result<Json, AppError> {
 #[tauri::command]
 #[specta::specta]
 pub async fn connect_agents(harness: String) -> Result<Json, AppError> {
-    let installed =
-        atm_lib::agents::install_skills(Some(&harness), None, false, atm_common::VERSION)?;
+    let installed = atm_lib::agents::install_skills(
+        &atm_lib::agents::UserFolders::of_user(),
+        Some(&harness),
+        None,
+        false,
+        atm_common::VERSION,
+    )?;
     Ok(Json(
         json!({"written": installed.written, "refused": installed.refused}),
     ))
