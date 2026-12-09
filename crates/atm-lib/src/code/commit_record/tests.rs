@@ -1,0 +1,111 @@
+//! Recording a commit that exists (ATM-918), on a mock repository and the in-memory store: which commits can be
+//! recorded, and the hint when one's message names the task by none of its names.
+
+use atm_common::Error;
+use serde_json::{Value, json};
+
+use super::super::test_support::{FakeRepository, SHA, project, stored};
+use super::{mentions, record_commit};
+use crate::project::Project;
+
+fn plain() -> Project {
+    project(
+        json!({}),
+        json!([{"id": "T-1", "name": "Fix it", "type": "bugfix", "status": "in_progress"}]),
+        json!([]),
+        json!({}),
+        "claude:me",
+    )
+}
+
+/// The hint recording a commit with `message` gives
+fn hint_for(p: &mut Project, task: &str, message: &str) -> Value {
+    let vcs = FakeRepository::with_commit("abc1234", message, true);
+    record_commit(p, Some(&vcs.handle()), task, "abc1234").unwrap()["hint"].clone()
+}
+
+#[test]
+fn a_task_id_is_mentioned_only_as_a_whole_word() {
+    assert!(mentions("feat(T-1): x", "T-1"));
+    assert!(mentions("T-1", "T-1"));
+    assert!(mentions("see T-3 and T-1.", "T-1"));
+    for inside in ["feat(T-12): x", "xT-1", "T-1_b", "AT-1", "T-1-2"] {
+        assert!(!mentions(inside, "T-1"), "{inside}");
+    }
+}
+
+#[test]
+fn a_commit_on_the_branch_is_recorded_with_its_summary() {
+    let mut p = plain();
+    let named = FakeRepository::with_commit("abc1234", "fix(T-1): the fix\n\nbody", true);
+    let recorded = record_commit(&mut p, Some(&named.handle()), "T-1", "abc1234").unwrap();
+    assert_eq!(
+        recorded,
+        json!({"task": "T-1", "commit": SHA, "recorded": true, "summary": "fix(T-1): the fix", "hint": null})
+    );
+    assert_eq!(stored(&p, "T-1")["commit"], json!(SHA));
+}
+
+#[test]
+fn a_commit_whose_message_names_another_task_is_recorded_with_a_hint() {
+    let mut p = plain();
+    assert_eq!(
+        hint_for(&mut p, "T-1", "fix(T-12): another"),
+        json!("its message doesn't mention T-1: is it the task's commit?")
+    );
+}
+
+#[test]
+fn with_task_keys_the_key_an_earlier_prefixs_key_or_an_alias_names_the_task() {
+    let uuid = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+    let mut p = project(
+        json!({"format": 2, "key": "ATM", "key_history": ["OLD"]}),
+        json!([{"id": uuid, "number": 7, "name": "Keyed", "type": "feature", "status": "in_progress", "aliases": ["ATM-3"]}]),
+        json!([]),
+        json!({}),
+        "claude:me",
+    );
+    for message in [
+        "feat(ATM-7): x",
+        "feat(OLD-7): x",
+        "feat(ATM-3): x",
+        &format!("x ({uuid})"),
+    ] {
+        assert_eq!(hint_for(&mut p, uuid, message), Value::Null, "{message}");
+    }
+    // Named by none: the hint shows its key
+    assert_eq!(
+        hint_for(&mut p, uuid, "feat(ATM-8): x"),
+        json!("its message doesn't mention ATM-7: is it the task's commit?")
+    );
+}
+
+#[test]
+fn a_commit_is_recorded_only_when_it_is_one_on_the_current_branch() {
+    let mut p = plain();
+    let off_branch = FakeRepository::with_commit("abc1234", "fix(T-1)", false);
+    let refused = |vcs: &FakeRepository, rev: &str, p: &mut Project| {
+        record_commit(p, Some(&vcs.handle()), "T-1", rev).unwrap_err()
+    };
+    let option = refused(&off_branch, "--all", &mut p);
+    assert!(matches!(option, Error::Invalid(_)));
+    assert_eq!(
+        option.to_string(),
+        "--record takes a revision, not an option: '--all'"
+    );
+    assert_eq!(
+        refused(&off_branch, "nope", &mut p).to_string(),
+        "no commit nope in this repository"
+    );
+    assert_eq!(
+        refused(&off_branch, "abc1234", &mut p).to_string(),
+        "0123456 is not on the current branch (an ancestor of HEAD)"
+    );
+    assert_eq!(
+        record_commit(&mut p, None, "T-1", "abc1234")
+            .unwrap_err()
+            .to_string(),
+        "atm vcs commit needs a git repository"
+    );
+    assert_eq!(stored(&p, "T-1").get("commit"), None);
+}

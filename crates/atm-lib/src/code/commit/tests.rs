@@ -1,0 +1,235 @@
+//! Committing a task's files (ATM-918), on a mock repository and the in-memory store: what goes in a commit, its
+//! message, what is refused, and another agent's files kept out. Through git, the CLI suite.
+
+use atm_common::TASK_DIR;
+use atm_vcs::Vcs;
+use serde_json::{Value, json};
+
+use super::super::test_support::{FakeRepository, NOW, project, stored};
+use super::{commit_message, commit_task, folder_changes};
+use crate::project::Project;
+
+/// T-1 in progress, T-2 another agent's (its files a folder), T-0 archived; `meta` and `claims` as given
+fn with(meta: Value, claims: Value, actor: &str) -> Project {
+    project(
+        meta,
+        json!([
+            {"id": "T-1", "name": "Fix it", "type": "bugfix", "status": "in_progress"},
+            {"id": "T-2", "name": "Other", "status": "in_progress", "files": ["src/shared/"]}
+        ]),
+        json!([{"id": "T-0", "status": "done"}]),
+        claims,
+        actor,
+    )
+}
+
+fn plain() -> Project {
+    with(json!({}), json!({}), "claude:me")
+}
+
+#[test]
+fn trailers_are_removed_or_added_by_the_workflow() {
+    let text = "feat: x\n\nCo-Authored-By: A <a@x>\nco-authored-by: B <b@x>\n";
+    assert_eq!(commit_message(text, Some(&json!("forbid"))), "feat: x");
+    let rule = json!({"require": ["Signed-off-by: me"]});
+    assert_eq!(
+        commit_message("feat: x", Some(&rule)),
+        "feat: x\n\nSigned-off-by: me"
+    );
+    // A line already there isn't added again
+    assert_eq!(
+        commit_message("feat: x\n\nSigned-off-by: me", Some(&rule)),
+        "feat: x\n\nSigned-off-by: me"
+    );
+    // No rule, or one atm doesn't know: the text as it is
+    for rule in [None, Some(json!("allow")), Some(json!(3))] {
+        assert_eq!(commit_message(text, rule.as_ref()), text);
+    }
+}
+
+#[test]
+fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it() {
+    let mut p = plain();
+    let (inbox, archive) = (
+        format!("{TASK_DIR}/inbox.json"),
+        format!("{TASK_DIR}/inbox-archive.json"),
+    );
+    let vcs = FakeRepository {
+        tracked: vec![inbox.clone()],
+        present: vec![archive.clone()],
+        ..FakeRepository::default()
+    };
+    let made = commit_task(
+        &mut p,
+        Some(&vcs.handle()),
+        "T-1",
+        &["src/a.rs".into()],
+        None,
+    )
+    .unwrap();
+    let (files, message) = vcs.committed()[0].clone();
+    assert_eq!(
+        files,
+        [
+            "src/a.rs".to_string(),
+            format!("{TASK_DIR}/tasks.json"),
+            inbox,
+            archive
+        ]
+    );
+    assert_eq!(message, "feat(T-1): Fix it");
+    assert_eq!(
+        made,
+        json!({"task": "T-1", "commit": made["commit"], "message": "feat(T-1): Fix it", "files": files})
+    );
+    // Recorded on the task, as the project's actor, at its clock's time
+    let task = stored(&p, "T-1");
+    assert_eq!(task["commit"], made["commit"]);
+    assert_eq!(task["updated_at"], json!(NOW));
+}
+
+#[test]
+fn the_task_file_named_among_the_files_goes_in_once() {
+    let mut p = plain();
+    let vcs = FakeRepository::default();
+    let task_file = format!("{TASK_DIR}/tasks.json");
+    commit_task(
+        &mut p,
+        Some(&vcs.handle()),
+        "T-1",
+        std::slice::from_ref(&task_file),
+        None,
+    )
+    .unwrap();
+    assert_eq!(vcs.committed()[0].0, [task_file]);
+}
+
+#[test]
+fn the_workflows_template_and_trailer_rule_make_the_message() {
+    let meta = json!({"workflow": {"type": "direct", "commit_template": "{type}({id}): {name}\n\nCo-Authored-By: x", "trailers": "forbid"}});
+    let mut p = with(meta, json!({}), "claude:me");
+    let vcs = FakeRepository::default();
+    commit_task(&mut p, Some(&vcs.handle()), "T-1", &["a".into()], None).unwrap();
+    assert_eq!(vcs.committed()[0].1, "bugfix(T-1): Fix it");
+    // A message given replaces the template, its fields filled the same way
+    commit_task(
+        &mut p,
+        Some(&vcs.handle()),
+        "T-1",
+        &["a".into()],
+        Some("{name} ({uuid})"),
+    )
+    .unwrap();
+    assert_eq!(vcs.committed()[1].1, "Fix it (T-1)");
+}
+
+#[test]
+fn with_task_keys_the_id_in_a_message_is_the_tasks_key() {
+    let mut p = project(
+        json!({"format": 2, "key": "ATM"}),
+        json!([{"id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", "number": 7, "name": "Keyed", "type": "feature", "status": "in_progress"}]),
+        json!([]),
+        json!({}),
+        "claude:me",
+    );
+    let vcs = FakeRepository::default();
+    commit_task(
+        &mut p,
+        Some(&vcs.handle()),
+        "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+        &["a".into()],
+        Some("{id} {uuid}"),
+    )
+    .unwrap();
+    assert_eq!(
+        vcs.committed()[0].1,
+        "ATM-7 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+    );
+}
+
+#[test]
+fn a_commit_is_refused_without_git_files_a_live_task_or_a_message() {
+    let vcs = FakeRepository::default();
+    let outside = FakeRepository {
+        not_a_repository: true,
+        ..FakeRepository::default()
+    };
+    let refused = |p: &mut Project, vcs: Option<&Vcs>, id: &str, files: &[String], message| {
+        commit_task(p, vcs, id, files, message)
+            .unwrap_err()
+            .to_string()
+    };
+    let mut p = plain();
+    let a = ["a".to_string()];
+    assert_eq!(
+        refused(&mut p, None, "T-1", &a, None),
+        "atm vcs commit needs a git repository"
+    );
+    assert_eq!(
+        refused(&mut p, Some(&outside.handle()), "T-1", &a, None),
+        "atm vcs commit needs a git repository"
+    );
+    assert!(
+        refused(&mut p, Some(&vcs.handle()), "T-1", &[], None)
+            .starts_with("atm vcs commit needs --file")
+    );
+    assert!(refused(&mut p, Some(&vcs.handle()), "T-9", &a, None).contains("T-9"));
+    assert!(refused(&mut p, Some(&vcs.handle()), "T-0", &a, None).contains("archived"));
+    assert_eq!(
+        refused(&mut p, Some(&vcs.handle()), "T-1", &a, Some("  ")),
+        "the commit message is empty"
+    );
+    assert!(
+        refused(&mut p, Some(&vcs.handle()), "T-1", &["../x".into()], None).contains("outside")
+    );
+    assert!(vcs.committed().is_empty(), "nothing committed");
+    // What git refuses, and the task left as it was
+    let hooked = FakeRepository {
+        refuse_commit: Some("the pre-commit hook said no".into()),
+        ..FakeRepository::default()
+    };
+    assert_eq!(
+        refused(&mut p, Some(&hooked.handle()), "T-1", &a, None),
+        "the pre-commit hook said no"
+    );
+    assert_eq!(stored(&p, "T-1").get("commit"), None);
+}
+
+#[test]
+fn a_folder_with_a_file_another_agents_claimed_task_lists_is_refused() {
+    let claims = json!({"T-2": {"task": "T-2", "agent": "claude:other", "lease_expires_at": "2099-01-01T00:00:00Z"}});
+    let vcs = FakeRepository {
+        changed: vec!["src/mine.rs".into(), "src/shared/x.rs".into()],
+        ..FakeRepository::default()
+    };
+    let changes = |p: &Project, vcs: &FakeRepository, task: &str| {
+        folder_changes(
+            p,
+            Some(&vcs.handle()),
+            task,
+            &["src".into()],
+            std::path::Path::new("."),
+        )
+    };
+    let p = with(json!({}), claims.clone(), "claude:me");
+    assert_eq!(
+        changes(&p, &vcs, "T-1").unwrap_err().to_string(),
+        "--dir would commit src/shared/x.rs, which T-2 lists (src/shared/), claimed by claude:other: name your own files with --file"
+    );
+    // Its own claim, the claimed task's own commit, and a folder holding none of its files: taken
+    let mine = with(json!({}), claims.clone(), "claude:other");
+    assert!(changes(&mine, &vcs, "T-1").is_ok());
+    assert!(changes(&p, &vcs, "T-2").is_ok());
+    let elsewhere = FakeRepository {
+        changed: vec!["src/shared.rs".into()],
+        ..FakeRepository::default()
+    };
+    assert_eq!(changes(&p, &elsewhere, "T-1").unwrap(), ["src/shared.rs"]);
+    // Without git, nothing is looked at
+    assert_eq!(
+        folder_changes(&p, None, "T-1", &[], std::path::Path::new("."))
+            .unwrap_err()
+            .to_string(),
+        "atm vcs commit needs a git repository"
+    );
+}
