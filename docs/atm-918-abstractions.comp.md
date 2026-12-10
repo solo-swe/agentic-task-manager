@@ -73,8 +73,7 @@ flowchart TB
     ApiSource["atm-api Source traits: typed returns, no JSON left (documents, inbox, its changes last)"]:::done
     AppWorkspaces["the app takes Workspaces"]:::done
     Folder["WorkingFolder (atm-cli): the folder a command runs in, its project opened once when asked, who runs it; output read by the test"]:::done
-    CliDone["on MemoryStore, tested: label, release, component, sprint, project, task, claim, loop, vcs, db, doctor, inbox, agents --project"]:::done
-    CliTodo["on MemoryStore, still to do: review (its store in memory)"]:::doing
+    CliDone["on MemoryStore, tested: label, release, component, sprint, project, task, claim, loop, vcs, db, doctor, inbox, agents --project, review (its store in memory: ReviewMemoryStore)"]:::done
     CliProcess["kept on the process's folder: completion, the auto heartbeat and the watch reminder, the claim watcher, service, init, the merge driver"]:::kept
     Foreign["the registry looked up in the project's state folder (other_projects, registered_project, the key warning); the default base asked of its version control"]:::done
   end
@@ -91,19 +90,21 @@ flowchart TB
 
 ## Where the work is
 
-- **Doing:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
+- **Done last:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a
   project on atm-lib's `MemoryStore` (the `memory` feature, a dev-dependency only, so the CLI's own code still can't
   reach a store) and read what the command printed (`output::out`, `output::err`). Done: `atm label`, `release`,
-  `component`, `sprint`, `project`, `task`, `claim`, `loop`, `vcs`, `db`, `doctor`, `inbox` and `agents` (with
-  `--project`, in a folder of the test's own; the user's folders are atm-lib's to test, on folders of their own).
+  `component`, `sprint`, `project`, `task`, `claim`, `loop`, `vcs`, `db`, `doctor`, `inbox`, `agents` (with
+  `--project`, in a folder of the test's own; the user's folders are atm-lib's to test, on folders of their own) and
+  `review` (its reviews in atm-review's store in memory, which the `memory` feature also re-exports, its drafts in a
+  state folder of the test's own; what makes a round reads git, so the CLI suite has `create`, `live` and `round`).
   What runs around a command rather than in it stays on the process's folder: shell completion, the claims renewed and
   the watch reminder after each command (atm-lib's rules, tested there), the claim watcher, the service, `atm init`
   and git's merge driver. On the way: the other projects are looked up in the project's state folder, not the
   process's, and the remote's default branch is asked of the project's version control, so a unit test reads neither
   the user's workspaces nor git.
-- **Done last:** the agents' record (`SkillRecord` of `RecordedSkill`s, read by its fields, each entry kept whole when
+- **Done before:** the agents' record (`SkillRecord` of `RecordedSkill`s, read by its fields, each entry kept whole when
   written again). Step 6 is done. Before it, what atm shows of a stored text field reads it as a text, a value of another type as missing (the
   decision taken on real cases: a label falls back to the ID in words, a status to none, a person to nobody named;
   `atm doctor` names the file's problem); a task's problems are atm-db's texts. Before it, a task's lists are edited by `Task` (`edit_list` for `atm task edit`, `add_to` and `remove_from` for
@@ -123,5 +124,6 @@ flowchart TB
   listeners tell (`ReviewEvent`) and the hook's answer (`HookAnswer`), the
   review pages (`ReviewList`, `ReviewPage`), a folder added to a workspace, the task snapshot, the workspaces and
   the registry.
-- **Next:** `atm review`, on a review store in memory (`Project::with_reviews`).
+- **Next:** the store's `document()` renamed `record()` (it is the task file's `ProjectRecord`; a Markdown document
+  keeps its name).
 - **Then:** the rename, the docs, coverage and the review.

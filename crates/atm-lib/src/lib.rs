@@ -57,3 +57,7 @@ pub use workspaces::{Workspace, Workspaces};
 /// A project's task data in memory: a front end's unit tests run its commands on a [`Project::with_store`] of it.
 #[cfg(feature = "memory")]
 pub use atm_db::MemoryStore;
+
+/// A project's reviews in memory: given to a front end's test project with [`Project::with_reviews`].
+#[cfg(feature = "memory")]
+pub use atm_review::memory::MemoryStore as ReviewMemoryStore;

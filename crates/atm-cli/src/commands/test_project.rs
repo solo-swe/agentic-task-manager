@@ -203,6 +203,22 @@ impl TestDir {
     pub fn folder(&self, list: Value) -> WorkingFolder<'_> {
         WorkingFolder::with(&self.0, project(list))
     }
+
+    /// The folder as a command's, its project holding `list` and keeping its reviews in memory, its state folder (a
+    /// person's drafts, where an agent's review inbox is read to) in this one.
+    pub fn review_folder(&self, list: Value) -> WorkingFolder<'_> {
+        let state = self.0.join("state");
+        let reviews: atm_lib::project::GivenReviews = Arc::new(std::sync::Mutex::new(
+            atm_lib::ReviewMemoryStore::new().with_clock(Arc::new(FixedClock::at_iso(NOW))),
+        ));
+        let project = project(list)
+            .with_environment(Arc::new(FakeEnvironment::of(&[(
+                "ATM_STATE_DIR",
+                &state.to_string_lossy(),
+            )])))
+            .with_reviews(reviews);
+        WorkingFolder::with(&self.0, project)
+    }
 }
 
 impl Drop for TestDir {

@@ -3,8 +3,8 @@
 use clap::Subcommand;
 
 use super::{
-    Actor, Change, Context, NewReview, Path, Result, ReviewStore, Status, Value, json, new_round,
-    opened, print_json, reference, reviews, summary_line,
+    Actor, Change, Context, NewReview, Result, ReviewStore, Status, Value, WorkingFolder, json,
+    new_round, print_json, reference, reviews, summary_line,
 };
 
 /// The commands that open a review and add to it (in `atm review`'s list, ATM-711).
@@ -80,12 +80,13 @@ pub enum OpenCommand {
     },
 }
 
-/// Run a command that opens a review or adds to it, in `cwd`.
+/// Run a command that opens a review or adds to it, in `folder`.
 ///
 /// # Errors
 /// What the review's rules or atm-lib refuse, and a project or review that can't be read.
 #[allow(clippy::too_many_lines)] // reason: one arm per command
-pub(super) fn run(command: OpenCommand, ctx: Context, cwd: &Path) -> Result<u8> {
+pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
+    let cwd = folder.path();
     match command {
         OpenCommand::Create {
             title,
@@ -96,12 +97,12 @@ pub(super) fn run(command: OpenCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             draft,
             agent,
         } => {
-            let mut project = opened(cwd, agent.as_deref())?;
+            let project = folder.project_as(agent.as_deref())?;
             let summary = match summary_file {
                 Some(file) => crate::option_file::read_option_file(cwd, "summary-file", &file)?,
                 None => String::new(),
             };
-            let first = new_round(&project, change, cwd, None, &[])?;
+            let first = new_round(project, change, cwd, None, &[])?;
             if ctx.dry_run {
                 println!(
                     "[dry-run] would open a review “{title}” of {} file(s)",
@@ -111,7 +112,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             }
             let author = project.review_actor();
             let header = reviews::create(
-                &mut project,
+                project,
                 NewReview {
                     title,
                     summary,
@@ -139,20 +140,20 @@ pub(super) fn run(command: OpenCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             reviewers,
             agent,
         } => {
-            let mut project = opened(cwd, agent.as_deref())?;
+            let project = folder.project_as(agent.as_deref())?;
             let change = Change {
                 uncommitted: true,
                 base,
                 ..Change::default()
             };
-            let first = new_round(&project, change, cwd, None, &[])?;
+            let first = new_round(project, change, cwd, None, &[])?;
             if ctx.dry_run {
                 println!("[dry-run] would open a live review “{title}”");
                 return Ok(0);
             }
             let author = project.review_actor();
             let header = reviews::create(
-                &mut project,
+                project,
                 NewReview {
                     title,
                     summary: String::new(),
@@ -176,8 +177,8 @@ pub(super) fn run(command: OpenCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             summary_file,
             agent,
         } => {
-            let mut project = opened(cwd, agent.as_deref())?;
-            let store = reviews::store(&project)?;
+            let project = folder.project_as(agent.as_deref())?;
+            let store = reviews::store(project)?;
             let found = store.get_review(&reference(&review))?;
             let last = found.rounds.last();
             let files: Vec<String> = last
@@ -187,7 +188,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             let summary = summary_file
                 .map(|file| crate::option_file::read_option_file(cwd, "summary-file", &file))
                 .transpose()?;
-            let round = new_round(&project, change, cwd, last, &files)?;
+            let round = new_round(project, change, cwd, last, &files)?;
             if ctx.dry_run {
                 let with = if summary.is_some() {
                     ", with a new summary"
@@ -200,10 +201,10 @@ pub(super) fn run(command: OpenCommand, ctx: Context, cwd: &Path) -> Result<u8> 
                 );
                 return Ok(0);
             }
-            let added = reviews::add_round(&mut project, &found.header.reference, round)?;
+            let added = reviews::add_round(project, &found.header.reference, round)?;
             let number = added.number;
             if let Some(summary) = summary {
-                reviews::edit_summary(&mut project, &found.header.reference, summary.trim_end())?;
+                reviews::edit_summary(project, &found.header.reference, summary.trim_end())?;
             }
             if ctx.json {
                 print_json(
@@ -223,12 +224,12 @@ pub(super) fn run(command: OpenCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             remove,
             agent,
         } => {
-            let mut project = opened(cwd, agent.as_deref())?;
+            let project = folder.project_as(agent.as_deref())?;
             if ctx.dry_run {
                 println!("[dry-run] would change {review}'s tasks");
                 return Ok(0);
             }
-            let header = reviews::set_tasks(&mut project, &reference(&review), &add, &remove)?;
+            let header = reviews::set_tasks(project, &reference(&review), &add, &remove)?;
             if ctx.json {
                 print_json(&as_json!(&header));
             } else {

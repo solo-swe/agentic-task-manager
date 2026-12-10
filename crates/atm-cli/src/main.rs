@@ -445,7 +445,7 @@ fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
         Command::Inbox(command) => commands::inbox::run(command, ctx, folder).map(|()| 0),
         Command::Loop(command) => commands::loop_::run(command, ctx, folder),
         Command::Claim(command) => commands::claim::run(command, ctx, folder).map(|()| 0),
-        Command::Review(command) => commands::review::run(command, ctx, &cwd),
+        Command::Review(command) => commands::review::run(command, ctx, folder),
         Command::Vcs(command) => commands::vcs::run(command, ctx, folder).map(|()| 0),
         Command::Db(command) => commands::db::run(command, ctx, folder),
         Command::Doctor { files } => commands::maintenance::doctor(files, ctx, folder),

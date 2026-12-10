@@ -3,7 +3,7 @@
 use clap::Subcommand;
 
 use super::{
-    Context, Error, Path, Result, Value, json, opened, print_json, reference, summary_line,
+    Context, Error, Path, Result, Value, WorkingFolder, json, print_json, reference, summary_line,
 };
 
 /// The commands that listen to the reviews (in `atm review`'s list, ATM-711).
@@ -56,12 +56,12 @@ pub enum ListenCommand {
     },
 }
 
-/// Run a command that listens to the reviews, in `cwd`.
+/// Run a command that listens to the reviews, in `folder`; Claude Code's hook in the folder its input names.
 ///
 /// # Errors
 /// What the review's rules or atm-lib refuse, and a project or review that can't be read.
 #[allow(clippy::too_many_lines)] // reason: one arm per command
-pub(super) fn run(command: ListenCommand, ctx: Context, cwd: &Path) -> Result<u8> {
+pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     match command {
         ListenCommand::Wait {
             review,
@@ -69,7 +69,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, cwd: &Path) -> Result<u8
             timeout,
             agent,
         } => {
-            let project = opened(cwd, agent.as_deref())?;
+            let project = folder.project_as(agent.as_deref())?;
             let me = project.review_actor();
             let until = if until == "decision" {
                 atm_lib::review_listen::WaitFor::Decision
@@ -77,7 +77,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, cwd: &Path) -> Result<u8
                 atm_lib::review_listen::WaitFor::Submitted
             };
             let waited = atm_lib::review_listen::wait(
-                &project,
+                project,
                 &reference(&review),
                 until,
                 duration_of(&timeout)?,
@@ -107,7 +107,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, cwd: &Path) -> Result<u8
             since,
             agent,
         } => {
-            let project = opened(cwd, agent.as_deref())?;
+            let project = folder.project_as(agent.as_deref())?;
             let me = project.review_actor();
             let mut ready = || eprintln!("Watching the reviews for {me}'s work.");
             let mut emit = |heard: atm_lib::review_listen::ReviewEvent| {
@@ -119,7 +119,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, cwd: &Path) -> Result<u8
                 }
             };
             let told = atm_lib::review_listen::watch(
-                &project,
+                project,
                 &me,
                 duration_of(&timeout)?,
                 &atm_lib::review_listen::WatchOptions { once, since },
@@ -133,15 +133,15 @@ pub(super) fn run(command: ListenCommand, ctx: Context, cwd: &Path) -> Result<u8
             peek: _,
             hook: true,
             agent,
-        } => Ok(hook_inbox(cwd, agent.as_deref())),
+        } => Ok(hook_inbox(folder.path(), agent.as_deref())),
         ListenCommand::Inbox {
             peek,
             hook: false,
             agent,
         } => {
-            let project = opened(cwd, agent.as_deref())?;
+            let project = folder.project_as(agent.as_deref())?;
             let me = project.review_actor();
-            let unread = atm_lib::review_listen::inbox(&project, &me, !peek)?;
+            let unread = atm_lib::review_listen::inbox(project, &me, !peek)?;
             if ctx.json {
                 for event in &unread {
                     // One object a line, as the watch prints them (I30)

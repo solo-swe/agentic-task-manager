@@ -3,9 +3,9 @@
 use clap::Subcommand;
 
 use super::{
-    CommentFilter, CommentsFile, Context, Error, FileStore, Path, Result, ReviewFilter, ReviewRef,
-    ReviewStore, RoundKind, Value, comments_md, json, opened, print_json, reference, reviews,
-    rounds, status_of, summary_line, vcs_of,
+    CommentFilter, CommentsFile, Context, Error, FileStore, Result, ReviewFilter, ReviewRef,
+    ReviewStore, RoundKind, Value, WorkingFolder, comments_md, json, print_json, reference,
+    reviews, rounds, status_of, summary_line, vcs_of,
 };
 
 /// The commands that read the reviews (in `atm review`'s list, ATM-711).
@@ -49,12 +49,12 @@ pub enum ReadCommand {
     },
 }
 
-/// Run a command that reads the reviews, in `cwd`.
+/// Run a command that reads the reviews, in `folder`.
 ///
 /// # Errors
 /// What the review's rules or atm-lib refuse, and a project or review that can't be read.
 #[allow(clippy::too_many_lines)] // reason: one arm per command
-pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> {
+pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     match command {
         ReadCommand::List {
             statuses,
@@ -62,7 +62,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             mine,
             search,
         } => {
-            let project = opened(cwd, None)?;
+            let project = folder.project_as(None)?;
             let me = project.review_actor();
             let filter = ReviewFilter {
                 statuses: statuses
@@ -70,12 +70,12 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
                     .map(|s| status_of(s))
                     .collect::<Result<Vec<_>>>()?
                     .concat(),
-                task: task.map(|t| reviews::task_reference(&project, &t)),
+                task: task.map(|t| reviews::task_reference(project, &t)),
             };
             let root = project
                 .root()
                 .ok_or_else(|| Error::failed("no project here"))?;
-            let store = reviews::store(&project)?;
+            let store = reviews::store(project)?;
             let words: Vec<String> = search
                 .as_deref()
                 .unwrap_or_default()
@@ -83,7 +83,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
                 .map(str::to_lowercase)
                 .collect();
             let mut found = Vec::new();
-            for f in reviews::list_naming(&project, root, &filter)? {
+            for f in reviews::list_naming(project, root, &filter)? {
                 if mine
                     && f.header.author.as_ref() != Some(&me)
                     && !f.header.reviewers.contains(&me)
@@ -149,13 +149,13 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             round,
             against,
         } => {
-            let project = opened(cwd, None)?;
-            let store = reviews::store(&project)?;
+            let project = folder.project_as(None)?;
+            let store = reviews::store(project)?;
             let found = store.get_review(&reference(&review))?;
             if let Some(round) = round {
                 // The same views as the page's (ATM-725): the whole change from the review's base, or since round M
                 let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
-                let view = rounds::between(&vcs_of(&project)?, &store, &found, since, round)?;
+                let view = rounds::between(&vcs_of(project)?, &store, &found, since, round)?;
                 let patch = view.diff.patch;
                 if ctx.json {
                     print_json(
@@ -231,8 +231,8 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             println!("  {} chain(s), {open} open", found.chains.len());
         }
         ReadCommand::Comments { review, open } => {
-            let project = opened(cwd, None)?;
-            let store = reviews::store(&project)?;
+            let project = folder.project_as(None)?;
+            let store = reviews::store(project)?;
             let found = store.get_review(&reference(&review))?;
             let chains =
                 store.list_comments(&found.header.id, &CommentFilter { open_only: open })?;

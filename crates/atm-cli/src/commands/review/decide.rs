@@ -3,8 +3,8 @@
 use clap::Subcommand;
 
 use super::{
-    Body, Context, Error, Path, Result, ReviewStore, Value, opened, print_json, reference, reviews,
-    summary_line, text_of,
+    Body, Context, Error, Result, ReviewStore, Value, WorkingFolder, print_json, reference,
+    reviews, summary_line, text_of,
 };
 
 /// The commands that decide a review (in `atm review`'s list, ATM-711).
@@ -49,11 +49,12 @@ pub enum DecideCommand {
     },
 }
 
-/// Run a command that decides a review, in `cwd`.
+/// Run a command that decides a review, in `folder`.
 ///
 /// # Errors
 /// What the review's rules or atm-lib refuse, and a project or review that can't be read.
-pub(super) fn run(command: DecideCommand, ctx: Context, cwd: &Path) -> Result<u8> {
+pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
+    let cwd = folder.path();
     match command {
         DecideCommand::Submit {
             review,
@@ -75,20 +76,20 @@ pub(super) fn run(command: DecideCommand, ctx: Context, cwd: &Path) -> Result<u8
                     ));
                 }
             };
-            let mut project = opened(cwd, agent.as_deref())?;
+            let project = folder.project_as(agent.as_deref())?;
             let text = if body.body.is_some() || body.body_file.is_some() {
                 Some(text_of(body, cwd)?)
             } else {
                 None
             };
             // The review is found first, so a dry run refuses an unknown one as the real run does (audit C17)
-            reviews::store(&project)?.get_review(&reference(&review))?;
+            reviews::store(project)?.get_review(&reference(&review))?;
             if ctx.dry(&format!("submit on {review}")) {
                 return Ok(0);
             }
             // With the person's drafts on it (ATM-612): `--comment` without a text only sends them
             let header = atm_lib::review_requests::submit_decision(
-                &mut project,
+                project,
                 &reference(&review),
                 &Decision {
                     decision,
@@ -108,13 +109,13 @@ pub(super) fn run(command: DecideCommand, ctx: Context, cwd: &Path) -> Result<u8
             reject_tasks,
             agent,
         } => {
-            let mut project = opened(cwd, agent.as_deref())?;
-            reviews::store(&project)?.get_review(&reference(&review))?;
+            let project = folder.project_as(agent.as_deref())?;
+            reviews::store(project)?.get_review(&reference(&review))?;
             if ctx.dry(&format!("close {review}")) {
                 return Ok(0);
             }
-            reviews::close(&mut project, &reference(&review), &reason, reject_tasks)?;
-            let header = reviews::store(&project)?
+            reviews::close(project, &reference(&review), &reason, reject_tasks)?;
+            let header = reviews::store(project)?
                 .get_review(&reference(&review))?
                 .header;
             if ctx.json {

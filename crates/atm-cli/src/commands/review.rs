@@ -6,7 +6,6 @@ use std::path::Path;
 
 use atm_common::{Error, Result};
 use atm_lib::Project;
-use atm_lib::actor::agent_identity;
 use atm_lib::reviews::comments_md::{self, CommentsFile};
 use atm_lib::reviews::{
     self, Actor, CommentFilter, CommentId, FileStore, NewReview, NewRound, ReviewFilter,
@@ -16,7 +15,7 @@ use atm_lib::reviews::{
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// What a round is made of: a commit range, the working tree against a commit, or files as they are.
 #[derive(Debug, Args, Default)]
@@ -65,10 +64,6 @@ pub enum ReviewCommand {
     // wait, watch, inbox
     #[command(flatten)]
     Listen(listen::ListenCommand),
-}
-
-fn opened(cwd: &Path, agent: Option<&str>) -> Result<Project> {
-    Ok(Project::open(cwd)?.with_actor(Some(agent_identity(agent, cwd))))
 }
 
 fn text_of(body: Body, cwd: &Path) -> Result<String> {
@@ -195,17 +190,17 @@ fn status_of(name: &str) -> Result<Vec<Status>> {
     })
 }
 
-/// Run a review command in `cwd`.
+/// Run a review command in `folder`.
 ///
 /// # Errors
 /// What the review's rules or atm-lib refuse, and a project or review that can't be read.
-pub fn run(command: ReviewCommand, ctx: Context, cwd: &Path) -> Result<u8> {
+pub fn run(command: ReviewCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     match command {
-        ReviewCommand::Open(command) => open::run(command, ctx, cwd),
-        ReviewCommand::Read(command) => read::run(command, ctx, cwd),
-        ReviewCommand::Talk(command) => talk::run(command, ctx, cwd),
-        ReviewCommand::Decide(command) => decide::run(command, ctx, cwd),
-        ReviewCommand::Listen(command) => listen::run(command, ctx, cwd),
+        ReviewCommand::Open(command) => open::run(command, ctx, folder),
+        ReviewCommand::Read(command) => read::run(command, ctx, folder),
+        ReviewCommand::Talk(command) => talk::run(command, ctx, folder),
+        ReviewCommand::Decide(command) => decide::run(command, ctx, folder),
+        ReviewCommand::Listen(command) => listen::run(command, ctx, folder),
     }
 }
 
