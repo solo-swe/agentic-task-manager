@@ -162,6 +162,89 @@ fn the_releases_are_checked_with_the_document() {
     );
 }
 
+/// What doctor says of a field atm can't read
+fn unread(record: &str, field: &str, held: &str) -> String {
+    format!("{record}: '{field}' holds {held}, which atm can't read and leaves as it is")
+}
+
+/// Each is named once: by the raw checks where they name it (an error), else as a field atm can't read (a warning)
+#[test]
+fn the_fields_atm_cant_read_are_warned_about_with_their_records() {
+    let meta = json!({
+        "next_id": "x",
+        "releases": [{"id": "1.0", "released_at": "soon"}],
+        "sprints": [{"id": "S1", "release": "x y", "start": "soon"}]
+    });
+    let document =
+        json!({"meta": meta, "tasks": [task("T-1", &json!({"created_at": 5, "labels": "a"}))]});
+    let archived =
+        [serde_json::from_value::<atm_common::Task>(json!({"id": "T-0", "status": 5})).unwrap()];
+    assert_eq!(
+        check_data(&document, None, false, &archived, &no_other),
+        (
+            vec![
+                "T-1: 'labels' must be a list of strings".to_owned(),
+                "the sprint 'S1': the release 'x y' is not one of meta.releases".to_owned(),
+            ],
+            vec![
+                unread("meta", "next_id", "'x'"),
+                unread("the sprint 'S1'", "start", "'soon'"),
+                unread("the release '1.0'", "released_at", "'soon'"),
+                unread("T-1", "created_at", "5"),
+                unread("T-0 in the archive", "status", "5"),
+            ]
+        )
+    );
+}
+
+#[test]
+fn a_projects_inbox_and_coordination_record_are_checked_with_it() {
+    let inbox = atm_common::inbox::Inbox::read(json!({"version": 1, "next": 2, "items": [
+        {"id": "IN-1", "state": "created", "text": "a", "created_at": 5}
+    ]}))
+    .unwrap();
+    let claims = json!({"claims": {"T-1": {"agent": 5}}});
+    let store = atm_db::MemoryStore::new(vec![], vec![], &Map::new())
+        .unwrap()
+        .with_inbox(inbox, atm_common::inbox::Inbox::empty())
+        .with_claims(claims.as_object().unwrap());
+    let project = crate::runtime::MemoryRuntime::of(store).open("p1");
+    let report = check_project(&project, false).unwrap();
+    assert_eq!(
+        report.warnings,
+        [
+            unread("the inbox's IN-1", "created_at", "5"),
+            unread("the coordination record's claim on T-1", "agent", "5"),
+        ]
+    );
+    assert_eq!(report.errors, Vec::<String>::new());
+}
+
+#[test]
+fn an_inbox_atm_cant_read_is_an_error() {
+    let dir = atm_common::test_dir::TestDir::new();
+    dir.with_file(
+        &format!("{}/tasks.json", atm_common::TASK_DIR),
+        r#"{"meta": {}, "tasks": []}"#,
+    );
+    let inbox = dir.with_file(
+        &format!("{}/inbox.json", atm_common::TASK_DIR),
+        r#"{"version": 9, "next": 1, "items": []}"#,
+    );
+    let project = crate::runtime::MemoryRuntime::default()
+        .with_state_dir(dir.path())
+        .runtime()
+        .open_project(&atm_common::ProjectAddress::of_folder(dir.path()), false)
+        .unwrap();
+    assert_eq!(
+        check_project(&project, false).unwrap().errors,
+        [format!(
+            "{}: the inbox: version 9, which this atm doesn't know",
+            atm_common::PathText::shown(&inbox)
+        )]
+    );
+}
+
 #[test]
 fn a_cycle_is_found_among_the_tasks_whose_dependencies_are_a_list() {
     let (errors, _) = checked(

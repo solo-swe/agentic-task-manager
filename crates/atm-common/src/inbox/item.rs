@@ -6,8 +6,8 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{InboxState, ReplyKind, ThreadReply, item_id, item_number, reply_id, reply_number};
-use crate::Instant;
 use crate::json_record::{Layout, json_record, lenient, lenient_each, lenient_list};
+use crate::{Instant, MalformedField};
 
 /// A reply to add to an item's thread: what it is, who wrote it and when, and what it says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -253,6 +253,23 @@ impl InboxItem {
     #[must_use]
     pub fn id(&self) -> &str {
         self.id.as_deref().unwrap_or_default()
+    }
+
+    /// The fields its thread's replies have but couldn't read ([`MalformedField`]), each with its reply's place in the
+    /// thread, from 1, in the thread's order.
+    #[must_use]
+    pub fn malformed_reply_fields(&self) -> Vec<(usize, MalformedField)> {
+        self.replies
+            .iter()
+            .flatten()
+            .enumerate()
+            .flat_map(|(at, reply)| {
+                reply
+                    .malformed_fields()
+                    .into_iter()
+                    .map(move |field| (at + 1, field))
+            })
+            .collect()
     }
 
     /// Its ID, none when the file gives none that is a text: what the inbox's check reads.

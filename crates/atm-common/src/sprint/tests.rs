@@ -246,3 +246,18 @@ fn a_malformed_field_reads_as_absent_and_is_kept_until_it_is_changed() {
         format!(r#"{{"id":"A","goal":"Ship","start":"{AT}","due":"soon","state":"active"}}"#)
     );
 }
+
+/// Its fields by the names its file has them under (`start`, not the struct's `started_at`)
+#[test]
+fn a_sprint_names_its_malformed_fields_not_those_it_doesnt_know() {
+    let text = r#"{"id":"A","custom":1,"release":"not a release","start":"a","report":5}"#;
+    let read = sprint(serde_json::from_str(text).unwrap());
+    assert_eq!(
+        crate::json_record::held_by_name(&read.malformed_fields()),
+        [
+            ("release", "'not a release'".into()),
+            ("start", "'a'".into()),
+            ("report", "5".into()),
+        ]
+    );
+}

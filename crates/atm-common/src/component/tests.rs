@@ -162,3 +162,12 @@ fn a_rename_changes_its_id_and_nothing_else() {
         "the ID keeps its place"
     );
 }
+
+#[test]
+fn a_component_names_its_malformed_fields_not_those_it_doesnt_know() {
+    let read = component(json!({"id": "ui", "paths": ["a/**", 5], "custom": 1, "review": 5}));
+    assert_eq!(
+        crate::json_record::held_by_name(&read.malformed_fields()),
+        [("paths", "5".into()), ("review", "5".into())]
+    );
+}

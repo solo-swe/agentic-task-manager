@@ -126,3 +126,17 @@ fn ids_that_arent_ids_are_left_out_and_old_ones_fall_off_the_end() {
     assert_eq!(kept[0], w(&format!("w{KEPT}")));
     assert!(!kept.contains(&w("w0")), "the oldest fell off");
 }
+
+/// A list of what was opened that holds what isn't an ID is named whole: it is an object of lists
+#[test]
+fn a_record_names_its_malformed_fields_not_those_it_doesnt_know() {
+    let record =
+        record_of(json!({"workspace": 7, "custom": 1, "accessed": {"workspaces": ["work", 3]}}));
+    assert_eq!(
+        crate::json_record::held_by_name(&record.malformed_fields()),
+        [
+            ("workspace", "7".into()),
+            ("accessed", "{'workspaces': ['work', 3]}".into())
+        ]
+    );
+}

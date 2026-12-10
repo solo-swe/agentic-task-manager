@@ -214,6 +214,69 @@ fn a_record_is_read_from_and_gives_its_object_with_what_it_refused() {
     assert_eq!(note.layout().refused("at"), None, "not there");
 }
 
+/// Each malformed field by its name and what it holds
+fn malformed(note: &Note) -> Vec<(&'static str, String)> {
+    super::held_by_name(&note.malformed_fields())
+}
+
+#[test]
+fn a_records_known_fields_are_its_declarations_its_layout_left_out() {
+    assert_eq!(
+        super::field_names(Note::deserialize),
+        ["id", "text", "by", "tags", "at"]
+    );
+}
+
+#[test]
+fn a_field_name_probe_reads_nothing_but_a_structs_field_names() {
+    let names = std::rc::Rc::new(std::cell::Cell::new(&[][..]));
+    assert!(String::deserialize(super::FieldNameProbe(std::rc::Rc::clone(&names))).is_err());
+    assert_eq!(names.get(), Vec::<&str>::new());
+}
+
+#[test]
+fn a_malformed_field_is_a_known_one_of_the_wrong_type_never_an_unknown_one() {
+    let note = read(r#"{"x":1,"id":"n1","text":7,"by":"me","at":"soon","pinned":true}"#);
+    assert_eq!(
+        malformed(&note),
+        [("text", "7".into()), ("at", "'soon'".into())]
+    );
+    assert!(
+        read(r#"{"id":"n1","x":1}"#).malformed_fields().is_empty(),
+        "unknown only"
+    );
+}
+
+#[test]
+fn a_lists_elements_left_out_are_each_malformed_the_list_of_the_wrong_type_whole() {
+    assert_eq!(
+        malformed(&read(r#"{"id":"n1","tags":["a",1,"b",{"c":2}]}"#)),
+        [("tags", "1".into()), ("tags", "{'c': 2}".into())]
+    );
+    assert_eq!(
+        malformed(&read(r#"{"id":"n1","tags":"a"}"#)),
+        [("tags", "'a'".into())]
+    );
+}
+
+#[test]
+fn a_null_is_no_malformed_field() {
+    assert_eq!(
+        malformed(&read(r#"{"id":"n1","text":null,"by":null}"#)),
+        Vec::new()
+    );
+}
+
+#[test]
+fn a_malformed_text_is_given_as_text() {
+    let fields = read(r#"{"id":"n1","at":"soon","text":7}"#).malformed_fields();
+    let held: Vec<(&str, Option<&str>)> = fields
+        .iter()
+        .map(|field| (field.name(), field.held_text()))
+        .collect();
+    assert_eq!(held, [("at", Some("soon")), ("text", None)]);
+}
+
 #[test]
 fn a_record_served_says_a_field_its_file_left_out() {
     let say = |note: &Note| {

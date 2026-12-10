@@ -13146,7 +13146,7 @@
       "description": "From CR-287 (ATM-924's review), on `ProjectRecord::meta` (`crates/atm-common/src/project_record.rs`): \"We should have ProjectInfo as a strongly typed object instead of Option<&Map<String, Value>>\".\n\nToday the task file's `meta` (the project's settings: its ID, name, key and key history, statuses, workflow, review mode, sprints, releases, components, archive settings, logo, …) is a JSON object inside `ProjectRecord`, read and written by key (`setting`, `meta_mut`, the methods of `project_record/settings.rs`, `terms.rs`, `lists.rs`), and `meta()` hands it whole to the REST snapshot.\n\n## Do\n- `ProjectInfo`: the `meta` object as typed fields, read and written by serde only (the same approach as ATM-932's `Task`: unknown fields kept in their place in a flattened map, a field of the wrong type read as absent and written back unchanged, `atm doctor` naming it). Its values typed: the project's own ID (not the workspace's `ProjectId`, see ATM-925's note from ATM-928), its key, statuses (`Vocabulary`'s), times as `Instant` (ATM-933).\n- `ProjectRecord::meta() -> Option<&Map<String, Value>>` becomes `info() -> &ProjectInfo` (or `Option<&ProjectInfo>` if a record may have none); the snapshot serializes it, so the REST API's JSON is the same.\n- The record's setting methods read and write `ProjectInfo`'s fields; no JSON handled outside serde.\n- Check the dashboard's generated types still match what the snapshot serves (`pnpm run generate`, the e2e fixture).\n\n## Done\nNo `Map<String, Value>` for the project's settings outside serde; the task file read and written byte for byte the same (the CLI suite, the merge driver's tests); the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md), in the same commit as the work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a260e9-0135-7432-beb5-f0b47fb4dc6b",
         "01a260e6-c13d-72d8-9e35-19c24be24449"
@@ -13156,7 +13156,7 @@
         "crates/atm-common/src/project_record/settings.rs"
       ],
       "created_at": "2026-12-10T17:46:28Z",
-      "updated_at": "2026-12-10T20:42:56Z",
+      "updated_at": "2026-12-10T21:20:03Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13168,7 +13168,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 934,
       "started_at": "2026-12-10T20:42:56Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "907fbe6d8f55f889ed130b53214a2d5572bb117b",
+      "code_reviews": [
+        {
+          "id": "01a261d3-db11-76f0-9a57-3c5a8b78bf38",
+          "ref": "CR-297"
+        }
+      ],
+      "review_requested_at": "2026-12-10T21:20:03Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-10T21:20:03Z",
+          "kind": "review",
+          "text": "CR-297: The project settings a typed ProjectInfo",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26138-bc84-7049-9ef0-dd950a4816f4",
@@ -13259,7 +13276,7 @@
       "description": "Follow-up of ATM-935. The stored records (`ProjectEntry`, `Release`, `Sprint`, `Component`, the inbox, the coordination record, the workspaces) now read a field of the wrong type as absent and keep it, unread, in their `StoredLayout`. `atm db doctor` doesn't name these fields yet, and one check went quiet: a sprint whose `release` isn't a release's ID is no longer reported as \"not one of meta.releases\" (it used to be).\n\n## Do\n- A record can say which of its known fields it kept unread because they were malformed, as opposed to fields this atm doesn't know. Each record's known field names come from its own declaration, not from a hand-kept list.\n- `atm db doctor` names each malformed field: the record, the field, and what it holds. A malformed sprint release is reported again.\n- Unit tests for each record and for the doctor's report.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a26138-bc84-7049-9ef0-dd950a4816f4"
       ],
@@ -13268,7 +13285,7 @@
         "crates/atm-lib/src/check.rs"
       ],
       "created_at": "2026-12-10T19:14:11Z",
-      "updated_at": "2026-12-10T19:14:11Z",
+      "updated_at": "2026-12-10T21:20:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13279,7 +13296,9 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "review": "async",
-      "number": 936
+      "number": 936,
+      "started_at": "2026-12-10T21:20:05Z",
+      "started_by": "claude:04883633"
     }
   ]
 }

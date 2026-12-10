@@ -115,3 +115,13 @@ fn a_malformed_field_reads_as_absent_and_is_kept() {
         ["id", "name", "added_at", "seen_at"]
     );
 }
+
+#[test]
+fn an_entry_names_its_malformed_fields_not_those_it_doesnt_know() {
+    let text = r#"{"id":"not an id","custom":1,"path":"/work/a","added_at":"soon"}"#;
+    let entry: ProjectEntry = serde_json::from_str(text).unwrap();
+    assert_eq!(
+        crate::json_record::held_by_name(&entry.malformed_fields()),
+        [("id", "'not an id'".into()), ("added_at", "'soon'".into())]
+    );
+}

@@ -321,3 +321,29 @@ fn what_its_tasks_are_now_is_served_after_its_name_when_it_was_read() {
     );
     assert_eq!(served["waiting_on_requester"], false);
 }
+
+/// The item's own fields, then each reply's by its place: a reply that isn't an object is the thread's malformed entry
+#[test]
+fn an_item_and_its_replies_name_their_malformed_fields_not_those_they_dont_know() {
+    let read = item(json!({
+        "id": "IN-1", "state": "created", "custom": 1, "created_at": 5, "tasks": ["T-1", 2],
+        "replies": [{"id": "r1", "at": "soon", "custom": 1}, 7, {"id": "r3", "kind": "shout"}]
+    }));
+    assert_eq!(
+        crate::json_record::held_by_name(&read.malformed_fields()),
+        [
+            ("created_at", "5".into()),
+            ("tasks", "2".into()),
+            ("replies", "7".into())
+        ]
+    );
+    let replies: Vec<(usize, &str, String)> = read
+        .malformed_reply_fields()
+        .iter()
+        .map(|(at, field)| (*at, field.name(), field.held()))
+        .collect();
+    assert_eq!(
+        replies,
+        [(1, "at", "'soon'".into()), (3, "kind", "'shout'".into())]
+    );
+}

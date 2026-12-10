@@ -187,3 +187,19 @@ fn the_workflow_is_checked_and_its_defaults_filled_in() {
         "meta.workflow.type must be one of direct, pull-request"
     );
 }
+
+/// A setting of the wrong type, or an entry of a vocabulary that isn't one; never a setting atm doesn't know
+#[test]
+fn the_settings_name_their_malformed_fields_not_those_they_dont_know() {
+    let read = info(json!({
+        "project": "p", "next_id": "x", "custom": 1, "statuses": [{"id": "todo", "kind": "todo"}, 5], "key": "x y"
+    }));
+    assert_eq!(
+        crate::json_record::held_by_name(&read.malformed_fields()),
+        [
+            ("next_id", "'x'".into()),
+            ("statuses", "5".into()),
+            ("key", "'x y'".into()),
+        ]
+    );
+}

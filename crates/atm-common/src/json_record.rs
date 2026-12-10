@@ -11,13 +11,21 @@
 //! A record is a struct of typed fields deriving serde's traits with `#[serde(remote = "Self")]`, its layout a
 //! `#[serde(skip)]` field named `layout`; [`json_record!`] gives it the traits that keep the layout. This module is
 //! where a record meets `serde_json::Value`: the fields a record doesn't read are kept here as the file had them.
+//!
+//! A record tells the fields it kept because they were malformed from those this atm doesn't know by its own
+//! declaration's field names ([`MalformedField`]): the names its derived reading hands serde's `deserialize_struct`,
+//! asked of it by a [`FieldNameProbe`].
 
-use serde::de::{DeserializeOwned, Error as _};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use serde::de::{DeserializeOwned, Error as _, Visitor};
 use serde::ser::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::Instant;
+use crate::py::py_repr;
 
 /// A field read as what it should be, or absent when it is anything else.
 pub(crate) fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(
@@ -352,6 +360,115 @@ impl Layout {
     pub(crate) fn unread_names(&self) -> impl Iterator<Item = &str> {
         self.unread.keys().map(String::as_str)
     }
+
+    /// What the record kept of the fields `known` (its declaration's) because it couldn't read them, in the file's
+    /// order: a field of the wrong type whole, a list's elements it left out each. A field it doesn't know isn't one,
+    /// nor is a `null` (no value, read as none).
+    pub(crate) fn malformed(&self, known: &'static [&'static str]) -> Vec<MalformedField> {
+        let mut found = Vec::new();
+        for (name, stored) in &self.unread {
+            let Some(name) = known.iter().copied().find(|known| known == name) else {
+                continue;
+            };
+            match (stored, self.read_as.get(name)) {
+                (Value::Null, _) => {}
+                (Value::Array(elements), Some(Value::Array(read))) => found.extend(
+                    elements
+                        .iter()
+                        .filter(|element| !read.contains(element))
+                        .map(|element| MalformedField::new(name, element)),
+                ),
+                _ => found.push(MalformedField::new(name, stored)),
+            }
+        }
+        found
+    }
+}
+
+/// A field a record's declaration names that its file has but the record couldn't read as what it should be: of the
+/// wrong type (read as absent, and kept as the file has it), or an element of a list it left out. Never a field this
+/// atm doesn't know. What `atm db doctor` names.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MalformedField {
+    name: &'static str,
+    held: Value,
+}
+
+impl MalformedField {
+    fn new(name: &'static str, held: &Value) -> Self {
+        Self {
+            name,
+            held: held.clone(),
+        }
+    }
+
+    /// The field's name, as the file has it.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// What it holds that the record couldn't read (the field, or the list's element), as atm's messages quote a stored
+    /// value: `5`, `'soon'`, `{'number': 'x'}`.
+    #[must_use]
+    pub fn held(&self) -> String {
+        py_repr(&self.held)
+    }
+
+    /// What it holds, when that is a text.
+    #[must_use]
+    pub fn held_text(&self) -> Option<&str> {
+        self.held.as_str()
+    }
+}
+
+/// Each of `fields` by its name and what it holds, for a test to compare.
+#[cfg(test)]
+pub(crate) fn held_by_name(fields: &[MalformedField]) -> Vec<(&'static str, String)> {
+    fields
+        .iter()
+        .map(|field| (field.name(), field.held()))
+        .collect()
+}
+
+/// A deserializer that reads nothing and answers only what a struct's derived reading asks of it first: the names of
+/// the struct's fields (serde's `FIELDS`, renames applied, skipped fields left out), which it keeps.
+pub(crate) struct FieldNameProbe(Rc<Cell<&'static [&'static str]>>);
+
+impl<'de> Deserializer<'de> for FieldNameProbe {
+    type Error = serde::de::value::Error;
+
+    fn deserialize_any<V: Visitor<'de>>(self, _: V) -> Result<V::Value, Self::Error> {
+        Err(serde::de::Error::custom(
+            "a field name probe reads only a struct",
+        ))
+    }
+
+    fn deserialize_struct<V: Visitor<'de>>(
+        self,
+        _: &'static str,
+        fields: &'static [&'static str],
+        _: V,
+    ) -> Result<V::Value, Self::Error> {
+        self.0.set(fields);
+        Err(serde::de::Error::custom(
+            "a field name probe reads no values",
+        ))
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf option unit
+        unit_struct newtype_struct seq tuple tuple_struct map enum identifier ignored_any
+    }
+}
+
+/// The names of the fields `read`, a record's derived reading, reads: its declaration's, as its file has them.
+pub(crate) fn field_names<T>(
+    read: impl FnOnce(FieldNameProbe) -> Result<T, serde::de::value::Error>,
+) -> &'static [&'static str] {
+    let names = Rc::new(Cell::new(&[][..]));
+    let _ = read(FieldNameProbe(Rc::clone(&names)));
+    names.get()
 }
 
 /// `slot`, a record's field `name`, is `value` now: one removed goes from the file too, even where the file had it of
@@ -398,6 +515,15 @@ macro_rules! json_record {
             #[allow(dead_code, reason = "only the records a check reads need it")]
             pub(crate) fn layout(&self) -> &$crate::json_record::Layout {
                 &self.layout
+            }
+
+            /// The fields its declaration names that its file has but it couldn't read, in the file's order: not those
+            /// this atm doesn't know ([`$crate::json_record::MalformedField`]).
+            #[must_use]
+            #[allow(dead_code, reason = "only the records a check reads need it")]
+            pub fn malformed_fields(&self) -> Vec<$crate::json_record::MalformedField> {
+                self.layout
+                    .malformed($crate::json_record::field_names(Self::deserialize))
             }
         }
     };

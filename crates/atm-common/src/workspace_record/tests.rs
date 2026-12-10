@@ -195,3 +195,19 @@ fn each_look_field_has_its_name() {
         ["name", "icon", "color"]
     );
 }
+
+/// Its own fields only: an entry's are the entry's
+#[test]
+fn a_workspace_names_its_malformed_fields_not_those_it_doesnt_know() {
+    let read = record(json!({
+        "version": "1", "projects": [{"path": "/a", "added_at": 5}], "custom": 1, "icon": 5, "color": null
+    }));
+    assert_eq!(
+        crate::json_record::held_by_name(&read.malformed_fields()),
+        [("version", "'1'".into()), ("icon", "5".into())]
+    );
+    assert_eq!(
+        crate::json_record::held_by_name(&read.projects()[0].malformed_fields()),
+        [("added_at", "5".into())]
+    );
+}

@@ -1,7 +1,9 @@
 //! `atm doctor` (the Python atm's `lib/edit.py` `check_data` and `check_project`): what is wrong with the task data
 //! as stored, as errors (exit code 1) and warnings. A task's own checks are [`task`]'s, its resolution's
-//! [`resolution`]'s, and the releases' [`releases`]'; this module checks the document as a whole.
+//! [`resolution`]'s, the releases' [`releases`]', and the fields atm couldn't read in its records [`malformed`]'s;
+//! this module checks the document as a whole.
 
+mod malformed;
 mod releases;
 mod resolution;
 mod task;
@@ -55,6 +57,8 @@ pub fn check_data(
         errors.push(e.to_string());
         Vocabulary::of_stored(&json!({})).expect("the defaults work")
     });
+    malformed::check_settings(document.get("meta"), &mut warnings);
+    malformed::check_plans(&vocab, &mut warnings);
     let tasks: Vec<Value> = document["tasks"].as_array().cloned().unwrap_or_default();
     let ids: Vec<Value> = tasks
         .iter()
@@ -111,7 +115,9 @@ pub fn check_data(
             &mut errors,
             &mut warnings,
         );
+        malformed::check_task(&py_str(&task["id"]), task, &mut warnings);
     }
+    malformed::check_archive(archived, &mut warnings);
     let well_formed: Vec<Value> = tasks
         .iter()
         .filter(|t| t.get("id").is_some_and(Value::is_string) && t.is_object())
@@ -203,8 +209,18 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     warnings.extend(crate::config::config_file_warnings(
         project.environment().as_ref(),
     ));
+    let inbox_error = match project.store().inbox(false) {
+        Ok(inbox) => {
+            malformed::check_inbox(&inbox, &mut warnings);
+            None
+        }
+        Err(e) => Some(e.to_string()),
+    };
+    malformed::check_coordination(&project.store().read_coordination(), &mut warnings);
+    malformed::check_workspace_entries(project, &mut warnings);
     let mut errors: Vec<String> = raw.archive_error.into_iter().collect();
     errors.extend(found);
+    errors.extend(inbox_error);
     let (review_errors, review_warnings) = crate::reviews::check(project, &document);
     errors.extend(review_errors);
     warnings.extend(review_warnings);

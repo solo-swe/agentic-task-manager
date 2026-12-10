@@ -345,3 +345,31 @@ fn every_entry_serializes_as_it_is_stored() {
     assert_eq!(written(&read::<WaitingEntry>(&stored)), stored);
     assert_eq!(written(&read::<Resolution>(&stored)), stored);
 }
+
+/// Each entry by its own fields: `task` is every entry's, `agent` a claim's and not a decision's
+#[test]
+fn every_entry_names_its_malformed_fields_not_those_it_doesnt_know() {
+    use crate::json_record::held_by_name;
+    let stored = json!({"task": 5, "agent": 5, "custom": 1, "at": "soon"});
+    let task = ("task", "5".to_string());
+    assert_eq!(
+        held_by_name(&read::<Claim>(&stored).malformed_fields()),
+        [task.clone(), ("agent", "5".into())]
+    );
+    assert_eq!(
+        held_by_name(&read::<Completion>(&stored).malformed_fields()),
+        [task.clone(), ("agent", "5".into())]
+    );
+    assert_eq!(
+        held_by_name(&read::<WaitingEntry>(&stored).malformed_fields()),
+        [task.clone(), ("at", "'soon'".into())]
+    );
+    assert_eq!(
+        held_by_name(&read::<Resolution>(&stored).malformed_fields()),
+        [task, ("at", "'soon'".into())]
+    );
+    assert_eq!(
+        held_by_name(&read::<WaitingEntry>(&json!({"questions": ["ok?", 5]})).malformed_fields()),
+        [("questions", "5".into())]
+    );
+}

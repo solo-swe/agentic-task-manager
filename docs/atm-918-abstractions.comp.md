@@ -99,6 +99,7 @@ flowchart TB
     StoredRecords["atm-common's JSON records of typed fields (json_record), read and written with serde through one lenient reading and a Layout that writes a file back as it was, no serde_json::Value taken or given; ReleaseId, ComponentId, SprintId, Date; sprints, releases and components changed by typed setters from an edit of FieldChanges (ATM-935, CR-294)"]:::done
     TypedTask["a task of typed fields, read and written by serde only through its Layout: Instant times, SprintId, ReleaseId, PullRequestRef, its notes (Note, NoteText), questions and answers, history entries and code review links stored records, kept typed in the coordination records and what is served; a status change's input one StatusCommand of each command's typed arguments, a new task's one NewTask read by serde (ATM-932, CR-295)"]:::done
     TypedSettings["the project's settings a ProjectInfo (atm-common): its meta's typed fields read and written by serde only through its Layout, ProjectUid, ProjectKey, the vocabularies' TermEntry, Workflow (WorkflowType, TrailerRule), the sprints, releases and components, its archive settings, logo and counters; the REST snapshot serves it as before, doctor and the merge driver still read the raw JSON (ATM-934)"]:::done
+    MalformedFields["a json_record tells its malformed fields (MalformedField) from those atm doesn't know by its own declaration's field names (serde's FIELDS, asked by a FieldNameProbe); atm db doctor names each with its record: the settings, sprints, releases, components, tasks, the archive, the inbox, the coordination record, this project's workspace entries; a sprint's release that is no release ID reported again (ATM-936)"]:::done
     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
   end
 
@@ -207,8 +208,13 @@ flowchart TB
   releases and components, the archive settings, logo and counters; `ProjectRecord::from_value`/`to_value` gone; the
   REST snapshot serves the same JSON. Raw JSON kept for `--meta-file`, the memory store's seam, doctor and the merge
   driver.
-  **Next:** ATM-936; then ATM-925, the typed-strings audit; then ATM-918's final steps: the unit coverage of the front
-  ends, the report and the code review.
+- **ATM-936 done (in review):** every `json_record` gives its `malformed_fields()`: the fields its declaration names
+  (serde's `FIELDS`, read by a `FieldNameProbe`) that its file has but it couldn't read, never one atm doesn't know.
+  `atm db doctor` warns of each with its record (the settings, sprints, releases, tasks, the archive, the inbox and its
+  replies, the coordination record's entries, this project's workspace entries), but where a raw check names it
+  already; an inbox atm can't read is an error, and a sprint's release that is no release ID is reported again.
+  **Next:** ATM-925, the typed-strings audit; then ATM-918's final steps: the unit coverage of the front ends, the
+  report and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a

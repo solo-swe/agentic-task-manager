@@ -158,3 +158,15 @@ fn items_taken_leave_the_others_in_their_order_and_join_another_inbox_as_they_ar
     archive.set_next_number(12);
     assert_eq!(archive.next_number(), 12);
 }
+
+/// Its own fields only: an item's are the item's
+#[test]
+fn an_inbox_names_its_malformed_fields_not_those_it_doesnt_know() {
+    let read = inbox(json!({"version": 1, "next": "x", "custom": 1, "items": [
+        {"id": "IN-1", "state": "created", "created_at": 5}
+    ]}));
+    assert_eq!(
+        crate::json_record::held_by_name(&read.malformed_fields()),
+        [("next", "'x'".into())]
+    );
+}

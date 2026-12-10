@@ -311,3 +311,29 @@ fn the_store_serializes_as_its_file_keeps_it() {
         r#"{"claims":{"T-1":{"task":"T-1","agent":"a","lease_expires_at":"2026-05-01T12:00:00Z"}},"completed":{},"waiting":{},"resolved":{},"hints":{"archive":"x"}}"#
     );
 }
+
+/// Section by section in the record's order, whatever the file's, each entry by the task it is kept under
+#[test]
+fn the_entries_malformed_fields_are_named_by_section_and_task() {
+    let s = store(&json!({
+        "resolved": {"T-4": {"answers": 5}},
+        "claims": {"T-1": {"agent": 5, "custom": 1}, "T-5": {"agent": "a"}},
+        "completed": {"T-2": {"completed_at": "soon"}},
+        "waiting": {"T-3": {"at": 5}},
+        "hints": {"h": 5}
+    }));
+    let named: Vec<(&str, &str, &str, String)> = s
+        .malformed_fields()
+        .iter()
+        .map(|(section, task, field)| (*section, *task, field.name(), field.held()))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("claims", "T-1", "agent", "5".into()),
+            ("completed", "T-2", "completed_at", "'soon'".into()),
+            ("waiting", "T-3", "at", "5".into()),
+            ("resolved", "T-4", "answers", "5".into()),
+        ]
+    );
+}

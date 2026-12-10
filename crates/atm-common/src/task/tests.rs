@@ -167,3 +167,25 @@ fn tasks_are_the_same_whatever_order_their_fields_were_in() {
         task(json!({"id": "T-1", "x": 2}))
     );
 }
+
+/// Its fields by the names its file has them under (`type`, not the struct's `kind`); one it doesn't know isn't one
+#[test]
+fn a_task_names_its_malformed_fields_not_those_it_doesnt_know() {
+    let read = task(json!({
+        "id": "T-1", "type": 5, "custom": 1, "created_at": "soon", "sprint": 5, "labels": ["ok", 3], "pr": {"url": "u"}
+    }));
+    assert_eq!(
+        crate::json_record::held_by_name(&read.malformed_fields()),
+        [
+            ("type", "5".into()),
+            ("created_at", "'soon'".into()),
+            ("sprint", "5".into()),
+            ("labels", "3".into()),
+            ("pr", "{'url': 'u'}".into()),
+        ]
+    );
+    assert_eq!(
+        task(json!({"id": "T-1", "custom": 1})).malformed_fields(),
+        Vec::new()
+    );
+}

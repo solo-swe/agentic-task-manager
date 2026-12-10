@@ -34,6 +34,22 @@ fn a_sprints_release_must_be_the_projects() {
     );
 }
 
+/// A release that is no release ID reads as none, and is kept: named as it is kept
+#[test]
+fn a_sprints_release_that_is_no_release_id_isnt_the_projects_either() {
+    let meta = json!({
+        "releases": [{"id": "1.0"}],
+        "sprints": [{"id": "S1", "release": "x y"}, {"id": "S2", "release": "-1"}]
+    });
+    assert_eq!(
+        sprint_errors(&meta),
+        [
+            "the sprint 'S1': the release 'x y' is not one of meta.releases",
+            "the sprint 'S2': the release '-1' is not one of meta.releases",
+        ]
+    );
+}
+
 #[test]
 fn a_planned_release_whose_tasks_are_all_merged_is_warned_about_with_its_last_pr() {
     let tasks = json!([

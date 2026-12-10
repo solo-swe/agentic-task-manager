@@ -782,6 +782,58 @@ outside serde.
   `--max-rounds` below zero is refused before anything is read (the same message). Task numbers in IDs past `i64`
   aren't counted for the next ID.
 
+## ATM-936: doctor names the records' malformed fields
+
+A follow-up of ATM-935: every record `json_record!` builds tells the fields it kept because it couldn't read them from
+those this atm doesn't know, and `atm db doctor` names each.
+- How a record tells them apart: by its own declaration's field names. `#[serde(remote = "Self")]`'s derived reading
+  hands serde's `FIELDS` (the names as the file has them: renames applied, `#[serde(skip)]` fields left out) to
+  `Deserializer::deserialize_struct`; a `FieldNameProbe` (`json_record.rs`) is a deserializer that answers only that
+  call, keeps the names and refuses the rest, so `field_names(Self::deserialize)` gives them without a hand-kept list,
+  a new dependency or a change to any record. (The other ways: a list per record drifts; a second derive or a
+  `serde_aux`-style helper adds a dependency and still lists the fields; the layout alone can't tell, as an unknown
+  field and one read as absent are both unread.) No record uses `flatten`, which would make the derived reading ask for
+  a map instead.
+- `Layout::malformed(known)`: each unread field whose name is known, in the file's order: of the wrong type whole, or a
+  list's elements it left out each (the stored elements not in what the record read: a `lenient_list`'s dropped ones,
+  a `lenient_each`'s `null`ed ones, an inbox thread's reply that isn't an object). A `null` is none (no value, read as
+  absent), and an object read as other than stored is named whole (an access record's `accessed` with an ID that isn't
+  one).
+- API, new: `atm_common::MalformedField` (`name()`, `held()`: what it holds as atm's messages quote a stored value,
+  `held_text()`); every `json_record` type's `malformed_fields() -> Vec<MalformedField>` (from the macro);
+  `InboxItem::malformed_reply_fields() -> Vec<(usize, MalformedField)>` (the reply's place, from 1);
+  `CoordinationRecord::malformed_fields() -> Vec<(&'static str, &str, MalformedField)>` (the section as the file names
+  it, the task). No API changed or went.
+- Doctor (`check/malformed.rs`): a warning for each, `<record>: '<field>' holds <value>, which atm can't read and
+  leaves as it is` (atm works on without it, so not an error):
+  - `meta: 'next_id' holds 'x', …` (the settings, but those the vocabulary's check names: `statuses`, `types`,
+    `priorities`, `default_priority`, `workflow`, `sprints`, `releases`, `components`, `sprint_names`, `review`);
+  - `the sprint 'S1': 'start' holds 'soon', …`, `the release '1.0': 'pr' holds {'number': 'x'}, …`, `the component
+    'api': …` (those the vocabulary read; a component's fields are all the vocabulary's to refuse, so none comes
+    through today);
+  - `T-1: 'created_at' holds 5, …` (a working task, read typed from the raw document, but the fields the raw checks
+    name: `id`, `name`, `type`, `status`, `priority`, the five lists, `sprint`, `release`, `sprint_history`,
+    `resolution`, `duplicate_of`, `related`; the raw checks stay, their messages are the CLI suite's);
+  - `T-0 in the archive: 'status' holds 5, …` (`task #2 in the archive` without an ID: no other check reads them);
+  - `the inbox: 'next' holds 'x', …`, `the inbox's IN-1: 'created_at' holds 5, …`, `the inbox's IN-1, reply 2: 'at'
+    holds 'soon', …`;
+  - `the coordination record's claim on T-1: 'agent' holds 5, …` (`completion of`, `wait of`, `decision on`);
+  - `the workspace default's entry of this project: 'added_at' holds 5, …` (the entries that list this project, from
+    its runtime's workspaces, matched as the shared-key warning matches them).
+  A task's nested records (notes, history entries, code review links) and the workflow's are not named one by one;
+  a nested record that isn't one is named as its parent's field (a task's `pr` without an integer number). The
+  workspace's own fields and the access record (`recent.json`) aren't read by doctor (the workspace store gives the
+  entries and look, not the record): their `malformed_fields()` are unit-tested only.
+- The sprint-release check reads a sprint's kept `release`: a text that is no release ID is reported again, `the
+  sprint 'S1': the release 'x y' is not one of meta.releases` (empty is none, as before ATM-935; one that isn't a text
+  is the vocabulary's error).
+- Behavior (for the changelog): `atm db doctor` warns of each field atm can't read in the task file, the archive, the
+  inbox, the coordination record and this project's workspace entries; an inbox it can't read (`<path>: the inbox:
+  version 9, which this atm doesn't know`) is an error; a sprint whose release is no release ID is an error again.
+  Nothing else changed; files are read as before. The CLI suite's `edit.json` "check: errors and warnings" now
+  expects `warning: T-2: 'phase' holds 'zero', which atm can't read and leaves as it is` (its task's legacy phase
+  isn't a number).
+
 ## ATM-933: time typed
 
 From CR-283 (ATM-920's review): "i64 -> Instant, and used as such everywhere".
