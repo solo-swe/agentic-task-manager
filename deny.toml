@@ -18,7 +18,8 @@ ignore = [
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: merged into zbus 6; zbus 5 is the single-instance plugin's D-Bus on Linux only" },
   # Unsound, not unmaintained (ATM-782, docs/security-architecture.md §5): the fix is in glib 0.20, but Tauri 2.12
   # (wry, tao, webkit2gtk) is still on gtk 0.18 and its glib 0.18, though gtk 0.19 (glib 0.22) exists; it goes when
-  # Tauri moves. No crate in the tree calls the unsound iterator
+  # Tauri moves: wry 0.58 is on gtk 0.19, so a stable Tauri on wry 0.58 or later (checked again in ATM-938). No crate
+  # in the tree calls the unsound iterator
   { id = "RUSTSEC-2024-0429", reason = "glib 0.18 VariantStrIter: Tauri 2's GTK 3 webview, Linux only; nothing in the tree calls VariantStrIter" },
 ]
 

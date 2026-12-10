@@ -13385,14 +13385,14 @@
       "description": "Dependabot alert GHSA-3924-r96c-gp9w (low): \"Proto Key Bypasses Cache-Key Weighting in minimatch's Shared Matcher Cache\".\n- Affected: minimatch >= 11.0.6, <= 11.0.9. Fixed in 11.0.10.\n- Here: `dashboard/pnpm-lock.yaml` has minimatch 11.0.8, a development dependency only, through eslint (`@eslint/config-array`) and `@typescript-eslint/typescript-estree`. Nothing in the built dashboard or in atm uses it.\n\n## Do\n- Move minimatch to 11.0.10 or later in the lockfile.\n- First, update the packages that bring it in (eslint, typescript-eslint) if a release already takes the fixed version.\n- Otherwise, add a security override in `pnpm-workspace.yaml`, as AGENTS.md says the security pins are kept, with a comment naming the advisory.\n- Then run `pnpm install` (the one deliberate lockfile change), and `pnpm install --frozen-lockfile` to confirm.\n\n## Done\n- `pnpm --dir dashboard why minimatch` shows only a fixed version.\n- `pnpm run check`, the unit tests and `test:checks` pass.\n- The alert closes once the branch reaches `main`.\n- `CHANGELOG.md` notes it.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/pnpm-lock.yaml",
         "pnpm-workspace.yaml"
       ],
       "created_at": "2026-12-10T22:45:18Z",
-      "updated_at": "2026-12-10T22:45:20Z",
+      "updated_at": "2026-12-10T22:46:34Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13404,7 +13404,30 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 937,
       "started_at": "2026-12-10T22:45:20Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "5e84953d53ee59238821179445220aa54e9b9635",
+      "notes": [
+        {
+          "at": "2026-12-10T22:46:29Z",
+          "kind": "note",
+          "text": "For the release task’s CHANGELOG (Security): minimatch’s pnpm override moved from 11.0.8 to 11.0.12 (GHSA-3924-r96c-gp9w, fixed in 11.0.10). A development dependency of ESLint, nothing ships.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T22:46:34Z",
+          "kind": "review",
+          "text": "CR-300: minimatch 11.0.12, past GHSA-3924-r96c-gp9w",
+          "by": "claude:04883633"
+        }
+      ],
+      "code_reviews": [
+        {
+          "id": "01a26223-0fbe-773e-9340-77404c03898b",
+          "ref": "CR-300"
+        }
+      ],
+      "review_requested_at": "2026-12-10T22:46:34Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a26221-e75d-71ef-a61d-21093f6ba29b",
@@ -13418,7 +13441,7 @@
       "description": "Dependabot alert GHSA-wrw7-89jp-8q8g (medium; RUSTSEC-2024-0429): \"Unsoundness in `Iterator` and `DoubleEndedIterator` impls for `glib::VariantStrIter`\".\n- Affected: glib >= 0.15.0, < 0.20.0. Fixed in 0.20.0.\n- Here: `Cargo.lock` has glib 0.18.5, through gtk 0.18. That is Tauri 2's GTK 3 webview on Linux (wry, tao, webkit2gtk, muda), used by the app only.\n- `deny.toml` already ignores RUSTSEC-2024-0429, with its reason (ATM-782, `docs/security-architecture.md` §5): nothing in the tree calls `VariantStrIter`, and it goes once Tauri moves off gtk 0.18. The Dependabot alert stays open all the same.\n\n## Do\n- Check whether a Tauri, wry or tao release now uses gtk 0.19 or later (glib 0.20 or later).\n  - **If one does:** update to it (`cargo update`, or bump `app/src-tauri`'s dependencies). Check that glib 0.18 is gone from `cargo tree -i glib`, drop the ignore from `deny.toml`, and update `docs/security-architecture.md` §5. Run `cargo deny check`, the build, and the app's tests (Linux needs WebKitGTK's development packages).\n  - **If none does:** check again that nothing reachable calls `VariantStrIter` (grep the vendored sources of the crates that depend on glib). Then block the task on the user with the proposal to dismiss the Dependabot alert as \"tolerable risk\", giving the reason that `deny.toml` gives. Dismissing an alert is the user's decision, on GitHub.\n\n## Done\n- glib 0.20 or later in the lockfile, the ignore gone and the docs updated.\n- Or the alert dismissed by the user, with the reason, and the `deny.toml` comment naming what to watch for.\n- The checks pass.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "Cargo.lock",
@@ -13426,7 +13449,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-10T22:45:18Z",
-      "updated_at": "2026-12-10T22:45:18Z",
+      "updated_at": "2026-12-10T22:46:38Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13436,7 +13459,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 938
+      "number": 938,
+      "started_at": "2026-12-10T22:46:38Z",
+      "started_by": "claude:04883633"
     }
   ]
 }
