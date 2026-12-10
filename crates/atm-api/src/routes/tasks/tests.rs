@@ -1,14 +1,13 @@
 //! The tasks route on a project in memory: the query read as atm-lib's filters, the snapshot it answers with, its
 //! `ETag` moving with the task data and the query only, and its refusals.
 
+use atm_lib::runtime::MemoryRuntime;
 use atm_lib::workspaces::{MAX_SERVED_BYTES, Member, StoreStamp};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::routes::test_support::{
-    Fixture, add_task, answer, claim, having, plain, project, query,
-};
+use crate::routes::test_support::{add_task, answer, claim, having, plain, project, query};
 
 #[test]
 fn no_query_keeps_every_task() {
@@ -98,7 +97,7 @@ fn ids(body: &Value) -> Vec<&str> {
 
 #[test]
 fn the_tasks_are_those_the_querys_filters_keep_with_the_projects_meta() {
-    let fixture = Fixture::of(two_tasks());
+    let fixture = MemoryRuntime::of(two_tasks());
     let member = fixture.member("p1");
     let all = answer(get_tasks(&member, &query(""), &plain()));
     assert_eq!(all.status, StatusCode::OK);
@@ -117,7 +116,7 @@ fn the_tasks_are_those_the_querys_filters_keep_with_the_projects_meta() {
 #[test]
 fn the_tasks_are_a_304_until_the_task_data_or_the_query_changes() {
     let shared = two_tasks();
-    let fixture = Fixture::of(shared.clone());
+    let fixture = MemoryRuntime::of(shared.clone());
     let tag = answer(get_tasks(
         &fixture.member("p1"),
         &query("status=todo"),
@@ -167,7 +166,7 @@ fn the_tasks_are_a_304_until_the_task_data_or_the_query_changes() {
 /// A filter naming no such sprint or release is the request's fault (400, ATM-664), and a refusal isn't tagged
 #[test]
 fn a_filter_naming_no_such_sprint_or_release_is_400_untagged() {
-    let member = Fixture::of(two_tasks()).member("p1");
+    let member = MemoryRuntime::of(two_tasks()).member("p1");
     for text in ["sprint=Nope", "release=9.9"] {
         let refused = answer(get_tasks(&member, &query(text), &plain()));
         assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{text}");
@@ -179,7 +178,7 @@ fn a_filter_naming_no_such_sprint_or_release_is_400_untagged() {
 /// Task data over the limit is refused before anything is worked out for it, whatever version the client has
 #[test]
 fn task_data_too_large_is_413_and_at_the_limit_it_is_read() {
-    let found = Fixture::of(two_tasks()).member("p1");
+    let found = MemoryRuntime::of(two_tasks()).member("p1");
     let sized = |size: u64| Member {
         entry: found.entry.clone(),
         stamp: StoreStamp {

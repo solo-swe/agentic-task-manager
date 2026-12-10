@@ -7,7 +7,9 @@ use atm_lib::inbox::{InboxPage, Listing};
 use atm_lib::schemes::MemoryProject;
 use serde_json::json;
 
-use super::super::test_support::{Answer, Fixture, answer, having, plain, project_with, query};
+use atm_lib::runtime::MemoryRuntime;
+
+use super::super::test_support::{Answer, answer, having, plain, project_with, query};
 use super::*;
 
 const INBOX: &str = "/api/v2/workspaces/default/projects/p1/inbox";
@@ -18,9 +20,9 @@ fn app() -> MemoryProject {
 }
 
 /// `app()` with the open item 1 (`Open one`) and item 2 (`Old one`) discarded, as the user left them.
-fn with_items() -> (Fixture, MemoryProject) {
+fn with_items() -> (MemoryRuntime, MemoryProject) {
     let project = app();
-    let fixture = Fixture::of(project.clone());
+    let fixture = MemoryRuntime::of(project.clone());
     let mut user = fixture.member("p1").project_as_user().unwrap();
     inbox::add(&mut user, "Open one", None).unwrap();
     let old = inbox::add(&mut user, "Old one", None).unwrap();
@@ -29,12 +31,12 @@ fn with_items() -> (Fixture, MemoryProject) {
 }
 
 /// What atm-lib lists of the project `p1`.
-fn listed(fixture: &Fixture, which: Listing, archived: bool) -> InboxPage {
+fn listed(fixture: &MemoryRuntime, which: Listing, archived: bool) -> InboxPage {
     inbox::list(&fixture.member("p1").project().unwrap(), which, archived).unwrap()
 }
 
 /// The items of `p1`'s inbox: their IDs, texts and states.
-fn items(fixture: &Fixture) -> Value {
+fn items(fixture: &MemoryRuntime) -> Value {
     let page = listed(fixture, Listing::All, false);
     let page = serde_json::to_value(&page).unwrap();
     json!(
@@ -59,13 +61,13 @@ fn item_in(items: &Value, state: &str) -> String {
         .to_owned()
 }
 
-fn list(fixture: &Fixture, text: &str, request: &HeaderMap) -> Answer {
+fn list(fixture: &MemoryRuntime, text: &str, request: &HeaderMap) -> Answer {
     answer(get_inbox(&fixture.member("p1"), &query(text), request))
 }
 
-fn send(fixture: &Fixture, method: &Method, resource: &str, body: Value) -> Answer {
+fn send(fixture: &MemoryRuntime, method: &Method, resource: &str, body: Value) -> Answer {
     answer(serve_inbox_change(
-        &fixture.projects(),
+        &Projects::of(fixture.workspaces()),
         method,
         &format!("{INBOX}{resource}"),
         body,
@@ -176,7 +178,7 @@ fn asked_of_you_with_none_asked_is_an_empty_list_a_poll_of_it_a_304() {
 
 #[test]
 fn asked_of_a_project_with_no_name_is_refused() {
-    let fixture = Fixture::of(project_with(&json!([]), &json!({})));
+    let fixture = MemoryRuntime::of(project_with(&json!([]), &json!({})));
     let got = answer(get_asked(&fixture.member("p1"), &plain()));
     assert_eq!(got.status, StatusCode::BAD_REQUEST);
     assert_eq!(got.error(), "this project has no key or ID to name it by");
@@ -186,7 +188,7 @@ fn asked_of_a_project_with_no_name_is_refused() {
 /// answer, the item it made or changed, 201 or 200, never kept
 #[test]
 fn each_change_writes_as_the_user_and_answers_the_item() {
-    let fixture = Fixture::of(app());
+    let fixture = MemoryRuntime::of(app());
     let added = send(&fixture, &Method::POST, "", json!({"text": "Note"}));
     assert_eq!(added.status, StatusCode::CREATED);
     assert_eq!(added.header("cache-control"), "no-store");
@@ -235,7 +237,7 @@ fn each_change_writes_as_the_user_and_answers_the_item() {
 
 #[test]
 fn a_reply_is_written_and_answered_201_with_the_reply() {
-    let fixture = Fixture::of(app());
+    let fixture = MemoryRuntime::of(app());
     let id = send(&fixture, &Method::POST, "", json!({"text": "Note"})).unstamped()["item"]["id"]
         .as_str()
         .unwrap()
@@ -409,7 +411,7 @@ fn a_resource_no_route_has_is_404_and_a_method_it_isnt_for_405() {
 
 #[test]
 fn an_unknown_workspace_or_project_or_a_path_outside_is_404() {
-    let fixture = Fixture::of(app());
+    let fixture = MemoryRuntime::of(app());
     for path in [
         "/api/v2/workspaces/nope/projects/p1/inbox",
         "/api/v2/workspaces/default/projects/nope/inbox",
@@ -417,7 +419,7 @@ fn an_unknown_workspace_or_project_or_a_path_outside_is_404() {
         "/api/v1/projects/p1/inbox",
     ] {
         let got = answer(serve_inbox_change(
-            &fixture.projects(),
+            &Projects::of(fixture.workspaces()),
             &Method::POST,
             path,
             json!({"text": "x"}),

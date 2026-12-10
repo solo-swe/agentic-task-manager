@@ -161,7 +161,8 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   inputs, shared fixtures rather than copies, and no test of the framework or of another layer's rule.
 - **A unit test tests its unit alone.** What it calls in another layer is replaced by a fake behind a trait (in
   TypeScript, a stub of the module or the API). A REST route's tests are the exception that proves it (ADR-013 §5):
-  a route is a thin mapping of atm-lib onto HTTP, so its tests give it fixtures, an `AtmRuntime` of memory parts (a
+  a route is a thin mapping of atm-lib onto HTTP, so its tests give it fixtures, an `AtmRuntime` of memory parts
+  (atm-lib's `MemoryRuntime`, shared by every front end's tests: a
   `MemoryWorkspaceStore` listing `memory:` projects, each a `MemoryProject` with its task data, reviews and, where
   git is needed, a `MockVersionControl`), built per class of result (data, nothing, too large, each refusal), and
   check the route's own work: the status and body it maps each to, its `ETag`s (that they move when the data does)

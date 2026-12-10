@@ -4,12 +4,12 @@
 
 use std::sync::{Arc, Mutex};
 
+use atm_lib::runtime::MemoryRuntime;
 use atm_lib::schemes::MemoryProject;
 use atm_lib::{FakeRepository, ReviewMemoryStore};
 
 use super::test_support::{
-    Answer, Fixture, answer, having, plain, project_named, project_with, query, refusals,
-    workspace_named,
+    Answer, answer, having, plain, project_named, project_with, query, refusals, workspace_named,
 };
 use super::*;
 
@@ -137,11 +137,11 @@ fn full(name: &str) -> MemoryProject {
 }
 
 /// `work` and `default` each listing their own `p1`, called `Work` and `Default`.
-fn two_workspaces(dir: &crate::test_dir::TestDir) -> Fixture {
-    Fixture::default()
+fn two_workspaces(dir: &crate::test_dir::TestDir) -> MemoryRuntime {
+    MemoryRuntime::default()
         .listing("default", "p1", full("Default"))
         .listing("work", "p1", full("Work"))
-        .with_state_dir(dir)
+        .with_state_dir(dir.path())
 }
 
 fn served(projects: &Projects, path: &str, text: &str, request: &HeaderMap) -> Answer {
@@ -168,7 +168,7 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
     type Read = fn(&Member, &Query, &HeaderMap) -> Response;
     let dir = crate::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir);
-    let projects = fixture.projects();
+    let projects = Projects::of(fixture.workspaces());
     let reads: [(&str, &str, &str, Read); 13] = [
         ("tasks", "tasks", "status=pending", tasks::get_tasks),
         ("stats", "stats", "", |p, q, _| stats::get_stats(p, q)),
@@ -241,7 +241,7 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
 fn each_workspace_path_answers_its_read_of_that_workspace() {
     let dir = crate::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir);
-    let projects = fixture.projects();
+    let projects = Projects::of(fixture.workspaces());
     let workspace = |id: &str| projects.workspaces.get(&workspace_named(id)).unwrap();
     for (path, text, expected) in [
         (
@@ -315,7 +315,7 @@ fn each_workspace_path_answers_its_read_of_that_workspace() {
 fn only_listing_a_workspaces_projects_opens_it() {
     let dir = crate::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir);
-    let projects = fixture.projects();
+    let projects = Projects::of(fixture.workspaces());
     let recent = || projects.workspaces.summary().recent;
     served(&projects, "/api/v2/workspaces/work/projects", "", &plain());
     assert_eq!(recent(), "work");
@@ -340,7 +340,7 @@ fn only_listing_a_workspaces_projects_opens_it() {
 fn a_path_no_read_has_is_not_found() {
     let dir = crate::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir);
-    let projects = fixture.projects();
+    let projects = Projects::of(fixture.workspaces());
     for (path, error) in [
         ("/api/v2/workspaces/", "unknown workspace"),
         ("/api/v2/workspaces/nope/projects", "unknown workspace"),
@@ -383,7 +383,7 @@ fn a_path_no_read_has_is_not_found() {
 fn an_unknown_or_unopenable_project_is_atm_libs_refusal() {
     let dir = crate::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir).listing_folder("work", "gone", &dir.path().join("gone"));
-    let projects = fixture.projects();
+    let projects = Projects::of(fixture.workspaces());
     for path in [
         "/api/v2/workspaces/work/projects/nope/tasks",
         "/api/v2/workspaces/default/projects/gone/claims",
@@ -408,10 +408,10 @@ fn an_unknown_or_unopenable_project_is_atm_libs_refusal() {
 #[test]
 fn a_read_looks_in_its_own_workspace_only() {
     let dir = crate::test_dir::TestDir::new();
-    let fixture = Fixture::default()
+    let fixture = MemoryRuntime::default()
         .listing("work", "p1", full("Work"))
-        .with_state_dir(&dir);
-    let projects = fixture.projects();
+        .with_state_dir(dir.path());
+    let projects = Projects::of(fixture.workspaces());
     for path in [
         "/api/v1/projects/p1/tasks",
         "/api/v2/workspaces/default/projects/p1/tasks",

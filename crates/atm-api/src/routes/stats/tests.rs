@@ -6,7 +6,9 @@ use axum::http::StatusCode;
 use serde_json::json;
 
 use super::*;
-use crate::routes::test_support::{Fixture, answer, project, query};
+use atm_lib::runtime::MemoryRuntime;
+
+use crate::routes::test_support::{answer, project, query};
 
 #[test]
 fn the_slice_and_the_period_come_from_the_query() {
@@ -37,7 +39,7 @@ fn a_period_that_isnt_one_is_refused() {
 
 #[test]
 fn the_stats_are_atm_libs_for_the_slice_untagged_and_a_bad_query_400() {
-    let member = Fixture::of(project(&json!([
+    let member = MemoryRuntime::of(project(&json!([
         {"id": "T-1", "name": "One", "status": "done"},
         {"id": "T-2", "name": "Two", "status": "todo"}
     ])))
@@ -59,7 +61,8 @@ fn the_stats_are_atm_libs_for_the_slice_untagged_and_a_bad_query_400() {
 
 #[test]
 fn task_data_too_large_is_413() {
-    let mut member = Fixture::of(project(&json!([{"id": "T-1", "name": "One"}]))).member("p1");
+    let mut member =
+        MemoryRuntime::of(project(&json!([{"id": "T-1", "name": "One"}]))).member("p1");
     member.stamp = StoreStamp {
         size: MAX_SERVED_BYTES + 1,
         ..member.stamp.clone()

@@ -5,16 +5,18 @@ use axum::http::StatusCode;
 use serde_json::json;
 
 use super::*;
-use crate::routes::test_support::{Fixture, answer, folder_project, having, plain, project};
+use atm_lib::runtime::MemoryRuntime;
+
+use crate::routes::test_support::{answer, folder_project, having, plain, project};
 use crate::test_dir::TestDir;
 
 const SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
 
 /// `app` in `dir`, its logo `logo.svg` with `content`
-fn with_logo(dir: &TestDir, content: &str) -> Fixture {
+fn with_logo(dir: &TestDir, content: &str) -> MemoryRuntime {
     let folder = folder_project(dir, "app", &json!({"project": "App", "logo": "logo.svg"}));
     dir.with_file("app/logo.svg", content);
-    Fixture::default().listing_folder("default", "p1", &folder)
+    MemoryRuntime::default().listing_folder("default", "p1", &folder)
 }
 
 #[test]
@@ -60,7 +62,7 @@ fn no_logo_named_or_found_or_its_file_gone_is_not_found_untagged() {
     let gone = with_logo(&dir, SVG);
     std::fs::remove_file(dir.path().join("app/logo.svg")).unwrap();
     // A project in memory has no working copy to find one in
-    let in_memory = Fixture::of(project(&json!([{"id": "T-1", "name": "One"}])));
+    let in_memory = MemoryRuntime::of(project(&json!([{"id": "T-1", "name": "One"}])));
     for fixture in [gone, in_memory] {
         let got = answer(get_logo(&fixture.member("p1"), &plain()));
         assert_eq!(got.status, StatusCode::NOT_FOUND);

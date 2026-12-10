@@ -13,6 +13,12 @@ use atm_db::{FileWorkspaceStore, WorkspaceStore};
 use crate::schemes::{ProjectScheme, ProjectSchemes};
 use crate::{AtmConfig, Project, Workspaces};
 
+#[cfg(any(test, feature = "memory"))]
+mod memory;
+
+#[cfg(any(test, feature = "memory"))]
+pub use memory::MemoryRuntime;
+
 /// What one running atm has.
 #[derive(Clone)]
 pub struct AtmRuntime {

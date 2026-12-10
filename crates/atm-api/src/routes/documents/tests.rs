@@ -6,7 +6,9 @@ use atm_lib::workspaces::Member;
 use atm_lib::{FakeRepository, WorkingFile};
 use serde_json::{Value, json};
 
-use super::super::test_support::{Answer, Fixture, answer, having, plain, project, query};
+use atm_lib::runtime::MemoryRuntime;
+
+use super::super::test_support::{Answer, answer, having, plain, project, query};
 use super::*;
 
 const PATH: &str = "docs/a b.md";
@@ -42,12 +44,12 @@ fn commit(repo: &FakeRepository, name: &str) -> String {
 
 /// The project `p1`, its version control `repo`.
 fn member(repo: &FakeRepository) -> Member {
-    Fixture::of(project(&json!([])).with_vcs(repo.handle())).member("p1")
+    MemoryRuntime::of(project(&json!([])).with_vcs(repo.handle())).member("p1")
 }
 
 /// The project `p1`, outside version control.
 fn without_git() -> Member {
-    Fixture::of(project(&json!([]))).member("p1")
+    MemoryRuntime::of(project(&json!([]))).member("p1")
 }
 
 fn document(project: &Member, text: &str, request: &HeaderMap) -> Answer {

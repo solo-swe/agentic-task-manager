@@ -1,29 +1,24 @@
-//! The routes' unit tests' fixtures (AGENTS.md, Testing conventions; ADR-013 §5): an [`AtmRuntime`] of memory parts,
-//! on a fixed clock in an empty environment, its workspaces in memory listing `memory:` projects. A route is a mapping
+//! The routes' unit tests' fixtures (AGENTS.md, Testing conventions; ADR-013 §5): atm-lib's [`MemoryRuntime`], an
+//! `AtmRuntime` of memory parts, given the projects each test needs and what they hold. A route is a mapping
 //! of atm-lib onto HTTP: a test builds the state that gives each class of answer, and checks what the route makes of
 //! it (the status, the body, the `ETag`, the headers). A test keeps its [`MemoryProject`] and writes through it, so an
 //! `ETag` is seen to move with what it depends on.
 
-use std::sync::Arc;
-
-use atm_common::{Error, FakeEnvironment, FixedClock, ProjectEntry, ProjectId, Task, WorkspaceId};
-use atm_lib::schemes::{MemoryProject, MemoryScheme};
-use atm_lib::workspaces::Member;
-use atm_lib::{AtmConfig, AtmRuntime, MemoryStore, MemoryWorkspaceStore, Workspaces};
+use atm_common::{Error, ProjectId, Task, WorkspaceId};
+use atm_lib::MemoryStore;
+use atm_lib::runtime::MemoryRuntime;
+use atm_lib::schemes::MemoryProject;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use serde_json::{Map, Value, json};
 
+use super::QueryString;
 use super::query::Query;
-use super::{Projects, QueryString};
 
 /// The fixtures' time: 2026-05-01T08:00:30Z
-pub(super) const NOW: i64 = 1_777_622_430;
+pub(super) const NOW: i64 = MemoryRuntime::NOW;
 /// [`NOW`] as an answer is stamped with it
 pub(super) const NOW_ISO: &str = "2026-05-01T08:00:30Z";
-
-/// When each fixture's project joined its workspace
-const JOINED: &str = "2026-05-01T08:00:00Z";
 
 /// A task from its JSON.
 pub(super) fn task(value: &Value) -> Task {
@@ -84,124 +79,6 @@ pub(super) fn add_task(project: &MemoryProject, value: &Value) {
             Ok(())
         })
         .expect("added");
-}
-
-/// A project a fixture's workspace lists: in memory, or in a folder (for what is read from its working copy).
-#[derive(Clone)]
-pub(super) enum Listed {
-    Memory(MemoryProject),
-    Folder(std::path::PathBuf),
-}
-
-/// Workspaces in memory and the projects they list: `default` is always there.
-pub(super) struct Fixture {
-    /// Each workspace's projects, by ID, in order
-    listed: Vec<(WorkspaceId, Vec<(String, Listed)>)>,
-    /// atm's state folder, where a reviewer's drafts are kept: none that exists, unless a test gives one
-    state: std::path::PathBuf,
-}
-
-impl Default for Fixture {
-    fn default() -> Self {
-        Self {
-            listed: vec![(WorkspaceId::default_workspace(), Vec::new())],
-            state: "/nonexistent/atm-state".into(),
-        }
-    }
-}
-
-impl Fixture {
-    /// atm's state folder in `dir`, for what is kept there.
-    pub fn with_state_dir(mut self, dir: &crate::test_dir::TestDir) -> Self {
-        self.state = dir.path().join("state");
-        self
-    }
-
-    /// `default` listing `project` as `p1`.
-    pub fn of(project: MemoryProject) -> Self {
-        Self::default().listing("default", "p1", project)
-    }
-
-    /// The workspace `workspace` (made when not there yet) listing `project` as `id` too.
-    pub fn listing(mut self, workspace: &str, id: &str, project: MemoryProject) -> Self {
-        self.workspace_mut(workspace)
-            .push((id.into(), Listed::Memory(project)));
-        self
-    }
-
-    /// The workspace `workspace` listing the project in `folder` as `id` too.
-    pub fn listing_folder(mut self, workspace: &str, id: &str, folder: &std::path::Path) -> Self {
-        self.workspace_mut(workspace)
-            .push((id.into(), Listed::Folder(folder.to_path_buf())));
-        self
-    }
-
-    /// The workspace `workspace`, listing nothing yet when it is new.
-    pub fn with_workspace(mut self, workspace: &str) -> Self {
-        self.workspace_mut(workspace);
-        self
-    }
-
-    fn workspace_mut(&mut self, workspace: &str) -> &mut Vec<(String, Listed)> {
-        let id = workspace_named(workspace);
-        let at = self
-            .listed
-            .iter()
-            .position(|(w, _)| *w == id)
-            .unwrap_or_else(|| {
-                self.listed.push((id, Vec::new()));
-                self.listed.len() - 1
-            });
-        &mut self.listed[at].1
-    }
-
-    /// The runtime: its projects in memory opened by the `memory` scheme, each by its workspace and ID; those in
-    /// folders by `file`.
-    pub fn runtime(&self) -> AtmRuntime {
-        let mut store = MemoryWorkspaceStore::new();
-        let mut scheme = MemoryScheme::default();
-        for (workspace, projects) in &self.listed {
-            let mut entries = Vec::new();
-            for (id, listed) in projects {
-                let path = match listed {
-                    Listed::Memory(project) => {
-                        // By workspace too: two workspaces may each list a project of their own as `p1`
-                        let name = format!("{workspace}.{id}");
-                        scheme = scheme.with(&name, project.clone());
-                        format!("memory:{name}")
-                    }
-                    Listed::Folder(folder) => folder.to_string_lossy().into_owned(),
-                };
-                entries.push(ProjectEntry::new(id, id, &path, JOINED));
-            }
-            store = store.with_projects(workspace, entries);
-        }
-        AtmRuntime::new(AtmConfig::new(self.state.clone()), Arc::new(store))
-            .with_clock(Arc::new(FixedClock::at(NOW)))
-            .with_environment(Arc::new(FakeEnvironment::default()))
-            .with_scheme(Arc::new(scheme))
-    }
-
-    /// Its workspaces.
-    pub fn workspaces(&self) -> Workspaces {
-        Workspaces::of(self.runtime())
-    }
-
-    /// What the server shows of them.
-    pub fn projects(&self) -> Projects {
-        Projects::of(self.workspaces())
-    }
-
-    /// The project `id` of `default`, as a route gets it.
-    ///
-    /// # Panics
-    /// It isn't there: the test fails.
-    pub fn member(&self, id: &str) -> Member {
-        self.workspaces()
-            .default_workspace()
-            .member(&project_named(id))
-            .expect("the project")
-    }
 }
 
 /// `id` as a workspace's ID, which a test gives as a valid one

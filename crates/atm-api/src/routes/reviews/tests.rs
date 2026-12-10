@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex};
 use atm_lib::schemes::MemoryProject;
 use atm_lib::{FakeRepository, ReviewMemoryStore};
 
-use super::super::test_support::{Answer, Fixture, answer, having, plain, project_with, query};
+use atm_lib::runtime::MemoryRuntime;
+
+use super::super::test_support::{Answer, answer, having, plain, project_with, query};
 use super::*;
 use crate::test_dir::TestDir;
 
@@ -33,12 +35,12 @@ fn reviewed(repo: &FakeRepository) -> MemoryProject {
 }
 
 /// The fixture: that project as `p1`, atm's state folder (the drafts) in `dir`.
-fn fixture(dir: &TestDir) -> Fixture {
-    Fixture::of(reviewed(&repository())).with_state_dir(dir)
+fn fixture(dir: &TestDir) -> MemoryRuntime {
+    MemoryRuntime::of(reviewed(&repository())).with_state_dir(dir.path())
 }
 
 /// `fixture`'s project with the review `CR-1` opened, of `a.txt`, as the user.
-fn with_review(dir: &TestDir) -> Fixture {
+fn with_review(dir: &TestDir) -> MemoryRuntime {
     let fixture = fixture(dir);
     let opened = send(
         &fixture,
@@ -51,9 +53,9 @@ fn with_review(dir: &TestDir) -> Fixture {
     fixture
 }
 
-fn send(fixture: &Fixture, method: &Method, resource: &str, body: Value) -> Answer {
+fn send(fixture: &MemoryRuntime, method: &Method, resource: &str, body: Value) -> Answer {
     answer(serve_review_change(
-        &fixture.projects(),
+        &Projects::of(fixture.workspaces()),
         method,
         &format!("{REVIEWS}{resource}"),
         body,
@@ -65,7 +67,7 @@ fn r(cr: &str) -> ReviewRef {
 }
 
 /// The project's reviews and the user's drafts on `CR-1`, as atm-lib has them: what a change wrote.
-fn written(fixture: &Fixture) -> Value {
+fn written(fixture: &MemoryRuntime) -> Value {
     let member = fixture.member("p1");
     let reviews = member.reviews(&ReviewQuery::default()).unwrap();
     let page = member.review(&r("CR-1"), None, None).ok();
@@ -224,7 +226,7 @@ fn a_live_pages_poll_gets_a_304_while_its_working_copy_is_the_same() {
     let dir = TestDir::new();
     let repo = repository();
     let project = reviewed(&repo);
-    let fixture = Fixture::of(project.clone()).with_state_dir(&dir);
+    let fixture = MemoryRuntime::of(project.clone()).with_state_dir(dir.path());
     let opened = send(
         &fixture,
         &Method::POST,
@@ -254,7 +256,7 @@ fn a_live_pages_poll_gets_a_304_while_its_working_copy_is_the_same() {
     // A file written: another tag, and the page
     let mut changed = repo.clone();
     changed.file("a.txt").data.extend_from_slice(b"three\n");
-    let moved = Fixture::of(project.with_vcs(changed.handle())).with_state_dir(&dir);
+    let moved = MemoryRuntime::of(project.with_vcs(changed.handle())).with_state_dir(dir.path());
     let after = answer(get_review(
         &moved.member("p1"),
         &live,
@@ -332,7 +334,7 @@ fn check(got: &Answer, status: StatusCode) {
 }
 
 /// Review `cr`'s status, as atm-lib lists it now.
-fn listed_status(fixture: &Fixture, cr: &str) -> Option<Value> {
+fn listed_status(fixture: &MemoryRuntime, cr: &str) -> Option<Value> {
     let listed = json!(
         fixture
             .member("p1")
@@ -725,7 +727,7 @@ fn a_path_outside_a_projects_reviews_is_not_found() {
         "/api/v2/workspaces/default/p1/reviews",
     ] {
         let got = answer(serve_review_change(
-            &fixture.projects(),
+            &Projects::of(fixture.workspaces()),
             &Method::POST,
             path,
             json!({"title": "x", "change": {"files": ["a.txt"]}}),
@@ -746,7 +748,7 @@ fn an_unknown_workspace_or_project_or_one_outside_git_is_refused() {
     );
     let open = |path: &str| {
         answer(serve_review_change(
-            &fixture.projects(),
+            &Projects::of(fixture.workspaces()),
             &Method::POST,
             path,
             json!({"title": "x", "change": {"files": ["a.txt"]}}),

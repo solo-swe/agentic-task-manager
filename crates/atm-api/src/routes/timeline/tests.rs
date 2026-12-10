@@ -5,10 +5,11 @@
 use std::sync::Arc;
 
 use atm_common::FixedClock;
+use atm_lib::runtime::MemoryRuntime;
 use atm_lib::schemes::MemoryProject;
 
 use super::super::test_support::{
-    Answer, Fixture, NOW, add_task, answer, having, plain, project_with, query,
+    Answer, NOW, add_task, answer, having, plain, project_with, query,
 };
 use super::*;
 
@@ -38,7 +39,7 @@ fn get(project: &Member, text: &str, request: &HeaderMap) -> Answer {
     answer(get_timeline(project, &query(text), request))
 }
 
-fn get_all(fixture: &Fixture, text: &str, request: &HeaderMap) -> Answer {
+fn get_all(fixture: &MemoryRuntime, text: &str, request: &HeaderMap) -> Answer {
     let workspaces = fixture.workspaces();
     answer(get_all_timeline(
         &workspaces.default_workspace(),
@@ -54,7 +55,7 @@ fn timeline_of(project: &Member, window: Window, bucket: Option<Bucket>) -> Valu
 
 #[test]
 fn the_query_names_the_window_and_the_bucket_the_last_30_days_by_default() {
-    let project = Fixture::of(planned("APP")).member("p1");
+    let project = MemoryRuntime::of(planned("APP")).member("p1");
     for (text, from, to, bucket) in [
         ("", MINUTE - 30 * DAY, MINUTE, None),
         ("bucket=week", MINUTE - 30 * DAY, MINUTE, Some(Bucket::Week)),
@@ -78,7 +79,7 @@ fn the_query_names_the_window_and_the_bucket_the_last_30_days_by_default() {
 
 #[test]
 fn a_window_or_bucket_that_isnt_one_is_a_bad_request() {
-    let project = Fixture::of(planned("APP")).member("p1");
+    let project = MemoryRuntime::of(planned("APP")).member("p1");
     for text in [
         "from=yesterday",
         "to=2026-13-01",
@@ -97,7 +98,7 @@ fn a_window_or_bucket_that_isnt_one_is_a_bad_request() {
 #[test]
 fn the_timeline_is_a_304_until_its_data_or_the_minute_changes() {
     let one = planned("APP");
-    let fixture = Fixture::of(one.clone());
+    let fixture = MemoryRuntime::of(one.clone());
     let tag = get(&fixture.member("p1"), "", &plain()).tag();
     assert_ne!(tag, "");
     let again = get(&fixture.member("p1"), "", &having(&tag));
@@ -135,12 +136,12 @@ fn the_timeline_is_a_304_until_its_data_or_the_minute_changes() {
 
 /// A workspace listing `p1` and `p2` (in memory), `gone` (its folder missing) and `broken` (a folder whose task file
 /// isn't one)
-fn workspace(dir: &crate::test_dir::TestDir) -> Fixture {
+fn workspace(dir: &crate::test_dir::TestDir) -> MemoryRuntime {
     dir.with_file(
         &format!("broken/{}/tasks.json", atm_common::TASK_DIR),
         "not JSON",
     );
-    Fixture::default()
+    MemoryRuntime::default()
         .listing("default", "p1", planned("ONE"))
         .listing(
             "default",
@@ -184,7 +185,7 @@ fn all_projects_have_each_listed_projects_sprints_and_releases_the_missing_and_u
 
 #[test]
 fn all_projects_take_no_bucket_and_a_bad_window_is_a_bad_request() {
-    let fixture = Fixture::of(planned("APP"));
+    let fixture = MemoryRuntime::of(planned("APP"));
     for text in ["bucket=day", "bucket=month", "from=nope"] {
         let got = get_all(&fixture, text, &plain());
         assert_eq!(got.status, StatusCode::BAD_REQUEST, "{text}");
@@ -198,7 +199,7 @@ fn all_projects_take_no_bucket_and_a_bad_window_is_a_bad_request() {
 
 #[test]
 fn all_projects_of_an_empty_workspace_are_none() {
-    let got = get_all(&Fixture::default(), "", &plain());
+    let got = get_all(&MemoryRuntime::default(), "", &plain());
     assert_eq!(got.status, StatusCode::OK);
     assert_eq!(got.unstamped()["projects"], json!([]));
 }

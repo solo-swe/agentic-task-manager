@@ -2,10 +2,11 @@
 //! (workspaces in memory listing memory projects): what each read answers and its `ETag`, what each change writes and
 //! answers, and each class of refusal.
 
+use atm_lib::runtime::MemoryRuntime;
 use serde_json::Value;
 
 use super::super::test_support::{
-    Answer, Fixture, add_task, answer, folder_project, having, plain, project, project_with, query,
+    Answer, add_task, answer, folder_project, having, plain, project, project_with, query,
     workspace_named,
 };
 use super::super::{QueryString, serve};
@@ -13,7 +14,7 @@ use super::*;
 
 /// `default` listing `p1` (the tasks `T-1` *Fix the needle* and `T-7` *Another needle*) and `p2` (`T-3` *A needle
 /// too*, `T-4` *Nothing*), and the workspace `work` listing nothing.
-fn two_projects() -> (Fixture, atm_lib::schemes::MemoryProject) {
+fn two_projects() -> (MemoryRuntime, atm_lib::schemes::MemoryProject) {
     let one = project_with(
         &json!([
             {"id": "T-1", "name": "Fix the needle", "status": "pending"},
@@ -25,7 +26,7 @@ fn two_projects() -> (Fixture, atm_lib::schemes::MemoryProject) {
         {"id": "T-3", "name": "A needle too", "status": "pending"},
         {"id": "T-4", "name": "Nothing", "status": "pending"},
     ]));
-    let fixture = Fixture::default()
+    let fixture = MemoryRuntime::default()
         .listing("default", "p1", one.clone())
         .listing("default", "p2", two)
         .with_workspace("work");
@@ -65,7 +66,7 @@ fn workspace_ids(projects: &Projects) -> Vec<String> {
 #[test]
 fn the_workspaces_are_atm_libs_summary_stamped_and_never_cached() {
     let (fixture, _) = two_projects();
-    let projects = fixture.projects();
+    let projects = Projects::of(fixture.workspaces());
     let got = answer(get_workspaces(&projects));
     assert_eq!(got.status, StatusCode::OK);
     assert_eq!(got.unstamped(), json!(projects.workspaces.summary()));
@@ -155,7 +156,7 @@ fn search_is_the_q_parameters_matches_per_project_never_cached() {
 #[test]
 fn a_workspaces_members_are_listed_a_304_until_they_change() {
     let (fixture, _) = two_projects();
-    let projects = fixture.projects();
+    let projects = Projects::of(fixture.workspaces());
     let members = |request: &HeaderMap| {
         answer(serve(
             &projects,
@@ -201,7 +202,7 @@ fn each_change_writes_and_answers_its_status_and_body() {
     let app = folder_project(&dir, "app", &json!({"project": "App", "id": "app"}));
     let (fixture, _) = two_projects();
     let fixture = fixture.listing_folder("default", "app", &app);
-    let projects = fixture.projects();
+    let projects = Projects::of(fixture.workspaces());
     let check = |got: &Answer, status: StatusCode| {
         assert_eq!(got.status, status, "{}", got.json());
         assert!(got.json()["generated_at"].is_string());
@@ -282,7 +283,7 @@ fn each_change_writes_and_answers_its_status_and_body() {
 #[test]
 fn a_change_atm_lib_refuses_is_its_status_and_writes_nothing() {
     let (fixture, _) = two_projects();
-    let projects = fixture.projects();
+    let projects = Projects::of(fixture.workspaces());
     let state = |p: &Projects| {
         json!([
             p.workspaces.summary(),
@@ -363,7 +364,7 @@ fn a_change_atm_lib_refuses_is_its_status_and_writes_nothing() {
 #[test]
 fn a_body_that_isnt_the_request_is_a_400_and_writes_nothing() {
     let (fixture, _) = two_projects();
-    let projects = fixture.projects();
+    let projects = Projects::of(fixture.workspaces());
     let before = json!([projects.workspaces.summary(), listed_in(&projects, "work")]);
     for (method, path, body) in [
         // A list, which would fill a request's fields in order
@@ -415,7 +416,7 @@ fn a_body_that_isnt_the_request_is_a_400_and_writes_nothing() {
 #[test]
 fn a_method_a_resource_hasnt_is_a_405_and_a_resource_there_isnt_a_404() {
     let (fixture, _) = two_projects();
-    let projects = fixture.projects();
+    let projects = Projects::of(fixture.workspaces());
     for (method, path, status) in [
         ("PUT", "/api/v2/workspaces", StatusCode::METHOD_NOT_ALLOWED),
         (
