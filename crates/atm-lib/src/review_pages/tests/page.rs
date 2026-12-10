@@ -248,9 +248,19 @@ fn only_a_live_reviews_page_of_its_working_copy_is_stamped() {
     let (p, _) = live();
     let stamp = live_page_stamp(&p, &cr1(), None, None).unwrap().unwrap();
     assert_eq!(
-        (&stamp[0], &stamp[4], &stamp[5]),
-        (&json!("live"), &json!("clean"), &json!(HAKAN))
+        (
+            stamp.against,
+            stamp.working_copy.as_str(),
+            stamp.reader.as_ref().map(ToString::to_string).as_deref(),
+            stamp.drafts.len()
+        ),
+        (None, "clean", Some(HAKAN), 0)
     );
+    assert!(stamp.reviews.is_some());
+    // Against an earlier round, another page
+    let against = live_page_stamp(&p, &cr1(), None, Some(1)).unwrap().unwrap();
+    assert_eq!(against.against, Some(1));
+    assert_ne!(against, stamp);
     assert_eq!(
         live_page_stamp(&p, &cr1(), Some(1), None).unwrap(),
         None,

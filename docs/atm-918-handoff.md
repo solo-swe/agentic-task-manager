@@ -182,9 +182,15 @@ Left, roughly in the order I would take it:
    model, compared with an `Actor` by its name (`PartialEq<str>`): typing them is the task model's, not a reason
    to change what is stored. What `atm vcs commit` makes is a `TaskCommit` and what `--record` records a
    `RecordedCommit`, each saying itself (`line`, `lines`); the workflow's commit template and trailer rule are still
-   read from its map, with the rest of the settings. Still JSON: the stores' stamps (`Store::stamp`, `shown_stamp`, a member's `stamp`,
-   `others_version`, `reviews_stamp`, `live_page_stamp`), read by name in the routes for `ETag`s and the size limit:
-   a `StoreStamp` is a slice of its own.
+   read from its map, with the rest of the settings. What changes when stored data does is typed too: a file's
+   `FileStamp` and a folder's `FolderStamp` (atm-common, served as `[size, "nanoseconds"]` as before), a store's
+   `StoreStamp` (atm-db, `Store::stamp`, by part; re-exported by `atm_lib::workspaces` for the front ends), and
+   what is made of them: a workspace project's `ProjectStamp` (with its reviews'), a summary's `SummaryStamp`, a
+   project list's `ListingStamp`, what a page shows (`ShownStamp`, the claims by what they hold), a live review's
+   page (`LivePageStamp`) and the other projects' `ProjectVersions`. The routes and the app read their parts by
+   field, and an `ETag` is the JSON of the parts it depends on; `poll_stamp` takes any stamp it can compare. The
+   size limit reads the task file's (`too_large(&StoreStamp)`). An `ETag` served before this changes once (a live
+   page's and a project list's are objects now), which a client sees as one reload.
 5. ~~**atm-db's registry**~~ Done: a workspace's look is atm-common's `WorkspaceLook` (`look`, `edit_look`,
    `WorkspaceRecord::look`), the last opened atm-common's `RecentRecord` (`read_recent`, `write_recent`; it keeps
    what this atm doesn't know of the file).

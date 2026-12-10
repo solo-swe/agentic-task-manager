@@ -20,11 +20,12 @@ use atm_common::PathText;
 use atm_common::home::write_text_atomic;
 use atm_common::inbox::Inbox;
 use atm_common::py::to_json;
-use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{Error, FileStamp, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::Value;
 
 use crate::git::checked_out_branch;
 use crate::interface::{Problems, Store, StoredData};
+use crate::stamp::{CopyStamp, StoreStamp};
 use crate::subscription::{OnChange, Subscription};
 use crate::working::{ChangeData, WorkLocation, WorkingCopy};
 use claims::{claims_store_path, locked_with_claims, read_store, write_store};
@@ -325,24 +326,23 @@ impl Store for JsonGitStore {
         checked_out_branch(&self.paths.root)
     }
 
-    fn stamp(&self) -> Value {
+    fn stamp(&self) -> StoreStamp {
         let relative = self.relative_tasks();
-        let copies: Vec<Value> = worktrees::worktrees(&self.paths.root)
+        let copies = worktrees::worktrees(&self.paths.root)
             .into_iter()
             .map(|tree| {
-                let stamp = file_stamp(&std::path::Path::new(&tree.path).join(&relative));
-                serde_json::json!([tree, stamp])
+                let stamp = FileStamp::of(&std::path::Path::new(&tree.path).join(&relative));
+                CopyStamp(tree, stamp)
             })
             .collect();
-        serde_json::json!({
-            "tasks": file_stamp(&self.paths.tasks),
-            "archive": file_stamp(&self.paths.archive()),
-            "claims": file_stamp(&claims_store_path(&self.paths)),
-            "head": file_stamp(&self.paths.root.join(".git").join("HEAD")),
-            "copies": copies,
-            // The inbox (ATM-761): a summary counts its open items, so a change of it is a new version
-            "inbox": file_stamp(&self.paths.inbox()),
-        })
+        StoreStamp {
+            tasks: FileStamp::of(&self.paths.tasks),
+            archive: FileStamp::of(&self.paths.archive()),
+            claims: FileStamp::of(&claims_store_path(&self.paths)),
+            head: FileStamp::of(&self.paths.root.join(".git").join("HEAD")),
+            copies,
+            inbox: FileStamp::of(&self.paths.inbox()),
+        }
     }
 
     fn working_copies(&self) -> Vec<WorkingCopy> {
@@ -393,19 +393,6 @@ impl JsonGitStore {
         folders.retain(|f| f.is_dir());
         folders
     }
-}
-
-/// `[size, nanosecond mtime]` of a file, or null if it doesn't exist: it changes with the file.
-fn file_stamp(path: &std::path::Path) -> Value {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return Value::Null;
-    };
-    let mtime = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_nanos());
-    serde_json::json!([meta.len(), mtime.to_string()])
 }
 
 #[cfg(test)]

@@ -451,18 +451,10 @@ impl FileRegistry {
         WorkspaceRecord::listed_in(&registry)
     }
 
-    /// The file's size and modification time, null while there is none: it changes when the list does.
+    /// Its file's stamp, none while there is none: it changes when the list does.
     #[must_use]
-    pub fn stamp(&self) -> Value {
-        let Ok(meta) = std::fs::metadata(self.file()) else {
-            return Value::Null;
-        };
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_nanos());
-        json!([meta.len(), mtime.to_string()])
+    pub fn stamp(&self) -> Option<atm_common::FileStamp> {
+        atm_common::FileStamp::of(&self.file())
     }
 
     /// Be told when its list changes, until the subscription is dropped (see [`subscribe`]: as the workspaces' files

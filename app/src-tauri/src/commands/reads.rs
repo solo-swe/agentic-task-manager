@@ -73,7 +73,7 @@ pub fn fresh_projects(
     let found = workspace(workspaces, w)?;
     let _ = workspaces.opened(w);
     let listing = found.listing();
-    ReloadAnswer::of(known, &listing.stamp, || {
+    ReloadAnswer::of(known, &json!(listing.stamp), || {
         Ok(json!({"projects": listing.projects()}))
     })
 }
@@ -95,8 +95,8 @@ pub fn fresh_tasks(
         member.tasks(&Filters::default())?;
     }
     let parts = json!([
-        member.stamp["tasks"],
-        member.stamp["archive"],
+        member.stamp.tasks,
+        member.stamp.archive,
         filters,
         member.others_version()
     ]);
@@ -116,7 +116,7 @@ pub fn fresh_claims(
 ) -> Result<ReloadAnswer, AppError> {
     let member = member(workspaces, w, p)?;
     let held = member.claims();
-    let parts = json!(["claims", member.stamp["claims"], held]);
+    let parts = json!(["claims", member.stamp.claims, held]);
     ReloadAnswer::of(known, &parts, || Ok(json!({"claims": held})))
 }
 
@@ -131,7 +131,7 @@ pub fn fresh_worktrees(
     known: Option<&str>,
 ) -> Result<ReloadAnswer, AppError> {
     let member = member(workspaces, w, p)?;
-    let parts = json!(["worktrees", member.stamp["copies"], member.stamp["claims"]]);
+    let parts = json!(["worktrees", member.stamp.copies, member.stamp.claims]);
     ReloadAnswer::of(known, &parts, || {
         Ok(json!({"worktrees": member.worktrees()}))
     })

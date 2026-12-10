@@ -9,22 +9,21 @@ use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
 
 use atm_common::{Error, Result};
-use serde_json::Value;
 
 // atm-common's, shared with the review store (atm-review, ATM-561), so atm-lib can merge the two
 pub use atm_common::subscription::{OnChange, Subscription};
 // The folder watcher is atm-fs's, shared with the review store (ATM-563); a working copy's, filtered (ATM-607)
 pub use atm_fs::watch::{PathFilter, SETTLE, watch, watch_tree_where};
 
-/// Poll a store's stamp (`stamp`, a value that changes when the data does, as [`crate::Store::stamp`]) every `every`,
-/// calling `on_change` when it differs from the one before, on the poller's own thread: for a store that can't push.
-/// The interval is the store's choice (a remote one can poll more slowly). The stamp is read once now, as the first
-/// to compare with.
+/// Poll a store's stamp (`stamp`, what changes when the data does, as [`crate::Store::stamp`]) every `every`, calling
+/// `on_change` when it differs from the one before, on the poller's own thread: for a store that can't push. The
+/// interval is the store's choice (a remote one can poll more slowly). The stamp is read once now, as the first to
+/// compare with.
 ///
 /// # Errors
 /// The poller's thread can't be started.
-pub fn poll_stamp(
-    mut stamp: impl FnMut() -> Value + Send + 'static,
+pub fn poll_stamp<T: PartialEq + Send + 'static>(
+    mut stamp: impl FnMut() -> T + Send + 'static,
     every: Duration,
     on_change: OnChange,
 ) -> Result<Subscription> {
@@ -74,7 +73,7 @@ mod tests {
         let read = Arc::clone(&version);
         let (on_change, received) = told();
         let subscription = poll_stamp(
-            move || Value::from(read.load(Ordering::SeqCst)),
+            move || read.load(Ordering::SeqCst),
             Duration::from_millis(10),
             on_change,
         )
@@ -99,7 +98,7 @@ mod tests {
     fn merged_subscriptions_end_together() {
         let (on_change, received) = told();
         let parts = [Duration::from_millis(10), Duration::from_millis(20)]
-            .map(|every| poll_stamp(|| Value::Null, every, Arc::clone(&on_change)).unwrap());
+            .map(|every| poll_stamp(|| (), every, Arc::clone(&on_change)).unwrap());
         drop(on_change);
         let merged = Subscription::merged(parts);
         assert!(format!("{merged:?}").contains("parts: 2"));

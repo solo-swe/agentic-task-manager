@@ -2,6 +2,7 @@
 
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
+use serde_json::json;
 
 use super::source::ProjectSource;
 use super::{IMAGE_HEADERS, etag, unchanged};
@@ -10,13 +11,10 @@ use crate::{send_conditional, send_error};
 /// `GET …/projects/<p>/logo`: the project's logo (the store checks it is inside the project and small enough), kept
 /// by the browser and asked for again each time (no-cache), a 304 while it is unchanged.
 pub(super) fn get_logo(project: &dyn ProjectSource, request: &HeaderMap) -> Response {
-    let Some((stamp, kind)) = project.logo() else {
+    let Some((Some(stamp), kind)) = project.logo() else {
         return send_error(StatusCode::NOT_FOUND, "no logo");
     };
-    if stamp.is_null() {
-        return send_error(StatusCode::NOT_FOUND, "no logo");
-    }
-    let tag = etag(&stamp);
+    let tag = etag(&json!(stamp));
     if unchanged(request, &tag) {
         return send_conditional(request, &tag, Vec::new, kind, &IMAGE_HEADERS);
     }
@@ -29,12 +27,18 @@ pub(super) fn get_logo(project: &dyn ProjectSource, request: &HeaderMap) -> Resp
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use atm_common::FileStamp;
 
     use super::super::test_support::{Call, FakeProject, answer, bound, having, plain};
     use super::*;
 
-    fn with_logo(stamp: serde_json::Value, kind: &'static str) -> FakeProject {
+    /// Its logo's file, of `size` bytes written at `modified`, there
+    #[allow(clippy::unnecessary_wraps)] // reason: what the fake takes; none is a file not there
+    const fn at(size: u64, modified: u128) -> Option<FileStamp> {
+        Some(FileStamp { size, modified })
+    }
+
+    fn with_logo(stamp: Option<FileStamp>, kind: &'static str) -> FakeProject {
         FakeProject {
             logo: Some((stamp, kind, b"<logo>".to_vec())),
             ..FakeProject::default()
@@ -57,7 +61,7 @@ mod tests {
     #[test]
     fn a_logo_is_its_bytes_as_its_type_sandboxed_and_asked_for_each_time() {
         for kind in ["image/png", "image/svg+xml", "image/jpeg"] {
-            let (project, calls) = bound(with_logo(json!([6, "1"]), kind));
+            let (project, calls) = bound(with_logo(at(6, 1), kind));
             let answer = answer(get_logo(project.as_ref(), &plain()));
             assert_eq!(answer.status, StatusCode::OK, "{kind}");
             assert_eq!(answer.body, b"<logo>");
@@ -76,7 +80,7 @@ mod tests {
 
     #[test]
     fn a_logo_is_a_304_without_being_read_until_its_file_changes() {
-        let (project, calls) = bound(with_logo(json!([6, "1"]), "image/png"));
+        let (project, calls) = bound(with_logo(at(6, 1), "image/png"));
         let tag = answer(get_logo(project.as_ref(), &plain())).tag();
         calls.taken();
         let again = answer(get_logo(project.as_ref(), &having(&tag)));
@@ -84,12 +88,12 @@ mod tests {
         assert_eq!(again.body, b"");
         assert!(again.header("content-security-policy").ends_with("sandbox"));
         assert_eq!(calls.taken(), [], "not read");
-        for changed in [json!([7, "1"]), json!([6, "2"])] {
-            let (other, _) = bound(with_logo(changed.clone(), "image/png"));
+        for changed in [at(7, 1), at(6, 2)] {
+            let (other, _) = bound(with_logo(changed, "image/png"));
             assert_eq!(
                 answer(get_logo(other.as_ref(), &having(&tag))).status,
                 StatusCode::OK,
-                "{changed}"
+                "{changed:?}"
             );
         }
     }
@@ -97,7 +101,7 @@ mod tests {
     /// ATM-671 (audit H8): a logo found but not readable was a cached, empty 200
     #[test]
     fn a_logo_that_cant_be_read_is_not_found_and_not_cached() {
-        let (project, calls) = bound(with_logo(json!([6, "1"]), "image/png").without_logo_bytes());
+        let (project, calls) = bound(with_logo(at(6, 1), "image/png").without_logo_bytes());
         let answer = answer(get_logo(project.as_ref(), &plain()));
         assert_eq!(answer.status, StatusCode::NOT_FOUND);
         assert_eq!(answer.tag(), "");
@@ -106,10 +110,7 @@ mod tests {
 
     #[test]
     fn no_logo_named_or_its_file_gone_is_not_found_and_nothing_is_read() {
-        for fake in [
-            FakeProject::default(),
-            with_logo(serde_json::Value::Null, "image/png"),
-        ] {
+        for fake in [FakeProject::default(), with_logo(None, "image/png")] {
             let (project, calls) = bound(fake);
             let answer = answer(get_logo(project.as_ref(), &plain()));
             assert_eq!(answer.status, StatusCode::NOT_FOUND);

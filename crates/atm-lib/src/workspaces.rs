@@ -12,13 +12,15 @@ mod membership;
 mod recent;
 mod workspace;
 
-pub use listing::{Listing, ProjectListEntry, SearchResults};
+pub use listing::{Listing, ListingStamp, ProjectListEntry, SearchResults, SummaryStamp};
 pub use look::{
     NewWorkspace, WorkspaceChange, WorkspaceEdit, WorkspaceList, WorkspaceOrder, WorkspaceOverview,
 };
 pub use member::{Member, is_object_id};
 pub use membership::KnownProject;
-pub use workspace::{Workspace, file_stamp, too_large};
+pub use workspace::{ProjectStamp, Workspace, too_large};
+// What a member's store is made of, for the front ends' `ETag`s (they depend on atm-lib, not atm-db)
+pub use atm_db::{CopyStamp, StoreStamp};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

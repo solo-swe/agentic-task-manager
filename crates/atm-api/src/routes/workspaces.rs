@@ -164,7 +164,7 @@ pub(super) fn get_projects(workspace: &dyn WorkspaceSource, request: &HeaderMap)
     let now = workspace.now();
     let ProjectList { stamp, projects } = workspace.projects();
     let body = move || to_json(&stamped(json!({"projects": projects()}), now)).into_bytes();
-    send_conditional(request, &etag(&stamp), body, "application/json", &[])
+    send_conditional(request, &etag(&json!(stamp)), body, "application/json", &[])
 }
 
 /// `GET …/<w>/members` (ATM-844): a workspace's projects as its file lists them, `{members: [{id, name, path,
@@ -205,11 +205,13 @@ mod tests {
     use serde_json::Value;
 
     use super::super::test_support::{
-        Answer, Call, Fake, FakeProject, FakeWorkspace, answer, having, listed, plain, refusals,
+        Answer, Call, Fake, FakeProject, FakeWorkspace, answer, having, listed, listing_at, plain,
+        refusals,
     };
     use super::*;
+    use atm_lib::workspaces::ListingStamp;
 
-    fn fake(stamp: Value, projects: Vec<ProjectListEntry>, search: SearchResults) -> Fake {
+    fn fake(stamp: ListingStamp, projects: Vec<ProjectListEntry>, search: SearchResults) -> Fake {
         let mut fake = Fake::with(FakeProject::default());
         fake.workspaces[1].1 = FakeWorkspace {
             stamp,
@@ -261,7 +263,7 @@ mod tests {
             vec![listed("b", "/b", false), listed("a", "/a", true)],
         ] {
             let (projects, calls) =
-                fake(json!(["s"]), list.clone(), SearchResults::default()).projects();
+                fake(listing_at(1), list.clone(), SearchResults::default()).projects();
             let work = projects.source.workspace("work").expect("work");
             let answer = answer(get_projects(work.as_ref(), &plain()));
             assert_eq!(answer.status, StatusCode::OK);
@@ -274,7 +276,7 @@ mod tests {
     #[test]
     fn a_workspaces_projects_are_a_304_without_being_listed_until_its_stamp_changes() {
         let one = || vec![listed("a", "/a", false)];
-        let (projects, calls) = fake(json!(["s", 1]), one(), SearchResults::default()).projects();
+        let (projects, calls) = fake(listing_at(1), one(), SearchResults::default()).projects();
         let work = projects.source.workspace("work").expect("work");
         let tag = answer(get_projects(work.as_ref(), &plain())).tag();
         calls.taken();
@@ -282,7 +284,7 @@ mod tests {
         assert_eq!(again.status, StatusCode::NOT_MODIFIED);
         assert_eq!(again.body, b"");
         assert_eq!(calls.taken(), [], "the list isn't made for a 304");
-        let (changed, _) = fake(json!(["s", 2]), one(), SearchResults::default()).projects();
+        let (changed, _) = fake(listing_at(2), one(), SearchResults::default()).projects();
         let work = changed.source.workspace("work").expect("work");
         assert_eq!(
             answer(get_projects(work.as_ref(), &having(&tag))).status,
@@ -305,7 +307,8 @@ mod tests {
             ("q=", ""),
             ("", ""),
         ] {
-            let (projects, calls) = fake(Value::Null, Vec::new(), found.clone()).projects();
+            let (projects, calls) =
+                fake(ListingStamp::default(), Vec::new(), found.clone()).projects();
             let work = projects.source.workspace("work").expect("work");
             let answer = answer(get_search(work.as_ref(), query));
             assert_eq!(answer.status, StatusCode::OK, "{query}");
@@ -334,7 +337,7 @@ mod tests {
             {"id": "b", "name": "B", "path": "/b", "missing": true},
         ]);
         let listing = vec![listed("a", "/a", false), listed("b", "/b", true)];
-        let (projects, calls) = fake(json!(["s"]), listing, SearchResults::default()).projects();
+        let (projects, calls) = fake(listing_at(1), listing, SearchResults::default()).projects();
         let got = answer(super::super::serve(
             &projects,
             "/api/v2/workspaces/work/members",
@@ -608,7 +611,12 @@ mod tests {
 
     #[test]
     fn a_search_that_finds_nothing_is_an_empty_object() {
-        let (projects, _) = fake(Value::Null, Vec::new(), SearchResults::default()).projects();
+        let (projects, _) = fake(
+            ListingStamp::default(),
+            Vec::new(),
+            SearchResults::default(),
+        )
+        .projects();
         let work = projects.source.workspace("work").expect("work");
         assert_eq!(
             answer(get_search(work.as_ref(), "q=x")).unstamped(),

@@ -2,12 +2,13 @@
 
 use std::collections::BTreeMap;
 
+use atm_common::FolderStamp;
 use serde::Serialize;
 
 use super::{
-    Actor, Error, Patch, Project, Result, ReviewFilter, ReviewHeader, ReviewId, ReviewRef,
-    ReviewStore, ReviewView, Round, RoundDiffs, ShownChain, ShownDraft, Status, Value, drafts_of,
-    json, list_everywhere, me, needs, reviews, reviews_stamp, rounds, shown_with,
+    Actor, Draft, Error, Patch, Project, Result, ReviewFilter, ReviewHeader, ReviewId, ReviewRef,
+    ReviewStore, ReviewView, Round, RoundDiffs, ShownChain, ShownDraft, Status, drafts_of,
+    list_everywhere, me, needs, reviews, reviews_stamp, rounds, shown_with,
 };
 
 /// A store's rounds, and the working copy now as the round after them, not stored (ATM-576)
@@ -27,10 +28,25 @@ impl RoundDiffs for RoundSequence<'_> {
     }
 }
 
-/// What a live review's page of its working copy now (`round` none) is made from, cheap to read (ATM-607): the
-/// reviews' stamp, the working copy's state (`git status`, the changed files' sizes and times) and who asks. The same
-/// while the page would be; a browser's poll gets a 304 from it without a diff being made. None for any other page,
-/// which isn't tagged.
+/// What a live review's page of its working copy now is made from, cheap to read (ATM-607): the same while the page
+/// would be, so a browser's poll gets a 304 from it without a diff being made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LivePageStamp {
+    /// The review's ID
+    pub review: String,
+    /// The round the page compares with, none for the round before
+    pub against: Option<u32>,
+    pub reviews: Option<FolderStamp>,
+    /// The working copy's state: `git status`, the changed files' sizes and times
+    pub working_copy: String,
+    /// Who asks: what they may do and edit is on the page
+    pub reader: Option<Actor>,
+    /// The reader's drafts, which the page shows (ATM-612)
+    pub drafts: Vec<Draft>,
+}
+
+/// What a live review's page of its working copy now (`round` none) is made from. None for any other page, which
+/// isn't tagged, and for a working copy whose state can't be read.
 ///
 /// # Errors
 /// No such review; the project isn't in git.
@@ -39,7 +55,7 @@ pub fn live_page_stamp(
     reference: &ReviewRef,
     round: Option<u32>,
     against: Option<u32>,
-) -> Result<Option<Value>> {
+) -> Result<Option<LivePageStamp>> {
     if round.is_some() {
         return Ok(None);
     }
@@ -47,19 +63,17 @@ pub fn live_page_stamp(
     if review.header.status != Status::Live {
         return Ok(None);
     }
-    let Some(state) = reviews::vcs(project)?.working_state() else {
+    let Some(working_copy) = reviews::vcs(project)?.working_state() else {
         return Ok(None);
     };
-    Ok(Some(json!([
-        "live",
-        review.header.id.0,
+    Ok(Some(LivePageStamp {
+        drafts: drafts_of(project, &review),
+        review: review.header.id.0,
         against,
-        reviews_stamp(project),
-        state,
-        project.actor(),
-        // The user's drafts, which the page shows (ATM-612)
-        serde_json::to_value(drafts_of(project, &review)).unwrap_or(Value::Null),
-    ])))
+        reviews: reviews_stamp(project),
+        working_copy,
+        reader: project.actor().cloned(),
+    }))
 }
 
 /// Whether the reader may take an action, and why not (ATM-633).

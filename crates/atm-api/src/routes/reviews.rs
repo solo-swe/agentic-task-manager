@@ -92,7 +92,7 @@ pub(super) fn get_review(
     };
     let reference = ReviewRef(review.to_string());
     let tag = match project.live_review_stamp(&reference, round, against) {
-        Ok(stamp) => stamp.map(|s| etag(&s)),
+        Ok(stamp) => stamp.map(|s| etag(&json!(s))),
         Err(e) => return error_response(&e),
     };
     if let Some(tag) = &tag

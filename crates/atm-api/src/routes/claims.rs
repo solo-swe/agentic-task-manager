@@ -18,7 +18,7 @@ pub(super) fn get_claims(project: &dyn ProjectSource, request: &HeaderMap) -> Re
         .iter()
         .map(|c| json!([c.task(), c.agent()]))
         .collect();
-    let tag = etag(&json!(["claims", project.stamp()["claims"], held]));
+    let tag = etag(&json!(["claims", project.stamp().claims, held]));
     let body = || to_json(&stamped(json!({"claims": claims}), project.now())).into_bytes();
     send_conditional(request, &tag, body, "application/json", &[])
 }
@@ -27,7 +27,7 @@ pub(super) fn get_claims(project: &dyn ProjectSource, request: &HeaderMap) -> Re
 /// differ in the others; the claims decide which copy of a task is stale, so the `ETag` changes with both.
 pub(super) fn get_worktrees(project: &dyn ProjectSource, request: &HeaderMap) -> Response {
     let stamp = project.stamp();
-    let tag = etag(&json!(["worktrees", stamp["copies"], stamp["claims"]]));
+    let tag = etag(&json!(["worktrees", stamp.copies, stamp.claims]));
     let body = || {
         to_json(&stamped(
             json!({"worktrees": project.worktrees()}),
@@ -43,12 +43,14 @@ pub(super) fn get_worktrees(project: &dyn ProjectSource, request: &HeaderMap) ->
 #[cfg(test)]
 mod tests {
     use axum::http::StatusCode;
-    use serde_json::Value;
 
     use atm_common::Claim;
+    use atm_lib::workspaces::{CopyStamp, StoreStamp};
     use atm_lib::worktrees::{WorkingCopy, WorktreeCopy};
 
-    use super::super::test_support::{Call, FakeProject, answer, bound, having, plain};
+    use super::super::test_support::{
+        Call, FakeProject, answer, bound, file_at, having, plain, store_at,
+    };
     use super::*;
 
     fn claim(task: &str, agent: &str, worktree: &str) -> Claim {
@@ -67,11 +69,23 @@ mod tests {
         }
     }
 
+    /// A store whose task file is at version `tasks`, its claims store at `claims` and its one working copy's task
+    /// file at `copies` (none: not there)
+    fn stamped(tasks: u64, claims: Option<u64>, copies: Option<u64>) -> StoreStamp {
+        StoreStamp {
+            claims: claims.map(file_at),
+            copies: copies
+                .map(|at| CopyStamp(copy("/main", true).copy, Some(file_at(at))))
+                .into_iter()
+                .collect(),
+            ..store_at(Some(tasks), None, None)
+        }
+    }
+
     /// A project as the fake gives it: its claims and worktrees, and the store's stamp of each
-    #[allow(clippy::needless_pass_by_value)] // reason: the tests write the stamps inline, with json!
-    fn fake(claims: Vec<Claim>, claims_stamp: Value, copies_stamp: Value) -> FakeProject {
+    fn fake(claims: Vec<Claim>, claims_at: Option<u64>, copies_at: Option<u64>) -> FakeProject {
         FakeProject {
-            stamp: json!({"tasks": [1, 1], "archive": null, "claims": claims_stamp, "copies": copies_stamp}),
+            stamp: stamped(1, claims_at, copies_at),
             claims,
             worktrees: vec![copy("/main", true), copy("/wt", false)],
             ..FakeProject::default()
@@ -86,7 +100,7 @@ mod tests {
             claim("T-3", "codex:c", "/wt"),
         ];
         for claims in [Vec::new(), vec![claim("T-1", "claude:a", "/main")], several] {
-            let (project, calls) = bound(fake(claims.clone(), json!([1, 1]), json!([1])));
+            let (project, calls) = bound(fake(claims.clone(), Some(1), Some(1)));
             let answer = answer(get_claims(project.as_ref(), &plain()));
             assert_eq!(answer.status, StatusCode::OK);
             assert_eq!(answer.header("content-type"), "application/json");
@@ -99,7 +113,7 @@ mod tests {
 
     #[test]
     fn the_claims_are_a_304_until_the_claims_store_changes() {
-        let (project, calls) = bound(fake(Vec::new(), json!([1, 1]), json!([1])));
+        let (project, calls) = bound(fake(Vec::new(), Some(1), Some(1)));
         let tag = answer(get_claims(project.as_ref(), &plain())).tag();
         calls.taken();
         let again = answer(get_claims(project.as_ref(), &having(&tag)));
@@ -117,14 +131,14 @@ mod tests {
         // A claim made or released anywhere changes the claims store's stamp, and so the tag
         let (claimed, _) = bound(fake(
             vec![claim("T-1", "claude:a", "/wt")],
-            json!([2, 2]),
-            json!([1]),
+            Some(2),
+            Some(1),
         ));
         let after = answer(get_claims(claimed.as_ref(), &having(&tag)));
         assert_eq!(after.status, StatusCode::OK);
         assert_ne!(after.tag(), tag);
         // A change to the worktrees alone doesn't
-        let (moved, _) = bound(fake(Vec::new(), json!([1, 1]), json!([9])));
+        let (moved, _) = bound(fake(Vec::new(), Some(1), Some(9)));
         assert_eq!(
             answer(get_claims(moved.as_ref(), &having(&tag))).status,
             StatusCode::NOT_MODIFIED
@@ -136,11 +150,11 @@ mod tests {
         // Held, then atm-lib leaves it out (its lease ran out): the store's stamp is the same
         let (held, _) = bound(fake(
             vec![claim("T-1", "claude:a", "/main")],
-            json!([1, 1]),
-            json!([1]),
+            Some(1),
+            Some(1),
         ));
         let tag = answer(get_claims(held.as_ref(), &plain())).tag();
-        let (expired, _) = bound(fake(Vec::new(), json!([1, 1]), json!([1])));
+        let (expired, _) = bound(fake(Vec::new(), Some(1), Some(1)));
         let after = answer(get_claims(expired.as_ref(), &having(&tag)));
         assert_eq!(after.status, StatusCode::OK);
         assert_eq!(after.unstamped(), json!({"claims": []}));
@@ -148,7 +162,7 @@ mod tests {
 
     #[test]
     fn the_worktrees_are_atm_libs_and_a_304_until_the_copies_or_the_claims_change() {
-        let (project, calls) = bound(fake(Vec::new(), json!([1, 1]), json!([1])));
+        let (project, calls) = bound(fake(Vec::new(), Some(1), Some(1)));
         let first = answer(get_worktrees(project.as_ref(), &plain()));
         assert_eq!(first.status, StatusCode::OK);
         assert_eq!(
@@ -166,13 +180,9 @@ mod tests {
         );
         assert_eq!(calls.taken(), [], "a 304 doesn't read the worktrees");
         // The claims decide which copy of a task is stale: either changing is a new version; the tasks alone aren't
-        for (claims, copies, changed) in [
-            (json!([2, 2]), json!([1]), true),
-            (json!([1, 1]), json!([2]), true),
-            (json!([1, 1]), json!([1]), false),
-        ] {
+        for (claims, copies, changed) in [(2, 1, true), (1, 2, true), (1, 1, false)] {
             let (other, _) = bound(FakeProject {
-                stamp: json!({"tasks": [5, 5], "archive": null, "claims": claims, "copies": copies}),
+                stamp: stamped(5, Some(claims), Some(copies)),
                 ..FakeProject::default()
             });
             let status = answer(get_worktrees(other.as_ref(), &having(&tag))).status;
@@ -182,7 +192,7 @@ mod tests {
 
     #[test]
     fn the_claims_and_the_worktrees_are_tagged_apart() {
-        let (project, _) = bound(fake(Vec::new(), json!([1, 1]), json!([1])));
+        let (project, _) = bound(fake(Vec::new(), Some(1), Some(1)));
         let claims = answer(get_claims(project.as_ref(), &plain())).tag();
         let worktrees = answer(get_worktrees(project.as_ref(), &plain())).tag();
         assert_ne!(claims, worktrees);
@@ -194,7 +204,7 @@ mod tests {
 
     #[test]
     fn a_store_with_no_claims_yet_still_answers() {
-        let (project, _) = bound(fake(Vec::new(), Value::Null, Value::Null));
+        let (project, _) = bound(fake(Vec::new(), None, None));
         assert_eq!(
             answer(get_claims(project.as_ref(), &plain())).status,
             StatusCode::OK

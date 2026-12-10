@@ -184,13 +184,13 @@ fn entries_are_those_with_a_path_and_none_without_a_file() {
 }
 
 #[test]
-fn the_stamp_is_null_without_a_file_and_changes_with_the_list() {
+fn the_stamp_is_none_without_a_file_and_changes_with_the_list() {
     let dir = crate::test_dir::TestDir::new();
     let registry = FileRegistry::workspace(dir.path(), "work");
-    assert_eq!(registry.stamp(), Value::Null);
+    assert_eq!(registry.stamp(), None);
     registry.create().unwrap();
     let before = registry.stamp();
-    assert!(before.is_array());
+    assert!(before.is_some());
     put(
         &registry.file(),
         &json!({"version": 1, "projects": [{"path": "/w/a"}]}),

@@ -94,9 +94,9 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
     })
 }
 
-/// What changes when the project's data does (`{tasks, archive, claims, head, copies}`), for the REST API's `ETag`s.
+/// What the project's data is made of now, by part, for the REST API's `ETag`s.
 #[must_use]
-pub fn project_stamp(project: &Project) -> Value {
+pub fn project_stamp(project: &Project) -> atm_db::StoreStamp {
     project.store().stamp()
 }
 

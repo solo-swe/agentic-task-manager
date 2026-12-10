@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use atm_common::keys::{key_of, keys_format, project_key, resolve};
-use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{Error, FileStamp, Kind, ProjectRecord, Result, Task, Vocabulary};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -48,7 +48,8 @@ struct ProjectRegistration {
 
 /// The registered projects of a state folder, and what they were read for.
 struct Registry {
-    stamp: Value,
+    /// Each workspace's ID and its file's stamp
+    stamp: Vec<(String, Option<FileStamp>)>,
     at: Instant,
     projects: Arc<Vec<ProjectRegistration>>,
 }
@@ -77,7 +78,7 @@ impl Snapshot {
 
 /// A cached project: its stamp when read, when it was read, what was read (none when its task data can't be read).
 struct Entry {
-    stamp: Value,
+    stamp: TaskDataStamp,
     at: Instant,
     snapshot: Option<Arc<Snapshot>>,
     reads: u64,
@@ -155,12 +156,10 @@ fn registry() -> Arc<Vec<ProjectRegistration>> {
     let workspaces = Workspaces::at(&home);
     let ids = workspaces.ids();
     let listed: Vec<_> = ids.iter().filter_map(|id| workspaces.get(id)).collect();
-    let stamp = json!(
-        listed
-            .iter()
-            .map(|w| json!([w.id(), w.stamp()]))
-            .collect::<Vec<_>>()
-    );
+    let stamp: Vec<(String, Option<FileStamp>)> = listed
+        .iter()
+        .map(|w| (w.id().to_string(), w.stamp()))
+        .collect();
     if let Some(known) = cache().registries.get(&home)
         && known.stamp == stamp
         && known.at.elapsed() < fresh_for()
@@ -210,10 +209,12 @@ fn registry() -> Arc<Vec<ProjectRegistration>> {
     projects
 }
 
-/// What a project's task data is now: its store's stamp for it.
-fn data_stamp(project: &Project) -> Value {
-    let stamp = project.store().stamp();
-    json!([stamp["tasks"], stamp["archive"]])
+/// What a project's task data is now: its task file's and archive's stamps.
+type TaskDataStamp = (Option<FileStamp>, Option<FileStamp>);
+
+/// What a project's task data is now, by its store's stamp.
+fn data_stamp(project: &Project) -> TaskDataStamp {
+    project.store().stamp().task_data()
 }
 
 fn read(project: &Project) -> Option<Snapshot> {
@@ -466,7 +467,7 @@ pub fn referenced(project: &Project) -> Vec<String> {
 /// (docs/cross-project-freshness-design.md §5.3 D: a new reference changes the stamp, so it is never missed).
 #[must_use]
 pub fn named_by(project: &Project) -> Vec<String> {
-    type NameCache = Mutex<HashMap<PathBuf, (Value, Vec<String>)>>;
+    type NameCache = Mutex<HashMap<PathBuf, (TaskDataStamp, Vec<String>)>>;
     static NAMED: OnceLock<NameCache> = OnceLock::new();
     let named = NAMED.get_or_init(Default::default);
     let Some(root) = project.root().map(Path::to_path_buf) else {
@@ -511,21 +512,25 @@ pub fn named_by(project: &Project) -> Vec<String> {
     ids
 }
 
+/// What some other projects' task data is now: per project, in the order asked, the generation of its data as read,
+/// none for one that can't be found. It changes when one's data does. Served as a list, for an `ETag`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ProjectVersions(pub Vec<Option<u64>>);
+
 /// [`version`] of the projects `project`'s tasks name ([`named_by`]): it changes when their task data does, for the
 /// `ETag`s of what shows them (the tasks route, the workspace's list).
 #[must_use]
-pub fn named_version(project: &Project) -> Value {
+pub fn named_version(project: &Project) -> ProjectVersions {
     version(&named_by(project))
 }
 
-/// What the projects with these IDs are now, as a value that changes when their task data does (null for one that
-/// can't be found): for a cache of what was worked out from them (a project's summary).
+/// What the projects with these IDs are now: for a cache of what was worked out from them (a project's summary).
 #[must_use]
-pub fn version(ids: &[String]) -> Value {
-    json!(
+pub fn version(ids: &[String]) -> ProjectVersions {
+    ProjectVersions(
         ids.iter()
-            .map(|id| project_by_id(id).map_or(Value::Null, |o| json!(o.snapshot.generation)))
-            .collect::<Vec<_>>()
+            .map(|id| project_by_id(id).map(|o| o.snapshot.generation))
+            .collect(),
     )
 }
 

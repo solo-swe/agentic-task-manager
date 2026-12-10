@@ -6,7 +6,6 @@
 
 use atm_common::{Error, Result, TASK_DIR};
 use serde::Deserialize;
-use serde_json::{Value, json};
 
 use crate::project::Project;
 use crate::review_drafts::{Draft, Place};

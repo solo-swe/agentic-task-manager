@@ -427,7 +427,14 @@ mod tests {
     /// A fake whose project `p1` has a logo, so every read gets as far as its own call
     fn fake() -> Fake {
         Fake::with(FakeProject {
-            logo: Some((json!([1, "1"]), "image/png", b"png".to_vec())),
+            logo: Some((
+                Some(atm_common::FileStamp {
+                    size: 1,
+                    modified: 1,
+                }),
+                "image/png",
+                b"png".to_vec(),
+            )),
             ..FakeProject::default()
         })
     }

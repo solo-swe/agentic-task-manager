@@ -5,12 +5,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use atm_common::workspace_record::{AddedProject, ListedProject, RemovedProject};
-use atm_common::{Claim, Error, Result};
+use atm_common::{Claim, Error, FileStamp, Result};
 use atm_lib::Project;
+use atm_lib::foreign::ProjectVersions;
 use atm_lib::inbox::{self, ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
 use atm_lib::query::Filters;
 use atm_lib::review_drafts::{self, Draft, DraftUpdate, NewDraft};
-use atm_lib::review_pages::{ReviewList, ReviewPage, ReviewQuery};
+use atm_lib::review_pages::{LivePageStamp, ReviewList, ReviewPage, ReviewQuery};
 use atm_lib::review_requests::{
     self, CommentUpdate, Decision, NewComment, NewPoke, NewReply, ReviewClosing, ReviewOpening,
     ReviewTasks,
@@ -20,8 +21,8 @@ use atm_lib::snapshot::TaskSnapshot;
 use atm_lib::stats::{ProjectStats, StatsQuery};
 use atm_lib::timeline::{Bucket, Timeline, Window};
 use atm_lib::workspaces::{
-    KnownProject, Member, NewWorkspace, ProjectListEntry, SearchResults, Workspace,
-    WorkspaceChange, WorkspaceEdit, WorkspaceList, Workspaces, file_stamp,
+    KnownProject, ListingStamp, Member, NewWorkspace, ProjectListEntry, SearchResults, StoreStamp,
+    Workspace, WorkspaceChange, WorkspaceEdit, WorkspaceList, Workspaces,
 };
 use atm_lib::worktrees::WorktreeCopy;
 use serde_json::Value;
@@ -75,7 +76,7 @@ pub trait WorkspaceChanges {
 /// A workspace's projects as the dashboard lists them: what the list depends on, and the list, made only when asked.
 pub struct ProjectList<'a> {
     /// What the list depends on, for its `ETag`.
-    pub stamp: Value,
+    pub stamp: ListingStamp,
     /// Makes the list, only when it is asked for, so a request `stamp` answers doesn't build it.
     pub projects: Box<dyn FnOnce() -> Vec<ProjectListEntry> + 'a>,
 }
@@ -101,8 +102,8 @@ pub trait WorkspaceSource {
 
 /// One project of a workspace.
 pub trait ProjectSource {
-    /// Its store's stamp (`{tasks, archive, claims, head, copies}`), for `ETag`s.
-    fn stamp(&self) -> &Value;
+    /// What its store's data is made of, for `ETag`s.
+    fn stamp(&self) -> &StoreStamp;
     /// The time, by its clock: what an answer is stamped with, and its timeline's *now*.
     fn now(&self) -> i64;
     /// Its tasks the filters keep, with their derived values, its meta and its size.
@@ -116,13 +117,13 @@ pub trait ProjectSource {
     /// Task data too large; unreadable task data.
     fn stats(&self, query: &StatsQuery) -> Result<ProjectStats>;
     /// What the other projects its tasks name are now, for the tasks' `ETag`.
-    fn others_version(&self) -> Value;
+    fn others_version(&self) -> ProjectVersions;
     /// The claims of all its worktrees held now.
     fn claims(&self) -> Vec<Claim>;
     /// Its working copies, main first.
     fn worktrees(&self) -> Vec<WorktreeCopy>;
-    /// Its logo's version (null when the file isn't there) and content type, when it names one.
-    fn logo(&self) -> Option<(Value, &'static str)>;
+    /// Its logo's version (none when the file isn't there) and content type, when it names one.
+    fn logo(&self) -> Option<(Option<FileStamp>, &'static str)>;
     /// Its logo's bytes.
     /// The logo's bytes; none when it can't be read (gone since it was found, or unreadable: ATM-671).
     fn read_logo(&self) -> Option<Vec<u8>>;
@@ -190,7 +191,7 @@ pub trait ProjectSource {
         review: &ReviewRef,
         round: Option<u32>,
         against: Option<u32>,
-    ) -> Result<Option<Value>>;
+    ) -> Result<Option<LivePageStamp>>;
     /// Its reviews, to change as the user at the machine (never an agent's identity).
     ///
     /// # Errors
@@ -419,7 +420,7 @@ impl WorkspaceSource for Arc<Workspace> {
 }
 
 impl ProjectSource for Member {
-    fn stamp(&self) -> &Value {
+    fn stamp(&self) -> &StoreStamp {
         &self.stamp
     }
 
@@ -435,7 +436,7 @@ impl ProjectSource for Member {
         Member::stats(self, query)
     }
 
-    fn others_version(&self) -> Value {
+    fn others_version(&self) -> ProjectVersions {
         Member::others_version(self)
     }
 
@@ -447,8 +448,8 @@ impl ProjectSource for Member {
         Member::worktrees(self)
     }
 
-    fn logo(&self) -> Option<(Value, &'static str)> {
-        Member::logo(self).map(|(file, kind)| (file_stamp(&file), kind))
+    fn logo(&self) -> Option<(Option<FileStamp>, &'static str)> {
+        Member::logo(self).map(|(file, kind)| (FileStamp::of(&file), kind))
     }
 
     fn read_logo(&self) -> Option<Vec<u8>> {
@@ -513,7 +514,7 @@ impl ProjectSource for Member {
         review: &ReviewRef,
         round: Option<u32>,
         against: Option<u32>,
-    ) -> Result<Option<Value>> {
+    ) -> Result<Option<LivePageStamp>> {
         Member::live_review_stamp(self, review, round, against)
     }
 

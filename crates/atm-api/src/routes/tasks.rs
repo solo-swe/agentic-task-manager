@@ -56,8 +56,8 @@ pub(super) fn get_tasks(project: &dyn ProjectSource, query: &str, request: &Head
         return error_response(&e);
     }
     let tag = etag(&json!([
-        stamp["tasks"],
-        stamp["archive"],
+        stamp.tasks,
+        stamp.archive,
         query,
         project.others_version()
     ]));
@@ -74,12 +74,12 @@ pub(super) fn get_tasks(project: &dyn ProjectSource, query: &str, request: &Head
 #[cfg(test)]
 mod tests {
     use atm_common::Error;
+    use atm_lib::foreign::ProjectVersions;
     use atm_lib::snapshot::TaskSnapshot;
-    use atm_lib::workspaces::MAX_SERVED_BYTES;
+    use atm_lib::workspaces::{MAX_SERVED_BYTES, StoreStamp};
     use axum::http::StatusCode;
-    use serde_json::Value;
 
-    use super::super::test_support::{Call, FakeProject, answer, bound, having, plain};
+    use super::super::test_support::{Call, FakeProject, answer, bound, having, plain, store_at};
     use super::*;
 
     #[test]
@@ -148,7 +148,11 @@ mod tests {
         assert!(!task_filters("ready=0&ready=1").ready);
     }
 
-    fn fake(stamp: Value, tasks: atm_common::Result<TaskSnapshot>, others: Value) -> FakeProject {
+    fn fake(
+        stamp: StoreStamp,
+        tasks: atm_common::Result<TaskSnapshot>,
+        others: ProjectVersions,
+    ) -> FakeProject {
         FakeProject {
             stamp,
             tasks,
@@ -157,9 +161,18 @@ mod tests {
         }
     }
 
-    #[allow(clippy::needless_pass_by_value)] // reason: the tests write the archive's stamp inline, with json!
-    fn stamp(tasks: u64, archive: Value, claims: u64) -> Value {
-        json!({"tasks": [tasks, "1"], "archive": archive, "claims": [claims, "1"], "copies": [1]})
+    /// The task file at version `tasks`, the archive at `archive` (none: not there), the claims store at `claims`
+    fn stamp(tasks: u64, archive: Option<u64>, claims: u64) -> StoreStamp {
+        store_at(Some(tasks), archive, Some(claims))
+    }
+
+    /// The one other project its tasks name at version `n`
+    fn other_at(n: u64) -> ProjectVersions {
+        ProjectVersions(vec![Some(n)])
+    }
+
+    fn no_others() -> ProjectVersions {
+        ProjectVersions::default()
     }
 
     #[test]
@@ -169,11 +182,7 @@ mod tests {
             ..TaskSnapshot::default()
         };
         snapshot.meta.insert("project".into(), json!("P"));
-        let (project, calls) = bound(fake(
-            stamp(1, Value::Null, 1),
-            Ok(snapshot.clone()),
-            json!({}),
-        ));
+        let (project, calls) = bound(fake(stamp(1, None, 1), Ok(snapshot.clone()), no_others()));
         let answer = answer(get_tasks(project.as_ref(), "status=todo&ready=1", &plain()));
         assert_eq!(answer.status, StatusCode::OK);
         assert_eq!(answer.unstamped(), json!(snapshot));
@@ -189,13 +198,7 @@ mod tests {
 
     #[test]
     fn the_tasks_are_a_304_without_being_read_until_what_they_depend_on_changes() {
-        let base = || {
-            fake(
-                stamp(1, Value::Null, 1),
-                Ok(TaskSnapshot::default()),
-                json!({"OTHER": 1}),
-            )
-        };
+        let base = || fake(stamp(1, None, 1), Ok(TaskSnapshot::default()), other_at(1));
         let (project_now, calls) = bound(base());
         let tag = answer(get_tasks(project_now.as_ref(), "status=todo", &plain())).tag();
         calls.taken();
@@ -209,29 +212,15 @@ mod tests {
         assert_eq!(calls.taken(), [Call::OthersVersion], "not read");
 
         // The task data, the archive, the query and the other projects its tasks name each change it; claims don't
-        let with = |stamp: Value, others: Value| fake(stamp, Ok(TaskSnapshot::default()), others);
-        let cases = [
-            (
-                with(stamp(2, Value::Null, 1), json!({"OTHER": 1})),
-                "status=todo",
-                true,
-            ),
-            (
-                with(stamp(1, json!([5, "1"]), 1), json!({"OTHER": 1})),
-                "status=todo",
-                true,
-            ),
+        let with = |stamp: StoreStamp, others: ProjectVersions| {
+            fake(stamp, Ok(TaskSnapshot::default()), others)
+        };
+        let cases = vec![
+            (with(stamp(2, None, 1), other_at(1)), "status=todo", true),
+            (with(stamp(1, Some(5), 1), other_at(1)), "status=todo", true),
             (base(), "status=done", true),
-            (
-                with(stamp(1, Value::Null, 1), json!({"OTHER": 2})),
-                "status=todo",
-                true,
-            ),
-            (
-                with(stamp(1, Value::Null, 9), json!({"OTHER": 1})),
-                "status=todo",
-                false,
-            ),
+            (with(stamp(1, None, 1), other_at(2)), "status=todo", true),
+            (with(stamp(1, None, 9), other_at(1)), "status=todo", false),
         ];
         for (fake, query, changed) in cases {
             let (other, _) = bound(fake);
@@ -256,11 +245,7 @@ mod tests {
                 StatusCode::INTERNAL_SERVER_ERROR,
             ),
         ] {
-            let (project, _) = bound(fake(
-                stamp(1, Value::Null, 1),
-                Err(error.clone()),
-                json!({}),
-            ));
+            let (project, _) = bound(fake(stamp(1, None, 1), Err(error.clone()), no_others()));
             let answer = answer(get_tasks(project.as_ref(), "sprint=Nope", &plain()));
             assert_eq!(answer.status, status, "{error}");
             assert_eq!(answer.json(), json!({"error": error.to_string()}));
@@ -273,8 +258,7 @@ mod tests {
     fn task_data_too_large_is_413_before_anything_is_worked_out() {
         for size in [MAX_SERVED_BYTES + 1, u64::MAX] {
             let too_large = Error::TooLarge("larger than 100 MB".into());
-            let (project, calls) =
-                bound(fake(stamp(size, Value::Null, 1), Err(too_large), json!({})));
+            let (project, calls) = bound(fake(stamp(size, None, 1), Err(too_large), no_others()));
             let answer = answer(get_tasks(
                 project.as_ref(),
                 "status=todo",
@@ -286,9 +270,9 @@ mod tests {
         }
         // At the limit it is read
         let (at_limit, calls) = bound(fake(
-            stamp(MAX_SERVED_BYTES, Value::Null, 1),
+            stamp(MAX_SERVED_BYTES, None, 1),
             Ok(TaskSnapshot::default()),
-            json!({}),
+            no_others(),
         ));
         assert_eq!(
             answer(get_tasks(at_limit.as_ref(), "", &plain())).status,

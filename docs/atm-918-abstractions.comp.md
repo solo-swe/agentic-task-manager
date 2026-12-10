@@ -49,7 +49,7 @@ flowchart TB
     Listing["WorkspaceList, WorkspaceEdit, ProjectListEntry, SearchResults"]:::done
     Member["member: tasks, reviews, review; membership's FolderAddition"]:::done
     Snapshot["TaskSnapshot, VocabularyView; change_status' previous"]:::done
-    Stamps["StoreStamp: Store::stamp, shown_stamp, a member's stamp, others_version, reviews_stamp, live_page_stamp"]:::todo
+    Stamps["FileStamp, FolderStamp; StoreStamp; ProjectStamp, SummaryStamp, ListingStamp, ShownStamp, LivePageStamp, ProjectVersions"]:::done
     ReviewPages["ReviewList, ListedReview; ReviewPage, ReviewView, ViewFile, ShownChain, ShownComment, ShownDraft"]:::done
     ReviewListen["ReviewEvent, HeardComment, HeardDecision, ReviewSubmission; HookAnswer"]:::done
     Actor["Actor: User or Agent (AgentId, Harness), in atm-common; is_agent, the identities, the listeners"]:::done
@@ -76,11 +76,12 @@ flowchart TB
 
 ## Where the work is
 
-- **Done last:** what `atm vcs commit` makes and records (`TaskCommit`, `RecordedCommit`); before it, `Actor` in
+- **Done last:** what changes when stored data does (`FileStamp`, `StoreStamp` and what is made of them, for the
+  `ETag`s and the caches); before it, what `atm vcs commit` makes and records (`TaskCommit`, `RecordedCommit`), `Actor` in
   atm-common (a user or an agent: who works on a project, who wrote a comment, whom the listeners tell), what the
   listeners tell (`ReviewEvent`) and the hook's answer (`HookAnswer`), the
   review pages (`ReviewList`, `ReviewPage`), a folder added to a workspace, the task snapshot, the workspaces and
   the registry.
-- **Next:** the stores' stamps (`StoreStamp`), then the rest of step 6.
+- **Next:** the rest of step 6 (red in atm-lib), and the `Source` traits' remaining `Value` returns.
 - **Then:** the rest of step 6 (red in atm-lib), the `Source` traits' remaining `Value` returns (amber: stats,
   worktrees, timeline and the workspaces are typed), step 7, the rename, the docs, coverage and the review.

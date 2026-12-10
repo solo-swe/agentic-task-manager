@@ -10,6 +10,7 @@ pub mod jsongit;
 pub mod memory;
 pub mod open;
 pub mod registry;
+pub mod stamp;
 pub mod subscription;
 pub mod working;
 
@@ -20,4 +21,5 @@ pub use interface::Store;
 pub use jsongit::JsonGitStore;
 pub use memory::MemoryStore;
 pub use open::{ProjectSettings, ProjectStore, open};
+pub use stamp::{CopyStamp, StoreStamp};
 pub use subscription::{OnChange, Subscription, poll_stamp};

@@ -1,11 +1,11 @@
 //! One of a workspace's projects: found by its ID with its data there, its reads, and a revision a page names only by
 //! a full object ID.
 
-use atm_common::Error;
+use atm_common::{Error, FileStamp};
 use serde_json::json;
 
 use super::super::test_support::a_project_with;
-use super::super::{MAX_SERVED_BYTES, Workspaces, file_stamp, too_large};
+use super::super::{MAX_SERVED_BYTES, StoreStamp, Workspaces, too_large};
 use super::{Member, is_object_id};
 use crate::query::Filters;
 use crate::test_dir::TestDir;
@@ -29,7 +29,7 @@ fn a_member_is_found_by_its_id_with_its_data_there() {
     let home = TestDir::new();
     let found = member(&home);
     assert_eq!(found.entry.id(), Some("app-id"));
-    assert!(found.stamp["tasks"].is_array());
+    assert!(found.stamp.has_tasks());
     let workspace = Workspaces::at(home.path()).default_workspace();
     assert_eq!(
         workspace.member("nope").err(),
@@ -64,7 +64,7 @@ fn a_members_tasks_and_stats_are_read_as_shown_and_refused_when_too_large() {
     );
     let large = Member {
         entry: found.entry.clone(),
-        stamp: json!({"tasks": [MAX_SERVED_BYTES + 1, "1"]}),
+        stamp: with_tasks(Some(MAX_SERVED_BYTES + 1)),
     };
     let too_large = Error::TooLarge("larger than 100 MB".into());
     assert_eq!(large.tasks(&Filters::default()).unwrap_err(), too_large);
@@ -108,24 +108,33 @@ fn a_file_is_read_at_a_revision_only_by_its_full_object_id() {
     }
 }
 
-#[test]
-fn task_data_is_too_large_to_show_only_past_the_limit_and_a_files_stamp_is_its_size_and_time() {
-    for (stamp, expected) in [
-        (json!({"tasks": [MAX_SERVED_BYTES, "1"]}), false),
-        (json!({"tasks": [MAX_SERVED_BYTES + 1, "1"]}), true),
-        (json!({"tasks": null}), false),
-        (json!({}), false),
-        (json!({"tasks": ["big", "1"]}), false),
-    ] {
-        assert_eq!(too_large(&stamp), expected, "{stamp}");
+/// A store whose task file is `size` bytes, or none
+fn with_tasks(size: Option<u64>) -> StoreStamp {
+    StoreStamp {
+        tasks: size.map(|size| FileStamp { size, modified: 1 }),
+        ..StoreStamp::default()
     }
-    let home = TestDir::new();
-    let file = home.path().join("f.txt");
-    assert_eq!(file_stamp(&file), serde_json::Value::Null);
-    std::fs::write(&file, "abc").unwrap();
-    let stamp = file_stamp(&file);
-    assert_eq!(stamp[0], json!(3));
-    assert!(stamp[1].as_str().is_some_and(|t| t.parse::<u128>().is_ok()));
+}
+
+#[test]
+fn task_data_is_too_large_to_show_only_past_the_limit() {
+    for (size, expected) in [
+        (Some(MAX_SERVED_BYTES), false),
+        (Some(MAX_SERVED_BYTES + 1), true),
+        (Some(0), false),
+        (None, false),
+    ] {
+        assert_eq!(too_large(&with_tasks(size)), expected, "{size:?}");
+    }
+    // Only the task file counts
+    let archive = StoreStamp {
+        archive: Some(FileStamp {
+            size: MAX_SERVED_BYTES + 1,
+            modified: 1,
+        }),
+        ..with_tasks(Some(1))
+    };
+    assert!(!too_large(&archive));
 }
 
 #[test]

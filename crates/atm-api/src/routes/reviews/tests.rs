@@ -206,7 +206,17 @@ fn a_refused_list_or_page_is_its_status() {
 #[test]
 fn a_live_pages_poll_gets_a_304_while_its_working_copy_is_the_same() {
     let live = |state: &str| FakeProject {
-        live_stamp: Ok(Some(json!(["live", "r1", null, [1, 1], state, "Ana"]))),
+        live_stamp: Ok(Some(atm_lib::review_pages::LivePageStamp {
+            review: "r1".into(),
+            against: None,
+            reviews: Some(atm_common::FolderStamp {
+                files: 1,
+                latest: 1,
+            }),
+            working_copy: state.into(),
+            reader: Some("Ana".into()),
+            drafts: Vec::new(),
+        })),
         ..FakeProject::default()
     };
     let (project, calls) = bound(live("a.txt 3:1"));

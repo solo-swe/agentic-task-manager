@@ -7,6 +7,7 @@ use atm_common::inbox::Inbox;
 use atm_common::{CoordinationRecord, Error, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::{Map, Value};
 
+use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
 use crate::working::{ChangeData, WorkingCopy};
 
@@ -113,10 +114,10 @@ pub trait Store {
         None
     }
 
-    /// What changes when the data does, for the REST API's `ETag`s: per part (`tasks`, `archive`, `claims`, `head`,
-    /// `copies`), a value that changes with it, null for a part that isn't there.
-    fn stamp(&self) -> Value {
-        Value::Null
+    /// What the data is made of now, for the REST API's `ETag`s and the caches: per part, what changes with it. A
+    /// store without files has none.
+    fn stamp(&self) -> StoreStamp {
+        StoreStamp::default()
     }
 
     /// Be told when the project's data changes (its tasks, claims or working copies), until the [`Subscription`] is

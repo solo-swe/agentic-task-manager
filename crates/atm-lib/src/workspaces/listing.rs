@@ -3,23 +3,22 @@
 
 use std::path::PathBuf;
 
-use atm_common::ProjectEntry;
 use atm_common::time::format_iso;
+use atm_common::{FileStamp, FolderStamp, ProjectEntry};
 use serde::{Serialize, Serializer};
-use serde_json::{Value, json};
 
-use super::workspace::{file_stamp, too_large};
+use super::workspace::{ProjectStamp, too_large};
 use super::{SEARCH_QUERY_CAP, SEARCH_RESULTS_CAP, Workspace};
-use crate::foreign;
+use crate::foreign::{self, ProjectVersions};
 use crate::summary::{ProjectSummary, project_summary};
 use crate::worktrees::{WorkingCopy, working_copies};
 
 /// A project's summary, and what it was worked out from: the project's stamp, and the other projects its tasks
 /// depend on, by ID, with their [`foreign::version`].
 pub(super) struct SummaryRecord {
-    stamp: Value,
+    stamp: SummaryStamp,
     others: Vec<String>,
-    version: Value,
+    version: ProjectVersions,
     /// None: the project couldn't be read.
     summary: Option<ProjectSummary>,
 }
@@ -75,12 +74,11 @@ impl Serialize for SearchResults {
 pub struct Listing<'a> {
     workspace: &'a Workspace,
     entries: Vec<ProjectEntry>,
-    stamps: Vec<Option<Value>>,
+    stamps: Vec<Option<SummaryStamp>>,
     trees: Vec<Vec<WorkingCopy>>,
     logos: Vec<Option<(PathBuf, &'static str)>>,
-    /// What the list depends on: the workspace's file, and each project's task data, claims, worktrees, logo and the
-    /// day.
-    pub stamp: Value,
+    /// What the list depends on
+    pub stamp: ListingStamp,
 }
 
 impl Listing<'_> {
@@ -137,21 +135,46 @@ pub(crate) fn par_map<T: Sync, U: Send>(items: &[T], f: impl Fn(&T) -> U + Sync)
     })
 }
 
-/// What the summary depends on: the task data, the claims, the day (`now`'s), the checked-out branch (on the card),
-/// the reviews and the inbox (its open items, ATM-761).
-fn summary_stamp(stamp: &Value, now: i64) -> Value {
-    json!([
-        stamp["tasks"],
-        stamp["claims"],
-        &format_iso(now)[..10],
-        stamp["head"],
-        stamp["reviews"],
-        stamp["inbox"]
-    ])
+/// What a project's summary is worked out from, but the other projects its tasks name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SummaryStamp {
+    pub tasks: Option<FileStamp>,
+    pub claims: Option<FileStamp>,
+    /// The day, `YYYY-MM-DD`: the completions count by day
+    pub day: String,
+    /// What is checked out: the branch is on the card
+    pub head: Option<FileStamp>,
+    pub reviews: Option<FolderStamp>,
+    /// Its open items are counted (ATM-761)
+    pub inbox: Option<FileStamp>,
+}
+
+/// What the summary of the project made of `stamp` depends on, on the day of `now` (seconds since 1970).
+fn summary_stamp(stamp: &ProjectStamp, now: i64) -> SummaryStamp {
+    SummaryStamp {
+        tasks: stamp.store.tasks,
+        claims: stamp.store.claims,
+        day: format_iso(now)[..10].to_string(),
+        head: stamp.store.head,
+        reviews: stamp.reviews,
+        inbox: stamp.store.inbox,
+    }
+}
+
+/// What a workspace's project list depends on, for its `ETag`: the workspace's file, and per project, in its order,
+/// what its summary depends on, its working copies, its logo's file and the other projects its tasks name (each
+/// none for a project that can't be read).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ListingStamp {
+    pub workspace: Option<FileStamp>,
+    pub summaries: Vec<Option<SummaryStamp>>,
+    pub worktrees: Vec<Vec<WorkingCopy>>,
+    pub logos: Vec<Option<FileStamp>>,
+    pub others: Vec<Option<ProjectVersions>>,
 }
 
 impl Workspace {
-    fn summary(&self, entry: &ProjectEntry, stamp: &Value) -> Option<ProjectSummary> {
+    fn summary(&self, entry: &ProjectEntry, stamp: &SummaryStamp) -> Option<ProjectSummary> {
         let key = entry.path().to_string();
         // The cache is held only to look and to keep, never while a summary is worked out: the projects' summaries are
         // worked out side by side (ATM-776, Listing::projects)
@@ -200,15 +223,13 @@ impl Workspace {
         // logo and the other projects its tasks name (their summaries, waiting and next, show them)
         let read = par_map(&entries, |e| {
             let Some(stamp) = Self::data_stamp(e).map(|s| summary_stamp(&s, now)) else {
-                return (None, Vec::new(), None, Value::Null, Value::Null);
+                return (None, Vec::new(), None, None, None);
             };
             let project = Self::project(e).ok();
             let tree = project.as_ref().map(working_copies).unwrap_or_default();
             let logo = Self::logo(e);
-            let logo_stamp = logo
-                .as_ref()
-                .map_or(Value::Null, |(file, _)| file_stamp(file));
-            let other = project.as_ref().map_or(Value::Null, foreign::named_version);
+            let logo_stamp = logo.as_ref().and_then(|(file, _)| FileStamp::of(file));
+            let other = project.as_ref().map(foreign::named_version);
             (Some(stamp), tree, logo, logo_stamp, other)
         });
         let mut stamps = Vec::with_capacity(read.len());
@@ -223,7 +244,13 @@ impl Workspace {
             logo_stamps.push(logo_stamp);
             others.push(other);
         }
-        let stamp = json!([self.stamp(), stamps, trees, logo_stamps, others]);
+        let stamp = ListingStamp {
+            workspace: self.stamp(),
+            summaries: stamps.clone(),
+            worktrees: trees.clone(),
+            logos: logo_stamps,
+            others,
+        };
         Listing {
             workspace: self,
             entries,
@@ -249,7 +276,7 @@ impl Workspace {
             let Some(stamp) = Self::data_stamp(&entry) else {
                 continue;
             };
-            if too_large(&stamp) {
+            if too_large(&stamp.store) {
                 continue;
             }
             let name = entry.name().unwrap_or_default();

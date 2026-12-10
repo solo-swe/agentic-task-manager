@@ -6,11 +6,12 @@ use std::sync::{Arc, Mutex};
 
 use atm_common::ProjectEntry;
 use atm_common::workspace_record::{AddedProject, ListedProject, Registration, RemovedProject};
-use atm_common::{Claim, Error, Result};
+use atm_common::{Claim, Error, FileStamp, Result};
+use atm_lib::foreign::ProjectVersions;
 use atm_lib::inbox::{ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
 use atm_lib::query::Filters;
 use atm_lib::review_drafts::{Draft, DraftUpdate, NewDraft, Place};
-use atm_lib::review_pages::{ReviewList, ReviewPage, ReviewQuery, ReviewView};
+use atm_lib::review_pages::{LivePageStamp, ReviewList, ReviewPage, ReviewQuery, ReviewView};
 use atm_lib::review_requests::{
     CommentUpdate, Decision, NewComment, NewPoke, NewReply, ReviewClosing, ReviewOpening,
     ReviewTasks,
@@ -20,10 +21,10 @@ use atm_lib::snapshot::TaskSnapshot;
 use atm_lib::stats::{ProjectStats, StatsQuery};
 use atm_lib::timeline::{Bucket, Timeline, Window};
 use atm_lib::workspaces::{
-    KnownProject, NewWorkspace, ProjectListEntry, SearchResults, WorkspaceChange, WorkspaceEdit,
-    WorkspaceList, WorkspaceOverview,
+    CopyStamp, KnownProject, ListingStamp, NewWorkspace, ProjectListEntry, SearchResults,
+    StoreStamp, WorkspaceChange, WorkspaceEdit, WorkspaceList, WorkspaceOverview,
 };
-use atm_lib::worktrees::WorktreeCopy;
+use atm_lib::worktrees::{WorkingCopy, WorktreeCopy};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use serde_json::{Value, json};
@@ -182,20 +183,56 @@ impl Default for FakeReviews {
     }
 }
 
+/// A file's stamp at version `n`: one of `n` bytes
+pub(super) const fn file_at(n: u64) -> FileStamp {
+    FileStamp {
+        size: n,
+        modified: 1,
+    }
+}
+
+/// A store whose task file, archive and claims store are at these versions (none: not there), with one working copy
+pub(super) fn store_at(
+    tasks: Option<u64>,
+    archive: Option<u64>,
+    claims: Option<u64>,
+) -> StoreStamp {
+    let main = WorkingCopy {
+        path: "/p".into(),
+        branch: Some("main".into()),
+        main: true,
+    };
+    StoreStamp {
+        tasks: tasks.map(file_at),
+        archive: archive.map(file_at),
+        claims: claims.map(file_at),
+        copies: vec![CopyStamp(main, tasks.map(file_at))],
+        ..StoreStamp::default()
+    }
+}
+
+/// A workspace's list at version `n`: its file's
+pub(super) fn listing_at(n: u64) -> ListingStamp {
+    ListingStamp {
+        workspace: Some(file_at(n)),
+        ..ListingStamp::default()
+    }
+}
+
 /// A fake project.
 #[derive(Clone)]
 pub(super) struct FakeProject {
-    pub stamp: Value,
+    pub stamp: StoreStamp,
     /// Its clock's time ([`FAKE_NOW`] by default)
     pub now: i64,
     pub tasks: Result<TaskSnapshot>,
     /// What its stats answer (ATM-722)
     pub stats: Result<ProjectStats>,
-    pub others: Value,
+    pub others: ProjectVersions,
     pub claims: Vec<Claim>,
     pub worktrees: Vec<WorktreeCopy>,
-    /// Its logo's version, content type and bytes
-    pub logo: Option<(Value, &'static str, Vec<u8>)>,
+    /// Its logo's version (none: its file not there), content type and bytes
+    pub logo: Option<(Option<FileStamp>, &'static str, Vec<u8>)>,
     /// Its files by path; any other path is `NotFound`
     pub files: Vec<(String, Result<FakeFile>)>,
     pub head: Option<String>,
@@ -210,7 +247,7 @@ pub(super) struct FakeProject {
     /// What a review's page answers
     pub page: Result<ReviewPage>,
     /// What a live review's page is made from (ATM-607): none, a page that isn't tagged
-    pub live_stamp: Result<Option<Value>>,
+    pub live_stamp: Result<Option<LivePageStamp>>,
     /// What listing its inbox answers (ATM-761)
     pub inbox: Result<Value>,
     /// What a change of its inbox answers (the item); an error refuses to open the project as the user
@@ -228,11 +265,11 @@ pub(super) struct FakeProject {
 impl Default for FakeProject {
     fn default() -> Self {
         Self {
-            stamp: json!({"tasks": [1, 1], "archive": null, "claims": [1, 1], "copies": [1]}),
+            stamp: store_at(Some(1), None, Some(1)),
             now: FAKE_NOW,
             tasks: Ok(TaskSnapshot::default()),
             stats: Ok(ProjectStats::default()),
-            others: json!({}),
+            others: ProjectVersions::default(),
             claims: Vec::new(),
             worktrees: Vec::new(),
             logo: None,
@@ -263,7 +300,7 @@ impl Default for FakeProject {
 /// A fake workspace.
 #[derive(Clone, Default)]
 pub(super) struct FakeWorkspace {
-    pub stamp: Value,
+    pub stamp: ListingStamp,
     pub projects: Vec<ProjectListEntry>,
     pub search: SearchResults,
     /// Its projects by ID; any other is `NotFound("unknown project")`
@@ -287,7 +324,7 @@ impl Fake {
     #[allow(clippy::needless_pass_by_value)] // reason: the tests build the project inline
     pub fn with(project: FakeProject) -> Self {
         let workspace = |id: &str| FakeWorkspace {
-            stamp: json!([id]),
+            stamp: listing_at(id.len() as u64),
             projects: vec![listed("p1", &format!("/{id}/p1"), false)],
             members: vec![("p1".into(), Ok(project.clone()))],
             ..FakeWorkspace::default()
@@ -518,7 +555,7 @@ impl RecordingFake<FakeProject> {
 }
 
 impl ProjectSource for RecordingFake<FakeProject> {
-    fn stamp(&self) -> &Value {
+    fn stamp(&self) -> &StoreStamp {
         &self.fake.stamp
     }
 
@@ -536,7 +573,7 @@ impl ProjectSource for RecordingFake<FakeProject> {
         self.fake.stats.clone()
     }
 
-    fn others_version(&self) -> Value {
+    fn others_version(&self) -> ProjectVersions {
         self.calls.note(Call::OthersVersion);
         self.fake.others.clone()
     }
@@ -551,11 +588,11 @@ impl ProjectSource for RecordingFake<FakeProject> {
         self.fake.worktrees.clone()
     }
 
-    fn logo(&self) -> Option<(Value, &'static str)> {
+    fn logo(&self) -> Option<(Option<FileStamp>, &'static str)> {
         self.fake
             .logo
             .as_ref()
-            .map(|(stamp, kind, _)| (stamp.clone(), *kind))
+            .map(|(stamp, kind, _)| (*stamp, *kind))
     }
 
     fn read_logo(&self) -> Option<Vec<u8>> {
@@ -620,7 +657,7 @@ impl ProjectSource for RecordingFake<FakeProject> {
         _review: &ReviewRef,
         _round: Option<u32>,
         _against: Option<u32>,
-    ) -> Result<Option<Value>> {
+    ) -> Result<Option<LivePageStamp>> {
         self.fake.live_stamp.clone()
     }
 

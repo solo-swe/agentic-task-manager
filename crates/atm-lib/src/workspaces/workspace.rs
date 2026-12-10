@@ -8,10 +8,9 @@ use std::sync::{Arc, Mutex};
 use atm_common::workspace_record::{
     AddedProject, ListedProject, ProjectList, PrunedProjects, RemovedProject,
 };
-use atm_common::{Error, ProjectEntry, Result};
+use atm_common::{Error, FileStamp, FolderStamp, ProjectEntry, Result};
 use atm_db::registry::{DEFAULT_WORKSPACE, FileRegistry};
-use atm_db::{OnChange, Subscription};
-use serde_json::{Value, json};
+use atm_db::{OnChange, StoreStamp, Subscription};
 
 use super::listing::SummaryRecord;
 use super::{MAX_SERVED_BYTES, Member};
@@ -28,26 +27,20 @@ pub struct Workspace {
     pub(super) summaries: Mutex<HashMap<String, SummaryRecord>>,
 }
 
-/// `[size, nanosecond mtime]` of a file, null if it doesn't exist.
+/// Whether a project's task data (by its store stamp) is too large to read in to show: its task file over
+/// [`MAX_SERVED_BYTES`].
 #[must_use]
-pub fn file_stamp(path: &Path) -> Value {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return Value::Null;
-    };
-    let mtime = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_nanos());
-    json!([meta.len(), mtime.to_string()])
+pub fn too_large(stamp: &StoreStamp) -> bool {
+    stamp.tasks.is_some_and(|t| t.size > MAX_SERVED_BYTES)
 }
 
-/// Whether a project's task data (by its store stamp) is too large to read in to show.
-#[must_use]
-pub fn too_large(stamp: &Value) -> bool {
-    stamp["tasks"][0]
-        .as_u64()
-        .is_some_and(|size| size > MAX_SERVED_BYTES)
+/// What one of a workspace's projects is made of now: its store's data and its reviews (ATM-606: what waits on the
+/// user is in its summary).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectStamp {
+    pub store: StoreStamp,
+    /// None without a review folder
+    pub reviews: Option<FolderStamp>,
 }
 
 impl Workspace {
@@ -103,7 +96,7 @@ impl Workspace {
 
     /// Its file's stamp: it changes when the list does.
     #[must_use]
-    pub fn stamp(&self) -> Value {
+    pub fn stamp(&self) -> Option<FileStamp> {
         self.registry.stamp()
     }
 
@@ -129,22 +122,15 @@ impl Workspace {
         Project::open_tolerant(&entry.folder())
     }
 
-    /// The project's store stamp (`{tasks, archive, claims, head, copies}`) and its reviews' (`reviews`, ATM-606: what
-    /// waits on the user is in its summary), or none when it is missing or refused.
+    /// What the project is made of now, or none when it is missing, refused or has no task file.
     #[must_use]
-    pub fn data_stamp(entry: &ProjectEntry) -> Option<Value> {
+    pub fn data_stamp(entry: &ProjectEntry) -> Option<ProjectStamp> {
         let project = Self::project(entry).ok()?;
-        let mut stamp = project_stamp(&project);
-        if stamp["tasks"].is_null() {
-            return None;
-        }
-        if let Some(map) = stamp.as_object_mut() {
-            map.insert(
-                "reviews".into(),
-                crate::review_pages::reviews_stamp(&project),
-            );
-        }
-        Some(stamp)
+        let store = project_stamp(&project);
+        store.has_tasks().then(|| ProjectStamp {
+            store,
+            reviews: crate::review_pages::reviews_stamp(&project),
+        })
     }
 
     /// The file and content type of a project's logo (`meta.logo`, or one found), if it has one.
@@ -165,7 +151,10 @@ impl Workspace {
             .find(id)
             .ok_or_else(|| Error::NotFound("unknown project".into()))?;
         let stamp = Self::data_stamp(&entry).ok_or_else(|| Error::NotFound("not found".into()))?;
-        Ok(Member { entry, stamp })
+        Ok(Member {
+            entry,
+            stamp: stamp.store,
+        })
     }
 
     /// Be told when it changes, until the subscription is dropped: its list (and the list of workspaces), and the data

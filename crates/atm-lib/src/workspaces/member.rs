@@ -5,8 +5,7 @@ use std::path::PathBuf;
 
 use atm_common::document::{Document, DocumentList};
 use atm_common::{Error, ProjectEntry, Result};
-use atm_db::{OnChange, Subscription};
-use serde_json::Value;
+use atm_db::{OnChange, StoreStamp, Subscription};
 
 use super::workspace::too_large;
 use super::{MAX_SERVED_BYTES, Workspace};
@@ -41,7 +40,7 @@ fn checked_revision(revision: &str) -> Result<()> {
 }
 
 /// Refused for task data over [`MAX_SERVED_BYTES`].
-fn not_too_large(stamp: &Value) -> Result<()> {
+fn not_too_large(stamp: &StoreStamp) -> Result<()> {
     if too_large(stamp) {
         return Err(Error::TooLarge(format!(
             "larger than {} MB",
@@ -55,8 +54,8 @@ fn not_too_large(stamp: &Value) -> Result<()> {
 pub struct Member {
     /// Its entry in the workspace: its ID, name and folder there.
     pub entry: ProjectEntry,
-    /// Its store's stamp (`{tasks, archive, claims, head, copies}`), for `ETag`s.
-    pub stamp: Value,
+    /// What its store's data is made of, for `ETag`s.
+    pub stamp: StoreStamp,
 }
 
 impl Member {
@@ -102,11 +101,13 @@ impl Member {
     }
 
     /// What the other projects its tasks name are now ([`foreign::named_version`]): with [`Member::stamp`], what its
-    /// task views depend on, for the tasks route's `ETag` (docs/cross-project-freshness-design.md §5.3 D). Null when
+    /// task views depend on, for the tasks route's `ETag` (docs/cross-project-freshness-design.md §5.3 D). None when
     /// it can't be opened.
     #[must_use]
-    pub fn others_version(&self) -> Value {
-        Workspace::project_tolerant(&self.entry).map_or(Value::Null, |p| foreign::named_version(&p))
+    pub fn others_version(&self) -> foreign::ProjectVersions {
+        Workspace::project_tolerant(&self.entry)
+            .map(|p| foreign::named_version(&p))
+            .unwrap_or_default()
     }
 
     /// The claims of all its worktrees held now, from the shared claims store: an expired lease is left out, by atm's
@@ -201,7 +202,7 @@ impl Member {
         review: &crate::reviews::ReviewRef,
         round: Option<u32>,
         against: Option<u32>,
-    ) -> Result<Option<Value>> {
+    ) -> Result<Option<crate::review_pages::LivePageStamp>> {
         crate::review_pages::live_page_stamp(&self.project_as_user()?, review, round, against)
     }
 
