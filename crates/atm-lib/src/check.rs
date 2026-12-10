@@ -116,12 +116,12 @@ pub fn check_data(
     let well_formed =
         atm_common::ProjectRecord::from_value(json!({"tasks": well_formed})).unwrap_or_default();
     for t in open_in_closed_sprints(&vocab, &well_formed) {
-        let (id, sprint) = (py_str(&t["id"]), py_str(&t["sprint"]));
+        let id = t.id.as_deref().unwrap_or("None");
         warnings.push(format!(
             "{id}: {} in the closed sprint {}, where the loop won't take it: atm sprint move {id} --to backlog (or \
              --to active)",
-            py_str(&t["status"]),
-            repr_str(&sprint)
+            t.status.as_deref().unwrap_or("None"),
+            repr_str(&t.sprint)
         ));
     }
     releases::check_sprint_releases(&vocab, &mut errors);

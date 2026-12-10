@@ -305,6 +305,7 @@ dependencies = [
  "atm-lib",
  "clap",
  "clap_complete",
+ "serde",
  "serde_json",
  "sysinfo",
  "terminal_size",

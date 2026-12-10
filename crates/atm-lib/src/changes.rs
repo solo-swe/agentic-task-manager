@@ -62,7 +62,7 @@ pub struct StatusChange {
     /// The tasks now ready (after done).
     pub unblocked: Vec<String>,
     /// The archive hint (after done, at most once a day per clone).
-    pub hint: Option<Value>,
+    pub hint: Option<atm_common::archive::ArchiveHint>,
     /// What to do about a task reopened in a closed sprint (T-330).
     pub stranded: Option<String>,
     /// The claims whose lease ran out on the way.

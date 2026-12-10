@@ -139,6 +139,14 @@ Left, roughly in the order I would take it:
    (`PullRequestLine`), the `Board` of `BoardColumn`s of `BoardCard`s, each card's column facts a flattened
    `CardFacts`, `CardStats` and `InboxBadge`; a task's `key` is last and only with task keys, as before. A test pins
    the served order. The workspace listing still caches the summary as JSON (it is typed with the listing).
+   The status report is typed: `status::status_report` gives `StatusReport { report: ProjectStatus, has_sprints }`
+   (`status/view.rs`): `SprintStatus`, `Tally` (counts in the order the values come, served as an object),
+   `WorkInProgress`, `DependentTask`, `BlockedTask` and `TaskInReview` (another worktree's flattening an
+   `OtherCopy { branch }` between the name and the rest), `TaskSize`, the next task a summary `NamedTask`, and
+   `Suggestion`. atm-common's `archive_hint` gives an `ArchiveHint` and `open_in_closed_sprints` `StrandedTask`s, so
+   the status change's `hint`, the snapshot, the migration and `atm db check` read them by field. The CLI prints
+   `--json` as a `StatusOutput` flattening the report with what it adds (the key warning, the forecast, the inbox's
+   counts) and makes the text from the typed report; atm-cli now depends on serde. Tests pin the order.
 6. ~~**The claims store**~~ Done, as atm-common's **`CoordinationRecord`** (`coordination.rs`): how a clone's
    working copies coordinate, shared outside git so each sees a change at once. Its sections are `claims`,
    `completed`, `waiting`, `resolved` and `hints`; its entries `Claim`, `Completion`, `WaitingEntry` and
@@ -162,6 +170,9 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
 (without `-c`, which prints every file).
 
 ## Behavior changes made on the way
+
+- A task in a closed sprint whose `id` or `status` isn't text: `atm db check`'s warning and the status report's
+  `open_in_closed_sprints` now say `None` for it (they printed the JSON value), as any wrong-typed field reads.
 
 Each was reported when it was made; none was objected to, and none was explicitly confirmed either. The user's
 decision (2026-12-10): what atm does with invalid data is not settled here; it is to be challenged with real-life edge

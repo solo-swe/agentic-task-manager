@@ -44,7 +44,7 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
             project.now(),
         )
     {
-        snapshot["archive_hint"] = hint;
+        snapshot["archive_hint"] = json!(hint);
     }
     Ok(snapshot)
 }

@@ -239,6 +239,6 @@ pub fn report(command: Command, result: &StatusChange, ctx: Context, cwd: &Path)
         say(&format!("Now ready: {}", result.unblocked.join(", ")));
     }
     if let Some(hint) = &result.hint {
-        println!("{}", atm_common::py::py_str_opt(hint.get("text")));
+        println!("{}", hint.text);
     }
 }

@@ -1,7 +1,12 @@
 use atm_db::MemoryStore;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::*;
+
+/// The report of the tasks in `scope`, as `--json` prints it
+fn served(p: &Project, scope: &Filters) -> Value {
+    json!(status_report(p, scope).unwrap().report)
+}
 
 fn object(value: Value) -> Map<String, Value> {
     match value {
@@ -50,6 +55,35 @@ fn the_report_counts_and_lists_what_waits() {
         has_sprints,
     } = status_report(&p, &Filters::default()).unwrap();
     assert!(has_sprints);
+    let report = json!(report);
+    // In this order
+    let keys: Vec<&str> = report
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "sprint",
+            "tasks",
+            "by_status",
+            "by_sprint",
+            "by_type",
+            "by_label",
+            "in_progress",
+            "in_review",
+            "blocked",
+            "waiting_on_dependencies",
+            "next",
+            "next_reason",
+            "file_bytes",
+            "largest_tasks",
+            "archived",
+            "archive_bytes",
+        ]
+    );
     assert_eq!(
         report["sprint"],
         json!({"id": "Alpha", "goal": "Ship", "done": 1, "tasks": 4, "review_pending": []})
@@ -107,10 +141,15 @@ fn work_waiting_in_another_worktree_is_listed_with_its_branch() {
             json!({"T-1": {"task": "T-1", "worktree": "/elsewhere", "branch": "b", "status": "blocked", "waiting_on": "user"}}),
         ),
     );
-    let report = status_report(&p, &Filters::default()).unwrap().report;
+    let report = served(&p, &Filters::default());
     assert_eq!(
         report["blocked"],
         json!([{"id": "T-1", "name": "One", "branch": "b", "waiting_on": "user", "questions": []}])
+    );
+    // The branch between the name and what it waits on
+    assert_eq!(
+        report["blocked"][0].to_string(),
+        r#"{"id":"T-1","name":"One","branch":"b","waiting_on":"user","questions":[]}"#
     );
     assert_eq!(
         report["next_reason"],
@@ -121,9 +160,7 @@ fn work_waiting_in_another_worktree_is_listed_with_its_branch() {
 }
 
 fn report_of(meta: Value, tasks: Value, claims: Value) -> Value {
-    status_report(&project(meta, tasks, claims), &Filters::default())
-        .unwrap()
-        .report
+    served(&project(meta, tasks, claims), &Filters::default())
 }
 
 #[test]
@@ -266,12 +303,11 @@ fn open_tasks_in_closed_sprints_are_reported_whatever_the_scope() {
         sprint: vec!["Now".into()],
         ..Filters::default()
     };
-    let report = status_report(&p, &scope).unwrap().report;
+    let report = served(&p, &scope);
     assert_eq!(report["tasks"], json!(1));
-    assert!(
-        report["open_in_closed_sprints"].to_string().contains("T-1"),
-        "{}",
-        report["open_in_closed_sprints"]
+    assert_eq!(
+        report["open_in_closed_sprints"],
+        json!([{"id": "T-1", "name": "", "status": "todo", "sprint": "Old"}])
     );
 }
 
@@ -286,7 +322,7 @@ fn the_scope_narrows_the_counts_and_names_sprints_that_exist() {
         backlog: true,
         ..Filters::default()
     };
-    let report = status_report(&p, &backlog).unwrap().report;
+    let report = served(&p, &backlog);
     assert_eq!(report["tasks"], json!(1));
     assert_eq!(report["sprint"], Value::Null);
     let bad = Filters {

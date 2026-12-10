@@ -156,10 +156,7 @@ fn the_archive_hint_comes_after_done_at_most_once_a_day() {
     let mut p = project_with(&tasks, &json!([]), &meta, &json!({}), "hakan", "main");
     let first = change_task_status(&mut p, Command::Done, "T-1", &Options::default()).unwrap();
     let hint = first.hint.expect("a hint");
-    assert!(
-        hint["text"].as_str().unwrap().contains("atm db archive"),
-        "{hint}"
-    );
+    assert!(hint.text.contains("atm db archive"), "{hint:?}");
     assert_eq!(records(&p, "hints")["archive"], json!("2026-05-01"));
     let again = change_task_status(&mut p, Command::Done, "T-2", &Options::default()).unwrap();
     assert_eq!(again.hint, None, "once a day");

@@ -5,13 +5,13 @@ use std::fmt::Write;
 use std::path::Path;
 
 use atm_common::Result;
-use atm_common::py::{py_str, truthy};
+use atm_common::py::py_str;
 use atm_lib::Project;
 use atm_lib::query::Filters;
 use atm_lib::stats::{StatsQuery, project_stats};
-use atm_lib::status::{StatusReport, status_report};
+use atm_lib::status::{OtherCopy, ProjectStatus, StatusReport, status_report};
 use clap::Subcommand;
-use serde_json::Value;
+use serde::Serialize;
 
 use super::{Context, print_json};
 
@@ -369,15 +369,12 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 ..Filters::default()
             };
             let project = Project::open(cwd)?;
-            let mut status = status_report(&project, &filters)?;
+            let status = status_report(&project, &filters)?;
             // Another registered project with this project's key (ADR-007 §8)
             let shared = atm_lib::check::shared_key_warning(
                 &project,
                 &project.store().document()?.to_value(),
             );
-            if let (Some(warning), Some(report)) = (&shared, status.report.as_object_mut()) {
-                report.insert("key_warning".into(), serde_json::json!(warning));
-            }
             // When the work may be done, by the agents' pace (ATM-722): atm's forecast, the dashboard's too
             let now = project.now() * 1000;
             let forecast = project_stats(&project, &StatsQuery::default(), now)?.forecast;
@@ -387,22 +384,22 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
             // other registered projects' about what this one left there
             let questions = atm_lib::inbox::questions_waiting(&project)?;
             let asked_elsewhere = atm_lib::inbox::asked_elsewhere(&project).unwrap_or_default();
-            if let Some(report) = status.report.as_object_mut() {
-                report.insert("forecast".into(), serde_json::json!(forecast));
-                report.insert("inbox_open".into(), serde_json::json!(inbox_open));
-                report.insert("inbox_questions".into(), serde_json::json!(questions));
-                report.insert(
-                    "inbox_asked_elsewhere".into(),
-                    serde_json::json!(
-                        asked_elsewhere
-                            .iter()
-                            .map(|(project, questions)| serde_json::json!({"project": project, "questions": questions}))
-                            .collect::<Vec<_>>()
-                    ),
-                );
-            }
             if ctx.json {
-                print_json(&status.report);
+                let output = StatusOutput {
+                    report: &status.report,
+                    key_warning: shared.as_deref(),
+                    forecast: &forecast,
+                    inbox_open,
+                    inbox_questions: questions,
+                    inbox_asked_elsewhere: asked_elsewhere
+                        .iter()
+                        .map(|(project, questions)| AskedElsewhere {
+                            project,
+                            questions: *questions,
+                        })
+                        .collect(),
+                };
+                print_json(&serde_json::json!(output));
             } else {
                 let labels = super::Labeler::open(cwd);
                 let sprints =
@@ -491,44 +488,52 @@ fn forecast_line(forecast: &atm_lib::stats::Forecast) -> Option<String> {
     ))
 }
 
-fn text(value: &Value) -> String {
-    py_str(value)
-}
-
-/// `key value, key value` of an object's counts.
-fn pairs(counts: &Value) -> String {
-    counts
-        .as_object()
-        .map(|m| {
-            m.iter()
-                .map(|(k, v)| format!("{k} {}", text(v)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
-        .unwrap_or_default()
-}
-
-fn list(value: &Value) -> Vec<Value> {
-    value.as_array().cloned().unwrap_or_default()
+/// Text as the report has always printed it: none is `None`.
+fn or_none(text: Option<&str>) -> &str {
+    text.unwrap_or("None")
 }
 
 /// ` [in another worktree, <branch>]` for an item waiting in another worktree.
-fn elsewhere(item: &Value) -> String {
-    match item.get("branch") {
+fn elsewhere(copy: Option<&OtherCopy>) -> String {
+    match copy {
         None => String::new(),
-        Some(branch) => format!(
+        Some(copy) => format!(
             " [in another worktree, {}]",
-            if truthy(branch) {
-                text(branch)
-            } else {
-                "detached".into()
-            }
+            copy.branch
+                .as_deref()
+                .filter(|b| !b.is_empty())
+                .unwrap_or("detached")
         ),
     }
 }
 
-/// A section of the report as text: its title, its key in the report, and what follows each item's ID and name.
-type Section = (&'static str, &'static str, fn(&Value) -> String);
+/// `what <text>` when there is text, else nothing.
+fn worded(what: &str, text: Option<&str>) -> String {
+    text.filter(|t| !t.is_empty())
+        .map(|t| format!("{what} {t}"))
+        .unwrap_or_default()
+}
+
+/// What `atm project status --json` prints: the report, and what the CLI adds to it.
+#[derive(Serialize)]
+struct StatusOutput<'a> {
+    #[serde(flatten)]
+    report: &'a ProjectStatus,
+    /// Another registered project with this project's key (ADR-007 §8).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    key_warning: Option<&'a str>,
+    forecast: &'a atm_lib::stats::StatsForecast,
+    inbox_open: usize,
+    inbox_questions: usize,
+    inbox_asked_elsewhere: Vec<AskedElsewhere<'a>>,
+}
+
+/// Another registered project's questions about what this one left there (ATM-810).
+#[derive(Serialize)]
+struct AskedElsewhere<'a> {
+    project: &'a str,
+    questions: usize,
+}
 
 /// What the report's text needs besides the report: the task labels, and the project's sprints in order with their
 /// states (for `--all`'s breakdown by sprint).
@@ -547,31 +552,29 @@ pub struct StatusText<'a> {
 pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
     use crate::output::{DIM, HEADING, paint, warning_prefix};
     let r = &status.report;
-    let label = |v: &Value| with.labels.text(&text(v));
+    let label = |text: Option<&str>| with.labels.text(or_none(text));
     let mut lines = Vec::new();
-    let sprint = &r["sprint"];
-    if sprint.is_object() {
-        let mut details = vec![text(&sprint["id"]), "active".into()];
-        for key in ["release", "due"] {
-            if let Some(v) = sprint.get(key).filter(|v| truthy(v)) {
-                details.push(format!("{key} {}", text(v)));
+    if let Some(sprint) = &r.sprint {
+        let mut details = vec![or_none(sprint.id.as_deref()).to_string(), "active".into()];
+        for (key, value) in [("release", &sprint.release), ("due", &sprint.due)] {
+            if let Some(value) = value {
+                details.push(format!("{key} {value}"));
             }
         }
-        details.push(format!(
-            "{} of {} done",
-            text(&sprint["done"]),
-            text(&sprint["tasks"])
-        ));
+        details.push(format!("{} of {} done", sprint.done, sprint.tasks));
         lines.push(paint(HEADING, &details.join(" · ")));
-        if let Some(goal) = sprint.get("goal").filter(|g| truthy(g)) {
+        if let Some(goal) = &sprint.goal {
             lines.extend(crate::output::wrap(
-                &format!("  {}", text(goal)),
+                &format!("  {goal}"),
                 crate::output::width(),
             ));
         }
-        let pending = list(&sprint["review_pending"]);
-        if !pending.is_empty() {
-            let ids: Vec<String> = pending.iter().map(label).collect();
+        if !sprint.review_pending.is_empty() {
+            let ids: Vec<String> = sprint
+                .review_pending
+                .iter()
+                .map(|id| label(id.as_deref()))
+                .collect();
             lines.push(format!(
                 "  waiting for the sprint review: {} (/atm-close-sprint)",
                 ids.join(", ")
@@ -580,15 +583,12 @@ pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
     } else if status.has_sprints {
         lines.push("sprint: none active (plan one with /atm-plan-sprint)".into());
     }
-    let stranded = r
-        .get("open_in_closed_sprints")
-        .map(list)
-        .unwrap_or_default();
+    let stranded = &r.open_in_closed_sprints;
     if !stranded.is_empty() {
         let n = stranded.len();
         let each: Vec<String> = stranded
             .iter()
-            .map(|t| format!("{} ({})", label(&t["id"]), text(&t["sprint"])))
+            .map(|t| format!("{} ({})", label(t.id.as_deref()), t.sprint))
             .collect();
         lines.push(format!(
             "{} {n} open task{} in closed sprints, which the loop won't take: {} (atm sprint move <id> --to backlog or --to active)",
@@ -598,15 +598,13 @@ pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
         ));
     }
     lines.extend(task_sections(r, &label));
-    let next = &r["next"];
     lines.extend(crate::output::section(
         "Next",
-        vec![if next.is_object() {
-            format!("  {}  {}", label(&next["id"]), text(&next["name"]))
+        vec![match &r.next {
+            Some(next) => format!("  {}  {}", label(next.id.as_deref()), next.name)
                 .trim_end()
-                .to_string()
-        } else {
-            format!("  none: {}", text(&r["next_reason"]))
+                .to_string(),
+            None => format!("  none: {}", or_none(r.next_reason.as_deref())),
         }],
         None,
     ));
@@ -614,7 +612,7 @@ pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
     lines.extend(totals(r, &label));
     if with.all {
         lines.extend(breakdowns(r, status.has_sprints, &with.sprints));
-    } else if r["by_type"].as_object().is_some_and(|m| !m.is_empty()) {
+    } else if !r.by_type.0.is_empty() {
         lines.push(paint(
             DIM,
             "`atm project status --all` adds the counts by sprint, type and label",
@@ -628,46 +626,68 @@ pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
 }
 
 /// What is worked on and what waits: a section each, a line per task, the name cut on a terminal.
-fn task_sections(r: &Value, label: &dyn Fn(&Value) -> String) -> Vec<String> {
+fn task_sections(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> Vec<String> {
     use crate::output::{Cell, DIM, Table};
-    let sections: [Section; 4] = [
-        ("In progress", "in_progress", |i| text(&i["by"])),
-        ("In review", "in_review", |i| {
-            let since = if truthy(&i["since"]) {
-                format!("since {}", text(&i["since"]))
-            } else {
-                String::new()
-            };
-            (since + &elsewhere(i)).trim().to_string()
-        }),
-        ("Blocked", "blocked", |i| {
-            let on = if truthy(&i["waiting_on"]) {
-                format!("on {}", text(&i["waiting_on"]))
-            } else {
-                String::new()
-            };
-            (on + &elsewhere(i)).trim().to_string()
-        }),
-        ("Waiting on dependencies", "waiting_on_dependencies", |i| {
-            format!(
-                "on {}",
-                list(&i["on"])
-                    .iter()
-                    .map(text)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        }),
+    // Each section: its title, and each task's ID, name and what follows them
+    type Row<'r> = (Option<&'r str>, &'r str, String);
+    let sections: [(&str, Vec<Row>); 4] = [
+        (
+            "In progress",
+            r.in_progress
+                .iter()
+                .map(|i| {
+                    (
+                        i.id.as_deref(),
+                        i.name.as_str(),
+                        or_none(i.by.as_deref()).to_string(),
+                    )
+                })
+                .collect(),
+        ),
+        (
+            "In review",
+            r.in_review
+                .iter()
+                .map(|i| {
+                    let since =
+                        worded("since", i.since.as_deref()) + &elsewhere(i.elsewhere.as_ref());
+                    (i.id.as_deref(), i.name.as_str(), since.trim().to_string())
+                })
+                .collect(),
+        ),
+        (
+            "Blocked",
+            r.blocked
+                .iter()
+                .map(|i| {
+                    let on =
+                        worded("on", i.waiting_on.as_deref()) + &elsewhere(i.elsewhere.as_ref());
+                    (i.id.as_deref(), i.name.as_str(), on.trim().to_string())
+                })
+                .collect(),
+        ),
+        (
+            "Waiting on dependencies",
+            r.waiting_on_dependencies
+                .iter()
+                .map(|i| {
+                    (
+                        i.id.as_deref(),
+                        i.name.as_str(),
+                        format!("on {}", i.on.join(", ")),
+                    )
+                })
+                .collect(),
+        ),
     ];
     let mut lines = Vec::new();
-    for (title, key, extra) in sections {
-        let items = list(&r[key]);
+    for (title, items) in sections {
         let mut table = Table::new().indent(2).cut(1);
-        for i in &items {
+        for (id, name, extra) in &items {
             table.row(vec![
-                Cell::new(label(&i["id"])),
-                Cell::new(text(&i["name"])),
-                Cell::styled(label(&Value::String(extra(i))), DIM),
+                Cell::new(label(*id)),
+                Cell::new(name.to_string()),
+                Cell::styled(label(Some(extra)), DIM),
             ]);
         }
         lines.extend(crate::output::section(
@@ -680,61 +700,59 @@ fn task_sections(r: &Value, label: &dyn Fn(&Value) -> String) -> Vec<String> {
 }
 
 /// The project in short: its tasks by status, the file's size, the archive, and the archive's hint.
-fn totals(r: &Value, label: &dyn Fn(&Value) -> String) -> Vec<String> {
+fn totals(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> Vec<String> {
     use crate::output::{DIM, paint};
-    let n = r["tasks"].as_u64().unwrap_or(0);
+    let n = r.tasks;
+    let by_status: Vec<String> = r
+        .by_status
+        .0
+        .iter()
+        .map(|(status, count)| format!("{status} {count}"))
+        .collect();
     let mut lines = vec![format!(
         "{n} task{}: {}",
         if n == 1 { "" } else { "s" },
-        pairs(&r["by_status"]).replace(", ", " · ")
+        by_status.join(" · ")
     )];
-    let largest: Vec<String> = list(&r["largest_tasks"])
+    let largest: Vec<String> = r
+        .largest_tasks
         .iter()
         .map(|i| {
-            let kb = i["bytes"].as_u64().unwrap_or(0) / 1024;
-            format!("{} {} KB", label(&i["id"]), if kb == 0 { 1 } else { kb })
+            let kb = i.bytes / 1024;
+            format!(
+                "{} {} KB",
+                label(i.id.as_deref()),
+                if kb == 0 { 1 } else { kb }
+            )
         })
         .collect();
-    let file_kb = r["file_bytes"].as_u64().unwrap_or(0) / 1024;
-    let mut file = format!("file: {file_kb} KB");
+    let mut file = format!("file: {} KB", r.file_bytes / 1024);
     if !largest.is_empty() {
         let _ = write!(file, " (largest {})", largest.join(", "));
     }
-    if truthy(&r["archived"]) {
+    if r.archived > 0 {
         let _ = write!(
             file,
             " · archive: {} tasks, {} KB",
-            text(&r["archived"]),
-            r["archive_bytes"].as_u64().unwrap_or(0) / 1024
+            r.archived,
+            r.archive_bytes / 1024
         );
     }
     lines.push(paint(DIM, &file));
-    if let Some(hint) = r
-        .get("suggest")
-        .and_then(|s| s.get("archive"))
-        .filter(|h| truthy(h))
-    {
-        lines.push(text(&hint["text"]));
+    if let Some(suggest) = &r.suggest {
+        lines.push(suggest.archive.text.clone());
     }
     lines
 }
 
 /// `--all`: the counts by sprint (in the project's order, the open ones marked), by type and by label (largest
 /// first).
-fn breakdowns(r: &Value, has_sprints: bool, sprints: &[(String, String)]) -> Vec<String> {
+fn breakdowns(r: &ProjectStatus, has_sprints: bool, sprints: &[(String, String)]) -> Vec<String> {
     use crate::output::{Cell, DIM, Table};
-    let counts = |key: &str| -> Vec<(String, u64)> {
-        r[key]
-            .as_object()
-            .into_iter()
-            .flatten()
-            .map(|(k, v)| (k.clone(), v.as_u64().unwrap_or(0)))
-            .collect()
-    };
     let mut lines = Vec::new();
     if has_sprints {
-        let by_sprint = counts("by_sprint");
-        let mut ordered: Vec<(String, u64, String)> = sprints
+        let by_sprint = &r.by_sprint.0;
+        let mut ordered: Vec<(String, usize, String)> = sprints
             .iter()
             .filter_map(|(name, state)| {
                 by_sprint.iter().find(|(s, _)| s == name).map(|(_, n)| {
@@ -760,8 +778,8 @@ fn breakdowns(r: &Value, has_sprints: bool, sprints: &[(String, String)]) -> Vec
         }
         lines.extend(crate::output::section("By sprint", table.lines(), None));
     }
-    for (title, key) in [("By type", "by_type"), ("By label", "by_label")] {
-        let mut each = counts(key);
+    for (title, tally) in [("By type", &r.by_type), ("By label", &r.by_label)] {
+        let mut each = tally.0.clone();
         each.sort_by_key(|a| std::cmp::Reverse(a.1));
         let mut table = Table::new().indent(2).right(1);
         for (name, n) in each {

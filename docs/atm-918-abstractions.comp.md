@@ -1,7 +1,7 @@
 # ATM-918: the abstractions and where they stand
 
 The typed domain model ATM-918 puts in place of ad hoc JSON, by layer, as of 2026-12-10 (after the
-timeline) and the project summary. The plan and what each step means: [the handoff note](docs/atm-918-handoff.md).
+timeline), the project summary and the status report. The plan and what each step means: [the handoff note](docs/atm-918-handoff.md).
 
 **Key:** green is done, amber is in progress, red is not started, gray is raw JSON kept on purpose (migrations, merge
 drivers, doctor).
@@ -45,7 +45,7 @@ flowchart TB
     Stats["ProjectStats, ProgressOverview, Forecast, TimeUse, Histogram, Actors"]:::done
     Timeline["Timeline, ProjectsTimeline"]:::done
     Summary["ProjectSummary, SprintNumbers, Board, BoardCard, CardFacts, GitLine"]:::done
-    Status["project status (status.rs)"]:::doing
+    Status["ProjectStatus, Tally, BlockedTask, TaskInReview; ArchiveHint, StrandedTask"]:::done
     Listing["workspace listing, look, member, membership"]:::todo
     Snapshot["snapshot.rs, state.rs, shown.rs"]:::todo
     ReviewPages["review_pages/*, review_listen/*"]:::todo
@@ -73,7 +73,7 @@ flowchart TB
 ## Where the work is
 
 - **Done last:** the project summary (`summary.rs`), served to the overview, the project selector and All projects'
-  board.
-- **Now:** the project status report (`status.rs`), what `atm project status` prints.
+  board; the status report (`status.rs`), what `atm project status` prints.
+- **Next:** the workspace listing (`workspaces/listing.rs`, `look.rs`, `member.rs`), then the snapshot.
 - **Then:** the rest of step 6 (red in atm-lib), atm-db's registry, the `Source` traits' remaining `Value` returns
   (amber: stats, worktrees and timeline are typed), step 7, the rename, the docs, coverage and the review.

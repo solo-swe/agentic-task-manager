@@ -1,13 +1,12 @@
 //! What a status change tells about what follows it: the tasks a finished one made ready, the archive hint, and what
 //! to do about a task reopened in a closed sprint.
 
-use atm_common::archive::archive_hint;
+use atm_common::archive::{ArchiveHint, archive_hint};
 use atm_common::py::repr_str;
 use atm_common::rules::{ArchivedTask, unfinished_dependencies};
 use atm_common::time::format_iso;
 use atm_common::{Kind, Result, Task, Vocabulary, task_id as id_of};
 use atm_db::working::ChangeData;
-use serde_json::Value;
 
 /// The to-do tasks waiting on `task_id` whose dependencies are now all done.
 pub(super) fn newly_ready(
@@ -49,7 +48,7 @@ pub(super) fn archive_hint_once(
     work: &mut ChangeData,
     vocab: &Vocabulary,
     now: i64,
-) -> Option<Value> {
+) -> Option<ArchiveHint> {
     let hint = archive_hint(&work.document, vocab, work.size(), now)?;
     let today: String = format_iso(now).chars().take(10).collect();
     if work.coordination.hint("archive") == Some(today.as_str()) {

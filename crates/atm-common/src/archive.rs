@@ -1,7 +1,8 @@
 //! When to suggest archiving, and what would move (the Python atm's `common/model.py`, DM-5, CLI-5.1): finished
 //! tasks not finished in the last days and not in an open PR, once the task file is big or has many of them.
 
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::py::truthy;
 use crate::time::parse_iso;
@@ -128,16 +129,40 @@ pub fn format_size(size: u64) -> String {
     }
 }
 
+/// The suggestion to archive (CLI-5.1), served as `suggest.archive` (and a snapshot's `archive_hint`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ArchiveHint {
+    /// The task file's size.
+    pub bytes: u64,
+    /// Its finished tasks.
+    pub finished: usize,
+    /// Those `atm db archive` would move.
+    pub archivable: usize,
+    /// Whether the skills archive on their own (`meta.archive.auto`).
+    pub auto: bool,
+    /// The suggestion in words.
+    pub text: String,
+}
+
+/// An unfinished task whose sprint is closed (T-330).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StrandedTask {
+    pub id: Option<String>,
+    /// Its name; empty without one.
+    pub name: String,
+    pub status: Option<String>,
+    pub sprint: String,
+}
+
 /// The suggestion to archive (CLI-5.1), or None: when the task data (`size` bytes) is over `threshold_kb`, or has
-/// more archivable tasks than `threshold_tasks`, and there is something to move. `{bytes, finished, archivable,
-/// auto, text}`.
+/// more archivable tasks than `threshold_tasks`, and there is something to move.
 #[must_use]
 pub fn archive_hint(
     document: &ProjectRecord,
     vocab: &Vocabulary,
     size: u64,
     now: i64,
-) -> Option<Value> {
+) -> Option<ArchiveHint> {
     let settings = archive_settings(document);
     let movable = archivable(document, vocab, now).len();
     #[allow(clippy::cast_precision_loss)] // reason: sizes and counts far below 2^52
@@ -149,32 +174,32 @@ pub fn archive_hint(
         return None;
     }
     let done = tasks_of(document).filter(|t| finished(vocab, t)).count();
-    Some(json!({
-        "bytes": size,
-        "finished": done,
-        "archivable": movable,
-        "auto": settings.auto,
-        "text": format!(
+    Some(ArchiveHint {
+        bytes: size,
+        finished: done,
+        archivable: movable,
+        auto: settings.auto,
+        text: format!(
             "tasks.json is {} with {done} finished tasks; `atm db archive` would move {movable} of them to tasks-archive.json.",
             format_size(size)
         ),
-    }))
+    })
 }
 
 /// Unfinished tasks whose sprint is closed (T-330): reopened there, or left by a merge; the loop's default selection
-/// never takes them. `[{id, name, status, sprint}]`.
+/// never takes them.
 #[must_use]
-pub fn open_in_closed_sprints(vocab: &Vocabulary, document: &ProjectRecord) -> Vec<Value> {
+pub fn open_in_closed_sprints(vocab: &Vocabulary, document: &ProjectRecord) -> Vec<StrandedTask> {
     tasks_of(document)
         .filter_map(|t| {
             let sprint = vocab.sprint_of(t)?;
             (sprint.state() == crate::SprintState::Closed && !finished(vocab, t)).then(|| {
-                json!({
-                    "id": t.get("id"),
-                    "name": t.get("name").cloned().unwrap_or_else(|| json!("")),
-                    "status": t.get("status"),
-                    "sprint": sprint.id(),
-                })
+                StrandedTask {
+                    id: t.id().map(String::from),
+                    name: t.name().unwrap_or_default().to_string(),
+                    status: t.status().map(String::from),
+                    sprint: sprint.id().to_string(),
+                }
             })
         })
         .collect()
@@ -182,6 +207,8 @@ pub fn open_in_closed_sprints(vocab: &Vocabulary, document: &ProjectRecord) -> V
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn vocab(document: &ProjectRecord) -> Vocabulary {
@@ -268,9 +295,23 @@ mod tests {
         );
         let hint = archive_hint(&doc, &vocab(&doc), 2048, NOW).unwrap();
         assert_eq!(
-            hint["text"],
-            json!(
-                "tasks.json is 2 KB with 1 finished tasks; `atm db archive` would move 1 of them to tasks-archive.json."
+            hint,
+            ArchiveHint {
+                bytes: 2048,
+                finished: 1,
+                archivable: 1,
+                // By default the skills archive on their own
+                auto: true,
+                text: "tasks.json is 2 KB with 1 finished tasks; `atm db archive` would move 1 of them to tasks-archive.json."
+                    .into(),
+            }
+        );
+        // Served in this order
+        assert_eq!(
+            serde_json::to_string(&hint).unwrap(),
+            format!(
+                r#"{{"bytes":2048,"finished":1,"archivable":1,"auto":true,"text":{}}}"#,
+                json!(hint.text)
             )
         );
         let small = record(json!({"tasks": [{"id": "T-1", "status": "done"}]}));
@@ -281,12 +322,22 @@ mod tests {
     #[test]
     fn open_tasks_in_closed_sprints_are_found() {
         let doc = json!({"meta": {"sprints": [{"id": "Old", "state": "closed"}]}, "tasks": [
-            {"id": "T-1", "status": "todo", "sprint": "old", "name": "x"}, {"id": "T-2", "status": "done", "sprint": "Old"}
+            {"id": "T-1", "status": "todo", "sprint": "old", "name": "x"}, {"id": "T-2", "status": "done", "sprint": "Old"},
+            {"id": "T-3", "status": "blocked", "sprint": "Old"}
         ]});
         let doc = record(doc);
+        let stranded = open_in_closed_sprints(&vocab(&doc), &doc);
+        // Without a name: empty
         assert_eq!(
-            open_in_closed_sprints(&vocab(&doc), &doc),
-            [json!({"id": "T-1", "name": "x", "status": "todo", "sprint": "Old"})]
+            json!(stranded),
+            json!([
+                {"id": "T-1", "name": "x", "status": "todo", "sprint": "Old"},
+                {"id": "T-3", "name": "", "status": "blocked", "sprint": "Old"},
+            ])
+        );
+        assert_eq!(
+            serde_json::to_string(&stranded[0]).unwrap(),
+            r#"{"id":"T-1","name":"x","status":"todo","sprint":"Old"}"#
         );
     }
 }

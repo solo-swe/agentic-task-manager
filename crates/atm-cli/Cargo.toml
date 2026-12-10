@@ -22,6 +22,7 @@ clap_complete.workspace = true
 anstyle.workspace = true
 anstream.workspace = true
 terminal_size.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 # Other processes: the server's, a claim watcher's shell
 sysinfo.workspace = true
