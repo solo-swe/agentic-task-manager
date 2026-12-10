@@ -4,8 +4,9 @@
 
 use atm_common::{Kind, Task};
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
+use crate::foreign::ForeignTasks;
 use crate::waiting::{CodeReviewStatuses, ReviewLink, UserNeed, WaitState};
 use crate::work::Work;
 
@@ -71,8 +72,8 @@ pub struct DerivedFacts {
     /// From the archive.
     pub archived: bool,
     /// The other projects' tasks it names, by reference, as they are there (ADR-007 §7).
-    #[serde(skip_serializing_if = "Map::is_empty")]
-    pub foreign: Map<String, Value>,
+    #[serde(skip_serializing_if = "ForeignTasks::is_empty")]
+    pub foreign: ForeignTasks,
     /// Who it waits on, since when (ATM-717).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting: Option<WaitState>,

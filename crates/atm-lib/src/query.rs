@@ -8,6 +8,7 @@ use atm_common::rules::unfinished_dependencies;
 use atm_common::{Claim, Error, Kind, Result, Sprint, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
+use crate::foreign::{ForeignTask, ForeignTasks};
 use crate::project::Project;
 use crate::waiting::CodeReviewStatuses;
 
@@ -243,15 +244,15 @@ pub fn task_stage(vocab: &Vocabulary, task: &Task) -> Option<&'static str> {
 
 /// The other projects' tasks a task names (`<project id>:<UUID>` in `dependencies`, `related` or `duplicate_of`), by
 /// reference, as [`crate::foreign::Lookup::view`] shows them.
-fn foreign_views(task: &Task, lookup: &mut crate::foreign::Lookup) -> Map<String, Value> {
-    let mut out = Map::new();
+fn foreign_views(task: &Task, lookup: &mut crate::foreign::Lookup) -> ForeignTasks {
+    let mut out = ForeignTasks::default();
     for reference in task
         .dependencies()
         .chain(task.related())
         .chain(task.duplicate_of())
     {
-        if atm_common::rules::is_foreign_reference(reference) && !out.contains_key(reference) {
-            out.insert(reference.to_string(), lookup.view(reference));
+        if atm_common::rules::is_foreign_reference(reference) && out.get(reference).is_none() {
+            out.insert(reference, lookup.view(reference));
         }
     }
     out
@@ -524,21 +525,24 @@ pub fn task_dependencies(project: &Project, task_id: &str) -> Result<Value> {
 /// One `waits_for` entry for another project's task, from its [`crate::foreign::Lookup::view`]: `id` its key there
 /// (the reference itself when it has none, or can't be found), `status` as that project has it (`…, archived` for an
 /// archived one; `missing` when it can't be found), `name`, and `reference`, the `<project id>:<UUID>` written.
-pub(crate) fn foreign_dependency(reference: &str, view: &Value) -> Value {
-    if view["found"] != json!(true) {
+pub(crate) fn foreign_dependency(reference: &str, view: &ForeignTask) -> Value {
+    let Some((_, facts)) = view.found() else {
         return json!({"id": reference, "status": "missing", "name": "", "reference": reference});
-    }
-    let id = view["key"].as_str().unwrap_or(reference);
-    let status = atm_common::py::py_str_opt(view.get("status"));
-    let status = if view["archived"] == json!(true) {
+    };
+    let id = facts
+        .key
+        .as_ref()
+        .map_or(reference, |(key, _)| key.as_str());
+    let status = facts.status.as_deref().unwrap_or("None");
+    let status = if facts.archived {
         format!("{status}, archived")
     } else {
-        status
+        status.to_string()
     };
     json!({
         "id": id,
         "status": status,
-        "name": view.get("name").cloned().unwrap_or_else(|| json!("")),
+        "name": facts.name,
         "reference": reference,
     })
 }

@@ -34,7 +34,6 @@ use atm_common::vocabulary::Kind;
 use atm_common::{Error, Result};
 use atm_db::working::ChangeData;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 
 use crate::project::Project;
 
@@ -113,18 +112,17 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
                 return TaskState::missing(key);
             };
             let view = lookup.view(&reference);
-            if view["found"] != json!(true) {
+            let Some((registration, facts)) = view.found() else {
                 return TaskState::missing(key);
-            }
-            let text = |name: &str| view.get(name).and_then(Value::as_str).map(String::from);
+            };
             TaskState::Elsewhere {
                 key: (*key).to_string(),
                 found: true,
-                project: text("project_name"),
-                name: text("name"),
-                status: text("status"),
-                kind: text("kind"),
-                archived: view["archived"] == json!(true),
+                project: registration.name.clone(),
+                name: Some(facts.name.clone()),
+                status: facts.status.clone(),
+                kind: facts.kind.map(|k| k.as_str().to_string()),
+                archived: facts.archived,
             }
         })
         .collect();

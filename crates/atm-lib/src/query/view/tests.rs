@@ -1,6 +1,8 @@
 //! A task view as it is served: the facts that always apply, the ones left out when they don't, in their order.
 
-use serde_json::{Map, json};
+use serde_json::json;
+
+use crate::foreign::{ForeignTask, ForeignTaskState, ForeignTasks};
 
 use super::*;
 use crate::waiting::WaitParty;
@@ -27,7 +29,7 @@ fn least() -> DerivedFacts {
         effective_release: None,
         stage: None,
         archived: false,
-        foreign: Map::new(),
+        foreign: ForeignTasks::default(),
         waiting: None,
         needs_you: None,
         agent_work: true,
@@ -54,8 +56,14 @@ fn what_doesnt_apply_is_left_out_and_what_always_does_is_there() {
 fn every_fact_is_served_in_its_order() {
     let mut statuses = CodeReviewStatuses::default();
     statuses.insert("r1", "waiting");
-    let mut foreign = Map::new();
-    foreign.insert("p:u".into(), json!({"name": "There"}));
+    let mut foreign = ForeignTasks::default();
+    foreign.insert(
+        "p:u",
+        ForeignTask {
+            project: "p".into(),
+            state: ForeignTaskState::Unregistered,
+        },
+    );
     let facts = DerivedFacts {
         kind: Some(Kind::Review),
         work: Some(Work {

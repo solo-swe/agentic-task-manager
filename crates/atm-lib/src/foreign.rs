@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 
 use atm_common::keys::{key_of, keys_format, project_key, resolve};
 use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::project::Project;
@@ -37,12 +38,12 @@ pub fn install() {
     atm_common::rules::set_foreign_status(status);
 }
 
-/// A registered project: its folder as registered, the folder it really is, and where it is registered
-/// (`{workspace, project}` for each workspace that lists it; a dashboard address names a project by these).
+/// A registered project: its folder as registered, the folder it really is, and where it is registered (each
+/// workspace that lists it).
 struct ProjectRegistration {
     folder: PathBuf,
     real: PathBuf,
-    places: Vec<Value>,
+    places: Vec<ProjectPlace>,
 }
 
 /// The registered projects of a state folder, and what they were read for.
@@ -171,7 +172,10 @@ fn registry() -> Arc<Vec<ProjectRegistration>> {
         for entry in workspace.entries() {
             let path = entry.folder();
             let real = real(&path);
-            let place = json!({"workspace": workspace.id(), "project": entry.id()});
+            let place = ProjectPlace {
+                workspace: workspace.id().to_string(),
+                project: entry.id().map(String::from),
+            };
             match projects.iter_mut().find(|p| p.real == real) {
                 Some(known) => known.places.push(place),
                 None => projects.push(ProjectRegistration {
@@ -262,7 +266,7 @@ fn snapshot(folder: &Path) -> Option<Arc<Snapshot>> {
 /// A registered project, read.
 struct ForeignProject {
     folder: PathBuf,
-    places: Vec<Value>,
+    places: Vec<ProjectPlace>,
     snapshot: Arc<Snapshot>,
 }
 
@@ -525,22 +529,157 @@ pub fn version(ids: &[String]) -> Value {
     )
 }
 
+/// Where a project is registered: a workspace, and the project's ID in it (a dashboard address names a project by
+/// these; none when the workspace's file gives it none).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProjectPlace {
+    /// The workspace's ID.
+    pub workspace: String,
+    /// The project's ID in it.
+    pub project: Option<String>,
+}
+
+/// A registered project, as a view of one of its tasks shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForeignRegistration {
+    /// The project's name, as its settings give it.
+    pub name: Option<String>,
+    /// Where it is registered.
+    pub places: Vec<ProjectPlace>,
+}
+
+/// What a view shows of another project's task, found: only these are read from the other project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForeignTaskFacts {
+    /// Its name ("" when it has none).
+    pub name: String,
+    /// Its status there.
+    pub status: Option<String>,
+    /// Whether it is in that project's archive.
+    pub archived: bool,
+    /// Its status's kind there; done when archived.
+    pub kind: Option<Kind>,
+    /// Its key, in a project with task keys, and whether another registered project uses the same key prefix
+    /// (ADR-007 §8: the key alone would be ambiguous).
+    pub key: Option<(String, bool)>,
+}
+
+/// What became of looking another project's task up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ForeignTaskState {
+    /// No registered project has that ID, or its folder is gone (served as `reason: unregistered`).
+    Unregistered,
+    /// The project is registered but has no such task (served as `reason: missing`).
+    Missing(ForeignRegistration),
+    /// Found.
+    Found(ForeignRegistration, ForeignTaskFacts),
+}
+
+/// Another project's task as a task's view shows it (ADR-007 §7), named `<project id>:<UUID>`. Served as
+/// `{project, project_name?, places?, found, reason?}` and, found, its facts: `name`, `status`, `archived`, then
+/// `kind`, `key` and `ambiguous` when it has them; the project's name and places only when it is registered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForeignTask {
+    /// The project ID the reference names (the whole reference when it has no `:`).
+    pub project: String,
+    /// What was found.
+    pub state: ForeignTaskState,
+}
+
+impl ForeignTask {
+    /// Its facts, when it was found.
+    #[must_use]
+    pub fn found(&self) -> Option<(&ForeignRegistration, &ForeignTaskFacts)> {
+        match &self.state {
+            ForeignTaskState::Found(registration, facts) => Some((registration, facts)),
+            _ => None,
+        }
+    }
+}
+
+impl Serialize for ForeignTask {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("project", &self.project)?;
+        let (registration, facts, reason) = match &self.state {
+            ForeignTaskState::Unregistered => (None, None, Some("unregistered")),
+            ForeignTaskState::Missing(r) => (Some(r), None, Some("missing")),
+            ForeignTaskState::Found(r, f) => (Some(r), Some(f), None),
+        };
+        if let Some(registration) = registration {
+            map.serialize_entry("project_name", &registration.name)?;
+            map.serialize_entry("places", &registration.places)?;
+        }
+        map.serialize_entry("found", &facts.is_some())?;
+        if let Some(reason) = reason {
+            map.serialize_entry("reason", reason)?;
+        }
+        if let Some(facts) = facts {
+            map.serialize_entry("name", &facts.name)?;
+            map.serialize_entry("status", &facts.status)?;
+            map.serialize_entry("archived", &facts.archived)?;
+            if let Some(kind) = facts.kind {
+                map.serialize_entry("kind", &kind)?;
+            }
+            if let Some((key, ambiguous)) = &facts.key {
+                map.serialize_entry("key", key)?;
+                map.serialize_entry("ambiguous", ambiguous)?;
+            }
+        }
+        map.end()
+    }
+}
+
+/// The other projects' tasks a task names, by reference (`<project id>:<UUID>`), in the order it names them: served as
+/// an object.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ForeignTasks(Vec<(String, ForeignTask)>);
+
+impl ForeignTasks {
+    /// Add the task `reference` names; a reference given again keeps its place and first answer.
+    pub fn insert(&mut self, reference: &str, task: ForeignTask) {
+        if self.get(reference).is_none() {
+            self.0.push((reference.to_string(), task));
+        }
+    }
+
+    /// The task `reference` names.
+    #[must_use]
+    pub fn get(&self, reference: &str) -> Option<&ForeignTask> {
+        self.0.iter().find(|(r, _)| r == reference).map(|(_, t)| t)
+    }
+
+    /// Whether it names none.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl Serialize for ForeignTasks {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(r, t)| (r, t)))
+    }
+}
+
 /// Other projects' tasks as a task's view shows them (ADR-007 §7), looked up once each for one read: the registered
 /// projects are checked once, and each reference looked up once.
 #[derive(Default)]
 pub struct Lookup {
     projects: Option<Vec<ForeignProject>>,
-    seen: HashMap<String, Value>,
+    seen: HashMap<String, ForeignTask>,
 }
 
 impl Lookup {
-    /// What the dashboard shows of the task `<project id>:<UUID>` names: `{project, found}`; found, the project's name
-    /// and where it is registered (`places`), and the task's `key` (in a project with task keys),
-    /// `ambiguous` (another registered project has the same key, ADR-007 §8), `name`, `status`, `kind` and `archived`;
-    /// not found, `reason`: `unregistered` (no registered project has that ID, or its folder is gone) or `missing`
-    /// (the project has no such task), with the project's name and places when it is there. Only those fields are
-    /// read from the other project.
-    pub fn view(&mut self, reference: &str) -> Value {
+    /// What the dashboard shows of the task `<project id>:<UUID>` names.
+    pub fn view(&mut self, reference: &str) -> ForeignTask {
         if let Some(known) = self.seen.get(reference) {
             return known.clone();
         }
@@ -552,24 +691,31 @@ impl Lookup {
 }
 
 /// [`Lookup::view`], among the registered `projects`.
-fn look_up(projects: &[ForeignProject], reference: &str) -> Value {
+fn look_up(projects: &[ForeignProject], reference: &str) -> ForeignTask {
     let Some((id, uuid)) = reference.split_once(':') else {
-        return json!({"project": reference, "found": false, "reason": "unregistered"});
+        return ForeignTask {
+            project: reference.to_string(),
+            state: ForeignTaskState::Unregistered,
+        };
+    };
+    let answer = |state| ForeignTask {
+        project: id.to_string(),
+        state,
     };
     let Some(other) = projects
         .iter()
         .find(|o| o.snapshot.meta_id.as_deref() == Some(id))
     else {
-        return json!({"project": id, "found": false, "reason": "unregistered"});
+        return answer(ForeignTaskState::Unregistered);
     };
     let snapshot = &other.snapshot;
     let document = &snapshot.document;
-    let name = document.project_name();
-    let places = &other.places;
+    let registration = ForeignRegistration {
+        name: document.project_name().map(String::from),
+        places: other.places.clone(),
+    };
     let Ok(found) = resolve(document, &snapshot.archive, uuid) else {
-        return json!({
-            "project": id, "project_name": name, "places": places, "found": false, "reason": "missing",
-        });
+        return answer(ForeignTaskState::Missing(registration));
     };
     let task = found.task;
     let kind = if found.archived {
@@ -577,20 +723,7 @@ fn look_up(projects: &[ForeignProject], reference: &str) -> Value {
     } else {
         snapshot.vocabulary.as_ref().and_then(|v| task.kind(v))
     };
-    let mut view = json!({
-        "project": id,
-        "project_name": name,
-        "places": places,
-        "found": true,
-        "name": task.name().unwrap_or_default(),
-        "status": task.status(),
-        "archived": found.archived,
-    });
-    if let Some(kind) = kind {
-        view["kind"] = json!(kind.as_str());
-    }
-    if let Some(key) = key_of(document, task) {
-        view["key"] = json!(key);
+    let key = key_of(document, task).map(|key| {
         let prefix = snapshot.key().unwrap_or_default();
         let sharing = projects
             .iter()
@@ -600,9 +733,18 @@ fn look_up(projects: &[ForeignProject], reference: &str) -> Value {
                     .is_some_and(|k| k.eq_ignore_ascii_case(prefix))
             })
             .count();
-        view["ambiguous"] = json!(sharing > 1);
-    }
-    view
+        (key, sharing > 1)
+    });
+    answer(ForeignTaskState::Found(
+        registration,
+        ForeignTaskFacts {
+            name: task.name().unwrap_or_default().to_string(),
+            status: task.status().map(String::from),
+            archived: found.archived,
+            kind,
+            key,
+        },
+    ))
 }
 
 /// Another registered project's task by its UUID alone (not the one at `here`): `<project id>:<UUID>`.

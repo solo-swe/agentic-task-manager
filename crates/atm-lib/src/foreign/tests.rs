@@ -103,6 +103,79 @@ impl Drop for Scene {
     }
 }
 
+#[test]
+fn another_projects_task_is_served_as_found_missing_or_unregistered_in_its_order() {
+    let registration = ForeignRegistration {
+        name: Some("atm".into()),
+        places: vec![ProjectPlace {
+            workspace: "default".into(),
+            project: Some("atm".into()),
+        }],
+    };
+    let shown = |state| {
+        serde_json::to_string(&ForeignTask {
+            project: "p1".into(),
+            state,
+        })
+        .unwrap()
+    };
+    assert_eq!(
+        shown(ForeignTaskState::Unregistered),
+        r#"{"project":"p1","found":false,"reason":"unregistered"}"#
+    );
+    assert_eq!(
+        shown(ForeignTaskState::Missing(ForeignRegistration {
+            name: None,
+            places: Vec::new()
+        })),
+        r#"{"project":"p1","project_name":null,"places":[],"found":false,"reason":"missing"}"#
+    );
+    let facts = ForeignTaskFacts {
+        name: "the API".into(),
+        status: Some("done".into()),
+        archived: true,
+        kind: Some(Kind::Done),
+        key: Some(("ATM-1".into(), false)),
+    };
+    assert_eq!(
+        shown(ForeignTaskState::Found(registration.clone(), facts.clone())),
+        concat!(
+            r#"{"project":"p1","project_name":"atm","places":[{"workspace":"default","project":"atm"}],"found":true,"#,
+            r#""name":"the API","status":"done","archived":true,"kind":"done","key":"ATM-1","ambiguous":false}"#
+        )
+    );
+    // Without a kind or a key, neither is served, nor whether the key is ambiguous
+    let plain = ForeignTaskFacts {
+        kind: None,
+        key: None,
+        status: None,
+        ..facts
+    };
+    assert!(
+        shown(ForeignTaskState::Found(registration, plain))
+            .ends_with(r#""found":true,"name":"the API","status":null,"archived":true}"#)
+    );
+}
+
+#[test]
+fn the_tasks_a_task_names_keep_the_order_and_first_answer_of_each_reference() {
+    let unregistered = |project: &str| ForeignTask {
+        project: project.into(),
+        state: ForeignTaskState::Unregistered,
+    };
+    let mut named = ForeignTasks::default();
+    assert!(named.is_empty());
+    named.insert("b:1", unregistered("b"));
+    named.insert("a:1", unregistered("a"));
+    named.insert("b:1", unregistered("other"));
+    assert_eq!(named.get("b:1").map(|t| t.project.as_str()), Some("b"));
+    assert_eq!(named.get("c:1"), None);
+    assert_eq!(
+        json!(named).as_object().unwrap().keys().collect::<Vec<_>>(),
+        ["b:1", "a:1"]
+    );
+}
+
 fn derived(a: &Project) -> Value {
     json!(task_views(a, &Filters::default()).unwrap()[0].derived)
 }
@@ -137,7 +210,7 @@ fn an_unchanged_project_is_not_read_again_until_it_expires() {
     let first = snapshot(&scene.b).unwrap();
     for _ in 0..3 {
         assert!(status(&reference).is_some());
-        assert_eq!(Lookup::default().view(&reference)["found"], json!(true));
+        assert!(Lookup::default().view(&reference).found().is_some());
     }
     assert_eq!(scene.reads(), 1, "read once while its stamp is unchanged");
     assert!(Arc::ptr_eq(&first, &snapshot(&scene.b).unwrap()));
@@ -163,8 +236,8 @@ fn a_project_removed_from_the_workspaces_or_gone_is_unregistered_on_the_next_use
     scene.register(false);
     assert_eq!(status(&reference), None);
     assert_eq!(
-        Lookup::default().view(&reference)["reason"],
-        json!("unregistered")
+        Lookup::default().view(&reference).state,
+        ForeignTaskState::Unregistered
     );
 
     scene.register(true);
@@ -172,8 +245,8 @@ fn a_project_removed_from_the_workspaces_or_gone_is_unregistered_on_the_next_use
     std::fs::remove_dir_all(&scene.b).unwrap();
     assert_eq!(status(&reference), None);
     assert_eq!(
-        Lookup::default().view(&reference)["reason"],
-        json!("unregistered")
+        Lookup::default().view(&reference).state,
+        ForeignTaskState::Unregistered
     );
 }
 

@@ -118,6 +118,10 @@ Left, roughly in the order I would take it:
    board (`CopyBoard { tasks: Vec<CopyTask>, shown }`) none for the main copy, served flattened as before; a
    `CopyTask` whose copy can't be read as a project keeps serving `derived: {}`. atm-api's `Source::worktrees` and
    the member's give the typed list.
+   Other projects' tasks are typed: `foreign::Lookup::view` gives a `ForeignTask { project, state }`, the state
+   `Unregistered`, `Missing(ForeignRegistration)` or `Found(ForeignRegistration, ForeignTaskFacts)`, served in the
+   same key order (a test pins each); `places` are `ProjectPlace`s, and a view's `derived.foreign` is a `ForeignTasks`.
+   `task deps`' `waits_for` and the inbox's task states read them by field.
 6. ~~**The claims store**~~ Done, as atm-common's **`CoordinationRecord`** (`coordination.rs`): how a clone's
    working copies coordinate, shared outside git so each sees a change at once. Its sections are `claims`,
    `completed`, `waiting`, `resolved` and `hints`; its entries `Claim`, `Completion`, `WaitingEntry` and
