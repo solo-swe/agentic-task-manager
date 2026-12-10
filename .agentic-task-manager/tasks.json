@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 919,
+    "next_number": 928,
     "review": "async"
   },
   "tasks": [
@@ -22371,10 +22371,12 @@
       "requirements": [],
       "use_cases": [],
       "status": "in_progress",
-      "dependencies": [],
+      "dependencies": [
+        "01a25f46-6fe3-734d-96bd-a20beb414c24"
+      ],
       "files": [],
       "created_at": "2026-12-08T22:23:09Z",
-      "updated_at": "2026-12-10T09:17:19Z",
+      "updated_at": "2026-12-10T09:29:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22427,7 +22429,250 @@
       ],
       "started_at": "2026-12-10T00:02:05Z",
       "started_by": "claude:04883633",
-      "commit": "6589b420c6cfb8694c50785a050599de06c6af81"
+      "commit": "f2669d4789caf1e6a829154b3c44443cfe9cd139"
+    },
+    {
+      "id": "01a25f46-62ca-7571-bfe6-146aaded1779",
+      "name": "Other projects through the runtime, not the file registry",
+      "type": "refactor",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-918 (ADR-013). `foreign::other_projects` (the inbox's asked-of-you, a task's links to other projects, the key warning) finds the projects beside one by reading the registry in the project's state folder, not through its `AtmRuntime`'s workspaces. So a front end's unit test on `MemoryRuntime` can't list other projects there, and a memory project has none.\n\n## Do\n- Other projects come from the runtime the project runs in (its workspaces' entries, opened by their scheme), as every other project is opened since R2b.\n- Unit tests on `MemoryRuntime`: none, one, many; one that can't be opened left out; the project itself never listed.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (an ID, a key, a path, a revision, a status, an actor), and give it one where it is, parsed at the front ends' edges (AGENTS.md, Naming and types). ATM-925 only audits for what is left at the end.\n\n## Done\nNo registry read in `foreign`; the inbox's asked-of-you and the other-project links unit-tested in memory; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-10T09:26:18Z",
+      "updated_at": "2026-12-10T09:29:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T09:26:18Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 919
+    },
+    {
+      "id": "01a25f46-6358-77bc-8e10-b3e5657df21b",
+      "name": "A workspace's time from its runtime: its own clock goes",
+      "type": "refactor",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-918 (ADR-013). `Workspace` (`crates/atm-lib/src/workspaces/workspace.rs`) keeps a `clock` of its own, copied from its runtime when it is made: two places say what time it is.\n\n## Do\n- A workspace reads the time from its runtime; its own `clock` field goes.\n- Its callers (the timeline, the routes' `now_in`, the app's commands) unchanged in what they answer.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (an ID, a key, a path, a revision, a status, an actor), and give it one where it is, parsed at the front ends' edges (AGENTS.md, Naming and types). ATM-925 only audits for what is left at the end.\n\n## Done\nOne clock per runtime; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-10T09:26:18Z",
+      "updated_at": "2026-12-10T09:29:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T09:26:18Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 920
+    },
+    {
+      "id": "01a25f46-63d9-748b-83a8-dd4a002230f9",
+      "name": "One FakeRepository: atm-review's and atm-lib's copies on atm-vcs's",
+      "type": "test",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-918. atm-vcs has the shared `FakeRepository` (`fake`, its `mock` feature: a repository's files, commits and names, as a `MockVersionControl` answers them), used by atm-docs' and atm-api's tests. Two more fakes of that name remain: atm-review's `rounds/tests/repository.rs` and atm-lib's `code/test_support.rs`.\n\n## Do\n- Their tests on atm-vcs's `FakeRepository`, extended where they need something it can't answer yet (each addition a real repository behavior, tested in atm-vcs).\n- The two copies removed.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (a revision is an `ObjectId`, a path in the repository, a branch name), and give it one where it is. ATM-925 only audits for what is left at the end.\n\n## Done\nOne `FakeRepository`; the tests test what they tested; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, what is left; in the same commit as the task's work.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-10T09:26:18Z",
+      "updated_at": "2026-12-10T09:29:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T09:26:18Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 921
+    },
+    {
+      "id": "01a25f46-6455-7497-a4af-c319eb443d2d",
+      "name": "One TestDir for every crate's tests",
+      "type": "test",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-918. A test's own folder (`TestDir`, removed when dropped) is written six times: `crates/atm-fs/src/test_dir.rs`, `atm-db`, `atm-review`, `atm-lib`, `atm-api` (each `src/test_dir.rs`) and the CLI's `commands/test_project.rs`.\n\n## Do\n- One `TestDir`, in the lowest crate the others' tests can reach (a dev-only test-support crate, or atm-common behind a feature), with the union of what the copies offer.\n- The copies removed; each crate's tests on it.\n\n## Done\nOne `TestDir`; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, what is left; in the same commit as the task's work.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-10T09:26:18Z",
+      "updated_at": "2026-12-10T09:29:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T09:26:18Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 922
+    },
+    {
+      "id": "01a25f46-64ce-71b5-92b3-23db9e2d670e",
+      "name": "A task's edits as methods: edits.rs's free functions",
+      "type": "refactor",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-918 (the domain model, step 3). `crates/atm-common/src/edits.rs` still holds a task's edits as free functions: `add_note`, `touch`, `back_to_todo`, `end_attempt`, `set_sprint`, and the vocabulary's `statuses_of` and `status_for`.\n\n## Do\n- Each a method of what it changes (`Task`, `Vocabulary`); `check_note` and `answer_note` beside the note they make.\n- Their callers in atm-lib (`state`, `lifecycle`, `edit`, `sprints`, `summary`, `code`, `stats`, `changes`) on the methods.\n- Their unit tests moved with them, every case kept.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (a status, an actor, a sprint's ID, a time stamp), and give it one where it is, parsed at the front ends' edges (AGENTS.md, Naming and types). A note's text is free text. ATM-925 only audits for what is left at the end.\n\n## Done\n`edits.rs` gone or holding only what belongs to no type; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-10T09:26:18Z",
+      "updated_at": "2026-12-10T09:29:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T09:26:18Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 923
+    },
+    {
+      "id": "01a25f46-653e-72ef-a426-96e0aa091ba6",
+      "name": "The project's meta typed: stored_meta private to the record",
+      "type": "refactor",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-918 (the domain model). `ProjectRecord::stored_meta` (`crates/atm-common/src/project_record.rs`) hands out the project's `meta` as raw JSON; atm-lib's `snapshot.rs` and `sprints/views.rs` read it, besides tests.\n\n## Do\n- Each reader on the typed record's own fields; what only raw JSON can answer (a migration, `check`) stays explicit there.\n- `stored_meta` private to the record, or gone.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (the project's ID, its key, a workflow's type), and give it one where it is. ATM-925 only audits for what is left at the end.\n\n## Done\nNo raw `meta` outside the record but where kept on purpose; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-10T09:26:18Z",
+      "updated_at": "2026-12-10T09:29:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T09:26:18Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 924
+    },
+    {
+      "id": "01a25f46-6fe3-734d-96bd-a20beb414c24",
+      "name": "Typed strings: the audit for what the follow-ups left",
+      "type": "refactor",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-918: the last of its follow-ups, an audit. Each follow-up (ATM-919 to ATM-924, ATM-926, ATM-927) types the strings in the code it changes; this task checks that nothing is left once they are done, and fixes what is.\n\n## Do\n- Go through every `str` and `String` in atm-lib's public API, and in the front ends' calls into it: is it any text (a message, a note, a name a person gave), or a value with its own type (a task's key and ID, a sprint's, release's and component's ID, a review's reference, a comment's ID, an agent, a status, a path in a project, a revision)?\n- Each that should have a type gets one, parsed at the front ends' edges as the workspace IDs are (a name looked up not found when it can't be one; a new one refused).\n- Each kept as text: a one-line reason where it isn't obvious.\n\n## Done\nNo `str` in atm-lib's API that is really an ID or another typed value; behavior changes listed for the changelog; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a25f46-62ca-7571-bfe6-146aaded1779",
+        "01a25f46-64ce-71b5-92b3-23db9e2d670e",
+        "01a25f46-653e-72ef-a426-96e0aa091ba6",
+        "01a25f46-6358-77bc-8e10-b3e5657df21b",
+        "01a25f46-63d9-748b-83a8-dd4a002230f9",
+        "01a25f46-6455-7497-a4af-c319eb443d2d",
+        "01a25f46-7065-71db-9f89-397c1517df14",
+        "01a25f46-7689-7163-a0d7-400d7be2386e"
+      ],
+      "files": [],
+      "created_at": "2026-12-10T09:26:21Z",
+      "updated_at": "2026-12-10T09:29:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T09:26:21Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 925
+    },
+    {
+      "id": "01a25f46-7065-71db-9f89-397c1517df14",
+      "name": "The app's window commands and the server's start: a seam or integration",
+      "type": "test",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-918. What talks to Tauri or binds a port has no unit tests: the app's window commands (`app/src-tauri/src/commands/windows.rs`, 0%), its start (`lib.rs`, 18%), and atm-api's server start (`crates/atm-api/src/lib.rs`, 14%: choosing the port, serving).\n\n## Do\nFor each, decide with the user: its logic on a real seam and unit-tested there, every case; or what really needs a window or a socket, left to the integration tests and said so.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (a window's label, a port, an address), and give it one where it is. ATM-925 only audits for what is left at the end.\n\n## Done\nEach one unit-tested or named as integration-only with its reason; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-10T09:26:21Z",
+      "updated_at": "2026-12-10T09:29:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T09:26:21Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 926
+    },
+    {
+      "id": "01a25f46-7689-7163-a0d7-400d7be2386e",
+      "name": "The CLI's process-bound commands: a seam or integration",
+      "type": "test",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-918. The CLI's commands still on the process's own folder have no unit tests: `atm service` and `atm _serve` (`commands/maintenance.rs`, 14% of lines), `process.rs` (0%), completion (20%), the auto heartbeat and the watch reminder, the claim watcher, `atm init`, the merge driver; and `main.rs` (8%).\n\n## Do\nFor each, decide with the user: its logic on a real seam (the runtime, a `WorkingFolder`) and unit-tested there, every case; or what really needs a process, a port or the user's shell, left to the CLI suite and said so.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (a port, an address, a path, a shell's name), and give it one where it is, parsed where the command reads its arguments. ATM-925 only audits for what is left at the end.\n\n## Done\nEach one unit-tested or named as integration-only with its reason; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-10T09:26:23Z",
+      "updated_at": "2026-12-10T09:29:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T09:26:23Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 927
     }
   ]
 }

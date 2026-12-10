@@ -38,6 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
 | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; then ATM-925, the typed-strings audit for what they left | not started (ATM-918 waits for ATM-925, which waits for the rest) |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
 
 ## What exists now (atm-common)
@@ -236,9 +237,8 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
   `image_at`, `document_version` and `head` take or give one (member.rs's own lower-case check is gone).
 - Left for R4 (typed IDs at the edges), done there: atm-lib's own ID parameters were still `&str` (`Workspaces::get`,
   `Workspace::member`). Still open: `foreign::other_projects` (the inbox's asked-of-you, a task's other-project
-  links) reads the file registry, not the runtime, so a memory fixture can't list other projects there; `Workspace`
-  keeps a `clock` its runtime has too. There are six copies of `TestDir` (atm-common has none to share), worth one in
-  a test-support crate.
+  links) reads the file registry, not the runtime, so a memory fixture can't list other projects there (ATM-919);
+  `Workspace` keeps a `clock` its runtime has too (ATM-920). There are six copies of `TestDir` (ATM-922).
 
 ## R4: the runtime and typed IDs at the edges
 
@@ -256,9 +256,12 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
   serde. The app's IPC arguments stay text, since specta writes their TypeScript types and atm-common's IDs have
   none: they are parsed in the commands.
 - An ID's `Display` pads, so `{id:<width$}` lines up as the text did.
-- Left as follow-ups: `foreign::other_projects` reads the file registry, not the runtime; `Workspace` keeps a `clock`
-  its runtime has too; the other `FakeRepository`s (atm-review's, atm-lib's `code/test_support.rs`) and the six
-  `TestDir`s; `Workspace::add_project` and `remove_project` take a folder or an ID as the user typed it, rightly text.
+- Left as follow-ups, each a task now: `foreign::other_projects` reads the file registry, not the runtime (ATM-919);
+  `Workspace` keeps a `clock` its runtime has too (ATM-920); the other `FakeRepository`s (ATM-921) and the six
+  `TestDir`s (ATM-922). `Workspace::add_project` and `remove_project` take a folder or an ID as the user typed it,
+  rightly text.
+- `MemoryRuntime` (atm-lib, its `memory` feature): the atm of memory parts the routes' tests built as their `Fixture`,
+  moved to atm-lib for every front end's tests, with tests of its own.
 
 ## The stores' contracts
 

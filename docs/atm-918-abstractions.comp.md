@@ -23,8 +23,8 @@ flowchart TB
     Review["Review / Document"]:::done
     Coordination["CoordinationRecord: Claim, Completion, WaitingEntry, Resolution"]:::done
     HistoryEntry:::done
-    EditsAsMethods["edits.rs free functions as Task methods"]:::todo
-    StoredMeta["stored_meta() still public"]:::todo
+    EditsAsMethods["edits.rs free functions as Task methods (ATM-923)"]:::todo
+    StoredMeta["stored_meta() still public (ATM-924)"]:::todo
   end
 
   subgraph db["atm-db: the stores"]
@@ -85,7 +85,9 @@ flowchart TB
     Runtime["AtmRuntime (its config, WorkspaceStore, clock, environment, ProjectSchemes): Workspaces and projects opened through it; ProjectAddress (atm-common); ProjectScheme: FileScheme, MemoryScheme of MemoryProjects"]:::done
     NoSource["atm-api on atm-lib's own types (Member, Workspace, Query of a QueryString, ObjectId), no Source traits or AtmLib adapter; routes unit-tested on fixtures: an AtmRuntime of memory projects, FakeRepository (atm-vcs) where git is read"]:::done
     AppCli["the server, the app and the CLI on AtmRuntime (AtmRuntime::of_project for a project's own); atm-lib's workspace API on WorkspaceId and ProjectId, parsed at each front end's edge"]:::done
-    FollowUps["follow-ups: foreign on the runtime; Workspace's own clock; one FakeRepository and one TestDir"]:::todo
+    FollowUps["follow-ups: foreign on the runtime (ATM-919); Workspace's own clock (ATM-920); one FakeRepository (ATM-921) and one TestDir (ATM-922)"]:::todo
+    Seams["a seam or integration: the app's window commands and the server's start (ATM-926), the CLI's process-bound commands (ATM-927)"]:::todo
+    TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
   end
 
   subgraph finish["closing ATM-918"]
@@ -131,8 +133,10 @@ flowchart TB
   `AtmRuntime::of_project`, where a command has one open); the app says in a message box when atm's configuration
   can't be read. atm-lib's workspace API takes and gives `WorkspaceId` and `ProjectId`; each front end parses the
   text it is given at its edge (a name to look up is not found when it can't be an ID; a new one is refused).
-  **Next:** unit coverage of the front ends (the app's commands, the CLI's service and review commands, the server's
-  start), then the report and the code review.
+  The atm of memory parts the routes' tests built is atm-lib's `MemoryRuntime`, for every front end's tests.
+  **Next:** the follow-ups, each its own task (ATM-919 to ATM-924, ATM-926, ATM-927), each typing the strings it
+  touches and updating this diagram and the handoff when done; then ATM-925, the typed-strings audit; then ATM-918's
+  unit coverage of the front ends, the report and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a
