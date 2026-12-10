@@ -7,6 +7,7 @@ use std::cmp::Ordering;
 use serde_json::Value;
 
 use crate::error::{Error, Result};
+use crate::ids::ForeignReference;
 use crate::py::repr_str;
 use crate::vocabulary::{Kind, REVIEW_MODES, Vocabulary};
 use crate::{Component, Release, Sprint, SprintState, Task};
@@ -122,24 +123,20 @@ impl Vocabulary {
     }
 }
 
-/// What another project's task is (ADR-007 §7): `Some((done, status))` when it can be found (its status none when it has
-/// no text one), None when it can't (a project not registered, missing, a task not there). atm-lib installs it
-/// ([`set_foreign_status`]), which reads the other project; this crate does no IO.
-pub type ForeignStatus = fn(&str) -> Option<(bool, Option<String>)>;
-
-static FOREIGN_STATUS: std::sync::OnceLock<ForeignStatus> = std::sync::OnceLock::new();
-
-/// Install how another project's task is looked up (once; later calls change nothing).
-pub fn set_foreign_status(lookup: ForeignStatus) {
-    let _ = FOREIGN_STATUS.set(lookup);
+/// Another project's task as the rules read it (ADR-007 §7), found there: whether it meets a dependency on it (by
+/// [`dependency_met`], on that project's tasks), and its status there (none when it has no text one).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForeignDependency {
+    /// Whether a dependency on it is met.
+    pub met: bool,
+    /// Its status there.
+    pub status: Option<String>,
 }
 
 /// Whether a reference names another project's task: `<project id>:<UUID>` (ADR-007 §7).
 #[must_use]
 pub fn is_foreign_reference(reference: &str) -> bool {
-    reference
-        .split_once(':')
-        .is_some_and(|(project, uuid)| !project.is_empty() && crate::ids::valid_task_uuid(uuid))
+    ForeignReference::parse(reference).is_some()
 }
 
 /// The archive's task with an ID, if it has one: how the rules read the archive (an `Fn(&str) -> Result<Option<Task>>`).
@@ -167,8 +164,8 @@ pub fn dependency_met(
 /// The dependencies a task still waits for: those not met ([`dependency_met`]), with their status (None for one
 /// without, or one that isn't text), and unknown IDs (status "missing"). A dependency only in the archive (DM-3.1, `archived(id)` returns it)
 /// is a finished task: met unless it was skipped other than as a done task's duplicate. Another project's task
-/// (`<project id>:<UUID>`, ADR-007 §7) is looked up there, read only: met by the same rule there, or waited for with
-/// its status, or missing when it can't be found.
+/// (`<project id>:<UUID>`, ADR-007 §7) is looked up there by `foreign`, read only: met by the same rule there, or waited
+/// for with its status, or missing when it can't be found (`foreign` gives none).
 ///
 /// # Errors
 /// When `archived` can't read the archive.
@@ -177,6 +174,7 @@ pub fn unfinished_dependencies(
     tasks: &[&Task],
     task: &Task,
     archived: &ArchivedTask,
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
 ) -> Result<Vec<(String, Option<String>)>> {
     let status_of = |t: &Task| t.status().map(String::from);
     let missing = || Some("missing".to_string());
@@ -189,15 +187,10 @@ pub fn unfinished_dependencies(
             .copied()
     };
     // A duplicate is done here, in the archive (done or skipped, it was finished as itself), or in another project
-    let duplicate_done = |id: &str| match live(id) {
-        Some(t) => vocab.kind_of(t.get("status")) == Some(Kind::Done),
-        None if is_foreign_reference(id) => {
-            matches!(
-                FOREIGN_STATUS.get().and_then(|lookup| lookup(id)),
-                Some((true, _))
-            )
-        }
-        None => archived(id)
+    let duplicate_done = |id: &str| match (live(id), ForeignReference::parse(id)) {
+        (Some(t), _) => vocab.kind_of(t.get("status")) == Some(Kind::Done),
+        (None, Some(other)) => foreign(&other).is_some_and(|found| found.met),
+        (None, None) => archived(id)
             .ok()
             .flatten()
             .is_some_and(|t| vocab.kind_of(t.get("status")) != Some(Kind::Skipped)),
@@ -210,20 +203,18 @@ pub fn unfinished_dependencies(
         .flatten()
         .filter_map(Value::as_str)
     {
-        match live(dep) {
-            Some(t) => {
+        match (live(dep), ForeignReference::parse(dep)) {
+            (Some(t), _) => {
                 if !dependency_met(vocab.kind_of(t.get("status")), t, &duplicate_done) {
                     found.push((dep.to_string(), status_of(t)));
                 }
             }
-            None if is_foreign_reference(dep) => {
-                match FOREIGN_STATUS.get().and_then(|lookup| lookup(dep)) {
-                    Some((true, _)) => {}
-                    Some((false, status)) => found.push((dep.to_string(), status)),
-                    None => found.push((dep.to_string(), missing())),
-                }
-            }
-            None => match archived(dep)? {
+            (None, Some(other)) => match foreign(&other) {
+                Some(ForeignDependency { met: true, .. }) => {}
+                Some(ForeignDependency { status, .. }) => found.push((dep.to_string(), status)),
+                None => found.push((dep.to_string(), missing())),
+            },
+            (None, None) => match archived(dep)? {
                 // Archived, it is finished: done (whatever status an older vocabulary gave it), or skipped
                 Some(t) => {
                     let kind = match vocab.kind_of(t.get("status")) {
@@ -384,6 +375,57 @@ mod tests {
         assert_eq!(v.effective_review(&task(json!({"review": "x"}))), "batch");
     }
 
+    /// No other project's task is found
+    fn no_other(_: &ForeignReference) -> Option<ForeignDependency> {
+        None
+    }
+
+    /// ADR-007 §7: another project's task, looked up there: met as it says, waited for with its status there, missing
+    /// when it can't be found; a duplicate of it met when it is
+    #[test]
+    fn another_projects_dependency_is_met_as_its_project_says() {
+        const DONE: &str = "b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
+        const WORKING: &str = "b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a02";
+        const GONE: &str = "c-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a03";
+        let v = vocab(json!({}));
+        let others = |r: &ForeignReference| match r.to_string().as_str() {
+            DONE => Some(ForeignDependency {
+                met: true,
+                status: Some("done".into()),
+            }),
+            WORKING => Some(ForeignDependency {
+                met: false,
+                status: Some("in_progress".into()),
+            }),
+            _ => None,
+        };
+        let skipped =
+            |of: &str| task(json!({"id": "S-1", "status": "skipped", "duplicate_of": of}));
+        let waits = |deps: Value, live: &[&Task]| {
+            let me = task(json!({"id": "ME", "dependencies": deps}));
+            let mut all = live.to_vec();
+            all.push(&me);
+            unfinished_dependencies(&v, &all, &me, &|_| Ok(None), &others).unwrap()
+        };
+        assert_eq!(
+            waits(json!([DONE, WORKING, GONE]), &[]),
+            [
+                (WORKING.to_string(), Some("in_progress".to_string())),
+                (GONE.to_string(), Some("missing".to_string()))
+            ]
+        );
+        // Skipped here as a duplicate of the other project's task: met only when that is
+        assert_eq!(waits(json!(["S-1"]), &[&skipped(DONE)]), []);
+        assert_eq!(
+            waits(json!(["S-1"]), &[&skipped(WORKING)]),
+            [("S-1".to_string(), Some("skipped".to_string()))]
+        );
+        assert_eq!(
+            waits(json!(["S-1"]), &[&skipped(GONE)]),
+            [("S-1".to_string(), Some("skipped".to_string()))]
+        );
+    }
+
     #[test]
     fn unfinished_dependencies_skip_done_and_archived_ones() {
         let v = vocab(json!({}));
@@ -397,7 +439,8 @@ mod tests {
         let archived =
             |id: &str| Ok((id == "T-3").then(|| task(json!({"id": "T-3", "status": "done"}))));
         let found =
-            unfinished_dependencies(&v, &[&done, &todo, &odd, &me], &me, &archived).unwrap();
+            unfinished_dependencies(&v, &[&done, &todo, &odd, &me], &me, &archived, &no_other)
+                .unwrap();
         assert_eq!(
             found,
             [
@@ -440,7 +483,7 @@ mod tests {
             let me = task(json!({"id": "ME", "dependencies": [dep]}));
             let mut all: Vec<&Task> = live.iter().collect();
             all.push(&me);
-            !unfinished_dependencies(&v, &all, &me, &archived)
+            !unfinished_dependencies(&v, &all, &me, &archived, &no_other)
                 .unwrap()
                 .is_empty()
         };

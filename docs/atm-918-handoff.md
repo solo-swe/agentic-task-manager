@@ -38,7 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
 | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-924 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
+| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-924 and ATM-928 in review (see their sections below); ATM-926 and ATM-927 blocked on the user (seam or integration, case by case: their questions are on the tasks); ATM-925 not started (ATM-918 waits for ATM-925, which waits for the rest) |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
 
 ## What exists now (atm-common)
@@ -279,9 +279,9 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
   returns it opened, not its folder. `foreign::projects_with_key` had no caller and is gone.
 - Behavior: none intended. The other projects were the registry's (the workspaces' files, folders only); they are the
   same list read through the runtime's workspace store, so in a real run nothing changes.
-- Left (ATM-928): the rest of `foreign` (the rules' `status`, installed process-wide; `label`, `version`, the views'
-  `Lookup`, `find_uuid`, `resolve_in_other_project`) still reads the file registry of the process's state folder, so
-  a memory project's tasks can't depend on another memory project's task, and their tests use a scratch state folder.
+- Left (ATM-928, done since: see its section): the rest of `foreign` (the rules' `status`, installed process-wide;
+  `label`, `version`, the views' `Lookup`, `find_uuid`, `resolve_in_other_project`) still read the file registry of
+  the process's state folder.
 
 ## ATM-920: a workspace's time from its runtime
 
@@ -370,6 +370,54 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
 - Typed strings: nothing new. The project's key (`key()`, `Option<&str>`) runs through every keyed lookup, so it is
   left for ATM-925's audit, with the other IDs.
 - Behavior: none.
+
+## ATM-928: other projects' task lookups through the runtime
+
+- The cache of other projects is the runtime's: `foreign::ForeignProjectCache`, held by `AtmRuntime`.
+  - A runtime on a state folder's files (`AtmRuntime::of`, and `of_project` for a project opened without one) shares
+    that folder's cache, one per folder in the process, as the process-wide cache did. A runtime of other parts
+    (`AtmRuntime::new`: a memory runtime) has its own.
+  - The registry is the runtime's workspaces (`runtime.workspaces()`, their stamps), not the state folder's files.
+  - Each listed project is cached by its address, and opened by its scheme (`runtime.open_project`). So a memory
+    project's tasks can depend on, show and be checked against another memory project's task.
+  - The freshness design is unchanged (docs/cross-project-freshness-design.md §5): a project is read again only when
+    its task data's stamp changes or [`FRESH_FOR`] passes. The expiry is the cache's own (`ForeignProjectCache::new`),
+    so its test builds one that expires at once; the per-thread test switches are gone.
+  - `named_by`'s per-project memo moved into the same cache, keyed by address.
+- The rules take the lookup: `atm_common::rules::unfinished_dependencies(…, foreign)`, where `foreign` is a function
+  from a `ForeignReference` to a `ForeignDependency { met, status }`. The process-wide hook
+  (`set_foreign_status`, `foreign::install` on every project open) is gone.
+  - The lookup is passed where the rules run, next to the archive's: `change_status`, `loop_order`, `next_task`,
+    `view_task`, `check_data`, `newly_ready`, `apply_resolutions`.
+  - A front end's caller builds it once from the project's runtime:
+    `|r| foreign::status(&AtmRuntime::of_project(project), r)`.
+  - Each unit test says what other projects there are: `&|_| None` for none, a table where it matters (the state
+    machine, `atm doctor`'s check, the rules).
+- The lookups take what they ask through:
+  - `status`, `label` and `version` take the runtime;
+  - `Lookup::of(project)`, `find_uuid(project, uuid)` and `resolve_in_other_project(project, key)` take the project
+    asking, which `find_uuid` and `resolve_in_other_project` never search themselves (compared by address, as the
+    registry compares folders).
+- `foreign/tests.rs` and `project/references/tests.rs` run on `MemoryRuntime`; `TestStateFolder` is gone. Cases:
+  - found, missing, unregistered (removed from the workspaces), a listed folder that is gone;
+  - archived and skipped there, by ATM-667's rule;
+  - a key two projects share (shown by UUID, served as ambiguous, refused by key);
+  - a change seen on the next use, the expiry and the stamps;
+  - the registry read again only when the workspaces change;
+  - one cache per state folder;
+  - `named_by` worked out again on a change;
+  - a dependency resolved in another project by reference, UUID or key.
+- Typed strings: `atm_common::ForeignReference` (`<project id>:<UUID>`, parsed: a project before the `:`, a task UUID
+  after it) is what the lookups, `ForeignTasks` and the rules take; `is_foreign_reference` parses one. A project's
+  `meta.id` stays text inside it, left for ATM-925 with the project key (its own type, not the workspace's
+  `ProjectId`).
+- Behavior:
+  - A unit test's project no longer reads the user's state folder for another project's task.
+  - The lookups no longer accept a reference that isn't one: a `:` with no task UUID after it, which `status` used to
+    look up anyway, is a task of this project, as `is_foreign_reference` already treated it everywhere else.
+  - `resolve_in_other_project` refuses a task there without a UUID instead of storing a reference that isn't one. A
+    keys-format project's tasks all have one, so this can't happen in practice.
+  - The CLI suite passes unchanged.
 
 ## The stores' contracts
 

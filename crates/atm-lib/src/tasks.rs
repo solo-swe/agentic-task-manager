@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 
-use atm_common::{Error, Result, Task, TaskId, Vocabulary};
+use atm_common::rules::ForeignDependency;
+use atm_common::{Error, ForeignReference, Result, Task, TaskId, Vocabulary};
 
 use crate::project::Project;
 
@@ -111,7 +112,8 @@ impl<'a> Backlinks<'a> {
 }
 
 /// A task with its effective priority, its dependencies' statuses, the tasks related to it either way and those
-/// that duplicate it. `tasks` are the working tasks, `archived` looks a task up in the archive.
+/// that duplicate it. `tasks` are the working tasks, `archived` looks a task up in the archive, `foreign` another
+/// project's (ADR-007 §7).
 ///
 /// # Errors
 /// When the archive has to be read for a dependency and can't be.
@@ -120,6 +122,7 @@ pub fn view_task(
     is_archived: bool,
     tasks: &[&Task],
     archived: &dyn Fn(&str) -> Result<Option<Task>>,
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
     vocab: &Vocabulary,
 ) -> Result<TaskDetails> {
     let mut dependencies = Vec::new();
@@ -137,9 +140,8 @@ pub fn view_task(
                 status: old.status().map(String::from),
                 archived: true,
             }
-        } else if let Some((_, status)) = atm_common::rules::is_foreign_reference(d)
-            .then(|| crate::foreign::status(d))
-            .flatten()
+        } else if let Some(ForeignDependency { status, .. }) =
+            ForeignReference::parse(d).and_then(|other| foreign(&other))
         {
             // Another project's task, its status there (ADR-007 §7)
             Dependency {
@@ -181,6 +183,8 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
     let tasks = store.list_tasks()?;
     let vocab = store.vocabulary()?;
     let archived = |id: &str| store.get_archived_task(id).map(Option::<&Task>::cloned);
+    let runtime = crate::AtmRuntime::of_project(project);
+    let foreign = |other: &ForeignReference| crate::foreign::status(&runtime, other);
     let mut views = Vec::new();
     for id in ids {
         // The store's own task, not a copy: a task is never related to itself
@@ -191,7 +195,7 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
                 None => return Err(Error::NotFound(format!("no task {id}"))),
             },
         };
-        let mut view = view_task(task, is_archived, &tasks, &archived, vocab)?;
+        let mut view = view_task(task, is_archived, &tasks, &archived, &foreign, vocab)?;
         // With task keys (ADR-007 §1): its key beside its UUID, and the tasks it names by their labels
         let record = store.record()?;
         if atm_common::keys::keys_format(record) {
@@ -199,7 +203,11 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
             let label = |id: &str| {
                 atm_common::keys::resolve(record, &archive, id).map_or_else(
                     // Another project's task by its key there (ADR-007 §7)
-                    |_| crate::foreign::label(id).unwrap_or_else(|| id.to_string()),
+                    |_| {
+                        ForeignReference::parse(id)
+                            .and_then(|other| crate::foreign::label(&runtime, &other))
+                            .unwrap_or_else(|| id.to_string())
+                    },
                     |f| {
                         atm_common::keys::label_of(
                             &atm_common::keys::with_key(record, f.task).into_value(),

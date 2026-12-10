@@ -1,6 +1,8 @@
 //! `atm doctor`'s checks of a document as a whole: what spans its tasks (repeated IDs, the archive, closed sprints,
 //! cycles), each task checked in it, and a project as its store holds it. One task's own checks are `task`'s tests.
 
+use atm_common::ForeignReference;
+use atm_common::rules::ForeignDependency;
 use serde_json::{Map, Value, json};
 
 use super::test_support::task;
@@ -9,7 +11,18 @@ use crate::project::Project;
 
 /// The errors and warnings for a document with these tasks (and `meta`), nothing archived
 fn checked(meta: &Value, tasks: &Value) -> (Vec<String>, Vec<String>) {
-    check_data(&json!({"meta": meta, "tasks": tasks}), None, false, &[])
+    check_data(
+        &json!({"meta": meta, "tasks": tasks}),
+        None,
+        false,
+        &[],
+        &no_other,
+    )
+}
+
+/// No other project's task is found (a task's checks of one are `task`'s tests)
+fn no_other(_: &ForeignReference) -> Option<ForeignDependency> {
+    None
 }
 
 #[test]
@@ -20,7 +33,7 @@ fn a_good_file_has_nothing_to_say() {
     ]});
     let archived = [atm_common::Task::from_value(json!({"id": "T-0"})).unwrap()];
     assert_eq!(
-        check_data(&document, None, false, &archived),
+        check_data(&document, None, false, &archived, &no_other),
         (Vec::new(), Vec::new())
     );
     assert_eq!(checked(&json!({}), &json!([])), (Vec::new(), Vec::new()));
@@ -34,7 +47,7 @@ fn errors_and_warnings_are_named_in_order_across_the_tasks() {
         {"id": "T-2", "name": "c", "type": "feature", "status": "todo", "dependencies": ["T-1"], "resolution": "done"},
         {"name": "no id"}
     ]});
-    let (errors, warnings) = check_data(&document, None, false, &[]);
+    let (errors, warnings) = check_data(&document, None, false, &[], &no_other);
     assert_eq!(
         errors,
         [
@@ -104,7 +117,7 @@ fn a_repeated_id_is_named_once_with_its_count() {
 fn an_id_in_both_the_task_file_and_the_archive_is_an_error() {
     let archived = [atm_common::Task::from_value(json!({"id": "T-1"})).unwrap()];
     let document = json!({"tasks": [task("T-1", &json!({}))]});
-    let (errors, _) = check_data(&document, None, false, &archived);
+    let (errors, _) = check_data(&document, None, false, &archived, &no_other);
     assert_eq!(
         errors,
         ["T-1: in both tasks.json and the archive (atm db archive keeps the tasks.json copy)"]

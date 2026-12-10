@@ -1,19 +1,21 @@
 //! How a project's tasks are named, on the in-memory store: references resolved in a keys-format file and one from
-//! before task keys, a working task told from an archived one, dependencies (another project's looked up in a test's
-//! own empty state folder), and the key a task is handed on by.
+//! before task keys, a working task told from an archived one, dependencies (another project's among those the
+//! workspaces of its atm in memory list), and the key a task is handed on by.
 
-use atm_common::Task;
+use atm_common::{ProjectAddress, Task};
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
 use super::Project;
-use crate::foreign::TestStateFolder;
-use atm_common::test_dir::TestDir;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 const ONE: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8001";
 const TWO: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8002";
 /// A task of no project here
 const ELSEWHERE: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8099";
+/// Project B's one task, LFB-1
+const B_TASK: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8b01";
 
 fn tasks(list: &Value) -> Vec<Task> {
     list.as_array()
@@ -24,23 +26,45 @@ fn tasks(list: &Value) -> Vec<Task> {
 }
 
 /// ATM-1 working (alias ATM-7), ATM-2 archived
-fn keyed() -> Project {
-    let meta = json!({"format": 2, "key": "ATM", "next_number": 3});
+fn keyed_project() -> MemoryProject {
+    let meta = json!({"id": "a-id", "format": 2, "key": "ATM", "next_number": 3});
     let working =
         json!([{"id": ONE, "number": 1, "aliases": ["ATM-7"], "name": "one", "status": "todo"}]);
     let archived = json!([{"id": TWO, "number": 2, "name": "two", "status": "done"}]);
-    Project::new(Box::new(
+    MemoryProject::new(
         MemoryStore::new(tasks(&working), tasks(&archived), meta.as_object().unwrap()).unwrap(),
-    ))
+    )
+}
+
+/// Another project, `meta.id` `id`, keyed `key`, whose one task LFB-1 ([`B_TASK`]) is in progress
+fn other(id: &str, key: &str) -> MemoryProject {
+    let meta = json!({"id": id, "format": 2, "key": key, "next_number": 2});
+    let working = json!([{"id": B_TASK, "number": 1, "name": "b", "status": "in_progress"}]);
+    MemoryProject::new(
+        MemoryStore::new(tasks(&working), Vec::new(), meta.as_object().unwrap()).unwrap(),
+    )
+}
+
+/// `default`'s `p1`, opened by `fixture`'s runtime as a front end opens it
+fn first(fixture: &MemoryRuntime) -> Project {
+    fixture
+        .runtime()
+        .open_project(&ProjectAddress::parse("memory:default.p1").unwrap(), false)
+        .unwrap()
+}
+
+/// [`keyed_project`], the only project its atm lists
+fn keyed() -> Project {
+    first(&MemoryRuntime::of(keyed_project()))
 }
 
 /// T-1 working, T-2 archived, before task keys
 fn legacy() -> Project {
     let working = json!([{"id": "T-1", "name": "one", "status": "todo"}]);
     let archived = json!([{"id": "T-2", "name": "two", "status": "done"}]);
-    Project::new(Box::new(
+    first(&MemoryRuntime::of(MemoryProject::new(
         MemoryStore::new(tasks(&working), tasks(&archived), &serde_json::Map::new()).unwrap(),
-    ))
+    )))
 }
 
 #[test]
@@ -83,8 +107,6 @@ fn a_working_task_is_told_from_an_archived_one_and_one_there_isnt() {
 
 #[test]
 fn a_dependency_here_resolves_as_a_task_does() {
-    let state = TestDir::new();
-    let _folder = TestStateFolder::at(state.path());
     assert_eq!(keyed().resolve_dependency(" ATM-1 ").unwrap(), ONE);
     assert_eq!(
         keyed()
@@ -98,8 +120,6 @@ fn a_dependency_here_resolves_as_a_task_does() {
 
 #[test]
 fn a_dependency_no_registered_project_has_is_refused() {
-    let state = TestDir::new();
-    let _folder = TestStateFolder::at(state.path());
     let project = keyed();
     // Another project's task by its reference, its UUID, or a key with another prefix: none registered
     let reference = format!("other:{ELSEWHERE}");
@@ -113,6 +133,39 @@ fn a_dependency_no_registered_project_has_is_refused() {
     assert!(project.resolve_dependency(ELSEWHERE).is_err());
     assert!(project.resolve_dependency("LFB-1").is_err());
     assert!(project.resolve_dependency("ATM-9").is_err());
+}
+
+/// ADR-007 §5, §7: another project its atm's workspaces list, found by its reference, the task's UUID alone, or its key
+/// there; its own key stays its own task; a key two other projects share is refused, naming why
+#[test]
+fn a_dependency_in_another_listed_project_is_stored_as_its_reference() {
+    let fixture = MemoryRuntime::of(keyed_project()).listing("work", "p2", other("b-id", "LFB"));
+    let project = first(&fixture);
+    let reference = format!("b-id:{B_TASK}");
+    for given in [reference.as_str(), B_TASK, "LFB-1", "lfb-1", " LFB-1 "] {
+        assert_eq!(
+            project.resolve_dependency(given).unwrap(),
+            reference,
+            "{given}"
+        );
+    }
+    assert_eq!(project.resolve_dependency("ATM-1").unwrap(), ONE);
+    // Not a task there, or not a project there
+    assert!(project.resolve_dependency("LFB-9").is_err());
+    assert!(
+        project
+            .resolve_dependency(&format!("b-id:{ELSEWHERE}"))
+            .is_err()
+    );
+    // Two other projects keyed LFB: its key is ambiguous, its reference isn't
+    let fixture = fixture.listing("work", "p3", other("c-id", "lfb"));
+    let project = first(&fixture);
+    let ambiguous = project.resolve_dependency("LFB-1").unwrap_err().to_string();
+    assert!(
+        ambiguous.contains("2 projects use the key LFB"),
+        "{ambiguous}"
+    );
+    assert_eq!(project.resolve_dependency(&reference).unwrap(), reference);
 }
 
 #[test]

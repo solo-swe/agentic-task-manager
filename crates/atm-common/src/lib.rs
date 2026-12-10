@@ -56,7 +56,7 @@ pub use config::{ConfigFile, ConfigValues};
 pub use coordination::{Claim, CoordinationRecord};
 pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
 pub use error::{Error, Result};
-pub use ids::{ObjectId, TaskId};
+pub use ids::{ForeignReference, ObjectId, TaskId};
 pub use kind_counts::KindCounts;
 pub use pathtext::PathText;
 pub use project_address::ProjectAddress;

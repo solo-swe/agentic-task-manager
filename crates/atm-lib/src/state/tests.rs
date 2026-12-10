@@ -31,6 +31,7 @@ fn run(
         agent.map(Actor::named).as_ref(),
         "2026-01-01T00:00:00Z",
         &none,
+        &|_| None,
     )
 }
 
@@ -180,6 +181,7 @@ fn start_needs_done_dependencies_and_records_who() {
         None,
         "x",
         &none,
+        &|_| None,
     )
     .unwrap_err();
     assert_eq!(error.to_string(), "can't start T-1: waiting on T-0 (todo)");
@@ -396,7 +398,17 @@ fn run_in(
 ) -> Result<Option<String>> {
     let none = |_: &str| Ok(None);
     let agent = agent.map(Actor::named);
-    change_status(t, command, options, vocab, &[], agent.as_ref(), "S", &none)
+    change_status(
+        t,
+        command,
+        options,
+        vocab,
+        &[],
+        agent.as_ref(),
+        "S",
+        &none,
+        &|_| None,
+    )
 }
 
 #[test]
@@ -631,15 +643,39 @@ fn a_task_without_a_known_status_counts_as_to_do() {
 
 #[test]
 fn a_dependency_is_done_when_it_is_finished_or_archived() {
+    const OTHER_DONE: &str = "b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
+    const OTHER_WORKING: &str = "b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a02";
+    const OTHER_GONE: &str = "c-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a03";
     let archived =
         |id: &str| Ok((id == "T-A").then(|| task(json!({"id": "T-A", "status": "done"}))));
+    // Another project's task, as its project says (ADR-007 §7)
+    let foreign = |other: &atm_common::ForeignReference| {
+        let found = |met, status: &str| {
+            Some(atm_common::rules::ForeignDependency {
+                met,
+                status: Some(status.into()),
+            })
+        };
+        match other.to_string().as_str() {
+            OTHER_DONE => found(true, "done"),
+            OTHER_WORKING => found(false, "in_progress"),
+            _ => None,
+        }
+    };
+    let waits_on = |on: &str, status: &str| format!("{on} ({status})");
     for (deps, waiting) in [
         (json!(["T-D"]), None),
         (json!(["T-A"]), None),
-        (json!(["T-A", "T-W"]), Some("T-W (in_progress)")),
+        (json!(["T-A", "T-W"]), Some("T-W (in_progress)".to_string())),
         // a skipped task isn't done: what depends on it waits
-        (json!(["T-S"]), Some("T-S (skipped)")),
-        (json!(["T-X"]), Some("T-X (missing)")),
+        (json!(["T-S"]), Some("T-S (skipped)".into())),
+        (json!(["T-X"]), Some("T-X (missing)".into())),
+        (json!([OTHER_DONE]), None),
+        (
+            json!([OTHER_WORKING]),
+            Some(waits_on(OTHER_WORKING, "in_progress")),
+        ),
+        (json!([OTHER_GONE]), Some(waits_on(OTHER_GONE, "missing"))),
     ] {
         let done = task(json!({"id": "T-D", "status": "done"}));
         let skipped = task(json!({"id": "T-S", "status": "skipped"}));
@@ -654,6 +690,7 @@ fn a_dependency_is_done_when_it_is_finished_or_archived() {
             None,
             "S",
             &archived,
+            &foreign,
         );
         match waiting {
             None => assert!(result.is_ok(), "{deps}: {result:?}"),

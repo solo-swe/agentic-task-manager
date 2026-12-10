@@ -89,8 +89,8 @@ flowchart TB
     OneClock["one clock per runtime: Workspace reads its runtime's (ATM-920)"]:::done
     OneFake["one FakeRepository (atm-vcs): a VersionControl over a repository's data, diffs and trees worked out from its files; atm-review's and atm-lib's copies gone (ATM-921)"]:::done
     OneTestDir["one TestDir (atm-common, test-dir feature): every crate's tests on it, the six copies gone (ATM-922)"]:::done
-    FollowUps["follow-ups: other projects' task lookups (the rules' status, label, Lookup) through the runtime (ATM-928)"]:::todo
-    Seams["a seam or integration: the app's window commands and the server's start (ATM-926), the CLI's process-bound commands (ATM-927)"]:::todo
+    FollowUps["other projects' task lookups through the runtime: its ForeignProjectCache (one per state folder's files), the rules given the lookup of a ForeignReference, no process-wide hook (ATM-928)"]:::done
+    Seams["a seam or integration: the app's window commands and the server's start (ATM-926), the CLI's process-bound commands (ATM-927), blocked on the user's choice per case"]:::todo
     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
   end
 
@@ -152,9 +152,12 @@ flowchart TB
   is `NoteKind`, who changes a task an `Actor`; time stamps, sprint and status IDs left for ATM-925.
 - **ATM-924 done (in review):** `stored_meta` private to the record; the REST snapshot reads `meta()` whole on
   purpose, the phases view migrates the record's own document.
-  **Next:** the follow-ups, each its own task (ATM-926 to ATM-928), each typing the strings it
-  touches and updating this diagram and the handoff when done; then ATM-925, the typed-strings audit; then ATM-918's
-  unit coverage of the front ends, the report and the code review.
+- **ATM-928 done (in review):** other projects' tasks are looked up through the runtime: its `ForeignProjectCache`
+  (shared by the runtimes of one state folder's files), projects by address, opened by their schemes; the rules are
+  given the lookup of a `ForeignReference`, and the process-wide hook and `TestStateFolder` are gone.
+  **Next:** ATM-926 and ATM-927, once the user decides each case (seam or integration; blocked with the questions);
+  then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends, the report and the code
+  review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a

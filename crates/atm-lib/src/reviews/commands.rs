@@ -203,6 +203,7 @@ pub(crate) fn check_decision(
     let vocab: &Vocabulary = project.store().vocabulary()?;
     let tasks = project.store().list_tasks()?;
     let stamp = project.now_iso();
+    let runtime = crate::AtmRuntime::of_project(project);
     for id in ids {
         let Some(task) = project.store().get_task(id)? else {
             return Err(Error::NotFound(format!("no task {id}")));
@@ -220,6 +221,7 @@ pub(crate) fn check_decision(
             project.actor(),
             &stamp,
             &|id| crate::query::archived_task(project.store(), id),
+            &|other| crate::foreign::status(&runtime, other),
         )
         .map_err(|e| {
             Error::failed(format!(

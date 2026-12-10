@@ -22688,11 +22688,11 @@
       "description": "Follow-up of ATM-918 (the domain model). `ProjectRecord::stored_meta` (`crates/atm-common/src/project_record.rs`) hands out the project's `meta` as raw JSON; atm-lib's `snapshot.rs` and `sprints/views.rs` read it, besides tests.\n\n## Do\n- Each reader on the typed record's own fields; what only raw JSON can answer (a migration, `check`) stays explicit there.\n- `stored_meta` private to the record, or gone.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (the project's ID, its key, a workflow's type), and give it one where it is. ATM-925 only audits for what is left at the end.\n\n## Done\nNo raw `meta` outside the record but where kept on purpose; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T15:08:51Z",
+      "updated_at": "2026-12-10T15:10:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22704,7 +22704,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 924,
       "started_at": "2026-12-10T15:08:51Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "640321c7b9f21811217dd125800fcabd9404c6a1",
+      "code_reviews": [
+        {
+          "id": "01a26081-b9e4-766d-b793-2b46355d08df",
+          "ref": "CR-287"
+        }
+      ],
+      "review_requested_at": "2026-12-10T15:10:44Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-10T15:10:44Z",
+          "kind": "review",
+          "text": "CR-287: The project's meta, private to the record",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a25f46-6fe3-734d-96bd-a20beb414c24",
@@ -22730,7 +22747,7 @@
       ],
       "files": [],
       "created_at": "2026-12-10T09:26:21Z",
-      "updated_at": "2026-12-10T15:10:04Z",
+      "updated_at": "2026-12-10T15:24:37Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22752,6 +22769,12 @@
           "at": "2026-12-10T15:10:04Z",
           "kind": "note",
           "text": "From ATM-924: the project’s key (`ProjectRecord::key`, `Option<&str>`) is still text; it runs through every keyed lookup.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T15:24:37Z",
+          "kind": "note",
+          "text": "From ATM-928: a project’s own `meta.id` is text inside `ForeignReference`, and in `foreign::referenced`/`named_by`/`version`; it needs its own type, not the workspace’s `ProjectId`.",
           "by": "claude:04883633"
         }
       ]
@@ -22832,11 +22855,11 @@
       "description": "Follow-up of ATM-919 (ADR-013). ATM-919 moved `foreign::other_projects` and `registered_project` onto the runtime the project runs in. What is left in `foreign` still reads the file registry of the process's state folder (`home()`, `registry`, the cache of `ForeignProject` snapshots by folder):\n\n- the rules' `status` (installed once per process with `atm_common::rules::set_foreign_status`, called with no project in hand);\n- `label`, `version` and `named_version`;\n- the views' `Lookup::view`;\n- `find_uuid` and `resolve_in_other_project` (an edit naming another project's task by its key or UUID).\n\nSo a memory project's tasks can't depend on, or show, another memory project's task, and their tests are on a scratch state folder (`foreign/tests.rs`'s `Scene`, `TestStateFolder` in `project/references/tests.rs`).\n\n## Do\n- The lookups take the runtime the project runs in (or what it lists), not the process's state folder: the rules' foreign status passed in where the rules are run, not installed globally; the cache keyed by the runtime's projects (their addresses), not folders.\n- Keep the cross-project freshness design (docs/cross-project-freshness-design.md §5): a long-lived server reads a project again only when its stamp changes.\n- Unit tests on `MemoryRuntime`: found, missing, unregistered, archived, ambiguous key, a change seen on the next use; the file-backed cache's expiry and stamps stay tested where they are.\n\n## Typed strings\nThe references (`<project id>:<UUID>`), project IDs, keys and UUIDs this touches: give them their own types where they are domain values (AGENTS.md, Naming and types). ATM-925 only audits for what is left at the end.\n\n## Done\nNo `home()` or registry read in `foreign`; `TestStateFolder` gone; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:36:09Z",
-      "updated_at": "2026-12-10T09:36:13Z",
+      "updated_at": "2026-12-10T15:10:46Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22846,7 +22869,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 928
+      "number": 928,
+      "started_at": "2026-12-10T15:10:46Z",
+      "started_by": "claude:04883633"
     }
   ]
 }

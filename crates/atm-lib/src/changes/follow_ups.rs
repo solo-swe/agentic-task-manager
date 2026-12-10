@@ -3,9 +3,9 @@
 
 use atm_common::archive::{ArchiveHint, archive_hint};
 use atm_common::py::repr_str;
-use atm_common::rules::{ArchivedTask, unfinished_dependencies};
+use atm_common::rules::{ArchivedTask, ForeignDependency, unfinished_dependencies};
 use atm_common::time::format_iso;
-use atm_common::{Kind, Result, Task, Vocabulary, task_id as id_of};
+use atm_common::{ForeignReference, Kind, Result, Task, Vocabulary, task_id as id_of};
 use atm_db::working::ChangeData;
 
 /// The to-do tasks waiting on `task_id` whose dependencies are now all done.
@@ -14,13 +14,14 @@ pub(super) fn newly_ready(
     tasks: &[&Task],
     task_id: &str,
     archived: &ArchivedTask,
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
 ) -> Result<Vec<String>> {
     let mut ready = Vec::new();
     for t in tasks {
         let waits = t.dependencies().any(|d| d == task_id);
         if waits
             && t.kind(vocab) == Some(Kind::Todo)
-            && unfinished_dependencies(vocab, tasks, t, archived)?.is_empty()
+            && unfinished_dependencies(vocab, tasks, t, archived, foreign)?.is_empty()
             && let Some(id) = id_of(t)
         {
             ready.push(id.to_string());

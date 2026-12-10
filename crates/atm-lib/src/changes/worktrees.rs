@@ -2,9 +2,11 @@
 //! kept until the worktree it waits in applies it to its own copy.
 
 use atm_common::coordination::{Resolution, WaitingEntry};
-use atm_common::rules::ArchivedTask;
+use atm_common::rules::{ArchivedTask, ForeignDependency};
 use atm_common::time::format_iso;
-use atm_common::{Actor, CoordinationRecord, Kind, Task, Vocabulary, task_id as id_of};
+use atm_common::{
+    Actor, CoordinationRecord, ForeignReference, Kind, Task, Vocabulary, task_id as id_of,
+};
 use atm_db::working::ChangeData;
 
 use super::snapshot;
@@ -26,6 +28,7 @@ pub(super) fn apply_resolutions(
     work: &mut ChangeData,
     vocab: &Vocabulary,
     archived: &ArchivedTask,
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
     now: i64,
 ) {
     let here = work.here().worktree.clone();
@@ -61,6 +64,7 @@ pub(super) fn apply_resolutions(
             by.as_ref(),
             &format_iso(now),
             archived,
+            foreign,
         )
         .is_ok()
         {

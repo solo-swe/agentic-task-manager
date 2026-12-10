@@ -1,7 +1,7 @@
 //! How a project's tasks are named (ADR-007 §5, §7): a reference resolved to the stored ID, a dependency possibly
 //! another project's, and the key a task is shown and handed on by.
 
-use atm_common::Result;
+use atm_common::{ForeignReference, Result};
 
 use super::Project;
 
@@ -52,9 +52,9 @@ impl Project {
         let reference = reference.trim();
         // Already another project's task (`<project id>:<UUID>`): kept when that task can be found (ADR-007 §8, the
         // way to name one whose key two projects share)
-        if atm_common::rules::is_foreign_reference(reference) {
-            return match crate::foreign::status(reference) {
-                Some(_) => Ok(reference.to_string()),
+        if let Some(other) = ForeignReference::parse(reference) {
+            return match crate::foreign::status(&crate::AtmRuntime::of_project(self), &other) {
+                Some(_) => Ok(other.to_string()),
                 None => Err(atm_common::Error::NotFound(format!(
                     "no task {reference} among your registered projects"
                 ))),
@@ -68,10 +68,12 @@ impl Project {
                 }
                 if atm_common::ids::valid_task_uuid(reference) {
                     // Another registered project's task by its UUID alone
-                    return crate::foreign::find_uuid(reference, self.root()).ok_or(e);
+                    return crate::foreign::find_uuid(self, reference)
+                        .map(|other| other.to_string())
+                        .ok_or(e);
                 }
-                match crate::foreign::resolve_in_other_project(reference, self.root())? {
-                    Some(id) => Ok(id),
+                match crate::foreign::resolve_in_other_project(self, reference)? {
+                    Some(other) => Ok(other.to_string()),
                     None => Err(e),
                 }
             }

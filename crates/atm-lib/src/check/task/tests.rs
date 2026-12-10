@@ -3,19 +3,32 @@
 
 use std::collections::HashSet;
 
+use atm_common::ForeignReference;
+use atm_common::rules::ForeignDependency;
 use serde_json::{Value, json};
 
 use super::super::test_support::{task_object, vocabulary};
 use super::check_task;
 
-/// The errors and warnings for task `id` with `fields`, in a project with `meta`, whose tasks are `known`
+/// Another project's task the lookups find: `found`'s, in progress there
+const FOUND: &str = "found:0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+
+/// The errors and warnings for task `id` with `fields`, in a project with `meta`, whose tasks are `known`; of other
+/// projects' tasks, only [`FOUND`] is found
 fn checked(meta: &Value, id: &str, fields: &Value, known: &[&str]) -> (Vec<String>, Vec<String>) {
     let known: HashSet<String> = known.iter().map(|k| (*k).to_owned()).collect();
     let (mut errors, mut warnings) = (Vec::new(), Vec::new());
+    let foreign = |other: &ForeignReference| {
+        (other.to_string() == FOUND).then(|| ForeignDependency {
+            met: false,
+            status: Some("in_progress".into()),
+        })
+    };
     check_task(
         &vocabulary(meta),
         &task_object(id, fields),
         &known,
+        &foreign,
         None,
         false,
         &mut errors,
@@ -160,11 +173,11 @@ fn a_dependency_must_exist_here_or_is_warned_about_in_another_project() {
     let (errors, warnings) = checked(
         &json!({}),
         "T-1",
-        &json!({"dependencies": ["T-0", "T-9", "other:0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"]}),
+        &json!({"dependencies": ["T-0", "T-9", FOUND, "other:0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"]}),
         &["T-0", "T-1"],
     );
     assert_eq!(errors, ["T-1: depends on T-9, which doesn't exist"]);
-    // Another project's task the registry can't find (no registry here): it counts as not done
+    // Another project's task that is found is fine, done or not; one that can't be found counts as not done
     assert_eq!(
         warnings,
         [

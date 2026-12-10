@@ -32,8 +32,6 @@ impl Project {
     fn opened(opened: atm_db::ProjectStore) -> Result<Self> {
         // The version control is checked on open, so a project naming one atm doesn't know is refused at once
         atm_vcs::open(&opened.root, &opened.config.vcs)?;
-        // Another project's task, a dependency of one here, is looked up among the registered projects (ADR-007 §7)
-        crate::foreign::install();
         Ok(Self {
             store: opened.store,
             actor: None,

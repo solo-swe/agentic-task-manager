@@ -1,7 +1,7 @@
 //! `atm loop next`: the task the loop takes next, shown, or started and claimed in the same change.
 
 use atm_common::time::format_iso;
-use atm_common::{Claim, Result, Task, Vocabulary, task_id as id_of};
+use atm_common::{Claim, ForeignReference, Result, Task, Vocabulary, task_id as id_of};
 use atm_db::working::ChangeData;
 
 use super::records::record_start;
@@ -43,12 +43,14 @@ pub fn next_task_for(
     let name = actor.as_ref().map(ToString::to_string);
     let agent = name.as_deref();
     let now = project.now();
+    let runtime = crate::AtmRuntime::of_project(project);
+    let foreign = |other: &ForeignReference| crate::foreign::status(&runtime, other);
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let archive = archived_tasks(work)?;
         let in_archive = |id: &str| Ok(last_archived(&archive, id));
         let expired = expire(work, &vocab, now);
-        apply_resolutions(work, &vocab, &in_archive, now);
+        apply_resolutions(work, &vocab, &in_archive, &foreign, now);
         let (tasks, _) = snapshot(&work.record, "");
         let refs: Vec<&Task> = tasks.iter().collect();
         let here = work.here().clone();
@@ -62,6 +64,7 @@ pub fn next_task_for(
             agent,
             with_user,
             &in_archive,
+            &foreign,
             now,
         )?;
         let mut task = found.cloned();
@@ -81,6 +84,7 @@ pub fn next_task_for(
                 actor.as_ref(),
                 &format_iso(now),
                 &in_archive,
+                &foreign,
             )?;
             if let Some(at) = work
                 .record

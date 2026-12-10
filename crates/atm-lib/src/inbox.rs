@@ -77,7 +77,7 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
             task.id().unwrap_or_default().to_string(),
         ]
     };
-    let mut lookup = crate::foreign::Lookup::default();
+    let mut lookup = crate::foreign::Lookup::of(project);
     let states: Vec<TaskState> = keys
         .iter()
         .map(|key| {
@@ -106,8 +106,7 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
                 };
             }
             // Another registered project's task, by its key
-            let Ok(Some(reference)) = crate::foreign::resolve_in_other_project(key, project.root())
-            else {
+            let Ok(Some(reference)) = crate::foreign::resolve_in_other_project(project, key) else {
                 return TaskState::missing(key);
             };
             let view = lookup.view(&reference);

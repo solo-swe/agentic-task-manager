@@ -185,7 +185,7 @@ impl Workspace {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(cached) = cache.get(&key)
                 && cached.stamp == *stamp
-                && foreign::version(&cached.others) == cached.version
+                && foreign::version(self.runtime(), &cached.others) == cached.version
             {
                 return cached.summary.clone();
             }
@@ -197,7 +197,7 @@ impl Workspace {
             .map(foreign::referenced)
             .unwrap_or_default();
         // Before the summary, so a change in another project meanwhile is seen on the next use
-        let version = foreign::version(&others);
+        let version = foreign::version(self.runtime(), &others);
         let summary = project.and_then(|p| project_summary(&p)).ok();
         self.summaries
             .lock()

@@ -10,6 +10,7 @@ use atm_common::{
 };
 use atm_db::{FileWorkspaceStore, WorkspaceStore};
 
+use crate::foreign::ForeignProjectCache;
 use crate::schemes::{ProjectScheme, ProjectSchemes};
 use crate::{AtmConfig, Project, Workspaces};
 
@@ -27,6 +28,7 @@ pub struct AtmRuntime {
     schemes: ProjectSchemes,
     clock: Arc<dyn Clock>,
     environment: Arc<dyn Environment>,
+    foreign: Arc<ForeignProjectCache>,
 }
 
 impl AtmRuntime {
@@ -49,11 +51,16 @@ impl AtmRuntime {
     }
 
     /// The runtime `config` says: its workspaces in its state folder's files, its projects in folders, on the system's
-    /// clock in the process's environment.
+    /// clock in the process's environment. What it reads of other projects is shared with every runtime of the same
+    /// state folder in the process ([`ForeignProjectCache`]).
     #[must_use]
     pub fn of(config: AtmConfig) -> Self {
         let workspaces = Arc::new(FileWorkspaceStore::at(config.state_dir()));
-        Self::new(config, workspaces)
+        let foreign = ForeignProjectCache::of_state_folder(config.state_dir());
+        Self {
+            foreign,
+            ..Self::new(config, workspaces)
+        }
     }
 
     /// The runtime `project` runs in: the one that opened it, else its state folder's workspaces in files; on its clock
@@ -69,7 +76,7 @@ impl AtmRuntime {
     }
 
     /// The runtime of these parts: `config`, and its workspaces in `workspaces`; its projects in folders, on the
-    /// system's clock in the process's environment until given others.
+    /// system's clock in the process's environment until given others; what it reads of other projects its own.
     #[must_use]
     pub fn new(config: AtmConfig, workspaces: Arc<dyn WorkspaceStore>) -> Self {
         Self {
@@ -78,6 +85,7 @@ impl AtmRuntime {
             schemes: ProjectSchemes::files(),
             clock: Arc::new(SystemClock),
             environment: Arc::new(SystemEnvironment),
+            foreign: Arc::default(),
         }
     }
 
@@ -124,6 +132,12 @@ impl AtmRuntime {
     #[must_use]
     pub fn environment(&self) -> &Arc<dyn Environment> {
         &self.environment
+    }
+
+    /// What it has read of the projects its workspaces list, for other projects' tasks (`foreign`).
+    #[must_use]
+    pub(crate) fn foreign_cache(&self) -> &ForeignProjectCache {
+        &self.foreign
     }
 
     /// The workspaces. Each call is a set of its own, with its own summaries: a front end keeps one.

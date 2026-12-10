@@ -15,7 +15,9 @@ pub use note::add_task_note;
 pub use todo::todo_command;
 
 use atm_common::time::format_iso;
-use atm_common::{Claim, Error, ProjectRecord, Result, Task, Vocabulary, task_id as id_of};
+use atm_common::{
+    Claim, Error, ForeignReference, ProjectRecord, Result, Task, Vocabulary, task_id as id_of,
+};
 use atm_db::working::ChangeData;
 
 use follow_ups::{archive_hint_once, newly_ready, stranded};
@@ -129,6 +131,8 @@ pub(crate) fn move_task_status(
     let agent = name.as_deref();
     let now = project.now();
     let stamp = format_iso(now);
+    let runtime = crate::AtmRuntime::of_project(project);
+    let foreign = |other: &ForeignReference| crate::foreign::status(&runtime, other);
     // None where the change deferred its error: the store returns that error instead
     let outcome = project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
@@ -137,7 +141,7 @@ pub(crate) fn move_task_status(
         let archived_of = |id: &str| Ok(last_archived(&archive, id));
         let in_archive = |id: &str| -> Result<bool> { Ok(archived_of(id)?.is_some()) };
         let expired = expire(work, &vocab, now);
-        worktrees::apply_resolutions(work, &vocab, &archived_of, now);
+        worktrees::apply_resolutions(work, &vocab, &archived_of, &foreign, now);
         let here = work.here().clone();
         let (tasks, at) = snapshot(&work.record, task_id);
         let Some(at) = at else {
@@ -178,6 +182,7 @@ pub(crate) fn move_task_status(
             actor.as_ref(),
             &stamp,
             &archived_of,
+            &foreign,
         )?;
         work.tasks()[at] = task.clone();
         let record = work.record.clone();
@@ -195,7 +200,7 @@ pub(crate) fn move_task_status(
         let (all, _) = snapshot(&work.record, task_id);
         let all_refs: Vec<&Task> = all.iter().collect();
         let (unblocked, hint) = if command == Command::Done {
-            let ready = newly_ready(&vocab, &all_refs, task_id, &archived_of)?;
+            let ready = newly_ready(&vocab, &all_refs, task_id, &archived_of, &foreign)?;
             (ready, archive_hint_once(work, &vocab, now))
         } else {
             (Vec::new(), None)
@@ -206,7 +211,7 @@ pub(crate) fn move_task_status(
         let lookup = |id: &str| -> Result<Option<Task>> {
             Ok(archive.iter().rev().find(|t| id_of(t) == Some(id)).cloned())
         };
-        let view = view_task(&all[at], false, &all_refs, &lookup, &vocab)?;
+        let view = view_task(&all[at], false, &all_refs, &lookup, &foreign, &vocab)?;
         let claim = work.coordination.claim(task_id);
         // The task as it is shown: its key with it (ATM-557), never stored
         let task = atm_common::keys::with_key(&work.record, &task);

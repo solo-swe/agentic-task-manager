@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use atm_common::py::repr_str;
 use atm_common::rules::unfinished_dependencies;
-use atm_common::{Claim, Error, Kind, Result, Sprint, Task, Vocabulary};
+use atm_common::{Claim, Error, ForeignReference, Kind, Result, Sprint, Task, Vocabulary};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -80,10 +80,12 @@ fn ready_ids_of(project: &Project) -> Result<HashSet<String>> {
     let vocab = store.vocabulary()?;
     let tasks = store.list_tasks()?;
     let archived = |id: &str| archived_task(store, id);
+    let runtime = crate::AtmRuntime::of_project(project);
+    let foreign = |other: &ForeignReference| crate::foreign::status(&runtime, other);
     let mut ready = HashSet::new();
     for t in &tasks {
         if t.kind(vocab) == Some(Kind::Todo)
-            && unfinished_dependencies(vocab, &tasks, t, &archived)?.is_empty()
+            && unfinished_dependencies(vocab, &tasks, t, &archived, &foreign)?.is_empty()
             && let Some(id) = id_of(t)
         {
             ready.insert(id.to_string());
@@ -252,8 +254,11 @@ fn foreign_views(task: &Task, lookup: &mut crate::foreign::Lookup) -> ForeignTas
         .chain(task.related())
         .chain(task.duplicate_of())
     {
-        if atm_common::rules::is_foreign_reference(reference) && out.get(reference).is_none() {
-            out.insert(reference, lookup.view(reference));
+        if let Some(other) = ForeignReference::parse(reference)
+            && out.get(&other).is_none()
+        {
+            let view = lookup.view(&other);
+            out.insert(other, view);
         }
     }
     out
@@ -325,7 +330,9 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
     } else {
         store.problems()?.tasks
     };
-    let mut lookup = crate::foreign::Lookup::default();
+    let runtime = crate::AtmRuntime::of_project(project);
+    let foreign = |other: &ForeignReference| crate::foreign::status(&runtime, other);
+    let mut lookup = crate::foreign::Lookup::of(project);
     let statuses = ReviewStatuses::of(project);
     // The sprint each task is in, as the sprints served with the tasks count them (ATM-720): phases too, unmigrated
     let sprints = crate::sprints::task_sprints(project)?;
@@ -335,7 +342,7 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
         let kind = t.kind(vocab);
         let problems = id_of(t).and_then(|id| troubled.get(id));
         let waiting_for: Vec<String> = if kind == Some(Kind::Todo) {
-            unfinished_dependencies(vocab, &tasks, t, &archived)?
+            unfinished_dependencies(vocab, &tasks, t, &archived, &foreign)?
                 .into_iter()
                 .map(|(d, _)| d)
                 .collect()
@@ -529,10 +536,10 @@ pub fn task_dependencies(project: &Project, task_id: &str) -> Result<TaskDepende
     let mut waits_for = Vec::new();
     // Another project's task (`<project id>:<UUID>`, ADR-007 §7), as the task's view shows it: by its key, with its
     // status there; `missing` only when its project isn't registered or hasn't it (ATM-861)
-    let mut lookup = crate::foreign::Lookup::default();
+    let mut lookup = crate::foreign::Lookup::of(project);
     for d in task.dependencies() {
-        if atm_common::rules::is_foreign_reference(d) {
-            waits_for.push(foreign_dependency(d, &lookup.view(d)));
+        if let Some(other) = ForeignReference::parse(d) {
+            waits_for.push(foreign_dependency(&other, &lookup.view(&other)));
             continue;
         }
         let entry = match live(d).filter(|t| !t.is_empty()) {
@@ -565,19 +572,20 @@ pub fn task_dependencies(project: &Project, task_id: &str) -> Result<TaskDepende
 /// One `waits_for` entry for another project's task, from its [`crate::foreign::Lookup::view`]: by its key there (the
 /// reference itself when it has none, or can't be found), with its status there (`…, archived` for an archived one;
 /// `missing` when it can't be found) and the reference written.
-pub(crate) fn foreign_dependency(reference: &str, view: &ForeignTask) -> LinkedTask {
+pub(crate) fn foreign_dependency(reference: &ForeignReference, view: &ForeignTask) -> LinkedTask {
+    let reference = reference.to_string();
     let Some((_, facts)) = view.found() else {
         return LinkedTask {
-            id: Some(reference.to_string()),
+            id: Some(reference.clone()),
             status: Some("missing".into()),
             name: String::new(),
-            reference: Some(reference.to_string()),
+            reference: Some(reference),
         };
     };
     let id = facts
         .key
         .as_ref()
-        .map_or(reference, |(key, _)| key.as_str());
+        .map_or(reference.as_str(), |(key, _)| key.as_str());
     let status = facts.status.as_deref().unwrap_or("None");
     let status = if facts.archived {
         format!("{status}, archived")
@@ -588,7 +596,7 @@ pub(crate) fn foreign_dependency(reference: &str, view: &ForeignTask) -> LinkedT
         id: Some(id.to_string()),
         status: Some(status),
         name: facts.name.clone(),
-        reference: Some(reference.to_string()),
+        reference: Some(reference.clone()),
     }
 }
 

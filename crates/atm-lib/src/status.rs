@@ -92,6 +92,8 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let claims = store.read_coordination();
     let (file_bytes, archive_bytes) = store.sizes();
     let archived = |id: &str| crate::query::archived_task(store, id);
+    let runtime = crate::AtmRuntime::of_project(project);
+    let foreign = |other: &atm_common::ForeignReference| crate::foreign::status(&runtime, other);
     let in_scope = Scope::new(vocab, scope)?;
     let tasks: Vec<&Task> = all
         .iter()
@@ -135,7 +137,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         .collect();
     let mut waiting = Vec::new();
     for t in tasks.iter().filter(|t| kind(t) == Some(Kind::Todo)) {
-        let on = unfinished_dependencies(vocab, &all, t, &archived)?;
+        let on = unfinished_dependencies(vocab, &all, t, &archived, &foreign)?;
         if !on.is_empty() {
             waiting.push(DependentTask {
                 id: id(t),
@@ -221,6 +223,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         None,
         false,
         &archived,
+        &foreign,
         now,
     )?;
     // The largest first, by their size as one line of JSON, then by ID (both from the largest down)

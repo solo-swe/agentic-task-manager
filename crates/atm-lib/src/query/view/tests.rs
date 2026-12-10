@@ -58,7 +58,7 @@ fn every_fact_is_served_in_its_order() {
     statuses.insert("r1", "waiting");
     let mut foreign = ForeignTasks::default();
     foreign.insert(
-        "p:u",
+        atm_common::ForeignReference::of("p", "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01").unwrap(),
         ForeignTask {
             project: "p".into(),
             state: ForeignTaskState::Unregistered,

@@ -7,19 +7,26 @@ use std::path::Path;
 use atm_common::components::suggest_components;
 use atm_common::ids::valid_task_id;
 use atm_common::py::{py_repr, py_str, repr_str};
-use atm_common::{Kind, Vocabulary, valid_label};
+use atm_common::rules::ForeignDependency;
+use atm_common::{ForeignReference, Kind, Vocabulary, valid_label};
 use serde_json::Value;
 
 use super::is_list_of_strings;
 use super::resolution::check_resolution;
 
 /// The checks of `task` (well formed: an object with a string ID), `known` the IDs of the project's tasks in both
-/// files. With `files` and a `root`, a finished task's files missing under it are warned about.
+/// files, `foreign` how another project's task it depends on is found. With `files` and a `root`, a finished task's
+/// files missing under it are warned about.
 #[allow(clippy::too_many_lines)] // reason: one check after another, as the Python atm has them
+#[expect(
+    clippy::too_many_arguments,
+    reason = "what the task is checked against, then where its problems go"
+)]
 pub(super) fn check_task(
     vocab: &Vocabulary,
     task: &serde_json::Map<String, Value>,
     known: &HashSet<String>,
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
     root: Option<&Path>,
     files: bool,
     errors: &mut Vec<String>,
@@ -129,9 +136,9 @@ pub(super) fn check_task(
         let Some(dep) = dep.as_str() else {
             continue;
         };
-        if atm_common::rules::is_foreign_reference(dep) {
+        if let Some(other) = ForeignReference::parse(dep) {
             // Another project's task (ADR-007 §7): found among the registered projects, or reported
-            if crate::foreign::status(dep).is_none() {
+            if foreign(&other).is_none() {
                 warnings.push(format!(
                     "{task_id}: depends on {dep}, another project's task that can't be found (its project not \
                      registered, or the task gone); it counts as not done"

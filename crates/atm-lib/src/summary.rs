@@ -8,9 +8,11 @@ use std::collections::HashMap;
 use atm_common::actor::is_agent;
 use atm_common::keys::{key_of, keys_format, label_of, number_of, project_key, with_key};
 use atm_common::py::strip;
-use atm_common::rules::{natural_cmp, unfinished_dependencies};
+use atm_common::rules::{ForeignDependency, natural_cmp, unfinished_dependencies};
 use atm_common::time::{format_iso, parse_iso};
-use atm_common::{Claim, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary};
+use atm_common::{
+    Claim, ForeignReference, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary,
+};
 use serde_json::Value;
 
 use crate::loop_rules::{Selection, loop_order};
@@ -292,6 +294,7 @@ fn todo_order<'t>(
     kinds: &[Option<Kind>],
     loop_ready: &[&Task],
     archived: &atm_common::rules::ArchivedTask,
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
 ) -> Result<Vec<Todo<'t>>> {
     let rank = |t: &Task| loop_ready.iter().position(|r| r.id() == t.id());
     let mut entries = Vec::new();
@@ -299,7 +302,7 @@ fn todo_order<'t>(
         if *k != Some(Kind::Todo) {
             continue;
         }
-        let waits: Vec<String> = unfinished_dependencies(vocab, all, t, archived)?
+        let waits: Vec<String> = unfinished_dependencies(vocab, all, t, archived, foreign)?
             .into_iter()
             .map(|(d, _)| d)
             .collect();
@@ -538,6 +541,8 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     let vocab = store.vocabulary()?;
     let tasks = store.list_tasks()?;
     let archived = |id: &str| crate::query::archived_task(store, id);
+    let runtime = crate::AtmRuntime::of_project(project);
+    let foreign = |other: &ForeignReference| crate::foreign::status(&runtime, other);
     let kinds: Vec<Option<Kind>> = tasks.iter().map(|t| t.kind(vocab)).collect();
     let (done, skipped) = (count(&kinds, Kind::Done), count(&kinds, Kind::Skipped));
     let counted = tasks.len() - skipped;
@@ -593,13 +598,18 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
                 .filter(|t| !t.is_empty())
                 .cloned()
         });
-        match own {
-            Some(t) => label_of(&with_key(record, &t).into_value()),
+        match (own, ForeignReference::parse(id)) {
+            (Some(t), _) => label_of(&with_key(record, &t).into_value()),
             // One that can't be found there: its project's ID and the UUID's first 8 characters, as the dashboard
             // shortens it
-            None if atm_common::rules::is_foreign_reference(id) => crate::foreign::label(id)
-                .unwrap_or_else(|| id.chars().take(id.find(':').unwrap_or(0) + 9).collect()),
-            None => id.to_string(),
+            (None, Some(other)) => crate::foreign::label(&runtime, &other).unwrap_or_else(|| {
+                format!(
+                    "{}:{}",
+                    other.project(),
+                    other.task().chars().take(8).collect::<String>()
+                )
+            }),
+            (None, None) => id.to_string(),
         }
     };
     let review_statuses = crate::query::ReviewStatuses::of(project);
@@ -624,6 +634,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         None,
         false,
         &archived,
+        &foreign,
         current,
     )?;
     let next_up: Vec<NamedTask> = order
@@ -636,7 +647,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
             key: key(record, Some(t)),
         })
         .collect();
-    let todo = todo_order(vocab, &tasks, &kinds, &order.ready, &archived)?;
+    let todo = todo_order(vocab, &tasks, &kinds, &order.ready, &archived, &foreign)?;
     let mut last_task: Option<&Task> = None;
     for (t, k) in tasks.iter().zip(&kinds) {
         if *k != Some(Kind::Done) || t.completed_at().and_then(parse_iso).is_none() {
@@ -699,7 +710,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         // with the user, the one case they decide
         let with_user = t.is_with_user();
         let waiting_for: Vec<String> = if *k == Some(Kind::Todo) && with_user {
-            unfinished_dependencies(vocab, &tasks, t, &archived)?
+            unfinished_dependencies(vocab, &tasks, t, &archived, &foreign)?
                 .into_iter()
                 .map(|(d, _)| d)
                 .collect()

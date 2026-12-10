@@ -5,9 +5,9 @@
 //! The order of checks: the resolution (skip), then whether the command applies to the task's kind, then its guards,
 //! then its arguments. Only then does anything change, in one place ([`apply`]).
 
-use atm_common::rules::unfinished_dependencies;
+use atm_common::rules::{ForeignDependency, unfinished_dependencies};
 use atm_common::task::{NoteKind, check_note};
-use atm_common::{Actor, Error, Kind, Result, Task, Vocabulary};
+use atm_common::{Actor, Error, ForeignReference, Kind, Result, Task, Vocabulary};
 
 /// A status command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -221,6 +221,10 @@ fn check_arguments(command: Command, options: &Options) -> Result<()> {
 }
 
 /// The guards of a command on a task in `kind`, in the order the Python machine runs them.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the command, the task and its project, and where its dependencies are found"
+)]
 fn check_guards(
     command: Command,
     kind: Kind,
@@ -229,6 +233,7 @@ fn check_guards(
     tasks: &[&Task],
     agent: Option<&Actor>,
     archived: &atm_common::rules::ArchivedTask,
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
 ) -> Result<()> {
     let id = task.id().unwrap_or_default().to_string();
     let review_state = task.review_state().map(String::from);
@@ -240,7 +245,7 @@ fn check_guards(
                     "can't start {id}: it waits for its review (atm task review approve or request-changes {id} decides it)"
                 )));
             }
-            let blocking = unfinished_dependencies(vocab, tasks, task, archived)?;
+            let blocking = unfinished_dependencies(vocab, tasks, task, archived, foreign)?;
             if !blocking.is_empty() {
                 let each: Vec<String> = blocking
                     .iter()
@@ -298,7 +303,8 @@ fn check_guards(
 }
 
 /// Apply `command` to `task`; returns its status before the command (none when it had none). `tasks` are the project's working tasks (for
-/// dependencies), `archived(id)` whether the archive has a task, `agent` who runs it, `stamp` the time.
+/// dependencies), `archived(id)` whether the archive has a task, `foreign` another project's task a dependency names,
+/// `agent` who runs it, `stamp` the time.
 ///
 /// # Errors
 /// The command doesn't apply to the task's kind, a guard refuses it, or its options don't fit; the message says why.
@@ -312,6 +318,7 @@ pub fn change_status(
     agent: Option<&Actor>,
     stamp: &str,
     archived: &atm_common::rules::ArchivedTask,
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
 ) -> Result<Option<String>> {
     let id = task.id().unwrap_or_default().to_string();
     let current = task.status().map(String::from);
@@ -336,7 +343,7 @@ pub fn change_status(
             expected.join(" or ")
         )));
     }
-    check_guards(command, kind, task, vocab, tasks, agent, archived)?;
+    check_guards(command, kind, task, vocab, tasks, agent, archived, foreign)?;
     check_arguments(command, options)?;
     apply(
         task,

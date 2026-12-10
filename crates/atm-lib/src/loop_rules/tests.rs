@@ -56,6 +56,7 @@ impl Fixture {
             None,
             false,
             &|_| Ok(None),
+            &|_| None,
             NOW,
         )
         .unwrap();
@@ -80,6 +81,7 @@ impl Fixture {
             None,
             false,
             &|_| Ok(None),
+            &|_| None,
             NOW,
         )
         .unwrap_err()
@@ -109,6 +111,7 @@ impl Fixture {
             agent,
             with_user,
             &archived,
+            &|_| None,
             NOW,
         )
         .unwrap();
@@ -324,6 +327,7 @@ fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does(
             None,
             false,
             &|_| Ok(None),
+            &|_| None,
             NOW,
         )
         .unwrap()
@@ -454,6 +458,7 @@ fn an_archived_dependency_is_done() {
         None,
         false,
         &|id| Ok((id == "T-0").then(|| task(json!({"id": "T-0", "status": "done"})))),
+        &|_| None,
         NOW,
     )
     .unwrap();
@@ -479,6 +484,7 @@ fn an_archive_that_cant_be_read_is_an_error() {
         None,
         false,
         &|_| Err(Error::failed("archive unreadable")),
+        &|_| None,
         NOW,
     );
     assert_eq!(result.unwrap_err().to_string(), "archive unreadable");
@@ -652,6 +658,7 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
         None,
         false,
         &|_| Ok(None),
+        &|_| None,
         NOW,
     )
     .unwrap_err();

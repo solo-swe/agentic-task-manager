@@ -11,7 +11,8 @@ use std::path::Path;
 
 use atm_common::archive::open_in_closed_sprints;
 use atm_common::py::{py_str, repr_str};
-use atm_common::{Result, Task, Vocabulary};
+use atm_common::rules::ForeignDependency;
+use atm_common::{ForeignReference, Result, Task, Vocabulary};
 use serde_json::{Value, json};
 
 use crate::edit::find_cycle;
@@ -35,8 +36,9 @@ fn is_list_of_strings(value: &Value) -> bool {
 }
 
 /// Problems in a task document: (errors, warnings). `archived` are the archive's tasks: dependencies on them are
-/// fine, and an ID in both files is an error. With `files`, also a warning for each file a finished task lists that
-/// doesn't exist under `root` (often just history: files get renamed and deleted later).
+/// fine, and an ID in both files is an error. A dependency on another project's task (ADR-007 §7) is looked up by
+/// `foreign`, and warned about when it can't be found. With `files`, also a warning for each file a finished task lists
+/// that doesn't exist under `root` (often just history: files get renamed and deleted later).
 ///
 /// # Panics
 /// Never: the default vocabularies always work.
@@ -46,6 +48,7 @@ pub fn check_data(
     root: Option<&Path>,
     files: bool,
     archived: &[Task],
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
 ) -> (Vec<String>, Vec<String>) {
     let (mut errors, mut warnings) = (Vec::new(), Vec::new());
     let vocab = Vocabulary::of_stored(document).unwrap_or_else(|e| {
@@ -102,6 +105,7 @@ pub fn check_data(
             &vocab,
             task,
             &known,
+            foreign,
             root,
             files,
             &mut errors,
@@ -180,11 +184,13 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
             count: None,
         });
     };
+    let runtime = crate::AtmRuntime::of_project(project);
     let (found, mut warnings) = check_data(
         &document,
         project.store().working_copy(),
         files,
         &raw.archive,
+        &|other| crate::foreign::status(&runtime, other),
     );
     warnings.extend(shared_key_warning(project, &document));
     // The configuration's keys this atm doesn't know: the project's, and the user's own (ADR-013 §5)

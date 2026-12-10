@@ -7,10 +7,11 @@ use std::collections::HashSet;
 
 use atm_common::keys::task_order;
 use atm_common::py::repr_str;
-use atm_common::rules::unfinished_dependencies;
+use atm_common::rules::{ForeignDependency, unfinished_dependencies};
 use atm_common::time::parse_iso;
 use atm_common::{
-    CoordinationRecord, Error, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary,
+    CoordinationRecord, Error, ForeignReference, Kind, ProjectRecord, Result, Sprint, SprintState,
+    Task, Vocabulary,
 };
 
 pub use atm_common::project_record::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
@@ -246,6 +247,7 @@ pub fn loop_order<'t>(
     agent: Option<&str>,
     with_user: bool,
     archived: &atm_common::rules::ArchivedTask,
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
     now: i64,
 ) -> Result<LoopOrder<'t>> {
     let selected = select(vocab, tasks, sel)?;
@@ -290,7 +292,7 @@ pub fn loop_order<'t>(
     let mut ready = Vec::new();
     for c in &candidates {
         if id_of(c.0).is_some_and(|id| taken.contains(id))
-            || !unfinished_dependencies(vocab, tasks, c.0, archived)?.is_empty()
+            || !unfinished_dependencies(vocab, tasks, c.0, archived, foreign)?.is_empty()
         {
             continue;
         }
@@ -330,10 +332,11 @@ pub fn next_task<'t>(
     agent: Option<&str>,
     with_user: bool,
     archived: &atm_common::rules::ArchivedTask,
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
     now: i64,
 ) -> Result<(Option<&'t Task>, Option<String>)> {
     let order = loop_order(
-        vocab, record, tasks, store, here, sel, agent, with_user, archived, now,
+        vocab, record, tasks, store, here, sel, agent, with_user, archived, foreign, now,
     )?;
     if let Some(problem) = order.problem {
         return Ok((None, Some(problem)));

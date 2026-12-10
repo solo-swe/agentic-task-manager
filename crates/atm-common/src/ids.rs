@@ -77,6 +77,51 @@ pub fn valid_task_uuid(value: &str) -> bool {
         && uuid::Uuid::try_parse(value).is_ok_and(|u| u.hyphenated().to_string() == value)
 }
 
+/// Another project's task, as a task names it (ADR-007 §7): `<project id>:<UUID>`, the project by its `meta.id`, the
+/// task by its UUID there.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ForeignReference {
+    project: String,
+    task: String,
+}
+
+impl ForeignReference {
+    /// `reference` as another project's task. None when it isn't one: no `:`, no project before it, or no task UUID
+    /// after it (a task of this project, then, or nothing).
+    #[must_use]
+    pub fn parse(reference: &str) -> Option<Self> {
+        let (project, task) = reference.split_once(':')?;
+        Self::of(project, task)
+    }
+
+    /// The task `task` (its UUID) of the project whose `meta.id` is `project`. None when either isn't one.
+    #[must_use]
+    pub fn of(project: &str, task: &str) -> Option<Self> {
+        (!project.is_empty() && valid_task_uuid(task)).then(|| Self {
+            project: project.to_string(),
+            task: task.to_string(),
+        })
+    }
+
+    /// The project's `meta.id`.
+    #[must_use]
+    pub fn project(&self) -> &str {
+        &self.project
+    }
+
+    /// The task's UUID in that project.
+    #[must_use]
+    pub fn task(&self) -> &str {
+        &self.task
+    }
+}
+
+impl fmt::Display for ForeignReference {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}", self.project, self.task)
+    }
+}
+
 /// A project's short name, its tasks' key prefix (`meta.key`, ADR-007 §2): 3 to 6 ASCII letters and digits.
 #[must_use]
 pub fn valid_project_key(value: &str) -> bool {
@@ -285,5 +330,27 @@ mod tests {
     fn a_task_id_shows_as_its_text() {
         assert_eq!(TaskId::new("T-1").to_string(), "T-1");
         assert_eq!(TaskId::new("T-1").as_str(), "T-1");
+    }
+
+    /// `<project id>:<UUID>`: a project before the first `:`, a task UUID after it; anything else is no other
+    /// project's task
+    #[test]
+    fn another_projects_task_is_its_project_id_and_the_tasks_uuid() {
+        const UUID: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
+        let reference = ForeignReference::parse(&format!("lfb-id:{UUID}")).unwrap();
+        assert_eq!((reference.project(), reference.task()), ("lfb-id", UUID));
+        assert_eq!(reference.to_string(), format!("lfb-id:{UUID}"));
+        assert_eq!(ForeignReference::of("lfb-id", UUID), Some(reference));
+        for not_one in [
+            String::new(),
+            UUID.to_string(),
+            format!(":{UUID}"),
+            "lfb-id:ATM-1".into(),
+            "lfb-id:".into(),
+            format!("lfb-id:{}", UUID.to_uppercase()),
+            "ATM-1".into(),
+        ] {
+            assert_eq!(ForeignReference::parse(&not_one), None, "{not_one}");
+        }
     }
 }
