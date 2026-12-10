@@ -5,14 +5,12 @@ use std::path::Path;
 
 use atm_common::components::suggest_components;
 use atm_common::{Error, Result, Task, Vocabulary};
-use atm_lib::Project;
-use atm_lib::actor::agent_identity;
 use atm_lib::changes::add_task_note;
 use atm_lib::edit::{NewTaskFields, add_new_tasks};
 use clap::Args;
 use serde_json::{Map, Value, json};
 
-use crate::commands::{Context, print_json};
+use crate::commands::{Context, WorkingFolder, print_json};
 
 /// `atm task add`'s options.
 #[derive(Debug, Args)]
@@ -149,11 +147,11 @@ fn entry(args: AddArgs, description: Option<String>) -> NewTaskFields {
     fields
 }
 
-/// Run `atm task add` in `cwd`.
+/// Run `atm task add` in `folder`.
 ///
 /// # Errors
 /// Both `--description` and `--description-file`, a file that can't be read, and what atm-lib refuses.
-pub fn add(args: AddArgs, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn add(args: AddArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let given = |o: &Option<String>| o.as_deref().is_some_and(|v| !v.is_empty());
     if given(&args.description) && given(&args.description_file) {
         return Err(Error::Invalid(
@@ -170,7 +168,8 @@ pub fn add(args: AddArgs, ctx: Context, cwd: &Path) -> Result<()> {
         }
         return Ok(());
     }
-    let actor = agent_identity(args.agent.as_deref(), cwd);
+    let cwd = folder.path();
+    let agent = args.agent.clone();
     let entries = if let Some(file) = args.json_file.as_deref().filter(|f| !f.is_empty()) {
         read_entries(file, cwd)?
     } else {
@@ -184,8 +183,7 @@ pub fn add(args: AddArgs, ctx: Context, cwd: &Path) -> Result<()> {
         };
         vec![entry(args, description)]
     };
-    let mut project = Project::open(cwd)?.with_actor(Some(actor));
-    let added = add_new_tasks(&mut project, &entries)?;
+    let added = add_new_tasks(folder.project_as(agent.as_deref())?, &entries)?;
     if ctx.json {
         print_json(&Value::Array(
             added.tasks.into_iter().map(Task::into_value).collect(),
@@ -193,20 +191,20 @@ pub fn add(args: AddArgs, ctx: Context, cwd: &Path) -> Result<()> {
         return Ok(());
     }
     for task in &added.tasks {
-        crate::commands::say(
-            cwd,
-            &format!(
-                "Added {} {}",
-                task.id().unwrap_or("None"),
-                task.name().unwrap_or("None")
-            ),
-        );
+        folder.say(&format!(
+            "Added {} {}",
+            task.id().unwrap_or("None"),
+            task.name().unwrap_or("None")
+        ));
         if let Some(line) = suggestion_line(&added.vocab, task) {
-            crate::commands::say(cwd, &line);
+            folder.say(&line);
         }
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
 
 /// `atm task note`'s arguments.
 #[derive(Debug, Args)]
@@ -220,30 +218,26 @@ pub struct NoteArgs {
     agent: Option<String>,
 }
 
-/// Run `atm task note` in `cwd`.
+/// Run `atm task note` in `folder`.
 ///
 /// # Errors
 /// An unknown task, a note too long, a store error.
-pub fn note(args: &NoteArgs, ctx: Context, cwd: &Path) -> Result<()> {
-    let actor = agent_identity(args.agent.as_deref(), cwd);
-    let mut project = Project::open(cwd)?.with_actor(Some(actor));
+pub fn note(args: &NoteArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    let project = folder.project_as(args.agent.as_deref())?;
     let stored = project.working_task(&args.task_id)?;
     if ctx.dry(&format!("add a note to {}", args.task_id)) {
         return Ok(());
     }
-    let task = add_task_note(&mut project, &stored, &args.text)?;
+    let task = add_task_note(project, &stored, &args.text)?;
     if ctx.json {
         let last = task.notes().last().cloned();
         print_json(&last.map_or(Value::Null, Value::Object));
     } else {
-        crate::commands::say(
-            cwd,
-            &format!(
-                "{}: note added ({} in all)",
-                task.id().unwrap_or("None"),
-                task.notes().count()
-            ),
-        );
+        folder.say(&format!(
+            "{}: note added ({} in all)",
+            task.id().unwrap_or("None"),
+            task.notes().count()
+        ));
     }
     Ok(())
 }

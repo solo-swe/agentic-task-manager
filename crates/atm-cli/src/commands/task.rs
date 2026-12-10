@@ -1,17 +1,14 @@
 //! `atm task`: a task's lifecycle. The Rust atm has `task list`, `details`, `deps`, `add`, `note` and `state` so far;
 //! the Python atm's `cli/commands/task.py` has the rest.
 
-use std::path::Path;
-
 use atm_common::py::{py_str, py_str_opt, splitlines, strip, truthy};
 use atm_common::{Result, TaskId};
-use atm_lib::Project;
 use atm_lib::query::{Filters, task_dependencies, task_views};
 use atm_lib::tasks::{TaskDetails, show_tasks};
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// `atm task list`'s options.
 #[derive(Debug, Args)]
@@ -131,25 +128,31 @@ pub enum TaskCommand {
     },
 }
 
-/// Run a task command in `cwd`.
+/// Run a task command in `folder`.
 ///
 /// # Errors
 /// What atm-lib refuses (an unknown task), or a task file that can't be read.
-pub fn run(command: TaskCommand, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn run(command: TaskCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
-        TaskCommand::List(args) => list(args, ctx, cwd),
-        TaskCommand::Details { task_ids } => details(&super::resolved(cwd, &task_ids)?, ctx, cwd),
-        TaskCommand::Deps { task_id } => deps(&super::resolved_one(cwd, &task_id)?, ctx, cwd),
-        TaskCommand::Add(args) => add::add(args, ctx, cwd),
-        TaskCommand::Note(args) => add::note(&args, ctx, cwd),
-        TaskCommand::Edit(args) => edit::edit(args, ctx, cwd),
-        TaskCommand::State(args) => state::run(&args, ctx, cwd),
+        TaskCommand::List(args) => list(args, ctx, folder),
+        TaskCommand::Details { task_ids } => {
+            let ids = folder.resolved(&task_ids)?;
+            details(&ids, ctx, folder)
+        }
+        TaskCommand::Deps { task_id } => {
+            let id = folder.resolved_one(&task_id)?;
+            deps(&id, ctx, folder)
+        }
+        TaskCommand::Add(args) => add::add(args, ctx, folder),
+        TaskCommand::Note(args) => add::note(&args, ctx, folder),
+        TaskCommand::Edit(args) => edit::edit(args, ctx, folder),
+        TaskCommand::State(args) => state::run(&args, ctx, folder),
         TaskCommand::Delete {
             task_ids,
             force,
             agent,
-        } => delete(&task_ids, force, agent.as_deref(), ctx, cwd),
-        TaskCommand::Review(command) => review::run(command, ctx, cwd),
+        } => delete(&task_ids, force, agent.as_deref(), ctx, folder),
+        TaskCommand::Review(command) => review::run(command, ctx, folder),
     }
 }
 
@@ -159,15 +162,13 @@ fn delete(
     force: bool,
     agent: Option<&str>,
     ctx: Context,
-    cwd: &Path,
+    folder: &mut WorkingFolder,
 ) -> Result<()> {
-    let ids = super::resolved(cwd, task_ids)?;
+    let ids = folder.resolved(task_ids)?;
     if ctx.dry(&format!("delete {}", task_ids.join(", "))) {
         return Ok(());
     }
-    let mut project =
-        atm_lib::Project::open(cwd)?.with_actor(Some(atm_lib::actor::agent_identity(agent, cwd)));
-    let answer = atm_lib::delete::delete_tasks(&mut project, &ids, force)?;
+    let answer = atm_lib::delete::delete_tasks(folder.project_as(agent)?, &ids, force)?;
     if ctx.json {
         print_json(&json!(answer));
         return Ok(());
@@ -178,13 +179,13 @@ fn delete(
         } else {
             ""
         };
-        super::say(cwd, &format!("Deleted {} {}{from}", task.key, task.name));
+        folder.say(&format!("Deleted {} {}{from}", task.key, task.name));
     }
     Ok(())
 }
 
-fn deps(task_id: &str, ctx: Context, cwd: &Path) -> Result<()> {
-    let deps = task_dependencies(&Project::open(cwd)?, task_id)?;
+fn deps(task_id: &str, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    let deps = task_dependencies(folder.project()?, task_id)?;
     if ctx.json {
         print_json(&json!(deps));
         return Ok(());
@@ -203,23 +204,20 @@ fn deps(task_id: &str, ctx: Context, cwd: &Path) -> Result<()> {
             items.join(", ")
         }
     };
-    super::say(
-        cwd,
-        &format!("{task_id} waits for: {}", line(&deps.waits_for)),
-    );
-    super::say(
-        cwd,
-        &format!("{task_id} is waited on by: {}", line(&deps.waited_on_by)),
-    );
+    folder.say(&format!("{task_id} waits for: {}", line(&deps.waits_for)));
+    folder.say(&format!(
+        "{task_id} is waited on by: {}",
+        line(&deps.waited_on_by)
+    ));
     Ok(())
 }
 
-fn list(args: ListArgs, ctx: Context, cwd: &Path) -> Result<()> {
+fn list(args: ListArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let (derived, tolerant) = (args.derived, args.tolerant);
     let filters = args.filters();
     if derived && tolerant {
         // The REST API's snapshot, as the dashboard reads a malformed task file (T-377), without its size
-        let snapshot = atm_lib::snapshot::task_snapshot(&Project::open_tolerant(cwd)?, &filters)?;
+        let snapshot = atm_lib::snapshot::task_snapshot(folder.tolerant_project()?, &filters)?;
         let mut printed = json!(snapshot);
         if let Some(fields) = printed.as_object_mut() {
             fields.shift_remove("bytes");
@@ -227,8 +225,8 @@ fn list(args: ListArgs, ctx: Context, cwd: &Path) -> Result<()> {
         print_json(&printed);
         return Ok(());
     }
-    let project = Project::open(cwd)?;
-    let views = task_views(&project, &filters)?;
+    let project = folder.project()?;
+    let views = task_views(project, &filters)?;
     if derived {
         // JSON either way: it is for tools (the dashboard's tests take atm's own values from it)
         print_json(&json!(views));
@@ -334,10 +332,10 @@ fn task_label_cell(row: &Value) -> crate::output::Cell {
     crate::output::Cell::new(row.get("label").map_or_else(|| py_str(&row["id"]), py_str))
 }
 
-fn details(task_ids: &[String], ctx: Context, cwd: &Path) -> Result<()> {
+fn details(task_ids: &[String], ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let ids: Vec<TaskId> = task_ids.iter().map(TaskId::new).collect();
-    let project = Project::open(cwd)?;
-    let views = show_tasks(&project, &ids)?;
+    let project = folder.project()?;
+    let views = show_tasks(project, &ids)?;
     if ctx.json {
         // An archived task says so (T-353)
         let tasks = views

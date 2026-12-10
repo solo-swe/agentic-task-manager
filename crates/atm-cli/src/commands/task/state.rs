@@ -1,18 +1,14 @@
 //! `atm task state <id> <state>`: a task to another state (the Python atm's `task_state` and `run_status`). The state
 //! names the target; the command that gets there is the one for the kind the task is in (back to to do differs by it).
 
-use std::path::Path;
-
 use atm_common::{Error, Result};
-use atm_lib::Project;
-use atm_lib::actor::agent_identity;
 use atm_lib::changes::{StatusChange, change_task_status, todo_command};
 use atm_lib::state::{Command, Options};
 use clap::Args;
 use serde_json::json;
 
 use super::render_task;
-use crate::commands::{Context, print_json};
+use crate::commands::{Context, WorkingFolder, print_json};
 
 /// `atm task state`'s arguments and options.
 #[derive(Debug, Args)]
@@ -112,11 +108,14 @@ fn options(command: Command, args: &StateArgs) -> Options {
     }
 }
 
-/// Run `atm task state` in `cwd`.
+#[cfg(test)]
+mod tests;
+
+/// Run `atm task state` in `folder`.
 ///
 /// # Errors
 /// An unknown state, options the command doesn't take or misses, and what atm-lib refuses.
-pub fn run(args: &StateArgs, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let state = args.next_state.as_str();
     let mut command = match state {
         "in_progress" => Command::Start,
@@ -131,14 +130,13 @@ pub fn run(args: &StateArgs, ctx: Context, cwd: &Path) -> Result<()> {
             )));
         }
     };
-    let actor = agent_identity(args.agent.as_deref(), cwd);
-    let mut project = Project::open(cwd)?.with_actor(Some(actor));
+    let project = folder.project_as(args.agent.as_deref())?;
     // A key, an earlier prefix, an alias or a UUID in a keys-format project (ADR-007 §5)
     let stored = project.resolve_task(&args.task_id)?;
     let task_id = stored.as_str();
     if state == "todo" {
         // Back to to do is a different command for each kind the task is in (a failure says why: --reason)
-        command = todo_command(&project, task_id, args.reason.is_some())?;
+        command = todo_command(project, task_id, args.reason.is_some())?;
     }
     let extra: Vec<String> = given(args)
         .into_iter()
@@ -177,7 +175,7 @@ pub fn run(args: &StateArgs, ctx: Context, cwd: &Path) -> Result<()> {
     // A task finished whose change an approved live review covers as it is now needs no other review
     // (docs/code-review-design.md §3.5): it is approved, naming the review, first. Never in the way of done itself
     if command == Command::Done
-        && let Ok(Some(header)) = atm_lib::reviews::apply_live_approval(&mut project, task_id)
+        && let Ok(Some(header)) = atm_lib::reviews::apply_live_approval(project, task_id)
         && !ctx.json
     {
         println!(
@@ -185,8 +183,8 @@ pub fn run(args: &StateArgs, ctx: Context, cwd: &Path) -> Result<()> {
             header.reference
         );
     }
-    let result = change_task_status(&mut project, command, task_id, &opts)?;
-    report(command, &result, ctx, cwd);
+    let result = change_task_status(project, command, task_id, &opts)?;
+    report(command, &result, ctx, folder);
     Ok(())
 }
 
@@ -202,8 +200,7 @@ fn report_expired(expired: &[atm_common::Claim]) {
 }
 
 /// Print what a status change did, as the Python atm's `run_status` prints it.
-pub fn report(command: Command, result: &StatusChange, ctx: Context, cwd: &Path) {
-    let say = |line: &str| crate::commands::say(cwd, line);
+pub fn report(command: Command, result: &StatusChange, ctx: Context, folder: &mut WorkingFolder) {
     report_expired(&result.expired);
     if ctx.json {
         let mut out = result.task.to_value();
@@ -220,23 +217,23 @@ pub fn report(command: Command, result: &StatusChange, ctx: Context, cwd: &Path)
         print_json(&out);
         return;
     }
-    say(&format!(
+    folder.say(&format!(
         "{}: {} -> {}",
         result.task.id().unwrap_or("None"),
         result.previous.as_deref().unwrap_or("None"),
         result.task.status().unwrap_or("None")
     ));
     if let Some(stranded) = &result.stranded {
-        say(&format!("  {stranded}"));
+        folder.say(&format!("  {stranded}"));
     }
     if command == Command::Start
         && let Some(view) = &result.view
     {
-        let labels = crate::commands::Labeler::open(cwd);
-        crate::output::emit(&labels.text(&render_task(view, &labels.palette())));
+        let palette = folder.palette();
+        folder.say(&render_task(view, &palette));
     }
     if !result.unblocked.is_empty() {
-        say(&format!("Now ready: {}", result.unblocked.join(", ")));
+        folder.say(&format!("Now ready: {}", result.unblocked.join(", ")));
     }
     if let Some(hint) = &result.hint {
         println!("{}", hint.text);

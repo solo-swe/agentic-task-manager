@@ -435,7 +435,7 @@ fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
     let cwd = cwd.to_path_buf();
     let folder = &mut commands::WorkingFolder::new(&cwd);
     match command {
-        Command::Task(command) => commands::task::run(command, ctx, &cwd).map(|()| 0),
+        Command::Task(command) => commands::task::run(command, ctx, folder).map(|()| 0),
         Command::Project(command) => commands::project::run(command, ctx, folder).map(|()| 0),
         Command::Sprint(command) => commands::sprint::run(command, ctx, folder).map(|()| 0),
         Command::Workspace(command) => commands::workspace::run(command, ctx, &cwd).map(|()| 0),

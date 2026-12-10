@@ -1,8 +1,149 @@
 use atm_lib::tasks::{Dependency, TaskDetails};
 use serde_json::{Value, json};
 
-use super::{render_task, task_row};
+use super::super::test_project::{
+    DRY, JSON, TEXT, archived_tasks, command, folder, printed, stored_tasks,
+};
+use super::{TaskCommand, count_line, render_task, run, task_row};
+use crate::commands::WorkingFolder;
 use crate::output::Palette;
+
+fn task(f: &mut WorkingFolder, words: &[&str], ctx: crate::commands::Context) -> String {
+    run(command::<TaskCommand>(words), ctx, f).unwrap();
+    printed()
+}
+
+/// What the command printed, read as JSON.
+fn task_json(f: &mut WorkingFolder, words: &[&str], ctx: crate::commands::Context) -> Value {
+    serde_json::from_str(&task(f, words, ctx)).expect("JSON printed")
+}
+
+fn three() -> WorkingFolder<'static> {
+    folder(
+        json!([
+            {"id": "T-1", "name": "Base", "status": "done", "type": "feature", "labels": ["api", "ui"]},
+            {"id": "T-2", "name": "Next", "status": "todo", "type": "feature", "dependencies": ["T-1"], "sprint": "S"},
+            {"id": "T-3", "name": "Later", "status": "todo", "type": "bugfix", "dependencies": ["T-2"]}
+        ]),
+        json!([{"id": "T-0", "name": "Old", "status": "done", "type": "feature"}]),
+        json!({"sprints": [{"id": "S", "state": "active"}]}),
+    )
+}
+
+#[test]
+fn the_list_is_a_line_a_task_and_their_count_by_status_or_says_none_match() {
+    let mut f = three();
+    let out = task(&mut f, &["list"], TEXT);
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 4, "{out}");
+    assert_eq!(
+        lines[0].split_whitespace().collect::<Vec<_>>(),
+        ["T-1", "done", "P2", "Base", "api,", "ui"]
+    );
+    assert_eq!(lines[3], "3 tasks: 1 done, 2 todo");
+    assert_eq!(
+        task(&mut f, &["list", "--status", "blocked"], TEXT),
+        "No tasks match.\n"
+    );
+    assert_eq!(
+        task(&mut f, &["list", "--archived"], TEXT).lines().last(),
+        Some("1 task: 1 done")
+    );
+}
+
+#[test]
+fn the_list_as_json_is_the_rows_and_derived_is_each_task_in_full() {
+    let mut f = three();
+    assert_eq!(
+        task_json(&mut f, &["list", "--ready"], JSON),
+        json!([{"id": "T-2", "status": "todo", "kind": "todo", "sprint": "S", "priority": "P2", "labels": [], "name": "Next"}])
+    );
+    let views = task_json(&mut f, &["list", "--derived", "--sprint", "S"], TEXT);
+    assert_eq!(views.as_array().map(Vec::len), Some(1), "{views}");
+    assert_eq!(views[0]["task"]["id"], json!("T-2"));
+    assert_eq!(views[0]["derived"]["kind"], json!("todo"));
+    let snapshot = task_json(&mut f, &["list", "--derived", "--tolerant"], TEXT);
+    assert!(
+        snapshot.get("bytes").is_none(),
+        "without its size: {snapshot}"
+    );
+    assert!(snapshot["tasks"].is_array(), "{snapshot}");
+}
+
+#[test]
+fn the_count_line_counts_by_status_in_the_order_they_first_come() {
+    let rows = [
+        json!({"status": "in_progress"}),
+        json!({"status": "done"}),
+        json!({"status": "in_progress"}),
+    ];
+    assert_eq!(count_line(&rows), "3 tasks: 2 in progress, 1 done");
+    assert_eq!(count_line(&rows[1..2]), "1 task: 1 done");
+}
+
+#[test]
+fn details_show_each_task_in_full_and_as_json_say_which_are_archived() {
+    let mut f = three();
+    let out = task(&mut f, &["details", "T-2", "T-0"], TEXT);
+    assert!(
+        out.starts_with("T-2  Next\n  todo · S · feature · P2\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("\n\nT-0  Old\n  done · backlog · archived · feature · P2"),
+        "{out}"
+    );
+    let tasks = task_json(&mut f, &["details", "T-2", "T-0"], JSON);
+    assert_eq!(tasks[0].get("archived"), None);
+    assert_eq!(tasks[1]["archived"], json!(true));
+    assert!(run(command(&["details", "T-9"]), TEXT, &mut f).is_err());
+    assert_eq!(printed(), "");
+}
+
+#[test]
+fn deps_say_what_a_task_waits_for_and_what_waits_for_it() {
+    let mut f = three();
+    assert_eq!(
+        task(&mut f, &["deps", "T-2"], TEXT),
+        "T-2 waits for: T-1 (done)\nT-2 is waited on by: T-3 (todo)\n"
+    );
+    assert_eq!(
+        task(&mut f, &["deps", "T-1"], TEXT),
+        "T-1 waits for: nothing\nT-1 is waited on by: T-2 (todo)\n"
+    );
+    let deps = task_json(&mut f, &["deps", "T-3"], JSON);
+    assert_eq!(deps["waits_for"][0]["id"], json!("T-2"));
+    assert_eq!(deps["waited_on_by"], json!([]));
+}
+
+#[test]
+fn delete_says_what_it_deleted_from_where_and_a_dry_run_or_a_refusal_deletes_nothing() {
+    let mut f = three();
+    assert_eq!(
+        task(&mut f, &["delete", "T-3"], DRY),
+        "[dry-run] would delete T-3\n"
+    );
+    assert_eq!(
+        stored_tasks(f.project().unwrap()).as_array().map(Vec::len),
+        Some(3)
+    );
+    // T-2 is waited on by T-3
+    assert!(run(command(&["delete", "T-2"]), TEXT, &mut f).is_err());
+    assert_eq!(printed(), "");
+    assert_eq!(
+        task(&mut f, &["delete", "T-3", "T-0"], TEXT),
+        "Deleted T-3 Later\nDeleted T-0 Old (from the archive)\n"
+    );
+    assert_eq!(
+        stored_tasks(f.project().unwrap()).as_array().map(Vec::len),
+        Some(2)
+    );
+    assert_eq!(archived_tasks(f.project().unwrap()), json!([]));
+    assert_eq!(
+        task_json(&mut f, &["delete", "T-2"], JSON)["deleted"][0]["key"],
+        json!("T-2")
+    );
+}
 
 fn view(task: Value) -> TaskDetails {
     let Value::Object(task) = task else {

@@ -1,15 +1,11 @@
 //! `atm task edit <id>` (the Python atm's `task_edit`): a task's definition, never its status; what changed, in words.
 
-use std::path::Path;
-
 use atm_common::{Error, Result};
-use atm_lib::Project;
-use atm_lib::actor::agent_identity;
 use atm_lib::edit::{TaskEdit, edit_existing_task};
 use clap::Args;
 
 use super::add::suggestion_line;
-use crate::commands::{Context, print_json};
+use crate::commands::{Context, WorkingFolder, print_json};
 
 /// `atm task edit`'s arguments and options.
 #[derive(Debug, Args)]
@@ -72,11 +68,14 @@ pub struct EditArgs {
     agent: Option<String>,
 }
 
-/// Run `atm task edit` in `cwd`.
+#[cfg(test)]
+mod tests;
+
+/// Run `atm task edit` in `folder`.
 ///
 /// # Errors
 /// Options that can't go together, a description file that can't be read, and what atm-lib refuses.
-pub fn edit(args: EditArgs, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn edit(args: EditArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let file = args.description_file.clone().filter(|f| !f.is_empty());
     if args.description.is_some() && file.is_some() {
         return Err(Error::Invalid(
@@ -90,7 +89,7 @@ pub fn edit(args: EditArgs, ctx: Context, cwd: &Path) -> Result<()> {
     }
     let description = match &file {
         Some(file) => Some(crate::option_file::read_option_file(
-            cwd,
+            folder.path(),
             "description-file",
             file,
         )?),
@@ -123,8 +122,7 @@ pub fn edit(args: EditArgs, ctx: Context, cwd: &Path) -> Result<()> {
         add_use_cases: args.add_use_case,
         remove_use_cases: args.remove_use_case,
     };
-    let actor = agent_identity(args.agent.as_deref(), cwd);
-    let mut project = Project::open(cwd)?.with_actor(Some(actor));
+    let project = folder.project_as(args.agent.as_deref())?;
     let stored = project.working_task(&args.task_id)?;
     // Tasks named by key, alias or UUID are stored by UUID (ADR-007 §5); a reference to take away that names no task
     // (a dangling one) is taken away as written
@@ -142,7 +140,7 @@ pub fn edit(args: EditArgs, ctx: Context, cwd: &Path) -> Result<()> {
     if ctx.dry(&format!("edit task {}", args.task_id)) {
         return Ok(());
     }
-    let edited = edit_existing_task(&mut project, &stored, &change)?;
+    let edited = edit_existing_task(project, &stored, &change)?;
     if ctx.json {
         print_json(&edited.task.into_value());
         return Ok(());

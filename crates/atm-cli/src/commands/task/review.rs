@@ -3,17 +3,13 @@
 //! `in_progress` for what is left); changes requested, `in_progress`; rejected, `todo` or `skipped`. The decision comes
 //! first on the line, so a permission rule can tell them apart; no skill pre-approves them (I23).
 
-use std::path::Path;
-
 use atm_common::{Error, Result};
-use atm_lib::Project;
-use atm_lib::actor::agent_identity;
 use atm_lib::changes::change_task_status;
 use atm_lib::state::{Command, Options};
 use clap::{Args, Subcommand};
 
 use super::state::report;
-use crate::commands::Context;
+use crate::commands::{Context, WorkingFolder};
 
 /// The options every decision takes.
 #[derive(Debug, Args)]
@@ -61,11 +57,14 @@ pub enum ReviewCommand {
     },
 }
 
-/// Run a review's decision in `cwd`.
+#[cfg(test)]
+mod tests;
+
+/// Run a review's decision in `folder`.
 ///
 /// # Errors
 /// A task that isn't in review (or has no such decision to take), and what atm-lib refuses.
-pub fn run(command: ReviewCommand, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn run(command: ReviewCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let filled = |v: Option<String>| v.filter(|t| !t.is_empty());
     // A usage error, as Click words it (the Python atm's message; the skills and tests read it)
     let required =
@@ -105,8 +104,7 @@ pub fn run(command: ReviewCommand, ctx: Context, cwd: &Path) -> Result<()> {
             (Command::Reject, task_id, decider, options)
         }
     };
-    let actor = agent_identity(decider.agent.as_deref(), cwd);
-    let mut project = Project::open(cwd)?.with_actor(Some(actor));
+    let project = folder.project_as(decider.agent.as_deref())?;
     let options = Options {
         status: decider.status,
         ..options
@@ -116,7 +114,7 @@ pub fn run(command: ReviewCommand, ctx: Context, cwd: &Path) -> Result<()> {
     if ctx.dry(&format!("{} {task_id}", command.name())) {
         return Ok(());
     }
-    let result = change_task_status(&mut project, command, &stored, &options)?;
-    report(command, &result, ctx, cwd);
+    let result = change_task_status(project, command, &stored, &options)?;
+    report(command, &result, ctx, folder);
     Ok(())
 }

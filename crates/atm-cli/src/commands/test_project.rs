@@ -49,6 +49,22 @@ pub fn folder(list: Value, archive: Value, meta: Value) -> WorkingFolder<'static
     WorkingFolder::with(Path::new(NOWHERE), project_with(list, archive, meta))
 }
 
+/// A folder whose project holds `list`, in the worktree `/wt/main` on `main`, its clone's records (claims, completed,
+/// waiting, …) `records`.
+pub fn folder_with_records(list: Value, records: Value) -> WorkingFolder<'static> {
+    let store = MemoryStore::new(tasks(list), Vec::new(), &Map::new())
+        .expect("a store")
+        .with_claims(&object(records))
+        .with_here("/wt/main", "main");
+    WorkingFolder::with(Path::new(NOWHERE), on(store))
+}
+
+/// A claim on `task` by `agent` in `/wt/main`, its lease running out at `until`.
+pub fn claim(task: &str, agent: &str, until: &str) -> Value {
+    json!({"task": task, "agent": agent, "branch": "main", "worktree": "/wt/main",
+           "claimed_at": "2026-01-02T00:00:00Z", "lease_expires_at": until})
+}
+
 /// A folder that holds no project: a command that reads or writes task data there fails, so one that only refuses or
 /// says what it would do is seen not to.
 pub fn nowhere() -> WorkingFolder<'static> {
@@ -128,4 +144,56 @@ pub fn printed() -> String {
 /// What the test printed on standard output since it last asked, read as JSON.
 pub fn printed_json() -> Value {
     serde_json::from_str(&printed()).expect("JSON printed")
+}
+
+/// What the test printed on standard error since it last asked.
+pub fn printed_err() -> String {
+    crate::output::printed().1
+}
+
+/// The command these words name, as clap reads them after the command group's name (`["state", "T-1", "done"]`).
+pub fn command<C: clap::Subcommand>(words: &[&str]) -> C {
+    #[derive(clap::Parser)]
+    struct Line<C: clap::Subcommand> {
+        #[command(subcommand)]
+        command: C,
+    }
+    <Line<C> as clap::Parser>::try_parse_from(std::iter::once("atm").chain(words.iter().copied()))
+        .unwrap_or_else(|e| panic!("{words:?}: {e}"))
+        .command
+}
+
+/// A folder of the test's own on disk, for what a command reads from its folder (a file an option names), removed
+/// when the test ends.
+pub struct TestDir(std::path::PathBuf);
+
+impl TestDir {
+    pub fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "atm-cli-test-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("the system's temporary folder is writable");
+        Self(path)
+    }
+
+    /// The folder, with `text` in the file `name`.
+    pub fn with_file(self, name: &str, text: &str) -> Self {
+        std::fs::write(self.0.join(name), text).expect("the folder is writable");
+        self
+    }
+
+    /// The folder as a command's, its project holding `list`.
+    pub fn folder(&self, list: Value) -> WorkingFolder<'_> {
+        WorkingFolder::with(&self.0, project(list))
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }

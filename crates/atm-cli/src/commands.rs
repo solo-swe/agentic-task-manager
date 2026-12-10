@@ -132,6 +132,57 @@ impl<'a> WorkingFolder<'a> {
         let actor = self.actor(agent);
         Ok(self.project.insert(project.with_actor(Some(actor))))
     }
+
+    /// The stored IDs of the tasks these references name, in its project ([`resolved`]).
+    ///
+    /// # Errors
+    /// As [`resolved`].
+    pub fn resolved(&mut self, references: &[String]) -> atm_common::Result<Vec<String>> {
+        match self.project() {
+            Ok(project) => project.resolve_tasks(references),
+            Err(_) => Ok(references.to_vec()),
+        }
+    }
+
+    /// [`Self::resolved`] for one.
+    ///
+    /// # Errors
+    /// As [`resolved`].
+    pub fn resolved_one(&mut self, reference: &str) -> atm_common::Result<String> {
+        Ok(self.resolved(&[reference.to_string()])?.remove(0))
+    }
+
+    /// A text with every task UUID in it as its project's label for the task ([`labeled`]); unchanged where it has no
+    /// project.
+    pub fn labeled(&mut self, text: &str) -> String {
+        if !has_uuid(text) {
+            return text.to_string();
+        }
+        let Ok(project) = self.project() else {
+            return text.to_string();
+        };
+        let archive: Vec<atm_common::Task> = project
+            .store()
+            .list_archived()
+            .map(|a| a.into_iter().cloned().collect())
+            .unwrap_or_default();
+        uuid_labels(project, &archive, text).0
+    }
+
+    /// Its project's palette (its statuses and priorities, for their styles); the default without a project.
+    pub fn palette(&mut self) -> crate::output::Palette {
+        self.project()
+            .ok()
+            .and_then(|p| p.store().document().ok())
+            .map(crate::output::Palette::of_document)
+            .unwrap_or_default()
+    }
+
+    /// A line as people read it ([`Self::labeled`]), printed.
+    pub fn say(&mut self, line: &str) {
+        let line = self.labeled(line);
+        crate::output::emit(&line);
+    }
 }
 
 /// Print a JSON result, as atm prints JSON: exactly (not through the crate's `println!`, which drops control
@@ -258,42 +309,42 @@ impl Labeler {
         let Some((project, archive)) = &self.project else {
             return (text.to_string(), true);
         };
-        let Ok(document) = project.store().document() else {
-            return (text.to_string(), true);
-        };
-        let mut out = String::new();
-        let mut missed = false;
-        let mut rest = text;
-        while rest.len() >= 36 {
-            let found = (0..=rest.len() - 36)
-                .filter(|&i| rest.is_char_boundary(i) && rest.is_char_boundary(i + 36))
-                .find(|&i| is_uuid(&rest[i..i + 36]));
-            let Some(i) = found else {
-                break;
-            };
-            out.push_str(&rest[..i]);
-            let uuid = &rest[i..i + 36];
-            if let Ok(f) = atm_common::keys::resolve(document, archive, uuid) {
-                out.push_str(&project.task_label(f.task));
-            } else {
-                missed = true;
-                out.push_str(uuid);
-            }
-            rest = &rest[i + 36..];
-        }
-        out.push_str(rest);
-        (out, missed)
+        uuid_labels(project, archive, text)
     }
+}
 
-    /// The project's palette (its statuses and priorities, for their styles).
-    #[must_use]
-    pub fn palette(&self) -> crate::output::Palette {
-        self.project
-            .as_ref()
-            .and_then(|(p, _)| p.store().document().ok())
-            .map(crate::output::Palette::of_document)
-            .unwrap_or_default()
+/// A text with the task UUIDs in it as `project`'s labels for them (`archive` its archived tasks), and whether one
+/// named no task there.
+fn uuid_labels(
+    project: &atm_lib::Project,
+    archive: &[atm_common::Task],
+    text: &str,
+) -> (String, bool) {
+    let Ok(document) = project.store().document() else {
+        return (text.to_string(), true);
+    };
+    let mut out = String::new();
+    let mut missed = false;
+    let mut rest = text;
+    while rest.len() >= 36 {
+        let found = (0..=rest.len() - 36)
+            .filter(|&i| rest.is_char_boundary(i) && rest.is_char_boundary(i + 36))
+            .find(|&i| is_uuid(&rest[i..i + 36]));
+        let Some(i) = found else {
+            break;
+        };
+        out.push_str(&rest[..i]);
+        let uuid = &rest[i..i + 36];
+        if let Ok(f) = atm_common::keys::resolve(document, archive, uuid) {
+            out.push_str(&project.task_label(f.task));
+        } else {
+            missed = true;
+            out.push_str(uuid);
+        }
+        rest = &rest[i + 36..];
     }
+    out.push_str(rest);
+    (out, missed)
 }
 
 /// `println!` of a line as people read it ([`labeled`]).
