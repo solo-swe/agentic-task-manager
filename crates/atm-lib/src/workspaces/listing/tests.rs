@@ -155,7 +155,7 @@ fn a_listing_counts_by_its_runtimes_day() {
             .clone()
     };
     assert_eq!(day(), "2026-05-01");
-    clock.advance(60);
+    clock.advance(std::time::Duration::from_mins(1));
     assert_eq!(day(), "2026-05-02");
 }
 

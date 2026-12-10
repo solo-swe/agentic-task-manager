@@ -2,6 +2,7 @@
 //! named do to the review and to each task it names, and that a refusal writes nothing.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use atm_common::FixedClock;
 use serde_json::json;
@@ -132,7 +133,7 @@ fn opening_a_review_takes_back_the_authors_task_its_lapse_sent_to_to_do() {
         &clock,
     );
     crate::changes::change_task_status(&mut p, Command::Start, "T-1", &Options::default()).unwrap();
-    clock.advance(3 * 3600);
+    clock.advance(Duration::from_hours(3));
     crate::claims::expire_claims(&mut p).unwrap();
     assert_eq!(task(&p, "T-1")["status"], "todo");
     create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
@@ -217,7 +218,7 @@ fn a_round_takes_the_authors_lapsed_task_back_before_it_goes_in_review() {
     let mut agent = as_actor(hakan, AGENT);
     crate::changes::change_task_status(&mut agent, Command::Start, "T-1", &Options::default())
         .unwrap();
-    clock.advance(3 * 3600);
+    clock.advance(Duration::from_hours(3));
     crate::claims::expire_claims(&mut agent).unwrap();
     assert_eq!(task(&agent, "T-1")["status"], "todo");
     add_round(&mut agent, &cr1(), round(AGENT)).unwrap();

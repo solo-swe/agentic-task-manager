@@ -22499,9 +22499,9 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T09:38:06Z",
+      "updated_at": "2026-12-10T16:35:59Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -22520,15 +22520,22 @@
         }
       ],
       "review_requested_at": "2026-12-10T09:38:06Z",
-      "review_state": "waiting",
+      "review_state": "changes_requested",
       "notes": [
         {
           "at": "2026-12-10T09:38:06Z",
           "kind": "review",
           "text": "CR-283: A workspace's time from its runtime",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T16:35:59Z",
+          "kind": "rejection",
+          "text": "CR-283 round 1: 1 open comment",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-10T16:35:59Z"
     },
     {
       "id": "01a25f46-63d9-748b-83a8-dd4a002230f9",
@@ -22849,11 +22856,11 @@
       "description": "Follow-up of ATM-918. The CLI's commands still on the process's own folder have no unit tests: `atm service` and `atm _serve` (`commands/maintenance.rs`, 14% of lines), `process.rs` (0%), completion (20%), the auto heartbeat and the watch reminder, the claim watcher, `atm init`, the merge driver; and `main.rs` (8%).\n\n## Do\nFor each, decide with the user: its logic on a real seam (the runtime, a `WorkingFolder`) and unit-tested there, every case; or what really needs a process, a port or the user's shell, left to the CLI suite and said so.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (a port, an address, a path, a shell's name), and give it one where it is, parsed where the command reads its arguments. ATM-925 only audits for what is left at the end.\n\n## Done\nEach one unit-tested or named as integration-only with its reason; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:23Z",
-      "updated_at": "2026-12-10T16:29:34Z",
+      "updated_at": "2026-12-10T16:36:04Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22877,10 +22884,25 @@
           "kind": "answer",
           "text": "main.rs (8%): I recommend unit tests for its pure parts (`leading_dir`, `wants_json`, `agent_arg`, `as_someone_else`, `parse_error`, and the command table: `renews_claims`, `reminds_to_watch`, `refreshes_server`, `agent_is_a_filter`, one row per command), and moving `renew_own_claims` and `remind_to_watch` onto a `WorkingFolder`, so they are unit-tested in memory. `main` and `run` (the process’s arguments, exit code and cwd) stay with the CLI suite. OK? → Yes: unit tests for main.rs’s pure parts and the command table; the claim renewal and watch reminder on a `WorkingFolder`.; `process.rs` (0%: pids, process start times, signals, the shell’s pid) and `atm service`/`atm _serve` starting and stopping a detached server need a real process and a port. I recommend leaving them to the CLI suite, with that reason stated, and unit-testing only the decisions around them (is the recorded server ours and current, what to restart) on the state folder in a `TestDir`. OK? → Yes: process.rs and the service’s start and stop left to the CLI suite; the decisions around them unit-tested on a `TestDir` state folder.; Completion (20%), `atm init`, the merge driver, the claim watcher and the heartbeat: I recommend running each as a command in a `WorkingFolder` (`atm init` and the merge driver on a `TestDir` folder; completion by the script text it prints per shell, with the shell’s name typed as an enum), all unit-tested. The claim watcher’s loop (it lives as long as a shell) stays with the CLI suite. OK? → Yes: init, the merge driver, completion and the heartbeat as commands in a `WorkingFolder`, unit-tested, the shell an enum; the claim watcher’s loop with the CLI suite.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T16:36:04Z",
+          "kind": "review",
+          "text": "CR-290: The CLI’s process-bound commands: unit-tested where they decide, the processes integration-only",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-10T16:29:34Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "652714921517d5a58d8192c05edd798c71e98bef",
+      "code_reviews": [
+        {
+          "id": "01a260cf-db79-7430-86e0-6aa7515ef5c7",
+          "ref": "CR-290"
+        }
+      ],
+      "review_requested_at": "2026-12-10T16:36:04Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a25f4f-6933-7365-bd54-10be9b46a0ec",

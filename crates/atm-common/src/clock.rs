@@ -57,8 +57,9 @@ impl FixedClock {
         self.0.store(now, Ordering::SeqCst);
     }
 
-    /// Moved on by `seconds` (back, when negative).
-    pub fn advance(&self, seconds: i64) {
+    /// Moved on by `by`, in whole seconds as atm's clocks count (a fraction of one is dropped).
+    pub fn advance(&self, by: std::time::Duration) {
+        let seconds = i64::try_from(by.as_secs()).unwrap_or(i64::MAX);
         self.0.fetch_add(seconds, Ordering::SeqCst);
     }
 }
@@ -77,8 +78,14 @@ mod tests {
     fn a_fixed_clock_says_what_it_was_set_to_and_moves_only_when_told() {
         let clock = FixedClock::at_iso("2026-05-01T08:00:00Z");
         assert_eq!(clock.now_iso(), "2026-05-01T08:00:00Z");
-        clock.advance(90);
+        clock.advance(std::time::Duration::from_secs(90));
         assert_eq!(clock.now_iso(), "2026-05-01T08:01:30Z");
+        clock.advance(std::time::Duration::from_millis(999));
+        assert_eq!(
+            clock.now_iso(),
+            "2026-05-01T08:01:30Z",
+            "a fraction of a second"
+        );
         clock.set(0);
         assert_eq!(clock.now(), 0);
         assert_eq!(clock.local_now(), time::local_of(0));

@@ -392,7 +392,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(header.updated, "2026-05-01T08:00:00Z");
-        clock.advance(60);
+        clock.advance(std::time::Duration::from_mins(1));
         store.add_round(&header.id, round()).unwrap();
         let comment = store
             .add_comment(&header.id, Anchor::default(), "Fine.", &by)
