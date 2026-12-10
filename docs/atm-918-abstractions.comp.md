@@ -1,0 +1,79 @@
+# ATM-918: the abstractions and where they stand
+
+The typed domain model ATM-918 puts in place of ad hoc JSON, by layer, as of 2026-12-10 (after the
+timeline) and the project summary. The plan and what each step means: [the handoff note](docs/atm-918-handoff.md).
+
+**Key:** green is done, amber is in progress, red is not started, gray is raw JSON kept on purpose (migrations, merge
+drivers, doctor).
+
+```mermaid
+flowchart TB
+  classDef done fill:#2e7d32,stroke:#1b5e20,color:#fff
+  classDef doing fill:#f9a825,stroke:#f57f17,color:#000
+  classDef todo fill:#c62828,stroke:#8e0000,color:#fff
+  classDef kept fill:#757575,stroke:#424242,color:#fff
+
+  subgraph common["atm-common: entities own their stored JSON"]
+    ProjectRecord:::done
+    Task:::done
+    SprintReleaseComponent["Sprint / Release / Component"]:::done
+    Vocabulary:::done
+    Inbox["Inbox / InboxItem / InboxReply"]:::done
+    WorkspaceRecord["WorkspaceRecord / ProjectEntry"]:::done
+    Review["Review / Document"]:::done
+    Coordination["CoordinationRecord: Claim, Completion, WaitingEntry, Resolution"]:::done
+    HistoryEntry:::done
+    EditsAsMethods["edits.rs free functions as Task methods"]:::todo
+    StoredMeta["stored_meta() still public"]:::todo
+  end
+
+  subgraph db["atm-db: the stores"]
+    Store["Store trait / MemoryStore / JsonGitStore"]:::done
+    WorkingCopy:::done
+    Registry["registry: look, edit_look, read_recent, write_recent"]:::todo
+    Merge["merge drivers, migrations"]:::kept
+  end
+
+  subgraph lib["atm-lib: served views (step 6)"]
+    Results["command results: Component, Release, Sprint, TaskMove, DeletionReport, MergeRecord, RepositoryMove"]:::done
+    Listings["SprintOverview, ReleaseOverview, SprintViews, ReleaseNotes, ReleaseView"]:::done
+    TaskView["TaskView + DerivedFacts, Work, Span, ReviewLink"]:::done
+    TaskDetails:::done
+    Worktrees["WorktreeCopy, CopyBoard, CopyTask"]:::done
+    Foreign["ForeignTask, ForeignTasks, ProjectPlace"]:::done
+    Deps["TaskDependencies, LinkedTask"]:::done
+    Stats["ProjectStats, ProgressOverview, Forecast, TimeUse, Histogram, Actors"]:::done
+    Timeline["Timeline, ProjectsTimeline"]:::done
+    Summary["ProjectSummary, SprintNumbers, Board, BoardCard, CardFacts, GitLine"]:::done
+    Status["project status (status.rs)"]:::doing
+    Listing["workspace listing, look, member, membership"]:::todo
+    Snapshot["snapshot.rs, state.rs, shown.rs"]:::todo
+    ReviewPages["review_pages/*, review_listen/*"]:::todo
+    Commit["code/commit, commit_record"]:::todo
+    Misc["archive, check, edit, agents/status, agents/install, sprint views' settings, components/moving, served vocabulary"]:::todo
+    SprintReport["SprintReport (a sprint's close report)"]:::todo
+    Doctor["reviews doctor"]:::kept
+  end
+
+  subgraph fronts["front ends (step 7)"]
+    ApiSource["atm-api Source traits: typed returns"]:::doing
+    FrontProject["front ends take Project / Workspaces, tested on MemoryStore"]:::todo
+  end
+
+  subgraph finish["closing ATM-918"]
+    Rename["rename document to record (about 340 sites)"]:::todo
+    Docs["layered-architecture.md, AGENTS.md"]:::todo
+    Coverage["unit coverage 99%+, report"]:::todo
+    CodeReview["open the code review"]:::todo
+  end
+
+  common --> db --> lib --> fronts --> finish
+```
+
+## Where the work is
+
+- **Done last:** the project summary (`summary.rs`), served to the overview, the project selector and All projects'
+  board.
+- **Now:** the project status report (`status.rs`), what `atm project status` prints.
+- **Then:** the rest of step 6 (red in atm-lib), atm-db's registry, the `Source` traits' remaining `Value` returns
+  (amber: stats, worktrees and timeline are typed), step 7, the rename, the docs, coverage and the review.

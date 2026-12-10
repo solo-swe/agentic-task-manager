@@ -22374,7 +22374,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-08T22:23:09Z",
-      "updated_at": "2026-12-10T01:53:37Z",
+      "updated_at": "2026-12-10T01:59:46Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22417,11 +22417,17 @@
           "kind": "failure",
           "text": "the previous session’s claim lapsed with the task still in progress; taken over from the handoff (docs/atm-918-handoff.md)",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T01:59:46Z",
+          "kind": "note",
+          "text": "Where ATM-918 stands: [the abstractions diagram](docs/atm-918-abstractions.comp.md), each one colored done, in progress or not started. The timeline is now typed; the project summary is in progress.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-10T00:02:05Z",
       "started_by": "claude:04883633",
-      "commit": "6bb1013250d7747fbc984a8bd352931981744fc4"
+      "commit": "78fb9e28f56f1d308165aa430b4cef7c122721a0"
     }
   ]
 }

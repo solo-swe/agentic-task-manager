@@ -130,7 +130,7 @@ impl Workspace {
         let version = foreign::version(&others);
         let summary = project
             .and_then(|p| project_summary(&p))
-            .unwrap_or(Value::Null);
+            .map_or(Value::Null, |s| json!(s));
         self.summaries
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

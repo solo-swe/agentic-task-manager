@@ -635,6 +635,10 @@ fn the_plain_list_has_each_event_in_words_oldest_first() {
             "2026-11-28T00:00:00Z release planned: 0.46.0",
         ]
     );
+}
+
+#[test]
+fn the_plain_list_has_a_line_per_bucket_and_only_the_windows_own_events() {
     // Bucketed tasks: a line per bucket; an inbox item by its name
     let weekly = Timeline {
         from: november().from,

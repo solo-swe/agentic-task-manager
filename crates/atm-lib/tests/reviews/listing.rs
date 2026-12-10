@@ -14,7 +14,7 @@ fn a_projects_summary_counts_the_reviews_waiting_on_the_user_once() {
     git(&["init", "-q"], &dir.0);
     git(&["config", "user.name", "Hakan"], &dir.0);
     let mut project = project(&dir.0, "claude:1");
-    let summary = |p: &Project| atm_lib::summary::project_summary(p).unwrap();
+    let summary = |p: &Project| serde_json::json!(atm_lib::summary::project_summary(p).unwrap());
     assert_eq!(summary(&project)["needs_you"]["code_reviews"], 0);
     let stamp = atm_lib::review_pages::reviews_stamp(&project);
     let cr = atm_lib::reviews::create(

@@ -133,6 +133,12 @@ Left, roughly in the order I would take it:
    `TaskEvents` either `Each(TaskEvent)` or `Counted(TaskCount)`, `ReviewSpan`s, `InboxEvent`s), its times seconds
    served as ISO 8601; `across` takes `Timeline`s and gives a `ProjectsTimeline`, and `lines` reads a `Timeline`
    (the window's edges compared as times, not text). Its default is an empty one, which atm-api's fake answers.
+   The project summary is typed: `summary::project_summary` gives a `ProjectSummary` (`summary/view.rs`): its sprints
+   `SprintNumbers` (flattening `SprintProgress` and `SprintDeadline`) and `ActiveSprint`, `AgentAtWork`,
+   `NamedTask`, `FinishedTask`, `TaskForYou` (a `UserNeedReason`), `NeedsYouCounts`, `ReviewForYou`, `GitLine`
+   (`PullRequestLine`), the `Board` of `BoardColumn`s of `BoardCard`s, each card's column facts a flattened
+   `CardFacts`, `CardStats` and `InboxBadge`; a task's `key` is last and only with task keys, as before. A test pins
+   the served order. The workspace listing still caches the summary as JSON (it is typed with the listing).
 6. ~~**The claims store**~~ Done, as atm-common's **`CoordinationRecord`** (`coordination.rs`): how a clone's
    working copies coordinate, shared outside git so each sees a change at once. Its sections are `claims`,
    `completed`, `waiting`, `resolved` and `hints`; its entries `Claim`, `Completion`, `WaitingEntry` and

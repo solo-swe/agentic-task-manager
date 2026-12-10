@@ -444,7 +444,8 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
             settings::logo(action.as_deref(), path.as_deref(), ctx, cwd)
         }
         ProjectCommand::Summary => {
-            print_json(&atm_lib::summary::project_summary(&Project::open(cwd)?)?);
+            let summary = atm_lib::summary::project_summary(&Project::open(cwd)?)?;
+            print_json(&serde_json::json!(summary));
             Ok(())
         }
         ProjectCommand::Stats { tasks, from, to } => stats(tasks, from, to, cwd),
