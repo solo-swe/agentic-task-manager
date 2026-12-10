@@ -16,6 +16,7 @@ use atm_lib::review_requests::{
     ReviewTasks,
 };
 use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
+use atm_lib::snapshot::TaskSnapshot;
 use atm_lib::stats::{ProjectStats, StatsQuery};
 use atm_lib::timeline::{Bucket, Timeline, Window};
 use atm_lib::workspaces::{
@@ -108,7 +109,7 @@ pub trait ProjectSource {
     ///
     /// # Errors
     /// Task data too large; a filter naming no such sprint or release (`Invalid`); unreadable task data.
-    fn tasks(&self, filters: &Filters) -> Result<Value>;
+    fn tasks(&self, filters: &Filters) -> Result<TaskSnapshot>;
     /// Its stats, progress and forecast for a slice and a period (ATM-722).
     ///
     /// # Errors
@@ -422,7 +423,7 @@ impl ProjectSource for Member {
         atm_common::Clock::now(&atm_common::SystemClock)
     }
 
-    fn tasks(&self, filters: &Filters) -> Result<Value> {
+    fn tasks(&self, filters: &Filters) -> Result<TaskSnapshot> {
         Member::tasks(self, filters)
     }
 

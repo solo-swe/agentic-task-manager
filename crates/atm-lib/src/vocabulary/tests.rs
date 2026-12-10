@@ -2,12 +2,33 @@ use super::served;
 use atm_common::vocabulary::Vocabulary;
 use serde_json::{Map, Value, json};
 
+/// The vocabulary of `meta`, as it is served
 fn serve(meta: Value) -> Value {
     let Value::Object(meta) = meta else {
         panic!("a meta object")
     };
     let meta: Map<String, Value> = meta;
-    served(&Vocabulary::of_meta(&meta).unwrap(), &meta)
+    json!(served(&Vocabulary::of_meta(&meta).unwrap(), &meta))
+}
+
+#[test]
+fn the_vocabulary_is_served_in_its_order() {
+    let v = serve(json!({}));
+    let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "statuses",
+            "types",
+            "priorities",
+            "default_priority",
+            "labels",
+            "components",
+            "workflow",
+            "review",
+            "phases"
+        ]
+    );
 }
 
 #[test]
@@ -124,7 +145,7 @@ fn a_broken_list_is_served_as_its_default_by_a_tolerant_read() {
     let meta = json!({"statuses": [{"id": "x", "kind": "nonsense"}], "types": [{"id": "chore"}]});
     let (vocab, problems, usable) = Vocabulary::tolerant(Some(&meta));
     assert_eq!(problems.len(), 1, "{problems:?}");
-    let v = served(&vocab, &usable);
+    let v = json!(served(&vocab, &usable));
     assert_eq!(v["statuses"][0]["id"], json!("todo"));
     assert_eq!(v["types"], json!([{"id": "chore", "label": "Chore"}]));
 }

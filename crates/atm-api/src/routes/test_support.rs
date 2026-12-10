@@ -16,6 +16,7 @@ use atm_lib::review_requests::{
     ReviewTasks,
 };
 use atm_lib::reviews::{CommentId, ReviewHeader, ReviewId, ReviewRef, Status};
+use atm_lib::snapshot::TaskSnapshot;
 use atm_lib::stats::{ProjectStats, StatsQuery};
 use atm_lib::timeline::{Bucket, Timeline, Window};
 use atm_lib::workspaces::{
@@ -166,7 +167,7 @@ pub(super) struct FakeProject {
     pub stamp: Value,
     /// Its clock's time ([`FAKE_NOW`] by default)
     pub now: i64,
-    pub tasks: Result<Value>,
+    pub tasks: Result<TaskSnapshot>,
     /// What its stats answer (ATM-722)
     pub stats: Result<ProjectStats>,
     pub others: Value,
@@ -208,7 +209,7 @@ impl Default for FakeProject {
         Self {
             stamp: json!({"tasks": [1, 1], "archive": null, "claims": [1, 1], "copies": [1]}),
             now: FAKE_NOW,
-            tasks: Ok(json!({"tasks": [], "meta": {}})),
+            tasks: Ok(TaskSnapshot::default()),
             stats: Ok(ProjectStats::default()),
             others: json!({}),
             claims: Vec::new(),
@@ -500,7 +501,7 @@ impl ProjectSource for RecordingFake<FakeProject> {
         self.fake.now
     }
 
-    fn tasks(&self, filters: &Filters) -> Result<Value> {
+    fn tasks(&self, filters: &Filters) -> Result<TaskSnapshot> {
         self.calls.note(Call::Tasks(filters.clone()));
         self.fake.tasks.clone()
     }

@@ -155,6 +155,14 @@ Left, roughly in the order I would take it:
    workspace's order, served as an object). atm-api's `Source` gives these, and the members, added and removed
    projects as atm-common's `ListedProject`, `AddedProject` and `RemovedProject` (the 201 for an addition reads
    `Registration::Added`); atm-api now depends on serde. The app's badge counts with `NeedsYouCounts::total`.
+   The task snapshot is typed: `snapshot::task_snapshot` (and `Member::tasks`, atm-api's `ProjectSource::tasks`)
+   gives a `TaskSnapshot { meta, vocabulary, sprints, releases, bytes, tasks, problems, archive_hint? }`, `meta` the
+   stored object passed on whole (an empty object when it is empty or not an object); its default is an empty
+   project's, which atm-api's fake answers. The served vocabulary is a `VocabularyView` (atm-common's `Status` and
+   `Term` serialize themselves; `LabelTerm`, `ComponentTerm`, `NamedPhase`; the workflow stays its map with the
+   defaults filled in). `state::change_status` and `StatusChange.previous` give the status before as
+   `Option<String>`. Still JSON: the stores' stamps (`Store::stamp`, `shown_stamp`, a member's `stamp`), read by
+   name in the routes for `ETag`s and the size limit: a `StoreStamp` is a slice of its own.
 5. ~~**atm-db's registry**~~ Done: a workspace's look is atm-common's `WorkspaceLook` (`look`, `edit_look`,
    `WorkspaceRecord::look`), the last opened atm-common's `RecentRecord` (`read_recent`, `write_recent`; it keeps
    what this atm doesn't know of the file).
@@ -182,6 +190,9 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
 
 - A task in a closed sprint whose `id` or `status` isn't text: `atm db check`'s warning and the status report's
   `open_in_closed_sprints` now say `None` for it (they printed the JSON value), as any wrong-typed field reads.
+- A task whose `status` isn't text: a status change's line says `None ->` for it (it printed the JSON value).
+- A task file whose `meta` is truthy but not an object (a list, a number): the snapshot serves `meta: {}` for it (it
+  served the value).
 
 Each was reported when it was made; none was objected to, and none was explicitly confirmed either. The user's
 decision (2026-12-10): what atm does with invalid data is not settled here; it is to be challenged with real-life edge

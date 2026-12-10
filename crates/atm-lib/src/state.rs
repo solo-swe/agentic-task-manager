@@ -10,7 +10,6 @@ use atm_common::edits::{
 };
 use atm_common::rules::unfinished_dependencies;
 use atm_common::{Error, Kind, Result, Task, Vocabulary};
-use serde_json::{Value, json};
 
 /// A status command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -297,7 +296,7 @@ fn check_guards(
     Ok(())
 }
 
-/// Apply `command` to `task`; returns its status before the command. `tasks` are the project's working tasks (for
+/// Apply `command` to `task`; returns its status before the command (none when it had none). `tasks` are the project's working tasks (for
 /// dependencies), `archived(id)` whether the archive has a task, `agent` who runs it, `stamp` the time.
 ///
 /// # Errors
@@ -312,9 +311,9 @@ pub fn change_status(
     agent: Option<&str>,
     stamp: &str,
     archived: &atm_common::rules::ArchivedTask,
-) -> Result<Value> {
+) -> Result<Option<String>> {
     let id = task.id().unwrap_or_default().to_string();
-    let current = json!(task.status());
+    let current = task.status().map(String::from);
     let kind = task.kind(vocab).unwrap_or(Kind::Todo);
     // Each question was checked when the task was blocked, each answer when it is given: together they may be longer
     // than one note, and must still be recordable, or the task could never be unblocked
@@ -336,7 +335,7 @@ pub fn change_status(
         return Err(fail(format!(
             "can't {} {id}: it is {}, not {}",
             command.name(),
-            atm_common::py::py_str(&current),
+            current.as_deref().unwrap_or("None"),
             expected.join(" or ")
         )));
     }
@@ -350,7 +349,7 @@ pub fn change_status(
         vocab,
         agent,
         stamp,
-        &current,
+        current.as_deref(),
         answered.as_deref(),
         resolution.as_deref(),
     )?;
@@ -367,7 +366,7 @@ fn apply(
     vocab: &Vocabulary,
     agent: Option<&str>,
     stamp: &str,
-    current: &Value,
+    current: Option<&str>,
     answered: Option<&str>,
     resolution: Option<&str>,
 ) -> Result<()> {
@@ -424,7 +423,7 @@ fn apply(
 
     let status = if command.decision().is_some() && options.status.is_none() {
         // It stays in its review status (a project may have several)
-        current.as_str().unwrap_or_default().to_string()
+        current.unwrap_or_default().to_string()
     } else {
         status_for(vocab, new, options.status.as_deref())?
     };

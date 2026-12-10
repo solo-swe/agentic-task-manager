@@ -30,7 +30,7 @@ fn start_claims_and_done_drops_the_claim_and_says_what_is_ready() {
         "claude:a",
     );
     let started = change_task_status(&mut p, Command::Start, "T-1", &Options::default()).unwrap();
-    assert_eq!(started.previous, json!("todo"));
+    assert_eq!(started.previous.as_deref(), Some("todo"));
     assert_eq!(started.claim.unwrap().agent(), Some("claude:a"));
     assert_eq!(started.task.started_by(), Some("claude:a"));
     assert_eq!(started.view.unwrap().task.id(), Some("T-1"));

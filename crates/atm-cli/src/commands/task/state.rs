@@ -223,7 +223,7 @@ pub fn report(command: Command, result: &StatusChange, ctx: Context, cwd: &Path)
     say(&format!(
         "{}: {} -> {}",
         result.task.id().unwrap_or("None"),
-        atm_common::py::py_str(&result.previous),
+        result.previous.as_deref().unwrap_or("None"),
         result.task.status().unwrap_or("None")
     ));
     if let Some(stranded) = &result.stranded {

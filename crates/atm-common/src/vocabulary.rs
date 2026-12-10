@@ -5,6 +5,7 @@
 
 use std::sync::LazyLock;
 
+use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::error::{Error, Result};
@@ -74,7 +75,7 @@ impl serde::Serialize for Kind {
 }
 
 /// An entry of a vocabulary: a type or a priority.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Term {
     /// Its ID, as tasks name it.
     pub id: String,
@@ -83,7 +84,7 @@ pub struct Term {
 }
 
 /// A status: a term with its kind.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Status {
     /// Its ID, as tasks name it.
     pub id: String,

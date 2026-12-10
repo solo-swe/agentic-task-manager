@@ -17,7 +17,6 @@ pub use todo::todo_command;
 use atm_common::time::format_iso;
 use atm_common::{Claim, Error, ProjectRecord, Result, Task, Vocabulary, task_id as id_of};
 use atm_db::working::ChangeData;
-use serde_json::Value;
 
 use follow_ups::{archive_hint_once, newly_ready, stranded};
 
@@ -55,8 +54,8 @@ fn last_archived(archive: &[Task], id: &str) -> Option<Task> {
 pub struct StatusChange {
     /// The task after the change.
     pub task: Task,
-    /// Its status before.
-    pub previous: Value,
+    /// Its status before; none when it had none (or not as text).
+    pub previous: Option<String>,
     /// Its claim now, if it has one.
     pub claim: Option<Claim>,
     /// The tasks now ready (after done).

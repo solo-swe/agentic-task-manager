@@ -14,7 +14,7 @@ use crate::Project;
 use crate::documents::{read_document, read_image};
 use crate::foreign;
 use crate::query::Filters;
-use crate::snapshot::task_snapshot;
+use crate::snapshot::{TaskSnapshot, task_snapshot};
 use crate::worktrees::worktree_copies;
 
 /// A full git object ID: 40 hex digits (SHA-1) or 64 (SHA-256), in lower case as git writes them. Anything shorter
@@ -84,7 +84,7 @@ impl Member {
     /// # Errors
     /// `TooLarge` for task data over [`MAX_SERVED_BYTES`]; a filter naming no such sprint or release; an unreadable
     /// task file.
-    pub fn tasks(&self, filters: &Filters) -> Result<Value> {
+    pub fn tasks(&self, filters: &Filters) -> Result<TaskSnapshot> {
         not_too_large(&self.stamp)?;
         task_snapshot(&Workspace::project_tolerant(&self.entry)?, filters)
     }

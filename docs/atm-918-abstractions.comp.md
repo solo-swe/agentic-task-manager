@@ -1,7 +1,7 @@
 # ATM-918: the abstractions and where they stand
 
 The typed domain model ATM-918 puts in place of ad hoc JSON, by layer, as of 2026-12-10 (after the timeline, the
-project summary, the status report and the workspace listing). The plan and what each step means: [the handoff note](docs/atm-918-handoff.md).
+project summary, the status report, the workspace listing and the task snapshot). The plan and what each step means: [the handoff note](docs/atm-918-handoff.md).
 
 **Key:** green is done, amber is in progress, red is not started, gray is raw JSON kept on purpose (migrations, merge
 drivers, doctor).
@@ -48,7 +48,8 @@ flowchart TB
     Status["ProjectStatus, Tally, BlockedTask, TaskInReview; ArchiveHint, StrandedTask"]:::done
     Listing["WorkspaceList, WorkspaceEdit, ProjectListEntry, SearchResults"]:::done
     Member["member: tasks, others_version, reviews; membership's FolderAddition"]:::todo
-    Snapshot["snapshot.rs, state.rs, shown.rs"]:::todo
+    Snapshot["TaskSnapshot, VocabularyView; change_status' previous"]:::done
+    Stamps["StoreStamp: Store::stamp, shown_stamp, a member's stamp"]:::todo
     ReviewPages["review_pages/*, review_listen/*"]:::todo
     Commit["code/commit, commit_record"]:::todo
     Misc["archive, check, edit, agents/status, agents/install, sprint views' settings, components/moving, served vocabulary"]:::todo
@@ -73,9 +74,10 @@ flowchart TB
 
 ## Where the work is
 
-- **Done last:** the workspaces: their list and looks (`WorkspaceList`, `WorkspaceEdit`), a workspace's projects
-  (`ProjectListEntry`, the summary cached typed), search (`SearchResults`), and atm-db's registry (`WorkspaceLook`,
-  `RecentRecord`); atm-api's workspace routes and the app's badge, menu and timeline read them by field.
-- **Next:** the snapshot (`snapshot.rs`, `state.rs`, `shown.rs`), then the member and membership.
+- **Done last:** the task snapshot the dashboard loads (`TaskSnapshot`, its `VocabularyView`) and the status a change
+  leaves; before it, the workspaces (`WorkspaceList`, `WorkspaceEdit`, `ProjectListEntry`, `SearchResults`) and
+  atm-db's registry (`WorkspaceLook`, `RecentRecord`).
+- **Next:** the member and membership (`tasks` done; `others_version`, `reviews`, `FolderAddition`), then the stores'
+  stamps.
 - **Then:** the rest of step 6 (red in atm-lib), the `Source` traits' remaining `Value` returns (amber: stats,
   worktrees, timeline and the workspaces are typed), step 7, the rename, the docs, coverage and the review.

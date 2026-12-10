@@ -65,7 +65,7 @@ pub(super) fn get_tasks(project: &dyn ProjectSource, query: &str, request: &Head
         return not_modified(&tag, &[]);
     }
     match project.tasks(&task_filters(query)) {
-        Ok(snapshot) => ok_json(&stamped(snapshot, project.now()), Some(&tag)),
+        Ok(snapshot) => ok_json(&stamped(json!(snapshot), project.now()), Some(&tag)),
         // As every route maps them (ATM-664): a filter naming no such sprint or release 400, an unreadable task file 500
         Err(e) => error_response(&e),
     }
@@ -74,6 +74,7 @@ pub(super) fn get_tasks(project: &dyn ProjectSource, query: &str, request: &Head
 #[cfg(test)]
 mod tests {
     use atm_common::Error;
+    use atm_lib::snapshot::TaskSnapshot;
     use atm_lib::workspaces::MAX_SERVED_BYTES;
     use axum::http::StatusCode;
     use serde_json::Value;
@@ -147,7 +148,7 @@ mod tests {
         assert!(!task_filters("ready=0&ready=1").ready);
     }
 
-    fn fake(stamp: Value, tasks: atm_common::Result<Value>, others: Value) -> FakeProject {
+    fn fake(stamp: Value, tasks: atm_common::Result<TaskSnapshot>, others: Value) -> FakeProject {
         FakeProject {
             stamp,
             tasks,
@@ -163,7 +164,11 @@ mod tests {
 
     #[test]
     fn the_tasks_are_atm_libs_snapshot_for_the_querys_filters() {
-        let snapshot = json!({"tasks": [{"task": {"id": "T-1"}, "derived": {}}], "meta": {"project": "P"}, "size": 1});
+        let mut snapshot = TaskSnapshot {
+            bytes: 1,
+            ..TaskSnapshot::default()
+        };
+        snapshot.meta.insert("project".into(), json!("P"));
         let (project, calls) = bound(fake(
             stamp(1, Value::Null, 1),
             Ok(snapshot.clone()),
@@ -171,7 +176,7 @@ mod tests {
         ));
         let answer = answer(get_tasks(project.as_ref(), "status=todo&ready=1", &plain()));
         assert_eq!(answer.status, StatusCode::OK);
-        assert_eq!(answer.unstamped(), snapshot);
+        assert_eq!(answer.unstamped(), json!(snapshot));
         assert!(answer.json()["generated_at"].is_string());
         assert_eq!(
             calls.taken(),
@@ -187,7 +192,7 @@ mod tests {
         let base = || {
             fake(
                 stamp(1, Value::Null, 1),
-                Ok(json!({"tasks": []})),
+                Ok(TaskSnapshot::default()),
                 json!({"OTHER": 1}),
             )
         };
@@ -204,29 +209,26 @@ mod tests {
         assert_eq!(calls.taken(), [Call::OthersVersion], "not read");
 
         // The task data, the archive, the query and the other projects its tasks name each change it; claims don't
+        let with = |stamp: Value, others: Value| fake(stamp, Ok(TaskSnapshot::default()), others);
         let cases = [
             (
-                fake(stamp(2, Value::Null, 1), Ok(json!({})), json!({"OTHER": 1})),
+                with(stamp(2, Value::Null, 1), json!({"OTHER": 1})),
                 "status=todo",
                 true,
             ),
             (
-                fake(
-                    stamp(1, json!([5, "1"]), 1),
-                    Ok(json!({})),
-                    json!({"OTHER": 1}),
-                ),
+                with(stamp(1, json!([5, "1"]), 1), json!({"OTHER": 1})),
                 "status=todo",
                 true,
             ),
             (base(), "status=done", true),
             (
-                fake(stamp(1, Value::Null, 1), Ok(json!({})), json!({"OTHER": 2})),
+                with(stamp(1, Value::Null, 1), json!({"OTHER": 2})),
                 "status=todo",
                 true,
             ),
             (
-                fake(stamp(1, Value::Null, 9), Ok(json!({})), json!({"OTHER": 1})),
+                with(stamp(1, Value::Null, 9), json!({"OTHER": 1})),
                 "status=todo",
                 false,
             ),
@@ -285,7 +287,7 @@ mod tests {
         // At the limit it is read
         let (at_limit, calls) = bound(fake(
             stamp(MAX_SERVED_BYTES, Value::Null, 1),
-            Ok(json!({})),
+            Ok(TaskSnapshot::default()),
             json!({}),
         ));
         assert_eq!(

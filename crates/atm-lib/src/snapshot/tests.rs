@@ -7,9 +7,42 @@ use atm_common::{FixedClock, Task};
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
-use super::task_snapshot;
+use super::TaskSnapshot;
 use crate::project::Project;
 use crate::query::Filters;
+
+/// The snapshot of `project` the filters keep, as it is served
+fn task_snapshot(project: &Project, filters: &Filters) -> atm_common::Result<Value> {
+    super::task_snapshot(project, filters).map(|s| json!(s))
+}
+
+#[test]
+fn a_snapshot_is_served_in_its_order_the_hint_last_and_only_with_one() {
+    let p = project(&json!([]), &json!([]), &json!({}));
+    let snapshot = task_snapshot(&p, &Filters::default()).unwrap();
+    let keys: Vec<&String> = snapshot.as_object().unwrap().keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "meta",
+            "vocabulary",
+            "sprints",
+            "releases",
+            "bytes",
+            "tasks",
+            "problems"
+        ]
+    );
+}
+
+#[test]
+fn the_default_snapshot_is_an_empty_projects() {
+    let empty = project(&json!([]), &json!([]), &json!({}));
+    let mut expected = task_snapshot(&empty, &Filters::default()).unwrap();
+    // An empty project's task data still has a size
+    expected["bytes"] = json!(0);
+    assert_eq!(json!(TaskSnapshot::default()), expected);
+}
 
 fn tasks_of(tasks: &Value) -> Vec<Task> {
     tasks

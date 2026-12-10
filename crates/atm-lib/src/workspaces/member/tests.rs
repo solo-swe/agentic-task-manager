@@ -55,7 +55,7 @@ fn a_members_tasks_and_stats_are_read_as_shown_and_refused_when_too_large() {
     let home = TestDir::new();
     let found = member(&home);
     let tasks = found.tasks(&Filters::default()).unwrap();
-    assert_eq!(tasks["tasks"].as_array().unwrap().len(), 2);
+    assert_eq!(tasks.tasks.len(), 2);
     assert!(found.stats(&crate::stats::StatsQuery::default()).is_ok());
     assert!(found.claims().is_empty() && found.logo().is_none());
     assert!(

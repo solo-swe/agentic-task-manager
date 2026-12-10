@@ -100,7 +100,7 @@ pub fn fresh_tasks(
         filters,
         member.others_version()
     ]);
-    ReloadAnswer::of(known, &parts, || Ok(member.tasks(&filters.into())?))
+    ReloadAnswer::of(known, &parts, || Ok(json!(member.tasks(&filters.into())?)))
 }
 
 /// [`claims_of`] for a reload: none when the claims store and the claims held now are as they were (an expired lease
@@ -155,7 +155,7 @@ pub fn tasks_of(
     p: &str,
     filters: TaskFilters,
 ) -> Result<Value, AppError> {
-    Ok(member(workspaces, w, p)?.tasks(&filters.into())?)
+    Ok(json!(member(workspaces, w, p)?.tasks(&filters.into())?))
 }
 
 /// `GET …/projects/<p>/stats` (ATM-722): the slice's IDs or keys (none, the whole project) and the period, in ms.

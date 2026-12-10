@@ -110,7 +110,7 @@ fn a_task_blocked_in_another_worktree_is_answered_here_and_the_answer_kept_for_i
         ..Options::default()
     };
     let changed = change_task_status(&mut p, Command::Unblock, "T-1", &answer).unwrap();
-    assert_eq!(changed.previous, json!("blocked"));
+    assert_eq!(changed.previous.as_deref(), Some("blocked"));
     assert_eq!(changed.task.status(), Some("todo"));
     assert!(records(&p, "waiting").is_empty());
     let resolved = &records(&p, "resolved")["T-1"];

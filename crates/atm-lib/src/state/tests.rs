@@ -15,7 +15,12 @@ fn vocab() -> Vocabulary {
     Vocabulary::of_meta(&Map::new()).unwrap()
 }
 
-fn run(t: &mut Task, command: Command, options: &Options, agent: Option<&str>) -> Result<Value> {
+fn run(
+    t: &mut Task,
+    command: Command,
+    options: &Options,
+    agent: Option<&str>,
+) -> Result<Option<String>> {
     let none = |_: &str| Ok(None);
     change_status(
         t,
@@ -181,7 +186,7 @@ fn start_needs_done_dependencies_and_records_who() {
     let mut t = task(json!({"id": "T-1", "status": "todo", "agent": "old", "completed_at": "x"}));
     assert_eq!(
         run(&mut t, Command::Start, &Options::default(), Some("bob")).unwrap(),
-        json!("todo")
+        Some("todo".into())
     );
     assert_eq!(
         t.into_value(),
@@ -388,7 +393,7 @@ fn run_in(
     command: Command,
     options: &Options,
     agent: Option<&str>,
-) -> Result<Value> {
+) -> Result<Option<String>> {
     let none = |_: &str| Ok(None);
     change_status(t, command, options, vocab, &[], agent, "S", &none)
 }
@@ -610,9 +615,15 @@ fn a_refusal_names_every_status_the_command_applies_to() {
 
 #[test]
 fn a_task_without_a_known_status_counts_as_to_do() {
-    for status in [json!(null), json!("nonsense")] {
+    // Its status before is what it had: none when it had none, or not as text
+    for (status, before) in [
+        (json!(null), None),
+        (json!(7), None),
+        (json!("nonsense"), Some("nonsense")),
+    ] {
         let mut t = task(json!({"id": "T-1", "status": status}));
-        run(&mut t, Command::Start, &Options::default(), None).unwrap();
+        let previous = run(&mut t, Command::Start, &Options::default(), None).unwrap();
+        assert_eq!(previous.as_deref(), before);
         assert_eq!(t.to_value()["status"], json!("in_progress"));
     }
 }
