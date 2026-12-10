@@ -22,12 +22,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use atm_common::Instant;
 use atm_common::dashboard::{
     PAGE, SERVER_RECORD, WHOAMI, home_id, page_csp, page_tags, script_hashes,
 };
 use atm_common::home::write_private_atomic;
 use atm_common::py::to_json;
+use atm_common::{Instant, ServerIdentity, ServerRecord};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -82,16 +82,28 @@ impl ServerFacts {
         plugin_root: &str,
         started_at: Instant,
     ) -> std::io::Result<()> {
-        let record = json!({
-            "pid": std::process::id(),
-            "port": self.port,
-            "version": self.version,
-            "build": self.build,
-            "plugin_root": plugin_root,
-            "home": self.home,
-            "started_at": started_at,
-        });
+        let record = ServerRecord {
+            pid: std::process::id(),
+            port: self.port,
+            version: Some(self.version.clone()),
+            build: Some(self.build.clone()),
+            plugin_root: Some(plugin_root.to_string()),
+            home: Some(self.home.clone()),
+            started_at: Some(started_at),
+        };
         write_private_atomic(path, &(to_json(&record) + "\n"))
+    }
+
+    /// Who this server is, as it answers whoami.
+    fn identity(&self) -> ServerIdentity {
+        ServerIdentity {
+            pid: std::process::id(),
+            port: Some(self.port),
+            version: Some(self.version.clone()),
+            build: Some(self.build.clone()),
+            home: Some(self.home.clone()),
+            folder: None,
+        }
     }
 
     /// Whether `host` (a Host header, or an Origin without its scheme) is this server's own: `localhost:<port>` or
@@ -397,14 +409,17 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
         );
     }
     if path == WHOAMI {
-        let info = json!({
-            "atm": true,
-            "pid": std::process::id(),
-            "port": served.port,
-            "version": served.version,
-            "build": served.build,
-            "home": served.home,
-        });
+        /// whoami's answer: that it is an atm server, and who.
+        #[derive(serde::Serialize)]
+        struct WhoamiAnswer {
+            atm: bool,
+            #[serde(flatten)]
+            identity: ServerIdentity,
+        }
+        let info = WhoamiAnswer {
+            atm: true,
+            identity: served.identity(),
+        };
         return send(
             StatusCode::OK,
             to_json(&info).into_bytes(),

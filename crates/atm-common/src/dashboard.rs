@@ -5,9 +5,7 @@
 
 use std::path::Path;
 
-use serde_json::{Map, Value};
-
-use crate::py::truthy;
+use crate::ServerIdentity;
 use crate::sha256::{base64, sha256, sha256_hex};
 
 /// The dashboard (`dashboard/dist/tasks-dashboard.html`, built from `dashboard/` before atm, never committed: T-477),
@@ -75,10 +73,9 @@ pub fn parse_version(text: &str) -> Vec<u64> {
 /// from anyone else), and each address tried costs the whole timeout on a port nothing listens on where connecting
 /// to it isn't refused at once (Windows tries again for about two seconds: ATM-482).
 #[must_use]
-pub fn whoami(port: u64, timeout: std::time::Duration) -> Option<Map<String, Value>> {
+pub fn whoami(port: u16, timeout: std::time::Duration) -> Option<ServerIdentity> {
     use std::io::{Read, Write};
     use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-    let port = u16::try_from(port).ok()?;
     let mut stream =
         TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), timeout).ok()?;
     stream.set_read_timeout(Some(timeout)).ok()?;
@@ -95,9 +92,7 @@ pub fn whoami(port: u64, timeout: std::time::Duration) -> Option<Map<String, Val
     if head.split(' ').nth(1).is_none_or(|code| code != "200") {
         return None;
     }
-    let info: Value = serde_json::from_str(body).ok()?;
-    let info = info.as_object()?;
-    info.get("atm").is_some_and(truthy).then(|| info.clone())
+    ServerIdentity::parse(body)
 }
 
 /// Where `needle` starts in `haystack` at or after `from`, ASCII case ignored.

@@ -560,6 +560,30 @@ the atm that opened it.
   `Result` it never fails with, its callers' `?` left for ATM-925.
 - Behavior: see "Behavior changes made on the way".
 
+## ATM-930: skipped
+
+Decided with the user: since ATM-929 opening a project builds nothing costly (no git process; its task file read only
+when asked; a config file read and the folder checks), so keeping shared opened projects in the runtime would buy
+little for a redesign of atm-db's `Store` (snapshots read again on a stamp change, `change(&self)` under its own
+lock). Who acts stays on the per-command `Project`.
+
+## ATM-931: the dashboard server's record typed
+
+From CR-290 (ATM-927's review).
+- atm-common's `server_record`: `ServerRecord` (the record the server writes in the state folder: `pid: u32`,
+  `port: u16`, its dashboard's `version` and `build`, the `plugin_root` serving, the state folder's `home` ID,
+  `started_at: Instant`) and `ServerIdentity` (a whoami answer: `pid`, `port`, `version`, `build`, `home`, and the
+  task `folder` an atm 0.10–0.14 per-project server names). Read with serde, leniently: only the process and the
+  port (the record) or the process (whoami, with `atm` true) are required, any other field of the wrong type is
+  absent; a start time written with a fraction of a second or an offset is read to the second.
+- The server writes both from its facts (`ServerFacts::write_record`, `identity`); `whoami` gives a
+  `ServerIdentity`; `atm service` (`maintenance.rs`) reads no field by key: `read_record`, `live_server`,
+  `start_server`, `refresh_server` give a `ServerRecord`, the port scans `ServerIdentity`s, `started_as_recorded`
+  compares a process's start `Instant` with the record's, give or take `RECORD_SLACK`; the old per-project record the
+  migration cleans up is a `ServerRecord` too.
+- Behavior: a record whose pid or port isn't a number is no record now (it was a record of pid none, port 0, which
+  nothing could reach); a record's time with an offset is read (it was refused). Files and output unchanged.
+
 ## ATM-933: time typed
 
 From CR-283 (ATM-920's review): "i64 -> Instant, and used as such everywhere".

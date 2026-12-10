@@ -13,7 +13,7 @@ use atm_common::PathText;
 use atm_common::archive::archive_hint;
 use atm_common::home::write_text_atomic;
 use atm_common::py::{to_json, truthy};
-use atm_common::{Error, Instant, Kind, Result, Vocabulary};
+use atm_common::{Error, Instant, Kind, Result, ServerRecord, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use super::claims::{CLAIMS_SNAPSHOT, read_store, write_claims_snapshot};
@@ -148,12 +148,12 @@ fn written_by_atm(root: &Path, path: &Path) -> bool {
 }
 
 /// Ask the atm server on this port who it is (on localhost); none if nothing, or not an atm server, answers.
-fn whoami(port: u64) -> Option<Map<String, Value>> {
+fn whoami(port: u16) -> Option<atm_common::ServerIdentity> {
     atm_common::dashboard::whoami(port, std::time::Duration::from_secs(1))
 }
 
 /// Stop process `pid` (SIGTERM); whether the signal was sent.
-fn terminate(pid: u64) -> bool {
+fn terminate(pid: u32) -> bool {
     let Ok(pid) = usize::try_from(pid) else {
         return false;
     };
@@ -185,17 +185,16 @@ fn clean_up_old_dashboard(paths: &Paths) -> Result<Option<Value>> {
     } else {
         None
     };
-    if let Some(record) = record.as_ref().and_then(Value::as_object) {
-        let info = record.get("port").and_then(Value::as_u64).and_then(whoami);
-        let pid = record.get("pid").and_then(Value::as_u64);
-        if let (Some(info), Some(pid)) = (info, pid) {
-            let folder = task_dir.shown();
-            if info.get("folder").and_then(Value::as_str) == Some(folder.as_str())
-                && info.get("pid").and_then(Value::as_u64) == Some(pid)
-                && terminate(pid)
-            {
-                stopped = Some(pid);
-            }
+    let record = record.and_then(ServerRecord::of_value);
+    if let Some(record) = record
+        && let Some(info) = whoami(record.port)
+    {
+        let folder = task_dir.shown();
+        if info.folder.as_deref() == Some(folder.as_str())
+            && info.pid == record.pid
+            && terminate(record.pid)
+        {
+            stopped = Some(record.pid);
         }
     }
     let mut had_files = false;

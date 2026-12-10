@@ -34,6 +34,7 @@ pub mod rules;
 #[cfg(test)]
 mod scratch;
 pub mod secrets;
+pub mod server_record;
 pub mod sha1;
 pub mod sha256;
 pub mod skills;
@@ -67,6 +68,7 @@ pub use project_config::ProjectConfig;
 pub use project_entry::ProjectEntry;
 pub use project_record::ProjectRecord;
 pub use release::{Release, ReleaseField, ReleaseState};
+pub use server_record::{ServerIdentity, ServerRecord};
 pub use sprint::{Sprint, SprintField, SprintReport, SprintState};
 pub use stamp::{FileStamp, FolderStamp, Revision};
 pub use task::Task;

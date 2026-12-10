@@ -12771,11 +12771,11 @@
       "description": "Follow-up of ATM-918 and of CR-282's comments on ATM-919. Today a `Project` is opened from a folder (`Project::open(cwd)`), and its version control and reviews have a default from that folder that a \"given\" part replaces (`with_vcs`, `with_reviews`, used only by tests and the `memory` scheme). Its clock and environment are set after it is built (`in_runtime`, `with_clock`), so parts built at open would keep the wrong ones.\n\n## Decided with the user\n- Every project is formed the same way: its task store, its version control (or none) and its review store, given when it is made. A folder's are git (as its settings say) and the review store in its task folder; a test's or a memory project's are others. No default, no override, no \"opened from a folder\" state in `Project`.\n- A workspace's `ProjectEntry` opens its project (`open_project` or similar): its address's scheme reads the project's `ProjectConfig` and calls `Project::open(config, …)`. There is no folder in this picture: the folder exists only in the file scheme, which turns `file:<folder>` into a configuration. The CLI's own project (the folder it runs in) is an address opened the same way.\n- `ProjectConfig` is a key=value map, like `AtmConfig`, no more than that: which store, version control and review store, and where, as its keys.\n- `Project::open` is given a `ProjectRuntime` trait, implemented by `AtmRuntime`: only what a project needs of the atm it runs in (its clock, its environment, its state folder, the other projects its workspaces list for the foreign lookups). Never `AtmRuntime` itself: it has too much surface for a project and would invite bad connections.\n- Everything is built once, with the runtime's clock and environment: no clock or environment swapped in after the parts exist (`in_runtime`, `with_clock`).\n- A store's own rules about its configuration are its own: the folder review store may refuse a symlinked reviews folder when it is built; another store may allow it.\n\n## Do\n- The three parts made by their crates' factories (atm-db, atm-vcs, atm-review) from the configuration's keys; one constructor of parts that the file scheme and the memory scheme both end in.\n- What needs a location (the store's maintenance, the merge driver, joining the default workspace) asks the part that has one, not `Project::root()`.\n- Unit tests for each case: a configuration of each kind, a key missing or unknown, a store refusing its configuration; the schemes opening through it.\n\n## Typed strings\nEvery `str` this touches: the configuration's keys and values, addresses, paths. ATM-925 only audits for what is left at the end.\n\n## Done\nNo folder, `root()`, fallback or `given_` in `Project`; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T16:28:24Z",
-      "updated_at": "2026-12-10T18:25:05Z",
+      "updated_at": "2026-12-10T18:36:59Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12791,7 +12791,7 @@
       "number": 929,
       "started_at": "2026-12-10T16:36:47Z",
       "started_by": "claude:04883633",
-      "commit": "91daae76640ef8671871f303d839ce97661a4634",
+      "commit": "1f68268e69d2671201d45155313fb25ff0bc66e1",
       "code_reviews": [
         {
           "id": "01a260f5-4ef4-76f7-b1aa-1432b07443e4",
@@ -12817,6 +12817,18 @@
           "kind": "review",
           "text": "CR-291: round 2",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T18:36:54Z",
+          "kind": "note",
+          "text": "Approved: in CR-291 (round 3)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T18:36:59Z",
+          "kind": "outcome",
+          "text": "A project is its parts, opened from its ProjectConfig by its scheme, in a ProjectRuntime; tests seed and open through MemoryRuntime (CR-291 approved). Typed records follow in ATM-935.",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -12824,9 +12836,15 @@
           "from": "2026-12-10T17:16:59Z",
           "to": "2026-12-10T17:37:43Z",
           "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-12-10T18:25:05Z",
+          "to": "2026-12-10T18:36:54Z",
+          "outcome": "approved"
         }
       ],
-      "review_state": "waiting"
+      "completed_at": "2026-12-10T18:36:59Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a260c8-df8b-7532-9f02-9ae22db8f3de",
@@ -12838,13 +12856,13 @@
       "description": "Follow-up of ATM-918, decided with the user on CR-282 (ATM-919). Once a project's parts are built when it is opened (the task before this one), opening it again and again (every listing, every lookup of another project, every request) builds them again: a git process each time for a folder's.\n\n## Do\n- The runtime's workspaces keep the projects they have opened, each opened, and its parts built, once per runtime; opened again only when its configuration changes or it is gone.\n- A kept project is shared, so it holds only the project itself (its store, version control, review store, clock): who works on it (the actor, today stored in `Project` and set per command) is given per command instead; changes go through the store's own lock, not `&mut Project`.\n- Keep the freshness rules: a project's data is read again when its stamp changes (docs/cross-project-freshness-design.md §5); the foreign lookups' cache uses the kept projects.\n- Unit tests on `MemoryRuntime`: opened once, opened again after its configuration changes, forgotten when removed from the workspaces, two commands by different actors on one kept project.\n\n## Typed strings\nEvery `str` this touches. ATM-925 only audits for what is left at the end.\n\n## Done\nA project is opened once per runtime; no actor stored in a kept project; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a260c8-d79f-74fe-a99f-c600d564e138"
       ],
       "files": [],
       "created_at": "2026-12-10T16:28:26Z",
-      "updated_at": "2026-12-10T16:28:26Z",
+      "updated_at": "2026-12-10T18:39:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12857,7 +12875,18 @@
       "related": [
         "01a25f46-62ca-7571-bfe6-146aaded1779"
       ],
-      "number": 930
+      "number": 930,
+      "started_at": "2026-12-10T18:37:02Z",
+      "started_by": "claude:04883633",
+      "skipped_at": "2026-12-10T18:39:23Z",
+      "notes": [
+        {
+          "at": "2026-12-10T18:39:23Z",
+          "kind": "note",
+          "text": "Skipped: Skipped with the user: since ATM-929 opening a project builds no costly part (no git process, the task file read only when asked; a config file read and folder checks), so keeping shared projects would buy little for a redesign of atm-db Store (snapshots, change(&self)). The actor stays on the per-command Project handle.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a260e5-e86e-7536-94a3-2f8ebdff18f9",
@@ -12869,7 +12898,7 @@
       "description": "From CR-290 (ATM-927's review), on `started_as_recorded`: \"completely untyped … started -> Instant, record -> ???\".\n\n`atm service` (`crates/atm-cli/src/commands/maintenance.rs`) reads the dashboard server's record, the file the server writes in atm's state folder when it listens, as a `serde_json::Map` and picks each field by key wherever it is needed: its pid, port, version, build, state folder and `started_at` (an ISO text cut to the second and parsed again). A process's start time is a `u64` of seconds since 1970.\n\n## Do\n- A `ServerRecord` type (a concrete noun: what the record is), read once with serde where the record is read and written by atm-api's server (`ServerFacts::write_record`), with typed fields: the pid, the port (`u16`), the version and build, the state folder (a path), when it started (a time type, below). A record that can't be read as one is no record, as a missing one is today, and `atm doctor` or the service's status says so where it says so now.\n- A process's start time and the record's `started_at` as a time, not seconds or text. `std::time::Instant` can't be compared across processes or written down, so the type is `SystemTime` (or atm-common's time type if one exists by then); `started_as_recorded` compares two of them with its slack as a `Duration`.\n- Every function in `maintenance.rs` that takes `&Map<String, Value>` for the record takes a `ServerRecord`; its unit tests (`maintenance/tests.rs`) on a `TestDir` state folder keep every case (missing, not JSON, not an object, each field's absence, fractions of a second).\n- Check what else in the CLI reads the record by key (`refresh_server`, `serve_status`, `stop_server`, the unrecorded servers).\n\n## Done\nNo record read by key in the CLI; the start times are times; the checks pass, the CLI suite too.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md), in the same commit as the work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a260e9-0135-7432-beb5-f0b47fb4dc6b"
       ],
@@ -12878,7 +12907,7 @@
         "crates/atm-api/src/lib.rs"
       ],
       "created_at": "2026-12-10T17:00:09Z",
-      "updated_at": "2026-12-10T17:03:37Z",
+      "updated_at": "2026-12-10T18:39:28Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12888,7 +12917,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 931
+      "number": 931,
+      "started_at": "2026-12-10T18:39:28Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a260e6-c13d-72d8-9e35-19c24be24449",
@@ -12932,14 +12963,14 @@
       "description": "From CR-283 (ATM-920's review), on `Clock` (`crates/atm-common/src/clock.rs`): \"This should all turn to typed. i64 -> Instant and used as such everywhere\".\n\nToday a time is an `i64` of seconds since 1970 (UTC) from the clock, and an ISO 8601 `String` where it is written (`now_iso`, the task file's `at`/`*_at`, the coordination record, the reviews, the workspaces' records), parsed back with `time::parse_iso` where it is compared.\n\n## Do\n- atm-common's own `Instant`: a point in time, UTC, to the second as atm writes it (`YYYY-MM-DDTHH:MM:SSZ`). Not `std::time::Instant`, which is a monotonic reading inside one process: it can't be written down, read back or compared with another process's. Name clash: say in its doc comment that it isn't std's, and import std's by its path where both are needed.\n  - Made from the ISO text (`FromStr`/`TryFrom<&str>`, reading fractions of a second as atm does now) and from seconds where the system gives them; written by `Display` and serde as atm writes it, so every file is unchanged.\n  - Arithmetic with `std::time::Duration` (`+`, `-`, `duration_since`), ordering, the local time zone's day (`local_now`'s use).\n- `Clock::now() -> Instant`; `now_iso` and `local_now` go or become `Instant`'s; `FixedClock::at(Instant)`, `at_iso` stays for tests.\n- Every caller (atm-common's time helpers, the coordination record's leases, atm-db's claims and registry, atm-fs's locks, atm-review's stores, every atm-lib module, atm-api's routes, the CLI, the app) takes and gives `Instant` and `Duration`, not `i64` seconds and not ISO text; `time::parse_iso`/`format_iso` remain only inside `Instant`.\n- ATM-932's stored time and ATM-931's start time are this type.\n\n## Done\nNo time as `i64` or ISO `String` outside `Instant`; files written byte for byte as before; the checks pass, the CLI suite too.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md), in the same commit as the work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-common/src/clock.rs",
         "crates/atm-common/src/time.rs"
       ],
       "created_at": "2026-12-10T17:03:32Z",
-      "updated_at": "2026-12-10T18:33:13Z",
+      "updated_at": "2026-12-10T18:39:25Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12960,15 +12991,35 @@
         }
       ],
       "review_requested_at": "2026-12-10T18:15:36Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-10T18:15:36Z",
           "kind": "review",
           "text": "CR-292: Time typed: atm-common’s Instant, the clock’s, in every crate",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T18:37:57Z",
+          "kind": "note",
+          "text": "Approved: in CR-292 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T18:39:25Z",
+          "kind": "outcome",
+          "text": "Time typed: atm-common Instant in every crate, conversions from ms/ns on Instant (CR-292 approved).",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-10T18:15:36Z",
+          "to": "2026-12-10T18:37:57Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-10T18:39:25Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a26110-503e-7218-8cb1-3655acee442c",

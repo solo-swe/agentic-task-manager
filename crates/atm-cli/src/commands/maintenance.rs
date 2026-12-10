@@ -14,8 +14,7 @@ use atm_common::dashboard::{
     PAGE, SCAN_PORTS, SERVER_LOG, SERVER_RECORD, home_id, page_tags, parse_version, whoami,
 };
 use atm_common::home::{STATE_DIR_KEY, ensure_home, legacy_folder_of, state_dir};
-use atm_common::py::py_str_opt;
-use atm_common::{Error, Result};
+use atm_common::{Error, Result, ServerIdentity, ServerRecord};
 use atm_lib::check::check_project;
 use serde_json::{Map, Value, json};
 
@@ -154,8 +153,7 @@ pub struct ServiceArgs {
 }
 
 /// The dashboard's address: the project's page (`/projects/<id>`, T-429), or the overview.
-fn server_url(port: &Value, project: Option<&str>) -> String {
-    let port = py_str_opt(Some(port));
+fn server_url(port: u16, project: Option<&str>) -> String {
     match project {
         Some(project) => format!("http://localhost:{port}/projects/{project}"),
         None => format!("http://localhost:{port}/"),
@@ -164,42 +162,33 @@ fn server_url(port: &Value, project: Option<&str>) -> String {
 
 /// Whether whoami's answer is the server `record` names, of this atm folder: the same pid, and `home` this folder's
 /// (T-501: a record moved from `~/.agentic-task-manager` names a server an older atm runs for that folder).
-fn answers_for(info: &Map<String, Value>, record: &Map<String, Value>, home: &Path) -> bool {
-    info.get("pid") == record.get("pid") && info.get("home") == Some(&json!(home_id(home)))
+fn answers_for(info: &ServerIdentity, record: &ServerRecord, home: &Path) -> bool {
+    info.pid == record.pid && info.home.as_deref() == Some(home_id(home).as_str())
 }
 
 fn record_path(home: &Path) -> PathBuf {
     home.join(SERVER_RECORD)
 }
 
-fn read_record(home: &Path) -> Option<Map<String, Value>> {
-    let text = std::fs::read_to_string(record_path(home)).ok()?;
-    serde_json::from_str::<Value>(&text)
-        .ok()?
-        .as_object()
-        .cloned()
+/// The server's record in the state folder `home`; none when there is none, or it isn't one.
+fn read_record(home: &Path) -> Option<ServerRecord> {
+    ServerRecord::parse(&std::fs::read_to_string(record_path(home)).ok()?)
 }
 
-fn port_of(record: &Map<String, Value>) -> u64 {
-    record.get("port").and_then(Value::as_u64).unwrap_or(0)
-}
-
-fn pid_of(record: &Map<String, Value>) -> Option<u32> {
-    record
-        .get("pid")
-        .and_then(Value::as_u64)
-        .and_then(|p| u32::try_from(p).ok())
-}
-
-fn ask(port: u64) -> Option<Map<String, Value>> {
+fn ask(port: u16) -> Option<ServerIdentity> {
     whoami(port, Duration::from_secs(1))
+}
+
+/// What a field of a server's says where atm shows it: `None` when it doesn't say.
+fn shown<T: std::fmt::Display>(field: Option<T>) -> String {
+    field.map_or_else(|| "None".into(), |value| value.to_string())
 }
 
 /// The record of the user's running server, or none. A stale record is removed, and so is one naming another atm
 /// folder's server.
-fn live_server(home: &Path) -> Option<Map<String, Value>> {
+fn live_server(home: &Path) -> Option<ServerRecord> {
     let record = read_record(home)?;
-    let info = ask(port_of(&record));
+    let info = ask(record.port);
     if info.is_some_and(|i| answers_for(&i, &record, home)) {
         return Some(record);
     }
@@ -246,7 +235,7 @@ impl ServerLock {
 }
 
 /// Start the server process (this binary, as `atm _serve <home> <port>`, detached) and wait for its record.
-fn start_server(home: &Path, port: u64) -> Result<Map<String, Value>> {
+fn start_server(home: &Path, port: u16) -> Result<ServerRecord> {
     let log_path = home.join(SERVER_LOG);
     let log = std::fs::OpenOptions::new()
         .create(true)
@@ -272,8 +261,8 @@ fn start_server(home: &Path, port: u64) -> Result<Map<String, Value>> {
     let deadline = Instant::now() + START_WAIT;
     while Instant::now() < deadline {
         if let Some(record) = read_record(home)
-            && pid_of(&record) == Some(child.id())
-            && ask(port_of(&record)).is_some()
+            && record.pid == child.id()
+            && ask(record.port).is_some()
         {
             return Ok(record);
         }
@@ -290,7 +279,7 @@ fn start_server(home: &Path, port: u64) -> Result<Map<String, Value>> {
 
 /// The running server's record, starting the server if none runs: (record, started). Under the server lock, so two
 /// at once start one server, and the second gets the first's.
-fn ensure_server(home: &Path, port: u64) -> Result<(Map<String, Value>, bool)> {
+fn ensure_server(home: &Path, port: u16) -> Result<(ServerRecord, bool)> {
     let _lock = ServerLock::take(home)?;
     if let Some(record) = live_server(home) {
         return Ok((record, false));
@@ -351,11 +340,8 @@ fn serve_start(cwd: &Path, port: u16, overview: bool) -> Result<(String, Service
         }
     }
     let home = state_dir();
-    let (record, started) = ensure_server(&home, u64::from(port))?;
-    let url = server_url(
-        record.get("port").unwrap_or(&Value::Null),
-        project.as_deref(),
-    );
+    let (record, started) = ensure_server(&home, port)?;
+    let url = server_url(record.port, project.as_deref());
     lines.push(format!(
         "Dashboard server {}: {url}",
         if started {
@@ -410,17 +396,10 @@ const RECORD_SLACK: Duration = Duration::from_secs(30);
 
 /// Whether a process that started at `started` is the one `record` names: the record's server, started when it says
 /// (ATM-673, audit C14: its pid alone may be a later process's)
-fn started_as_recorded(started: atm_common::Instant, record: &Map<String, Value>) -> bool {
-    // To the second: a record written elsewhere may carry fractions of one (`…:05.123Z`)
-    let at = record
-        .get("started_at")
-        .and_then(Value::as_str)
-        .and_then(|text| text.get(..19))
-        .and_then(|seconds| atm_common::Instant::parse(&format!("{seconds}Z")));
-    let Some(at) = at else {
-        return false;
-    };
-    (at - RECORD_SLACK..=at + RECORD_SLACK).contains(&started)
+fn started_as_recorded(started: atm_common::Instant, record: &ServerRecord) -> bool {
+    record
+        .started_at
+        .is_some_and(|at| (at - RECORD_SLACK..=at + RECORD_SLACK).contains(&started))
 }
 
 /// Stop a server of the user's (whose pid whoami confirmed): SIGTERM, then SIGKILL if it outlives the wait. Only a
@@ -428,10 +407,10 @@ fn started_as_recorded(started: atm_common::Instant, record: &Map<String, Value>
 /// in a folder only its owner reads); or, found by asking the ports (no record), an atm server, `atm _serve` (audit
 /// C6: anyone may answer whoami on a local port, naming any pid). Its record goes only once it is gone, and only if it
 /// is that server's: a server still running is never forgotten.
-fn stop_server(home: &Path, pid: u32, record: Option<&Map<String, Value>>) -> Result<()> {
+fn stop_server(home: &Path, pid: u32, record: Option<&ServerRecord>) -> Result<()> {
     let Some(server) = ProcessIdentity::find(pid) else {
         // Gone already
-        if read_record(home).is_some_and(|r| pid_of(&r) == Some(pid)) {
+        if read_record(home).is_some_and(|r| r.pid == pid) {
             let _ = std::fs::remove_file(record_path(home));
         }
         return Ok(());
@@ -460,7 +439,7 @@ fn stop_server(home: &Path, pid: u32, record: Option<&Map<String, Value>>) -> Re
             )));
         }
     }
-    if read_record(home).is_some_and(|r| pid_of(&r) == Some(pid)) {
+    if read_record(home).is_some_and(|r| r.pid == pid) {
         let _ = std::fs::remove_file(record_path(home));
     }
     Ok(())
@@ -468,10 +447,10 @@ fn stop_server(home: &Path, pid: u32, record: Option<&Map<String, Value>>) -> Re
 
 /// The atm servers answering on the usual ports (from `first_port`), asked all at once: a port nothing listens on can
 /// take the whole timeout to answer (Windows: ATM-482), so one after the other they would add up to seconds.
-fn servers_on(first_port: u16) -> Vec<Map<String, Value>> {
+fn servers_on(first_port: u16) -> Vec<ServerIdentity> {
     std::thread::scope(|scope| {
         let asks: Vec<_> = (first_port..first_port.saturating_add(SCAN_PORTS))
-            .map(|port| scope.spawn(move || whoami(u64::from(port), Duration::from_millis(500))))
+            .map(|port| scope.spawn(move || whoami(port, Duration::from_millis(500))))
             .collect();
         asks.into_iter()
             .filter_map(|ask| ask.join().ok().flatten())
@@ -483,13 +462,13 @@ fn servers_on(first_port: u16) -> Vec<Map<String, Value>> {
 /// overwritten. A server of another folder isn't this folder's to stop.
 fn unrecorded_servers(
     home: &Path,
-    servers: &[Map<String, Value>],
-    recorded: Option<&Value>,
-) -> Vec<Map<String, Value>> {
-    let mine = json!(home_id(home));
+    servers: &[ServerIdentity],
+    recorded: Option<u32>,
+) -> Vec<ServerIdentity> {
+    let mine = home_id(home);
     servers
         .iter()
-        .filter(|info| info.get("home") == Some(&mine) && info.get("pid") != recorded)
+        .filter(|info| info.home.as_deref() == Some(mine.as_str()) && Some(info.pid) != recorded)
         .cloned()
         .collect()
 }
@@ -497,14 +476,14 @@ fn unrecorded_servers(
 /// The servers among `servers` an older atm runs for `~/.agentic-task-manager`, after this state folder took its
 /// content (T-501): reported, never stopped. None for a state folder set with `ATM_STATE_DIR` (`legacy_folder_of`),
 /// and servers of any other folder aren't this atm's business.
-fn older_atms_servers(home: &Path, servers: &[Map<String, Value>]) -> Vec<Map<String, Value>> {
+fn older_atms_servers(home: &Path, servers: &[ServerIdentity]) -> Vec<ServerIdentity> {
     let Some(legacy) = legacy_folder_of(home) else {
         return Vec::new();
     };
-    let theirs = json!(home_id(&legacy));
+    let theirs = home_id(&legacy);
     servers
         .iter()
-        .filter(|info| info.get("home") == Some(&theirs))
+        .filter(|info| info.home.as_deref() == Some(theirs.as_str()))
         .cloned()
         .collect()
 }
@@ -515,8 +494,8 @@ fn serve_stop(home: &Path, port: u16) -> Result<ServiceReport> {
     let record = read_record(home);
     let live = record
         .as_ref()
-        .is_some_and(|r| ask(port_of(r)).is_some_and(|i| answers_for(&i, r, home)));
-    let recorded = record.as_ref().filter(|_| live).and_then(|r| r.get("pid"));
+        .is_some_and(|r| ask(r.port).is_some_and(|i| answers_for(&i, r, home)));
+    let recorded = record.as_ref().filter(|_| live).map(|r| r.pid);
     let strays = unrecorded_servers(home, &servers_on(port), recorded);
     let mut said = ServiceReport {
         lines: Vec::new(),
@@ -529,21 +508,19 @@ fn serve_stop(home: &Path, port: u16) -> Result<ServiceReport> {
         None => {}
         Some(record) if !live => {
             let _ = std::fs::remove_file(record_path(home));
-            stale = record.get("pid").cloned().unwrap_or(Value::Null);
+            stale = json!(record.pid);
             if strays.is_empty() {
                 said.lines.push(format!(
                     "Dashboard server is not running (removed a stale record for pid {}).",
-                    py_str_opt(record.get("pid"))
+                    record.pid
                 ));
             }
         }
         Some(record) => {
-            if let Some(pid) = pid_of(record) {
-                stop_server(home, pid, Some(record))?;
-                said.lines
-                    .push(format!("Dashboard server stopped (pid {pid})."));
-                stopped.push(json!({ "pid": pid, "port": record.get("port"), "recorded": true }));
-            }
+            stop_server(home, record.pid, Some(record))?;
+            said.lines
+                .push(format!("Dashboard server stopped (pid {}).", record.pid));
+            stopped.push(json!({ "pid": record.pid, "port": record.port, "recorded": true }));
         }
     }
     let failed = stop_strays(home, &strays, &mut said.lines, &mut stopped);
@@ -556,23 +533,23 @@ fn serve_stop(home: &Path, port: u16) -> Result<ServiceReport> {
 /// reported (ATM-673, audit C6), and the others are still stopped. The last refusal, if any.
 fn stop_strays(
     home: &Path,
-    strays: &[Map<String, Value>],
+    strays: &[ServerIdentity],
     lines: &mut Vec<String>,
     stopped: &mut Vec<Value>,
 ) -> Option<Error> {
     let mut failed = None;
     for info in strays {
-        let Some(pid) = pid_of(info) else { continue };
+        let pid = info.pid;
         match stop_server(home, pid, None) {
             Ok(()) => {
                 lines.push(format!(
                     "Stopped a dashboard server the record didn't name (pid {pid}, port {}).",
-                    py_str_opt(info.get("port"))
+                    shown(info.port)
                 ));
-                stopped.push(json!({ "pid": pid, "port": info.get("port"), "recorded": false }));
+                stopped.push(json!({ "pid": pid, "port": info.port, "recorded": false }));
             }
             Err(e) => {
-                eprintln!("atm: port {}: {e}", py_str_opt(info.get("port")));
+                eprintln!("atm: port {}: {e}", shown(info.port));
                 failed = Some(e);
             }
         }
@@ -588,30 +565,22 @@ fn real_path(path: &str) -> PathBuf {
 /// build of this atm's own dashboard (it was rebuilt since the server started). A newer server is left alone, so a
 /// session still on an older atm never downgrades it; so is another install of the same version (its record names
 /// another `plugin_root`), so installs don't restart the server in turn.
-fn outdated(record: &Map<String, Value>) -> bool {
+fn outdated(record: &ServerRecord) -> bool {
     let (mine, mine_build) = page_tags(PAGE);
-    let text = |key: &str| {
-        record
-            .get(key)
-            .filter(|v| !v.is_null())
-            .map(|v| py_str_opt(Some(v)))
-            .unwrap_or_default()
-    };
-    let (theirs, theirs_build) = (text("version"), text("build"));
-    let (a, b) = (parse_version(&mine), parse_version(&theirs));
+    let theirs = record.version.as_deref().unwrap_or_default();
+    let (a, b) = (parse_version(&mine), parse_version(theirs));
     if a != b {
         return a > b;
     }
-    let theirs_root = text("plugin_root");
-    if !theirs_root.is_empty() {
+    if let Some(theirs_root) = record.plugin_root.as_deref().filter(|r| !r.is_empty()) {
         let own = std::env::current_exe()
             .map(|p| p.shown())
             .unwrap_or_default();
-        if real_path(&theirs_root) != real_path(&own) {
+        if real_path(theirs_root) != real_path(&own) {
             return false;
         }
     }
-    !mine_build.is_empty() && mine_build != theirs_build
+    !mine_build.is_empty() && mine_build != record.build.as_deref().unwrap_or_default()
 }
 
 /// Restart the user's server on the same port if it runs an older dashboard than this atm's. Cheap when there is
@@ -620,7 +589,7 @@ fn outdated(record: &Map<String, Value>) -> bool {
 ///
 /// # Errors
 /// The server lock, or a server that wouldn't stop or start.
-pub fn refresh_server(home: &Path) -> Result<Option<Map<String, Value>>> {
+pub fn refresh_server(home: &Path) -> Result<Option<ServerRecord>> {
     let Some(record) = read_record(home) else {
         return Ok(None);
     };
@@ -631,39 +600,40 @@ pub fn refresh_server(home: &Path) -> Result<Option<Map<String, Value>>> {
     let Some(live) = live_server(home) else {
         return Ok(None);
     };
-    if let Some(pid) = pid_of(&live) {
-        stop_server(home, pid, Some(&live))?;
-    }
-    start_server(home, port_of(&live)).map(Some)
+    stop_server(home, live.pid, Some(&live))?;
+    start_server(home, live.port).map(Some)
+}
+
+/// A server the record doesn't name, as `atm service status --json` lists it.
+fn listed(server: &ServerIdentity) -> Value {
+    json!({"pid": server.pid, "port": server.port, "version": server.version})
 }
 
 fn serve_status(home: &Path, as_json: bool, port: u16) {
     let record = live_server(home);
     let servers = servers_on(port);
-    let strays = unrecorded_servers(home, &servers, record.as_ref().and_then(|r| r.get("pid")));
+    let strays = unrecorded_servers(home, &servers, record.as_ref().map(|r| r.pid));
     let older = older_atms_servers(home, &servers);
     if as_json {
         let mut status = Map::new();
         status.insert("running".into(), json!(record.is_some()));
-        if let Some(record) = &record {
-            status.extend(record.clone());
+        if let Some(Value::Object(fields)) = record.as_ref().map(|r| json!(r)) {
+            status.extend(fields);
         }
         status.insert(
             "url".into(),
-            record.as_ref().map_or(Value::Null, |r| {
-                json!(server_url(r.get("port").unwrap_or(&Value::Null), None))
-            }),
+            record
+                .as_ref()
+                .map_or(Value::Null, |r| json!(server_url(r.port, None))),
         );
-        let unrecorded: Vec<Value> = strays
-            .iter()
-            .map(|s| json!({"pid": s.get("pid"), "port": s.get("port"), "version": s.get("version")}))
-            .collect();
-        status.insert("unrecorded".into(), Value::Array(unrecorded));
-        let older_atms: Vec<Value> = older
-            .iter()
-            .map(|s| json!({"pid": s.get("pid"), "port": s.get("port"), "version": s.get("version")}))
-            .collect();
-        status.insert("older_atms".into(), Value::Array(older_atms));
+        status.insert(
+            "unrecorded".into(),
+            Value::Array(strays.iter().map(listed).collect()),
+        );
+        status.insert(
+            "older_atms".into(),
+            Value::Array(older.iter().map(listed).collect()),
+        );
         print_json(&Value::Object(status));
         return;
     }
@@ -673,16 +643,14 @@ fn serve_status(home: &Path, as_json: bool, port: u16) {
             let now = atm_common::Instant::real_now();
             // Up since it started: none when its record says no time, or one still to come
             let up = record
-                .get("started_at")
-                .and_then(Value::as_str)
-                .and_then(atm_common::Instant::parse)
+                .started_at
                 .and_then(|started| now.duration_since(started))
                 .unwrap_or_default();
             println!(
                 "Dashboard server running: {} (pid {}, dashboard {}, up {})",
-                server_url(record.get("port").unwrap_or(&Value::Null), None),
-                py_str_opt(record.get("pid")),
-                py_str_opt(record.get("version")),
+                server_url(record.port, None),
+                record.pid,
+                shown(record.version.as_deref()),
                 super::claim::format_duration(up)
             );
         }
@@ -690,18 +658,18 @@ fn serve_status(home: &Path, as_json: bool, port: u16) {
     for info in &strays {
         println!(
             "Also running, without a record: pid {} on port {} (dashboard {}); `atm service stop` stops it.",
-            py_str_opt(info.get("pid")),
-            py_str_opt(info.get("port")),
-            py_str_opt(info.get("version"))
+            info.pid,
+            shown(info.port),
+            shown(info.version.as_deref())
         );
     }
     for info in &older {
         println!(
             "Also running: an older atm's server, still on ~/.agentic-task-manager: pid {} on port {} (dashboard {}). \
              It shows only the projects that atm listed; upgrade it, or stop it with its own `atm service stop`.",
-            py_str_opt(info.get("pid")),
-            py_str_opt(info.get("port")),
-            py_str_opt(info.get("version"))
+            info.pid,
+            shown(info.port),
+            shown(info.version.as_deref())
         );
     }
 }
@@ -749,18 +717,16 @@ pub fn service(args: &ServiceArgs, ctx: Context, cwd: &Path) -> Result<()> {
             return Ok(());
         }
         let restarted = refresh_server(&home)?;
-        let url = restarted
-            .as_ref()
-            .map(|r| server_url(r.get("port").unwrap_or(&Value::Null), None));
+        let url = restarted.as_ref().map(|r| server_url(r.port, None));
         if ctx.json {
-            let version = restarted.as_ref().and_then(|r| r.get("version"));
+            let version = restarted.as_ref().and_then(|r| r.version.clone());
             print_json(
                 &json!({ "restarted": restarted.is_some(), "version": version, "url": url }),
             );
         } else if let (Some(record), Some(url)) = (&restarted, &url) {
             println!(
                 "Dashboard server restarted with dashboard {}: {url}",
-                py_str_opt(record.get("version"))
+                shown(record.version.as_deref())
             );
         }
         return Ok(());

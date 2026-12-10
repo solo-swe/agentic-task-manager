@@ -10,10 +10,20 @@ use serde_json::{Map, Value, json};
 use super::super::test_project::{DRY, JSON, TEXT, folder, printed};
 use super::*;
 
-/// `value` as a record or whoami answer
-fn record(value: Value) -> Map<String, Value> {
+/// `value` as a record (as the server writes one)
+fn record(value: Value) -> ServerRecord {
+    serde_json::from_value(value).expect("a record")
+}
+
+/// `value` as a whoami answer
+fn identity(value: &Value) -> ServerIdentity {
+    ServerIdentity::parse(&value.to_string()).expect("an atm server's answer")
+}
+
+/// `value` as an object
+fn object(value: Value) -> Map<String, Value> {
     match value {
-        Value::Object(record) => record,
+        Value::Object(fields) => fields,
         other => panic!("not an object: {other}"),
     }
 }
@@ -115,28 +125,25 @@ fn task_references_are_ids_keys_and_uuids() {
 #[test]
 fn the_dashboards_address_is_the_projects_page_or_the_overview() {
     assert_eq!(
-        server_url(&json!(7777), Some("abcd")),
+        server_url(7777, Some("abcd")),
         "http://localhost:7777/projects/abcd"
     );
-    assert_eq!(server_url(&json!(7778), None), "http://localhost:7778/");
+    assert_eq!(server_url(7778, None), "http://localhost:7778/");
 }
 
-/// The server's record in the state folder: none when it is missing, isn't JSON, or isn't an object; its port and pid
-/// read as numbers, 0 and none when they aren't
+/// The server's record in the state folder: none when it is missing or isn't one (not JSON, not an object, no pid
+/// and port that are numbers; `ServerRecord`'s own tests have the rest)
 #[test]
 fn the_record_is_read_from_the_state_folder() {
     let dir = TestDir::new();
     assert_eq!(read_record(dir.path()), None);
-    for unreadable in ["not json", "[1, 2]", "7"] {
+    for unreadable in ["not json", "[1, 2]", "7", r#"{"pid": "42", "port": -1}"#] {
         dir.with_file(SERVER_RECORD, unreadable);
         assert_eq!(read_record(dir.path()), None, "{unreadable}");
     }
     dir.with_file(SERVER_RECORD, r#"{"pid": 42, "port": 7777}"#);
     let read = read_record(dir.path()).expect("a record");
-    assert_eq!((pid_of(&read), port_of(&read)), (Some(42), 7777));
-    let odd = record(json!({"pid": "42", "port": -1}));
-    assert_eq!((pid_of(&odd), port_of(&odd)), (None, 0));
-    assert_eq!(pid_of(&record(json!({"pid": u64::MAX}))), None);
+    assert_eq!((read.pid, read.port), (42, 7777));
 }
 
 /// T-501: a server answering on the record's port is the recorded one only with its pid and this state folder's ID
@@ -145,11 +152,22 @@ fn a_server_answers_for_the_record_with_its_pid_and_this_folder() {
     let dir = TestDir::new();
     let mine = json!(home_id(dir.path()));
     let recorded = record(json!({"pid": 42, "port": 7777}));
-    let answers = |info: Value| answers_for(&record(info), &recorded, dir.path());
+    let answers = |mut info: Value| {
+        info["atm"] = json!(true);
+        answers_for(&identity(&info), &recorded, dir.path())
+    };
     assert!(answers(json!({"pid": 42, "home": mine})));
     assert!(!answers(json!({"pid": 43, "home": mine})));
     assert!(!answers(json!({"pid": 42, "home": "another"})));
     assert!(!answers(json!({"pid": 42})));
+}
+
+/// What a field of a server's says where atm shows it, `None` when it says nothing
+#[test]
+fn a_servers_field_is_shown_or_none() {
+    assert_eq!(shown(Some(7777)), "7777");
+    assert_eq!(shown(Some("0.60.0")), "0.60.0");
+    assert_eq!(shown(None::<u16>), "None");
 }
 
 /// ATM-673, audit C14: a process is the recorded server only if it started within half a minute of the record's time
@@ -158,7 +176,7 @@ fn a_server_answers_for_the_record_with_its_pid_and_this_folder() {
 fn a_process_is_the_recorded_server_only_if_it_started_when_the_record_says() {
     let at = atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap();
     let started = |offset: i64| atm_common::Instant::from_unix_seconds(at.unix_seconds() + offset);
-    let recorded = record(json!({"started_at": "2026-05-01T08:00:00.123Z"}));
+    let recorded = record(json!({"pid": 1, "port": 1, "started_at": "2026-05-01T08:00:00.123Z"}));
     let slack = i64::try_from(RECORD_SLACK.as_secs()).unwrap();
     for (offset, same) in [
         (0, true),
@@ -174,9 +192,9 @@ fn a_process_is_the_recorded_server_only_if_it_started_when_the_record_says() {
         );
     }
     for unreadable in [
-        json!({}),
-        json!({"started_at": "soon"}),
-        json!({"started_at": 7}),
+        json!({"pid": 1, "port": 1}),
+        json!({"pid": 1, "port": 1, "started_at": "soon"}),
+        json!({"pid": 1, "port": 1, "started_at": 7}),
     ] {
         assert!(
             !started_as_recorded(started(0), &record(unreadable.clone())),
@@ -191,20 +209,13 @@ fn unrecorded_servers_are_this_folders_but_the_recorded_one() {
     let dir = TestDir::new();
     let mine = json!(home_id(dir.path()));
     let servers = [
-        record(json!({"pid": 1, "home": mine})),
-        record(json!({"pid": 2, "home": mine})),
-        record(json!({"pid": 3, "home": "another"})),
+        identity(&json!({"atm": true, "pid": 1, "home": mine})),
+        identity(&json!({"atm": true, "pid": 2, "home": mine})),
+        identity(&json!({"atm": true, "pid": 3, "home": "another"})),
     ];
-    let pids =
-        |found: Vec<Map<String, Value>>| found.iter().map(|s| s["pid"].clone()).collect::<Vec<_>>();
-    assert_eq!(
-        pids(unrecorded_servers(dir.path(), &servers, Some(&json!(1)))),
-        [json!(2)]
-    );
-    assert_eq!(
-        pids(unrecorded_servers(dir.path(), &servers, None)),
-        [json!(1), json!(2)]
-    );
+    let pids = |found: Vec<ServerIdentity>| found.iter().map(|s| s.pid).collect::<Vec<_>>();
+    assert_eq!(pids(unrecorded_servers(dir.path(), &servers, Some(1))), [2]);
+    assert_eq!(pids(unrecorded_servers(dir.path(), &servers, None)), [1, 2]);
     // A state folder of its own is no older atm's successor (T-501): no older atm's servers are its to report
     assert_eq!(older_atms_servers(dir.path(), &servers), Vec::new());
 }
@@ -216,10 +227,8 @@ fn a_server_is_outdated_only_when_this_atm_has_a_newer_dashboard() {
     let (version, build) = page_tags(PAGE);
     let own = std::env::current_exe().unwrap().shown();
     let of = |version: &str, build: &str, root: Option<&str>| {
-        let mut r = record(json!({"version": version, "build": build}));
-        if let Some(root) = root {
-            r.insert("plugin_root".into(), json!(root));
-        }
+        let mut r = record(json!({"pid": 1, "port": 1, "version": version, "build": build}));
+        r.plugin_root = root.map(String::from);
         outdated(&r)
     };
     assert!(of("0.0.1", &build, None), "an older version");
@@ -265,7 +274,7 @@ fn refreshing_a_server_not_running_or_not_outdated_does_nothing() {
 fn a_service_report_is_its_lines_or_its_json() {
     let said = ServiceReport {
         lines: vec!["one".into(), "two".into()],
-        json: record(json!({"url": "http://localhost:7777/"})),
+        json: object(json!({"url": "http://localhost:7777/"})),
     };
     said.print(false);
     assert_eq!(printed(), "one\ntwo\n");
