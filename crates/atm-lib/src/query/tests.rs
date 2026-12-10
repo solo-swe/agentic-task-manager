@@ -319,7 +319,7 @@ fn deps_of_a_task_in_both_files_are_its_working_copys() {
             {"id": "T-8", "status": "done", "dependencies": ["T-1"]}
         ]),
     );
-    let deps = task_dependencies(&p, "T-1").unwrap();
+    let deps = json!(task_dependencies(&p, "T-1").unwrap());
     assert_eq!(deps["waits_for"], json!([]));
     assert_eq!(
         deps["waited_on_by"],
@@ -586,7 +586,7 @@ fn deps_say_what_a_task_waits_for_and_what_waits_for_it_archived_ones_too() {
         ]),
     );
     assert_eq!(
-        task_dependencies(&p, "T-2").unwrap(),
+        json!(task_dependencies(&p, "T-2").unwrap()),
         json!({
             "id": "T-2",
             "waits_for": [
@@ -599,10 +599,7 @@ fn deps_say_what_a_task_waits_for_and_what_waits_for_it_archived_ones_too() {
             ]
         })
     );
-    assert_eq!(
-        task_dependencies(&p, "T-1").unwrap()["waits_for"],
-        json!([])
-    );
+    assert_eq!(task_dependencies(&p, "T-1").unwrap().waits_for, []);
     assert_eq!(
         task_dependencies(&p, "T-7").unwrap_err(),
         Error::NotFound("no task T-7".into())

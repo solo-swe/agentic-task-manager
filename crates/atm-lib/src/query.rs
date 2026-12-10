@@ -6,7 +6,8 @@ use std::collections::HashSet;
 use atm_common::py::repr_str;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::{Claim, Error, Kind, Result, Sprint, Task, Vocabulary};
-use serde_json::{Map, Value, json};
+use serde::Serialize;
+use serde_json::{Map, Value};
 
 use crate::foreign::{ForeignTask, ForeignTasks};
 use crate::project::Project;
@@ -469,13 +470,50 @@ pub fn list_claims(project: &Project) -> Vec<Claim> {
     listed
 }
 
-/// `atm task deps`: what a task waits for, and what waits for it, archived tasks included (T-358):
-/// `{id, waits_for: [{id, status, name}], waited_on_by: [...]}`. An archived task's status says so (`done, archived`);
-/// an unknown dependency is `missing`; a task in both files is the `tasks.json` one.
+/// What `atm task deps` shows of a task: what it waits for, and what waits for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskDependencies {
+    /// The task, as it was asked for.
+    pub id: String,
+    /// Its dependencies, in its order.
+    pub waits_for: Vec<LinkedTask>,
+    /// The tasks that depend on it: the working ones, then the archived ones.
+    pub waited_on_by: Vec<LinkedTask>,
+}
+
+/// A task on either side of a dependency, as `atm task deps` shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LinkedTask {
+    /// Its ID as written (a dependency) or its own (a dependent; none when it has none); another project's task by
+    /// its key there.
+    pub id: Option<String>,
+    /// Its status (`…, archived` for an archived task; `missing` when it can't be found).
+    pub status: Option<String>,
+    /// Its name ("" when it has none, or can't be found).
+    pub name: String,
+    /// The `<project id>:<UUID>` written, for another project's task only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+}
+
+impl LinkedTask {
+    fn of(id: Option<&str>, status: Option<String>, task: Option<&Task>) -> Self {
+        Self {
+            id: id.map(String::from),
+            status,
+            name: task.and_then(Task::name).unwrap_or_default().to_string(),
+            reference: None,
+        }
+    }
+}
+
+/// `atm task deps`: what a task waits for, and what waits for it, archived tasks included (T-358). An archived task's
+/// status says so (`done, archived`); an unknown dependency is `missing`; a task in both files is the `tasks.json`
+/// one.
 ///
 /// # Errors
 /// `NotFound` when the task is neither a working nor an archived one; task data that can't be read.
-pub fn task_dependencies(project: &Project, task_id: &str) -> Result<Value> {
+pub fn task_dependencies(project: &Project, task_id: &str) -> Result<TaskDependencies> {
     let store = project.store();
     let task = match store.get_task(task_id)?.filter(|t| !t.is_empty()) {
         Some(task) => task,
@@ -486,8 +524,8 @@ pub fn task_dependencies(project: &Project, task_id: &str) -> Result<Value> {
     let tasks = store.list_tasks()?;
     // The last task with an ID, as a dict of them by ID has it
     let live = |id: &str| tasks.iter().rev().find(|t| id_of(t) == Some(id)).copied();
-    let name = |t: &Task| t.name().unwrap_or_default().to_string();
-    let archived_status = |t: &Task| format!("{}, archived", t.status().unwrap_or("None"));
+    let archived_status = |t: &Task| Some(format!("{}, archived", t.status().unwrap_or("None")));
+    let status = |t: &Task| t.status().map(String::from);
     let mut waits_for = Vec::new();
     // Another project's task (`<project id>:<UUID>`, ADR-007 §7), as the task's view shows it: by its key, with its
     // status there; `missing` only when its project isn't registered or hasn't it (ATM-861)
@@ -498,36 +536,43 @@ pub fn task_dependencies(project: &Project, task_id: &str) -> Result<Value> {
             continue;
         }
         let entry = match live(d).filter(|t| !t.is_empty()) {
-            Some(t) => {
-                json!({"id": d, "status": t.status(), "name": name(t)})
-            }
+            Some(t) => LinkedTask::of(Some(d), status(t), Some(t)),
             None => match store.get_archived_task(d)?.filter(|t| !t.is_empty()) {
-                Some(t) => json!({"id": d, "status": archived_status(t), "name": name(t)}),
-                None => json!({"id": d, "status": "missing", "name": ""}),
+                Some(t) => LinkedTask::of(Some(d), archived_status(t), Some(t)),
+                None => LinkedTask::of(Some(d), Some("missing".into()), None),
             },
         };
         waits_for.push(entry);
     }
     let depends_on_it = |t: &Task| t.dependencies().any(|d| d == task_id);
-    let mut waited_on_by: Vec<Value> = tasks
+    let mut waited_on_by: Vec<LinkedTask> = tasks
         .iter()
         .filter(|t| depends_on_it(t))
-        .map(|t| json!({"id": t.id(), "status": t.status(), "name": name(t)}))
+        .map(|t| LinkedTask::of(t.id(), status(t), Some(t)))
         .collect();
     for t in store.list_archived()? {
         if id_of(t).is_none_or(|id| live(id).is_none()) && depends_on_it(t) {
-            waited_on_by.push(json!({"id": t.id(), "status": archived_status(t), "name": name(t)}));
+            waited_on_by.push(LinkedTask::of(t.id(), archived_status(t), Some(t)));
         }
     }
-    Ok(json!({"id": task_id, "waits_for": waits_for, "waited_on_by": waited_on_by}))
+    Ok(TaskDependencies {
+        id: task_id.to_string(),
+        waits_for,
+        waited_on_by,
+    })
 }
 
-/// One `waits_for` entry for another project's task, from its [`crate::foreign::Lookup::view`]: `id` its key there
-/// (the reference itself when it has none, or can't be found), `status` as that project has it (`…, archived` for an
-/// archived one; `missing` when it can't be found), `name`, and `reference`, the `<project id>:<UUID>` written.
-pub(crate) fn foreign_dependency(reference: &str, view: &ForeignTask) -> Value {
+/// One `waits_for` entry for another project's task, from its [`crate::foreign::Lookup::view`]: by its key there (the
+/// reference itself when it has none, or can't be found), with its status there (`…, archived` for an archived one;
+/// `missing` when it can't be found) and the reference written.
+pub(crate) fn foreign_dependency(reference: &str, view: &ForeignTask) -> LinkedTask {
     let Some((_, facts)) = view.found() else {
-        return json!({"id": reference, "status": "missing", "name": "", "reference": reference});
+        return LinkedTask {
+            id: Some(reference.to_string()),
+            status: Some("missing".into()),
+            name: String::new(),
+            reference: Some(reference.to_string()),
+        };
     };
     let id = facts
         .key
@@ -539,12 +584,12 @@ pub(crate) fn foreign_dependency(reference: &str, view: &ForeignTask) -> Value {
     } else {
         status.to_string()
     };
-    json!({
-        "id": id,
-        "status": status,
-        "name": facts.name,
-        "reference": reference,
-    })
+    LinkedTask {
+        id: Some(id.to_string()),
+        status: Some(status),
+        name: facts.name.clone(),
+        reference: Some(reference.to_string()),
+    }
 }
 
 #[cfg(test)]

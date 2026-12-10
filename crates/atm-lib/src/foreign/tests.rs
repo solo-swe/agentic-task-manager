@@ -257,7 +257,7 @@ fn task_deps_shows_another_projects_task_by_its_key_and_status() {
     let scene = Scene::new("deps");
     let reference = scene.reference();
     let waits_for =
-        |a: &Project| crate::query::task_dependencies(a, POST).unwrap()["waits_for"][0].clone();
+        |a: &Project| json!(crate::query::task_dependencies(a, POST).unwrap().waits_for[0]);
     // Registered, in progress there: its key, status and name, and the reference written
     let a = scene.a();
     assert_eq!(
@@ -286,7 +286,10 @@ fn task_deps_shows_another_projects_task_by_its_key_and_status() {
     let other = format!("{}:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8c99", scene.id);
     let mut lookup = Lookup::default();
     assert_eq!(
-        crate::query::foreign_dependency(&other, &lookup.view(&other)),
+        json!(crate::query::foreign_dependency(
+            &other,
+            &lookup.view(&other)
+        )),
         json!({"id": other, "status": "missing", "name": "", "reference": other})
     );
     // Not registered, then registered but its folder gone

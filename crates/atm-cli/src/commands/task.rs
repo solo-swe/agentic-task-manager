@@ -186,15 +186,16 @@ fn delete(
 fn deps(task_id: &str, ctx: Context, cwd: &Path) -> Result<()> {
     let deps = task_dependencies(&Project::open(cwd)?, task_id)?;
     if ctx.json {
-        print_json(&deps);
+        print_json(&json!(deps));
         return Ok(());
     }
-    let line = |key: &str| {
-        let items: Vec<String> = deps[key]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|i| format!("{} ({})", py_str(&i["id"]), py_str(&i["status"])))
+    let line = |tasks: &[atm_lib::query::LinkedTask]| {
+        let items: Vec<String> = tasks
+            .iter()
+            .map(|t| {
+                let text = |s: &Option<String>| s.clone().unwrap_or_else(|| "None".into());
+                format!("{} ({})", text(&t.id), text(&t.status))
+            })
             .collect();
         if items.is_empty() {
             "nothing".to_string()
@@ -202,10 +203,13 @@ fn deps(task_id: &str, ctx: Context, cwd: &Path) -> Result<()> {
             items.join(", ")
         }
     };
-    super::say(cwd, &format!("{task_id} waits for: {}", line("waits_for")));
     super::say(
         cwd,
-        &format!("{task_id} is waited on by: {}", line("waited_on_by")),
+        &format!("{task_id} waits for: {}", line(&deps.waits_for)),
+    );
+    super::say(
+        cwd,
+        &format!("{task_id} is waited on by: {}", line(&deps.waited_on_by)),
     );
     Ok(())
 }
