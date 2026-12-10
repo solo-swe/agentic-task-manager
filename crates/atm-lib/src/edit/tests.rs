@@ -47,7 +47,7 @@ fn project_with_archive(tasks: Value, archive: Value, meta: Value) -> Project {
 }
 
 fn document(p: &Project) -> Value {
-    p.store().record().unwrap().to_value()
+    serde_json::to_value(p.store().record().unwrap()).unwrap()
 }
 
 fn feature(extra: Value) -> NewTask {
@@ -725,7 +725,7 @@ fn ids_follow_the_pattern_and_never_go_behind_the_highest() {
     let added = add_new_tasks(&mut p, &[entry(json!({"name": "a", "type": "feature"}))]).unwrap();
     assert_eq!(ids(&added), ["T-012"]);
     assert_eq!(
-        p.store().record().unwrap().to_value()["meta"]["next_id"],
+        serde_json::to_value(p.store().record().unwrap()).unwrap()["meta"]["next_id"],
         json!(13)
     );
 }
@@ -803,7 +803,7 @@ fn in_a_keys_file_new_tasks_get_a_uuid_the_next_number_and_references_by_key() {
     );
     assert_eq!(json!(added.tasks[1])["related"], json!([existing]));
     assert_eq!(
-        p.store().record().unwrap().to_value()["meta"]["next_number"],
+        serde_json::to_value(p.store().record().unwrap()).unwrap()["meta"]["next_number"],
         json!(7)
     );
 
@@ -872,7 +872,10 @@ fn a_bad_entry_refuses_the_whole_file() {
         .unwrap_err();
         assert!(err.to_string().contains(message), "{err} / {message}");
         assert_eq!(err.code(), 2);
-        assert_eq!(p.store().record().unwrap().to_value()["tasks"], json!([]));
+        assert_eq!(
+            serde_json::to_value(p.store().record().unwrap()).unwrap()["tasks"],
+            json!([])
+        );
     }
 }
 
@@ -951,7 +954,7 @@ fn an_edit_says_what_changed_and_writes_nothing_when_it_fails() {
         "these dependencies would make a cycle: T-1 -> T-2 -> T-1"
     );
     assert_eq!(
-        p.store().record().unwrap().to_value()["tasks"][0]["name"],
+        serde_json::to_value(p.store().record().unwrap()).unwrap()["tasks"][0]["name"],
         json!("A")
     );
     for (edit, message) in [

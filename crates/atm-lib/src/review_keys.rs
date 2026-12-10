@@ -9,7 +9,6 @@ use atm_common::keys::{self, MatchKind};
 use atm_common::{Result, TASK_DIR, Task};
 use atm_review::{ReviewHeader, ReviewStore, RoundKind};
 use atm_vcs::Vcs;
-use serde_json::Value;
 
 use crate::project::Project;
 
@@ -91,8 +90,8 @@ fn holder_then(
         let commit = atm_vcs::Rev::object_id(commit).ok()?;
         let (_, blob) = vcs.blob_in(&commit, &tasks)?;
         let blob = atm_vcs::Rev::object_id(&blob).ok()?;
-        let stored: Value = serde_json::from_slice(&vcs.blob_bytes(&blob).ok()?).ok()?;
-        let record = atm_common::ProjectRecord::from_value(stored)?;
+        let record: atm_common::ProjectRecord =
+            serde_json::from_slice(&vcs.blob_bytes(&blob).ok()?).ok()?;
         let found = keys::resolve::<Task>(&record, &[], key).ok()?;
         found.task.id().map(str::to_string)
     })

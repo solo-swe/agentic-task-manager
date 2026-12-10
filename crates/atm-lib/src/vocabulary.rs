@@ -2,10 +2,10 @@
 //! the rest, each list as atm uses it, so the dashboard never parses `meta` again. A tolerant read has left out what
 //! doesn't work already, and says so in its problems.
 
-use atm_common::Component;
-use atm_common::vocabulary::{Status, Term, Vocabulary, workflow_of};
+use atm_common::project_info::Workflow;
+use atm_common::vocabulary::{Status, Term, Vocabulary};
+use atm_common::{Component, ProjectInfo};
 use serde::Serialize;
-use serde_json::{Map, Value};
 
 /// A label a task may carry: `meta.labels`' entry, its text its ID when it has none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -46,42 +46,35 @@ pub struct VocabularyView {
     /// In order; one without an ID is left out.
     pub components: Vec<ComponentTerm>,
     /// The project's workflow with its defaults filled in; none without one (or with one atm refuses).
-    pub workflow: Option<Map<String, Value>>,
+    pub workflow: Option<Workflow>,
     /// The project's review mode.
     pub review: String,
     pub phases: Vec<NamedPhase>,
 }
 
-/// The project's vocabulary `vocab`, with what only `meta` holds (its labels, workflow and phases).
+/// The project's vocabulary `vocab`, with what only its settings hold (its labels, workflow and phases).
 #[must_use]
-pub fn served(vocab: &Vocabulary, meta: &Map<String, Value>) -> VocabularyView {
+pub fn served(vocab: &Vocabulary, info: &ProjectInfo) -> VocabularyView {
     VocabularyView {
         statuses: vocab.statuses.clone(),
         types: vocab.types.clone(),
         priorities: vocab.priorities.clone(),
         default_priority: vocab.default_priority.clone(),
-        labels: labels(meta),
+        labels: labels(info),
         components: components(&vocab.components),
-        workflow: workflow_of(meta).ok().flatten(),
+        workflow: info.workflow().ok().flatten(),
         review: vocab.review.clone(),
-        phases: phases(meta),
+        phases: phases(info),
     }
 }
 
 /// The phases' names (`meta.phases`, `{id, name}` with a number and a text), from before phases were sprints.
-fn phases(meta: &Map<String, Value>) -> Vec<NamedPhase> {
-    meta.get("phases")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
+fn phases(info: &ProjectInfo) -> Vec<NamedPhase> {
+    info.phases()
         .filter_map(|p| {
-            let id = p.get("id").and_then(Value::as_i64)?;
-            let name = p
-                .get("name")
-                .and_then(Value::as_str)
-                .filter(|n| !n.is_empty())?;
+            let name = p.name().filter(|n| !n.is_empty())?;
             Some(NamedPhase {
-                id,
+                id: p.id()?,
                 name: name.to_string(),
             })
         })
@@ -89,21 +82,11 @@ fn phases(meta: &Map<String, Value>) -> Vec<NamedPhase> {
 }
 
 /// `meta.labels`: an entry is the label's ID, or `{id, label?}`; one without an ID is left out.
-fn labels(meta: &Map<String, Value>) -> Vec<LabelTerm> {
-    meta.get("labels")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
+fn labels(info: &ProjectInfo) -> Vec<LabelTerm> {
+    info.labels()
         .filter_map(|entry| {
-            let id = entry
-                .as_str()
-                .or_else(|| entry.get("id").and_then(Value::as_str))
-                .filter(|id| !id.is_empty())?;
-            let label = entry
-                .get("label")
-                .and_then(Value::as_str)
-                .filter(|l| !l.is_empty())
-                .unwrap_or(id);
+            let id = entry.id().filter(|id| !id.is_empty())?;
+            let label = entry.label().filter(|l| !l.is_empty()).unwrap_or(id);
             Some(LabelTerm {
                 id: id.to_string(),
                 label: label.to_string(),

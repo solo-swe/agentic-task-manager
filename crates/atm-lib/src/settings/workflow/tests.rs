@@ -1,5 +1,6 @@
 //! The workflow: none until set, its type and what is given set, the rest kept, the trailer rule set or removed.
 
+use atm_common::project_info::WorkflowType;
 use serde_json::json;
 
 use super::super::test_support::{meta, project_with};
@@ -10,8 +11,12 @@ fn a_project_has_no_workflow_until_one_is_set_with_its_defaults() {
     let mut p = project_with(&json!([]), &json!([]), &json!({}));
     assert_eq!(get_workflow(&p).unwrap(), None);
     let set = set_workflow(&mut p, Some("direct"), &WorkflowChange::default()).unwrap();
-    assert_eq!(set["type"], "direct");
-    assert_eq!(get_workflow(&p).unwrap().unwrap()["type"], "direct");
+    assert_eq!(set.kind(), Some(WorkflowType::Direct));
+    assert_eq!(
+        json!(get_workflow(&p).unwrap()),
+        json!({"verify": true, "max_rounds": 3, "commit_template": "feat({id}): {name}", "type": "direct"}),
+        "with its defaults"
+    );
     assert_eq!(
         meta(&p)["workflow"],
         json!({"type": "direct"}),
@@ -87,4 +92,41 @@ fn a_workflow_needs_a_type_atm_knows() {
         );
     }
     assert_eq!(meta(&p).get("workflow"), None);
+}
+
+#[test]
+fn rounds_that_arent_a_positive_whole_number_are_refused_and_nothing_written() {
+    let mut p = project_with(&json!([]), &json!([]), &json!({}));
+    for rounds in [-1, 0] {
+        let change = WorkflowChange {
+            max_rounds: Some(rounds),
+            ..WorkflowChange::default()
+        };
+        assert_eq!(
+            set_workflow(&mut p, Some("direct"), &change)
+                .unwrap_err()
+                .to_string(),
+            "meta.workflow.max_rounds must be a positive whole number",
+            "{rounds}"
+        );
+    }
+    assert_eq!(meta(&p).get("workflow"), None);
+}
+
+#[test]
+fn what_atm_doesnt_know_in_the_workflow_is_kept() {
+    let mut p = project_with(
+        &json!([]),
+        &json!([]),
+        &json!({"workflow": {"type": "direct", "own": 1, "verify": true}}),
+    );
+    let change = WorkflowChange {
+        verify: Some(false),
+        ..WorkflowChange::default()
+    };
+    set_workflow(&mut p, Some("pull-request"), &change).unwrap();
+    assert_eq!(
+        serde_json::to_string(&meta(&p)["workflow"]).unwrap(),
+        r#"{"type":"pull-request","own":1,"verify":false}"#
+    );
 }

@@ -77,7 +77,7 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<Unarchiv
         archive
             .tasks_mut()
             .retain(|t| !t.id().is_some_and(|id| ids.iter().any(|i| i == id)));
-        let left = archive.tasks().len();
+        let left = archive.tasks().len() as u64;
         work.record.set_archived_count(left);
         *work.archive()? = archive;
         Ok(again)

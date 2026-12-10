@@ -1,7 +1,7 @@
 //! Each step of a task's life as it is written on the task: the fields it sets and takes away, in the file's order,
 //! and nothing for a step with nothing to record.
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::coordination::WaitingEntry;
 use crate::task::{CodeReviewLink, MAX_NOTE, Question};
@@ -282,7 +282,7 @@ fn a_change_records_when_and_by_whom_when_someone_is_named() {
 
 #[test]
 fn back_to_todo_clears_the_attempt_and_keeps_the_commit_when_asked() {
-    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let vocab = Vocabulary::default();
     let (start, now) = ("2026-01-01T00:00:00Z", "2026-01-01T01:00:00Z");
     let mut t = task(
         json!({"id": "T-1", "status": "in_progress", "started_at": start, "started_by": "a", "commit": "abc"}),
@@ -304,7 +304,7 @@ fn back_to_todo_clears_the_attempt_and_keeps_the_commit_when_asked() {
 
 #[test]
 fn back_to_todo_ends_the_attempt_where_its_work_stopped() {
-    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let vocab = Vocabulary::default();
     for (status, stopped) in [
         ("done", "completed_at"),
         ("skipped", "skipped_at"),
@@ -321,11 +321,10 @@ fn back_to_todo_ends_the_attempt_where_its_work_stopped() {
         );
     }
     // A project's own first to-do status
-    let own = Vocabulary::of_meta(
-        json!({"statuses": [
+    let own = Vocabulary::of_info(
+        &serde_json::from_value(json!({"statuses": [
             {"id": "backlog", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "shipped", "kind": "done"}
-        ]})
-        .as_object()
+        ]}))
         .unwrap(),
     )
     .unwrap();
@@ -371,7 +370,7 @@ fn a_history_that_isnt_a_list_starts_again_and_one_with_junk_loses_it() {
 /// A time of the wrong type is no time: a block, a review round or an attempt from it isn't recorded
 #[test]
 fn a_stretch_whose_start_isnt_a_time_isnt_recorded() {
-    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let vocab = Vocabulary::default();
     let mut t = task(json!({
         "status": "in_progress", "started_at": "soon", "blocked_at": 5, "review_requested_at": "x"
     }));
@@ -387,7 +386,7 @@ fn a_stretch_whose_start_isnt_a_time_isnt_recorded() {
 
 #[test]
 fn back_to_todo_removes_the_attempts_fields_of_the_wrong_type_too() {
-    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let vocab = Vocabulary::default();
     let mut t = task(
         json!({"id": "T-1", "status": "blocked", "questions": "Q", "agent": 7, "resolution": []}),
     );

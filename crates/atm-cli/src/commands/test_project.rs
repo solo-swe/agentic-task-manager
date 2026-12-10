@@ -82,16 +82,15 @@ pub fn nowhere() -> WorkingFolder<'static> {
     WorkingFolder::new(Path::new(NOWHERE))
 }
 
-/// The project's settings now, as stored (`meta`).
-pub fn stored_meta(folder: &mut WorkingFolder) -> Value {
-    folder
+/// The project's settings now, as the task file has them (`meta`).
+pub fn meta_now(folder: &mut WorkingFolder) -> Value {
+    let record = folder
         .project()
         .expect("a project")
         .store()
         .record()
-        .expect("a task file")
-        .to_value()["meta"]
-        .clone()
+        .expect("a task file");
+    serde_json::to_value(record.info()).expect("settings are JSON")
 }
 
 fn tasks(list: Value) -> Vec<Task> {
@@ -142,7 +141,9 @@ fn in_memory<'a>(path: &'a Path, runtime: &MemoryRuntime) -> WorkingFolder<'a> {
 
 /// The tasks the project's task file holds now, as stored.
 pub fn stored_tasks(project: &Project) -> Value {
-    project.store().record().expect("a task file").to_value()["tasks"].clone()
+    serde_json::to_value(project.store().record().expect("a task file")).expect("a record is JSON")
+        ["tasks"]
+        .clone()
 }
 
 /// The archived tasks, as stored.

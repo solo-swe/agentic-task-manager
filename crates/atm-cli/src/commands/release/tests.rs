@@ -4,13 +4,13 @@
 use serde_json::{Value, json};
 
 use super::super::test_project::{
-    DRY, JSON, TEXT, folder as in_memory, nowhere, printed, printed_json, stored_meta, stored_tasks,
+    DRY, JSON, TEXT, folder as in_memory, meta_now, nowhere, printed, printed_json, stored_tasks,
 };
 use super::{ReleaseCommand, run, version_key};
 use crate::commands::WorkingFolder;
 
 fn releases(folder: &mut WorkingFolder) -> Value {
-    stored_meta(folder)["releases"].clone()
+    meta_now(folder)["releases"].clone()
 }
 
 /// `atm release edit`'s options.

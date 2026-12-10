@@ -5,7 +5,6 @@ use std::path::{Component, Path, PathBuf};
 use atm_common::Result;
 use atm_db::jsongit::logo::{Logo, find_logo, logo_file, normalize};
 use atm_db::working::ChangeData;
-use serde_json::Value;
 
 use crate::project::Project;
 
@@ -14,14 +13,14 @@ fn root_of(project: &Project) -> Option<PathBuf> {
     project.store().working_copy().map(Path::to_path_buf)
 }
 
-/// `atm project logo`: the logo the project has (set or found), and what `meta.logo` says.
+/// `atm project logo`: the logo the project has (set or found), and the path `meta.logo` names, if it names one.
 ///
 /// # Errors
 /// A task file that can't be read.
-pub fn get_logo(project: &Project) -> Result<(Option<Logo>, Value)> {
+pub fn get_logo(project: &Project) -> Result<(Option<Logo>, Option<String>)> {
     let named = project.store().record()?.logo();
     let found = root_of(project).and_then(|root| find_logo(&root, named));
-    Ok((found, named.cloned().unwrap_or(Value::Null)))
+    Ok((found, named.map(String::from)))
 }
 
 /// `path` relative to `base`, as Python's `relpath` gives it (both absolute; no links read).

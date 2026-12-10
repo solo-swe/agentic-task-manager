@@ -40,7 +40,7 @@ fn after_change(
     waits_in: Option<&str>,
 ) -> Map<String, Value> {
     let task: Task = serde_json::from_value(json!({"id": "T-1", "status": status})).unwrap();
-    let record = ProjectRecord::from_value(json!({"tasks": [task]})).unwrap();
+    let record = serde_json::from_value::<ProjectRecord>(json!({"tasks": [task]})).unwrap();
     let mut store = coordination(stored);
     let waits_in = waits_in.map(|worktree| WaitingCopy {
         worktree: Some(worktree.into()),
@@ -81,7 +81,7 @@ fn a_start_claims_the_task_here_and_it_is_no_longer_done_or_waiting_anywhere() {
     let claim = record_start(
         &mut store,
         &here(),
-        &ProjectRecord::from_value(json!({"tasks": [{"id": "T-1"}]})).unwrap(),
+        &serde_json::from_value::<ProjectRecord>(json!({"tasks": [{"id": "T-1"}]})).unwrap(),
         "T-1",
         Some("claude:a"),
         NOW,

@@ -54,8 +54,7 @@ pub fn kind_rank(kind: Option<Kind>) -> u8 {
 fn merge_vocabulary(ours: &Value, theirs: &Value) -> Vocabulary {
     Vocabulary::of_stored(ours)
         .or_else(|_| Vocabulary::of_stored(theirs))
-        .or_else(|_| Vocabulary::of_meta(&Map::new()))
-        .expect("the default vocabularies are valid")
+        .unwrap_or_default()
 }
 
 /// Three-way merge of one value (`None`: the key is missing): the value, and whether it conflicts (ours is kept).

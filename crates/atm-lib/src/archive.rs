@@ -16,7 +16,7 @@ use std::collections::HashSet;
 
 use atm_common::archive::archivable_by;
 use atm_common::keys::{keys_format, next_task_number};
-use atm_common::{Error, Instant, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{Error, Instant, ProjectInfo, ProjectRecord, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
 use serde::Serialize;
 
@@ -159,7 +159,7 @@ fn write_archive(
     }
     archive.set_archived_at(now);
     archive.tasks_mut().extend(moving);
-    let count = archive.tasks().len();
+    let count = archive.tasks().len() as u64;
     work.tasks().retain(|t| !ids.contains(&id_of(t)));
     work.record.set_archived_count(count);
     *work.archive()? = archive;
@@ -179,7 +179,7 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
         // Nothing changes: worked out on copies of what the store reads
         let store = project.store();
         let archived: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
-        let mut archive = ProjectRecord::of(serde_json::Map::new(), archived);
+        let mut archive = ProjectRecord::of(ProjectInfo::default(), archived);
         let (moving, dropped, kept) =
             plan_archive(store.record()?, &mut archive, request, before, now)?;
         return Ok(ArchiveReport {

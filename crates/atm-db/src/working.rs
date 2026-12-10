@@ -189,9 +189,12 @@ impl ChangeData {
         let archive = if let Some(archive) = self.archive.take() {
             archive
         } else {
-            let archive = ProjectRecord::from_value((self.load_archive)()?).ok_or_else(|| {
-                Error::failed("the archive is not valid (expected an object with a 'tasks' list)")
-            })?;
+            let archive: ProjectRecord =
+                serde_json::from_value((self.load_archive)()?).map_err(|_| {
+                    Error::failed(
+                        "the archive is not valid (expected an object with a 'tasks' list)",
+                    )
+                })?;
             self.before_archive = Some(archive.clone());
             archive
         };
@@ -243,7 +246,7 @@ mod tests {
 
     fn working() -> ChangeData {
         ChangeData::new(
-            ProjectRecord::from_value(json!({"meta": {}, "tasks": [{"id": "T-1"}]})).unwrap(),
+            serde_json::from_value(json!({"meta": {}, "tasks": [{"id": "T-1"}]})).unwrap(),
             CoordinationRecord::default(),
             WorkLocation {
                 worktree: None,

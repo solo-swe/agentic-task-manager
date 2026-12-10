@@ -494,7 +494,7 @@ fn project_stats(
     every.extend(archived.into_iter().filter(|t| !ids.contains(&t.id())));
     let mut created: Vec<Instant> = every.iter().filter_map(|t| t.created_at()).collect();
     if created.is_empty() {
-        created.extend(record.created().and_then(Instant::parse));
+        created.extend(record.created_at());
     }
     CardStats {
         started: created.iter().min().copied(),

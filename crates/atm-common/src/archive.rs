@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::Number;
 
 use crate::vocabulary::Vocabulary;
 use crate::{Instant, ProjectRecord, Task};
@@ -25,23 +25,18 @@ pub struct ArchiveSettings {
 /// The project's archive settings.
 #[must_use]
 pub fn archive_settings(record: &ProjectRecord) -> ArchiveSettings {
-    let given = record.setting("archive").and_then(Value::as_object);
-    let number = |key: &str, default: f64| {
+    let given = record.info().archive.as_ref();
+    let number = |given: Option<&Number>, default: f64| {
         given
-            .and_then(|g| g.get(key))
-            .filter(|v| v.is_number())
-            .and_then(Value::as_f64)
+            .and_then(Number::as_f64)
             .filter(|n| *n >= 0.0)
             .unwrap_or(default)
     };
     ArchiveSettings {
-        threshold_kb: number("threshold_kb", 1024.0),
-        threshold_tasks: number("threshold_tasks", 500.0),
-        keep_days: number("keep_days", 14.0),
-        auto: given
-            .and_then(|g| g.get("auto"))
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
+        threshold_kb: number(given.and_then(|g| g.threshold_kb.as_ref()), 1024.0),
+        threshold_tasks: number(given.and_then(|g| g.threshold_tasks.as_ref()), 500.0),
+        keep_days: number(given.and_then(|g| g.keep_days.as_ref()), 14.0),
+        auto: given.and_then(|g| g.auto).unwrap_or(true),
     }
 }
 
@@ -213,7 +208,7 @@ pub fn open_in_closed_sprints(vocab: &Vocabulary, record: &ProjectRecord) -> Vec
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
 
@@ -222,7 +217,7 @@ mod tests {
     }
 
     fn record_from(stored: Value) -> ProjectRecord {
-        ProjectRecord::from_value(stored).unwrap()
+        serde_json::from_value(stored).unwrap()
     }
 
     #[test]

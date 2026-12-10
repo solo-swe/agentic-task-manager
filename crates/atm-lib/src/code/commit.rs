@@ -1,11 +1,11 @@
 //! Committing a task's files (`atm vcs commit`): exactly the files named, with tasks.json (and the inbox, when git has
 //! it), under the workflow's message, then the commit recorded on the task.
 
-use atm_common::py::{py_str, strip};
+use atm_common::project_info::{DEFAULT_COMMIT_TEMPLATE, TrailerRule, Workflow};
+use atm_common::py::strip;
 use atm_common::{Actor, Claim, Error, Result, TASK_DIR, TASKS_FILE, Task};
 use atm_db::working::ChangeData;
 use atm_vcs::Vcs;
-use serde_json::Value;
 
 use crate::lookup::{no_task, task_at};
 use crate::project::Project;
@@ -17,24 +17,22 @@ pub(super) fn needs_git(vcs: Option<&Vcs>) -> Result<&Vcs> {
 }
 
 /// Apply the workflow's trailer rule: `forbid` removes Co-Authored-By lines, `{require}` adds the missing lines.
-fn commit_message(text: &str, trailers: Option<&Value>) -> String {
+fn commit_message(text: &str, trailers: Option<&TrailerRule>) -> String {
     match trailers {
-        Some(Value::String(rule)) if rule == "forbid" => {
+        Some(TrailerRule::Forbid) => {
             let kept: Vec<&str> = text
                 .lines()
                 .filter(|line| !strip(line).to_lowercase().starts_with("co-authored-by:"))
                 .collect();
             kept.join("\n").trim_end().to_string()
         }
-        Some(Value::Object(rule)) => {
+        Some(TrailerRule::Require(rule)) => {
             let lines: Vec<&str> = text.lines().collect();
-            let missing: Vec<String> = rule
-                .get("require")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .map(py_str)
-                .filter(|l| !lines.contains(&l.as_str()))
+            let missing: Vec<&str> = rule
+                .lines()
+                .iter()
+                .map(String::as_str)
+                .filter(|l| !lines.contains(l))
                 .collect();
             if missing.is_empty() {
                 text.to_string()
@@ -42,7 +40,7 @@ fn commit_message(text: &str, trailers: Option<&Value>) -> String {
                 format!("{}\n\n{}", text.trim_end(), missing.join("\n"))
             }
         }
-        _ => text.to_string(),
+        None => text.to_string(),
     }
 }
 
@@ -170,11 +168,12 @@ pub fn commit_task(
             store.get_archived_task(task_id)?.is_some(),
         ));
     };
-    let workflow = store.record()?.workflow()?;
+    let workflow = store.record()?.info().workflow()?;
     let template = workflow
         .as_ref()
-        .and_then(|w| w.get("commit_template"))
-        .map_or_else(|| "feat({id}): {name}".to_string(), py_str);
+        .and_then(Workflow::commit_template)
+        .unwrap_or(DEFAULT_COMMIT_TEMPLATE)
+        .to_string();
     let mut text = message.map_or(template, String::from);
     // `{id}` is how people know the task: its key with task keys (ADR-007 §9), `{uuid}` its stored ID
     let key = atm_common::keys::key_of(store.record()?, &task);
@@ -188,7 +187,7 @@ pub fn commit_task(
         text = text.replace(placeholder, &value);
     }
     text = text.replace("{uuid}", stored_id);
-    let text = commit_message(&text, workflow.as_ref().and_then(|w| w.get("trailers")));
+    let text = commit_message(&text, workflow.as_ref().and_then(Workflow::trailers));
     if strip(&text).is_empty() {
         return Err(Error::Invalid("the commit message is empty".into()));
     }

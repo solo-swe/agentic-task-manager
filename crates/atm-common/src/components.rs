@@ -185,7 +185,7 @@ mod tests {
     }
 
     fn vocab(meta: &Value) -> Vocabulary {
-        Vocabulary::of_meta(meta.as_object().unwrap()).unwrap()
+        Vocabulary::of_info(&serde_json::from_value(meta.clone()).unwrap()).unwrap()
     }
 
     #[test]

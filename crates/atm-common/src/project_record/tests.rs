@@ -4,10 +4,10 @@
 use serde_json::{Value, json};
 
 use super::ProjectRecord;
-use crate::Task;
+use crate::{ProjectInfo, Task};
 
 fn record(value: Value) -> ProjectRecord {
-    ProjectRecord::from_value(value).unwrap()
+    serde_json::from_value(value).unwrap()
 }
 
 #[test]
@@ -23,15 +23,12 @@ fn a_record_is_an_object_whose_tasks_are_a_list() {
         (json!({"tasks": {}}), false),
     ] {
         assert_eq!(
-            ProjectRecord::from_value(value.clone()).is_some(),
+            serde_json::from_value::<ProjectRecord>(value.clone()).is_ok(),
             is_one,
             "{value}"
         );
     }
-    assert_eq!(
-        ProjectRecord::from_value(json!({})),
-        Some(ProjectRecord::new())
-    );
+    assert_eq!(record(json!({})), ProjectRecord::new());
 }
 
 #[test]
@@ -40,12 +37,13 @@ fn a_record_stored_again_is_unchanged_in_its_order_and_its_unknown_fields() {
         r#"{"meta":{"key":"ATM","z":1},"tasks":[{"status":"todo","id":"T-1","new":[1]}]}"#,
         r#"{"tasks":[],"other":{"b":1,"a":2},"meta":{}}"#,
         r#"{"meta":{}}"#,
+        r#"{"meta":{"format":"2","id":"","key":"x y","statuses":[3,{"id":"a","kind":"x","more":1}],"workflow":null}}"#,
         "{}",
     ] {
         let value: Value = serde_json::from_str(stored).unwrap();
         let read = record(value.clone());
         assert_eq!(serde_json::to_string(&read).unwrap(), stored);
-        assert_eq!(read.to_value(), value);
+        assert_eq!(serde_json::to_value(&read).unwrap(), value);
     }
 }
 
@@ -86,10 +84,10 @@ fn settings_that_arent_an_object_are_kept_until_changed_and_an_emptied_task_list
         serde_json::to_string(&read).unwrap(),
         r#"{"x":1,"meta":"odd","tasks":[]}"#
     );
-    read.meta_mut().insert("key".into(), json!("ATM"));
+    read.set_repository("https://example.com/a");
     assert_eq!(
         serde_json::to_string(&read).unwrap(),
-        r#"{"x":1,"meta":{"key":"ATM"},"tasks":[]}"#
+        r#"{"x":1,"meta":{"repository":"https://example.com/a"},"tasks":[]}"#
     );
     // A record with no tasks list and no tasks writes none
     assert_eq!(serde_json::to_string(&ProjectRecord::new()).unwrap(), "{}");
@@ -97,14 +95,18 @@ fn settings_that_arent_an_object_are_kept_until_changed_and_an_emptied_task_list
 
 #[test]
 fn a_record_of_settings_and_tasks_stores_them_in_that_order() {
-    let meta = json!({"key": "ATM"}).as_object().unwrap().clone();
+    let info: ProjectInfo = serde_json::from_value(json!({"key": "ATM"})).unwrap();
     let made = ProjectRecord::of(
-        meta,
+        info,
         vec![serde_json::from_value::<Task>(json!({"id": "T-1"})).unwrap()],
     );
     assert_eq!(
         serde_json::to_string(&made).unwrap(),
         r#"{"meta":{"key":"ATM"},"tasks":[{"id":"T-1"}]}"#
+    );
+    assert_eq!(
+        serde_json::to_string(&ProjectRecord::of(ProjectInfo::default(), Vec::new())).unwrap(),
+        r#"{"meta":{},"tasks":[]}"#
     );
 }
 
@@ -130,27 +132,37 @@ fn the_tasks_are_read_and_changed_in_place() {
 }
 
 #[test]
-fn the_settings_are_meta_when_it_is_an_object() {
+fn the_settings_are_meta_when_it_is_an_object_and_none_otherwise() {
     let read = record(json!({"meta": {"key": "ATM", "lease_minutes": 5}}));
-    assert_eq!(read.key(), Some("ATM"));
-    assert_eq!(read.setting("lease_minutes"), Some(&json!(5)));
-    assert_eq!(read.setting("none"), None);
-    assert_eq!(read.meta().map(serde_json::Map::len), Some(2));
-    let odd = record(json!({"meta": "odd"}));
-    assert_eq!(odd.meta(), None);
-    assert_eq!(odd.setting("key"), None);
-    assert_eq!(odd.key(), None);
-    assert_eq!(odd.stored_meta(), Some(&json!("odd")));
-    assert_eq!(ProjectRecord::new().stored_meta(), None);
+    assert_eq!(read.key().map(crate::ProjectKey::as_str), Some("ATM"));
+    assert_eq!(
+        serde_json::to_value(read.info()).unwrap(),
+        json!({"key": "ATM", "lease_minutes": 5})
+    );
+    for none in [json!({"meta": "odd"}), json!({})] {
+        let odd = record(none.clone());
+        assert!(odd.info().is_empty(), "{none}");
+        assert_eq!(odd.key(), None, "{none}");
+    }
 }
 
 #[test]
-fn changing_the_settings_makes_them_an_object_first() {
+fn settings_set_on_a_record_with_none_are_made_first() {
     for start in [json!({}), json!({"meta": "odd"}), json!({"meta": {"a": 1}})] {
-        let mut read = record(start);
-        read.meta_mut().insert("key".into(), json!("ATM"));
-        assert_eq!(read.key(), Some("ATM"));
+        let mut read = record(start.clone());
+        read.set_next_number(3);
+        assert_eq!(read.next_number(), Some(3), "{start}");
     }
+}
+
+#[test]
+fn tolerant_settings_replace_the_records_whole() {
+    let mut read = record(json!({"meta": {"key": "ATM", "types": []}, "tasks": []}));
+    read.set_info(serde_json::from_value(json!({"project": "P"})).unwrap());
+    assert_eq!(
+        serde_json::to_value(&read).unwrap(),
+        json!({"meta": {"project": "P"}, "tasks": []})
+    );
 }
 
 #[test]
@@ -162,6 +174,7 @@ fn the_format_is_metas_and_the_legacy_one_without() {
         (json!({"format": 2}), Some(2), true),
         (json!({"format": 0}), None, false),
         (json!({"format": "2"}), None, false),
+        (json!({"format": null}), None, false),
     ] {
         let read = record(json!({"meta": meta}));
         assert_eq!(
@@ -171,4 +184,5 @@ fn the_format_is_metas_and_the_legacy_one_without() {
         );
     }
     assert_eq!(ProjectRecord::new().format(), Some(1));
+    assert_eq!(record(json!({"meta": "odd"})).format(), Some(1));
 }

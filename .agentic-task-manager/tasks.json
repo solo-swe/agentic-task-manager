@@ -12986,7 +12986,7 @@
       "description": "From CR-282 (the review of ATM-919, whose range holds ATM-923's commit), on `Task::set_sprint` and the notes (`crates/atm-common/src/task/editing.rs`, `task/notes.rs`):\n- \"str -> SprintId, second one -> ?\" (`set_sprint(sprint: Option<&str>, at: &str)`);\n- \"why are we json processing here, instead of actually using fields? json should be just the to_json/from_json/serde methods, shouldn't appear anywhere else in the code\";\n- \"can we introduce a Note type? This could be the TryFrom implementation from string to Note then?\" (`check_note`);\n- \"Introduce Question and Answer types\" (`answer_note`);\n- \"strong typing Question, Answer, at -> Instant?\" (`add_answers`).\n\nToday a `Task` owns the JSON object the task file stores (`fields: Map<String, Value>`) and every method reads and writes it by key, on purpose: a task read and written again is unchanged (its fields' order, the fields a newer atm or another tool wrote), and a field of the wrong JSON type reads as absent (`atm doctor` names it).\n\n## Do\n- `Task` as a struct of typed fields, read and written by serde only (`Deserialize`, `Serialize`, its `from_value`/`to_value`): no `serde_json::Value` handled outside them.\n  - Unknown fields kept, in their place: a flattened map of the rest, written back in the order read (serde_json's `preserve_order` is on). Check what that does to the field order of a task read and written again, against the CLI suite's byte-for-byte scenarios, and keep the order the task file has always had.\n  - A field of the wrong type still reads as absent and is still named by `atm doctor`: a per-field tolerant deserializer, the wrongly typed value kept so it is written back unchanged (as now).\n- The values with types of their own, each parsed once where it comes in:\n  - `SprintId` (a sprint's ID, as `set_sprint`, `Task::sprint` and the sprints' records name it);\n  - a stored time: the task file's ISO 8601 UTC time (`at`, `created_at`, `started_at`, `completed_at`, `updated_at`, the history's and notes' `at`): one type, compared and written as atm writes it. `std::time::Instant` can't be written down or compared across processes, so not that;\n  - `Note` (its text, at most `MAX_NOTE` characters: `TryFrom<String>`/`TryFrom<&str>`, `check_note` gone), with its `NoteKind`, `at` and `by`;\n  - `Question` and `Answer` (a block's), and the answer note made of their pairs.\n- The rest of `Task`'s API (`edits` as methods since ATM-923, `reading.rs`, `writing.rs`, `history_entry.rs`) on those fields; the callers in atm-lib, the front ends and the tests on the types.\n- `ProjectRecord`, `Sprint`, `Release`, `Component` hold JSON the same way: list what each holds as JSON and say whether it goes with this task or a follow-up of its own (ask in the review).\n\n## Done\nNo JSON handled outside serde in `Task`; the typed values above; a task file read and written again unchanged (the CLI suite's scenarios, the merge driver's tests); the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md), in the same commit as the work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a260e9-0135-7432-beb5-f0b47fb4dc6b"
       ],
@@ -12996,7 +12996,7 @@
         "crates/atm-common/src/task/notes.rs"
       ],
       "created_at": "2026-12-10T17:01:05Z",
-      "updated_at": "2026-12-10T20:28:13Z",
+      "updated_at": "2026-12-10T20:42:56Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13009,11 +13009,15 @@
       "number": 932,
       "started_at": "2026-12-10T20:28:13Z",
       "started_by": "claude:04883633",
-      "commit": "d69c288cfc118b64bbe85c031ea366b0afb423ff",
+      "commit": "5704a3ff9e90fb3100e9a1901f9add2c0ff90e52",
       "code_reviews": [
         {
           "id": "01a2617b-bc39-751d-9b60-1b1802f1b09e",
           "ref": "CR-295"
+        },
+        {
+          "id": "01a261ae-8c4c-71ad-bb94-e27de22425ac",
+          "ref": "CR-296"
         }
       ],
       "notes": [
@@ -13028,6 +13032,24 @@
           "kind": "note",
           "text": "Approved: in CR-295 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T20:39:18Z",
+          "kind": "review",
+          "text": "CR-296: CR-295 round: typed status commands, a typed new task, typed questions and review links",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T20:42:52Z",
+          "kind": "note",
+          "text": "Approved: in CR-296 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T20:42:56Z",
+          "kind": "outcome",
+          "text": "Approved in CR-295 and CR-296: a task of typed fields read and written by serde only; typed status commands (StatusCommand) and new tasks (NewTask).",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -13035,8 +13057,16 @@
           "from": "2026-12-10T19:43:48Z",
           "to": "2026-12-10T20:28:06Z",
           "outcome": "approved"
+        },
+        {
+          "from": "2026-12-10T20:39:18Z",
+          "to": "2026-12-10T20:42:52Z",
+          "outcome": "approved"
         }
-      ]
+      ],
+      "review_requested_at": "2026-12-10T20:39:18Z",
+      "completed_at": "2026-12-10T20:42:56Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a260e9-0135-7432-beb5-f0b47fb4dc6b",
@@ -13116,7 +13146,7 @@
       "description": "From CR-287 (ATM-924's review), on `ProjectRecord::meta` (`crates/atm-common/src/project_record.rs`): \"We should have ProjectInfo as a strongly typed object instead of Option<&Map<String, Value>>\".\n\nToday the task file's `meta` (the project's settings: its ID, name, key and key history, statuses, workflow, review mode, sprints, releases, components, archive settings, logo, …) is a JSON object inside `ProjectRecord`, read and written by key (`setting`, `meta_mut`, the methods of `project_record/settings.rs`, `terms.rs`, `lists.rs`), and `meta()` hands it whole to the REST snapshot.\n\n## Do\n- `ProjectInfo`: the `meta` object as typed fields, read and written by serde only (the same approach as ATM-932's `Task`: unknown fields kept in their place in a flattened map, a field of the wrong type read as absent and written back unchanged, `atm doctor` naming it). Its values typed: the project's own ID (not the workspace's `ProjectId`, see ATM-925's note from ATM-928), its key, statuses (`Vocabulary`'s), times as `Instant` (ATM-933).\n- `ProjectRecord::meta() -> Option<&Map<String, Value>>` becomes `info() -> &ProjectInfo` (or `Option<&ProjectInfo>` if a record may have none); the snapshot serializes it, so the REST API's JSON is the same.\n- The record's setting methods read and write `ProjectInfo`'s fields; no JSON handled outside serde.\n- Check the dashboard's generated types still match what the snapshot serves (`pnpm run generate`, the e2e fixture).\n\n## Done\nNo `Map<String, Value>` for the project's settings outside serde; the task file read and written byte for byte the same (the CLI suite, the merge driver's tests); the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md), in the same commit as the work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a260e9-0135-7432-beb5-f0b47fb4dc6b",
         "01a260e6-c13d-72d8-9e35-19c24be24449"
@@ -13126,7 +13156,7 @@
         "crates/atm-common/src/project_record/settings.rs"
       ],
       "created_at": "2026-12-10T17:46:28Z",
-      "updated_at": "2026-12-10T17:46:28Z",
+      "updated_at": "2026-12-10T20:42:56Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13136,7 +13166,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 934
+      "number": 934,
+      "started_at": "2026-12-10T20:42:56Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a26138-bc84-7049-9ef0-dd950a4816f4",
@@ -13149,7 +13181,7 @@
       "description": "From CR-291 c7 (`ProjectEntry`: \"turn these into typed fields\") and c8 (`Release`: \"typed fields here as well\").\n\nEvery stored record in atm-common is a struct of typed fields, read and written by serde, rather than a `Map<String, Value>` behind getters. Fields that only atm writes are typed: IDs are `ProjectId`, `ReleaseId`, …, times are `Instant`, states are enums, addresses are `ProjectAddress`, a pull request is a `PullRequestRef`, and so on.\n\nThe records:\n- `ProjectEntry`\n- `WorkspaceRecord`\n- `AccessRecord`\n- `Release`\n- `Sprint`\n- `Component`\n- `InboxItem` and `Inbox`\n- `CoordinationRecord` and its entries: `Claim`, `Completion`, `WaitingEntry`, `Resolution`\n- `ProjectRecord`, except `meta`, which is ATM-934's\n\n`Task` is ATM-932's.\n\nRules (as ATM-932's):\n- A file atm wrote reads and writes back byte for byte the same: the same field order, and its unknown fields kept, after the known ones (`#[serde(flatten)]`).\n- A stored field of the wrong type is read as absent, and `atm db doctor` names it.\n- The vocabulary's checks stay where they are and build the typed record.\n- Each record's tests cover a round trip, unknown fields, malformed fields, and each change it makes.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a260e9-0135-7432-beb5-f0b47fb4dc6b"
       ],
@@ -13164,7 +13196,7 @@
         "crates/atm-common/src/access_record.rs"
       ],
       "created_at": "2026-12-10T18:30:37Z",
-      "updated_at": "2026-12-10T20:17:25Z",
+      "updated_at": "2026-12-10T20:44:19Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13186,15 +13218,35 @@
         }
       ],
       "review_requested_at": "2026-12-10T19:14:32Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-10T19:14:32Z",
           "kind": "review",
           "text": "CR-294: The stored records of typed fields, read and written by serde",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T20:44:15Z",
+          "kind": "note",
+          "text": "Approved: in CR-294 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T20:44:19Z",
+          "kind": "outcome",
+          "text": "Approved in CR-294: atm-common records of typed fields through json_record (Layout, json_record!), no Value pairs; Date, FieldChange and typed sprint, release and component edits.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-10T19:14:32Z",
+          "to": "2026-12-10T20:44:15Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-10T20:44:19Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a26160-9cf7-76cb-ad58-e86dc09d13ff",

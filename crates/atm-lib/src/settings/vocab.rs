@@ -1,9 +1,9 @@
 //! A vocabulary entry renamed (T-500): a status, type or priority gets a new ID or label, and every task using it
 //! follows, in both files.
 
+use atm_common::project_info::TermEntry;
 use atm_common::{Error, Result, Task};
 use atm_db::working::ChangeData;
-use serde_json::{Map, Value, json};
 
 pub use atm_common::project_record::VocabList;
 
@@ -39,30 +39,24 @@ fn rename_field(list: &mut [Task], field: VocabList, from: &str, to: &str) -> us
         .count()
 }
 
-/// The list `list` as it is in effect, each entry an object (`id`, `label`, a status's `kind`): `meta`'s, else the
+/// The list `list` as it is in effect, each entry its `id`, `label` and a status's `kind`: `meta`'s, else the
 /// defaults.
-fn entries_in_effect(vocab: &atm_common::Vocabulary, list: VocabList) -> Vec<Map<String, Value>> {
-    let entry = |id: &str, label: &str| {
-        let mut m = Map::new();
-        m.insert("id".into(), json!(id));
-        m.insert("label".into(), json!(label));
-        m
-    };
+fn entries_in_effect(vocab: &atm_common::Vocabulary, list: VocabList) -> Vec<TermEntry> {
     match list {
         VocabList::Status => vocab
             .statuses
             .iter()
-            .map(|s| {
-                let mut m = entry(&s.id, &s.label);
-                m.insert("kind".into(), json!(s.kind.as_str()));
-                m
-            })
+            .map(|s| TermEntry::new(&s.id, &s.label, Some(s.kind)))
             .collect(),
-        VocabList::Type => vocab.types.iter().map(|t| entry(&t.id, &t.label)).collect(),
+        VocabList::Type => vocab
+            .types
+            .iter()
+            .map(|t| TermEntry::new(&t.id, &t.label, None))
+            .collect(),
         VocabList::Priority => vocab
             .priorities
             .iter()
-            .map(|t| entry(&t.id, &t.label))
+            .map(|t| TermEntry::new(&t.id, &t.label, None))
             .collect(),
     }
 }
@@ -92,10 +86,7 @@ pub fn rename_term(
     project.change(|work: &mut ChangeData| {
         let vocab = atm_common::Vocabulary::of_record(&work.record)?;
         let mut entries = entries_in_effect(&vocab, list);
-        let ids: Vec<&str> = entries
-            .iter()
-            .filter_map(|e| e.get("id").and_then(Value::as_str))
-            .collect();
+        let ids: Vec<&str> = entries.iter().filter_map(TermEntry::id).collect();
         let Some(at) = ids.iter().position(|id| *id == from) else {
             return Err(Error::Invalid(format!(
                 "no {} {from}; the {}: {}",
@@ -110,15 +101,11 @@ pub fn rename_term(
                 list.task_field()
             )));
         }
-        entries[at].insert("id".into(), json!(to));
+        entries[at].set_id(&to);
         if let Some(label) = label {
-            entries[at].insert("label".into(), json!(label));
+            entries[at].set_label(label);
         }
-        let renamed_label = entries[at]
-            .get("label")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
+        let renamed_label = entries[at].label().unwrap_or_default().to_string();
         // A project on the defaults gets the list as it is in effect, the entry renamed in it
         if !work.record.rename_term(list, from, &to, label) {
             work.record.set_terms(list, entries);

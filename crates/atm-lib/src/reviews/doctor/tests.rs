@@ -15,7 +15,7 @@ use crate::reviews::{ReviewHeader, ReviewId, ReviewRef, ReviewStore, Status, cre
 use crate::runtime::MemoryRuntime;
 
 fn document(p: &Project) -> Value {
-    p.store().record().unwrap().to_value()
+    serde_json::to_value(p.store().record().unwrap()).unwrap()
 }
 
 fn header(reference: &str, number: u32, status: Status, tasks: &[&str]) -> ReviewHeader {

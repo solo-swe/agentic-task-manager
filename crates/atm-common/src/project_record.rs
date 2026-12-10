@@ -1,14 +1,17 @@
-//! What a project stores of itself: its settings (`meta`: its key, vocabularies, sprints, releases, components) and
-//! its working tasks. It owns what the task file holds, so a record read and written again is unchanged: the fields
-//! keep their order, and what this atm doesn't know is kept as it is.
+//! What a project stores of itself: its settings (`meta`, its [`ProjectInfo`]) and its working tasks. It owns what the
+//! task file holds, so a record read and written again is unchanged: the fields keep their order, and what this atm
+//! doesn't know is kept as it is.
 
-use serde::ser::SerializeSeq;
-use serde::{Serialize, Serializer};
-use serde_json::{Map, Value, json};
+use std::sync::LazyLock;
 
-use crate::Task;
-use crate::ids::{KEYS_FORMAT, LEGACY_FORMAT};
+use serde::de::Error as _;
+use serde::ser::{Error as _, SerializeSeq};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::{Map, Value};
+
+use crate::ids::{KEYS_FORMAT, LEGACY_FORMAT, ProjectKey};
 use crate::json_record::Layout;
+use crate::{ProjectInfo, Task};
 
 mod lists;
 mod settings;
@@ -19,26 +22,21 @@ pub use settings::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
 pub use setup::GIVEN_SETTINGS;
 pub use terms::VocabList;
 
-/// A project's stored settings and tasks, written back as the file had them ([`crate::json_record`]): the fields in their
+/// A project's settings and tasks, written back as the file had them ([`crate::json_record`]): the fields in their
 /// order, what this atm doesn't know kept. Read without the records' generic check of what was read (a task file
-/// can be large): its settings and tasks are kept as stored, so only what it doesn't know is set apart.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-#[serde(remote = "Self")]
+/// can be large): its settings check themselves, its tasks are kept as stored, so only what it doesn't know is set
+/// apart.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProjectRecord {
-    /// The settings as stored, whatever they are (ATM-934 types them).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    meta: Option<Value>,
+    /// The settings, none when the file has none that are an object (what it has instead is kept in the layout).
+    info: Option<ProjectInfo>,
     /// Written when the file had a `tasks` list, or the record has tasks.
     tasks: TaskList,
-    #[serde(skip)]
     layout: Layout,
 }
 
-impl Serialize for ProjectRecord {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.to_value().serialize(serializer)
-    }
-}
+/// The settings of a record that has none.
+static NO_SETTINGS: LazyLock<ProjectInfo> = LazyLock::new(ProjectInfo::default);
 
 const META: &str = "meta";
 const TASKS: &str = "tasks";
@@ -93,6 +91,57 @@ impl Serialize for TaskList {
     }
 }
 
+/// The record a task file holds: an object whose `tasks`, when it has them, are a list. Its tasks are the list's
+/// objects; what else the list holds is kept in its place, and is no task. Its settings are `meta` when it is an
+/// object; anything else there is kept as it is, until the settings are changed.
+impl<'de> Deserialize<'de> for ProjectRecord {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut stored = Map::deserialize(deserializer)?;
+        let order = stored.keys().cloned().collect();
+        let info = match stored.shift_remove(META) {
+            Some(Value::Object(meta)) => {
+                Some(serde_json::from_value(Value::Object(meta)).map_err(D::Error::custom)?)
+            }
+            Some(other) => {
+                stored.insert(META.into(), other);
+                None
+            }
+            None => None,
+        };
+        let tasks = match stored.shift_remove(TASKS) {
+            None => TaskList::default(),
+            Some(Value::Array(entries)) => TaskList::of(entries),
+            Some(_) => return Err(D::Error::custom("a task file's tasks are a list")),
+        };
+        Ok(Self {
+            info,
+            tasks,
+            layout: Layout::of_unread(stored, order),
+        })
+    }
+}
+
+/// The record as the task file stores it: its settings, then its tasks (a list when the file had one or the record has
+/// tasks), what this atm doesn't know kept in its place.
+impl Serialize for ProjectRecord {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut written = Map::new();
+        if let Some(info) = &self.info {
+            written.insert(
+                META.into(),
+                serde_json::to_value(info).map_err(S::Error::custom)?,
+            );
+        }
+        if !self.tasks.is_empty() || self.layout.had(TASKS) {
+            written.insert(
+                TASKS.into(),
+                serde_json::to_value(&self.tasks).map_err(S::Error::custom)?,
+            );
+        }
+        self.layout.write(Ok(Value::Object(written)), serializer)
+    }
+}
+
 impl ProjectRecord {
     /// A record with no settings and no tasks.
     #[must_use]
@@ -101,52 +150,16 @@ impl ProjectRecord {
     }
 
     /// A record of these settings and tasks, stored in that order (a `tasks` list even when it has none).
-    ///
-    /// # Panics
-    /// Never: an object with settings and an empty list is a record.
     #[must_use]
-    pub fn of(meta: Map<String, Value>, tasks: Vec<Task>) -> Self {
-        let mut record = Self::from_value(json!({META: Value::Object(meta), TASKS: []}))
-            .expect("settings and an empty list are a record");
-        record.tasks.tasks = tasks;
-        record
-    }
-
-    /// The record a stored value is: an object whose `tasks`, when it has them, are a list. None for anything else.
-    /// Its tasks are the list's objects; what else the list holds is kept in its place, and is no task.
-    #[must_use]
-    pub fn from_value(value: Value) -> Option<Self> {
-        let Value::Object(mut stored) = value else {
-            return None;
-        };
-        let order = stored.keys().cloned().collect();
-        let meta = stored.shift_remove(META);
-        let tasks = match stored.shift_remove(TASKS) {
-            None => TaskList::default(),
-            Some(Value::Array(entries)) => TaskList::of(entries),
-            Some(_) => return None,
-        };
-        Some(Self {
-            meta,
-            tasks,
-            layout: Layout::of_unread(stored, order),
-        })
-    }
-
-    /// The record as the value the task file stores.
-    ///
-    /// # Panics
-    /// Never: a record holds JSON values only, which always serialize.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        let mut stored = self
-            .layout
-            .to_map(Self::serialize(self, serde_json::value::Serializer))
-            .expect("a record of JSON values serializes");
-        if self.tasks.is_empty() && !self.layout.had(TASKS) {
-            stored.shift_remove(TASKS);
+    pub fn of(info: ProjectInfo, tasks: Vec<Task>) -> Self {
+        Self {
+            info: Some(info),
+            tasks: TaskList {
+                tasks,
+                strays: Vec::new(),
+            },
+            layout: Layout::of_unread(Map::new(), vec![META.into(), TASKS.into()]),
         }
-        Value::Object(stored)
     }
 
     /// The working tasks, in their order.
@@ -166,47 +179,37 @@ impl ProjectRecord {
         self.tasks().iter().find(|t| t.id() == Some(id))
     }
 
-    /// The settings (`meta`) whole, none when the record has none that are an object. For what passes them on as
-    /// they are: the REST API's snapshot, which the dashboard reads. A rule reads the setting it needs through the
-    /// record's own methods.
+    /// The settings: none (the defaults' turn) when the record has none that are an object. A rule reads the setting it
+    /// needs through the record's own methods; what passes them on whole is the REST API's snapshot, which the
+    /// dashboard reads.
     #[must_use]
-    pub fn meta(&self) -> Option<&Map<String, Value>> {
-        self.meta.as_ref().and_then(Value::as_object)
+    pub fn info(&self) -> &ProjectInfo {
+        self.info.as_ref().unwrap_or(&NO_SETTINGS)
     }
 
-    /// One of the settings.
-    #[must_use]
-    pub(crate) fn setting(&self, name: &str) -> Option<&Value> {
-        self.meta().and_then(|m| m.get(name))
+    /// The settings are `info` (a tolerant read's, which leaves out what doesn't work).
+    pub fn set_info(&mut self, info: ProjectInfo) {
+        self.layout.forget(META);
+        self.info = Some(info);
     }
 
-    /// The settings, to change in place: made an object first when the record has none.
-    ///
-    /// # Panics
-    /// Never: `meta` is made an object just before.
-    pub(crate) fn meta_mut(&mut self) -> &mut Map<String, Value> {
-        if !self.meta.as_ref().is_some_and(Value::is_object) {
-            self.meta = Some(Value::Object(Map::new()));
-            self.layout.forget("meta");
+    /// The settings, to change in place: made first when the record has none (what the file had instead goes).
+    pub(crate) fn info_mut(&mut self) -> &mut ProjectInfo {
+        if self.info.is_none() {
+            self.layout.forget(META);
         }
-        self.meta
-            .as_mut()
-            .and_then(Value::as_object_mut)
-            .expect("meta was made an object just above")
-    }
-
-    /// The settings as the stored value, whatever it is: what the record's own reads start from.
-    fn stored_meta(&self) -> Option<&Value> {
-        self.meta.as_ref()
+        self.info.get_or_insert_with(ProjectInfo::default)
     }
 
     /// The task file's format (ADR-007 §6): `meta.format`, [`LEGACY_FORMAT`] without one. None when it isn't a whole
     /// number of at least 1.
     #[must_use]
     pub fn format(&self) -> Option<u64> {
-        match self.stored_meta().and_then(|m| m.get("format")) {
+        let info = self.info();
+        match info.format {
+            Some(format) => Some(format).filter(|n| *n >= 1),
+            None if info.layout().refused("format").is_some() => None,
             None => Some(LEGACY_FORMAT),
-            Some(v) => v.as_u64().filter(|n| *n >= 1),
         }
     }
 
@@ -218,10 +221,8 @@ impl ProjectRecord {
 
     /// The project's short name (`meta.key`), if it has one.
     #[must_use]
-    pub fn key(&self) -> Option<&str> {
-        self.stored_meta()
-            .and_then(|m| m.get("key"))
-            .and_then(Value::as_str)
+    pub fn key(&self) -> Option<&ProjectKey> {
+        self.info().key.as_ref()
     }
 }
 

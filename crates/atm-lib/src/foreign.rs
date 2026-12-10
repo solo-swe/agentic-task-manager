@@ -291,7 +291,7 @@ fn read(project: &Project) -> Option<Snapshot> {
     static GENERATION: AtomicU64 = AtomicU64::new(0);
     let store = project.store();
     let record = store.record().ok()?.clone();
-    let meta_id = record.project_id().map(String::from);
+    let meta_id = record.project_id().map(ToString::to_string);
     Some(Snapshot {
         meta_id,
         archive: store
@@ -407,7 +407,7 @@ fn listed_others(project: &Project) -> Vec<OtherProject> {
                 continue;
             };
             let key = project_key(record).map(String::from);
-            let id = record.project_id().map(String::from);
+            let id = record.project_id().map(ToString::to_string);
             others.push(OtherProject {
                 address,
                 key,

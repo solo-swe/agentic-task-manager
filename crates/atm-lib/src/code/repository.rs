@@ -15,7 +15,7 @@ use crate::project::Project;
 /// # Errors
 /// A task file that can't be read.
 pub fn get_repository(project: &Project) -> Result<Option<String>> {
-    Ok(project.store().record()?.repository())
+    Ok(project.store().record()?.repository().map(String::from))
 }
 
 /// The repository's address once set, and the tasks' PR links that moved with it.
@@ -56,7 +56,7 @@ pub fn set_repository(
     };
     project.change(|work: &mut ChangeData| {
         let set_before = work.record.repository().unwrap_or_default();
-        let before = old.clone().or_else(|| repository_url(&set_before));
+        let before = old.clone().or_else(|| repository_url(set_before));
         work.record.set_repository(&address);
         let mut moved = 0;
         if let Some(before) = before.as_deref().filter(|b| *b != address) {

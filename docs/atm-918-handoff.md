@@ -731,6 +731,57 @@ behind getters, no `Value` handled outside serde but at its edges (`from_value`,
   notes `None`; a decision kept for another worktree drops a too-long answer or reason as it is read; a review link
   without a `ref` is served without one (was `""`), its other stored fields passed through.
 
+## ATM-934: the project's settings typed
+
+The task file's `meta` is `ProjectInfo` (`atm-common/src/project_info.rs`), a `json_record!` of typed fields read and
+written by serde only: a field of the wrong type reads as absent and is written back as the file had it until set, one
+atm doesn't know is kept in its place, and the file is written back byte for byte. No `Map`/`Value` of the settings
+outside serde.
+- Types: `ProjectUid` (`meta.id`, any non-empty text; not the workspace's `ProjectId`), `ProjectKey` (`meta.key`, 3 to
+  6 letters and digits; `key_history` stays text, as a legacy prefix like `T` isn't a key), `Creation` (`created`: a
+  `Date` or an `Instant`), `LeaseMinutes`, `ArchivePolicy` (its numbers `serde_json::Number`, said as written),
+  `DashboardListing`, `LegacyPhase`, `LabelEntry` (a text or a `TermEntry`), `Tombstone` (`deleted`), `TermEntry`
+  (the vocabularies' entries, `id`, `label`, `kind: Kind`), `Workflow` (`kind: WorkflowType`, `base`, `verify`,
+  `max_rounds`, `commit_template`, `trailers: TrailerRule` = `Forbid` | `Require(TrailerRequirement)`;
+  `with_defaults()` writes the defaults first, as the dashboard has had it), the sprints, releases and components as
+  `Sprint`/`Release`/`Component` (each kept in its place, none for one that isn't one), `next_id: i64`, the counters
+  `u64`, `archived_at` an `Instant`.
+- `Layout` gained `adopt` (a setting taken from other settings, as they have it), `lead_with` and `names`.
+- API, old → new: `ProjectRecord::from_value`/`to_value` gone (`serde_json::from_value`/`to_value`; a non-record is an
+  error); `meta() -> Option<&Map>`, `setting`, `meta_mut`, `stored_meta` → `info() -> &ProjectInfo` (empty settings
+  for a record without), `set_info`; `ProjectRecord::of(Map, ..)` → `of(ProjectInfo, ..)`; `project_id() ->
+  Option<&ProjectUid>`, `set_project_id(ProjectUid)`; `key() -> Option<&ProjectKey>`, `set_key(ProjectKey, ..)`;
+  `created() -> Option<&str>` → `created_at() -> Option<Instant>`; `repository() -> Option<&str>`; `logo() ->
+  Option<&str>`; `set_next_id(i64)`, `set_archived_count(u64)`; `stored_keep_days` → `keep_days() ->
+  Option<&Number>`; `stored_workflow() -> Map` → `own_workflow() -> Option<&Workflow>`; `set_workflow(Workflow)`;
+  `record.workflow()` → `info().workflow() -> Result<Option<Workflow>>`; `set_terms(list, Vec<TermEntry>)`;
+  `settings_not_given`/`set_given` take a `&ProjectInfo`; `Vocabulary::of_meta(&Map)` → `of_info(&ProjectInfo)`,
+  `Vocabulary::default()`; `tolerant(Option<&Value>) -> (.., Map)` → `tolerant(&ProjectInfo) -> (.., ProjectInfo)`;
+  `vocabulary::workflow_of`, `check_workflow(Option<&Value>)` and `WORKFLOW_TYPES` gone (`WorkflowType::ALL`);
+  `py::py_number`. atm-db: `find_logo(root, Option<&str>)`. atm-lib: `served(vocab, &ProjectInfo)`,
+  `VocabularyView.workflow: Option<Workflow>`, `TaskSnapshot.meta: ProjectInfo` (served as before),
+  `get_workflow`/`set_workflow` give a `Workflow`, `get_logo` gives the named path as `Option<String>`,
+  `shared_key_warning(project, Option<&str>)`; `commit_message(text, Option<&TrailerRule>)`. atm-cli's test helper
+  `stored_meta` is `meta_now`.
+- Kept as JSON on purpose: `MemoryStore::new(.., &Map)` (the tests' seam, read into `ProjectInfo` inside);
+  `init_meta(&Map)` (`--meta-file`'s JSON: the key checked on the raw value, the create path's document as the store
+  takes it, the rest read into `ProjectInfo`); `Vocabulary::of_stored(&Value)` (the migrations, the merge driver,
+  doctor and the strict read check the document as it is); `atm db doctor`'s checks and the merge driver read the raw
+  document (doctor names a wrong-typed `meta` field from it, and warns of a shared key even when it isn't a valid one);
+  `Vocabulary::kind_of(Option<&Value>)` (doctor, merge); the task list's strays; `Layout`'s kept values, which the
+  vocabulary's messages quote (`py_repr` of a refused value).
+- A trap: a `json_record` type's `T::deserialize(..)` is serde's remote reading (no `Layout`, so nothing refused is
+  kept); read one with `serde_json::from_value` or `<T as Deserialize>::deserialize` (`Vocabulary::of_stored` did,
+  and named a bad sprint name as a missing one: the CLI suite caught it).
+- Behavior (for the changelog): task files read and written back byte for byte; the REST snapshot's `meta` and
+  vocabulary are the same JSON. A `meta.key` that isn't a key reads as none (`project key set` no longer files it
+  into the history); a `meta.logo` that isn't a text names no logo, so a logo is looked for in the usual places (a
+  number was taken as a path); `atm project logo --json`'s `set` is `null` for it. A label, a phase or a vocabulary
+  entry that isn't one goes once its list changes (a rename of a label or a term, a drop); an entry of `types` etc.
+  that is a bare text is no entry to rename (it was refused by the vocabulary's check anyway). A
+  `--max-rounds` below zero is refused before anything is read (the same message). Task numbers in IDs past `i64`
+  aren't counted for the next ID.
+
 ## ATM-933: time typed
 
 From CR-283 (ATM-920's review): "i64 -> Instant, and used as such everywhere".

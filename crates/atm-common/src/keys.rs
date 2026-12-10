@@ -6,7 +6,7 @@
 use std::borrow::Borrow;
 use std::cmp::Ordering;
 
-use crate::ids::{task_key, valid_task_uuid};
+use crate::ids::{ProjectKey, task_key, valid_task_uuid};
 use crate::py::repr_str;
 use crate::rules::natural_cmp;
 use crate::{Error, ProjectRecord, Result, Task};
@@ -20,7 +20,7 @@ pub fn keys_format(record: &ProjectRecord) -> bool {
 /// The project's short name (`meta.key`), if it has one.
 #[must_use]
 pub fn project_key(record: &ProjectRecord) -> Option<&str> {
-    record.key()
+    record.key().map(ProjectKey::as_str)
 }
 
 /// A task's number in its project (`number`), if it has one.

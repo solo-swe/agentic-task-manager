@@ -115,7 +115,7 @@ fn the_days_kept_are_the_projects_or_those_asked_for() {
 fn the_days_kept_are_written_as_python_writes_them() {
     let days = |stored: Value, keep: Option<f64>| {
         days_text(
-            &atm_common::ProjectRecord::from_value(stored).unwrap(),
+            &serde_json::from_value::<atm_common::ProjectRecord>(stored).unwrap(),
             keep,
         )
     };

@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::super::test_project::{
-    DRY, JSON, TEXT, folder, nowhere, printed, printed_json, stored_meta,
+    DRY, JSON, TEXT, folder, meta_now, nowhere, printed, printed_json,
 };
 use super::{ComponentCommand, run};
 
@@ -103,7 +103,7 @@ fn adding_says_what_its_label_and_globs_moved() {
     run(by_files.add("web"), TEXT, &mut f).unwrap();
     assert_eq!(printed(), "Added the component web: 2 by their files.\n");
     assert_eq!(
-        stored_meta(&mut f)["components"][2],
+        meta_now(&mut f)["components"][2],
         json!({"id": "web", "paths": ["dashboard/**"]})
     );
 }
@@ -152,7 +152,7 @@ fn a_refused_add_prints_nothing_and_writes_nothing() {
     };
     assert!(run(unknown_review.add("ui"), TEXT, &mut f).is_err());
     assert_eq!(printed(), "");
-    assert_eq!(stored_meta(&mut f).get("components"), None);
+    assert_eq!(meta_now(&mut f).get("components"), None);
 }
 
 #[test]

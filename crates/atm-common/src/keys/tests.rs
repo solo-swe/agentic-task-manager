@@ -11,7 +11,7 @@ fn task(v: Value) -> Task {
 }
 
 fn record_from(v: Value) -> ProjectRecord {
-    ProjectRecord::from_value(v).expect("a record")
+    serde_json::from_value(v).expect("a record")
 }
 
 /// ATM (formerly T): ATM-527, ATM-538 holding the number another task moved off (its alias), ATM-541 that moved;
@@ -176,7 +176,7 @@ fn keys_numbers_and_order() {
     assert_eq!(next_task_number(&record, &archive), Ok(542));
     // Never at or below a number given, whatever meta says
     let mut behind = record.clone();
-    behind.meta_mut().insert("next_number".into(), json!(3));
+    behind.set_next_number(3);
     assert_eq!(next_task_number(&behind, &archive), Ok(542));
     assert_eq!(
         next_task_number(&record_from(json!({"meta": {}, "tasks": []})), &[]),

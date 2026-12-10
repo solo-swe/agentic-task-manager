@@ -28,6 +28,7 @@ pub mod pathtext;
 pub mod project_address;
 pub mod project_config;
 pub mod project_entry;
+pub mod project_info;
 pub mod project_record;
 pub mod py;
 pub mod release;
@@ -64,13 +65,16 @@ pub use date::Date;
 pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
 pub use error::{Error, Result};
 pub use field_change::FieldChange;
-pub use ids::{ComponentId, ForeignReference, ObjectId, ReleaseId, SprintId, TaskId};
+pub use ids::{
+    ComponentId, ForeignReference, ObjectId, ProjectKey, ProjectUid, ReleaseId, SprintId, TaskId,
+};
 pub use instant::{Instant, InvalidInstant};
 pub use kind_counts::KindCounts;
 pub use pathtext::PathText;
 pub use project_address::ProjectAddress;
 pub use project_config::ProjectConfig;
 pub use project_entry::ProjectEntry;
+pub use project_info::ProjectInfo;
 pub use project_record::ProjectRecord;
 pub use release::{PullRequestRef, Release, ReleaseState};
 pub use server_record::{ServerIdentity, ServerRecord};

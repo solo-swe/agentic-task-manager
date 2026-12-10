@@ -29,7 +29,7 @@ use atm_common::inbox::{
     item_reference,
 };
 use atm_common::vocabulary::Kind;
-use atm_common::{Error, Result};
+use atm_common::{Error, ProjectUid, Result};
 use atm_db::working::ChangeData;
 use serde::{Deserialize, Serialize};
 
@@ -288,7 +288,7 @@ pub fn project_name(project: &Project) -> Result<String> {
     let record = project.store().record()?;
     atm_common::keys::project_key(record)
         .filter(|k| !k.is_empty())
-        .or_else(|| record.project_id())
+        .or_else(|| record.project_id().map(ProjectUid::as_str))
         .map(String::from)
         .ok_or_else(|| Error::Invalid("this project has no key or ID to name it by".into()))
 }
@@ -823,7 +823,10 @@ pub fn asked_of(project: &Project) -> Result<Vec<AskedItem>> {
             let Ok(record) = other.store().record() else {
                 return Vec::new();
             };
-            let id = record.project_id().unwrap_or_default().to_owned();
+            let id = record
+                .project_id()
+                .map(ProjectUid::to_string)
+                .unwrap_or_default();
             let shown = project_name(other).unwrap_or_else(|_| id.clone());
             let key = key_of(other).ok().flatten();
             match other.store().inbox(false) {

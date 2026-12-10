@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use atm_common::Result;
+use atm_common::{ProjectKey, Result};
 use atm_lib::query::Filters;
 use atm_lib::stats::{StatsQuery, project_stats};
 use atm_lib::status::{OtherCopy, ProjectStatus, StatusReport, status_report};
@@ -362,8 +362,10 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
             let project = folder.project()?;
             let status = status_report(project, &filters)?;
             // Another registered project with this project's key (ADR-007 §8)
-            let shared =
-                atm_lib::check::shared_key_warning(project, &project.store().record()?.to_value());
+            let shared = atm_lib::check::shared_key_warning(
+                project,
+                project.store().record()?.key().map(ProjectKey::as_str),
+            );
             // When the work may be done, by the agents' pace (ATM-722): atm's forecast, the dashboard's too
             let now = project.now();
             let forecast = project_stats(project, &StatsQuery::default(), now)?.forecast;

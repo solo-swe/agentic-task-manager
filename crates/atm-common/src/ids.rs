@@ -106,6 +106,48 @@ impl SprintId {
     }
 }
 
+/// The ID a project gives itself in its task file (`meta.id`): what the dashboard keeps its views under and other
+/// projects' tasks name it by (`<project id>:<UUID>`, [`ForeignReference`]). Any text but an empty one, as the file has
+/// it. Not the workspace's [`crate::ProjectId`], which is made from it when there is one.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ProjectUid(String);
+
+impl ProjectUid {
+    /// `id` as a project's own ID.
+    ///
+    /// # Errors
+    /// `Invalid`: an empty text.
+    pub fn parse(id: &str) -> crate::Result<Self> {
+        if id.is_empty() {
+            Err(crate::Error::Invalid("a project's ID isn't empty".into()))
+        } else {
+            Ok(Self(id.to_string()))
+        }
+    }
+}
+
+/// A project's short name, its tasks' key prefix (`meta.key`, ADR-007 §2): 3 to 6 ASCII letters and digits
+/// ([`valid_project_key`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ProjectKey(String);
+
+impl ProjectKey {
+    /// `key` as a project's short name.
+    ///
+    /// # Errors
+    /// `Invalid`: not 3 to 6 letters and digits.
+    pub fn parse(key: &str) -> crate::Result<Self> {
+        if valid_project_key(key) {
+            Ok(Self(key.to_string()))
+        } else {
+            Err(crate::Error::Invalid(format!(
+                "{} isn't a project key: 3 to 6 letters and digits (ATM)",
+                crate::py::repr_str(key)
+            )))
+        }
+    }
+}
+
 macro_rules! text_id {
     ($id:ident) => {
         impl $id {
@@ -165,6 +207,8 @@ macro_rules! text_id {
 text_id!(ReleaseId);
 text_id!(ComponentId);
 text_id!(SprintId);
+text_id!(ProjectUid);
+text_id!(ProjectKey);
 
 /// Whether a task file may hold this task ID.
 #[must_use]

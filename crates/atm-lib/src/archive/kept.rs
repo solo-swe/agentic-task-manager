@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use atm_common::archive::{
     archive_settings, awaits_sprint_review, finished_at, in_open_pr, recent_since,
 };
-use atm_common::py::py_str;
+use atm_common::py::py_number;
 use atm_common::{Instant, ProjectRecord, Task, Vocabulary};
 
 use super::{ArchivedId, KeptTask, id_of, tasks_of};
@@ -20,14 +20,14 @@ pub(super) fn days_text(record: &ProjectRecord, keep: Option<f64>) -> String {
         };
     }
     let given = record
-        .stored_keep_days()
+        .keep_days()
         .filter(|d| d.as_f64().is_some_and(|n| n >= 0.0));
     given.map_or_else(
         || {
             let days = archive_settings(record).keep_days;
             format!("{days}")
         },
-        py_str,
+        py_number,
     )
 }
 

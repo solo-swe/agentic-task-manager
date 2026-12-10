@@ -1,0 +1,375 @@
+//! A project's settings (ATM-934), the task file's `meta`: its ID and name, its key with the earlier ones, its
+//! counters, its vocabularies, workflow, sprints, releases and components, its archive settings and logo. Each one
+//! typed and read leniently, and the whole written back as the file had it ([`crate::json_record`]): a setting of the
+//! wrong type reads as absent and is kept as the file has it until it is set, and one this atm doesn't know is kept in
+//! its place. What a setting may be is the vocabulary's to check ([`crate::Vocabulary::of_info`]); the record reads
+//! and changes them ([`crate::ProjectRecord`]).
+
+use serde::{Deserialize, Serialize, Serializer};
+
+use crate::ids::{ProjectKey, ProjectUid};
+use crate::json_record::{
+    Layout, json_record, lenient, lenient_each, lenient_list, lenient_object,
+};
+use crate::{Component, Instant, Release, Sprint};
+
+mod entries;
+mod workflow;
+
+pub use entries::{
+    ArchivePolicy, Creation, DashboardListing, LabelEntry, LeaseMinutes, LegacyPhase, TermEntry,
+    Tombstone,
+};
+pub use workflow::{
+    DEFAULT_COMMIT_TEMPLATE, TrailerRequirement, TrailerRule, Workflow, WorkflowType,
+};
+
+/// The project's settings, as the task file's `meta` has them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct ProjectInfo {
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) id: Option<ProjectUid>,
+    /// Its name.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) project: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) description: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) created: Option<Creation>,
+    /// The task file's format (ADR-007 §6).
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) format: Option<u64>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) key: Option<ProjectKey>,
+    /// The earlier prefixes, oldest first: text, as a prefix from before task keys (`T`) needn't be a key.
+    #[serde(
+        default,
+        deserialize_with = "lenient_list",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) key_history: Option<Vec<String>>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) next_number: Option<u64>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) next_id: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) repository: Option<String>,
+    /// The image's path, relative to the project: checked where it is read.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) logo: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) dashboard: Option<DashboardListing>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) lease_minutes: Option<LeaseMinutes>,
+    /// How many tasks the archive holds.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) archived: Option<u64>,
+    /// On an archive's record: when tasks were last moved into it.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) archived_at: Option<Instant>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) archive: Option<ArchivePolicy>,
+    /// Each in its place, none for one that isn't a phase.
+    #[serde(
+        default,
+        deserialize_with = "lenient_each",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) phases: Option<Vec<Option<LegacyPhase>>>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_list",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) labels: Option<Vec<LabelEntry>>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_list",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) deleted: Option<Vec<Tombstone>>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) workflow: Option<Workflow>,
+    /// The vocabularies' entries, each in its place (none for one that isn't an object), for the check to name the
+    /// first it can't use.
+    #[serde(
+        default,
+        deserialize_with = "lenient_each",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) statuses: Option<Vec<Option<TermEntry>>>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_each",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) types: Option<Vec<Option<TermEntry>>>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_each",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) priorities: Option<Vec<Option<TermEntry>>>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) default_priority: Option<String>,
+    /// Each in its place, none for an entry that isn't a sprint (no name, or one a sprint can't have).
+    #[serde(
+        default,
+        deserialize_with = "lenient_each",
+        serialize_with = "entries",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) sprints: Option<Vec<Option<Sprint>>>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_each",
+        serialize_with = "entries",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) releases: Option<Vec<Option<Release>>>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_each",
+        serialize_with = "entries",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) components: Option<Vec<Option<Component>>>,
+    /// How new sprints are named.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) sprint_names: Option<String>,
+    /// The project's review mode.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) review: Option<String>,
+    #[serde(skip)]
+    pub(crate) layout: Layout,
+}
+
+json_record!(ProjectInfo, Serialize);
+
+/// An entry of `meta.sprints`, `meta.releases` or `meta.components`, written as the task file keeps it (its
+/// `Serialize` is how atm serves it).
+struct Entry<'a, T>(&'a T);
+
+impl Serialize for Entry<'_, Sprint> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize_entry(serializer)
+    }
+}
+
+impl Serialize for Entry<'_, Release> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize_entry(serializer)
+    }
+}
+
+impl Serialize for Entry<'_, Component> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize_entry(serializer)
+    }
+}
+
+/// A list of entries, each as the task file keeps it.
+#[allow(
+    clippy::ref_option,
+    reason = "serde's `serialize_with` hands the field as it is"
+)]
+fn entries<S: Serializer, T>(
+    list: &Option<Vec<Option<T>>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    for<'a> Entry<'a, T>: Serialize,
+{
+    match list {
+        Some(items) => serializer.collect_seq(items.iter().map(|item| item.as_ref().map(Entry))),
+        None => serializer.serialize_none(),
+    }
+}
+
+/// `slot`, the setting `name`, is `value` now, in its place (after the others for one the settings didn't have).
+pub(crate) fn put<T>(slot: &mut Option<T>, layout: &mut Layout, name: &str, value: T) {
+    layout.forget(name);
+    layout.place(name);
+    *slot = Some(value);
+}
+
+/// What can be done to a setting by its name: removed, taken from other settings, compared with theirs. Every setting
+/// the settings type is listed here; one they don't type is only in their layout.
+macro_rules! by_name {
+    ($($field:ident),* $(,)?) => {
+        impl ProjectInfo {
+            /// The setting `name` goes, typed or kept as the file had it. Whether the settings had it.
+            pub(crate) fn remove(&mut self, name: &str) -> bool {
+                let typed = match name {
+                    $(stringify!($field) => self.$field.take().is_some(),)*
+                    _ => false,
+                };
+                self.layout.remove(name) || typed
+            }
+
+            /// The setting `name` is `given`'s, as they have it (typed, or as their file had it), after the others
+            /// when these settings didn't have it.
+            pub(crate) fn adopt(&mut self, given: &Self, name: &str) {
+                match name {
+                    $(stringify!($field) => self.$field.clone_from(&given.$field),)*
+                    _ => {}
+                }
+                self.layout.adopt(&given.layout, name);
+            }
+
+            /// Whether the setting `name` is the same in `other` (as each has it, typed or as its file had it).
+            pub(crate) fn same_as(&self, other: &Self, name: &str) -> bool {
+                let typed = match name {
+                    $(stringify!($field) => self.$field == other.$field,)*
+                    _ => true,
+                };
+                typed && self.layout.refused(name) == other.layout.refused(name)
+            }
+        }
+    };
+}
+
+by_name!(
+    id,
+    project,
+    description,
+    created,
+    format,
+    key,
+    key_history,
+    next_number,
+    next_id,
+    repository,
+    logo,
+    dashboard,
+    lease_minutes,
+    archived,
+    archived_at,
+    archive,
+    phases,
+    labels,
+    deleted,
+    workflow,
+    statuses,
+    types,
+    priorities,
+    default_priority,
+    sprints,
+    releases,
+    components,
+    sprint_names,
+    review,
+);
+
+impl ProjectInfo {
+    /// Whether the settings say nothing: none typed, none kept as the file had them.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.layout
+            .writes_nothing(Self::serialize(self, serde_json::value::Serializer))
+    }
+
+    /// The names of the settings, in the file's order, then those set since.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.layout.names()
+    }
+
+    /// The project's workflow with its defaults filled in, or none when it has none.
+    ///
+    /// # Errors
+    /// When it is set but isn't one atm can follow.
+    pub fn workflow(&self) -> crate::Result<Option<Workflow>> {
+        crate::vocabulary::check_workflow(self)?;
+        Ok(self.workflow.as_ref().map(Workflow::with_defaults))
+    }
+
+    /// The labels, in the file's order: each entry that is a text or an object (one that is neither is no label).
+    pub fn labels(&self) -> impl Iterator<Item = &LabelEntry> {
+        self.labels.iter().flatten()
+    }
+
+    /// The phases from before sprints, in the file's order: each entry that is an object.
+    pub fn phases(&self) -> impl Iterator<Item = &LegacyPhase> {
+        self.phases.iter().flatten().flatten()
+    }
+}
+
+#[cfg(test)]
+mod tests;

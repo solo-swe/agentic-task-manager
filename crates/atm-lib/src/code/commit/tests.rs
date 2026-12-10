@@ -2,6 +2,7 @@
 //! message, what is refused, and another agent's files kept out. Through git, the CLI suite.
 
 use atm_common::TASK_DIR;
+use atm_common::project_info::TrailerRule;
 use atm_vcs::Vcs;
 use atm_vcs::fake::{CommitLogEntry, FakeRepository};
 use serde_json::{Value, json};
@@ -49,8 +50,8 @@ fn plain() -> Project {
 #[test]
 fn trailers_are_removed_or_added_by_the_workflow() {
     let text = "feat: x\n\nCo-Authored-By: A <a@x>\nco-authored-by: B <b@x>\n";
-    assert_eq!(commit_message(text, Some(&json!("forbid"))), "feat: x");
-    let rule = json!({"require": ["Signed-off-by: me"]});
+    assert_eq!(commit_message(text, Some(&TrailerRule::Forbid)), "feat: x");
+    let rule = TrailerRule::require(vec!["Signed-off-by: me".into()]);
     assert_eq!(
         commit_message("feat: x", Some(&rule)),
         "feat: x\n\nSigned-off-by: me"
@@ -60,10 +61,8 @@ fn trailers_are_removed_or_added_by_the_workflow() {
         commit_message("feat: x\n\nSigned-off-by: me", Some(&rule)),
         "feat: x\n\nSigned-off-by: me"
     );
-    // No rule, or one atm doesn't know: the text as it is
-    for rule in [None, Some(json!("allow")), Some(json!(3))] {
-        assert_eq!(commit_message(text, rule.as_ref()), text);
-    }
+    // No rule (one atm doesn't know reads as none, and the workflow's check refuses it): the text as it is
+    assert_eq!(commit_message(text, None), text);
 }
 
 #[test]

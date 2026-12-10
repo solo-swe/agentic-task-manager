@@ -5,13 +5,15 @@
 
 use std::sync::LazyLock;
 
-use serde::Serialize;
-use serde_json::{Map, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::error::{Error, Result};
-use crate::ids::{valid_branch, valid_short_id};
+use crate::ids::valid_branch;
+use crate::project_info::WorkflowType;
+use crate::project_record::VocabList;
 use crate::py::{capitalize, py_repr, py_repr_opt, repr_str, strip};
-use crate::{Component, Release, Sprint, SprintState};
+use crate::{Component, ProjectInfo, Release, Sprint, SprintState};
 
 /// The vocabularies' one source, shared with the dashboard.
 const VOCABULARIES_JSON: &str = include_str!("../schema/vocabularies.json");
@@ -71,6 +73,16 @@ impl serde::Serialize for Kind {
         serializer: S,
     ) -> std::result::Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
+    }
+}
+
+/// Read from its name; any other text is no kind.
+impl<'de> Deserialize<'de> for Kind {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        Kind::parse(&name).ok_or_else(|| serde::de::Error::custom(format!("{name:?} is no kind")))
     }
 }
 
@@ -172,8 +184,6 @@ pub fn default_statuses() -> &'static [Status] {
     &DEFAULTS.statuses
 }
 
-/// The workflows a project can follow: commits straight to the base branch, or through pull requests.
-pub const WORKFLOW_TYPES: [&str; 2] = ["direct", "pull-request"];
 const SPRINT_STATES: [&str; 3] = crate::SprintState::NAMES;
 const SPRINT_NAMING: [&str; 2] = ["people", "time"];
 /// The review modes (SR-3.8): a task's, a component's or the project's.
@@ -234,18 +244,6 @@ pub fn reserved_sprint_name(name: &str) -> bool {
         .any(|r| r.eq_ignore_ascii_case(name.trim()))
 }
 
-fn one_of(value: &Value, choices: &[&str]) -> bool {
-    value.as_str().is_some_and(|s| choices.contains(&s))
-}
-
-/// A `meta` entry (a sprint, a release, a component) read as its record, `what` naming it in the error.
-fn entry_record<T: serde::de::DeserializeOwned>(
-    entry: &Map<String, Value>,
-    what: &str,
-) -> Result<T> {
-    serde_json::from_value(Value::Object(entry.clone())).map_err(|e| fail(format!("{what}: {e}")))
-}
-
 /// The record's field `name` when the file has it but not as text.
 fn not_text<'r>(layout: &'r crate::json_record::Layout, name: &str) -> Option<&'r Value> {
     layout.refused(name).filter(|value| !value.is_string())
@@ -254,27 +252,32 @@ fn not_text<'r>(layout: &'r crate::json_record::Layout, name: &str) -> Option<&'
 /// A vocabulary's entries as `meta` lists them, each with its kind when the vocabulary has kinds.
 type Entries = Vec<(Term, Option<Kind>)>;
 
-/// One of a workflow's settings: its key, the check its value passes, and what the error says it must be.
-type WorkflowCheck = (&'static str, fn(&Value) -> bool, &'static str);
+/// The setting `key` when the settings have it but couldn't read it as what it should be (it is kept as the file has
+/// it): what a check names.
+fn refused<'i>(info: &'i ProjectInfo, key: &str) -> Option<&'i Value> {
+    info.layout().refused(key)
+}
 
-/// `meta[key]` as a list of terms, each with its kind when `need_kind`, or None when `meta` doesn't have it (the
+/// The project's own `list` as terms, each with its kind when `need_kind`, or None when `meta` doesn't have it (the
 /// defaults then). Checked entry by entry, as Python does, so the first problem is the one reported.
-fn terms(meta: &Map<String, Value>, key: &str, need_kind: bool) -> Result<Option<Entries>> {
-    let Some(value) = meta.get(key) else {
-        return Ok(None);
+fn terms(info: &ProjectInfo, list: VocabList, need_kind: bool) -> Result<Option<Entries>> {
+    let key = list.meta_key();
+    let not_a_list = || fail(format!("meta.{key} must be a non-empty list"));
+    let Some(items) = list.of(info) else {
+        return match refused(info, key) {
+            Some(_) => Err(not_a_list()),
+            None => Ok(None),
+        };
     };
-    let items = value
-        .as_array()
-        .filter(|a| !a.is_empty())
-        .ok_or_else(|| fail(format!("meta.{key} must be a non-empty list")))?;
+    if items.is_empty() {
+        return Err(not_a_list());
+    }
     let mut seen: Vec<&str> = Vec::new();
     let mut found = Vec::new();
     for item in items {
-        let id = item
-            .as_object()
-            .and_then(|o| o.get("id"))
-            .and_then(Value::as_str)
-            .filter(|id| !id.is_empty())
+        let (item, id) = item
+            .as_ref()
+            .and_then(|entry| entry.id().filter(|id| !id.is_empty()).map(|id| (entry, id)))
             .ok_or_else(|| {
                 fail(format!(
                     "meta.{key}: every entry needs an \"id\" (a non-empty string)"
@@ -294,23 +297,18 @@ fn terms(meta: &Map<String, Value>, key: &str, need_kind: bool) -> Result<Option
         seen.push(id);
         // A label that isn't text (a hand edit: the schema says text) is read as none, as atm doctor's check names it
         let label = item
-            .get("label")
-            .and_then(Value::as_str)
+            .label()
             .filter(|l| !l.is_empty())
             .map_or_else(|| capitalize(&id.replace('_', " ")), String::from);
         let kind = if need_kind {
-            let given = item.get("kind");
-            let parsed = given
-                .and_then(Value::as_str)
-                .and_then(Kind::parse)
-                .ok_or_else(|| {
-                    let kinds: Vec<&str> = Kind::ALL.iter().map(|k| k.as_str()).collect();
-                    fail(format!(
-                        "meta.{key}: \"{id}\" has the kind {}; use one of {}",
-                        py_repr_opt(given),
-                        kinds.join(", ")
-                    ))
-                })?;
+            let parsed = item.kind().ok_or_else(|| {
+                let kinds: Vec<&str> = Kind::ALL.iter().map(|k| k.as_str()).collect();
+                fail(format!(
+                    "meta.{key}: \"{id}\" has the kind {}; use one of {}",
+                    py_repr_opt(item.layout().refused("kind")),
+                    kinds.join(", ")
+                ))
+            })?;
             Some(parsed)
         } else {
             None
@@ -326,8 +324,8 @@ fn terms(meta: &Map<String, Value>, key: &str, need_kind: bool) -> Result<Option
     Ok(Some(found))
 }
 
-fn statuses(meta: &Map<String, Value>) -> Result<Vec<Status>> {
-    let Some(found) = terms(meta, "statuses", true)? else {
+fn statuses(info: &ProjectInfo) -> Result<Vec<Status>> {
+    let Some(found) = terms(info, VocabList::Status, true)? else {
         return Ok(DEFAULTS.statuses.clone());
     };
     Ok(found
@@ -340,114 +338,96 @@ fn statuses(meta: &Map<String, Value>) -> Result<Vec<Status>> {
         .collect())
 }
 
-fn plain_terms(meta: &Map<String, Value>, key: &str, defaults: &[Term]) -> Result<Vec<Term>> {
-    Ok(terms(meta, key, false)?.map_or_else(
+fn plain_terms(info: &ProjectInfo, list: VocabList, defaults: &[Term]) -> Result<Vec<Term>> {
+    Ok(terms(info, list, false)?.map_or_else(
         || defaults.to_vec(),
         |found| found.into_iter().map(|(t, _)| t).collect(),
     ))
 }
 
-/// `meta.workflow`, when set (docs/v4/skills-and-workflows.md S-1.1): an error naming what's wrong.
+/// `meta.workflow`, when set (docs/v4/skills-and-workflows.md S-1.1): an error naming what's wrong. A setting the
+/// workflow couldn't read as what it should be (kept as the file has it) is one it isn't.
 ///
 /// # Errors
 /// When the workflow's type isn't one atm knows or one of its settings isn't what it must be.
-pub fn check_workflow(workflow: Option<&Value>) -> Result<()> {
-    let Some(workflow) = workflow.filter(|w| !w.is_null()) else {
-        return Ok(());
-    };
-    let Some(w) = workflow
-        .as_object()
-        .filter(|w| w.get("type").is_some_and(|t| one_of(t, &WORKFLOW_TYPES)))
-    else {
-        return Err(fail(format!(
+pub(crate) fn check_workflow(info: &ProjectInfo) -> Result<()> {
+    let type_error = || {
+        fail(format!(
             "meta.workflow.type must be one of {}",
-            WORKFLOW_TYPES.join(", ")
-        )));
+            WorkflowType::ALL.map(WorkflowType::as_str).join(", ")
+        ))
     };
-    let checks: [WorkflowCheck; 5] = [
+    let Some(workflow) = info.workflow.as_ref() else {
+        // Set, but not an object: no workflow atm can follow (`null` is none)
+        return match refused(info, "workflow") {
+            Some(set) if !set.is_null() => Err(type_error()),
+            _ => Ok(()),
+        };
+    };
+    if workflow.kind().is_none() {
+        return Err(type_error());
+    }
+    let refused = |key: &str| workflow.layout().refused(key).is_some();
+    let base_ok = !refused("base") && workflow.base().is_none_or(valid_branch);
+    let rounds_ok = !refused("max_rounds") && workflow.max_rounds().is_none_or(|n| n > 0);
+    let template_ok =
+        !refused("commit_template") && workflow.commit_template().is_none_or(|t| !t.is_empty());
+    let checks = [
         (
             "base",
-            |v| v.as_str().is_some_and(valid_branch),
+            base_ok,
             "a branch name (letters, digits, `.`, `_`, `/`, `-`; not starting with `-`)",
         ),
-        ("verify", Value::is_boolean, "true or false"),
-        (
-            "max_rounds",
-            |v| v.as_u64().is_some_and(|n| n > 0),
-            "a positive whole number",
-        ),
+        ("verify", !refused("verify"), "true or false"),
+        ("max_rounds", rounds_ok, "a positive whole number"),
         (
             "commit_template",
-            |v| v.as_str().is_some_and(|s| !s.is_empty()),
+            template_ok,
             "a message template like \"feat({id}): {name}\"",
         ),
         (
             "trailers",
-            |v| {
-                v.as_str() == Some("forbid")
-                    || v.get("require")
-                        .and_then(Value::as_array)
-                        .is_some_and(|r| r.iter().all(Value::is_string))
-            },
+            !refused("trailers"),
             "\"forbid\" or {\"require\": [\"Co-Authored-By: ...\"]}",
         ),
     ];
     for (key, valid, expected) in checks {
-        if w.get(key).is_some_and(|v| !valid(v)) {
+        if !valid {
             return Err(fail(format!("meta.workflow.{key} must be {expected}")));
         }
     }
     Ok(())
 }
 
-/// The project's workflow (`meta.workflow`) with its defaults filled in (verify, max rounds, the commit template,
-/// first, as the Python atm merges them), or none when it has none.
-///
-/// # Errors
-/// When the workflow is set but isn't one atm can follow.
-pub fn workflow_of(meta: &Map<String, Value>) -> Result<Option<Map<String, Value>>> {
-    let Some(workflow) = meta.get("workflow").filter(|w| !w.is_null()) else {
-        return Ok(None);
-    };
-    check_workflow(Some(workflow))?;
-    let mut filled = Map::new();
-    filled.insert("verify".into(), Value::Bool(true));
-    filled.insert("max_rounds".into(), Value::from(3));
-    filled.insert(
-        "commit_template".into(),
-        Value::String("feat({id}): {name}".into()),
-    );
-    for (key, value) in workflow.as_object().into_iter().flatten() {
-        filled.insert(key.clone(), value.clone());
+/// Why the entry at `at` of `meta.sprints` (kept as the file has it, `stored`) is no sprint: it has no name, or one a
+/// sprint can't have.
+fn no_sprint(stored: Option<&Value>, at: usize) -> Error {
+    let name = stored
+        .and_then(|list| list.get(at))
+        .and_then(|sprint| sprint.get("id"))
+        .and_then(Value::as_str)
+        .filter(|id| !strip(id).is_empty());
+    match name.and_then(sprint_name_problem) {
+        Some(problem) => fail(format!("meta.sprints: {problem}")),
+        None => fail("meta.sprints: every sprint needs an \"id\", its name (a non-empty string)"),
     }
-    Ok(Some(filled))
 }
 
-fn check_sprints(meta: &Map<String, Value>) -> Result<Vec<Sprint>> {
-    let Some(value) = meta.get("sprints") else {
-        return Ok(Vec::new());
+fn check_sprints(info: &ProjectInfo) -> Result<Vec<Sprint>> {
+    let Some(sprints) = info.sprints.as_ref() else {
+        return match refused(info, "sprints") {
+            Some(_) => Err(fail("meta.sprints must be a list of sprints")),
+            None => Ok(Vec::new()),
+        };
     };
-    let sprints = value
-        .as_array()
-        .ok_or_else(|| fail("meta.sprints must be a list of sprints"))?;
     let mut seen: Vec<String> = Vec::new();
     let mut active: Vec<&str> = Vec::new();
     let mut checked = Vec::new();
-    for sprint in sprints {
-        let (s, name) = sprint
-            .as_object()
-            .and_then(|s| {
-                s.get("id")
-                    .and_then(Value::as_str)
-                    .filter(|id| !strip(id).is_empty())
-                    .map(|id| (s, id))
-            })
-            .ok_or_else(|| {
-                fail("meta.sprints: every sprint needs an \"id\", its name (a non-empty string)")
-            })?;
-        if let Some(problem) = sprint_name_problem(name) {
-            return Err(fail(format!("meta.sprints: {problem}")));
-        }
+    for (at, sprint) in sprints.iter().enumerate() {
+        let Some(sprint) = sprint else {
+            return Err(no_sprint(refused(info, "sprints"), at));
+        };
+        let name = sprint.id().as_str();
         let folded = name.to_lowercase();
         if seen.contains(&folded) {
             return Err(fail(format!(
@@ -456,7 +436,6 @@ fn check_sprints(meta: &Map<String, Value>) -> Result<Vec<Sprint>> {
             )));
         }
         seen.push(folded);
-        let sprint: Sprint = entry_record(s, &format!("meta.sprints: {}", repr_str(name)))?;
         let layout = sprint.layout();
         if let Some(state) = layout.refused("state") {
             return Err(fail(format!(
@@ -484,7 +463,7 @@ fn check_sprints(meta: &Map<String, Value>) -> Result<Vec<Sprint>> {
                 )));
             }
         }
-        checked.push(sprint);
+        checked.push(sprint.clone());
     }
     if active.len() > 1 {
         return Err(fail(format!(
@@ -495,22 +474,21 @@ fn check_sprints(meta: &Map<String, Value>) -> Result<Vec<Sprint>> {
     Ok(checked)
 }
 
-fn check_releases(meta: &Map<String, Value>) -> Result<Vec<Release>> {
-    let Some(value) = meta.get("releases") else {
-        return Ok(Vec::new());
+fn check_releases(info: &ProjectInfo) -> Result<Vec<Release>> {
+    let Some(releases) = info.releases.as_ref() else {
+        return match refused(info, "releases") {
+            Some(_) => Err(fail("meta.releases must be a list of releases")),
+            None => Ok(Vec::new()),
+        };
     };
-    let releases = value
-        .as_array()
-        .ok_or_else(|| fail("meta.releases must be a list of releases"))?;
     let mut seen: Vec<&str> = Vec::new();
     let mut checked = Vec::new();
     for release in releases {
-        let (r, id) = release
-            .as_object()
-            .and_then(|r| r.get("id").and_then(Value::as_str).filter(|id| valid_short_id(id)).map(|id| (r, id)))
-            .ok_or_else(|| {
-                fail("meta.releases: every release needs an \"id\" of letters, digits, \".\", \"-\" and \"_\" (at most 64)")
-            })?;
+        // An entry that isn't an object with an ID is no release
+        let release = release.as_ref().ok_or_else(|| {
+            fail("meta.releases: every release needs an \"id\" of letters, digits, \".\", \"-\" and \"_\" (at most 64)")
+        })?;
+        let id = release.id().as_str();
         if seen.contains(&id) {
             return Err(fail(format!(
                 "meta.releases: {} is listed twice",
@@ -518,7 +496,6 @@ fn check_releases(meta: &Map<String, Value>) -> Result<Vec<Release>> {
             )));
         }
         seen.push(id);
-        let release: Release = entry_record(r, &format!("meta.releases: {}", repr_str(id)))?;
         let layout = release.layout();
         if let Some(state) = layout.refused("state") {
             return Err(fail(format!(
@@ -543,27 +520,26 @@ fn check_releases(meta: &Map<String, Value>) -> Result<Vec<Release>> {
                 )));
             }
         }
-        checked.push(release);
+        checked.push(release.clone());
     }
     Ok(checked)
 }
 
-fn check_components(meta: &Map<String, Value>) -> Result<Vec<Component>> {
-    let Some(value) = meta.get("components") else {
-        return Ok(Vec::new());
+fn check_components(info: &ProjectInfo) -> Result<Vec<Component>> {
+    let Some(components) = info.components.as_ref() else {
+        return match refused(info, "components") {
+            Some(_) => Err(fail("meta.components must be a list of components")),
+            None => Ok(Vec::new()),
+        };
     };
-    let components = value
-        .as_array()
-        .ok_or_else(|| fail("meta.components must be a list of components"))?;
     let mut seen: Vec<&str> = Vec::new();
     let mut checked = Vec::new();
     for component in components {
-        let (c, name) = component
-            .as_object()
-            .and_then(|c| c.get("id").and_then(Value::as_str).filter(|id| valid_short_id(id)).map(|id| (c, id)))
-            .ok_or_else(|| {
-                fail("meta.components: every component needs an \"id\" of letters, digits, \".\", \"-\" and \"_\" (at most 64)")
-            })?;
+        // An entry that isn't an object with an ID is no component
+        let component = component.as_ref().ok_or_else(|| {
+            fail("meta.components: every component needs an \"id\" of letters, digits, \".\", \"-\" and \"_\" (at most 64)")
+        })?;
+        let name = component.id().as_str();
         if seen.contains(&name) {
             return Err(fail(format!(
                 "meta.components: {} is listed twice",
@@ -571,8 +547,6 @@ fn check_components(meta: &Map<String, Value>) -> Result<Vec<Component>> {
             )));
         }
         seen.push(name);
-        let component: Component =
-            entry_record(c, &format!("meta.components: {}", repr_str(name)))?;
         let layout = component.layout();
         if layout.refused("paths").is_some() || component.paths().any(str::is_empty) {
             return Err(fail(format!(
@@ -580,15 +554,16 @@ fn check_components(meta: &Map<String, Value>) -> Result<Vec<Component>> {
                 repr_str(name)
             )));
         }
-        let unknown_review = component
-            .review()
-            .filter(|review| !REVIEW_MODES.contains(review))
-            .map(Value::from);
-        if let Some(review) = layout.refused("review").or(unknown_review.as_ref()) {
+        let review = layout.refused("review").map(py_repr).or_else(|| {
+            component
+                .review()
+                .filter(|review| !REVIEW_MODES.contains(review))
+                .map(repr_str)
+        });
+        if let Some(review) = review {
             return Err(fail(format!(
-                "meta.components: {} has the review {}; use one of {}",
+                "meta.components: {} has the review {review}; use one of {}",
                 repr_str(name),
-                py_repr(review),
                 REVIEW_MODES.join(", ")
             )));
         }
@@ -598,22 +573,24 @@ fn check_components(meta: &Map<String, Value>) -> Result<Vec<Component>> {
                 repr_str(name)
             )));
         }
-        checked.push(component);
+        checked.push(component.clone());
     }
     Ok(checked)
 }
 
+/// One of the settings that name a choice (`sprint_names`, `review`): `given`, `default` without one.
 fn check_setting(
-    meta: &Map<String, Value>,
-    key: &str,
+    info: &ProjectInfo,
+    (key, given): (&str, Option<&String>),
     choices: &[&str],
     default: &str,
 ) -> Result<String> {
-    let value = meta
-        .get(key)
-        .cloned()
-        .unwrap_or_else(|| Value::String(default.into()));
-    match value.as_str() {
+    let chosen = match given {
+        Some(chosen) => Some(chosen.as_str()),
+        None if refused(info, key).is_some() => None,
+        None => Some(default),
+    };
+    match chosen {
         Some(s) if choices.contains(&s) => Ok(s.to_string()),
         _ => Err(fail(format!(
             "meta.{key} must be one of {}",
@@ -622,19 +599,26 @@ fn check_setting(
     }
 }
 
+/// The vocabularies a project that defines none has.
+impl Default for Vocabulary {
+    fn default() -> Self {
+        Vocabulary::of_info(&ProjectInfo::default()).expect("the defaults work")
+    }
+}
+
 impl Vocabulary {
-    /// The vocabularies of a task file's document (`meta`, or none when it isn't an object).
+    /// The vocabularies of a task file's document as JSON (`meta`, or none when it isn't an object), for what reads
+    /// the file as it is: the migrations, the merge driver, `atm db doctor`.
     ///
     /// # Errors
     /// When `meta` defines something that can't work; the message names it.
     pub fn of_stored(document: &Value) -> Result<Vocabulary> {
-        let empty = Map::new();
-        Vocabulary::of_meta(
-            document
-                .get("meta")
-                .and_then(Value::as_object)
-                .unwrap_or(&empty),
-        )
+        let info = document
+            .get("meta")
+            .filter(|meta| meta.is_object())
+            .and_then(|meta| <ProjectInfo as Deserialize>::deserialize(meta).ok())
+            .unwrap_or_default();
+        Vocabulary::of_info(&info)
     }
 
     /// The vocabularies of a project's record (its settings, or none).
@@ -642,22 +626,18 @@ impl Vocabulary {
     /// # Errors
     /// When the settings define something that can't work; the message names it.
     pub fn of_record(record: &crate::ProjectRecord) -> Result<Vocabulary> {
-        let empty = Map::new();
-        Vocabulary::of_meta(record.meta().unwrap_or(&empty))
+        Vocabulary::of_info(record.info())
     }
 
-    /// The vocabularies of `meta` as far as they work, and what doesn't (the dashboard reads them so, T-377): each
-    /// list or setting [`Vocabulary::of_meta`] refuses is left out, its default used instead. Returns (the
-    /// vocabularies, the problems in their words, the meta without what was left out).
-    ///
-    /// # Panics
-    /// Never: an empty `meta` is the defaults, which always work.
+    /// The vocabularies of `info` as far as they work, and what doesn't (the dashboard reads them so, T-377): each
+    /// list or setting [`Vocabulary::of_info`] refuses is left out, its default used instead. Returns (the
+    /// vocabularies, the problems in their words, the settings without what was left out).
     #[must_use]
-    pub fn tolerant(meta: Option<&Value>) -> (Vocabulary, Vec<String>, Map<String, Value>) {
-        let mut usable = meta.and_then(Value::as_object).cloned().unwrap_or_default();
+    pub fn tolerant(info: &ProjectInfo) -> (Vocabulary, Vec<String>, ProjectInfo) {
+        let mut usable = info.clone();
         let mut problems = Vec::new();
         loop {
-            match Vocabulary::of_meta(&usable) {
+            match Vocabulary::of_info(&usable) {
                 Ok(vocab) => return (vocab, problems, usable),
                 Err(e) => {
                     let message = e.to_string();
@@ -668,35 +648,30 @@ impl Vocabulary {
                             .collect::<String>()
                     });
                     problems.push(message);
-                    match key.filter(|k| !k.is_empty() && usable.contains_key(k)) {
-                        Some(key) => {
-                            usable.shift_remove(&key);
+                    match key.filter(|k| !k.is_empty()) {
+                        Some(key) if usable.remove(&key) => {
                             if key == "priorities" {
                                 // It names one of them
-                                usable.shift_remove("default_priority");
+                                usable.remove("default_priority");
                             }
                         }
-                        None if usable.is_empty() => {
-                            return (
-                                Vocabulary::of_meta(&Map::new()).expect("the defaults work"),
-                                problems,
-                                usable,
-                            );
+                        _ if usable.is_empty() => {
+                            return (Vocabulary::default(), problems, usable);
                         }
                         // Nothing to narrow it to: the defaults
-                        None => usable = Map::new(),
+                        _ => usable = ProjectInfo::default(),
                     }
                 }
             }
         }
     }
 
-    /// The vocabularies `meta` defines, with the defaults for the rest.
+    /// The vocabularies the settings `info` define, with the defaults for the rest.
     ///
     /// # Errors
-    /// When `meta` defines something that can't work; the message names it.
-    pub fn of_meta(meta: &Map<String, Value>) -> Result<Vocabulary> {
-        let statuses = statuses(meta)?;
+    /// When the settings define something that can't work; the message names it.
+    pub fn of_info(info: &ProjectInfo) -> Result<Vocabulary> {
+        let statuses = statuses(info)?;
         for kind in [Kind::Todo, Kind::Active, Kind::Done] {
             if !statuses.iter().any(|s| s.kind == kind) {
                 return Err(fail(format!(
@@ -705,7 +680,7 @@ impl Vocabulary {
                 )));
             }
         }
-        let priorities = plain_terms(meta, "priorities", &DEFAULTS.priorities)?;
+        let priorities = plain_terms(info, VocabList::Priority, &DEFAULTS.priorities)?;
         let ids: Vec<&str> = priorities.iter().map(|p| p.id.as_str()).collect();
         // Without a default: P2 if the project has it, else the middle priority (as the dashboard does)
         let fallback = if ids.contains(&DEFAULTS.default_priority.as_str()) {
@@ -713,28 +688,44 @@ impl Vocabulary {
         } else {
             ids[(ids.len() - 1) / 2].to_string()
         };
-        let default_priority = match meta.get("default_priority") {
-            None => fallback,
-            Some(Value::String(p)) if ids.contains(&p.as_str()) => p.clone(),
-            Some(other) => {
+        let default_priority = match (&info.default_priority, refused(info, "default_priority")) {
+            (Some(p), _) if ids.contains(&p.as_str()) => p.clone(),
+            (Some(p), _) => {
+                return Err(fail(format!(
+                    "meta.default_priority {} is not one of meta.priorities",
+                    repr_str(p)
+                )));
+            }
+            (None, Some(other)) => {
                 return Err(fail(format!(
                     "meta.default_priority {} is not one of meta.priorities",
                     py_repr(other)
                 )));
             }
+            (None, None) => fallback,
         };
         // meta.phases, from before sprints, isn't read: atm migrate turns it into sprints (SR-8.1, SR-8.3)
-        check_workflow(meta.get("workflow"))?;
+        check_workflow(info)?;
         Ok(Vocabulary {
             statuses,
-            types: plain_terms(meta, "types", &DEFAULTS.types)?,
+            types: plain_terms(info, VocabList::Type, &DEFAULTS.types)?,
             priorities,
             default_priority,
-            sprints: check_sprints(meta)?,
-            releases: check_releases(meta)?,
-            sprint_names: check_setting(meta, "sprint_names", &SPRINT_NAMING, "people")?,
-            review: check_setting(meta, "review", &REVIEW_MODES, "none")?,
-            components: check_components(meta)?,
+            sprints: check_sprints(info)?,
+            releases: check_releases(info)?,
+            sprint_names: check_setting(
+                info,
+                ("sprint_names", info.sprint_names.as_ref()),
+                &SPRINT_NAMING,
+                "people",
+            )?,
+            review: check_setting(
+                info,
+                ("review", info.review.as_ref()),
+                &REVIEW_MODES,
+                "none",
+            )?,
+            components: check_components(info)?,
         })
     }
 

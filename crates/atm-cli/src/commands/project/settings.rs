@@ -1,6 +1,6 @@
 //! `atm project config|workflow|logo`, as the Python atm's `cli/commands/project.py` has them.
 
-use atm_common::py::{py_str, truthy};
+use atm_common::project_info::{TrailerRule, Workflow, WorkflowType};
 use atm_common::{Error, Result};
 use atm_lib::Project;
 use atm_lib::code::default_base;
@@ -8,7 +8,7 @@ use atm_lib::settings::{
     WorkflowChange, get_logo, get_workflow, set_logo, set_workflow, unset_logo,
 };
 use clap::Args;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::commands::{Context, WorkingFolder, print_json};
 
@@ -71,31 +71,20 @@ pub struct WorkflowArgs {
     pub(super) trailer: Vec<String>,
 }
 
-fn describe_workflow(workflow: Option<&Map<String, Value>>, project: &Project) -> String {
+fn describe_workflow(workflow: Option<&Workflow>, project: &Project) -> String {
     let Some(w) = workflow else {
         return "No workflow set: /atm-push asks for one, or run `atm project workflow set direct|pull-request`.".into();
     };
-    let base = w.get("base").filter(|b| truthy(b)).map_or_else(
+    let base = w.base().filter(|b| !b.is_empty()).map_or_else(
         || format!("{} (the remote's default branch)", default_base(project)),
-        py_str,
+        String::from,
     );
-    let trailers = match w.get("trailers") {
-        Some(Value::String(s)) if s == "forbid" => {
-            "none (Co-Authored-By lines are removed)".to_string()
-        }
-        Some(Value::Object(t)) => {
-            let lines: Vec<String> = t
-                .get("require")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .map(py_str)
-                .collect();
-            format!("required: {}", lines.join("; "))
-        }
-        _ => "as the agent writes them".to_string(),
+    let trailers = match w.trailers() {
+        Some(TrailerRule::Forbid) => "none (Co-Authored-By lines are removed)".to_string(),
+        Some(TrailerRule::Require(rule)) => format!("required: {}", rule.lines().join("; ")),
+        None => "as the agent writes them".to_string(),
     };
-    let verify = if w.get("verify").is_some_and(truthy) {
+    let verify = if w.verify() == Some(true) {
         "yes"
     } else {
         "no"
@@ -103,17 +92,17 @@ fn describe_workflow(workflow: Option<&Map<String, Value>>, project: &Project) -
     [
         format!(
             "workflow: {}",
-            w.get("type").map(py_str).unwrap_or_default()
+            w.kind().map(WorkflowType::as_str).unwrap_or_default()
         ),
         format!("  base: {base}"),
         format!("  verify before pushing: {verify}"),
         format!(
             "  CI fix rounds: {}",
-            w.get("max_rounds").map(py_str).unwrap_or_default()
+            w.max_rounds().map(|r| r.to_string()).unwrap_or_default()
         ),
         format!(
             "  commit message: {}",
-            w.get("commit_template").map(py_str).unwrap_or_default()
+            w.commit_template().unwrap_or_default()
         ),
         format!("  trailers: {trailers}"),
     ]
@@ -156,7 +145,10 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) ->
         Some(set_workflow(project, args.wf_type.as_deref(), &change)?)
     };
     if ctx.json {
-        print_json(&current.map_or_else(|| json!({"type": null}), Value::Object));
+        match &current {
+            Some(workflow) => print_json(workflow),
+            None => print_json(&json!({"type": null})),
+        }
     } else {
         println!("{}", describe_workflow(current.as_ref(), project));
     }
@@ -201,10 +193,9 @@ pub fn logo(
                     ""
                 };
                 println!("{}{hint}", found.path);
-            } else if truthy(&chosen) {
+            } else if let Some(chosen) = chosen.filter(|c| !c.is_empty()) {
                 println!(
-                    "meta.logo is {}, which isn't a usable logo (missing, too large, or outside the project).",
-                    py_str(&chosen)
+                    "meta.logo is {chosen}, which isn't a usable logo (missing, too large, or outside the project)."
                 );
             } else {
                 println!(

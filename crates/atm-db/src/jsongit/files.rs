@@ -42,7 +42,7 @@ impl TaskFile {
 
 /// The record a checked document is (every task an object: the checks before saw to it).
 fn record_of(document: Value, file: &str) -> Result<ProjectRecord> {
-    ProjectRecord::from_value(document).ok_or_else(|| {
+    serde_json::from_value(document).map_err(|_| {
         Error::failed(format!(
             "{file} is not a valid task file (expected an object with a 'tasks' list)"
         ))
@@ -285,16 +285,11 @@ fn tolerant_tasks(mut document: Value, file: &str) -> Result<(TaskFile, Problems
         problems.file.push(problem);
     }
     // The rules read the vocabularies from meta: what doesn't work is left out of it (the problems say what)
-    let (vocabulary, vocabulary_problems, meta) = Vocabulary::tolerant(document.get("meta"));
+    let mut record = record_of(document, file)?;
+    let (vocabulary, vocabulary_problems, usable) = Vocabulary::tolerant(record.info());
     problems.file.extend(vocabulary_problems);
-    document["meta"] = Value::Object(meta);
-    Ok((
-        TaskFile {
-            record: record_of(document, file)?,
-            vocabulary,
-        },
-        problems,
-    ))
+    record.set_info(usable);
+    Ok((TaskFile { record, vocabulary }, problems))
 }
 
 /// The archived tasks, in the archive's order (its entries that are objects); empty without an archive. Looking one

@@ -3,8 +3,6 @@
 
 use std::path::Path;
 
-use serde_json::json;
-
 use super::super::{Logo, find_logo, logo_file};
 use atm_common::test_dir::TestDir;
 
@@ -143,7 +141,7 @@ fn the_logo_meta_logo_names_wins_and_an_unusable_one_means_no_logo() {
     let project = TestDir::new();
     put(project.path(), "logo.svg", 1);
     put(project.path(), "brand/mark.png", 1);
-    let set = find_logo(project.path(), Some(&json!("brand/mark.png"))).unwrap();
+    let set = find_logo(project.path(), Some("brand/mark.png")).unwrap();
     assert_eq!(
         set,
         Logo {
@@ -153,10 +151,12 @@ fn the_logo_meta_logo_names_wins_and_an_unusable_one_means_no_logo() {
             source: "set",
         }
     );
-    assert_eq!(find_logo(project.path(), Some(&json!("missing.png"))), None);
-    // An empty `meta.logo` counts as not set
-    let found = find_logo(project.path(), Some(&json!(""))).unwrap();
-    assert_eq!((found.path.as_str(), found.source), ("logo.svg", "found"));
+    assert_eq!(find_logo(project.path(), Some("missing.png")), None);
+    // An empty `meta.logo` counts as not set, as one that isn't a path does (the record reads it as none)
+    for none in [Some(""), None] {
+        let found = find_logo(project.path(), none).unwrap();
+        assert_eq!((found.path.as_str(), found.source), ("logo.svg", "found"));
+    }
 }
 
 #[test]

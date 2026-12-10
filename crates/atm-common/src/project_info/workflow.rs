@@ -1,0 +1,263 @@
+//! The project's workflow (`meta.workflow`, docs/v4/skills-and-workflows.md §1): direct or pull-request, its base,
+//! verify, CI rounds, commit template and trailer rule. Each setting typed and read leniently: one of the wrong type is
+//! kept as the file has it, and the vocabulary's check names it ([`crate::vocabulary`]).
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use crate::json_record::{Layout, json_record, lenient};
+
+/// How the project's work reaches its base branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WorkflowType {
+    /// Commits pushed straight to the base branch.
+    Direct,
+    /// Through pull requests.
+    PullRequest,
+}
+
+impl WorkflowType {
+    /// Every type, in the order atm lists them.
+    pub const ALL: [WorkflowType; 2] = [WorkflowType::Direct, WorkflowType::PullRequest];
+
+    /// Its name, as the task file writes it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::PullRequest => "pull-request",
+        }
+    }
+
+    /// The type named `name`, if there is one.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.as_str() == name)
+    }
+}
+
+/// The trailer lines a commit must have (`{"require": [...]}`): every line a text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct TrailerRequirement {
+    require: Vec<String>,
+    #[serde(skip)]
+    layout: Layout,
+}
+
+json_record!(TrailerRequirement, Serialize);
+
+impl TrailerRequirement {
+    /// The lines.
+    #[must_use]
+    pub fn lines(&self) -> &[String] {
+        &self.require
+    }
+}
+
+/// What the workflow does with a commit's trailers: removes its Co-Authored-By lines (`"forbid"`), or adds the lines
+/// it requires that it lacks.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TrailerRule {
+    /// `"forbid"`: no Co-Authored-By lines.
+    Forbid,
+    /// `{"require": [...]}`: these lines.
+    Require(Box<TrailerRequirement>),
+}
+
+impl TrailerRule {
+    /// A rule requiring `lines`.
+    #[must_use]
+    pub fn require(lines: Vec<String>) -> Self {
+        Self::Require(Box::new(TrailerRequirement {
+            require: lines,
+            layout: Layout::default(),
+        }))
+    }
+}
+
+/// How the task file writes a rule: a text, or an object.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum TrailerText {
+    Word(String),
+    Lines(Box<TrailerRequirement>),
+}
+
+impl<'de> Deserialize<'de> for TrailerRule {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match TrailerText::deserialize(deserializer)? {
+            TrailerText::Word(word) if word == "forbid" => Ok(Self::Forbid),
+            TrailerText::Word(word) => Err(serde::de::Error::custom(format!(
+                "{word:?} is no trailer rule"
+            ))),
+            TrailerText::Lines(requirement) => Ok(Self::Require(requirement)),
+        }
+    }
+}
+
+impl Serialize for TrailerRule {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Forbid => serializer.serialize_str("forbid"),
+            Self::Require(requirement) => requirement.serialize(serializer),
+        }
+    }
+}
+
+/// The verify setting a workflow has without one.
+const DEFAULT_VERIFY: bool = true;
+/// The CI rounds a workflow has without a number of them.
+const DEFAULT_MAX_ROUNDS: u64 = 3;
+/// The commit message a workflow has without a template.
+pub const DEFAULT_COMMIT_TEMPLATE: &str = "feat({id}): {name}";
+
+/// The project's workflow as the task file has it; [`Workflow::with_defaults`] fills in what it leaves out.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct Workflow {
+    #[serde(
+        rename = "type",
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    kind: Option<WorkflowType>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    base: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    verify: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    max_rounds: Option<u64>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    commit_template: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    trailers: Option<TrailerRule>,
+    #[serde(skip)]
+    layout: Layout,
+}
+
+json_record!(Workflow, Serialize);
+
+impl Workflow {
+    /// Its type, when it has one atm knows.
+    #[must_use]
+    pub fn kind(&self) -> Option<WorkflowType> {
+        self.kind
+    }
+
+    /// The branch PRs target, or that direct pushes go to.
+    #[must_use]
+    pub fn base(&self) -> Option<&str> {
+        self.base.as_deref()
+    }
+
+    /// Whether the project's verify runs before pushing.
+    #[must_use]
+    pub fn verify(&self) -> Option<bool> {
+        self.verify
+    }
+
+    /// The CI fix rounds before `/atm-push` stops.
+    #[must_use]
+    pub fn max_rounds(&self) -> Option<u64> {
+        self.max_rounds
+    }
+
+    /// The commit message's template.
+    #[must_use]
+    pub fn commit_template(&self) -> Option<&str> {
+        self.commit_template.as_deref()
+    }
+
+    /// The trailer rule.
+    #[must_use]
+    pub fn trailers(&self) -> Option<&TrailerRule> {
+        self.trailers.as_ref()
+    }
+
+    /// Its type is `kind`.
+    pub fn set_kind(&mut self, kind: WorkflowType) {
+        self.layout.forget("type");
+        self.layout.place("type");
+        self.kind = Some(kind);
+    }
+
+    /// Its base is `base`.
+    pub fn set_base(&mut self, base: &str) {
+        self.layout.forget("base");
+        self.layout.place("base");
+        self.base = Some(base.to_string());
+    }
+
+    /// Whether verify runs is `verify`.
+    pub fn set_verify(&mut self, verify: bool) {
+        self.layout.forget("verify");
+        self.layout.place("verify");
+        self.verify = Some(verify);
+    }
+
+    /// Its CI rounds are `rounds`.
+    pub fn set_max_rounds(&mut self, rounds: u64) {
+        self.layout.forget("max_rounds");
+        self.layout.place("max_rounds");
+        self.max_rounds = Some(rounds);
+    }
+
+    /// Its commit template is `template`.
+    pub fn set_commit_template(&mut self, template: &str) {
+        self.layout.forget("commit_template");
+        self.layout.place("commit_template");
+        self.commit_template = Some(template.to_string());
+    }
+
+    /// Its trailer rule is `rule`; none removes it.
+    pub fn set_trailers(&mut self, rule: Option<TrailerRule>) {
+        if rule.is_some() {
+            self.layout.forget("trailers");
+            self.layout.place("trailers");
+        } else {
+            self.layout.remove("trailers");
+        }
+        self.trailers = rule;
+    }
+
+    /// The workflow with its defaults filled in (verify, max rounds, the commit template), written first, as the Python
+    /// atm merges them, then what it sets.
+    #[must_use]
+    pub fn with_defaults(&self) -> Self {
+        let mut filled = self.clone();
+        filled.verify.get_or_insert(DEFAULT_VERIFY);
+        filled.max_rounds.get_or_insert(DEFAULT_MAX_ROUNDS);
+        filled
+            .commit_template
+            .get_or_insert_with(|| DEFAULT_COMMIT_TEMPLATE.to_string());
+        filled
+            .layout
+            .lead_with(&["verify", "max_rounds", "commit_template"]);
+        filled
+    }
+}
+
+#[cfg(test)]
+mod tests;

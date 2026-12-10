@@ -199,8 +199,8 @@ mod tests {
 
     #[test]
     fn an_expired_claim_sends_its_task_back_and_says_so_to_its_agent() {
-        let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
-        let mut record = ProjectRecord::from_value(
+        let vocab = Vocabulary::default();
+        let mut record = serde_json::from_value::<ProjectRecord>(
             json!({"tasks": [{"id": "T-1", "status": "in_progress", "commit": "abc"}]}),
         )
         .unwrap();
@@ -273,8 +273,10 @@ mod tests {
             branch: Some("dev".into()),
             worktree: Some("/w".into()),
         };
-        let record =
-            ProjectRecord::from_value(json!({"meta": {"lease_minutes": 30}, "tasks": []})).unwrap();
+        let record = serde_json::from_value::<ProjectRecord>(
+            json!({"meta": {"lease_minutes": 30}, "tasks": []}),
+        )
+        .unwrap();
         assert_eq!(
             lease_until(&record, NOW).to_string(),
             "2026-05-01T08:30:00Z"

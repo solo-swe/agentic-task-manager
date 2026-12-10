@@ -1,5 +1,5 @@
 use atm_common::{Instant, Vocabulary};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::{Span, Work, work_of};
 
@@ -26,7 +26,7 @@ type Case = (&'static str, Value, i64, TableWork);
 
 /// The task's work as (minutes, live, [(from, to, by)] in minutes from 08:00)
 fn work(t: &Value, now: i64) -> TableWork {
-    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let vocab = Vocabulary::default();
     let w = work_of(&vocab, &task(t), at(now))?;
     let minutes_from_base = |at: Instant| at.seconds_since(base()) / 60;
     let spans = w
@@ -159,7 +159,7 @@ fn the_current_attempt_ends_where_it_stands_and_a_time_that_cant_be_is_no_work()
 
 #[test]
 fn as_the_views_give_it() {
-    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let vocab = Vocabulary::default();
     let t = task(
         &json!({"status": "done", "started_at": at(0), "started_by": "claude:a", "completed_at": at(90)}),
     );

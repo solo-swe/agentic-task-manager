@@ -95,13 +95,7 @@ pub fn py_repr(value: &Value) -> String {
         Value::Null => "None".to_string(),
         Value::Bool(true) => "True".to_string(),
         Value::Bool(false) => "False".to_string(),
-        Value::Number(n) => {
-            if n.is_f64() {
-                n.as_f64().map_or_else(|| n.to_string(), float_repr)
-            } else {
-                n.to_string()
-            }
-        }
+        Value::Number(n) => py_number(n),
         Value::String(s) => repr_str(s),
         Value::Array(items) => format!(
             "[{}]",
@@ -114,6 +108,18 @@ pub fn py_repr(value: &Value) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
+    }
+}
+
+/// A JSON number as Python prints it: a whole number as it is, a float as `repr(float)` (`7.0`, `0.5`, `1e+300`).
+#[must_use]
+pub fn py_number(number: &serde_json::Number) -> String {
+    if number.is_f64() {
+        number
+            .as_f64()
+            .map_or_else(|| number.to_string(), float_repr)
+    } else {
+        number.to_string()
     }
 }
 

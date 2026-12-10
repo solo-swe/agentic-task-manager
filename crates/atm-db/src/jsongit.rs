@@ -114,8 +114,8 @@ impl JsonGitStore {
         let same = stored == text
             || serde_json::from_str::<Value>(&stored)
                 .ok()
-                .and_then(ProjectRecord::from_value)
-                .is_some_and(|s| &s == record);
+                .zip(serde_json::to_value(record).ok())
+                .is_some_and(|(stored, written)| stored == written);
         if same {
             return Ok(());
         }

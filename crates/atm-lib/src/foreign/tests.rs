@@ -501,8 +501,8 @@ fn others_of(project: &Project) -> Vec<String> {
                 .record()
                 .unwrap()
                 .project_id()
+                .map(ToString::to_string)
                 .unwrap_or_default()
-                .to_string()
         })
         .collect()
 }

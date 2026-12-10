@@ -1,7 +1,7 @@
 //! Each field read as its own type: what a well-formed task gives, and absent for a task without it or holding
 //! something else there.
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::task::{HistoryEntry, Question};
 use crate::vocabulary::{Kind, Vocabulary};
@@ -12,7 +12,7 @@ fn task(stored: Value) -> Task {
 }
 
 fn vocab() -> Vocabulary {
-    Vocabulary::of_meta(&Map::new()).unwrap()
+    Vocabulary::default()
 }
 
 #[test]

@@ -77,7 +77,7 @@ fn a_task_is_deleted_and_leaves_a_tombstone_its_number_kept_used() {
         json!({"deleted": [{"id": "u5", "key": "ATM-5", "name": "task 5", "archived": false}]})
     );
     assert_eq!(ids(&p), ["u1"]);
-    let document = p.store().record().unwrap().to_value();
+    let document = serde_json::to_value(p.store().record().unwrap()).unwrap();
     let tombstone = &document["meta"]["deleted"][0];
     assert_eq!(
         (&tombstone["id"], &tombstone["key"], &tombstone["by"]),
@@ -105,7 +105,7 @@ fn an_archived_task_and_several_at_once() {
     assert_eq!(ids(&p), ["u1"]);
     assert_eq!(p.store().list_archived().unwrap().len(), 0);
     assert_eq!(
-        p.store().record().unwrap().to_value()["meta"]["deleted"]
+        serde_json::to_value(p.store().record().unwrap()).unwrap()["meta"]["deleted"]
             .as_array()
             .unwrap()
             .len(),

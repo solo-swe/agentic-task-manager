@@ -29,7 +29,7 @@ pub(super) fn project(tasks: &Value, archived: &Value, meta: &Value) -> Project 
 
 /// The project's task document as stored now: `{meta, tasks}`
 pub(super) fn document(p: &Project) -> Value {
-    p.store().record().unwrap().to_value()
+    serde_json::to_value(p.store().record().unwrap()).unwrap()
 }
 
 /// Archived task `id` as stored now

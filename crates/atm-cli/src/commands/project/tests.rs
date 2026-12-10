@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use super::super::test_project::{
-    DRY, JSON, TEXT, folder, nowhere, printed, printed_json, stored_meta, stored_tasks,
+    DRY, JSON, TEXT, folder, meta_now, nowhere, printed, printed_json, stored_tasks,
 };
 use super::settings::WorkflowArgs;
 use super::{KeyCommand, ProjectCommand, VocabCommand, inbox_lines, minutes_text, run};
@@ -385,7 +385,7 @@ fn setting_the_key_of_a_keys_project_says_the_old_one_still_finds_its_tasks() {
         printed(),
         "The project's key is NEW now (was ATM; ATM-<number> still finds each task).\n"
     );
-    assert_eq!(stored_meta(&mut f)["key"], json!("NEW"));
+    assert_eq!(meta_now(&mut f)["key"], json!("NEW"));
     run(set("TOP"), JSON, &mut f).unwrap();
     let set_json = printed_json();
     assert_eq!(set_json["from"], json!("NEW"));
@@ -455,7 +455,7 @@ fn setting_the_workflow_writes_it_and_a_bad_choice_is_refused_first() {
     )
     .unwrap();
     assert_eq!(printed_json()["type"], json!("direct"));
-    assert_eq!(stored_meta(&mut f)["workflow"]["type"], json!("direct"));
+    assert_eq!(meta_now(&mut f)["workflow"]["type"], json!("direct"));
     let bad = WorkflowArgs {
         verify: Some("maybe".into()),
         ..workflow(Some("set"), Some("direct"))
@@ -474,7 +474,7 @@ fn setting_the_workflow_writes_it_and_a_bad_choice_is_refused_first() {
     )
     .unwrap();
     assert_eq!(printed(), "[dry-run] would set the workflow to direct\n");
-    assert_eq!(stored_meta(&mut g).get("workflow"), None);
+    assert_eq!(meta_now(&mut g).get("workflow"), None);
 }
 
 #[test]

@@ -5,7 +5,6 @@
 use std::path::{Path, PathBuf};
 
 use atm_common::{Error, Result};
-use serde_json::Value;
 
 /// The image types a logo can be, by extension, with their content types.
 const LOGO_TYPES: [(&str, &str); 4] = [
@@ -142,12 +141,12 @@ pub fn normalize(path: &Path) -> PathBuf {
     normal
 }
 
-/// The project's logo: the one it names (`named`, its `meta.logo`) wins when it is set (one that is unusable means
-/// no logo); otherwise the first usable file of the usual places.
+/// The project's logo: the one it names (`named`, its `meta.logo` when it is a path) wins when it is set (one that is
+/// unusable means no logo); otherwise the first usable file of the usual places.
 #[must_use]
-pub fn find_logo(root: &Path, named: Option<&Value>) -> Option<Logo> {
-    if let Some(set) = named.filter(|l| atm_common::py::truthy(l)) {
-        let path = atm_common::py::py_str(set);
+pub fn find_logo(root: &Path, named: Option<&str>) -> Option<Logo> {
+    if let Some(path) = named.filter(|l| !l.is_empty()) {
+        let path = path.to_string();
         return logo_file(root, &path)
             .ok()
             .map(|(file, content_type)| Logo {

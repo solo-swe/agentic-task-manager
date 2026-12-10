@@ -98,7 +98,7 @@ flowchart TB
     ServerRecordNode["a dashboard server one ServerIdentity (atm-common): whoami's answer, the server's facts, and its ServerRecord (the identity plus plugin_root and started_at), read leniently with serde; atm service reads no field by key (ATM-931)"]:::done
     StoredRecords["atm-common's JSON records of typed fields (json_record), read and written with serde through one lenient reading and a Layout that writes a file back as it was, no serde_json::Value taken or given; ReleaseId, ComponentId, SprintId, Date; sprints, releases and components changed by typed setters from an edit of FieldChanges (ATM-935, CR-294)"]:::done
     TypedTask["a task of typed fields, read and written by serde only through its Layout: Instant times, SprintId, ReleaseId, PullRequestRef, its notes (Note, NoteText), questions and answers, history entries and code review links stored records, kept typed in the coordination records and what is served; a status change's input one StatusCommand of each command's typed arguments, a new task's one NewTask read by serde (ATM-932, CR-295)"]:::done
-    TypedRecords["the project's settings a ProjectInfo (ATM-934)"]:::todo
+    TypedSettings["the project's settings a ProjectInfo (atm-common): its meta's typed fields read and written by serde only through its Layout, ProjectUid, ProjectKey, the vocabularies' TermEntry, Workflow (WorkflowType, TrailerRule), the sprints, releases and components, its archive settings, logo and counters; the REST snapshot serves it as before, doctor and the merge driver still read the raw JSON (ATM-934)"]:::done
     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
   end
 
@@ -202,8 +202,13 @@ flowchart TB
   its notes `Note`s (their text a `NoteText`, at most `MAX_NOTE`), its questions and answers `Question`s and `Answer`s,
   its attempts, blocks, review rounds and sprint history `HistoryEntry`s, its code reviews `CodeReviewLink`s; a task
   file is written back byte for byte, and `atm db doctor` still reads the raw JSON to name a wrongly typed field.
-  **Next:** ATM-934 (the project's settings typed); then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends, the report
-  and the code review.
+- **ATM-934 done (in review):** the project's settings (`meta`) are a `ProjectInfo`, typed fields read and written by
+  serde only through its `Layout`: `ProjectUid`, `ProjectKey`, the vocabularies' `TermEntry`s, `Workflow`, the sprints,
+  releases and components, the archive settings, logo and counters; `ProjectRecord::from_value`/`to_value` gone; the
+  REST snapshot serves the same JSON. Raw JSON kept for `--meta-file`, the memory store's seam, doctor and the merge
+  driver.
+  **Next:** ATM-936; then ATM-925, the typed-strings audit; then ATM-918's final steps: the unit coverage of the front
+  ends, the report and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a

@@ -1,11 +1,10 @@
 //! The project's task data as the REST API and `atm task list --json --all` serve it, in one snapshot, and the stamp
 //! its `ETag`s are made from.
 
-use atm_common::Result;
 use atm_common::archive::ArchiveHint;
 use atm_common::vocabulary::Vocabulary;
+use atm_common::{ProjectInfo, Result};
 use serde::Serialize;
-use serde_json::{Map, Value};
 
 use crate::project::Project;
 use crate::query::TaskView;
@@ -17,9 +16,9 @@ use crate::vocabulary::VocabularyView;
 /// in this order.
 #[derive(Debug, Clone, Serialize)]
 pub struct TaskSnapshot {
-    /// `meta` as read (a tolerant read leaves out what doesn't work), passed on whole: an empty object when it is
-    /// empty or not one.
-    pub meta: Map<String, Value>,
+    /// The project's settings as read (a tolerant read leaves out what doesn't work), served as the file has them (its
+    /// `meta`): an empty object when it is empty or not one.
+    pub meta: ProjectInfo,
     /// As atm resolved it.
     pub vocabulary: VocabularyView,
     /// With their figures.
@@ -40,8 +39,8 @@ pub struct TaskSnapshot {
 impl Default for TaskSnapshot {
     /// An empty project's: no meta, the default vocabulary, nothing else.
     fn default() -> Self {
-        let meta = Map::new();
-        let vocabulary = Vocabulary::of_meta(&meta).expect("the defaults are a vocabulary");
+        let meta = ProjectInfo::default();
+        let vocabulary = Vocabulary::default();
         Self {
             vocabulary: crate::vocabulary::served(&vocabulary, &meta),
             meta,
@@ -65,7 +64,7 @@ impl Default for TaskSnapshot {
 /// A filter naming no such sprint or release (exit code 2), task data that can't be read.
 pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Result<TaskSnapshot> {
     let store = project.store();
-    let meta = store.record()?.meta().cloned().unwrap_or_default();
+    let meta = store.record()?.info().clone();
     let archive_hint = if filters.archived {
         None
     } else {

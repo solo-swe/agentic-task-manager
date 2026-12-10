@@ -213,19 +213,18 @@ fn sprints_overlapping_the_window_by_their_start_and_end_one_going_runs_to_now()
 
 /// The sprints a project with these in its settings has
 fn sprints(stored: Value) -> Vec<atm_common::Sprint> {
-    let mut meta = serde_json::Map::new();
-    meta.insert("sprints".into(), stored);
-    meta.insert("releases".into(), json!([{"id": "1.0"}]));
-    atm_common::Vocabulary::of_meta(&meta)
+    let mut meta = json!({"releases": [{"id": "1.0"}]});
+    meta["sprints"] = stored;
+    atm_common::Vocabulary::of_info(&serde_json::from_value(meta).unwrap())
         .expect("sprints the vocabulary takes")
         .sprints
 }
 
 /// The releases a project with these in its settings has
 fn releases(stored: Value) -> Vec<atm_common::Release> {
-    let mut meta = serde_json::Map::new();
-    meta.insert("releases".into(), stored);
-    atm_common::Vocabulary::of_meta(&meta)
+    let mut meta = json!({});
+    meta["releases"] = stored;
+    atm_common::Vocabulary::of_info(&serde_json::from_value(meta).unwrap())
         .expect("releases the vocabulary takes")
         .releases
 }

@@ -1,4 +1,4 @@
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::*;
 
@@ -9,7 +9,7 @@ fn task(v: Value) -> Task {
 }
 
 fn vocab() -> Vocabulary {
-    Vocabulary::of_meta(&Map::new()).unwrap()
+    Vocabulary::default()
 }
 
 /// What a test gives a command, as a front end's options are: each text as given, built into the command's
@@ -510,7 +510,7 @@ fn two_review_statuses() -> Vocabulary {
         {"id": "done", "kind": "done"}, {"id": "skipped", "kind": "skipped"},
         {"id": "blocked", "kind": "blocked"}
     ]});
-    Vocabulary::of_meta(meta.as_object().unwrap()).unwrap()
+    Vocabulary::of_info(&serde_json::from_value(meta.clone()).unwrap()).unwrap()
 }
 
 /// `command` on `t` in a project of `vocab`, by nobody named, with no other tasks and no reviews.

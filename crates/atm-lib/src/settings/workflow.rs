@@ -1,10 +1,9 @@
 //! The project's workflow (docs/v4/skills-and-workflows.md §1): direct or pull-request, its base, verify, CI rounds,
 //! commit template and trailer rule.
 
-use atm_common::vocabulary::WORKFLOW_TYPES;
+use atm_common::project_info::{TrailerRule, Workflow, WorkflowType};
 use atm_common::{Error, Result};
 use atm_db::working::ChangeData;
-use serde_json::{Map, Value, json};
 
 use crate::project::Project;
 
@@ -12,8 +11,8 @@ use crate::project::Project;
 ///
 /// # Errors
 /// A task file that can't be read, a workflow atm can't follow.
-pub fn get_workflow(project: &Project) -> Result<Option<Map<String, Value>>> {
-    project.store().record()?.workflow()
+pub fn get_workflow(project: &Project) -> Result<Option<Workflow>> {
+    project.store().record()?.info().workflow()
 }
 
 /// What `atm project workflow set` changes besides the type; what isn't given stays as it is.
@@ -41,53 +40,56 @@ pub fn set_workflow(
     project: &mut Project,
     workflow_type: Option<&str>,
     change: &WorkflowChange,
-) -> Result<Map<String, Value>> {
-    let Some(workflow_type) = workflow_type.filter(|t| WORKFLOW_TYPES.contains(t)) else {
+) -> Result<Workflow> {
+    let Some(kind) = workflow_type.and_then(WorkflowType::parse) else {
         return Err(Error::Invalid(format!(
             "atm project workflow set needs a type: {}",
-            WORKFLOW_TYPES.join(" or ")
+            WorkflowType::ALL.map(WorkflowType::as_str).join(" or ")
         )));
     };
-    let mut changes = Map::new();
-    changes.insert("type".into(), json!(workflow_type));
-    if let Some(base) = &change.base {
-        changes.insert("base".into(), json!(base));
-    }
-    if let Some(verify) = change.verify {
-        changes.insert("verify".into(), json!(verify));
-    }
-    if let Some(rounds) = change.max_rounds {
-        changes.insert("max_rounds".into(), json!(rounds));
-    }
-    if let Some(template) = &change.commit_template {
-        changes.insert("commit_template".into(), json!(template));
-    }
-    match change.trailers.as_deref() {
-        Some("forbid") => {
-            changes.insert("trailers".into(), json!("forbid"));
-        }
+    // `--trailers`: a rule, none to remove it, or the rule as it is
+    let trailers = match change.trailers.as_deref() {
+        Some("forbid") => Some(Some(TrailerRule::Forbid)),
         Some("require") => {
             if change.trailer.is_empty() {
                 return Err(Error::Invalid(
                     "--trailers require needs at least one --trailer LINE".into(),
                 ));
             }
-            changes.insert("trailers".into(), json!({"require": change.trailer}));
+            Some(Some(TrailerRule::require(change.trailer.clone())))
         }
-        _ => {}
-    }
-    let remove_trailers = change.trailers.as_deref() == Some("none");
+        Some("none") => Some(None),
+        _ => None,
+    };
+    let max_rounds = change
+        .max_rounds
+        .map(|rounds| {
+            u64::try_from(rounds).map_err(|_| {
+                Error::failed("meta.workflow.max_rounds must be a positive whole number")
+            })
+        })
+        .transpose()?;
     project.change(|work: &mut ChangeData| {
-        let mut workflow = work.record.stored_workflow();
-        for (key, value) in &changes {
-            workflow.insert(key.clone(), value.clone());
+        let mut workflow = work.record.own_workflow().cloned().unwrap_or_default();
+        workflow.set_kind(kind);
+        if let Some(base) = &change.base {
+            workflow.set_base(base);
         }
-        if remove_trailers {
-            workflow.shift_remove("trailers");
+        if let Some(verify) = change.verify {
+            workflow.set_verify(verify);
+        }
+        if let Some(rounds) = max_rounds {
+            workflow.set_max_rounds(rounds);
+        }
+        if let Some(template) = &change.commit_template {
+            workflow.set_commit_template(template);
+        }
+        if let Some(rule) = trailers.clone() {
+            workflow.set_trailers(rule);
         }
         work.record.set_workflow(workflow);
         // Checked before anything is written
-        Ok(work.record.workflow()?.unwrap_or_default())
+        Ok(work.record.info().workflow()?.unwrap_or_default())
     })
 }
 

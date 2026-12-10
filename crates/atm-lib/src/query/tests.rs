@@ -124,7 +124,7 @@ fn held_claims_leave_out_a_lease_run_out_and_a_claim_without_an_agent() {
 /// ATM-719: how a finished task ended, its own resolution or the default; none while open
 #[test]
 fn a_finished_tasks_resolution_is_its_own_or_the_default() {
-    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let vocab = Vocabulary::default();
     for (t, resolution) in [
         (json!({"status": "done"}), Some("done")),
         (json!({"status": "skipped"}), Some("wont_do")),
@@ -187,7 +187,7 @@ const M: &str = "2026-05-01T08:00:00Z";
 
 #[test]
 fn a_done_tasks_stage_is_merged_in_pr_or_done() {
-    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let vocab = Vocabulary::default();
     for (t, stage) in [
         (json!({"status": "done"}), Some("done")),
         (

@@ -110,9 +110,10 @@ fn each_refusal_of_atm_lib_is_its_http_status_with_its_message() {
 #[test]
 fn a_usage_error_is_400_an_unknown_task_404_and_a_claim_held_by_another_409() {
     let too_long = atm_common::task::NoteText::try_from("x".repeat(501)).unwrap_err();
-    let record =
-        atm_common::ProjectRecord::from_value(json!({"meta": {}, "tasks": [{"id": "T-1"}]}))
-            .unwrap();
+    let record = serde_json::from_value::<atm_common::ProjectRecord>(
+        json!({"meta": {}, "tasks": [{"id": "T-1"}]}),
+    )
+    .unwrap();
     let unknown = atm_common::keys::resolve::<atm_common::Task>(&record, &[], "T-9").unwrap_err();
     let held =
         atm_common::Error::Conflict("can't done T-1: it is claimed by claude:B until …".into());

@@ -1,0 +1,121 @@
+//! A workflow read as the file has it, its trailer rule a word or the lines required, its defaults filled in first,
+//! and each setting changed in its place.
+
+use serde_json::{Value, json};
+
+use super::{TrailerRule, Workflow, WorkflowType};
+
+fn workflow(value: Value) -> Workflow {
+    serde_json::from_value(value).unwrap()
+}
+
+fn text(workflow: &Workflow) -> String {
+    serde_json::to_string(workflow).unwrap()
+}
+
+#[test]
+fn a_type_is_named_and_parsed_by_its_name() {
+    for kind in WorkflowType::ALL {
+        assert_eq!(WorkflowType::parse(kind.as_str()), Some(kind));
+        assert_eq!(json!(kind), json!(kind.as_str()));
+    }
+    assert_eq!(WorkflowType::parse("rebase"), None);
+}
+
+#[test]
+fn a_trailer_rule_is_forbid_or_the_lines_required() {
+    let rule = |value: Value| serde_json::from_value::<TrailerRule>(value);
+    assert_eq!(rule(json!("forbid")).unwrap(), TrailerRule::Forbid);
+    let TrailerRule::Require(lines) = rule(json!({"require": ["A: b"], "x": 1})).unwrap() else {
+        panic!("lines")
+    };
+    assert_eq!(lines.lines(), ["A: b"]);
+    for refused in [
+        json!("allow"),
+        json!({"require": [1]}),
+        json!({"require": "A: b"}),
+        json!({}),
+        json!(3),
+    ] {
+        assert!(rule(refused.clone()).is_err(), "{refused}");
+    }
+    assert_eq!(json!(TrailerRule::Forbid), json!("forbid"));
+    assert_eq!(
+        json!(TrailerRule::require(vec!["A: b".into()])),
+        json!({"require": ["A: b"]})
+    );
+}
+
+#[test]
+fn a_workflow_is_written_back_as_the_file_had_it() {
+    for stored in [
+        r#"{"type":"direct"}"#,
+        r#"{"base":"main","type":"pull-request","own":[1],"trailers":{"require":["A: b"],"why":"x"}}"#,
+        r#"{"type":"rebase","verify":"yes","max_rounds":0,"trailers":"allow"}"#,
+        "{}",
+    ] {
+        assert_eq!(
+            text(&workflow(serde_json::from_str(stored).unwrap())),
+            stored
+        );
+    }
+}
+
+#[test]
+fn what_isnt_its_type_reads_as_absent() {
+    let read = workflow(json!({
+        "type": "rebase", "base": 3, "verify": "yes", "max_rounds": -1, "commit_template": [], "trailers": "allow"
+    }));
+    assert_eq!(
+        (
+            read.kind(),
+            read.base(),
+            read.verify(),
+            read.max_rounds(),
+            read.commit_template(),
+            read.trailers()
+        ),
+        (None, None, None, None, None, None)
+    );
+}
+
+#[test]
+fn its_defaults_are_filled_in_first_and_what_it_sets_kept() {
+    let filled = workflow(json!({"type": "direct", "base": "main"})).with_defaults();
+    assert_eq!(
+        text(&filled),
+        r#"{"verify":true,"max_rounds":3,"commit_template":"feat({id}): {name}","type":"direct","base":"main"}"#
+    );
+    let own = workflow(json!({"max_rounds": 5, "type": "direct", "verify": false})).with_defaults();
+    assert_eq!(
+        text(&own),
+        r#"{"verify":false,"max_rounds":5,"commit_template":"feat({id}): {name}","type":"direct"}"#
+    );
+}
+
+#[test]
+fn a_setting_changed_keeps_its_place_and_a_new_one_comes_last() {
+    let mut read =
+        workflow(json!({"base": "main", "type": "direct", "trailers": "forbid", "own": 1}));
+    read.set_base("dev");
+    read.set_kind(WorkflowType::PullRequest);
+    read.set_verify(false);
+    read.set_max_rounds(4);
+    read.set_commit_template("fix({id})");
+    assert_eq!(
+        text(&read),
+        r#"{"base":"dev","type":"pull-request","trailers":"forbid","own":1,"verify":false,"max_rounds":4,"commit_template":"fix({id})"}"#
+    );
+    read.set_trailers(None);
+    assert_eq!(read.trailers(), None);
+    assert!(!text(&read).contains("trailers"));
+    read.set_trailers(Some(TrailerRule::require(vec!["A: b".into()])));
+    assert!(text(&read).ends_with(r#""trailers":{"require":["A: b"]}}"#));
+    let mut refused = workflow(json!({"max_rounds": "x"}));
+    refused.set_max_rounds(2);
+    assert_eq!(
+        text(&refused),
+        r#"{"max_rounds":2}"#,
+        "a value set replaces the file's"
+    );
+}

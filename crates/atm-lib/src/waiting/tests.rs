@@ -1,4 +1,4 @@
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::*;
 
@@ -18,7 +18,7 @@ const DECIDED: &str = "2026-11-21T11:00:00Z";
 #[allow(clippy::too_many_lines)] // reason: one table, a row per case
 #[test]
 fn who_a_task_waits_on_for_every_kind_review_state_blocker_and_readiness() {
-    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let vocab = Vocabulary::default();
     let ready = Context {
         ready: true,
         waiting_for: &[],
@@ -245,7 +245,7 @@ fn who_a_task_waits_on_for_every_kind_review_state_blocker_and_readiness() {
 
 #[test]
 fn a_blocked_tasks_questions_come_with_it() {
-    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let vocab = Vocabulary::default();
     let answer = of(
         &vocab,
         &task(json!({"status": "blocked", "waiting_on": "user", "questions": ["One?", 2, "Two?"]})),
@@ -345,7 +345,7 @@ fn work_with_you_is_due_in_the_active_sprint_or_when_none_is_active() {
     let meta = |state: &str| {
         let m =
             json!({"sprints": [{"id": "S1", "state": state}, {"id": "S2", "state": "planned"}]});
-        Vocabulary::of_meta(m.as_object().unwrap()).unwrap()
+        Vocabulary::of_info(&serde_json::from_value(m.clone()).unwrap()).unwrap()
     };
     let in_s1 = task(json!({"sprint": "s1"}));
     let in_s2 = task(json!({"sprint": "S2"}));

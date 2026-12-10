@@ -96,7 +96,9 @@ pub trait Store {
     /// When there is no task data at all.
     fn raw(&self) -> Result<StoredData> {
         Ok(StoredData {
-            document: Some(self.record()?.to_value()),
+            document: Some(
+                serde_json::to_value(self.record()?).map_err(|e| Error::failed(e.to_string()))?,
+            ),
             archive: self.list_archived()?.into_iter().cloned().collect(),
             archive_error: None,
         })

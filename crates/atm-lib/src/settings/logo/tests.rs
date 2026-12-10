@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use atm_db::MemoryStore;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, json};
 
 use super::super::test_support::{meta, project_with};
 use super::{get_logo, relative_to, set_logo, unset_logo};
@@ -35,7 +35,7 @@ fn a_logo_is_set_relative_to_the_working_copy_and_found_there() {
     );
     assert_eq!(meta(&p)["logo"], "assets/logo.svg");
     let (found, set) = get_logo(&p).unwrap();
-    assert_eq!(set, json!("assets/logo.svg"));
+    assert_eq!(set.as_deref(), Some("assets/logo.svg"));
     let found = found.unwrap();
     assert_eq!(found.content_type, "image/svg+xml");
     assert!(found.file.ends_with("assets/logo.svg"));
@@ -60,7 +60,10 @@ fn a_store_without_a_working_copy_keeps_the_path_as_given_and_finds_none() {
         "assets/logo.svg"
     );
     let (found, set) = get_logo(&p).unwrap();
-    assert_eq!((found.is_none(), set), (true, json!("assets/logo.svg")));
+    assert_eq!(
+        (found.is_none(), set.as_deref()),
+        (true, Some("assets/logo.svg"))
+    );
 }
 
 #[test]
@@ -68,7 +71,15 @@ fn a_logo_is_removed_once() {
     let mut p = project_with(&json!([]), &json!([]), &json!({"logo": "a.svg"}));
     assert!(unset_logo(&mut p).unwrap());
     assert!(!unset_logo(&mut p).unwrap());
-    assert_eq!(get_logo(&p).unwrap().1, Value::Null);
+    assert_eq!(get_logo(&p).unwrap().1, None);
+}
+
+#[test]
+fn a_logo_setting_that_isnt_a_path_names_none_and_is_removed_as_any_other() {
+    let mut p = project_with(&json!([]), &json!([]), &json!({"logo": 3}));
+    assert_eq!(get_logo(&p).unwrap(), (None, None));
+    assert!(unset_logo(&mut p).unwrap(), "what the file had there goes");
+    assert_eq!(meta(&p).get("logo"), None);
 }
 
 #[test]

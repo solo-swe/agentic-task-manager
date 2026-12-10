@@ -322,6 +322,31 @@ impl Layout {
         self.order.len() < before
     }
 
+    /// The field `name` is as `other` keeps it (a record taking one of another's fields): kept unread when `other`
+    /// keeps it so, set after the others when the record didn't have it.
+    pub(crate) fn adopt(&mut self, other: &Layout, name: &str) {
+        self.forget(name);
+        if let Some(value) = other.unread.get(name) {
+            self.unread.insert(name.to_string(), value.clone());
+        }
+        if let Some(value) = other.read_as.get(name) {
+            self.read_as.insert(name.to_string(), value.clone());
+        }
+        self.place(name);
+    }
+
+    /// The fields `names` are written first, in that order, the others after them as they were.
+    pub(crate) fn lead_with(&mut self, names: &[&str]) {
+        self.order.retain(|field| !names.contains(&field.as_str()));
+        self.order
+            .splice(0..0, names.iter().map(|name| (*name).to_string()));
+    }
+
+    /// The names of the fields the object had, in its order, and those set since.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.order.iter().map(String::as_str)
+    }
+
     /// The names of the fields kept unread, in the file's order: unknown to this atm, or of the wrong type.
     #[cfg(test)]
     pub(crate) fn unread_names(&self) -> impl Iterator<Item = &str> {

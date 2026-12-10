@@ -1,6 +1,6 @@
 //! The project's short name, its tasks' key prefix (ADR-007 §6): changed, the old one kept to find its tasks.
 
-use atm_common::{Error, Result};
+use atm_common::{Error, ProjectKey, Result};
 use atm_db::working::ChangeData;
 
 use crate::project::Project;
@@ -24,16 +24,10 @@ pub struct KeySet {
 /// # Errors
 /// A key that isn't 3 to 6 letters and digits; the same key it has.
 pub fn set_project_key(project: &mut Project, key: &str) -> Result<KeySet> {
-    let key = atm_common::py::strip(key).to_string();
-    if !atm_common::ids::valid_project_key(&key) {
-        return Err(Error::Invalid(format!(
-            "{} isn't a project key: 3 to 6 letters and digits (ATM)",
-            atm_common::py::repr_str(&key)
-        )));
-    }
+    let key = ProjectKey::parse(atm_common::py::strip(key))?;
     project.change(|work: &mut ChangeData| {
         let keyed = atm_common::keys::keys_format(&work.record);
-        let from = work.record.key().map(String::from);
+        let from = work.record.key().map(ToString::to_string);
         if from.as_deref() == Some(key.as_str()) {
             return Err(Error::Invalid(format!(
                 "the project's key is {key} already"
@@ -42,20 +36,20 @@ pub fn set_project_key(project: &mut Project, key: &str) -> Result<KeySet> {
         let mut history: Vec<String> = work
             .record
             .key_history()
-            .filter(|h| !h.eq_ignore_ascii_case(&key))
+            .filter(|h| !h.eq_ignore_ascii_case(key.as_str()))
             .map(String::from)
             .collect();
         if keyed
             && let Some(old) = &from
-            && !old.eq_ignore_ascii_case(&key)
+            && !old.eq_ignore_ascii_case(key.as_str())
             && !history.iter().any(|h| h.eq_ignore_ascii_case(old))
         {
             history.push(old.clone());
         }
-        work.record.set_key(&key, &history);
+        work.record.set_key(key.clone(), &history);
         Ok(KeySet {
             from: from.clone(),
-            to: key.clone(),
+            to: key.to_string(),
             history: history.clone(),
         })
     })

@@ -64,7 +64,7 @@ fn waits_for(task: &Task, id: &str) -> bool {
 /// A task's key, from the record's `meta.key` and its number; its ID without them.
 fn key_of(record: &ProjectRecord, task: &Task) -> String {
     match (record.key(), task.number()) {
-        (Some(prefix), Some(n)) => task_key(prefix, n),
+        (Some(prefix), Some(n)) => task_key(prefix.as_str(), n),
         _ => task.id().unwrap_or_default().to_string(),
     }
 }
@@ -127,7 +127,11 @@ impl ProjectTasks<'_> {
 /// Each registered project's task waiting for one of `ids` (`<project id>:<UUID>`): `(id, its key)`. Read before the
 /// change, as it reads other projects.
 fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, String)>> {
-    let own_id = project.store().record()?.project_id().map(String::from);
+    let own_id = project
+        .store()
+        .record()?
+        .project_id()
+        .map(ToString::to_string);
     let Some(own_id) = own_id else {
         return Ok(Vec::new());
     };

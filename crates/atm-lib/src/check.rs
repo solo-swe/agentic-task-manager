@@ -117,8 +117,8 @@ pub fn check_data(
         .filter(|t| t.get("id").is_some_and(Value::is_string) && t.is_object())
         .cloned()
         .collect();
-    let well_formed =
-        atm_common::ProjectRecord::from_value(json!({"tasks": well_formed})).unwrap_or_default();
+    let well_formed: atm_common::ProjectRecord =
+        serde_json::from_value(json!({"tasks": well_formed})).unwrap_or_default();
     for t in open_in_closed_sprints(&vocab, &well_formed) {
         let id = t.id.as_deref().unwrap_or("None");
         warnings.push(format!(
@@ -143,13 +143,10 @@ pub fn check_data(
 }
 
 /// Two registered projects with one short name (ADR-007 §8): the warning `atm doctor` and `atm project status` give,
-/// naming the others; none when no other registered project uses this project's key.
+/// naming the others; none when no other registered project uses this project's key `key` (none: it has none).
 #[must_use]
-pub fn shared_key_warning(project: &Project, document: &Value) -> Option<String> {
-    let key = document
-        .get("meta")
-        .and_then(|m| m.get("key"))
-        .and_then(Value::as_str)?;
+pub fn shared_key_warning(project: &Project, key: Option<&str>) -> Option<String> {
+    let key = key?;
     let others = crate::workspaces::Workspaces::at(&project.state_dir())
         .key_users(key, project.address().as_ref());
     if others.is_empty() {
@@ -190,7 +187,11 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
         &raw.archive,
         &|other| crate::foreign::status(runtime, other),
     );
-    warnings.extend(shared_key_warning(project, &document));
+    // The key as stored, whatever it is: the doctor names a key that isn't one too
+    warnings.extend(shared_key_warning(
+        project,
+        document["meta"]["key"].as_str(),
+    ));
     // The configuration's keys this atm doesn't know: the project's, and the user's own (ADR-013 §5)
     if let Some(root) = project.root() {
         let file = atm_db::open::config_path(root);

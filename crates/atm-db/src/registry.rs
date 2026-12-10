@@ -132,12 +132,12 @@ fn stored_project(path: &Path) -> Option<ProjectRecord> {
     if !data.get("tasks").is_some_and(Value::is_array) {
         return None;
     }
-    ProjectRecord::from_value(data)
+    serde_json::from_value(data).ok()
 }
 
 /// `meta.id`, else `p` and 7 hex characters of the path's SHA-1 (stable until `meta.id` is set).
 fn project_id(project: &ProjectRecord, path: &str) -> String {
-    match project.project_id().filter(|i| !i.is_empty()) {
+    match project.project_id() {
         Some(id) => id.to_string(),
         None => format!("p{}", &sha1_hex(path.as_bytes())[..7]),
     }

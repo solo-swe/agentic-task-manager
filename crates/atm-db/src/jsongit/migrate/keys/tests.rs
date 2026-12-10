@@ -132,7 +132,7 @@ fn every_old_id_still_finds_its_task() {
         .iter()
         .map(|t| serde_json::from_value::<atm_common::Task>(t.clone()).unwrap())
         .collect();
-    let record = atm_common::ProjectRecord::from_value(document).unwrap();
+    let record: atm_common::ProjectRecord = serde_json::from_value(document).unwrap();
     for (old, number, via) in [
         ("T-012", 12, MatchKind::EarlierPrefix),
         ("T-12", 12, MatchKind::EarlierPrefix),

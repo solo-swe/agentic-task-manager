@@ -259,10 +259,8 @@ mod tests {
     }
 
     fn vocab(meta: Value) -> Vocabulary {
-        let Value::Object(meta) = meta else {
-            panic!("not settings: {meta}")
-        };
-        Vocabulary::of_meta(&meta).unwrap()
+        assert!(meta.is_object(), "not settings: {meta}");
+        Vocabulary::of_info(&serde_json::from_value(meta).unwrap()).unwrap()
     }
 
     #[test]

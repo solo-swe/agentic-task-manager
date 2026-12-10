@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use atm_common::{Error, ProjectAddress, Result};
+use atm_common::{Error, ProjectAddress, ProjectInfo, ProjectUid, Result};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
@@ -74,10 +74,13 @@ pub fn init_meta(project: &mut Project, new: &Map<String, Value>) -> Result<(boo
         project.store_mut().create(&document)?;
         return Ok((true, keys));
     }
+    // The settings the file gives, typed as the project's are: each compared with the project's and set as given
+    let given: ProjectInfo = serde_json::from_value(Value::Object(new))
+        .map_err(|e| Error::Invalid(format!("--meta-file: {e}")))?;
     let mut set = project.change(|work: &mut ChangeData| {
         let refused: Vec<String> = work
             .record
-            .settings_not_given(&new)
+            .settings_not_given(&given)
             .into_iter()
             .map(|key| format!("meta.{key}: {}", changed_by(key)))
             .collect();
@@ -87,7 +90,7 @@ pub fn init_meta(project: &mut Project, new: &Map<String, Value>) -> Result<(boo
                 refused.join("; ")
             )));
         }
-        let set = work.record.set_given(&new);
+        let set = work.record.set_given(&given);
         atm_common::Vocabulary::of_record(&work.record)?;
         Ok(set)
     })?;
@@ -96,7 +99,7 @@ pub fn init_meta(project: &mut Project, new: &Map<String, Value>) -> Result<(boo
 }
 
 /// Eight random hexadecimal digits: a new project's `meta.id`.
-fn random_id() -> String {
+fn random_id() -> ProjectUid {
     use std::hash::{BuildHasher, Hasher};
     let mut hasher = std::hash::RandomState::new().build_hasher();
     hasher.write_u128(
@@ -105,7 +108,8 @@ fn random_id() -> String {
             .map_or(0, |d| d.as_nanos()),
     );
     hasher.write_u32(std::process::id());
-    format!("{:08x}", hasher.finish() & 0xffff_ffff)
+    ProjectUid::parse(&format!("{:08x}", hasher.finish() & 0xffff_ffff))
+        .expect("eight hexadecimal digits are an ID")
 }
 
 /// `atm db init`: give the project a `meta.id` if it has none (the dashboard keeps each project's saved view under
@@ -118,12 +122,12 @@ pub fn ensure_project_id(project: &mut Project) -> Result<Option<String>> {
         return Ok(None);
     }
     project.change(|work: &mut ChangeData| {
-        if work.record.project_id().is_some_and(|id| !id.is_empty()) {
+        if work.record.project_id().is_some() {
             return Ok(None);
         }
         let id = random_id();
-        work.record.set_project_id(&id);
-        Ok(Some(id))
+        work.record.set_project_id(id.clone());
+        Ok(Some(id.to_string()))
     })
 }
 

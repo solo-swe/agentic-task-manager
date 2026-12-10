@@ -32,7 +32,8 @@ impl Fixture {
         document.insert("meta".into(), meta);
         document.insert("tasks".into(), tasks);
         Self {
-            record: ProjectRecord::from_value(Value::Object(document)).expect("a record"),
+            record: serde_json::from_value::<ProjectRecord>(Value::Object(document))
+                .expect("a record"),
             tasks: list,
         }
     }
@@ -675,7 +676,8 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
 
 #[test]
 fn a_lease_of_a_huge_length_still_runs_out_within_a_year() {
-    let long = ProjectRecord::from_value(json!({"meta": {"lease_minutes": 1e300}})).unwrap();
+    let long =
+        serde_json::from_value::<ProjectRecord>(json!({"meta": {"lease_minutes": 1e300}})).unwrap();
     let until = crate::leases::lease_until(&long, NOW);
     assert!(
         until

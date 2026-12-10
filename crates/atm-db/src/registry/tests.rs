@@ -8,10 +8,8 @@ use serde_json::json;
 
 /// A project that stores these settings of itself
 fn project(meta: Value) -> ProjectRecord {
-    match meta {
-        Value::Object(settings) => ProjectRecord::of(settings, Vec::new()),
-        other => panic!("not an object: {other}"),
-    }
+    assert!(meta.is_object(), "not an object: {meta}");
+    ProjectRecord::of(serde_json::from_value(meta).unwrap(), Vec::new())
 }
 
 /// The workspace a stored value is

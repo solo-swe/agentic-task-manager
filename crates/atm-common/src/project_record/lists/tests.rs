@@ -3,13 +3,8 @@
 
 use serde_json::json;
 
-use crate::{
-    Component, ComponentId, ProjectRecord, Release, ReleaseId, Sprint, SprintId, Vocabulary,
-};
-
-fn record(stored: serde_json::Value) -> ProjectRecord {
-    ProjectRecord::from_value(stored).expect("a record")
-}
+use super::super::test_support::{meta_of, record};
+use crate::{Component, ComponentId, Release, ReleaseId, Sprint, SprintId, Vocabulary};
 
 fn sprint(name: &str) -> Sprint {
     Sprint::planned(SprintId::parse(name).unwrap())
@@ -43,8 +38,8 @@ fn a_changed_and_a_new_sprint_are_stored_in_the_order_given() {
     sprints.insert(0, sprint("First"));
     project.set_sprints(&sprints);
     assert_eq!(
-        project.setting("sprints"),
-        Some(&json!([{"id": "First", "state": "planned"}, {"id": "A", "goal": "Ship"}]))
+        meta_of(&project)["sprints"],
+        json!([{"id": "First", "state": "planned"}, {"id": "A", "goal": "Ship"}])
     );
 }
 
@@ -55,7 +50,7 @@ fn releases_are_stored_as_the_file_had_them_but_for_what_changed() {
     let mut releases = Vocabulary::of_record(&project).unwrap().releases;
     project.set_releases(&releases);
     assert_eq!(
-        project.to_value(),
+        serde_json::to_value(&project).unwrap(),
         stored,
         "no state is written for the one that had none"
     );
@@ -63,18 +58,18 @@ fn releases_are_stored_as_the_file_had_them_but_for_what_changed() {
     releases.push(release("3.0"));
     project.set_releases(&releases);
     assert_eq!(
-        project.setting("releases"),
-        Some(&json!([
+        meta_of(&project)["releases"],
+        json!([
             {"id": "1.0", "x": 1, "state": "archived"},
             {"id": "2.0", "state": "released"},
             {"id": "3.0", "state": "planned"}
-        ]))
+        ])
     );
     let mut none = record(json!({"tasks": []}));
     none.set_releases(&[release("1.0")]);
     assert_eq!(
-        none.setting("releases"),
-        Some(&json!([{"id": "1.0", "state": "planned"}]))
+        meta_of(&none)["releases"],
+        json!([{"id": "1.0", "state": "planned"}])
     );
 }
 
@@ -85,7 +80,7 @@ fn components_are_stored_as_the_file_had_them_but_for_what_changed() {
     let mut components = Vocabulary::of_record(&project).unwrap().components;
     project.set_components(&components);
     assert_eq!(
-        project.to_value(),
+        serde_json::to_value(&project).unwrap(),
         stored,
         "no paths are written for the one that had none"
     );
@@ -97,12 +92,12 @@ fn components_are_stored_as_the_file_had_them_but_for_what_changed() {
     ));
     project.set_components(&components);
     assert_eq!(
-        project.setting("components"),
-        Some(&json!([
+        meta_of(&project)["components"],
+        json!([
             {"id": "cli", "label": "CLI"},
             {"id": "ui", "paths": ["dashboard/**"]},
             {"id": "docs", "paths": []}
-        ]))
+        ])
     );
 }
 
@@ -111,9 +106,19 @@ fn a_project_without_sprints_gets_the_list() {
     let mut project = record(json!({"tasks": []}));
     project.set_sprints(&[sprint("A")]);
     assert_eq!(
-        project.setting("sprints"),
-        Some(&json!([{"id": "A", "state": "planned"}]))
+        meta_of(&project)["sprints"],
+        json!([{"id": "A", "state": "planned"}])
     );
     project.set_sprints(&[]);
-    assert_eq!(project.setting("sprints"), Some(&json!([])));
+    assert_eq!(meta_of(&project)["sprints"], json!([]));
+}
+
+#[test]
+fn a_list_that_wasnt_one_of_sprints_is_replaced_whole() {
+    let mut project = record(json!({"meta": {"sprints": [{"id": "A"}, 4], "key": "K"}}));
+    project.set_sprints(&[sprint("B")]);
+    assert_eq!(
+        meta_of(&project),
+        json!({"sprints": [{"id": "B", "state": "planned"}], "key": "K"})
+    );
 }

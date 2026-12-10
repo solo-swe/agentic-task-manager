@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::super::test_project::{
-    DRY, JSON, TEXT, folder, nowhere, printed, printed_json, stored_meta, stored_tasks,
+    DRY, JSON, TEXT, folder, meta_now, nowhere, printed, printed_json, stored_tasks,
 };
 use super::{NONE_ACTIVE, SprintCommand, run};
 use crate::commands::WorkingFolder;
@@ -258,7 +258,7 @@ fn a_refused_close_prints_nothing_and_writes_nothing() {
     assert!(run(close("S", None, None), TEXT, &mut f).is_err());
     assert_eq!(printed(), "");
     assert_eq!(
-        stored_meta(&mut f)["sprints"],
+        meta_now(&mut f)["sprints"],
         json!([{"id": "S", "state": "active"}])
     );
 }

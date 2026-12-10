@@ -47,21 +47,20 @@ fn id_format(record: &ProjectRecord) -> (String, usize) {
 }
 
 /// `meta.next_id`, but never behind the highest ID in the file (tasks added by hand, or by an older atm).
-fn next_number(record: &ProjectRecord, prefix: &str) -> i128 {
+/// The number is a whole number `meta.next_id` can hold: an ID's digits past that are no number of the pattern.
+fn next_number(record: &ProjectRecord, prefix: &str) -> i64 {
     let floor = task_ids(record)
         .filter_map(split_id)
         .filter(|(p, _)| *p == prefix)
-        .filter_map(|(_, d)| d.parse::<i128>().ok())
+        .filter_map(|(_, d)| d.parse::<i64>().ok())
         .max()
         .unwrap_or(0)
-        + 1;
-    record
-        .next_id()
-        .map_or(floor, |stored| i128::from(stored).max(floor))
+        .saturating_add(1);
+    record.next_id().map_or(floor, |given| given.max(floor))
 }
 
 /// The number the next new task gets, in the project's pattern (`meta.next_id`, never behind the file's IDs).
-pub(crate) fn next_free_number(record: &ProjectRecord) -> i128 {
+pub(crate) fn next_free_number(record: &ProjectRecord) -> i64 {
     let (prefix, _) = id_format(record);
     next_number(record, &prefix)
 }
@@ -70,10 +69,11 @@ pub(crate) fn next_free_number(record: &ProjectRecord) -> i128 {
 fn allocate_ids(record: &mut ProjectRecord, count: usize) -> Vec<String> {
     let (prefix, width) = id_format(record);
     let first = next_number(record, &prefix);
+    let count = i64::try_from(count).unwrap_or(i64::MAX);
     let ids = (0..count)
-        .map(|n| format!("{prefix}{:0width$}", first + n as i128))
+        .map(|n| format!("{prefix}{:0width$}", first.saturating_add(n)))
         .collect();
-    record.set_next_id(first + count as i128);
+    record.set_next_id(first.saturating_add(count));
     ids
 }
 

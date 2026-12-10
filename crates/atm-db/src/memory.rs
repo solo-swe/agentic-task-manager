@@ -4,7 +4,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use atm_common::inbox::Inbox;
-use atm_common::{CoordinationRecord, ProjectRecord, Result, Revision, Task, Vocabulary};
+use atm_common::{
+    CoordinationRecord, ProjectInfo, ProjectRecord, Result, Revision, Task, Vocabulary,
+};
 use serde_json::{Map, Value, json};
 
 use crate::interface::Store;
@@ -110,17 +112,19 @@ impl Listeners {
 }
 
 impl MemoryStore {
-    /// A store with these working and archived tasks, and the vocabularies of `meta`.
+    /// A store with these working and archived tasks, and the settings a task file's `meta` holding `meta` gives.
     ///
     /// # Errors
     /// When `meta`'s vocabularies can't work.
     pub fn new(tasks: Vec<Task>, archive: Vec<Task>, meta: &Map<String, Value>) -> Result<Self> {
+        let info: ProjectInfo = serde_json::from_value(Value::Object(meta.clone()))
+            .map_err(|e| atm_common::Error::failed(e.to_string()))?;
         let coordination = CoordinationRecord::default();
         Ok(Self {
-            record: ProjectRecord::of(meta.clone(), tasks),
+            vocabulary: Vocabulary::of_info(&info)?,
+            record: ProjectRecord::of(info, tasks),
             archive,
             coordination,
-            vocabulary: Vocabulary::of_meta(meta)?,
             listeners: Listeners::default(),
             here: WorkLocation {
                 worktree: None,
@@ -228,7 +232,7 @@ impl Store for MemoryStore {
                 "the project has task data already",
             ));
         }
-        let record = ProjectRecord::from_value(document.clone()).ok_or_else(|| {
+        let record: ProjectRecord = serde_json::from_value(document.clone()).map_err(|_| {
             atm_common::Error::failed("not task data (an object with a 'tasks' list)")
         })?;
         self.vocabulary = Vocabulary::of_record(&record)?;
@@ -361,7 +365,7 @@ impl Store for MemoryStore {
             head: None,
             copies,
             inbox: Some(Revision::counted(self.writes.inbox)),
-            size: atm_common::py::to_json(&self.record.to_value()).len() as u64,
+            size: atm_common::py::to_json(&self.record).len() as u64,
         }
     }
 }
@@ -400,7 +404,7 @@ mod tests {
             (at(0), at(0), at(0), at(0))
         );
         assert!(first.has_tasks() && first.head.is_none() && first.copies.is_empty());
-        let stored = atm_common::py::to_json(&store.record().unwrap().to_value());
+        let stored = atm_common::py::to_json(store.record().unwrap());
         assert_eq!(first.size, stored.len() as u64);
         store.change(&mut |_| Ok(())).unwrap();
         assert_eq!(
@@ -537,7 +541,7 @@ mod tests {
             json!({"meta": {"project": "x", "default_priority": "P1"}, "tasks": [{"id": "T-1"}]});
         store.create(&first).unwrap();
         assert!(store.exists() && received.try_recv().is_ok());
-        assert_eq!(store.record().unwrap().to_value(), first);
+        assert_eq!(json!(store.record().unwrap()), first);
         assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
         assert_eq!(
             store.create(&first).unwrap_err().to_string(),

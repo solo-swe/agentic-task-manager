@@ -5,9 +5,9 @@
 use std::collections::HashMap;
 
 use atm_common::actor::is_agent;
+use atm_common::project_info::{Workflow, WorkflowType};
 use atm_common::{Kind, ProjectRecord, Vocabulary};
 use serde::Serialize;
-use serde_json::Value;
 
 use super::Item;
 use super::intervals::{Interval, clip, covered, gaps, median, merge, subtract};
@@ -279,7 +279,7 @@ pub(super) fn project_numbers(
         .iter()
         .map(|i| super::ms(i.task.created_at()))
         .collect());
-    let meta_created = super::ms(record.created().and_then(atm_common::Instant::parse));
+    let meta_created = super::ms(record.created_at());
     let first_start = min(items
         .iter()
         .map(|i| super::ms(i.task.started_at()))
@@ -304,7 +304,7 @@ pub(super) fn project_numbers(
         .iter()
         .filter_map(|i| i.task.pull_request_number())
         .collect();
-    let direct = record.stored_workflow().get("type").and_then(Value::as_str) == Some("direct");
+    let direct = record.own_workflow().and_then(Workflow::kind) == Some(WorkflowType::Direct);
     let agents = agent_tasks(items);
     let (together, alone): (Vec<&Item>, Vec<&Item>) = agents.iter().partition(|i| i.with_user);
     let use_of = |list: &[&Item]| time_use(list, None, now);

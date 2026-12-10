@@ -5,7 +5,7 @@ use atm_common::Result;
 use serde_json::{Value, json};
 
 use super::super::test_project::{
-    DRY, JSON, TEXT, command, folder, nowhere, printed, stored_meta, stored_tasks,
+    DRY, JSON, TEXT, command, folder, meta_now, nowhere, printed, stored_tasks,
 };
 use super::{VcsCommand, run};
 use crate::commands::{Context, WorkingFolder};
@@ -166,7 +166,7 @@ fn the_repository_address_is_said_set_and_moves_the_pr_links_from_the_old_one() 
         "Repository address set: https://github.com/acme/app\n"
     );
     assert_eq!(
-        stored_meta(&mut f)["repository"],
+        meta_now(&mut f)["repository"],
         json!("https://github.com/acme/app")
     );
     assert_eq!(
