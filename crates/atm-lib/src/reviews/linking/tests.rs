@@ -167,7 +167,7 @@ fn a_reviews_change_is_the_agents_that_started_its_first_task() {
         HAKAN,
     );
     assert_eq!(
-        agent_of_tasks(&p, &ids(&["T-1", "T-2", "T-3"])).unwrap().0,
+        agent_of_tasks(&p, &ids(&["T-1", "T-2", "T-3"])).unwrap(),
         AGENT
     );
     assert_eq!(

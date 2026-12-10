@@ -7,7 +7,7 @@ use atm_review::folder::UnreadableFolder;
 use serde::Serialize;
 
 use super::{
-    Deserialize, Error, FileStore, Project, Result, Review, ReviewFilter, ReviewHeader,
+    Actor, Deserialize, Error, FileStore, Project, Result, Review, ReviewFilter, ReviewHeader,
     ReviewStore, Status, TASK_DIR, me, needs, reviews, waiting_for,
 };
 
@@ -53,11 +53,12 @@ pub(super) fn fits(header: &ReviewHeader, branch: Option<&str>, query: &ReviewQu
             .as_deref()
             .is_none_or(|w| w.is_empty() || actual == Some(w))
     };
-    named(&query.author, header.author.as_ref().map(|a| a.0.as_str()))
+    let author = header.author.as_ref().map(ToString::to_string);
+    named(&query.author, author.as_deref())
         && query
             .reviewer
             .as_deref()
-            .is_none_or(|r| r.is_empty() || header.reviewers.iter().any(|x| x.0 == r))
+            .is_none_or(|r| r.is_empty() || header.reviewers.iter().any(|x| *x == *r))
         && named(&query.branch, branch)
 }
 
@@ -136,7 +137,7 @@ pub struct ReviewList {
     /// filter by, and left out it would only be missing.
     pub unreadable: Vec<UnreadableFolder>,
     /// Who the reader is.
-    pub you: String,
+    pub you: Actor,
 }
 
 /// The reviews of every working copy the query keeps.
@@ -188,6 +189,6 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
     Ok(ReviewList {
         reviews: listed,
         unreadable: store.unreadable()?,
-        you: me.0,
+        you: me,
     })
 }

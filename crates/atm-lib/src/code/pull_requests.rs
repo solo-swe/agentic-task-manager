@@ -36,7 +36,7 @@ pub fn record_pr(
             repr_str(url)
         )));
     }
-    let actor = project.actor().map(String::from);
+    let actor = project.actor().map(ToString::to_string);
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let found = ids
@@ -165,7 +165,7 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<&str>) -> Result<
             repr_str(at)
         )));
     }
-    let actor = project.actor().map(String::from);
+    let actor = project.actor().map(ToString::to_string);
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let in_pr: Vec<usize> = work

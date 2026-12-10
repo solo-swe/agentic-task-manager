@@ -48,7 +48,7 @@ fn renew(
 /// Exit code 4 when the task has no live claim (its lease expired: the agent's own says how to go on) or another agent
 /// holds it; a store error.
 pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result<ClaimRenewal> {
-    let agent = project.actor().map(String::from);
+    let agent = project.actor().map(ToString::to_string);
     let agent = agent.as_deref();
     let now = project.now();
     // None where the change deferred its error: the store returns that error instead
@@ -115,7 +115,7 @@ fn due(store: &CoordinationRecord, agent: Option<&str>, now: i64) -> Vec<String>
 /// # Errors
 /// A store error.
 pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
-    let agent = project.actor().map(String::from);
+    let agent = project.actor().map(ToString::to_string);
     let agent = agent.as_deref();
     let now = project.now();
     if due(&project.store().read_coordination(), agent, now).is_empty() {

@@ -11,7 +11,7 @@ import { AGENT_PREFIXES } from '../../src/lib/actors';
 
 describe('atm’s own lists', () => {
   it('the agent prefixes are atm-common’s AGENT_PREFIXES', () => {
-    const rust = readFileSync(new URL('../../../crates/atm-common/src/edits.rs', import.meta.url), 'utf8');
+    const rust = readFileSync(new URL('../../../crates/atm-common/src/actor.rs', import.meta.url), 'utf8');
     const listed = /pub const AGENT_PREFIXES: \[&str; \d+\] = \[([^\]]*)\]/.exec(rust)![1];
     expect([...listed.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual([...AGENT_PREFIXES]);
   });

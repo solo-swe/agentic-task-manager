@@ -10,7 +10,7 @@ mod references;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use atm_common::{Clock, Environment, Error, Result, SystemClock, SystemEnvironment};
+use atm_common::{Actor, Clock, Environment, Error, Result, SystemClock, SystemEnvironment};
 use atm_db::working::ChangeData;
 use atm_db::{ProjectSettings, Store};
 use atm_vcs::Vcs;
@@ -23,7 +23,7 @@ pub type GivenReviews = Arc<std::sync::Mutex<dyn atm_review::ReviewStore + Send>
 /// clock's time.
 pub struct Project {
     store: Box<dyn Store>,
-    actor: Option<String>,
+    actor: Option<Actor>,
     /// Where the time comes from (ATM-918): the system's, a fixed one in the unit tests
     clock: Arc<dyn Clock>,
     /// Where its environment variables come from (ATM-918): the process's, a fake in the unit tests
@@ -104,21 +104,29 @@ impl Project {
 
     /// The same project, worked on by `actor` (who changes are recorded as, DM-4.5).
     #[must_use]
-    pub fn with_actor(mut self, actor: Option<String>) -> Self {
+    pub fn with_actor(mut self, actor: Option<Actor>) -> Self {
         self.actor = actor;
         self
     }
 
     /// Who works on it.
     #[must_use]
-    pub fn actor(&self) -> Option<&str> {
-        self.actor.as_deref()
+    pub fn actor(&self) -> Option<&Actor> {
+        self.actor.as_ref()
+    }
+
+    /// Whether an agent works on it.
+    #[must_use]
+    pub fn by_agent(&self) -> bool {
+        self.actor.as_ref().is_some_and(Actor::is_agent)
     }
 
     /// Who works on it, as a review records them (ATM-681: the one place): "someone" when nobody is named.
     #[must_use]
-    pub fn review_actor(&self) -> atm_review::Actor {
-        atm_review::Actor(self.actor().unwrap_or("someone").to_string())
+    pub fn review_actor(&self) -> Actor {
+        self.actor
+            .clone()
+            .unwrap_or_else(|| Actor::User("someone".into()))
     }
 
     /// Its store.

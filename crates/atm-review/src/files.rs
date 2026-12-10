@@ -71,8 +71,8 @@ pub mod review_md {
             title: header.title.clone(),
             status: stored(header.status).to_string(),
             tasks: header.tasks.clone(),
-            author: header.author.as_ref().map(|a| a.0.clone()),
-            reviewers: header.reviewers.iter().map(|r| r.0.clone()).collect(),
+            author: header.author.as_ref().map(ToString::to_string),
+            reviewers: header.reviewers.iter().map(ToString::to_string).collect(),
             created: date(&header.created, "creation time")?,
             updated: date(&header.updated, "update time")?,
         })
@@ -125,8 +125,8 @@ pub mod review_md {
                     .into_iter()
                     .map(|t| t.strip_prefix('~').map(str::to_string).unwrap_or(t))
                     .collect(),
-                author: header.author.map(Actor),
-                reviewers: header.reviewers.into_iter().map(Actor).collect(),
+                author: header.author.map(Actor::from),
+                reviewers: header.reviewers.into_iter().map(Actor::from).collect(),
                 created: header.created.to_string(),
                 updated: header.updated.to_string(),
             },
@@ -245,7 +245,7 @@ pub mod comments_md {
         };
         out.push(format!(
             "{indent}- {resolved}**{}**{SEP}{}{SEP}{}",
-            comment.author.0, comment.at, comment.id.0
+            comment.author, comment.at, comment.id.0
         ));
         for line in comment.body.trim_end().lines() {
             out.push(if line.is_empty() {
@@ -377,7 +377,7 @@ pub mod comments_md {
             spaces / 2,
             Comment {
                 id: CommentId(id.to_string()),
-                author: Actor(author.to_string()),
+                author: Actor::from(author),
                 at: at.to_string(),
                 body: String::new(),
                 resolved,

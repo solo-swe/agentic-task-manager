@@ -68,7 +68,7 @@ fn a_page_opens_a_review_of_the_change_it_names_as_the_project_s_actor() {
         (header.reference.0.as_str(), header.status),
         ("CR-2", Status::Waiting)
     );
-    assert_eq!(header.author.unwrap().0, AGENT);
+    assert_eq!(header.author.unwrap(), AGENT);
     let opened = review(&agent, "CR-2");
     assert_eq!(
         (opened.summary.as_str(), &opened.rounds[0].kind),

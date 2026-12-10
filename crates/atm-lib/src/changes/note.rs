@@ -11,7 +11,7 @@ use crate::project::Project;
 /// # Errors
 /// An unknown task (it says when the task is archived), a note too long, a store error.
 pub fn add_task_note(project: &mut Project, task_id: &str, text: &str) -> Result<Task> {
-    let actor = project.actor().map(String::from);
+    let actor = project.actor().map(ToString::to_string);
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let (tasks, at) = snapshot(&work.document, task_id);

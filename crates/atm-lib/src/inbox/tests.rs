@@ -32,7 +32,7 @@ fn project_with(inbox: Value, archive: Value, actor: &str) -> Project {
     .unwrap()
     .with_inbox(read(inbox), read(archive));
     Project::new(Box::new(store))
-        .with_actor(Some(actor.to_string()))
+        .with_actor(Some(actor.into()))
         .with_clock(Arc::new(FixedClock::at(NOW)))
 }
 
@@ -51,7 +51,7 @@ fn empty(actor: &str) -> Project {
 
 /// The same project, now worked on by `actor`
 fn as_actor(project: Project, actor: &str) -> Project {
-    project.with_actor(Some(actor.to_string()))
+    project.with_actor(Some(actor.into()))
 }
 
 fn item(id: &str, state: &str, decided_at: Option<&str>) -> Value {
@@ -147,7 +147,7 @@ fn items_are_named_with_the_projects_key_and_found_by_either_name() {
     )
     .unwrap()
     .with_inbox(Inbox::empty(), Inbox::empty());
-    let mut p = Project::new(Box::new(store)).with_actor(Some(PERSON.to_string()));
+    let mut p = Project::new(Box::new(store)).with_actor(Some(PERSON.into()));
     let added = add(&mut p, "An idea", None).unwrap();
     assert_eq!(
         (&added["id"], &added["key"]),
@@ -610,7 +610,7 @@ fn an_injected_item_is_read_with_what_its_tasks_are_now() {
         read(inbox(&[injected, item("IN-2", "created", None)])),
         Inbox::empty(),
     );
-    let p = Project::new(Box::new(store)).with_actor(Some(AGENT.to_string()));
+    let p = Project::new(Box::new(store)).with_actor(Some(AGENT.into()));
     let shown = show(&p, "IN-1").unwrap();
     assert_eq!(
         shown["tasks"],

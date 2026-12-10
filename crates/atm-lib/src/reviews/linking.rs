@@ -2,7 +2,7 @@
 
 use super::{
     Actor, Command, Error, Kind, Options, Project, Result, ReviewHeader, ReviewRef, ReviewStore,
-    Status, Task, Value, Vocabulary, change_task_status, is_agent, json, review_keys, store,
+    Status, Task, Value, Vocabulary, change_task_status, json, review_keys, store,
 };
 
 pub(super) fn id_of(task: &Value) -> Option<&str> {
@@ -30,8 +30,8 @@ pub(super) fn agent_at_work(project: &Project) -> Option<Actor> {
         .find_map(|claim| {
             let worktree = claim.worktree()?;
             let there = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.into());
-            let agent = claim.agent()?;
-            (there == here && is_agent(Some(agent))).then(|| Actor(agent.to_string()))
+            let agent = Actor::from(claim.agent()?);
+            (there == here && agent.is_agent()).then_some(agent)
         })
 }
 
@@ -39,8 +39,8 @@ pub(super) fn agent_at_work(project: &Project) -> Option<Actor> {
 pub(super) fn agent_of_tasks(project: &Project, ids: &[String]) -> Option<Actor> {
     ids.iter().find_map(|id| {
         let task = project.store().get_task(id).ok().flatten()?;
-        let agent = task.started_by()?;
-        is_agent(Some(agent)).then(|| Actor(agent.to_string()))
+        let agent = Actor::from(task.started_by()?);
+        agent.is_agent().then_some(agent)
     })
 }
 
@@ -149,7 +149,7 @@ pub(super) fn waiting_review(project: &Project, task: &Task) -> Result<Option<St
 /// A task another agent holds, one blocked, done or skipped, one in to do that the author didn't start, or one
 /// another review already waits on: each says what to do instead.
 pub(crate) fn openings(project: &Project, ids: &[String]) -> Result<Vec<Opening>> {
-    let me = project.actor().map(String::from);
+    let me = project.actor().map(ToString::to_string);
     let now = project.now();
     let claims = crate::query::list_claims(project);
     let vocab: &Vocabulary = project.store().vocabulary()?;

@@ -528,7 +528,7 @@ pub struct NewTasks {
 /// The first entry that can't be added (an unknown type, priority or sprint, a bad label, a dependency that doesn't
 /// exist, a cycle): nothing is written then.
 pub fn add_new_tasks(project: &mut Project, entries: &[NewTaskFields]) -> Result<NewTasks> {
-    let actor = project.actor().map(String::from);
+    let actor = project.actor().map(ToString::to_string);
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let tasks = add_tasks(work, entries, actor.as_deref(), &stamp)?;
@@ -823,7 +823,7 @@ pub fn edit_existing_task(
     task_id: &str,
     edit: &TaskEdit,
 ) -> Result<TaskEditReport> {
-    let actor = project.actor().map(String::from);
+    let actor = project.actor().map(ToString::to_string);
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let mut archived = ArchiveIndex::default();

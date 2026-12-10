@@ -98,7 +98,7 @@ pub fn change_task_status(
     // (`atm review create`, `atm review round`, which move it with [`move_task_status`]); a person may still ask for
     // it, and decide it, themselves
     if command == Command::Review
-        && atm_common::edits::is_agent(project.actor())
+        && project.by_agent()
         && crate::reviews::awaited_reviews(project, task_id)?
             .is_some_and(|awaited| awaited.is_empty())
     {
@@ -124,7 +124,7 @@ pub(crate) fn move_task_status(
     task_id: &str,
     options: &Options,
 ) -> Result<StatusChange> {
-    let agent = project.actor().map(String::from);
+    let agent = project.actor().map(ToString::to_string);
     let agent = agent.as_deref();
     let now = project.now();
     let stamp = format_iso(now);

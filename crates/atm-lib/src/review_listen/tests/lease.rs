@@ -74,14 +74,19 @@ fn open_reviews_are_the_agents_own_or_naming_its_tasks_not_yet_decided_and_chang
         header(8, Status::Draft, "claude:me", &[], "2026-11-19T06:00:00Z"),
     ];
     let mine: HashSet<String> = ["ATM-1".to_string()].into();
-    let (open, changed) = open_and_changed(&headers, &mine, "claude:me", Some(at));
+    let (open, changed) = open_and_changed(&headers, &mine, &Actor::from("claude:me"), Some(at));
     assert_eq!(open, ["CR-2", "CR-3", "CR-4"]);
     // Changed after the last watch only: CR-3 at that very time was told
     assert_eq!(changed, ["CR-4"]);
     // Before any watch, nothing counts as changed since one
-    let (_, none) = open_and_changed(&headers, &mine, "claude:me", None);
+    let (_, none) = open_and_changed(&headers, &mine, &Actor::from("claude:me"), None);
     assert_eq!(none, Vec::<String>::new());
-    let (theirs, _) = open_and_changed(&headers, &HashSet::new(), "claude:other", Some(at));
+    let (theirs, _) = open_and_changed(
+        &headers,
+        &HashSet::new(),
+        &Actor::from("claude:other"),
+        Some(at),
+    );
     assert_eq!(theirs, ["CR-5"]);
 }
 

@@ -367,7 +367,7 @@ fn drafts_are_sent_with_each_decision_in_order_and_are_gone_after() {
         assert_eq!(sorted, expected, "{decision:?}");
         // Sent as the user, the drafted comment on its file's lines
         let drafted = after.comments().find(|c| c.body == "Rename this.").unwrap();
-        assert_eq!(drafted.author.0, "Hakan");
+        assert_eq!(drafted.author, "Hakan");
         let chain = after
             .chains
             .iter()

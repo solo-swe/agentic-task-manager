@@ -81,7 +81,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, cwd: &Path) -> Result<u8
                 &reference(&review),
                 until,
                 duration_of(&timeout)?,
-                &me.0,
+                &me,
             )?;
             let Some(waited) = waited else {
                 if ctx.json {
@@ -109,7 +109,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, cwd: &Path) -> Result<u8
         } => {
             let project = opened(cwd, agent.as_deref())?;
             let me = project.review_actor();
-            let mut ready = || eprintln!("Watching the reviews for {}'s work.", me.0);
+            let mut ready = || eprintln!("Watching the reviews for {me}'s work.");
             let mut emit = |heard: atm_lib::review_listen::ReviewEvent| {
                 if ctx.json {
                     // One object a line, exactly, as print_json prints (I30): a reader takes each as it comes
@@ -120,7 +120,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, cwd: &Path) -> Result<u8
             };
             let told = atm_lib::review_listen::watch(
                 &project,
-                &me.0,
+                &me,
                 duration_of(&timeout)?,
                 &atm_lib::review_listen::WatchOptions { once, since },
                 &mut ready,
@@ -141,7 +141,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, cwd: &Path) -> Result<u8
         } => {
             let project = opened(cwd, agent.as_deref())?;
             let me = project.review_actor();
-            let unread = atm_lib::review_listen::inbox(&project, &me.0, !peek)?;
+            let unread = atm_lib::review_listen::inbox(&project, &me, !peek)?;
             if ctx.json {
                 for event in &unread {
                     // One object a line, as the watch prints them (I30)
@@ -191,7 +191,7 @@ pub(super) fn hook_inbox(cwd: &Path, agent: Option<&str>) -> u8 {
     };
     // The session's identity, as its own commands have it: from the input, as a hook's environment may not name it
     let me = match (agent, input["session_id"].as_str()) {
-        (Some(agent), _) if !agent.is_empty() => agent.to_string(),
+        (Some(agent), _) if !agent.is_empty() => atm_lib::reviews::Actor::from(agent),
         (_, Some(session)) if std::env::var("ATM_AGENT").map_or(true, |a| a.is_empty()) => {
             atm_lib::actor::session_identity(session, &folder)
         }

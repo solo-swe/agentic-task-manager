@@ -1,8 +1,8 @@
 //! What is the agent's work: the tasks it held and their files, so a comment or a decision is told to the agent it is about.
 
 use super::{
-    Chain, Comment, HashMap, Kind, Path, PathBuf, Project, Review, ReviewHeader, ReviewStore,
-    Status, reviews,
+    Actor, Chain, Comment, HashMap, Kind, Path, PathBuf, Project, Review, ReviewHeader,
+    ReviewStore, Status, reviews,
 };
 
 /// What the agent works on, as atm's records have it now.
@@ -30,7 +30,7 @@ pub(super) fn commit_files_file(state: &Path, root: Option<&Path>) -> PathBuf {
         .join(atm_common::home::keyed_file_name(&key, ".commits.json"))
 }
 
-pub(super) fn work_of(project: &Project, me: &str) -> Work {
+pub(super) fn work_of(project: &Project, me: &Actor) -> Work {
     let mut work = Work {
         held: None,
         tasks: Vec::new(),
@@ -48,10 +48,10 @@ pub(super) fn work_of(project: &Project, me: &str) -> Work {
         .unwrap_or_default();
     let mut learned = false;
     for task in project.store().list_tasks().unwrap_or_default() {
-        let started = task.started_by() == Some(me);
+        let started = task.started_by().is_some_and(|by| *me == by);
         // As a review names it: its key, never with the `~` people read (ATM-594)
         let key = project.task_key(task);
-        if !(started || task.completed_by() == Some(me)) {
+        if !(started || task.completed_by().is_some_and(|by| *me == by)) {
             work.others.push((key, declared_files(task)));
             continue;
         }
@@ -110,7 +110,7 @@ pub(super) enum Ownership {
 /// Whether a comment in `chain` of `review` is about the agent's `work`, and the task it is about (§3.9's table).
 pub(super) fn about_my_work(
     work: &Work,
-    me: &str,
+    me: &Actor,
     review: &Review,
     chain: &Chain,
     comment: &Comment,
@@ -166,7 +166,7 @@ pub(super) fn about_my_work(
     let wrote_in = chain
         .comments
         .iter()
-        .any(|c| c.all().any(|x| x.author.0 == me));
+        .any(|c| c.all().any(|x| x.author == *me));
     if wrote_in { About(None) } else { No }
 }
 
@@ -184,14 +184,14 @@ pub(super) fn keyed_now(project: &Project, store: &dyn ReviewStore, header: &mut
 
 /// Whether a decided review is of the agent's work, and the task it decides: its own review, or one naming a task it
 /// has held (ATM-600).
-pub(super) fn decision_about_my_work(work: &Work, me: &str, review: &ReviewHeader) -> Ownership {
+pub(super) fn decision_about_my_work(work: &Work, me: &Actor, review: &ReviewHeader) -> Ownership {
     let task = work
         .tasks
         .iter()
         .map(|(key, _)| key)
         .find(|key| review.tasks.contains(key))
         .cloned();
-    let own = review.author.as_ref().is_some_and(|a| a.0 == me);
+    let own = review.author.as_ref().is_some_and(|a| *a == *me);
     if task.is_some() || own {
         Ownership::About(task)
     } else {

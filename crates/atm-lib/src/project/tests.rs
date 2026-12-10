@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use atm_common::{Error, FakeEnvironment, FixedClock};
+use atm_common::{Actor, Error, FakeEnvironment, FixedClock};
 use atm_db::MemoryStore;
 use atm_vcs::Vcs;
 use serde_json::{Map, json};
@@ -52,12 +52,16 @@ fn a_project_reads_variables_and_its_state_folder_from_its_environment() {
 #[test]
 fn a_reviewer_is_the_actor_or_someone() {
     assert_eq!(bare().actor(), None);
-    assert_eq!(bare().review_actor().0, "someone");
-    let project = bare().with_actor(Some("claude:1".into()));
+    assert_eq!(bare().review_actor(), Actor::User("someone".into()));
+    assert!(!bare().by_agent());
+    let claude = Actor::from("claude:1");
+    let project = bare().with_actor(Some(claude.clone()));
     assert_eq!(
-        (project.actor(), project.review_actor().0.as_str()),
-        (Some("claude:1"), "claude:1")
+        (project.actor(), project.review_actor()),
+        (Some(&claude), claude.clone())
     );
+    assert!(project.by_agent());
+    assert!(!bare().with_actor(Some("Ana".into())).by_agent());
 }
 
 #[test]

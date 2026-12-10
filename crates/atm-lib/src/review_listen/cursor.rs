@@ -1,8 +1,8 @@
 //! Where an agent's watch was (ATM-624): what it told or passed over, and each review's status as it last saw it.
 
 use super::{
-    Comment, HashMap, HashSet, Path, PathBuf, Project, Result, Review, ReviewHeader, ReviewStore,
-    Status, sha256_hex,
+    Actor, Comment, HashMap, HashSet, Path, PathBuf, Project, Result, Review, ReviewHeader,
+    ReviewStore, Status, sha256_hex,
 };
 
 /// Where an agent's watch was (ATM-624): every comment it told or passed over, and each review's status as it last saw
@@ -16,7 +16,7 @@ pub(super) struct Cursor {
 
 /// The cursor's file for `me` watching the project at `root`, in atm's state folder `state`. The watch's other files
 /// are beside it, named after it: its leases, the inbox's cursor, the last reminder.
-pub(super) fn cursor_file(state: &Path, root: Option<&Path>, me: &str) -> PathBuf {
+pub(super) fn cursor_file(state: &Path, root: Option<&Path>, me: &Actor) -> PathBuf {
     let key = format!(
         "{}\u{0}{me}",
         root.map(|r| r.display().to_string()).unwrap_or_default()
@@ -27,7 +27,7 @@ pub(super) fn cursor_file(state: &Path, root: Option<&Path>, me: &str) -> PathBu
 }
 
 /// The cursor's file for `me` watching `project`, in the state folder its environment names.
-pub(super) fn cursor_of(project: &Project, me: &str) -> PathBuf {
+pub(super) fn cursor_of(project: &Project, me: &Actor) -> PathBuf {
     cursor_file(&project.state_dir(), project.root(), me)
 }
 
@@ -40,7 +40,7 @@ pub(super) fn read_cursor(file: &Path) -> Option<Cursor> {
 /// number, which a merge renumbers when two clones gave the same one (a comment renumbered isn't told again).
 pub(super) fn seen_key(review: &ReviewHeader, comment: &Comment) -> String {
     let text = &sha256_hex(comment.body.as_bytes())[..16];
-    format!("{}/{}/{}/{text}", review.id.0, comment.author.0, comment.at)
+    format!("{}/{}/{}/{text}", review.id.0, comment.author, comment.at)
 }
 
 /// The key older watches wrote (`review/cN`): still read, so a cursor from before ATM-663 tells nothing again.

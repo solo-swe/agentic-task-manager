@@ -52,7 +52,7 @@ fn review(store: &mut FileStore, kind: RoundKind) -> ReviewHeader {
             title: "Files".into(),
             summary: String::new(),
             tasks: vec!["ATM-12".into()],
-            author: Some(Actor("claude:a".into())),
+            author: Some(Actor::from("claude:a")),
             reviewers: Vec::new(),
             status: Status::Waiting,
             first: NewRound {
@@ -60,7 +60,7 @@ fn review(store: &mut FileStore, kind: RoundKind) -> ReviewHeader {
                 submodule: None,
                 files: Vec::new(),
                 patch: Patch::default(),
-                by: Actor("claude:a".into()),
+                by: Actor::from("claude:a"),
             },
         })
         .unwrap()

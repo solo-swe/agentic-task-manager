@@ -90,7 +90,7 @@ pub fn delete_tasks(project: &mut Project, ids: &[String], force: bool) -> Resul
         return Err(Error::Invalid("say which tasks to delete".into()));
     }
     let foreign = foreign_dependents(project, &ids)?;
-    let by = project.actor().unwrap_or("someone").to_string();
+    let by = project.review_actor().to_string();
     let now = project.now();
     project.change(|work: &mut ChangeData| {
         let archive = work.archive()?.clone();

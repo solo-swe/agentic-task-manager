@@ -310,7 +310,7 @@ fn list(ctx: Context, cwd: &Path, of: &ListOf) -> Result<()> {
     let project = inbox_project(cwd, of.project)?;
     let mut listed = inbox::list(&project, inbox::listing_of(of.state)?, of.archived)?;
     if of.mine {
-        let who = agent_identity(of.agent, cwd);
+        let who = agent_identity(of.agent, cwd).to_string();
         let from = match of.project {
             Some(_) => Some(inbox::project_name(&Project::open(cwd)?)?),
             None => None,

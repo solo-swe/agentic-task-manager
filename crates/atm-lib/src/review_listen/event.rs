@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use super::{Chain, Comment, ReviewHeader, Status};
+use crate::reviews::Actor;
 
 /// How a comment was made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -36,7 +37,7 @@ pub struct HeardComment {
     pub kind: CommentKind,
     /// The comment it answers; none for one that starts its chain.
     pub reply_to: Option<String>,
-    pub author: String,
+    pub author: Actor,
     pub at: String,
     pub path: Option<String>,
     pub lines: Option<(u32, u32)>,
@@ -62,7 +63,7 @@ impl HeardComment {
                 CommentKind::Comment
             },
             reply_to: reply_to.map(|c| c.id.0.clone()),
-            author: comment.author.0.clone(),
+            author: comment.author.clone(),
             at: comment.at.clone(),
             path: chain.anchor.path.clone(),
             lines: chain.anchor.lines,

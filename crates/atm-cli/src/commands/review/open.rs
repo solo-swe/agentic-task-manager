@@ -117,7 +117,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, cwd: &Path) -> Result<u8> 
                     summary,
                     tasks,
                     author: Some(author),
-                    reviewers: reviewers.into_iter().map(Actor).collect(),
+                    reviewers: reviewers.into_iter().map(Actor::from).collect(),
                     status: if draft {
                         Status::Draft
                     } else {
@@ -159,7 +159,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, cwd: &Path) -> Result<u8> 
                     tasks,
                     // A person opening it reviews an agent's work: atm-lib names the author (§3.5)
                     author: Some(author),
-                    reviewers: reviewers.into_iter().map(Actor).collect(),
+                    reviewers: reviewers.into_iter().map(Actor::from).collect(),
                     status: Status::Live,
                     first,
                 },

@@ -17,7 +17,10 @@ use crate::reviews::{
 use atm_review::rounds::RoundDiffs;
 
 fn me(project: &Project) -> Actor {
-    Actor(project.actor().unwrap_or_default().to_string())
+    project
+        .actor()
+        .cloned()
+        .unwrap_or_else(|| Actor::User(String::new()))
 }
 
 mod list;

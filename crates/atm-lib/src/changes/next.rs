@@ -39,7 +39,7 @@ pub fn next_task_for(
     claim: bool,
     status: Option<&str>,
 ) -> Result<NextTask> {
-    let agent = project.actor().map(String::from);
+    let agent = project.actor().map(ToString::to_string);
     let agent = agent.as_deref();
     let now = project.now();
     project.change(|work: &mut ChangeData| {

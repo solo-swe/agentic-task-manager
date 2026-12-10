@@ -172,9 +172,15 @@ Left, roughly in the order I would take it:
    give `ReviewEvent`s (a `HeardComment` or a `HeardDecision`, served untagged as before), `wait` a
    `ReviewSubmission { review, comments }`; each says itself in words (`line`, `headline`, `place`), which the CLI,
    the unread line and the hook used to work out each on JSON. The hook's answer to Claude Code is a `HookAnswer`.
-   **Next, decided with the user:** an `Actor` in atm-common (`actor.rs`): `enum Actor { User(String),
-   Agent(AgentId) }`, `AgentId { harness: Harness, session }`, stored and served as the same string, replacing the
-   review model's `Actor(String)`, the `&str` actors across atm-lib and `is_agent`'s prefix check. Still JSON: the stores' stamps (`Store::stamp`, `shown_stamp`, a member's `stamp`,
+   Who acts is atm-common's `Actor` (`actor.rs`, decided with the user): `enum Actor { User(String),
+   Agent(AgentId) }`, `AgentId { harness: Harness, session }`, read from its name without loss (`Actor::named`; a
+   `User` never holds an agent-prefixed name) and stored and served as that same string, so no file or response
+   changes. It replaced the review model's `Actor(String)` and `edits`' prefix list (`is_agent` is the actor's
+   now); the identities (`atm_lib::actor`) give one, `Project` holds one (`actor`, `by_agent`, `review_actor`),
+   and the listeners (`watch`, `wait`, `inbox`, `unread_line`, `watch_state`, `reminder`) take one. The stored
+   task fields that name an actor (a claim's `agent`, `started_by`, a change's `by`) stay strings in the task
+   model, compared with an `Actor` by its name (`PartialEq<str>`): typing them is the task model's, not a reason
+   to change what is stored. Still JSON: the stores' stamps (`Store::stamp`, `shown_stamp`, a member's `stamp`,
    `others_version`, `reviews_stamp`, `live_page_stamp`), read by name in the routes for `ETag`s and the size limit:
    a `StoreStamp` is a slice of its own.
 5. ~~**atm-db's registry**~~ Done: a workspace's look is atm-common's `WorkspaceLook` (`look`, `edit_look`,

@@ -5,11 +5,11 @@ use std::sync::mpsc::Sender;
 use atm_db::subscription::{OnChange, PathFilter, Subscription, watch_tree_where};
 
 use super::{
-    Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, Instant, Lease, Ownership, Path,
-    PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent, ReviewFilter, ReviewStore,
-    Status, about_my_work, all_reviews, channel, cursor_of, decided, decision_about_my_work,
-    inbox_file, is_agent, keyed_now, lease_file, old_seen_key, parse_iso, reviews, save_cursor,
-    seen_key, starting_point, with_parents, work_of,
+    Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, Instant, Lease, Ownership,
+    Path, PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent, ReviewFilter,
+    ReviewStore, Status, about_my_work, all_reviews, channel, cursor_of, decided,
+    decision_about_my_work, inbox_file, keyed_now, lease_file, old_seen_key, parse_iso, reviews,
+    save_cursor, seen_key, starting_point, with_parents, work_of,
 };
 
 /// What a look reads, each watched for changes (ATM-727: a watch looks only when told, never on a timer; a look reads
@@ -108,7 +108,7 @@ pub struct WatchOptions {
 /// The reviews can't be read or watched; `since` isn't a time.
 pub fn watch(
     project: &Project,
-    me: &str,
+    me: &Actor,
     timeout: Duration,
     options: &WatchOptions,
     ready: &mut dyn FnMut(),
@@ -187,7 +187,7 @@ pub fn watch(
 pub(super) fn look(
     project: &Project,
     root: Option<&Path>,
-    me: &str,
+    me: &Actor,
     store: &dyn ReviewStore,
     changed_since: Option<&str>,
     seen: &mut HashSet<String>,
@@ -216,8 +216,8 @@ pub(super) fn look(
                     continue;
                 }
                 // Passed over for good: its own, an agent's, or in a review that has ended
-                if comment.author.0 == me
-                    || is_agent(Some(&comment.author.0))
+                if comment.author == *me
+                    || comment.author.is_agent()
                     || review.header.status.ended()
                 {
                     seen.insert(key);

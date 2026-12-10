@@ -556,7 +556,7 @@ pub fn close_sprint(
     new_sprint: Option<&str>,
     reviewed: bool,
 ) -> Result<SprintClosure> {
-    let actor = project.actor().map(String::from);
+    let actor = project.actor().map(ToString::to_string);
     let when = project.now();
     let seed = project.var("ATM_SEED");
     let stamp = format_iso(when);
@@ -705,7 +705,7 @@ pub fn delete_sprint(
     move_to: Option<&str>,
     force: bool,
 ) -> Result<SprintDeletion> {
-    let actor = project.actor().map(String::from);
+    let actor = project.actor().map(ToString::to_string);
     let when = project.now();
     let stamp = format_iso(when);
     project.change(|work: &mut ChangeData| {
@@ -839,7 +839,7 @@ pub struct TaskMove {
 /// # Errors
 /// An unknown task, one in progress or finished, a target that can't take it.
 pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec<TaskMove>> {
-    let actor = project.actor().map(String::from);
+    let actor = project.actor().map(ToString::to_string);
     let now = project.now();
     let stamp = format_iso(now);
     project.change(|work: &mut ChangeData| {

@@ -3,6 +3,7 @@
 //!
 //! Part of atm's Rust port (T-415): docs/porting-to-rust.md, docs/layered-architecture.md, docs/guides/rust.md.
 
+pub mod actor;
 pub mod archive;
 pub mod clock;
 pub mod component;
@@ -40,6 +41,7 @@ pub mod vocabulary;
 pub mod workspace_icons;
 pub mod workspace_record;
 
+pub use actor::{Actor, AgentId, Harness};
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use component::{Component, ComponentField};
 pub use coordination::{Claim, CoordinationRecord};

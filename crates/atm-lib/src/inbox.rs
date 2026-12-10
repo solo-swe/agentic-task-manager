@@ -23,7 +23,6 @@
 
 use atm_common::Task;
 use atm_common::archive::recent_since;
-use atm_common::edits::is_agent;
 use atm_common::inbox::{
     ChangedItem, Inbox, InboxItem, InboxReply, InboxState, MAX_REPLIES, NewReply, ReplyKind,
     ShownItem, TaskState, checked_body, checked_reason, checked_text, item_id, item_key,
@@ -245,18 +244,17 @@ fn no_item(name: &str) -> Error {
 
 /// Who is acting, refused if it is an agent, for the moves that are a person's
 fn person(project: &Project, doing: &str) -> Result<String> {
-    let actor = project.actor();
-    if is_agent(actor) {
+    let actor = project.review_actor();
+    if actor.is_agent() {
         return Err(Error::Refused(format!(
-            "only a person {doing} (the inbox is the user's input; {} is an agent)",
-            actor.unwrap_or_default()
+            "only a person {doing} (the inbox is the user's input; {actor} is an agent)"
         )));
     }
-    Ok(actor.unwrap_or("someone").to_string())
+    Ok(actor.to_string())
 }
 
 fn actor(project: &Project) -> String {
-    project.actor().unwrap_or("someone").to_string()
+    project.review_actor().to_string()
 }
 
 /// The item numbered `number` (named `name`) in the change's inbox, in state `from` (one of them), to change in place
@@ -434,7 +432,7 @@ pub fn reply(
         )));
     }
     let by = actor(project);
-    let agent = is_agent(project.actor());
+    let agent = project.by_agent();
     let states: &[InboxState] = if kind == ReplyKind::Question {
         &[InboxState::Created]
     } else {

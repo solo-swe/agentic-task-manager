@@ -67,7 +67,7 @@ pub fn open_review(project: &mut Project, opening: ReviewOpening) -> Result<Revi
             summary: opening.summary,
             tasks: opening.tasks,
             author: Some(by),
-            reviewers: opening.reviewers.into_iter().map(Actor).collect(),
+            reviewers: opening.reviewers.into_iter().map(Actor::from).collect(),
             status: match opening.start {
                 ReviewStart::Open => Status::Waiting,
                 ReviewStart::Draft => Status::Draft,
@@ -122,7 +122,7 @@ pub fn add_comment(
 /// review).
 pub fn poke_review(project: &Project, review: &ReviewRef, poke: &NewPoke) -> Result<CommentId> {
     let by = project.review_actor();
-    if atm_common::edits::is_agent(Some(&by.0)) {
+    if by.is_agent() {
         return Err(Error::Invalid(
             "a person pokes a review: an agent answers a poke (atm review reply), never makes one"
                 .into(),
@@ -221,7 +221,7 @@ pub fn submit_decision_with(
         .transpose()?;
     // A person's drafts go with it; an agent has none (it comments at once)
     let by = project.review_actor();
-    let pending = if atm_common::edits::is_agent(Some(&by.0)) {
+    let pending = if by.is_agent() {
         Vec::new()
     } else {
         crate::review_drafts::list_drafts_in(project, review, drafts)?

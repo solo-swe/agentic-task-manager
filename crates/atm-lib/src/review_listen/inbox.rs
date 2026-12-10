@@ -1,8 +1,8 @@
 //! What the agent hasn't read (ATM-708): the inbox, and the line every command says while there is some.
 
 use super::{
-    HashMap, HashSet, Path, PathBuf, Project, Result, ReviewEvent, ReviewStore, Status, cursor_of,
-    is_agent, look, read_cursor, reviews, save_cursor, starting_point,
+    Actor, HashMap, HashSet, Path, PathBuf, Project, Result, ReviewEvent, ReviewStore, Status,
+    cursor_of, look, read_cursor, reviews, save_cursor, starting_point,
 };
 
 /// What the agent has read (ATM-708): beside the watch's `cursor`, the same kind of cursor, moved by [`inbox`] and by
@@ -64,7 +64,7 @@ pub(super) fn inbox_start(store: &dyn ReviewStore, cursor: &Path) -> Result<Star
 ///
 /// # Errors
 /// The reviews can't be read.
-pub fn inbox(project: &Project, me: &str, read: bool) -> Result<Vec<ReviewEvent>> {
+pub fn inbox(project: &Project, me: &Actor, read: bool) -> Result<Vec<ReviewEvent>> {
     let root = project.root().map(Path::to_path_buf);
     let cursor = cursor_of(project, me);
     let store = reviews::store(project)?;
@@ -91,8 +91,8 @@ pub fn inbox(project: &Project, me: &str, read: bool) -> Result<Vec<ReviewEvent>
 /// which, until it reads them. It doesn't depend on the agent remembering to read a watch's output. None for a person,
 /// with nothing unread, or when the reviews can't be read (never in the command's way).
 #[must_use]
-pub fn unread_line(project: &Project, me: &str) -> Option<String> {
-    if !is_agent(Some(me)) {
+pub fn unread_line(project: &Project, me: &Actor) -> Option<String> {
+    if !me.is_agent() {
         return None;
     }
     unread_summary(&inbox(project, me, false).ok()?)

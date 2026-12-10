@@ -47,16 +47,7 @@ impl std::fmt::Display for ReviewRef {
     }
 }
 
-/// Who did something: a person (`Hakan Serce`) or an agent (`claude:0f56a916`), as atm's actor names them.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Actor(pub String);
-
-impl From<&str> for Actor {
-    fn from(name: &str) -> Self {
-        Self(name.to_string())
-    }
-}
+pub use crate::actor::Actor;
 
 /// Where a review stands (§3.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

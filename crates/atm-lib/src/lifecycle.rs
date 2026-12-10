@@ -6,7 +6,6 @@
 
 use std::collections::BTreeMap;
 
-use atm_common::edits::is_agent;
 use atm_common::{Error, Kind, Result};
 use atm_review::rules::{ReviewEvent, review_next};
 use serde_json::Value;
@@ -59,6 +58,7 @@ fn check_moves(
     let vocab = project.store().vocabulary()?;
     let tasks = project.store().list_tasks()?;
     let stamp = project.now_iso();
+    let actor = project.actor().map(ToString::to_string);
     for (id, commands) in moves {
         let Some(task) = project.store().get_task(id)? else {
             return Err(Error::NotFound(format!("no task {id}")));
@@ -71,7 +71,7 @@ fn check_moves(
                 options,
                 vocab,
                 &tasks,
-                project.actor(),
+                actor.as_deref(),
                 &stamp,
                 &|id| crate::query::archived_task(project.store(), id),
             )
@@ -113,7 +113,7 @@ fn into_review(project: &Project, id: &str, take_back: bool) -> Result<Vec<Comma
 /// A task the openings refuse (claimed by another agent, never started by the author, blocked, finished, in another
 /// open review), or one the task table won't put in review.
 pub fn check_open(project: &Project, status: Status, ids: &[String]) -> Result<Vec<String>> {
-    if status != Status::Waiting || !is_agent(project.actor()) {
+    if status != Status::Waiting || !project.by_agent() {
         return Ok(Vec::new());
     }
     let planned = reviews::openings(project, ids)?;
@@ -235,7 +235,7 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
             let Some(task) = project.store().get_task(id)? else {
                 continue;
             };
-            let own = is_agent(Some(&by.0)) && lapsed_for(task, &by.0);
+            let own = by.is_agent() && lapsed_for(task, &by.to_string());
             match reviews::kind_of(project, id)? {
                 Some((kind, state)) if reviews::asked_into_review(kind, state.as_deref()) => {
                     moves.push((id.clone(), vec![Command::Review]));

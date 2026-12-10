@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use super::{
-    Error, Patch, Project, Result, ReviewFilter, ReviewHeader, ReviewId, ReviewRef, ReviewStore,
-    ReviewView, Round, RoundDiffs, ShownChain, ShownDraft, Status, Value, drafts_of, json,
-    list_everywhere, me, needs, reviews, reviews_stamp, rounds, shown_with,
+    Actor, Error, Patch, Project, Result, ReviewFilter, ReviewHeader, ReviewId, ReviewRef,
+    ReviewStore, ReviewView, Round, RoundDiffs, ShownChain, ShownDraft, Status, Value, drafts_of,
+    json, list_everywhere, me, needs, reviews, reviews_stamp, rounds, shown_with,
 };
 
 /// A store's rounds, and the working copy now as the round after them, not stored (ATM-576)
@@ -84,7 +84,7 @@ pub struct ReviewPage {
     pub drafts: Vec<ShownDraft>,
     pub view: ReviewView,
     pub needs_you: bool,
-    pub you: String,
+    pub you: Actor,
     /// What the reader may do, and why not (ATM-633, docs/task-review-state-machine.md §5.2), by action: the
     /// machine's answer, so the page shows a button for what the server allows and never repeats the rules.
     pub can: BTreeMap<&'static str, ActionPermission>,
@@ -175,7 +175,7 @@ pub fn review_page(
         chains,
         drafts,
         view,
-        you: me.0,
+        you: me,
         can,
     })
 }

@@ -298,7 +298,7 @@ fn hold(args: &HoldArgs, ctx: Context, cwd: &Path) -> Result<()> {
             "--every".into(),
             interval.to_string(),
             "--agent".into(),
-            actor,
+            actor.to_string(),
         ],
         cwd,
     )?;
@@ -353,7 +353,7 @@ pub fn watch(args: &WatchArgs, cwd: &Path) {
         if project.is_none() {
             project = Project::open(cwd)
                 .ok()
-                .map(|p| p.with_actor(Some(args.agent.clone())));
+                .map(|p| p.with_actor(Some(args.agent.as_str().into())));
         }
         let Some(open) = project.as_mut() else {
             continue; // not opened this time: tried again at the next interval

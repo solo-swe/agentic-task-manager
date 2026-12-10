@@ -170,14 +170,14 @@ impl Drafts {
 
 /// Who drafts: the project's actor, a person.
 fn drafter(project: &Project) -> Result<String> {
-    let me = project.actor().unwrap_or("someone").to_string();
-    if atm_common::edits::is_agent(Some(&me)) {
+    let me = project.review_actor();
+    if me.is_agent() {
         return Err(Error::Invalid(
             "a person drafts a review's comments: an agent comments at once (atm review comment)"
                 .into(),
         ));
     }
-    Ok(me)
+    Ok(me.to_string())
 }
 
 /// The review and the file of the drafts on it.

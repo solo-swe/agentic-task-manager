@@ -12,7 +12,7 @@ use super::super::test_support::{
 };
 use super::{add_round, check_decision, close, create, edit_summary, set_tasks, submit};
 use crate::project::Project;
-use crate::reviews::{ReviewRef, Status, Verdict};
+use crate::reviews::{Actor, ReviewRef, Status, Verdict};
 use crate::state::{Command, Options};
 
 fn cr1() -> ReviewRef {
@@ -88,15 +88,8 @@ fn a_live_review_a_person_opens_is_of_the_agents_work_and_the_person_reviews_it(
     let mut opening = new_review(&["T-1"], Status::Live, Some(HAKAN));
     opening.reviewers = Vec::new();
     let header = create(&mut p, opening).unwrap();
-    assert_eq!(header.author.unwrap().0, AGENT);
-    assert_eq!(
-        header
-            .reviewers
-            .iter()
-            .map(|r| r.0.as_str())
-            .collect::<Vec<_>>(),
-        [HAKAN]
-    );
+    assert_eq!(header.author.unwrap(), AGENT);
+    assert_eq!(header.reviewers, [Actor::from(HAKAN)]);
     // Of a task no agent started: nobody's change yet
     let mut p = project(&tasks(&[with_status("T-1", "in_progress")]), HAKAN);
     let header = create(&mut p, new_review(&["T-1"], Status::Live, Some(HAKAN))).unwrap();
@@ -332,7 +325,7 @@ fn a_review_of_nobodys_change_yet_becomes_the_agents_whose_task_it_names() {
     let mut hakan = project(&tasks(&[in_progress("T-1")]), HAKAN);
     create(&mut hakan, new_review(&[], Status::Draft, None)).unwrap();
     let header = set_tasks(&mut hakan, &cr1(), &["T-1".into()], &[]).unwrap();
-    assert_eq!(header.author.unwrap().0, AGENT);
+    assert_eq!(header.author.unwrap(), AGENT);
 }
 
 #[test]

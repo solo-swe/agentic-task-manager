@@ -171,21 +171,18 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
                 return Ok(0);
             }
             println!("{}", summary_line(&found.header));
-            let reviewers: Vec<&str> = found
+            let reviewers: Vec<String> = found
                 .header
                 .reviewers
                 .iter()
-                .map(|r| r.0.as_str())
+                .map(ToString::to_string)
                 .collect();
             println!(
                 "  by {} · {} · opened {}",
-                found
-                    .header
-                    .author
-                    .as_ref()
-                    .map_or("nobody yet (an agent's first round names them)", |a| a
-                        .0
-                        .as_str()),
+                found.header.author.as_ref().map_or_else(
+                    || "nobody yet (an agent's first round names them)".to_string(),
+                    ToString::to_string
+                ),
                 if reviewers.is_empty() {
                     "decided by anyone but its author".to_string()
                 } else {
@@ -226,7 +223,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
                     "  round {} · {what} · {} file(s) · {} · {}",
                     r.number,
                     r.files.len(),
-                    r.by.0,
+                    r.by,
                     r.at
                 );
             }

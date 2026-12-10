@@ -71,7 +71,7 @@ pub fn may_edit(review: &Review, comment: &Comment, by: &Actor) -> Result<()> {
     if &comment.author != by {
         return Err(refused(format!(
             "{} is {}'s to edit",
-            comment.id, comment.author.0
+            comment.id, comment.author
         )));
     }
     Ok(())
@@ -366,7 +366,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
             };
             let record = format!(
                 "**The review's rules were overridden** to decide it: {} is {}. Why: {}",
-                by.0,
+                by,
                 not_a_decider(&review.header, by),
                 reason.trim()
             );

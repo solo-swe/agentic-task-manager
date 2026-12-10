@@ -64,7 +64,7 @@ fn project() -> Project {
 }
 
 fn by() -> Actor {
-    Actor("Hakan".into())
+    Actor::from("Hakan")
 }
 
 fn round_of(change: &ChangeToReview) -> atm_common::Result<(RoundKind, String)> {

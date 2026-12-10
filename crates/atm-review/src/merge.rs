@@ -253,7 +253,7 @@ mod tests {
     fn comment(id: &str, author: &str, at: &str, body: &str, resolved: Option<bool>) -> Comment {
         Comment {
             id: CommentId(id.into()),
-            author: Actor(author.into()),
+            author: Actor::from(author),
             at: at.into(),
             body: body.into(),
             resolved,
@@ -400,7 +400,7 @@ mod tests {
             title: title.into(),
             status,
             tasks: vec!["ATM-1".into()],
-            author: Some(Actor("claude:A".into())),
+            author: Some(Actor::from("claude:A")),
             reviewers: Vec::new(),
             created: T1.into(),
             updated: updated.into(),
@@ -704,11 +704,11 @@ mod tests {
         our_header.tasks = vec!["ATM-1".into(), "ATM-2".into()];
         let ours = review_md::write(&our_header, "Summary, ours.").unwrap();
         let mut their_header = header(Status::Waiting, "Retitled", T3);
-        their_header.reviewers = vec![Actor("Ana".into())];
+        their_header.reviewers = vec![Actor::from("Ana")];
         let theirs = review_md::write(&their_header, "Summary.").unwrap();
         let (h, s) = merged(&base, &ours, &theirs);
         assert_eq!(h.tasks, ["ATM-1", "ATM-2"]);
-        assert_eq!(h.reviewers, [Actor("Ana".into())]);
+        assert_eq!(h.reviewers, [Actor::from("Ana")]);
         assert_eq!(h.title, "Retitled");
         assert_eq!(s, "Summary, ours.");
         assert_eq!(h.updated, T3);

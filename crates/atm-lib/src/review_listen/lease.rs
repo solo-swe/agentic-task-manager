@@ -1,8 +1,8 @@
 //! Whether a watch runs (ATM-642): its lease, the agent's watch state, and the reminder when none runs.
 
 use super::{
-    HashSet, Path, PathBuf, Project, Result, ReviewFilter, ReviewHeader, ReviewStore, cursor_of,
-    is_agent, keyed_now, reviews,
+    Actor, HashSet, Path, PathBuf, Project, Result, ReviewFilter, ReviewHeader, ReviewStore,
+    cursor_of, keyed_now, reviews,
 };
 
 /// How long a watch's lease lasts unrenewed (ATM-642). A watch renews it on every look, at least every [`RECHECK`], so
@@ -98,14 +98,14 @@ pub struct WatchState {
 pub(super) fn open_and_changed(
     headers: &[ReviewHeader],
     mine: &HashSet<String>,
-    me: &str,
+    me: &Actor,
     last_watch: Option<&str>,
 ) -> (Vec<String>, Vec<String>) {
     let mut open: Vec<&ReviewHeader> = headers
         .iter()
         .filter(|h| h.status.in_play())
         .filter(|h| {
-            h.author.as_ref().is_some_and(|a| a.0 == me) || h.tasks.iter().any(|t| mine.contains(t))
+            h.author.as_ref().is_some_and(|a| *a == *me) || h.tasks.iter().any(|t| mine.contains(t))
         })
         .collect();
     open.sort_by_key(|h| h.number);
@@ -125,7 +125,7 @@ pub(super) fn open_and_changed(
 ///
 /// # Errors
 /// The reviews or the tasks can't be read.
-pub fn watch_state(project: &Project, me: &str) -> Result<WatchState> {
+pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
     let cursor = cursor_of(project, me);
     if any_lease_holds(&cursor, atm_common::time::real_now()) {
         return Ok(WatchState {
@@ -142,7 +142,10 @@ pub fn watch_state(project: &Project, me: &str) -> Result<WatchState> {
         .store()
         .list_tasks()?
         .iter()
-        .filter(|t| t.started_by() == Some(me) || t.completed_by() == Some(me))
+        .filter(|t| {
+            t.started_by().is_some_and(|by| *me == by)
+                || t.completed_by().is_some_and(|by| *me == by)
+        })
         .map(|t| project.task_key(t))
         .collect();
     // The last watch stopped when it last wrote its cursor
@@ -207,8 +210,8 @@ pub(super) fn reminder_for(
 /// (ATM-642), at most every ten minutes unless one changed; none otherwise. Never in the way of the command: a state
 /// that can't be read says nothing.
 #[must_use]
-pub fn reminder(project: &Project, me: &str) -> Option<String> {
-    if !is_agent(Some(me)) {
+pub fn reminder(project: &Project, me: &Actor) -> Option<String> {
+    if !me.is_agent() {
         return None;
     }
     let state = watch_state(project, me).ok()?;

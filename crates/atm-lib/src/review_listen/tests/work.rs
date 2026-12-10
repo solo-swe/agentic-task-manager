@@ -27,7 +27,7 @@ fn a_decision_is_about_the_agents_work_when_the_review_is_its_own_or_names_its_t
             Some(Some("ATM-1")),
         ),
     ] {
-        let got = match decision_about_my_work(&work(), "claude:me", &header) {
+        let got = match decision_about_my_work(&work(), &Actor::from("claude:me"), &header) {
             Ownership::No => None,
             Ownership::About(task) => Some(task),
         };

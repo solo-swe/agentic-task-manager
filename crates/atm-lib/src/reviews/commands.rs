@@ -5,7 +5,7 @@ use crate::lifecycle::Event;
 use super::{
     Command, Error, Kind, NewReview, NewRound, Options, Project, Result, ReviewHeader, ReviewRef,
     ReviewStore, Reviews, Status, Verdict, Vocabulary, agent_at_work, agent_of_tasks, ask_review,
-    change_task_status, checkpoint_now, is_agent, key_of_id, link, resolve, review_keys, store,
+    change_task_status, checkpoint_now, key_of_id, link, resolve, review_keys, store,
 };
 
 /// Open a review, link its tasks, and put them in review (one waiting on its reviewers; a draft or a live one leaves
@@ -31,7 +31,7 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
     // work in this copy, else its tasks', else nobody's yet (an agent's first round, or a task linked later, names it)
     if new.status == Status::Live
         && let Some(opener) = new.author.clone()
-        && !is_agent(Some(&opener.0))
+        && !opener.is_agent()
     {
         if !new.reviewers.contains(&opener) {
             new.reviewers.push(opener);
@@ -203,6 +203,7 @@ pub(crate) fn check_decision(
     let vocab: &Vocabulary = project.store().vocabulary()?;
     let tasks = project.store().list_tasks()?;
     let stamp = project.now_iso();
+    let actor = project.actor().map(ToString::to_string);
     for id in ids {
         let Some(task) = project.store().get_task(id)? else {
             return Err(Error::NotFound(format!("no task {id}")));
@@ -217,7 +218,7 @@ pub(crate) fn check_decision(
             options,
             vocab,
             &tasks,
-            project.actor(),
+            actor.as_deref(),
             &stamp,
             &|id| crate::query::archived_task(project.store(), id),
         )

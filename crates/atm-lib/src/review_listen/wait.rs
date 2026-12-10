@@ -1,8 +1,8 @@
 //! `atm review wait`: until a reviewer submits on a review, or decides it.
 
 use super::{
-    Arc, Chain, Comment, Duration, HashSet, HeardComment, Instant, Project, Receiver, Result,
-    ReviewRef, ReviewStore, ReviewSubmission, Status, channel, reviews,
+    Actor, Arc, Chain, Comment, Duration, HashSet, HeardComment, Instant, Project, Receiver,
+    Result, ReviewRef, ReviewStore, ReviewSubmission, Status, channel, reviews,
 };
 
 /// What [`wait`] waits for.
@@ -58,7 +58,7 @@ pub fn wait(
     reference: &ReviewRef,
     until: WaitFor,
     timeout: Duration,
-    me: &str,
+    me: &Actor,
 ) -> Result<Option<ReviewSubmission>> {
     let store = reviews::store(project)?;
     let start = store.get_review(reference)?;
@@ -85,7 +85,7 @@ pub fn wait(
             .flat_map(|chain| {
                 with_parents(chain)
                     .into_iter()
-                    .filter(|(c, _)| !seen.contains(&c.id.0) && c.author.0 != me)
+                    .filter(|(c, _)| !seen.contains(&c.id.0) && c.author != *me)
                     .map(|(c, parent)| HeardComment::of(&review.header, chain, c, parent, None))
                     .collect::<Vec<_>>()
             })
@@ -99,7 +99,7 @@ pub fn wait(
                         && chain
                             .comments
                             .iter()
-                            .any(|c| !seen.contains(&c.id.0) && c.author.0 != me)
+                            .any(|c| !seen.contains(&c.id.0) && c.author != *me)
                 }));
         if done {
             return Ok(Some(ReviewSubmission {

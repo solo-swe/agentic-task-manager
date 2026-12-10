@@ -3,7 +3,7 @@
 
 use atm_common::edits::touch;
 use atm_common::py::{py_str, strip};
-use atm_common::{Claim, Error, Result, TASK_DIR, TASKS_FILE, Task};
+use atm_common::{Actor, Claim, Error, Result, TASK_DIR, TASKS_FILE, Task};
 use atm_db::working::ChangeData;
 use atm_vcs::Vcs;
 use serde_json::{Value, json};
@@ -49,7 +49,7 @@ fn commit_message(text: &str, trailers: Option<&Value>) -> String {
 
 /// The task's commit is `sha` (known only once the commit exists: a change for the next commit). Returns the task.
 pub(super) fn record_on_task(project: &mut Project, task_id: &str, sha: &str) -> Result<Task> {
-    let actor = project.actor().map(String::from);
+    let actor = project.actor().map(ToString::to_string);
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let at = task_at(work, task_id)?;
@@ -90,7 +90,10 @@ pub fn folder_changes(
     for claim in project.store().read_coordination().claims() {
         let owner_task = claim.task().unwrap_or_default();
         // An entry with nothing in it (one that isn't an object) is nobody's claim
-        if claim == Claim::default() || owner_task == task_id || claim.agent() == project.actor() {
+        if claim == Claim::default()
+            || owner_task == task_id
+            || claim.agent().map(Actor::from).as_ref() == project.actor()
+        {
             continue;
         }
         let other = project.store().get_task(owner_task)?;
