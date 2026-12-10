@@ -191,7 +191,8 @@ impl MemoryStore {
     /// The same store with the claims store a file holding `stored` would give.
     #[must_use]
     pub fn with_claims(mut self, stored: &Map<String, Value>) -> Self {
-        self.coordination = CoordinationRecord::from_map(stored);
+        self.coordination =
+            serde_json::from_value(Value::Object(stored.clone())).unwrap_or_default();
         self
     }
 
@@ -370,7 +371,7 @@ mod tests {
     use super::*;
 
     fn task(v: Value) -> Task {
-        Task::from_value(v).expect("a task")
+        serde_json::from_value(v).expect("a task")
     }
 
     /// A memory store has no files: no sizes (what every store promises is `interface::tests`)

@@ -24,11 +24,12 @@ fn waiting_in(worktree: &str, status: &str) -> Map<String, Value> {
 /// T-1 here, `status` in this copy, after `command` adopts what `store` says of it; and the worktree it waits in, if
 /// it was adopted (null for a wait recorded outside git)
 fn adopted(store: &Map<String, Value>, status: &str, command: Command) -> (Value, Option<Value>) {
-    let mut task = atm_common::Task::from_value(json!({"id": "T-1", "status": status})).unwrap();
+    let mut task: atm_common::Task =
+        serde_json::from_value(json!({"id": "T-1", "status": status})).unwrap();
     let vocab = Vocabulary::of_stored(&json!({})).unwrap();
-    let store = CoordinationRecord::from_map(store);
+    let store: CoordinationRecord = serde_json::from_value(Value::Object(store.clone())).unwrap();
     let waits_in = adopt_waiting(&mut task, &vocab, &store, Some("/wt/here"), command);
-    (task.into_value(), waits_in.map(|copy| json!(copy.worktree)))
+    (json!(task), waits_in.map(|copy| json!(copy.worktree)))
 }
 
 #[test]

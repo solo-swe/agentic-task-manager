@@ -3,7 +3,7 @@ use serde_json::{Map, Value, json};
 use super::*;
 
 fn task(value: Value) -> Task {
-    Task::from_value(value).expect("a task")
+    serde_json::from_value(value).expect("a task")
 }
 
 /// The worktree the loop runs in, in these tests.
@@ -102,7 +102,7 @@ impl Fixture {
         let vocab = Vocabulary::of_record(&self.record).unwrap();
         let tasks: Vec<&Task> = self.tasks.iter().collect();
         let store = match store {
-            Value::Object(map) => CoordinationRecord::from_map(&map),
+            Value::Object(map) => serde_json::from_value(Value::Object(map)).unwrap_or_default(),
             other => panic!("not a store: {other}"),
         };
         let archived = |_: &str| Ok(None);
@@ -320,7 +320,7 @@ fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does(
     }});
     let vocab = Vocabulary::of_record(&f.record).unwrap();
     let tasks: Vec<&Task> = f.tasks.iter().collect();
-    let store = CoordinationRecord::from_map(store.as_object().unwrap());
+    let store: CoordinationRecord = serde_json::from_value(store.clone()).unwrap();
     let ready = |here: Option<&str>| -> Vec<String> {
         loop_order(
             &vocab,

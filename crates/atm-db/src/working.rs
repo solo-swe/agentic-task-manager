@@ -276,7 +276,7 @@ mod tests {
         w.archive()
             .unwrap()
             .tasks_mut()
-            .push(Task::from_value(json!({"id": "T-0"})).unwrap());
+            .push(serde_json::from_value::<Task>(json!({"id": "T-0"})).unwrap());
         w.moving_into_archive();
         assert!(w.changed_archive().is_some() && w.archive_first());
     }
@@ -288,7 +288,7 @@ mod tests {
         let mut w = working().with_inbox(
             Box::new(move || {
                 counted.set(counted.get() + 1);
-                Inbox::from_value(
+                Inbox::read(
                     json!({"version": 1, "next": 2, "items": [{"id": "IN-1", "state": "created"}]}),
                 )
             }),
@@ -318,7 +318,7 @@ mod tests {
     fn tasks_are_changed_in_place_and_errors_wait_for_the_write() {
         let mut w = working();
         w.tasks()
-            .push(Task::from_value(json!({"id": "T-2"})).unwrap());
+            .push(serde_json::from_value::<Task>(json!({"id": "T-2"})).unwrap());
         assert_eq!(w.record.tasks().len(), 2);
         w.defer(Error::failed("later"));
         assert_eq!(w.take_deferred(), Some(Error::failed("later")));

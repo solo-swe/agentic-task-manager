@@ -6,7 +6,7 @@
 use super::{HistoryEntry, Task};
 use crate::Instant;
 use crate::ids::{ReleaseId, SprintId};
-use crate::stored::StoredLayout;
+use crate::json_record::Layout;
 
 /// A field of a task that holds one text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,7 +80,7 @@ const RELEASE: &str = "release";
 
 impl Task {
     /// The text field, and the task's layout beside it.
-    fn text_field(&mut self, field: TextField) -> (&mut Option<String>, &mut StoredLayout) {
+    fn text_field(&mut self, field: TextField) -> (&mut Option<String>, &mut Layout) {
         let slot = match field {
             TextField::Name => &mut self.name,
             TextField::Description => &mut self.description,
@@ -93,7 +93,7 @@ impl Task {
     }
 
     /// The list field, and the task's layout beside it.
-    fn list_field(&mut self, field: ListField) -> (&mut Option<Vec<String>>, &mut StoredLayout) {
+    fn list_field(&mut self, field: ListField) -> (&mut Option<Vec<String>>, &mut Layout) {
         let slot = match field {
             ListField::Files => &mut self.files,
             ListField::Labels => &mut self.labels,

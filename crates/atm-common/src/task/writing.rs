@@ -4,12 +4,12 @@
 
 use super::{CodeReviewLink, HistoryEntry, Question, Task};
 use crate::coordination::WaitingEntry;
-use crate::stored::StoredLayout;
+use crate::json_record::Layout;
 use crate::vocabulary::{Kind, Vocabulary};
 use crate::{Actor, Instant, PullRequestRef};
 
 /// A list field gains `entry` at its end: its first, when the task has none, or none that is a list.
-fn push<T>(list: &mut Option<Vec<T>>, layout: &mut StoredLayout, name: &str, entry: T) {
+fn push<T>(list: &mut Option<Vec<T>>, layout: &mut Layout, name: &str, entry: T) {
     list.get_or_insert_with(Vec::new).push(entry);
     layout.place(name);
 }

@@ -312,7 +312,7 @@ fn merge_versions_on(
         let read = |p: &Path| -> Result<serde_json::Value> {
             let text = std::fs::read_to_string(p).unwrap_or_default();
             if text.trim().is_empty() {
-                return Ok(atm_common::inbox::Inbox::empty().to_value());
+                return Ok(serde_json::json!(atm_common::inbox::Inbox::empty()));
             }
             serde_json::from_str(&text)
                 .map_err(|e| atm_common::Error::failed(format!("{}: {e}", p.display())))

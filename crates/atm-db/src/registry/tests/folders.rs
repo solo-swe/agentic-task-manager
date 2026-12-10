@@ -15,7 +15,7 @@ fn w(id: &str) -> WorkspaceId {
 
 /// What a workspace's entries store
 fn stored(entries: &[ProjectEntry]) -> Vec<Value> {
-    entries.iter().map(ProjectEntry::to_value).collect()
+    entries.iter().map(|entry| json!(entry)).collect()
 }
 
 /// A project in `dir/<id>`, known by `id`: its folder
@@ -38,7 +38,7 @@ fn a_project_with(dir: &Path, folder: &str, meta: &Value) -> String {
 fn work_listing(entries: &[Value]) -> MemoryWorkspaceStore {
     let entries = entries
         .iter()
-        .map(|e| ProjectEntry::from_value(e.clone()).unwrap())
+        .map(|e| serde_json::from_value::<ProjectEntry>(e.clone()).unwrap())
         .collect();
     MemoryWorkspaceStore::new().with_projects(&w("work"), entries)
 }
@@ -59,7 +59,7 @@ fn listing_marks_each_project_missing_or_not() {
         json!({"id": "elsewhere", "path": "memory:app"}),
         json!({"id": "nowhere", "path": ""}),
     ]);
-    let list = list_projects(&store, &w("work")).unwrap().to_value();
+    let list = json!(list_projects(&store, &w("work")).unwrap());
     assert_eq!(list["damaged"], Value::Null);
     let missing: Vec<&Value> = list["projects"]
         .as_array()
@@ -82,9 +82,7 @@ fn adding_a_project_lists_it_once_by_its_folder_relative_to_here() {
     let dir = TestDir::new();
     let store = work_listing(&[]);
     let path = a_project(dir.path(), "one");
-    let added = add_project(&store, &w("work"), Some("one"), dir.path())
-        .unwrap()
-        .to_value();
+    let added = json!(add_project(&store, &w("work"), Some("one"), dir.path()).unwrap());
     assert_eq!(
         added.get("set_up"),
         None,
@@ -277,7 +275,7 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
         a_project(dir.path(), "theirs"),
         a_project(dir.path(), "other"),
     );
-    let only_kept = WorkspaceRecord::from_value(
+    let only_kept: WorkspaceRecord = serde_json::from_value(
         json!({"version": 1, "projects": [{"id": "kept", "name": "kept", "path": kept}]}),
     )
     .unwrap();
@@ -296,7 +294,9 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
     };
     let listed_paths = || -> Vec<String> {
         let stored = read_json(&registry_file(&home)).unwrap_or(Value::Null);
-        WorkspaceRecord::listed_in(&stored)
+        serde_json::from_value::<WorkspaceListing>(stored)
+            .unwrap_or_default()
+            .projects()
             .iter()
             .map(|e| e.path().to_string())
             .collect()

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use atm_common::{Instant, Kind, Result, Sprint, SprintState, Task, Vocabulary};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::in_backlog;
 use crate::project::Project;
@@ -158,12 +158,12 @@ fn with_planned<T>(
     }
     // The migration works on the stored document: the record's own, its working tasks included
     let mut document = store.record()?.to_value();
-    let mut archive: Vec<Value> = archived.iter().map(|t| t.to_value()).collect();
+    let mut archive: Vec<Value> = archived.iter().map(|t| json!(t)).collect();
     atm_db::jsongit::migrate::phases_to_sprints(&mut document, &mut archive, vocab, project.now());
     let (migrated, _, _) = Vocabulary::tolerant(document.get("meta"));
     let as_tasks = |list: &[Value]| -> Vec<Task> {
         list.iter()
-            .filter_map(|t| Task::from_value(t.clone()))
+            .filter_map(|t| serde_json::from_value(t.clone()).ok())
             .collect()
     };
     let working = as_tasks(document["tasks"].as_array().map_or(&[][..], Vec::as_slice));

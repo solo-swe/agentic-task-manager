@@ -84,7 +84,7 @@ pub fn round() -> NewRound {
 }
 
 pub fn task(project: &Project, id: &str) -> Value {
-    project.store().get_task(id).unwrap().unwrap().to_value()
+    json!(project.store().get_task(id).unwrap().unwrap())
 }
 
 /// The page of one view of `review`, as it is served
@@ -119,12 +119,11 @@ pub fn lapse(project: &mut Project, id: &str) {
         .store_mut()
         .change(&mut |work| {
             // The store as its file has it, its lease's end moved: no command of atm's moves it back
-            let mut stored = Value::Object(work.coordination.to_map());
+            let mut stored = json!(work.coordination);
             if stored["claims"].get(id).is_some() {
                 stored["claims"][id]["lease_expires_at"] = LAPSED.into();
             }
-            work.coordination =
-                atm_common::CoordinationRecord::from_map(stored.as_object().unwrap());
+            work.coordination = serde_json::from_value(stored).expect("a coordination record");
             Ok(())
         })
         .unwrap();
@@ -140,10 +139,10 @@ pub fn renumber(project: &mut Project, id: &str, to: u64) {
             for task in work.tasks() {
                 if task.id() == Some(id) {
                     // Written as the merge driver writes the file, not through a command
-                    let mut stored = task.to_value();
+                    let mut stored = json!(task);
                     stored["number"] = to.into();
                     stored["aliases"] = json!([key]);
-                    *task = atm_common::Task::from_value(stored).expect("a task");
+                    *task = serde_json::from_value(stored).expect("a task");
                 }
             }
             Ok(())

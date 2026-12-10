@@ -34,9 +34,9 @@ fn after(
     options: &Options,
     waits_in: Option<&str>,
 ) -> Map<String, Value> {
-    let task = Task::from_value(json!({"id": "T-1", "status": status})).unwrap();
+    let task: Task = serde_json::from_value(json!({"id": "T-1", "status": status})).unwrap();
     let record = ProjectRecord::from_value(json!({"tasks": [task]})).unwrap();
-    let mut store = CoordinationRecord::from_map(stored);
+    let mut store = coordination(stored);
     let waits_in = waits_in.map(|worktree| WaitingCopy {
         worktree: Some(worktree.into()),
     });
@@ -51,7 +51,20 @@ fn after(
         Some("claude:a"),
         NOW,
     );
-    store.to_map()
+    stored_map(&store)
+}
+
+/// The record a store file holding `stored` gives
+fn coordination(stored: &Map<String, Value>) -> CoordinationRecord {
+    serde_json::from_value(Value::Object(stored.clone())).expect("a record")
+}
+
+/// The record as its file holds it
+fn stored_map(store: &CoordinationRecord) -> Map<String, Value> {
+    let Value::Object(stored) = json!(store) else {
+        unreachable!("a record is written as an object")
+    };
+    stored
 }
 
 fn has(store: &Map<String, Value>, section: &str) -> bool {
@@ -60,7 +73,7 @@ fn has(store: &Map<String, Value>, section: &str) -> bool {
 
 #[test]
 fn a_start_claims_the_task_here_and_it_is_no_longer_done_or_waiting_anywhere() {
-    let mut store = CoordinationRecord::from_map(&store_with(&["completed", "waiting"]));
+    let mut store = coordination(&store_with(&["completed", "waiting"]));
     let claim = record_start(
         &mut store,
         &here(),
@@ -74,7 +87,7 @@ fn a_start_claims_the_task_here_and_it_is_no_longer_done_or_waiting_anywhere() {
         (claim.agent(), claim.worktree(), claim.branch()),
         (Some("claude:a"), Some("/wt/main"), Some("main"))
     );
-    let stored = store.to_map();
+    let stored = stored_map(&store);
     assert!(!has(&stored, "completed") && !has(&stored, "waiting"));
 }
 

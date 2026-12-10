@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use atm_common::inbox::{InboxItem, item_key};
 use atm_common::vocabulary::Kind;
-use atm_common::{Error, Instant, Release, Result, Sprint, SprintState, Task};
+use atm_common::{Date, Error, Instant, Release, Result, Sprint, SprintState, Task};
 use serde::Serialize;
 
 use crate::project::Project;
@@ -120,14 +120,9 @@ pub struct Sources<'a> {
     pub project_key: Option<String>,
 }
 
-/// A date (`YYYY-MM-DD`, a sprint's due or a release's target) as the start of its day
-fn day(date: Option<&str>) -> Option<Instant> {
-    let text = date?;
-    if text.len() == 10 {
-        Instant::parse(&format!("{text}T00:00:00Z"))
-    } else {
-        Instant::parse(text)
-    }
+/// A day (a sprint's due or a release's target) as its start, UTC; none for one the calendar doesn't have
+fn day(date: Option<&Date>) -> Option<Instant> {
+    Instant::parse(&format!("{}T00:00:00Z", date?))
 }
 
 /// A sprint, from its start to its end.
@@ -349,7 +344,7 @@ fn sprints_in(sprints: &[Sprint], window: Window, now: Instant) -> Vec<SprintSpa
                 state: s.state().name(),
                 start,
                 end,
-                due: s.due().map(String::from),
+                due: s.due().map(ToString::to_string),
                 release: s.release().map(ToString::to_string),
             });
         }

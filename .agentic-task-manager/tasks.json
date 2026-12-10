@@ -12899,7 +12899,7 @@
       "description": "From CR-290 (ATM-927's review), on `started_as_recorded`: \"completely untyped … started -> Instant, record -> ???\".\n\n`atm service` (`crates/atm-cli/src/commands/maintenance.rs`) reads the dashboard server's record, the file the server writes in atm's state folder when it listens, as a `serde_json::Map` and picks each field by key wherever it is needed: its pid, port, version, build, state folder and `started_at` (an ISO text cut to the second and parsed again). A process's start time is a `u64` of seconds since 1970.\n\n## Do\n- A `ServerRecord` type (a concrete noun: what the record is), read once with serde where the record is read and written by atm-api's server (`ServerFacts::write_record`), with typed fields: the pid, the port (`u16`), the version and build, the state folder (a path), when it started (a time type, below). A record that can't be read as one is no record, as a missing one is today, and `atm doctor` or the service's status says so where it says so now.\n- A process's start time and the record's `started_at` as a time, not seconds or text. `std::time::Instant` can't be compared across processes or written down, so the type is `SystemTime` (or atm-common's time type if one exists by then); `started_as_recorded` compares two of them with its slack as a `Duration`.\n- Every function in `maintenance.rs` that takes `&Map<String, Value>` for the record takes a `ServerRecord`; its unit tests (`maintenance/tests.rs`) on a `TestDir` state folder keep every case (missing, not JSON, not an object, each field's absence, fractions of a second).\n- Check what else in the CLI reads the record by key (`refresh_server`, `serve_status`, `stop_server`, the unrecorded servers).\n\n## Done\nNo record read by key in the CLI; the start times are times; the checks pass, the CLI suite too.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md), in the same commit as the work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a260e9-0135-7432-beb5-f0b47fb4dc6b"
       ],
@@ -12908,7 +12908,7 @@
         "crates/atm-api/src/lib.rs"
       ],
       "created_at": "2026-12-10T17:00:09Z",
-      "updated_at": "2026-12-10T19:19:10Z",
+      "updated_at": "2026-12-10T19:58:37Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12947,6 +12947,18 @@
           "kind": "review",
           "text": "CR-293: round 2",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T19:58:33Z",
+          "kind": "note",
+          "text": "Approved: in CR-293 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T19:58:37Z",
+          "kind": "outcome",
+          "text": "Approved in CR-293: one ServerIdentity for a dashboard server (whoami, the server facts, its ServerRecord), read leniently with serde; atm service reads no field by key.",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -12954,9 +12966,15 @@
           "from": "2026-12-10T18:44:54Z",
           "to": "2026-12-10T18:52:25Z",
           "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-12-10T19:19:10Z",
+          "to": "2026-12-10T19:58:33Z",
+          "outcome": "approved"
         }
       ],
-      "review_state": "waiting"
+      "completed_at": "2026-12-10T19:58:37Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a260e6-c13d-72d8-9e35-19c24be24449",
@@ -12968,7 +12986,7 @@
       "description": "From CR-282 (the review of ATM-919, whose range holds ATM-923's commit), on `Task::set_sprint` and the notes (`crates/atm-common/src/task/editing.rs`, `task/notes.rs`):\n- \"str -> SprintId, second one -> ?\" (`set_sprint(sprint: Option<&str>, at: &str)`);\n- \"why are we json processing here, instead of actually using fields? json should be just the to_json/from_json/serde methods, shouldn't appear anywhere else in the code\";\n- \"can we introduce a Note type? This could be the TryFrom implementation from string to Note then?\" (`check_note`);\n- \"Introduce Question and Answer types\" (`answer_note`);\n- \"strong typing Question, Answer, at -> Instant?\" (`add_answers`).\n\nToday a `Task` owns the JSON object the task file stores (`fields: Map<String, Value>`) and every method reads and writes it by key, on purpose: a task read and written again is unchanged (its fields' order, the fields a newer atm or another tool wrote), and a field of the wrong JSON type reads as absent (`atm doctor` names it).\n\n## Do\n- `Task` as a struct of typed fields, read and written by serde only (`Deserialize`, `Serialize`, its `from_value`/`to_value`): no `serde_json::Value` handled outside them.\n  - Unknown fields kept, in their place: a flattened map of the rest, written back in the order read (serde_json's `preserve_order` is on). Check what that does to the field order of a task read and written again, against the CLI suite's byte-for-byte scenarios, and keep the order the task file has always had.\n  - A field of the wrong type still reads as absent and is still named by `atm doctor`: a per-field tolerant deserializer, the wrongly typed value kept so it is written back unchanged (as now).\n- The values with types of their own, each parsed once where it comes in:\n  - `SprintId` (a sprint's ID, as `set_sprint`, `Task::sprint` and the sprints' records name it);\n  - a stored time: the task file's ISO 8601 UTC time (`at`, `created_at`, `started_at`, `completed_at`, `updated_at`, the history's and notes' `at`): one type, compared and written as atm writes it. `std::time::Instant` can't be written down or compared across processes, so not that;\n  - `Note` (its text, at most `MAX_NOTE` characters: `TryFrom<String>`/`TryFrom<&str>`, `check_note` gone), with its `NoteKind`, `at` and `by`;\n  - `Question` and `Answer` (a block's), and the answer note made of their pairs.\n- The rest of `Task`'s API (`edits` as methods since ATM-923, `reading.rs`, `writing.rs`, `history_entry.rs`) on those fields; the callers in atm-lib, the front ends and the tests on the types.\n- `ProjectRecord`, `Sprint`, `Release`, `Component` hold JSON the same way: list what each holds as JSON and say whether it goes with this task or a follow-up of its own (ask in the review).\n\n## Done\nNo JSON handled outside serde in `Task`; the typed values above; a task file read and written again unchanged (the CLI suite's scenarios, the merge driver's tests); the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md), in the same commit as the work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a260e9-0135-7432-beb5-f0b47fb4dc6b"
       ],
@@ -12978,7 +12996,7 @@
         "crates/atm-common/src/task/notes.rs"
       ],
       "created_at": "2026-12-10T17:01:05Z",
-      "updated_at": "2026-12-10T19:18:32Z",
+      "updated_at": "2026-12-10T19:43:48Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12990,7 +13008,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 932,
       "started_at": "2026-12-10T19:18:32Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "d69c288cfc118b64bbe85c031ea366b0afb423ff",
+      "code_reviews": [
+        {
+          "id": "01a2617b-bc39-751d-9b60-1b1802f1b09e",
+          "ref": "CR-295"
+        }
+      ],
+      "review_requested_at": "2026-12-10T19:43:48Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-10T19:43:48Z",
+          "kind": "review",
+          "text": "CR-295: A task of typed fields, read and written by serde only",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a260e9-0135-7432-beb5-f0b47fb4dc6b",

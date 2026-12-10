@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::{InboxItem, InboxReply, NewReply};
 use crate::Instant;
-use crate::inbox::{InboxState, ReplyKind};
+use crate::inbox::{InboxState, ReplyKind, ShownItem, TaskState};
 
 const AT: &str = "2026-12-09T10:00:00Z";
 const LATER: &str = "2026-12-10T10:00:00Z";
@@ -15,10 +15,25 @@ fn at(text: &str) -> Instant {
 }
 
 fn item(stored: Value) -> InboxItem {
-    match stored {
-        Value::Object(fields) => InboxItem::of_stored(fields).unwrap(),
-        other => panic!("not an object: {other}"),
-    }
+    serde_json::from_value(stored).expect("an object")
+}
+
+/// The item as its file keeps it.
+fn stored(item: &InboxItem) -> Value {
+    serde_json::to_value(item).unwrap()
+}
+
+/// The item as atm lists and shows it.
+fn served(
+    item: &InboxItem,
+    project_key: Option<&str>,
+    task_states: Option<Vec<TaskState>>,
+) -> Value {
+    json!(ShownItem {
+        item: item.clone(),
+        project_key: project_key.map(String::from),
+        task_states,
+    })
 }
 
 fn thread() -> Value {
@@ -64,7 +79,7 @@ fn a_new_item_is_open_with_who_noted_it_when_and_where_it_came_from() {
     );
     let foreign = InboxItem::new(3, "a finding", "claude:1", at(AT), Some("LFB"));
     assert_eq!(foreign.from_project(), Some("LFB"));
-    assert_eq!(foreign.to_value()["from_project"], "LFB");
+    assert_eq!(stored(&foreign)["from_project"], "LFB");
 }
 
 #[test]
@@ -84,7 +99,7 @@ fn an_edit_changes_the_text_and_records_who_and_when() {
     let mut open = InboxItem::new(1, "an idea", "Ada", at(AT), None);
     open.edit("a better idea", "Grace", at(LATER));
     assert_eq!(
-        open.to_value(),
+        stored(&open),
         json!({
             "id": "IN-1", "text": "a better idea", "state": "created", "created_at": AT,
             "created_by": "Ada", "updated_at": LATER, "updated_by": "Grace"
@@ -98,18 +113,18 @@ fn a_discard_records_its_reason_and_a_restore_takes_the_decision_away() {
     open.discard("a duplicate", "claude:1", at(LATER));
     assert_eq!(open.state(), InboxState::Discarded);
     assert_eq!(open.decided_at(), Some(at(LATER)));
-    let stored = open.to_value();
+    let written = stored(&open);
     assert_eq!(
         (
-            &stored["reason"],
-            &stored["decided_by"],
-            &stored["updated_at"]
+            &written["reason"],
+            &written["decided_by"],
+            &written["updated_at"]
         ),
         (&json!("a duplicate"), &json!("claude:1"), &json!(LATER))
     );
     open.restore("Ada", at(AT));
     assert_eq!(
-        open.to_value(),
+        stored(&open),
         json!({
             "id": "IN-1", "text": "an idea", "state": "created", "created_at": AT,
             "created_by": "Ada", "updated_at": AT, "updated_by": "Ada"
@@ -123,12 +138,12 @@ fn an_injection_records_the_tasks_the_item_became() {
     open.inject(&["ATM-7".into(), "ATM-8".into()], "claude:1", at(LATER));
     assert_eq!(open.state(), InboxState::Injected);
     assert_eq!(open.tasks().collect::<Vec<_>>(), ["ATM-7", "ATM-8"]);
-    let stored = open.to_value();
+    let written = stored(&open);
     assert_eq!(
         (
-            &stored["decided_at"],
-            &stored["decided_by"],
-            &stored["updated_at"]
+            &written["decided_at"],
+            &written["decided_by"],
+            &written["updated_at"]
         ),
         (&json!(LATER), &json!("claude:1"), &json!(LATER))
     );
@@ -185,11 +200,11 @@ fn a_reply_is_numbered_past_the_threads_highest_and_goes_last() {
     );
     // Stored as it is served: without the fields it has no value for
     assert_eq!(
-        quiet.to_value()["replies"],
+        stored(&quiet)["replies"],
         json!([{"id": "r1", "kind": "note", "by": "Ada", "at": LATER, "body": "looked at it"}])
     );
-    assert_eq!(quiet.to_value()["replies"], json!([first]));
-    assert_eq!(quiet.to_value()["updated_at"], LATER);
+    assert_eq!(stored(&quiet)["replies"], json!([first]));
+    assert_eq!(stored(&quiet)["updated_at"], LATER);
     // Past the highest, not the count: a thread a merge left a gap in
     let mut gapped = item(json!({"id": "IN-1", "state": "created", "replies": [
         {"id": "r7", "kind": "question"}, {"id": "odd"}, {"id": "r2", "kind": "note"}
@@ -203,13 +218,13 @@ fn a_reply_is_numbered_past_the_threads_highest_and_goes_last() {
         from_project: Some("LFB"),
     });
     assert_eq!(
-        answer.to_value(),
+        json!(answer),
         json!({
             "id": "r8", "kind": "answer", "by": "claude:2", "at": LATER, "body": "yes",
             "answers": "r7", "from_project": "LFB"
         })
     );
-    assert_eq!(gapped.to_value()["replies"][3], answer.to_value());
+    assert_eq!(stored(&gapped)["replies"][3], json!(answer));
     assert_eq!(gapped.reply_count(), 4);
     assert_eq!(gapped.open_questions(), Vec::<String>::new());
 }
@@ -260,7 +275,7 @@ fn a_malformed_field_reads_as_absent_and_is_kept_until_it_is_changed() {
 #[test]
 fn an_item_is_served_with_its_name_and_where_its_thread_stands() {
     let open = with_thread("created");
-    let served = open.served(Some("ATM"), None);
+    let served = served(&open, Some("ATM"), None);
     assert_eq!(served["key"], "ATM-IN-1");
     assert_eq!(served["open_questions"], json!(["r3"]));
     assert_eq!(served["waiting_on_requester"], true);
@@ -277,20 +292,23 @@ fn an_item_is_served_with_its_name_and_where_its_thread_stands() {
     );
     assert_eq!(served.get("task_states"), None);
     assert_eq!(
-        open.to_value(),
+        stored(&open),
         json!({"id": "IN-1", "state": "created", "replies": thread()}),
         "none of it is stored"
     );
-    assert_eq!(open.served(None, None)["key"], "IN-1");
+    assert_eq!(self::served(&open, None, None)["key"], "IN-1");
 }
 
 #[test]
 fn what_its_tasks_are_now_is_served_after_its_name_when_it_was_read() {
     let mut done = InboxItem::new(4, "an idea", "Ada", at(AT), None);
     done.inject(&["ATM-7".into()], "Ada", at(LATER));
-    let states = vec![json!({"key": "ATM-7", "found": true})];
-    let served = done.served(Some("ATM"), Some(states.clone()));
-    assert_eq!(served["task_states"], Value::Array(states));
+    let states = vec![TaskState::missing("ATM-7")];
+    let served = served(&done, Some("ATM"), Some(states));
+    assert_eq!(
+        served["task_states"],
+        json!([{"key": "ATM-7", "found": false}])
+    );
     let names: Vec<&String> = served.as_object().unwrap().keys().collect();
     assert_eq!(
         names[names.len() - 4..],

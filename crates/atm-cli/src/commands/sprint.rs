@@ -3,16 +3,17 @@
 
 use std::fmt::Write;
 
-use atm_common::{Kind, Result, SprintState};
+use atm_common::{FieldChange, Kind, ReleaseId, Result, SprintState};
 use atm_lib::sprints::{
-    SprintClosure, SprintDeletion, SprintOverview, add_sprint, backlog_tasks, close_sprint,
-    delete_sprint, edit_sprint, list_sprints, move_tasks, rename_sprint, start_sprint,
+    SprintClosure, SprintDeletion, SprintEdit, SprintOverview, add_sprint, backlog_tasks,
+    close_sprint, delete_sprint, edit_sprint, list_sprints, move_tasks, rename_sprint,
+    start_sprint,
 };
 use clap::Subcommand;
 use serde_json::{Value, json};
 
 use super::task::{list_lines, task_row};
-use super::{Context, WorkingFolder, print_json};
+use super::{Context, WorkingFolder, date_change, print_json};
 
 const NONE_ACTIVE: &str = "No sprint is active now: start the next one (atm sprint start <name>), or plan one with /atm-plan-sprint.";
 
@@ -131,6 +132,22 @@ pub enum SprintCommand {
     },
 }
 
+/// What `--goal`, `--release` and `--due` ask of a sprint (an empty one removes its field).
+///
+/// # Errors
+/// A release that isn't a release's ID, a due date that isn't a date.
+fn sprint_edit(
+    goal: Option<String>,
+    release: Option<&str>,
+    due: Option<&str>,
+) -> Result<SprintEdit> {
+    Ok(SprintEdit {
+        goal: FieldChange::of_text(goal),
+        release: FieldChange::of_option(release, ReleaseId::parse)?,
+        due: date_change("due", due)?,
+    })
+}
+
 /// With `--dry-run`, say what would be done; whether it was a dry run ([`Context::dry`]).
 fn dry(ctx: Context, what: &str) -> bool {
     ctx.dry(what)
@@ -183,7 +200,7 @@ fn sprint_lines(sprints: &[SprintOverview], backlog: u64) -> Vec<String> {
             ),
             Cell::styled(s.state().name(), kind_style(state_kind)),
             Cell::new(text(s.release().map(atm_common::ReleaseId::as_str), "")),
-            Cell::new(text(s.due(), "due ")),
+            Cell::new(text(s.due().map(atm_common::Date::as_str), "due ")),
             Cell::new(format!("{tasks} task{}", plural(tasks))),
             Cell::new(each.join(" · ")),
         ]);
@@ -334,17 +351,11 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             if dry(ctx, &format!("add the sprint {shown}")) {
                 return Ok(());
             }
+            let edit = sprint_edit(goal, release.as_deref(), due.as_deref())?;
             let project = folder.project_as(agent.as_deref())?;
-            let sprint = add_sprint(
-                project,
-                name.as_deref(),
-                goal.as_deref(),
-                release.as_deref(),
-                due.as_deref(),
-                after.as_deref(),
-            )?;
+            let sprint = add_sprint(project, name.as_deref(), &edit, after.as_deref())?;
             if ctx.json {
-                print_json(&sprint.to_value());
+                print_json(&sprint);
             } else {
                 println!("Added the sprint “{}” (planned).", sprint.id());
             }
@@ -359,16 +370,11 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             if dry(ctx, &format!("edit the sprint {name}")) {
                 return Ok(());
             }
+            let edit = sprint_edit(goal, release.as_deref(), due.as_deref())?;
             let project = folder.project_as(agent.as_deref())?;
-            let (sprint, changed) = edit_sprint(
-                project,
-                &name,
-                goal.as_deref(),
-                release.as_deref(),
-                due.as_deref(),
-            )?;
+            let (sprint, changed) = edit_sprint(project, &name, &edit)?;
             if ctx.json {
-                print_json(&sprint.to_value());
+                print_json(&sprint);
             } else if changed.is_empty() {
                 println!("{}: nothing changed", sprint.id());
             } else {
@@ -412,7 +418,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             }
             let sprint = start_sprint(folder.project_as(agent.as_deref())?, &name)?;
             if ctx.json {
-                print_json(&sprint.to_value());
+                print_json(&sprint);
             } else {
                 println!("The sprint “{}” is now active.", sprint.id());
             }

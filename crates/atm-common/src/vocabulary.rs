@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use crate::error::{Error, Result};
 use crate::ids::{valid_branch, valid_short_id};
 use crate::py::{capitalize, py_repr, py_repr_opt, repr_str, strip};
-use crate::{Component, Release, Sprint};
+use crate::{Component, Release, Sprint, SprintState};
 
 /// The vocabularies' one source, shared with the dashboard.
 const VOCABULARIES_JSON: &str = include_str!("../schema/vocabularies.json");
@@ -238,21 +238,17 @@ fn one_of(value: &Value, choices: &[&str]) -> bool {
     value.as_str().is_some_and(|s| choices.contains(&s))
 }
 
-/// `YYYY-MM-DD`, digits and dashes only (not a check of the calendar).
-/// Whether the value is a date, `YYYY-MM-DD`.
-#[must_use]
-pub fn is_date(value: &Value) -> bool {
-    value.as_str().is_some_and(|s| {
-        let bytes = s.as_bytes();
-        bytes.len() == 10
-            && bytes.iter().enumerate().all(|(i, b)| {
-                if i == 4 || i == 7 {
-                    *b == b'-'
-                } else {
-                    b.is_ascii_digit()
-                }
-            })
-    })
+/// A `meta` entry (a sprint, a release, a component) read as its record, `what` naming it in the error.
+fn entry_record<T: serde::de::DeserializeOwned>(
+    entry: &Map<String, Value>,
+    what: &str,
+) -> Result<T> {
+    serde_json::from_value(Value::Object(entry.clone())).map_err(|e| fail(format!("{what}: {e}")))
+}
+
+/// The record's field `name` when the file has it but not as text.
+fn not_text<'r>(layout: &'r crate::json_record::Layout, name: &str) -> Option<&'r Value> {
+    layout.refused(name).filter(|value| !value.is_string())
 }
 
 /// A vocabulary's entries as `meta` lists them, each with its kind when the vocabulary has kinds.
@@ -460,22 +456,20 @@ fn check_sprints(meta: &Map<String, Value>) -> Result<Vec<Sprint>> {
             )));
         }
         seen.push(folded);
-        let state = s
-            .get("state")
-            .cloned()
-            .unwrap_or_else(|| Value::String("planned".into()));
-        if !one_of(&state, &SPRINT_STATES) {
+        let sprint: Sprint = entry_record(s, &format!("meta.sprints: {}", repr_str(name)))?;
+        let layout = sprint.layout();
+        if let Some(state) = layout.refused("state") {
             return Err(fail(format!(
                 "meta.sprints: {} has the state {}; use one of {}",
                 repr_str(name),
-                py_repr(&state),
+                py_repr(state),
                 SPRINT_STATES.join(", ")
             )));
         }
-        if state == "active" {
+        if sprint.state() == SprintState::Active {
             active.push(name);
         }
-        if let Some(due) = s.get("due").filter(|d| !is_date(d)) {
+        if let Some(due) = layout.refused("due") {
             return Err(fail(format!(
                 "meta.sprints: {} has the due date {}; use YYYY-MM-DD",
                 repr_str(name),
@@ -483,17 +477,14 @@ fn check_sprints(meta: &Map<String, Value>) -> Result<Vec<Sprint>> {
             )));
         }
         for key in ["goal", "release", "start", "end"] {
-            if s.get(key).is_some_and(|v| !v.is_string()) {
+            if not_text(layout, key).is_some() {
                 return Err(fail(format!(
                     "meta.sprints: {}'s {key} must be a string",
                     repr_str(name)
                 )));
             }
         }
-        checked.push(
-            Sprint::checked(s.clone())
-                .map_err(|e| fail(format!("meta.sprints: {}: {e}", repr_str(name))))?,
-        );
+        checked.push(sprint);
     }
     if active.len() > 1 {
         return Err(fail(format!(
@@ -527,19 +518,17 @@ fn check_releases(meta: &Map<String, Value>) -> Result<Vec<Release>> {
             )));
         }
         seen.push(id);
-        let state = r
-            .get("state")
-            .cloned()
-            .unwrap_or_else(|| Value::String("planned".into()));
-        if !one_of(&state, &RELEASE_STATES) {
+        let release: Release = entry_record(r, &format!("meta.releases: {}", repr_str(id)))?;
+        let layout = release.layout();
+        if let Some(state) = layout.refused("state") {
             return Err(fail(format!(
                 "meta.releases: {} has the state {}; use one of {}",
                 repr_str(id),
-                py_repr(&state),
+                py_repr(state),
                 RELEASE_STATES.join(", ")
             )));
         }
-        if let Some(target) = r.get("target").filter(|t| !is_date(t)) {
+        if let Some(target) = layout.refused("target") {
             return Err(fail(format!(
                 "meta.releases: {} has the target {}; use YYYY-MM-DD",
                 repr_str(id),
@@ -547,17 +536,14 @@ fn check_releases(meta: &Map<String, Value>) -> Result<Vec<Release>> {
             )));
         }
         for key in ["name", "released_at"] {
-            if r.get(key).is_some_and(|v| !v.is_string()) {
+            if not_text(layout, key).is_some() {
                 return Err(fail(format!(
                     "meta.releases: {}'s {key} must be a string",
                     repr_str(id)
                 )));
             }
         }
-        checked.push(
-            Release::checked(r.clone())
-                .map_err(|e| fail(format!("meta.releases: {}: {e}", repr_str(id))))?,
-        );
+        checked.push(release);
     }
     Ok(checked)
 }
@@ -585,20 +571,20 @@ fn check_components(meta: &Map<String, Value>) -> Result<Vec<Component>> {
             )));
         }
         seen.push(name);
-        let paths_ok = c.get("paths").is_none_or(|p| {
-            p.as_array().is_some_and(|paths| {
-                paths
-                    .iter()
-                    .all(|p| p.as_str().is_some_and(|s| !s.is_empty()))
-            })
-        });
-        if !paths_ok {
+        let component: Component =
+            entry_record(c, &format!("meta.components: {}", repr_str(name)))?;
+        let layout = component.layout();
+        if layout.refused("paths").is_some() || component.paths().any(str::is_empty) {
             return Err(fail(format!(
                 "meta.components: {}'s paths must be a list of globs (strings)",
                 repr_str(name)
             )));
         }
-        if let Some(review) = c.get("review").filter(|r| !one_of(r, &REVIEW_MODES)) {
+        let unknown_review = component
+            .review()
+            .filter(|review| !REVIEW_MODES.contains(review))
+            .map(Value::from);
+        if let Some(review) = layout.refused("review").or(unknown_review.as_ref()) {
             return Err(fail(format!(
                 "meta.components: {} has the review {}; use one of {}",
                 repr_str(name),
@@ -606,16 +592,13 @@ fn check_components(meta: &Map<String, Value>) -> Result<Vec<Component>> {
                 REVIEW_MODES.join(", ")
             )));
         }
-        if c.get("label").is_some_and(|l| !l.is_string()) {
+        if not_text(layout, "label").is_some() {
             return Err(fail(format!(
                 "meta.components: {}'s label must be a string",
                 repr_str(name)
             )));
         }
-        checked.push(
-            Component::checked(c.clone())
-                .map_err(|e| fail(format!("meta.components: {}: {e}", repr_str(name))))?,
-        );
+        checked.push(component);
     }
     Ok(checked)
 }

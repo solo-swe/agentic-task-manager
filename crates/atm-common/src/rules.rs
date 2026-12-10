@@ -255,7 +255,7 @@ mod tests {
     use serde_json::json;
 
     fn task(value: Value) -> Task {
-        Task::from_value(value).expect("a task")
+        serde_json::from_value(value).expect("a task")
     }
 
     fn vocab(meta: Value) -> Vocabulary {

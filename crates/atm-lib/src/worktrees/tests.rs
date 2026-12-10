@@ -15,7 +15,7 @@ fn store(tasks: &Value) -> MemoryStore {
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| atm_common::Task::from_value(t.clone()).unwrap())
+        .map(|t| serde_json::from_value::<atm_common::Task>(t.clone()).unwrap())
         .collect();
     MemoryStore::new(tasks, Vec::new(), &Map::new()).unwrap()
 }
@@ -107,7 +107,7 @@ fn a_copy_lists_only_the_tasks_that_differ_from_the_main_ones_as_views_from_ther
 #[test]
 fn a_task_in_a_copy_that_cant_be_read_as_a_project_is_listed_with_nothing_derived() {
     let listed = CopyTask {
-        task: Task::from_value(task("T-1", "todo")).unwrap(),
+        task: serde_json::from_value::<Task>(task("T-1", "todo")).unwrap(),
         derived: None,
     };
     assert_eq!(

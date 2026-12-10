@@ -46,14 +46,15 @@ fn each_decision_is_recorded_and_said_and_the_task_stays_in_review() {
         assert!(out.starts_with("T-1: in_review -> "), "{words:?}: {out}");
         assert_ne!(
             first(&mut f),
-            in_review()
-                .project()
-                .unwrap()
-                .store()
-                .get_task("T-1")
-                .unwrap()
-                .unwrap()
-                .to_value(),
+            json!(
+                in_review()
+                    .project()
+                    .unwrap()
+                    .store()
+                    .get_task("T-1")
+                    .unwrap()
+                    .unwrap()
+            ),
             "{words:?} recorded"
         );
     }

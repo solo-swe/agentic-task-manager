@@ -28,7 +28,7 @@ fn tasks(v: Value) -> Vec<Task> {
     };
     items
         .into_iter()
-        .map(|t| Task::from_value(t).expect("a task is an object"))
+        .map(|t| serde_json::from_value::<Task>(t).expect("a task is an object"))
         .collect()
 }
 

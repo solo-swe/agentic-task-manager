@@ -1,36 +1,13 @@
 //! The coordination record's entries (docs/parallel-agents-design.md): a claim on a task, a completion, a task waiting in a
-//! working copy, and a decision made in another. Each is read leniently ([`crate::stored`]): a field this atm doesn't
-//! know is kept, a field of the wrong type reads as absent and is written back as it was, and an entry that isn't an
-//! object reads as one with no fields.
+//! working copy, and a decision made in another. Each is read leniently ([`crate::json_record`]): a field this atm
+//! doesn't know is kept, and a field of the wrong type reads as absent and is written back as it was. An entry that
+//! isn't an object is the coordination record's to read as one with no fields. A new entry is written with each of
+//! its fields, null for what it lacks (a field read from a file that lacked it is written back without it).
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 
 use crate::Instant;
-use crate::stored::{StoredLayout, lenient, lenient_elements, stored_record};
-
-macro_rules! stored_entry {
-    ($entry:ident) => {
-        stored_record!($entry, Serialize);
-
-        impl $entry {
-            /// The entry as the store keeps it; one that isn't an object has no fields.
-            #[must_use]
-            pub fn from_value(stored: &Value) -> Self {
-                match stored {
-                    Value::Object(fields) => Self::of_stored(fields.clone()).unwrap_or_default(),
-                    _ => Self::default(),
-                }
-            }
-
-            /// The entry as the store keeps it.
-            #[must_use]
-            pub fn to_value(&self) -> Value {
-                Value::Object(self.to_stored())
-            }
-        }
-    };
-}
+use crate::json_record::{Layout, json_record, lenient, lenient_elements};
 
 /// An agent's claim on a task, from one working copy, until its lease runs out.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -43,24 +20,12 @@ pub struct Claim {
     )]
     task: Option<String>,
     /// Who holds it; none for a claim taken without an actor.
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     agent: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     branch: Option<String>,
     /// The working copy's folder it was taken from, as atm writes a path.
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     worktree: Option<String>,
     #[serde(
         default,
@@ -81,10 +46,10 @@ pub struct Claim {
     )]
     renewed_at: Option<Instant>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_entry!(Claim);
+json_record!(Claim, Serialize);
 
 impl Claim {
     /// A claim taken at `claimed_at` until `lease_expires_at`, from the working copy at `worktree` on `branch`: stored
@@ -97,10 +62,16 @@ impl Claim {
         claimed_at: Instant,
         lease_expires_at: Instant,
     ) -> Self {
-        Self::from_value(&json!({
-            "task": task, "agent": agent, "branch": branch, "worktree": worktree,
-            "claimed_at": claimed_at, "lease_expires_at": lease_expires_at,
-        }))
+        Self {
+            task: Some(task.to_string()),
+            agent: agent.map(String::from),
+            branch: branch.map(String::from),
+            worktree: worktree.map(String::from),
+            claimed_at: Some(claimed_at),
+            lease_expires_at: Some(lease_expires_at),
+            renewed_at: None,
+            layout: Layout::default(),
+        }
     }
 
     #[must_use]
@@ -186,23 +157,11 @@ pub struct Completion {
         skip_serializing_if = "Option::is_none"
     )]
     task: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     agent: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     branch: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     worktree: Option<String>,
     #[serde(
         default,
@@ -211,10 +170,10 @@ pub struct Completion {
     )]
     completed_at: Option<Instant>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_entry!(Completion);
+json_record!(Completion, Serialize);
 
 impl Completion {
     /// Done by `agent` at `completed_at`, in the working copy at `worktree` on `branch`: stored with each of its fields,
@@ -226,9 +185,14 @@ impl Completion {
         (worktree, branch): (Option<&str>, Option<&str>),
         completed_at: Instant,
     ) -> Self {
-        Self::from_value(&json!({
-            "task": task, "agent": agent, "branch": branch, "worktree": worktree, "completed_at": completed_at,
-        }))
+        Self {
+            task: Some(task.to_string()),
+            agent: agent.map(String::from),
+            branch: branch.map(String::from),
+            worktree: worktree.map(String::from),
+            completed_at: Some(completed_at),
+            layout: Layout::default(),
+        }
     }
 }
 
@@ -246,45 +210,21 @@ pub struct Wait<'a> {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct WaitingEntry {
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     task: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     status: Option<String>,
     /// Who it waits on (`user`, `reviewer`, an agent).
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     waiting_on: Option<String>,
     /// The questions it asks, those that are texts.
     #[serde(default, deserialize_with = "lenient_elements")]
     questions: Vec<String>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     review_state: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     worktree: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     branch: Option<String>,
     #[serde(
         default,
@@ -293,20 +233,27 @@ pub struct WaitingEntry {
     )]
     at: Option<Instant>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_entry!(WaitingEntry);
+json_record!(WaitingEntry, Serialize);
 
 impl WaitingEntry {
     /// The task waiting as `wait` says, since `at`, in the working copy at `worktree` on `branch`: stored with each of
     /// its fields, null for what it lacks.
     #[must_use]
     pub fn new(wait: &Wait, (worktree, branch): (Option<&str>, Option<&str>), at: Instant) -> Self {
-        Self::from_value(&json!({
-            "task": wait.task, "status": wait.status, "waiting_on": wait.waiting_on, "questions": wait.questions,
-            "review_state": wait.review_state, "worktree": worktree, "branch": branch, "at": at,
-        }))
+        Self {
+            task: wait.task.map(String::from),
+            status: wait.status.map(String::from),
+            waiting_on: wait.waiting_on.map(String::from),
+            questions: wait.questions.to_vec(),
+            review_state: wait.review_state.map(String::from),
+            worktree: worktree.map(String::from),
+            branch: branch.map(String::from),
+            at: Some(at),
+            layout: Layout::default(),
+        }
     }
 
     #[must_use]
@@ -373,17 +320,9 @@ pub struct Resolution {
     /// The answers it gave, those that are texts.
     #[serde(default, deserialize_with = "lenient_elements")]
     answers: Vec<String>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     reason: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     by: Option<String>,
     #[serde(
         default,
@@ -392,17 +331,13 @@ pub struct Resolution {
     )]
     at: Option<Instant>,
     /// The working copy's folder the task waits in, where it is applied.
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     worktree: Option<String>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_entry!(Resolution);
+json_record!(Resolution, Serialize);
 
 /// What was decided on a waiting task, and by whom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -420,10 +355,16 @@ impl Resolution {
     /// null for what it lacks.
     #[must_use]
     pub fn new(decision: &Decision, at: Instant, worktree: Option<&str>) -> Self {
-        Self::from_value(&json!({
-            "task": decision.task, "command": decision.command, "answers": decision.answers,
-            "reason": decision.reason, "by": decision.by, "at": at, "worktree": worktree,
-        }))
+        Self {
+            task: Some(decision.task.to_string()),
+            command: Some(decision.command.to_string()),
+            answers: decision.answers.to_vec(),
+            reason: decision.reason.map(String::from),
+            by: decision.by.map(String::from),
+            at: Some(at),
+            worktree: worktree.map(String::from),
+            layout: Layout::default(),
+        }
     }
 
     /// The command that decided it.

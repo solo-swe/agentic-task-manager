@@ -40,7 +40,7 @@ fn least() -> DerivedFacts {
 
 #[test]
 fn what_doesnt_apply_is_left_out_and_what_always_does_is_there() {
-    let task = Task::from_value(json!({"id": "T-1", "key": "ATM-1"})).unwrap();
+    let task = serde_json::from_value::<Task>(json!({"id": "T-1", "key": "ATM-1"})).unwrap();
     let view = TaskView {
         task,
         derived: least(),

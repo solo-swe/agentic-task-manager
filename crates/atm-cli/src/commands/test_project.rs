@@ -63,7 +63,7 @@ pub fn folder_with_inbox(list: Value, items: Value, meta: Value) -> WorkingFolde
     let next = items.as_array().map_or(0, Vec::len) + 1;
     let mut stored = json!({"version": 1, "next": next});
     stored["items"] = items;
-    let inbox = Inbox::from_value(stored).expect("an inbox");
+    let inbox = Inbox::read(stored).expect("an inbox");
     let store = MemoryStore::new(tasks(list), Vec::new(), &object(meta))
         .expect("a store")
         .with_inbox(inbox, Inbox::empty());
@@ -98,7 +98,7 @@ fn tasks(list: Value) -> Vec<Task> {
     match list {
         Value::Array(items) => items
             .into_iter()
-            .map(|t| Task::from_value(t).expect("a task"))
+            .map(|t| serde_json::from_value::<Task>(t).expect("a task"))
             .collect(),
         other => panic!("not a list of tasks: {other}"),
     }
@@ -147,15 +147,7 @@ pub fn stored_tasks(project: &Project) -> Value {
 
 /// The archived tasks, as stored.
 pub fn archived_tasks(project: &Project) -> Value {
-    Value::Array(
-        project
-            .store()
-            .list_archived()
-            .expect("an archive")
-            .into_iter()
-            .map(Task::to_value)
-            .collect(),
-    )
+    json!(project.store().list_archived().expect("an archive"))
 }
 
 /// What the test printed on standard output since it last asked.

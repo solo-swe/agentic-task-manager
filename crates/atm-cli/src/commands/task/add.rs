@@ -185,9 +185,7 @@ pub fn add(args: AddArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()
     };
     let added = add_new_tasks(folder.project_as(agent.as_deref())?, &entries)?;
     if ctx.json {
-        print_json(&Value::Array(
-            added.tasks.into_iter().map(Task::into_value).collect(),
-        ));
+        print_json(&added.tasks);
         return Ok(());
     }
     for task in &added.tasks {

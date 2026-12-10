@@ -4,8 +4,7 @@
 use serde_json::json;
 
 use crate::{
-    Component, ComponentField, ComponentId, ProjectRecord, Release, ReleaseId, Sprint, SprintField,
-    SprintId, Vocabulary,
+    Component, ComponentId, ProjectRecord, Release, ReleaseId, Sprint, SprintId, Vocabulary,
 };
 
 fn record(stored: serde_json::Value) -> ProjectRecord {
@@ -40,7 +39,7 @@ fn sprints_read_and_stored_again_leave_the_record_as_it_was() {
 fn a_changed_and_a_new_sprint_are_stored_in_the_order_given() {
     let mut project = record(json!({"meta": {"sprints": [{"id": "A"}]}, "tasks": []}));
     let mut sprints = Vocabulary::of_record(&project).unwrap().sprints;
-    sprints[0].set(SprintField::Goal, "Ship").unwrap();
+    sprints[0].set_goal(Some("Ship".into()));
     sprints.insert(0, sprint("First"));
     project.set_sprints(&sprints);
     assert_eq!(
@@ -90,7 +89,7 @@ fn components_are_stored_as_the_file_had_them_but_for_what_changed() {
         stored,
         "no paths are written for the one that had none"
     );
-    components[0].set(ComponentField::Label, "CLI");
+    components[0].set_label(Some("CLI".into()));
     components.push(Component::new(
         ComponentId::parse("docs").unwrap(),
         None,

@@ -28,7 +28,7 @@ fn keyed() -> atm_db::MemoryStore {
     let meta = json!({"format": 2, "key": "ATM", "next_number": 14});
     let tasks = [task(KEPT, 12, &[]), task(MOVED, 13, &["ATM-12"])]
         .into_iter()
-        .map(|t| atm_common::Task::from_value(t.clone()).unwrap())
+        .map(|t| serde_json::from_value::<atm_common::Task>(t.clone()).unwrap())
         .collect();
     atm_db::MemoryStore::new(tasks, Vec::new(), meta.as_object().unwrap()).unwrap()
 }

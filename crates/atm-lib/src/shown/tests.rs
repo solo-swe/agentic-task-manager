@@ -13,7 +13,9 @@ use crate::runtime::MemoryRuntime;
 
 /// An atm whose project `p1` has one task, claimed by `claude:a` until `until`
 fn project(until: &str) -> MemoryRuntime {
-    let task = Task::from_value(json!({"id": "T-1", "name": "One", "status": "in_progress"}));
+    let task = serde_json::from_value::<Task>(
+        json!({"id": "T-1", "name": "One", "status": "in_progress"}),
+    );
     let atm =
         MemoryRuntime::of(MemoryStore::new(vec![task.unwrap()], Vec::new(), &Map::new()).unwrap());
     claim(&atm, "claude:a", until);
@@ -22,10 +24,11 @@ fn project(until: &str) -> MemoryRuntime {
 
 /// `T-1` of `atm`'s `p1` claimed by `agent` until `until`, written as an agent's command does
 fn claim(atm: &MemoryRuntime, agent: &str, until: &str) {
-    let claim = Claim::from_value(&json!({
+    let claim: Claim = serde_json::from_value(json!({
         "task": "T-1", "agent": agent, "claimed_at": "2026-11-24T08:00:00Z",
         "lease_expires_at": until, "renewed_at": until,
-    }));
+    }))
+    .expect("a claim");
     atm.open("p1")
         .change(|work| {
             work.coordination.set_claim("T-1", &claim);
@@ -65,7 +68,7 @@ fn a_lease_renewed_tells_nothing_a_new_holder_or_a_task_changed_tells_once_each(
     atm.open("p1")
         .change(|work| {
             work.tasks()
-                .push(Task::from_value(json!({"id": "T-2", "name": "Two"})).unwrap());
+                .push(serde_json::from_value::<Task>(json!({"id": "T-2", "name": "Two"})).unwrap());
             Ok(())
         })
         .unwrap();

@@ -22,7 +22,7 @@ fn tasks_of(tasks: &Value) -> Vec<Task> {
         .as_array()
         .expect("a list of tasks")
         .iter()
-        .map(|t| Task::from_value(t.clone()).expect("a task"))
+        .map(|t| serde_json::from_value::<Task>(t.clone()).expect("a task"))
         .collect()
 }
 

@@ -7,7 +7,7 @@ fn task(fields: Value) -> Task {
         panic!("a task is an object");
     };
     task.entry("id").or_insert(json!("T-1"));
-    Task::from_value(Value::Object(task)).unwrap()
+    serde_json::from_value::<Task>(Value::Object(task)).unwrap()
 }
 
 const AT: &str = "2026-11-21T10:00:00Z";

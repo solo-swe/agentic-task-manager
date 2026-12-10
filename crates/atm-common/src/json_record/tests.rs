@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{StoredLayout, lenient, lenient_elements, lenient_rfc3339};
+use super::{Layout, lenient, lenient_elements, lenient_fields, lenient_rfc3339};
 use crate::Instant;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -28,10 +28,10 @@ struct Note {
     )]
     at: Option<Instant>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_record!(Note, Serialize);
+json_record!(Note, Serialize);
 
 fn read(text: &str) -> Note {
     serde_json::from_str(text).unwrap()
@@ -173,9 +173,18 @@ fn a_new_record_writes_every_field_it_has_in_the_order_declared() {
         by: None,
         tags: Vec::new(),
         at: None,
-        layout: StoredLayout::default(),
+        layout: Layout::default(),
     };
     assert_eq!(written(&note), r#"{"id":"n1","by":null,"tags":[]}"#);
+}
+
+/// A field the record writes as null when it has none is no default of the file's: a file without it reads and writes
+/// back without it, one with it null with it
+#[test]
+fn a_null_the_record_writes_is_written_back_only_where_the_file_had_it() {
+    for text in [r#"{"id":"n1"}"#, r#"{"id":"n1","by":null}"#] {
+        assert_eq!(written(&read(text)), text);
+    }
 }
 
 #[test]
@@ -195,12 +204,54 @@ fn records_are_the_same_whatever_order_their_files_had() {
 }
 
 #[test]
-fn a_record_is_read_from_and_gives_its_stored_object() {
-    let Value::Object(stored) = json!({"id": "n1", "x": 1, "text": "hi"}) else {
-        unreachable!()
+fn a_record_is_read_from_and_gives_its_object_with_what_it_refused() {
+    let stored = json!({"id": "n1", "x": 1, "text": 7});
+    let note: Note = serde_json::from_value(stored.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&note).unwrap(), stored);
+    assert_eq!(note.layout().refused("text"), Some(&json!(7)));
+    assert_eq!(note.layout().refused("x"), Some(&json!(1)), "unknown");
+    assert_eq!(note.layout().refused("id"), None, "read");
+    assert_eq!(note.layout().refused("at"), None, "not there");
+}
+
+#[test]
+fn a_record_served_says_a_field_its_file_left_out() {
+    let say = |note: &Note| {
+        let mut out = serde_json::Serializer::new(Vec::new());
+        note.layout
+            .write_saying(
+                Note::serialize(note, serde_json::value::Serializer),
+                ("text", "said"),
+                &mut out,
+            )
+            .unwrap();
+        String::from_utf8(out.into_inner()).unwrap()
     };
-    let note = Note::of_stored(stored.clone()).unwrap();
-    assert_eq!(note.to_stored(), stored);
+    assert_eq!(say(&read(r#"{"id":"n1"}"#)), r#"{"id":"n1","text":"said"}"#);
+    assert_eq!(
+        say(&read(r#"{"text":"own","id":"n1"}"#)),
+        r#"{"text":"own","id":"n1"}"#
+    );
+}
+
+#[derive(Debug, Deserialize)]
+struct Keyed {
+    #[serde(default, deserialize_with = "lenient_fields")]
+    by: Option<Vec<(String, Option<u64>)>>,
+}
+
+#[test]
+fn an_objects_fields_are_read_in_its_order_each_or_none() {
+    let by = |value: Value| {
+        serde_json::from_value::<Keyed>(json!({"by": value}))
+            .unwrap()
+            .by
+    };
+    assert_eq!(
+        by(json!({"b": 1, "a": "x"})),
+        Some(vec![("b".into(), Some(1)), ("a".into(), None)])
+    );
+    assert_eq!(by(json!([1])), None);
 }
 
 #[derive(Debug, Deserialize)]

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Instant;
-use crate::stored::{lenient, lenient_rfc3339};
+use crate::json_record::{lenient, lenient_rfc3339};
 
 /// The running server's record: who the server is, and what only the record says (the program serving, when it
 /// started). Written by the server, read by `atm service`; stored flat, as whoami's answer is.

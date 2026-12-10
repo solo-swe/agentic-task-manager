@@ -147,7 +147,7 @@ fn delete_says_what_it_deleted_from_where_and_a_dry_run_or_a_refusal_deletes_not
 
 fn view(task: Value) -> TaskDetails {
     TaskDetails {
-        task: atm_common::Task::from_value(task).expect("a task is an object"),
+        task: serde_json::from_value::<atm_common::Task>(task).expect("a task is an object"),
         archived: false,
         priority: "P2".into(),
         started_by: None,
@@ -163,7 +163,7 @@ fn render(v: &TaskDetails) -> String {
 
 #[test]
 fn a_listed_tasks_row_has_its_key_twice_with_task_keys_and_its_pr_only_with_one() {
-    let keyed = atm_common::Task::from_value(json!({
+    let keyed = serde_json::from_value::<atm_common::Task>(json!({
         "id": "u1", "key": "ATM-1", "name": "One", "status": "done", "sprint": "S1", "labels": ["api"],
         "pr": {"number": 3}, "merged_at": "2026-05-01T08:00:00Z"
     }))
@@ -173,7 +173,8 @@ fn a_listed_tasks_row_has_its_key_twice_with_task_keys_and_its_pr_only_with_one(
         r#"{"id":"u1","label":"ATM-1","status":"done","kind":"done","sprint":"S1","priority":"P1","labels":["api"],"name":"One","pr":{"number":3},"merged_at":"2026-05-01T08:00:00Z","key":"ATM-1"}"#
     );
     // Before task keys, an unknown status and no name: no label or key, and nulls and empties where it has nothing
-    let bare = atm_common::Task::from_value(json!({"id": "T-1", "status": "odd"})).unwrap();
+    let bare =
+        serde_json::from_value::<atm_common::Task>(json!({"id": "T-1", "status": "odd"})).unwrap();
     assert_eq!(
         task_row(&bare, None, "P2"),
         json!({"id": "T-1", "status": "odd", "kind": null, "sprint": null, "priority": "P2", "labels": [], "name": ""})

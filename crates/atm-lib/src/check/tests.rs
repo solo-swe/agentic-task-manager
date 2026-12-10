@@ -30,7 +30,7 @@ fn a_good_file_has_nothing_to_say() {
         task("T-1", &json!({"status": "done"})),
         task("T-2", &json!({"dependencies": ["T-1", "T-0"]}))
     ]});
-    let archived = [atm_common::Task::from_value(json!({"id": "T-0"})).unwrap()];
+    let archived = [serde_json::from_value::<atm_common::Task>(json!({"id": "T-0"})).unwrap()];
     assert_eq!(
         check_data(&document, None, false, &archived, &no_other),
         (Vec::new(), Vec::new())
@@ -114,7 +114,7 @@ fn a_repeated_id_is_named_once_with_its_count() {
 
 #[test]
 fn an_id_in_both_the_task_file_and_the_archive_is_an_error() {
-    let archived = [atm_common::Task::from_value(json!({"id": "T-1"})).unwrap()];
+    let archived = [serde_json::from_value::<atm_common::Task>(json!({"id": "T-1"})).unwrap()];
     let document = json!({"tasks": [task("T-1", &json!({}))]});
     let (errors, _) = check_data(&document, None, false, &archived, &no_other);
     assert_eq!(
@@ -186,8 +186,12 @@ fn a_cycle_is_found_among_the_tasks_whose_dependencies_are_a_list() {
 fn a_project_is_checked_as_its_store_holds_it_with_its_count() {
     let store = atm_db::MemoryStore::new(
         vec![
-            atm_common::Task::from_value(task("T-1", &json!({}))).unwrap(),
-            atm_common::Task::from_value(task("T-2", &json!({"dependencies": ["T-9"]}))).unwrap(),
+            serde_json::from_value::<atm_common::Task>(task("T-1", &json!({}))).unwrap(),
+            serde_json::from_value::<atm_common::Task>(task(
+                "T-2",
+                &json!({"dependencies": ["T-9"]}),
+            ))
+            .unwrap(),
         ],
         vec![],
         &Map::new(),

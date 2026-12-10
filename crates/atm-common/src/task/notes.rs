@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Task;
 use crate::error::{Error, Result};
-use crate::stored::{StoredLayout, lenient, stored_record};
+use crate::json_record::{Layout, json_record, lenient};
 use crate::{Actor, Instant};
 
 /// The longest note: anything longer belongs in a file in the repository.
@@ -168,10 +168,10 @@ pub struct Note {
     )]
     by: Option<String>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_record!(Note, Serialize);
+json_record!(Note, Serialize);
 
 impl Note {
     fn new(kind: NoteKind, text: String, by: Option<&Actor>, at: Instant) -> Self {
@@ -180,7 +180,7 @@ impl Note {
             kind: Some(kind),
             text: Some(text),
             by: by.map(ToString::to_string).filter(|b| !b.is_empty()),
-            layout: StoredLayout::default(),
+            layout: Layout::default(),
         }
     }
 

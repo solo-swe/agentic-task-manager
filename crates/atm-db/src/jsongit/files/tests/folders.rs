@@ -64,10 +64,7 @@ fn the_archive_is_read_by_id_and_may_be_missing() {
     .unwrap();
     let archive = load_archive(&paths).unwrap();
     assert_eq!(archive.len(), 2, "the entries that are objects, in order");
-    assert_eq!(
-        last_with_id(&archive, "T-1").unwrap().to_value()["v"],
-        json!(2)
-    );
+    assert_eq!(json!(last_with_id(&archive, "T-1").unwrap())["v"], json!(2));
     std::fs::write(dir.path().join(TASK_DIR).join("tasks-archive.json"), "[]").unwrap();
     assert!(
         load_archive(&paths)

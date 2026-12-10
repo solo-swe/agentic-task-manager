@@ -93,7 +93,7 @@ fn a_memory_project_is_one_project_however_often_it_is_opened() {
     first
         .change(|work| {
             work.tasks()
-                .push(Task::from_value(json!({"id": "T-1"})).unwrap());
+                .push(serde_json::from_value::<Task>(json!({"id": "T-1"})).unwrap());
             Ok(())
         })
         .unwrap();

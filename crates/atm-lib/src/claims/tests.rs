@@ -25,7 +25,7 @@ fn the_tests_now_is_the_one_written() {
 
 #[allow(clippy::needless_pass_by_value)] // reason: the tests build the claims inline, with json!
 fn project(claims: Value, actor: &str) -> Project {
-    let task = |v: Value| atm_common::Task::from_value(v).unwrap();
+    let task = |v: Value| serde_json::from_value::<atm_common::Task>(v).unwrap();
     let store = MemoryStore::new(
         vec![task(json!({"id": "T-1", "status": "in_progress"}))],
         Vec::new(),

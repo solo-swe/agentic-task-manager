@@ -159,7 +159,7 @@ fn the_default_priority_is_p2_or_the_middle_one() {
 #[test]
 fn a_tasks_priority_is_its_own_or_the_default() {
     let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
-    let task = |v: Value| crate::Task::from_value(v).unwrap();
+    let task = |v: Value| serde_json::from_value::<crate::Task>(v).unwrap();
     assert_eq!(vocab.priority_of(&task(json!({"priority": "P0"}))), "P0");
     assert_eq!(vocab.priority_of(&task(json!({"priority": "P9"}))), "P2");
     assert_eq!(vocab.priority_of(&task(json!({"priority": 1}))), "P2");

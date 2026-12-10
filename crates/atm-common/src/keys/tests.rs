@@ -1,5 +1,5 @@
 use super::*;
-use serde_json::json;
+use serde_json::{Value, json};
 
 const A: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8091";
 const B: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8092";
@@ -7,7 +7,7 @@ const C: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8093";
 const OLD: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8094";
 
 fn task(v: Value) -> Task {
-    Task::from_value(v).expect("a task")
+    serde_json::from_value(v).expect("a task")
 }
 
 fn record_from(v: Value) -> ProjectRecord {
@@ -61,9 +61,14 @@ fn keys_read_plain_and_an_old_draft_mark_still_finds_its_task() {
         json!({"id": A, "key": "ATM-527", "key_final": false}),
         json!({"id": A, "key": "ATM-527", "key_final": true}),
     ] {
-        assert_eq!(label_of(&task), "ATM-527", "{task}");
+        assert_eq!(label_of(&self::task(task.clone())), "ATM-527", "{task}");
     }
-    assert_eq!(label_of(&json!({"id": "T-1"})), "T-1");
+    assert_eq!(label_of(&self::task(json!({"id": "T-1"}))), "T-1");
+    assert_eq!(
+        label_of(&self::task(json!({"id": 5}))),
+        "None",
+        "an ID that isn't text"
+    );
     assert_eq!(found("~ATM-527"), (A.into(), false, MatchKind::Key));
     assert_eq!(found(" ~atm-527 "), (A.into(), false, MatchKind::Key));
     assert_eq!(found("~T-527"), (A.into(), false, MatchKind::EarlierPrefix));

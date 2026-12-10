@@ -12,12 +12,15 @@ pub use entry::{Claim, Completion, Decision, Resolution, Wait, WaitingEntry};
 use serde::de::DeserializeOwned;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use serde_json::{Map, Value, json};
 
 use crate::Instant;
+use crate::json_record::{from_object, lenient_fields};
 
 /// The record, each section in this order whatever the file's, every one written; what else the file holds is dropped.
+/// Read from any object (a section that isn't one is empty) and nothing else; its reader takes anything else as an
+/// empty record.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct CoordinationRecord {
     #[serde(default)]
     claims: Section<Claim>,
@@ -30,6 +33,18 @@ pub struct CoordinationRecord {
     /// When each hint was last shown, as written.
     #[serde(default)]
     hints: Section<String>,
+}
+
+impl<'de> Deserialize<'de> for CoordinationRecord {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        from_object(deserializer, Self::deserialize)
+    }
+}
+
+impl Serialize for CoordinationRecord {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
+    }
 }
 
 /// One section of the record: its entries by key, in the order they were added. Read leniently: a section that isn't
@@ -96,43 +111,19 @@ impl<T: Serialize> Serialize for Section<T> {
 
 impl<'de, T: DeserializeOwned> Deserialize<'de> for Section<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let Value::Object(stored) = Value::deserialize(deserializer)? else {
-            return Ok(Self::default());
-        };
+        // An entry that isn't one reads as one with no fields, when the section's are objects
+        let empty = || serde_json::from_str::<T>("{}").ok();
         Ok(Self(
-            stored
+            lenient_fields(deserializer)?
+                .unwrap_or_default()
                 .into_iter()
-                .filter_map(|(key, value)| {
-                    let entry = serde_json::from_value(value)
-                        .or_else(|_| serde_json::from_value(json!({})))
-                        .ok()?;
-                    Some((key, entry))
-                })
+                .filter_map(|(key, entry)| Some((key, entry.or_else(empty)?)))
                 .collect(),
         ))
     }
 }
 
 impl CoordinationRecord {
-    /// The record a file's object holds: each section as it is when an object, else empty; anything else in it is
-    /// dropped.
-    #[must_use]
-    pub fn from_map(stored: &Map<String, Value>) -> Self {
-        serde_json::from_value(Value::Object(stored.clone())).unwrap_or_default()
-    }
-
-    /// The record as its file keeps it.
-    ///
-    /// # Panics
-    /// Never: a record of entries and texts always serializes.
-    #[must_use]
-    pub fn to_map(&self) -> Map<String, Value> {
-        match serde_json::to_value(self).expect("a record of entries and texts serializes") {
-            Value::Object(stored) => stored,
-            _ => unreachable!("a struct serializes as an object"),
-        }
-    }
-
     /// The claim on `task`, any of its entries read as one.
     #[must_use]
     pub fn claim(&self, task: &str) -> Option<Claim> {

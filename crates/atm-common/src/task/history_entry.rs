@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Instant;
 use crate::ids::SprintId;
-use crate::stored::{StoredLayout, lenient, stored_record};
+use crate::json_record::{Layout, json_record, lenient};
 
 /// An entry of one of a task's histories; which fields it has depends on the history. Its fields are written in the
 /// order declared here, which is the order the task file has always had them in.
@@ -62,10 +62,10 @@ pub struct HistoryEntry {
     )]
     reason: Option<String>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_record!(HistoryEntry, Serialize);
+json_record!(HistoryEntry, Serialize);
 
 impl HistoryEntry {
     /// A stretch from `from` to `to`: who or what it waited on (`on`, a block) or how it ended (`outcome`).

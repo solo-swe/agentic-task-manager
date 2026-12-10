@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Component, ComponentField};
+use super::Component;
 use crate::ids::ComponentId;
 
 fn id(text: &str) -> ComponentId {
@@ -12,10 +12,17 @@ fn id(text: &str) -> ComponentId {
 }
 
 fn component(stored: Value) -> Component {
-    match stored {
-        Value::Object(fields) => Component::checked(fields).unwrap(),
-        other => panic!("not an object: {other}"),
-    }
+    serde_json::from_value(stored).unwrap()
+}
+
+/// The component as the task file keeps it.
+fn entry(component: &Component) -> String {
+    serde_json::to_string(
+        &component
+            .serialize_entry(serde_json::value::Serializer)
+            .unwrap(),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -23,8 +30,8 @@ fn a_component_without_paths_has_none_and_says_so_when_served() {
     let plain = component(json!({"id": "cli"}));
     assert_eq!(plain.paths().count(), 0);
     assert!(!plain.holds("crates/atm-cli/src/main.rs"));
-    assert_eq!(plain.to_value(), json!({"id": "cli", "paths": []}));
-    assert_eq!(serde_json::to_value(&plain).unwrap(), plain.to_value());
+    assert_eq!(json!(plain), json!({"id": "cli", "paths": []}));
+    assert_eq!(entry(&plain), r#"{"id":"cli"}"#);
 }
 
 #[test]
@@ -57,11 +64,11 @@ fn its_fields_are_read_and_absent_when_it_has_none() {
 fn a_new_component_has_its_id_its_globs_and_a_label_only_when_given_one() {
     let globs = ["dashboard/**".to_string()];
     assert_eq!(
-        Component::new(id("ui"), Some("Dashboard"), &globs).to_value(),
+        json!(Component::new(id("ui"), Some("Dashboard"), &globs)),
         json!({"id": "ui", "label": "Dashboard", "paths": ["dashboard/**"]})
     );
     assert_eq!(
-        serde_json::to_string(&Component::new(id("cli"), None, &[]).stored()).unwrap(),
+        entry(&Component::new(id("cli"), None, &[])),
         r#"{"id":"cli","paths":[]}"#
     );
 }
@@ -74,48 +81,61 @@ fn a_component_atm_wrote_is_written_back_byte_for_byte() {
         r#"{"id":"docs"}"#,
     ] {
         let read = component(serde_json::from_str(text).unwrap());
-        assert_eq!(serde_json::to_string(&read.stored()).unwrap(), text);
+        assert_eq!(entry(&read), text);
     }
 }
 
-/// A field of the wrong type reads as absent and is written back as it was, until it is set or unset
+/// A field of the wrong type reads as absent and is written back as it was, until it is set or removed
 #[test]
 fn a_malformed_field_reads_as_absent_and_is_kept_until_it_is_changed() {
     let text = r#"{"id":"ui","label":7,"review":["async"],"paths":["a/**",3]}"#;
     let mut read = component(serde_json::from_str(text).unwrap());
     assert_eq!((read.label(), read.review()), (None, None));
     assert_eq!(read.paths().collect::<Vec<_>>(), ["a/**"]);
-    assert_eq!(serde_json::to_string(&read.stored()).unwrap(), text);
-    read.set(ComponentField::Label, "UI");
-    read.unset(ComponentField::Review);
+    assert_eq!(entry(&read), text);
+    read.set_label(Some("UI".into()));
+    read.set_review(None);
     read.add_path("b/**");
     assert_eq!(
-        serde_json::to_string(&read.stored()).unwrap(),
+        entry(&read),
         r#"{"id":"ui","label":"UI","paths":["a/**","b/**"]}"#
     );
 }
 
 #[test]
 fn an_entry_without_a_component_id_is_no_component() {
-    for stored in [json!({}), json!({"id": 1}), json!({"id": "a b"})] {
-        let Value::Object(stored) = stored else {
-            unreachable!()
-        };
-        assert!(Component::checked(stored).is_err());
+    for stored in [
+        json!(null),
+        json!({}),
+        json!({"id": 1}),
+        json!({"id": "a b"}),
+    ] {
+        assert!(
+            serde_json::from_value::<Component>(stored.clone()).is_err(),
+            "{stored}"
+        );
     }
 }
 
 #[test]
-fn a_field_set_or_unset_says_whether_that_changed_the_component() {
-    for field in [ComponentField::Label, ComponentField::Review] {
+fn a_field_set_or_removed_says_whether_that_changed_the_component() {
+    type Setter = fn(&mut Component, Option<String>) -> bool;
+    let setters: [(&str, Setter); 2] = [
+        ("label", Component::set_label),
+        ("review", Component::set_review),
+    ];
+    for (name, set) in setters {
         let mut ui = component(json!({"id": "ui"}));
-        assert!(!ui.unset(field), "{}: it had none", field.name());
-        assert!(ui.set(field, "async"));
-        assert!(!ui.set(field, "async"), "{}: the same again", field.name());
-        assert!(ui.set(field, "batch"));
-        assert_eq!(ui.to_value()[field.name()], "batch");
-        assert!(ui.unset(field));
-        assert_eq!(ui.to_value(), json!({"id": "ui", "paths": []}));
+        assert!(!set(&mut ui, None), "{name}: it had none");
+        assert!(set(&mut ui, Some("async".into())));
+        assert!(
+            !set(&mut ui, Some("async".into())),
+            "{name}: the same again"
+        );
+        assert!(set(&mut ui, Some("batch".into())));
+        assert_eq!(json!(ui)[name], "batch");
+        assert!(set(&mut ui, None));
+        assert_eq!(json!(ui), json!({"id": "ui", "paths": []}));
     }
 }
 

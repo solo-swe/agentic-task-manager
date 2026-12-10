@@ -6,7 +6,7 @@ use crate::project::Project;
 use crate::runtime::MemoryRuntime;
 
 fn task(v: &Value) -> atm_common::Task {
-    Task::from_value(v.clone()).unwrap()
+    serde_json::from_value(v.clone()).unwrap()
 }
 
 fn project(working: &[Value], archived: &[Value]) -> Project {

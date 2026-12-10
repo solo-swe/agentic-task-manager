@@ -8,13 +8,13 @@ mod edit;
 mod moving;
 mod rename;
 
-pub use edit::{EditedComponent, edit_component};
+pub use edit::{ComponentEdit, EditedComponent, edit_component};
 pub use moving::ComponentMove;
 pub use rename::{RenamedComponent, rename_component};
 
 use atm_common::py::repr_str;
 use atm_common::vocabulary::REVIEW_MODES;
-use atm_common::{Component, ComponentField, ComponentId, Error, Result, Vocabulary};
+use atm_common::{Component, ComponentId, Error, Result, Vocabulary};
 use atm_db::working::ChangeData;
 use serde::Serialize;
 
@@ -131,7 +131,7 @@ pub fn add_component(
             });
         let mut component = Component::new(new_id.clone(), shown.as_deref(), paths);
         if let Some(review) = review.filter(|r| !r.is_empty()) {
-            component.set(ComponentField::Review, review);
+            component.set_review(Some(review.to_string()));
         }
         let mut components = vocab.components.clone();
         components.push(component.clone());

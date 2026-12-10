@@ -17,7 +17,7 @@ fn tasks() -> atm_db::MemoryStore {
     let task =
         serde_json::json!({"id": "T-1", "name": "a", "type": "feature", "status": "in_review"});
     atm_db::MemoryStore::new(
-        vec![atm_common::Task::from_value(task.clone()).unwrap()],
+        vec![serde_json::from_value::<atm_common::Task>(task.clone()).unwrap()],
         Vec::new(),
         &serde_json::Map::new(),
     )

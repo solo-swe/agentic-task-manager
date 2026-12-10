@@ -42,7 +42,7 @@ fn project_named(id: &str) -> ProjectId {
 
 /// The task data of a project with one task, `T-1`
 fn app() -> MemoryStore {
-    let task = Task::from_value(json!({"id": "T-1", "name": "One"})).unwrap();
+    let task = serde_json::from_value::<Task>(json!({"id": "T-1", "name": "One"})).unwrap();
     MemoryStore::new(vec![task], Vec::new(), &Map::new()).unwrap()
 }
 
@@ -195,7 +195,7 @@ fn a_project_two_workspaces_list_is_one_project() {
         .unwrap();
     one.change(|work| {
         work.tasks()
-            .push(Task::from_value(json!({"id": "T-2", "name": "Two"})).unwrap());
+            .push(serde_json::from_value::<Task>(json!({"id": "T-2", "name": "Two"})).unwrap());
         Ok(())
     })
     .unwrap();

@@ -85,10 +85,9 @@ pub fn locked_with_claims(paths: &Paths) -> Result<Locks> {
 /// The shared store, for reading: a store that can't be read reads as empty. A change reads it with [`load_store`].
 #[must_use]
 pub fn read_store(paths: &Paths) -> CoordinationRecord {
-    let data = read_json(&claims_store_path(paths))
-        .and_then(|d| d.as_object().cloned())
-        .unwrap_or_default();
-    CoordinationRecord::from_map(&data)
+    read_json(&claims_store_path(paths))
+        .and_then(|d| serde_json::from_value(d).ok())
+        .unwrap_or_default()
 }
 
 /// The shared store, for a change: as [`read_store`], but a store that is there and can't be read is an error rather
@@ -102,16 +101,15 @@ pub fn load_store(paths: &Paths) -> Result<CoordinationRecord> {
     if !file.exists() {
         return Ok(CoordinationRecord::default());
     }
-    let data = read_json(&file)
-        .and_then(|d| d.as_object().cloned())
+    read_json(&file)
+        .and_then(|d| serde_json::from_value(d).ok())
         .ok_or_else(|| {
             Error::failed(format!(
                 "{} can't be read (not a JSON object): nothing was changed, so the claims it holds aren't lost. \
                  Fix it, or remove it to drop them",
                 file.shown()
             ))
-        })?;
-    Ok(CoordinationRecord::from_map(&data))
+        })
 }
 
 /// Write the claims store, and the gitignored snapshot of its live claims the dashboard polls.

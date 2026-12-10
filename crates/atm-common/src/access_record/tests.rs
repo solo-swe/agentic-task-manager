@@ -1,10 +1,15 @@
 //! What the user opened is read from what the file holds, whatever else it holds, in the order they opened it, and
 //! written back with it; a file from before ADR-013 still reads, and is still written for an older atm.
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{AccessRecord, KEPT};
 use crate::{ProjectId, WorkspaceId};
+
+/// The record the file's `stored` is, as its reader takes it: anything but an object holds nothing.
+fn record_of(stored: Value) -> AccessRecord {
+    serde_json::from_value(stored).unwrap_or_default()
+}
 
 fn w(id: &str) -> WorkspaceId {
     WorkspaceId::parse(id).unwrap()
@@ -23,7 +28,7 @@ fn nothing_was_opened_in_an_empty_or_unusable_file() {
         json!({"workspace": 7, "projects": "all"}),
         json!({"accessed": {"workspaces": "x", "projects": []}}),
     ] {
-        let record = AccessRecord::from_value(stored.clone());
+        let record = record_of(stored.clone());
         assert_eq!(record.workspaces(), Vec::<WorkspaceId>::new(), "{stored}");
         assert_eq!(
             record.projects_in(&w("default")),
@@ -35,9 +40,7 @@ fn nothing_was_opened_in_an_empty_or_unusable_file() {
 
 #[test]
 fn a_file_from_before_gives_the_last_workspace_and_each_ones_last_project() {
-    let record = AccessRecord::from_value(
-        json!({"workspace": "home", "projects": {"home": "p2", "work": "p1"}}),
-    );
+    let record = record_of(json!({"workspace": "home", "projects": {"home": "p2", "work": "p1"}}));
     assert_eq!(record.workspaces(), vec![w("home")]);
     assert_eq!(record.projects_in(&w("work")), vec![p("p1")]);
     assert_eq!(record.projects_in(&w("lab")), Vec::<ProjectId>::new());
@@ -45,7 +48,7 @@ fn a_file_from_before_gives_the_last_workspace_and_each_ones_last_project() {
 
 #[test]
 fn what_is_opened_goes_first_once_and_older_atm_still_reads_the_last() {
-    let mut record = AccessRecord::from_value(json!({"workspace": "home", "extra": [1]}));
+    let mut record = record_of(json!({"workspace": "home", "extra": [1]}));
     record.open(&w("work"), Some(&p("a")));
     record.open(&w("work"), Some(&p("b")));
     record.open(&w("home"), None);
@@ -112,7 +115,7 @@ fn a_malformed_field_reads_as_absent_and_is_kept_until_written_over() {
 
 #[test]
 fn ids_that_arent_ids_are_left_out_and_old_ones_fall_off_the_end() {
-    let record = AccessRecord::from_value(json!({"accessed": {"workspaces": [".x", "work", 3]}}));
+    let record = record_of(json!({"accessed": {"workspaces": [".x", "work", 3]}}));
     assert_eq!(record.workspaces(), vec![w("work")]);
     let mut record = AccessRecord::default();
     for n in 0..=KEPT {

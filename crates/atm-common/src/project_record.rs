@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::Task;
 use crate::ids::{KEYS_FORMAT, LEGACY_FORMAT};
-use crate::stored::StoredLayout;
+use crate::json_record::Layout;
 
 mod lists;
 mod settings;
@@ -19,7 +19,7 @@ pub use settings::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
 pub use setup::GIVEN_SETTINGS;
 pub use terms::VocabList;
 
-/// A project's stored settings and tasks, written back as the file had them ([`crate::stored`]): the fields in their
+/// A project's stored settings and tasks, written back as the file had them ([`crate::json_record`]): the fields in their
 /// order, what this atm doesn't know kept. Read without the records' generic check of what was read (a task file
 /// can be large): its settings and tasks are kept as stored, so only what it doesn't know is set apart.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -31,7 +31,7 @@ pub struct ProjectRecord {
     /// Written when the file had a `tasks` list, or the record has tasks.
     tasks: TaskList,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
 impl Serialize for ProjectRecord {
@@ -63,7 +63,10 @@ impl TaskList {
         let mut list = Self::default();
         for (place, entry) in entries.into_iter().enumerate() {
             match entry {
-                Value::Object(task) => list.tasks.push(Task::of_object(task)),
+                Value::Object(task) => list.tasks.push(
+                    serde_json::from_value(Value::Object(task))
+                        .expect("a task reads from any object"),
+                ),
                 stray => list.strays.push((place, stray)),
             }
         }
@@ -126,7 +129,7 @@ impl ProjectRecord {
         Some(Self {
             meta,
             tasks,
-            layout: StoredLayout::of_unread(stored, order),
+            layout: Layout::of_unread(stored, order),
         })
     }
 

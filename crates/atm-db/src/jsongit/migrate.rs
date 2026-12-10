@@ -39,11 +39,14 @@ pub fn migrate_to_keys(paths: &Paths) -> Result<Option<KeysReport>> {
         let mut archived = archive_document(paths)?;
         let before = super::claims::load_store(paths)?;
         // A migration works on the stored object, as the file has it
-        let mut stored = before.to_map();
+        let Value::Object(mut stored) = json!(before) else {
+            unreachable!("the record is written as an object")
+        };
         let Some(report) = to_keys_format(&mut document, &mut archived, &mut stored) else {
             return Ok(None);
         };
-        let store = atm_common::CoordinationRecord::from_map(&stored);
+        let store: atm_common::CoordinationRecord =
+            serde_json::from_value(Value::Object(stored)).unwrap_or_default();
         Vocabulary::of_stored(&document)?;
         write_json(&paths.tasks, &document)?;
         let archive = paths.archive();

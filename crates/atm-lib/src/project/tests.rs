@@ -95,7 +95,7 @@ fn a_change_gives_back_its_value_and_a_failed_one_writes_nothing() {
     let added = project
         .change(|work| {
             work.tasks()
-                .push(atm_common::Task::from_value(json!({"id": "T-1"})).unwrap());
+                .push(serde_json::from_value::<atm_common::Task>(json!({"id": "T-1"})).unwrap());
             Ok(7)
         })
         .unwrap();
@@ -103,7 +103,7 @@ fn a_change_gives_back_its_value_and_a_failed_one_writes_nothing() {
     assert!(project.store().get_task("T-1").unwrap().is_some());
     let refused = project.change(|work| -> atm_common::Result<()> {
         work.tasks()
-            .push(atm_common::Task::from_value(json!({"id": "T-2"})).unwrap());
+            .push(serde_json::from_value::<atm_common::Task>(json!({"id": "T-2"})).unwrap());
         Err(Error::Invalid("no".into()))
     });
     assert_eq!(refused, Err(Error::Invalid("no".into())));

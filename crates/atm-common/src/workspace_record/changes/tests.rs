@@ -8,7 +8,7 @@ use super::{
 use crate::ProjectEntry;
 
 fn entry(id: &str) -> ProjectEntry {
-    ProjectEntry::from_value(json!({"id": id, "path": format!("/work/{id}")})).expect("an entry")
+    serde_json::from_value(json!({"id": id, "path": format!("/work/{id}")})).expect("an entry")
 }
 
 #[test]
@@ -41,7 +41,7 @@ fn a_list_gives_each_entry_with_whether_it_is_missing() {
         damaged: None,
     };
     assert_eq!(
-        list.to_value(),
+        json!(list),
         json!({
             "projects": [
                 {"id": "a", "path": "/work/a", "missing": false},
@@ -61,7 +61,7 @@ fn an_addition_says_what_it_did_and_whether_it_set_the_project_up_only_when_it_c
         set_up: None,
     };
     assert_eq!(
-        added.to_value(),
+        json!(added),
         json!({
             "result": "added", "project": {"id": "a", "path": "/work/a"},
             "damaged": "/state/default.json.damaged-1"
@@ -72,7 +72,7 @@ fn an_addition_says_what_it_did_and_whether_it_set_the_project_up_only_when_it_c
         project: None,
         ..added
     };
-    let served = set_up.to_value();
+    let served = json!(set_up);
     assert_eq!(
         (&served["set_up"], &served["project"]),
         (&json!(true), &json!(null))
@@ -82,19 +82,17 @@ fn an_addition_says_what_it_did_and_whether_it_set_the_project_up_only_when_it_c
 #[test]
 fn a_removal_and_a_pruning_give_the_entries_that_went() {
     assert_eq!(
-        RemovedProject {
+        json!(RemovedProject {
             removed: entry("a"),
             damaged: None
-        }
-        .to_value(),
+        }),
         json!({"removed": {"id": "a", "path": "/work/a"}, "damaged": null})
     );
     assert_eq!(
-        PrunedProjects {
+        json!(PrunedProjects {
             removed: vec![entry("a"), entry("b")],
             damaged: None
-        }
-        .to_value(),
+        }),
         json!({
             "removed": [{"id": "a", "path": "/work/a"}, {"id": "b", "path": "/work/b"}],
             "damaged": null

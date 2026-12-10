@@ -16,7 +16,7 @@ fn project(meta: Value) -> ProjectRecord {
 
 /// The workspace a stored value is
 fn workspace(stored: Value) -> WorkspaceRecord {
-    WorkspaceRecord::from_value(stored).expect("a workspace's record")
+    serde_json::from_value(stored).expect("a workspace's record")
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn an_unchanged_entry_last_seen_a_day_ago_or_at_an_unreadable_time_is_refreshed(
             Registration::Updated,
             "{seen}"
         );
-        let entry = registry.projects()[0].to_value();
+        let entry = json!(registry.projects()[0]);
         assert_ne!(entry["seen_at"], seen);
         assert_eq!(
             entry["added_at"],

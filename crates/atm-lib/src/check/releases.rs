@@ -34,7 +34,7 @@ pub(super) fn check_merged_releases(
         }
         let mine: Vec<Task> = tasks
             .iter()
-            .filter_map(|t| Task::from_value(t.clone()))
+            .filter_map(|t| serde_json::from_value::<Task>(t.clone()).ok())
             .filter(|t| vocab.effective_release(t) == Some(id))
             .filter(|t| t.kind(vocab) != Some(Kind::Skipped))
             .collect();

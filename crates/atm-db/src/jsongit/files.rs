@@ -308,7 +308,7 @@ pub fn load_archive(paths: &Paths) -> Result<Vec<Task>> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|entry| Task::from_value(entry.clone()))
+        .filter_map(|entry| serde_json::from_value(entry.clone()).ok())
         .collect())
 }
 
@@ -333,7 +333,7 @@ pub fn archive_document(paths: &Paths) -> Result<Value> {
 
 /// The inbox a file holds (`inbox.json` or its archive, ATM-759), or an empty one when there is none. Read through
 /// no symlink (the task folder's check refuses one, `paths::check_task_folder`), and checked
-/// ([`Inbox::from_value`]), so a change never writes back a file it couldn't read.
+/// ([`Inbox::read`]), so a change never writes back a file it couldn't read.
 ///
 /// # Errors
 /// When the file exists but isn't JSON or isn't an inbox.
@@ -343,7 +343,7 @@ pub fn stored_inbox(path: &std::path::Path) -> Result<Inbox> {
     }
     let stored = read_json(path)
         .ok_or_else(|| Error::failed(format!("{} is not valid JSON", path.shown())))?;
-    Inbox::from_value(stored).map_err(|e| Error::failed(format!("{}: {e}", path.shown())))
+    Inbox::read(stored).map_err(|e| Error::failed(format!("{}: {e}", path.shown())))
 }
 
 /// The last task with this ID in a list of tasks (a later entry wins, as a dict of them by ID has it).

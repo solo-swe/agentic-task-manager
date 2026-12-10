@@ -32,7 +32,7 @@ fn project(tasks: &Value, meta: &Value) -> Project {
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| atm_common::Task::from_value(t.clone()).unwrap())
+        .map(|t| serde_json::from_value::<atm_common::Task>(t.clone()).unwrap())
         .collect();
     in_memory(MemoryStore::new(list, Vec::new(), meta.as_object().unwrap()).unwrap())
 }
@@ -261,7 +261,7 @@ fn tasks(list: &Value) -> Vec<Task> {
     list.as_array()
         .unwrap()
         .iter()
-        .map(|t| atm_common::Task::from_value(t.clone()).unwrap())
+        .map(|t| serde_json::from_value::<atm_common::Task>(t.clone()).unwrap())
         .collect()
 }
 

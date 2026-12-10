@@ -2,7 +2,6 @@
 //! addition, a removal or a pruning did. Each says where a file atm couldn't use was moved (`damaged`), when one was.
 
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::ProjectEntry;
 
@@ -75,51 +74,6 @@ pub struct RemovedProject {
 pub struct PrunedProjects {
     pub removed: Vec<ProjectEntry>,
     pub damaged: Option<String>,
-}
-
-/// `given` as it is served.
-fn served(given: &impl Serialize) -> Value {
-    serde_json::to_value(given).expect("entries and texts serialize")
-}
-
-impl ListedProject {
-    /// The project as it is served: its entry's fields, and `missing`.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        served(self)
-    }
-}
-
-impl ProjectList {
-    /// The list as it is served.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        served(self)
-    }
-}
-
-impl AddedProject {
-    /// The addition as it is served.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        served(self)
-    }
-}
-
-impl RemovedProject {
-    /// The removal as it is served.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        served(self)
-    }
-}
-
-impl PrunedProjects {
-    /// The pruning as it is served.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        served(self)
-    }
 }
 
 #[cfg(test)]

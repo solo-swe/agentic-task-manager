@@ -6,7 +6,16 @@ use super::*;
 use crate::runtime::MemoryRuntime;
 
 fn task(v: Value) -> Task {
-    Task::from_value(v).expect("a task")
+    serde_json::from_value(v).expect("a task")
+}
+
+/// A release's fields, none changed.
+fn kept() -> ReleaseEdit {
+    ReleaseEdit::default()
+}
+
+fn date(text: &str) -> Date {
+    Date::parse(text).unwrap()
 }
 
 fn list(tasks: Value) -> Vec<Task> {
@@ -51,46 +60,38 @@ fn a_release_id_is_a_short_id() {
     let mut p = project(json!([]), json!({}));
     for bad in ["", "1 0", "a/b", &"x".repeat(65)] {
         assert!(
-            refused(&mut p, |p| add_release(p, bad, None, None, &[], None))
+            refused(&mut p, |p| add_release(p, bad, &kept(), &[], None))
                 .ends_with(": a release ID is letters, digits, '.', '-' and '_' (at most 64)"),
             "{bad}"
         );
     }
-    add_release(&mut p, &"x".repeat(64), None, None, &[], None).unwrap();
-    add_release(&mut p, "v1.0_rc-1", None, None, &[], None).unwrap();
+    add_release(&mut p, &"x".repeat(64), &kept(), &[], None).unwrap();
+    add_release(&mut p, "v1.0_rc-1", &kept(), &[], None).unwrap();
 }
 
 #[test]
-fn a_new_release_checks_its_pr_numbers_and_target() {
+fn a_new_release_checks_its_pr_numbers_and_takes_its_target() {
     let mut p = project(json!([]), json!({}));
     for n in [0, -3] {
         assert_eq!(
-            refused(&mut p, |p| add_release(p, "1.0", None, None, &[n], None)),
+            refused(&mut p, |p| add_release(p, "1.0", &kept(), &[n], None)),
             "--pr needs a pull request number"
         );
     }
-    assert_eq!(
-        refused(&mut p, |p| add_release(
-            p,
-            "1.0",
-            None,
-            Some("soon"),
-            &[],
-            None
-        )),
-        "--target 'soon': use a date, YYYY-MM-DD"
-    );
+    let target = ReleaseEdit {
+        target: FieldChange::Set(date("2026-12-01")),
+        ..kept()
+    };
     let added = add_release(
         &mut p,
         "1.0",
-        None,
-        Some("2026-12-01"),
+        &target,
         &[],
         atm_common::Instant::parse("2026-10-24T18:00:00Z"),
     )
     .unwrap();
     assert_eq!(
-        added.release.to_value(),
+        json!(added.release),
         json!({"id": "1.0", "state": "released", "target": "2026-12-01", "released_at": "2026-10-24T18:00:00Z"})
     );
     assert_eq!(added.tasks.len(), 0);
@@ -108,10 +109,10 @@ fn a_release_from_pull_requests_takes_their_tasks_in_both_files() {
         json!({}),
     );
     assert_eq!(
-        refused(&mut p, |p| add_release(p, "1.0", None, None, &[7, 5], None)),
+        refused(&mut p, |p| add_release(p, "1.0", &kept(), &[7, 5], None)),
         "no task is in pull request #5"
     );
-    let added = add_release(&mut p, "1.0", None, None, &[7, 8], None).unwrap();
+    let added = add_release(&mut p, "1.0", &kept(), &[7, 8], None).unwrap();
     assert_eq!(added.tasks, ["T-1", "T-0", "T-2"]);
     // the PR recorded is the last one with an address
     assert_eq!(
@@ -181,10 +182,14 @@ fn editing_a_release_leaves_what_isnt_given_and_refuses_an_unknown_one() {
         json!([]),
         json!({"releases": [{"id": "1.0", "name": "One"}]}),
     );
-    let (release, changed) = edit_release(&mut p, "1.0", Some("One"), None).unwrap();
+    let named = |name: &str| ReleaseEdit {
+        name: FieldChange::Set(name.into()),
+        ..kept()
+    };
+    let (release, changed) = edit_release(&mut p, "1.0", &named("One")).unwrap();
     assert_eq!(changed.len(), 0);
     assert_eq!(
-        release.to_value(),
+        json!(release),
         json!({"id": "1.0", "name": "One", "state": "planned"}),
         "served with its state said"
     );
@@ -194,16 +199,22 @@ fn editing_a_release_leaves_what_isnt_given_and_refuses_an_unknown_one() {
         "the file is left as it was"
     );
     assert_eq!(
-        refused(&mut p, |p| edit_release(p, "2.0", Some("x"), None)),
+        refused(&mut p, |p| edit_release(p, "2.0", &named("x"))),
         "no release '2.0'; the releases: 1.0"
     );
+    let edit = ReleaseEdit {
+        name: FieldChange::Remove,
+        target: FieldChange::Set(date("2026-12-01")),
+    };
+    let (release, changed) = edit_release(&mut p, "1.0", &edit).unwrap();
+    assert_eq!(changed, ["name", "target"]);
     assert_eq!(
-        refused(&mut p, |p| edit_release(p, "1.0", None, Some("2026/12/01"))),
-        "--target '2026/12/01': use a date, YYYY-MM-DD"
+        json!(release),
+        json!({"id": "1.0", "state": "planned", "target": "2026-12-01"})
     );
     let mut empty = project(json!([]), json!({}));
     assert_eq!(
-        refused(&mut empty, |p| edit_release(p, "1.0", None, None)),
+        refused(&mut empty, |p| edit_release(p, "1.0", &kept())),
         "no release '1.0'; the releases: none yet: atm release add <R>"
     );
 }
@@ -299,7 +310,7 @@ fn marking_a_release_counts_its_sprints_and_archived_tasks_and_dates_it_now_with
 fn an_archived_release_isnt_archived_again_and_an_unknown_one_is_refused() {
     let mut p = project(json!([]), json!({"releases": [{"id": "1.0"}]}));
     assert_eq!(
-        archive_release(&mut p, "1.0").unwrap().to_value(),
+        json!(archive_release(&mut p, "1.0").unwrap()),
         json!({"id": "1.0", "state": "archived"})
     );
     assert_eq!(
@@ -386,15 +397,19 @@ fn a_release_takes_the_tasks_of_its_pull_requests() {
         ]),
         json!({}),
     );
-    assert!(add_release(&mut p, "1 0", None, None, &[], None).is_err());
-    assert!(add_release(&mut p, "1.0", None, None, &[9], None).is_err());
-    let added = add_release(&mut p, "1.0", Some("One"), None, &[7], None).unwrap();
+    assert!(add_release(&mut p, "1 0", &kept(), &[], None).is_err());
+    assert!(add_release(&mut p, "1.0", &kept(), &[9], None).is_err());
+    let one = ReleaseEdit {
+        name: FieldChange::Set("One".into()),
+        ..kept()
+    };
+    let added = add_release(&mut p, "1.0", &one, &[7], None).unwrap();
     assert_eq!(added.tasks, ["T-1"]);
     assert_eq!(
         added.release.pull_request(),
         Some(&PullRequestRef::new(7, Some("https://x/7")))
     );
-    assert!(add_release(&mut p, "1.0", None, None, &[], None).is_err());
+    assert!(add_release(&mut p, "1.0", &kept(), &[], None).is_err());
     let (listed, any) = list_releases(&p, false).unwrap();
     assert!(any);
     assert_eq!(
@@ -404,7 +419,11 @@ fn a_release_takes_the_tasks_of_its_pull_requests() {
             ..StageCounts::default()
         }
     );
-    let (edited, changed) = edit_release(&mut p, "1.0", Some(""), Some("2026-12-01")).unwrap();
+    let edit = ReleaseEdit {
+        name: FieldChange::Remove,
+        target: FieldChange::Set(date("2026-12-01")),
+    };
+    let (edited, changed) = edit_release(&mut p, "1.0", &edit).unwrap();
     assert_eq!(changed, ["name", "target"]);
     assert_eq!(edited.name(), None);
     let notes = release_notes(&p, "1.0").unwrap();
@@ -431,16 +450,17 @@ fn a_release_is_marked_released_by_hand_and_open_tasks_refuse_it() {
         ]),
         json!({"releases": [{"id": "1.0"}]}),
     );
-    let refused =
-        mark_release(&mut p, "1.0", &Mark::Released(Some("2026-11-13")), false).unwrap_err();
+    let on = Mark::Released(Some(date("2026-11-13")));
+    let refused = mark_release(&mut p, "1.0", &on, false).unwrap_err();
     assert!(
         refused
             .to_string()
             .starts_with("T-4 is still open in the release '1.0'"),
         "{refused}"
     );
-    assert!(mark_release(&mut p, "1.0", &Mark::Released(Some("13/11/2026")), true).is_err());
-    let marked = mark_release(&mut p, "1.0", &Mark::Released(Some("2026-11-13")), true).unwrap();
+    let no_such_day = Mark::Released(Some(date("2026-02-30")));
+    assert!(mark_release(&mut p, "1.0", &no_such_day, true).is_err());
+    let marked = mark_release(&mut p, "1.0", &on, true).unwrap();
     assert_eq!(marked.open, ["T-4"]);
     assert_eq!(marked.unmerged, ["T-2"]);
     assert_eq!(marked.release.state(), ReleaseState::Released);
@@ -450,7 +470,7 @@ fn a_release_is_marked_released_by_hand_and_open_tasks_refuse_it() {
     );
     let planned = mark_release(&mut p, "1.0", &Mark::Planned, false).unwrap();
     assert_eq!(
-        planned.release.to_value(),
+        json!(planned.release),
         json!({"id": "1.0", "state": "planned"})
     );
     assert!(mark_release(&mut p, "2.0", &Mark::Planned, false).is_err());

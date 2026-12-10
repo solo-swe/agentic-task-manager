@@ -40,7 +40,7 @@ fn each_workspace_is_a_file_named_by_its_id_and_default_is_the_registry() {
     store.create(&w("work")).unwrap();
     assert_eq!(
         read_json(&home.join("workspaces/work.json")),
-        Some(WorkspaceRecord::empty().to_value())
+        Some(json!(WorkspaceRecord::empty()))
     );
     assert!(
         !home.join(REGISTRY_FILE).exists(),
@@ -99,7 +99,7 @@ fn a_missing_record_reads_as_empty_and_an_unreadable_one_is_moved_aside() {
     std::fs::write(&file, r#"{"version": 1, "projects": [{"path": "/w/a"}]}"#).unwrap();
     let (read, damaged) = read_record(&file).unwrap();
     assert_eq!(
-        (read.to_value(), damaged),
+        (json!(read), damaged),
         (json!({"version": 1, "projects": [{"path": "/w/a"}]}), None)
     );
 }
@@ -119,7 +119,7 @@ fn a_change_to_a_damaged_record_says_where_it_went_and_writes_an_empty_one() {
     assert_eq!(std::fs::read_to_string(damaged).unwrap(), "{not json");
     assert_eq!(
         read_json(&file),
-        Some(WorkspaceRecord::empty().to_value()),
+        Some(json!(WorkspaceRecord::empty())),
         "written though unchanged"
     );
 }
@@ -154,7 +154,7 @@ fn the_cheap_read_lists_the_entries_with_a_folder_and_the_look_without_its_bad_i
     let entries: Vec<Value> = store
         .projects(&w("work"), Order::Display)
         .iter()
-        .map(atm_common::ProjectEntry::to_value)
+        .map(|entry| json!(entry))
         .collect();
     assert_eq!(entries, [json!({"id": "a", "path": "/w/a"})]);
     assert_eq!(

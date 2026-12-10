@@ -185,7 +185,8 @@ mod tests {
     }
 
     fn claims(claims: &Value) -> CoordinationRecord {
-        CoordinationRecord::from_map(&map(json!({ "claims": claims })))
+        serde_json::from_value(Value::Object(map(json!({ "claims": claims }))))
+            .expect("a coordination record")
     }
 
     /// The tests' now: 2026-05-01T08:00:00Z
@@ -279,22 +280,22 @@ mod tests {
             "2026-05-01T08:30:00Z"
         );
         assert_eq!(
-            claim_record(&here, &record, "T-1", Some("a"), NOW).to_value(),
+            json!(claim_record(&here, &record, "T-1", Some("a"), NOW)),
             json!({
                 "task": "T-1", "agent": "a", "branch": "dev", "worktree": "/w",
                 "claimed_at": "2026-05-01T08:00:00Z", "lease_expires_at": "2026-05-01T08:30:00Z"
             })
         );
         assert_eq!(
-            completion_record(&here, "T-1", None, NOW).to_value(),
+            json!(completion_record(&here, "T-1", None, NOW)),
             json!({"task": "T-1", "agent": null, "branch": "dev", "worktree": "/w", "completed_at": "2026-05-01T08:00:00Z"})
         );
-        let task = Task::from_value(
+        let task: Task = serde_json::from_value(
             json!({"id": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Which?"]}),
         )
         .unwrap();
         assert_eq!(
-            waiting_entry(&here, &task, NOW).to_value(),
+            json!(waiting_entry(&here, &task, NOW)),
             json!({
                 "task": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Which?"],
                 "review_state": null, "worktree": "/w", "branch": "dev", "at": "2026-05-01T08:00:00Z"

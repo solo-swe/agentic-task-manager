@@ -69,7 +69,7 @@ fn what_the_task_list_holds_that_is_no_task_is_no_task_and_keeps_its_place() {
         r#"{"tasks":["junk",7,null]}"#
     );
     read.tasks_mut()
-        .push(Task::from_value(json!({"id": "T-3"})).unwrap());
+        .push(serde_json::from_value::<Task>(json!({"id": "T-3"})).unwrap());
     assert_eq!(
         serde_json::to_string(&read).unwrap(),
         r#"{"tasks":["junk",{"id":"T-3"},7,null]}"#
@@ -98,7 +98,10 @@ fn settings_that_arent_an_object_are_kept_until_changed_and_an_emptied_task_list
 #[test]
 fn a_record_of_settings_and_tasks_stores_them_in_that_order() {
     let meta = json!({"key": "ATM"}).as_object().unwrap().clone();
-    let made = ProjectRecord::of(meta, vec![Task::from_value(json!({"id": "T-1"})).unwrap()]);
+    let made = ProjectRecord::of(
+        meta,
+        vec![serde_json::from_value::<Task>(json!({"id": "T-1"})).unwrap()],
+    );
     assert_eq!(
         serde_json::to_string(&made).unwrap(),
         r#"{"meta":{"key":"ATM"},"tasks":[{"id":"T-1"}]}"#
@@ -109,7 +112,7 @@ fn a_record_of_settings_and_tasks_stores_them_in_that_order() {
 fn tasks_added_to_a_record_without_any_are_stored_last() {
     let mut read = record(json!({"meta": {}}));
     read.tasks_mut()
-        .push(Task::from_value(json!({"id": "T-1"})).unwrap());
+        .push(serde_json::from_value::<Task>(json!({"id": "T-1"})).unwrap());
     assert_eq!(
         serde_json::to_string(&read).unwrap(),
         r#"{"meta":{},"tasks":[{"id":"T-1"}]}"#

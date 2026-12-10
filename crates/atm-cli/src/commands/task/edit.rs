@@ -142,7 +142,7 @@ pub fn edit(args: EditArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<
     }
     let edited = edit_existing_task(project, &stored, &change)?;
     if ctx.json {
-        print_json(&edited.task.into_value());
+        print_json(&edited.task);
         return Ok(());
     }
     let id = edited.task.id().unwrap_or("None");

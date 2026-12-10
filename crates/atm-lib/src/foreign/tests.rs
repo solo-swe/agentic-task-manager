@@ -22,7 +22,7 @@ const POST: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8b01";
 const NONE: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8c99";
 
 fn as_task(value: Value) -> Task {
-    Task::from_value(value).expect("a task")
+    serde_json::from_value(value).expect("a task")
 }
 
 fn store(meta: &Value, tasks: Vec<Value>) -> MemoryStore {
@@ -410,15 +410,14 @@ fn an_inbox_item_s_task_in_another_project_is_read_as_that_project_has_it() {
         Vec::new(),
     )
     .with_inbox(
-        Inbox::from_value(json!({"version": 1, "next": 2, "items": [item]})).unwrap(),
+        Inbox::read(json!({"version": 1, "next": 2, "items": [item]})).unwrap(),
         Inbox::empty(),
     );
     let runtime = MemoryRuntime::of(with_inbox)
         .listing("default", "atm", b())
         .runtime();
     let a = open(&runtime, "default.p1");
-    let states =
-        |a: &Project| crate::inbox::show(a, "IN-1").unwrap().to_value()["task_states"].clone();
+    let states = |a: &Project| json!(crate::inbox::show(a, "IN-1").unwrap())["task_states"].clone();
     assert_eq!(
         states(&a),
         json!([
@@ -467,7 +466,7 @@ fn the_projects_a_projects_tasks_name_are_worked_out_again_when_it_changes() {
     assert!(before.0[0].is_some());
     let c = ForeignReference::of("c-id", NONE).unwrap().to_string();
     a.change(|work| {
-        let mut post = work.tasks()[0].to_value();
+        let mut post = json!(work.tasks()[0]);
         post["related"] = json!([c]);
         work.tasks()[0] = as_task(post);
         Ok(())

@@ -1,13 +1,18 @@
 //! A workspace's entry for a project is one only with a folder; it is read by what it is, refreshed when the project
 //! is met again, listed with what is read then, and written back as the file had it.
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::ProjectEntry;
 use crate::{Instant, ProjectId};
 
 const AT: &str = "2026-12-09T10:00:00Z";
 const LATER: &str = "2026-12-10T10:00:00Z";
+
+/// The entry the file's `stored` is, none when it is none.
+fn entry(stored: Value) -> Option<ProjectEntry> {
+    serde_json::from_value(stored).ok()
+}
 
 fn at(text: &str) -> Instant {
     Instant::parse(text).unwrap()
@@ -24,7 +29,7 @@ fn an_entrys_address_is_its_path() {
     assert_eq!(folder.address().unwrap().to_string(), "file:///home/me/app");
     let memory = ProjectEntry::new(&id("p1"), "App", "memory:app", at(AT));
     assert_eq!(memory.address().unwrap().scheme(), "memory");
-    let none = ProjectEntry::from_value(json!({"path": ""})).unwrap();
+    let none = entry(json!({"path": ""})).unwrap();
     assert!(none.address().is_err());
 }
 
@@ -37,19 +42,14 @@ fn an_entry_is_an_object_with_a_folder() {
         json!("/work/a"),
         json!(null),
     ] {
-        assert_eq!(
-            ProjectEntry::from_value(no_entry.clone()),
-            None,
-            "{no_entry}"
-        );
+        assert_eq!(entry(no_entry.clone()), None, "{no_entry}");
     }
-    let bare = ProjectEntry::from_value(json!({"path": "/work/a"})).expect("an entry");
+    let bare = entry(json!({"path": "/work/a"})).expect("an entry");
     assert_eq!(
         (bare.id(), bare.name(), bare.path(), bare.seen_at()),
         (None, None, "/work/a", None)
     );
-    let unreadable =
-        ProjectEntry::from_value(json!({"path": "/work/a", "seen_at": "soon"})).unwrap();
+    let unreadable = entry(json!({"path": "/work/a", "seen_at": "soon"})).unwrap();
     assert_eq!(unreadable.seen_at(), None, "a stamp that isn't a time");
     assert_eq!(bare.folder(), std::path::PathBuf::from("/work/a"));
 }
@@ -76,10 +76,10 @@ fn a_refresh_changes_how_it_is_known_and_when_it_was_seen_and_nothing_else() {
     let stored = json!({
         "id": "old", "name": "Old", "path": "/work/a", "added_at": AT, "seen_at": AT, "pinned": true
     });
-    let mut entry = ProjectEntry::from_value(stored).unwrap();
-    entry.refresh(&id("new"), "New", at(LATER));
+    let mut refreshed = entry(stored).unwrap();
+    refreshed.refresh(&id("new"), "New", at(LATER));
     assert_eq!(
-        serde_json::to_string(&entry).unwrap(),
+        serde_json::to_string(&refreshed).unwrap(),
         format!(
             r#"{{"id":"new","name":"New","path":"/work/a","added_at":"{AT}","seen_at":"{LATER}","pinned":true}}"#
         )

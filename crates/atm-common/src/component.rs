@@ -1,34 +1,13 @@
 //! A component of the project (`meta.components`, docs/sprints-and-releases-design.md §2, SR-2.7): a part of it, with
 //! the globs of its files. A [`Component`] is one the project's vocabulary checked, so its ID is a short ID, its paths
-//! globs, its review mode one atm knows and its label a text; read leniently ([`crate::stored`]), it is written back
-//! as the task file had it, and served with its paths said ([`Component::to_value`]). Which files a glob matches is
-//! [`crate::components`]'s rule.
+//! globs, its review mode one atm knows and its label a text; read leniently ([`crate::json_record`]), it is written
+//! back as the task file had it ([`Component::serialize_entry`]), and served with its paths said (its `Serialize`).
+//! Which files a glob matches is [`crate::components`]'s rule.
 
 use serde::{Deserialize, Serialize, Serializer};
-use serde_json::{Map, Value};
 
 use crate::ids::ComponentId;
-use crate::stored::{StoredLayout, lenient, lenient_elements, stored_record};
-
-/// What a person sets on a component, beside its ID and its globs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ComponentField {
-    /// What people call it.
-    Label,
-    /// How its tasks are reviewed.
-    Review,
-}
-
-impl ComponentField {
-    /// The field's name in the task file, which the commands report a change by.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Label => "label",
-            Self::Review => "review",
-        }
-    }
-}
+use crate::json_record::{Layout, json_record, lenient, lenient_elements, set_field};
 
 /// A component as the project's vocabulary checked it. One without paths has none, and says so where it is served,
 /// not in the file.
@@ -53,18 +32,33 @@ pub struct Component {
     )]
     review: Option<String>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_record!(Component);
+// Read from an object whose `id` is a component's ID; the vocabulary checks what else it refused
+json_record!(Component);
+
+/// The component as atm serves and prints it: as the task file has it, with its paths said.
+impl Serialize for Component {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.layout.write_saying(
+            Self::serialize(self, serde_json::value::Serializer),
+            ("paths", &self.paths),
+            serializer,
+        )
+    }
+}
 
 impl Component {
-    /// The component a checked `meta.components` entry is: the vocabulary's to make, once the entry passed its checks.
+    /// Writes the entry as the task file keeps it (`meta.components`).
     ///
     /// # Errors
-    /// When the entry has no ID that is a component's, which the vocabulary checks first.
-    pub(crate) fn checked(stored: Map<String, Value>) -> serde_json::Result<Self> {
-        Self::of_stored(stored)
+    /// The serializer's.
+    pub(crate) fn serialize_entry<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.layout.write(
+            Self::serialize(self, serde_json::value::Serializer),
+            serializer,
+        )
     }
 
     /// A new component `id`, called `label` when it has a name of its own, with the globs of its files. Whether the
@@ -77,36 +71,19 @@ impl Component {
             label: label.map(String::from),
             paths: paths.to_vec(),
             review: None,
-            layout: StoredLayout::default(),
+            layout: Layout::default(),
         }
     }
 
-    /// The entry as the task file keeps it.
-    pub(crate) fn stored(&self) -> Map<String, Value> {
-        self.to_stored()
+    /// People call it `label` now (none: by its ID). Whether that changed it.
+    pub fn set_label(&mut self, label: Option<String>) -> bool {
+        set_field(&mut self.label, &mut self.layout, "label", label)
     }
 
-    fn field_mut(&mut self, field: ComponentField) -> &mut Option<String> {
-        match field {
-            ComponentField::Label => &mut self.label,
-            ComponentField::Review => &mut self.review,
-        }
-    }
-
-    /// The field becomes `value`. Whether that changed it.
-    pub fn set(&mut self, field: ComponentField, value: &str) -> bool {
-        let own = self.field_mut(field);
-        if own.as_deref() == Some(value) {
-            return false;
-        }
-        *own = Some(value.to_string());
-        true
-    }
-
-    /// The field goes. Whether the component had it.
-    pub fn unset(&mut self, field: ComponentField) -> bool {
-        self.layout.forget(field.name());
-        self.field_mut(field).take().is_some()
+    /// Its tasks are reviewed as `review` says now (one of [`crate::vocabulary::REVIEW_MODES`], which the components'
+    /// rules check; none: as the project's). Whether that changed it.
+    pub fn set_review(&mut self, review: Option<String>) -> bool {
+        set_field(&mut self.review, &mut self.layout, "review", review)
     }
 
     /// `glob` is one of its globs. Whether it wasn't already.
@@ -151,22 +128,6 @@ impl Component {
     pub fn holds(&self, path: &str) -> bool {
         self.paths()
             .any(|glob| crate::components::glob_matches(path, glob))
-    }
-
-    /// The component for what atm serves and prints of it: as the task file has it, with its paths said.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        let mut served = self.to_stored();
-        if !served.contains_key("paths") {
-            served.insert("paths".into(), Value::from(self.paths.as_slice()));
-        }
-        Value::Object(served)
-    }
-}
-
-impl Serialize for Component {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.to_value().serialize(serializer)
     }
 }
 

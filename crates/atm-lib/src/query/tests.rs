@@ -5,7 +5,7 @@ use super::*;
 use crate::runtime::MemoryRuntime;
 
 fn task(value: Value) -> Task {
-    Task::from_value(value).expect("a task is an object")
+    serde_json::from_value::<Task>(value).expect("a task is an object")
 }
 
 fn project_with(meta: Value, tasks: Value, archive: Value) -> Project {

@@ -333,23 +333,28 @@ fn task_label_cell(row: &Value) -> crate::output::Cell {
     crate::output::Cell::new(row.get("label").map_or_else(|| py_str(&row["id"]), py_str))
 }
 
+/// A task as `atm task show --json` prints it: an archived one says so (T-353).
+#[derive(serde::Serialize)]
+struct ShownTask<'a> {
+    #[serde(flatten)]
+    task: &'a atm_common::Task,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    archived: bool,
+}
+
 fn details(task_ids: &[String], ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let ids: Vec<TaskId> = task_ids.iter().map(TaskId::new).collect();
     let project = folder.project()?;
     let views = show_tasks(project, &ids)?;
     if ctx.json {
-        // An archived task says so (T-353)
-        let tasks = views
-            .into_iter()
-            .map(|v| {
-                let mut task = v.task.into_value();
-                if v.archived {
-                    task["archived"] = Value::Bool(true);
-                }
-                task
+        let tasks: Vec<ShownTask> = views
+            .iter()
+            .map(|v| ShownTask {
+                task: &v.task,
+                archived: v.archived,
             })
             .collect();
-        print_json(&Value::Array(tasks));
+        print_json(&tasks);
     } else {
         let palette = crate::output::Palette::of_record(project.store().record()?);
         crate::output::emit(
@@ -468,7 +473,7 @@ fn heading(view: &TaskDetails, palette: &crate::output::Palette) -> Vec<String> 
             &format!(
                 "{}  {}",
                 // Its key (`~` while provisional) with task keys, else its ID (ADR-007 §1)
-                atm_common::keys::label_of(&task.to_value()),
+                atm_common::keys::label_of(task),
                 task.name().unwrap_or_default()
             ),
         ),

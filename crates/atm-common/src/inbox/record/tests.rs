@@ -8,7 +8,12 @@ use crate::Instant;
 use crate::inbox::{InboxItem, InboxState};
 
 fn inbox(stored: Value) -> Inbox {
-    Inbox::from_value(stored).expect("an inbox")
+    Inbox::read(stored).expect("an inbox")
+}
+
+/// The inbox as its file keeps it.
+fn stored(inbox: &Inbox) -> Value {
+    serde_json::to_value(inbox).unwrap()
 }
 
 fn numbers(inbox: &Inbox) -> Vec<u64> {
@@ -22,9 +27,9 @@ fn an_empty_inbox_is_the_first_version_with_no_items_and_the_number_one_next() {
         serde_json::to_string(&empty).unwrap(),
         r#"{"version":1,"next":1,"items":[]}"#
     );
-    assert_eq!(empty.to_value(), Inbox::default().to_value());
+    assert_eq!(stored(&empty), stored(&Inbox::default()));
     assert_eq!((empty.items().len(), empty.next_number()), (0, 1));
-    assert_eq!(inbox(empty.to_value()), empty);
+    assert_eq!(inbox(stored(&empty)), empty);
 }
 
 #[test]
@@ -47,8 +52,13 @@ fn a_value_that_is_no_inbox_is_refused_saying_what_is_wrong() {
         ),
         (json!({"items": [{"id": "IN-1", "state": "done"}]}), "state"),
         (json!({"items": [{"id": "IN-1"}]}), "state"),
+        (json!({"version": null, "items": []}), "version null"),
+        (
+            json!({"items": [{"id": "IN-1", "state": "created"}, 3]}),
+            "without an ID",
+        ),
     ] {
-        let error = Inbox::from_value(stored.clone()).unwrap_err();
+        let error = Inbox::read(stored.clone()).unwrap_err();
         assert_eq!(error.code(), 2, "{stored}");
         let text = error.to_string();
         assert!(
@@ -110,9 +120,9 @@ fn an_item_added_is_the_last_and_the_next_number_is_past_it() {
     ));
     assert_eq!(numbers(&read), [1, 2]);
     assert_eq!(read.next_number(), 3);
-    let stored = read.to_value();
+    let written = stored(&read);
     assert_eq!(
-        (&stored["version"], &stored["next"]),
+        (&written["version"], &written["next"]),
         (&json!(1), &json!(3))
     );
     read.item_mut(2)
@@ -138,7 +148,7 @@ fn items_taken_leave_the_others_in_their_order_and_join_another_inbox_as_they_ar
     archive.take_in(decided);
     archive.mark_version();
     assert_eq!(
-        archive.to_value(),
+        stored(&archive),
         json!({"items": [
             {"id": "IN-9", "state": "discarded"},
             {"id": "IN-1", "state": "discarded"},

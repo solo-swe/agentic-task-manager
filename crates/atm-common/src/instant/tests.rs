@@ -74,13 +74,14 @@ fn calendar_fields_and_due_dates() {
     assert_eq!(time.date(), "2026-05-12");
     assert_eq!(Instant::EPOCH.date(), "1970-01-01");
     let (year, month, day, _, _) = time.local_civil();
-    let today = format!("{year:04}-{month:02}-{day:02}");
+    let today = Date::parse(&format!("{year:04}-{month:02}-{day:02}")).unwrap();
     assert_eq!(time.days_until(&today), Some(0));
-    assert_eq!(time.days_until("not a date"), None);
     let end = Instant::end_of_day(&today).unwrap();
     assert!(end >= time);
     assert_eq!(end.local_civil().3, 23);
-    assert_eq!(Instant::end_of_day("2026-02-30"), None);
+    let no_day = Date::parse("2026-02-30").unwrap();
+    assert_eq!(Instant::end_of_day(&no_day), None);
+    assert_eq!(time.days_until(&Date::parse("2026-13-01").unwrap()), None);
 }
 
 /// A time written by hand in RFC 3339 is read to the second, an offset taken off, a missing one as UTC

@@ -3,19 +3,30 @@
 
 use serde_json::{Value, json};
 
-use super::{Sprint, SprintField, SprintReport, SprintState};
-use crate::Instant;
-use crate::ids::SprintId;
+use super::{Sprint, SprintReport, SprintState};
+use crate::ids::{ReleaseId, SprintId};
+use crate::{Date, Instant};
 
 fn sprint(stored: Value) -> Sprint {
-    match stored {
-        Value::Object(fields) => Sprint::checked(fields).unwrap(),
-        other => panic!("not an object: {other}"),
-    }
+    serde_json::from_value(stored).unwrap()
+}
+
+/// The sprint as the task file keeps it.
+fn entry(sprint: &Sprint) -> String {
+    serde_json::to_string(
+        &sprint
+            .serialize_entry(serde_json::value::Serializer)
+            .unwrap(),
+    )
+    .unwrap()
 }
 
 fn name(text: &str) -> SprintId {
     SprintId::parse(text).unwrap()
+}
+
+fn date(text: &str) -> Date {
+    Date::parse(text).unwrap()
 }
 
 const AT: &str = "2026-05-01T08:00:00Z";
@@ -27,33 +38,34 @@ fn at(text: &str) -> Instant {
 #[test]
 fn a_new_sprint_is_planned_and_takes_its_fields_one_by_one() {
     let mut new = Sprint::planned(name("Alpha"));
-    assert_eq!(new.to_value(), json!({"id": "Alpha", "state": "planned"}));
-    for (field, name) in [
-        (SprintField::Goal, "goal"),
-        (SprintField::Release, "release"),
-        (SprintField::Due, "due"),
-    ] {
-        assert_eq!(field.name(), name);
-        assert!(new.set(field, "v").unwrap(), "{name}");
-        assert!(!new.set(field, "v").unwrap(), "the same value is no change");
-        assert_eq!(new.to_value()[name], json!("v"));
-    }
-    assert_eq!(
-        serde_json::to_string(&new.stored()).unwrap(),
-        r#"{"id":"Alpha","state":"planned","goal":"v","release":"v","due":"v"}"#
-    );
-    assert!(new.unset(SprintField::Goal) && !new.unset(SprintField::Goal));
-    assert_eq!(new.goal(), None);
+    assert_eq!(json!(new), json!({"id": "Alpha", "state": "planned"}));
+    assert!(new.set_goal(Some("v".into())));
     assert!(
-        new.set(SprintField::Release, "not a release").is_err(),
-        "a release is a release's ID"
+        !new.set_goal(Some("v".into())),
+        "the same value is no change"
     );
+    assert!(new.set_release(Some(ReleaseId::parse("v").unwrap())));
+    assert!(!new.set_release(Some(ReleaseId::parse("v").unwrap())));
+    assert!(new.set_due(Some(date("2026-12-01"))));
+    assert!(!new.set_due(Some(date("2026-12-01"))));
+    assert_eq!(
+        entry(&new),
+        r#"{"id":"Alpha","state":"planned","goal":"v","release":"v","due":"2026-12-01"}"#
+    );
+    assert!(new.set_goal(None) && !new.set_goal(None));
+    assert!(new.set_release(None) && new.set_due(None));
+    assert_eq!((new.goal(), new.release(), new.due()), (None, None, None));
+    assert_eq!(entry(&new), r#"{"id":"Alpha","state":"planned"}"#);
 }
 
 #[test]
 fn a_sprint_is_started_closed_and_renamed_where_it_is() {
     let mut s = sprint(json!({"id": "Alpha", "goal": "Ship"}));
-    assert_eq!(s.stored().get("state"), None, "kept as the file has it");
+    assert_eq!(
+        entry(&s),
+        r#"{"id":"Alpha","goal":"Ship"}"#,
+        "kept as the file has it"
+    );
     s.start(at(AT));
     assert_eq!(
         (s.state(), s.started_at()),
@@ -91,7 +103,7 @@ fn a_report_that_carried_nothing_is_stored_without_where_to() {
         &SprintReport::new(vec!["T-1".into()], vec![], vec![], None),
     );
     assert_eq!(
-        s.to_value()["report"],
+        json!(s)["report"],
         json!({"done": ["T-1"], "carried": [], "added": []})
     );
     assert_eq!(s.carried_to(), None);
@@ -104,22 +116,37 @@ fn a_sprint_that_carried_nothing_names_no_sprint_to_rename() {
     none.rename_carried_to("B");
     assert_eq!(none.carried_to(), None);
     assert_eq!(
-        serde_json::to_string(&none.stored()).unwrap(),
+        entry(&none),
         r#"{"id":"A","report":{"done":[]}}"#,
         "an older report keeps the lists it had"
     );
     let mut open = sprint(json!({"id": "A"}));
     open.rename_carried_to("B");
-    assert_eq!(open.to_value(), json!({"id": "A", "state": "planned"}));
+    assert_eq!(json!(open), json!({"id": "A", "state": "planned"}));
 }
 
 #[test]
 fn a_sprint_without_a_state_is_planned_and_says_so_when_served() {
     let plain = sprint(json!({"id": "Alpha"}));
     assert_eq!(plain.state(), SprintState::Planned);
-    assert_eq!(plain.to_value(), json!({"id": "Alpha", "state": "planned"}));
-    assert_eq!(serde_json::to_value(&plain).unwrap(), plain.to_value());
-    assert_eq!(plain.stored(), *json!({"id": "Alpha"}).as_object().unwrap());
+    assert_eq!(json!(plain), json!({"id": "Alpha", "state": "planned"}));
+    assert_eq!(entry(&plain), r#"{"id":"Alpha"}"#);
+}
+
+#[test]
+fn a_sprint_is_read_from_an_object_with_a_name_only() {
+    for refused in [
+        json!(null),
+        json!("Alpha"),
+        json!({}),
+        json!({"id": 3}),
+        json!({"id": "a;b"}),
+    ] {
+        assert!(
+            serde_json::from_value::<Sprint>(refused.clone()).is_err(),
+            "{refused}"
+        );
+    }
 }
 
 #[test]
@@ -153,8 +180,8 @@ fn its_fields_are_read_and_absent_when_it_has_none() {
     assert_eq!(
         [
             full.goal(),
-            full.due(),
-            full.release().map(crate::ReleaseId::as_str)
+            full.due().map(Date::as_str),
+            full.release().map(ReleaseId::as_str)
         ],
         ["Ship", "2026-12-01", "1.0"].map(Some)
     );
@@ -169,15 +196,15 @@ fn its_fields_are_read_and_absent_when_it_has_none() {
         "what isn't a time"
     );
     assert_eq!(
-        full.to_value()["report"],
+        json!(full)["report"],
         report,
         "an older report kept as it is"
     );
     let bare = sprint(json!({"id": "S"}));
-    assert_eq!([bare.goal(), bare.due()], [None; 2]);
+    assert_eq!((bare.goal(), bare.due()), (None, None));
     assert_eq!(bare.release(), None);
     assert_eq!([bare.started_at(), bare.ended_at()], [None; 2]);
-    assert_eq!(bare.to_value().get("report"), None);
+    assert_eq!(json!(bare).get("report"), None);
 }
 
 #[test]
@@ -192,25 +219,30 @@ fn a_sprint_atm_wrote_is_written_back_byte_for_byte() {
         r#"{"id":"A"}"#.into(),
     ] {
         let read = sprint(serde_json::from_str(&text).unwrap());
-        assert_eq!(serde_json::to_string(&read.stored()).unwrap(), text);
+        assert_eq!(entry(&read), text);
     }
 }
 
-/// A field of the wrong type reads as absent and is written back as it was, until it is set or unset
+/// A field of the wrong type reads as absent and is written back as it was, until it is set or removed
 #[test]
 fn a_malformed_field_reads_as_absent_and_is_kept_until_it_is_changed() {
     let text = r#"{"id":"A","goal":7,"release":"not a release","start":"a","due":"soon"}"#;
     let mut read = sprint(serde_json::from_str(text).unwrap());
     assert_eq!(
-        (read.goal(), read.release(), read.started_at()),
-        (None, None, None)
+        (read.goal(), read.release(), read.started_at(), read.due()),
+        (None, None, None, None)
     );
-    assert_eq!(serde_json::to_string(&read.stored()).unwrap(), text);
-    read.set(SprintField::Goal, "Ship").unwrap();
-    read.unset(SprintField::Release);
+    assert_eq!(
+        read.layout().refused("due"),
+        Some(&json!("soon")),
+        "what its check reports"
+    );
+    assert_eq!(entry(&read), text);
+    assert!(read.set_goal(Some("Ship".into())));
+    assert!(!read.set_release(None), "it had no release it read");
     read.start(at(AT));
     assert_eq!(
-        serde_json::to_string(&read.stored()).unwrap(),
+        entry(&read),
         format!(r#"{{"id":"A","goal":"Ship","start":"{AT}","due":"soon","state":"active"}}"#)
     );
 }

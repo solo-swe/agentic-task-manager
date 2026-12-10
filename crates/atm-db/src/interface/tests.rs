@@ -26,7 +26,7 @@ fn archived() -> Value {
 }
 
 fn task(id: &str) -> Task {
-    Task::from_value(json!({ "id": id })).expect("a task")
+    serde_json::from_value(json!({ "id": id })).expect("a task")
 }
 
 /// The JSON store in `dir`, its files holding `held` and `archived`.
@@ -49,7 +49,7 @@ fn in_memory() -> MemoryStore {
             .as_array()
             .unwrap()
             .iter()
-            .map(|t| Task::from_value(t.clone()).unwrap())
+            .map(|t| serde_json::from_value::<Task>(t.clone()).unwrap())
             .collect()
     };
     let meta = held()["meta"].as_object().unwrap().clone();

@@ -194,7 +194,7 @@ fn a_task_file_is_merged_task_by_task_asking_the_base_branch_once() {
 #[test]
 fn the_inbox_is_merged_item_by_item_an_empty_version_being_an_empty_inbox() {
     let dir = TestDir::new();
-    let empty_inbox = atm_common::inbox::Inbox::empty().to_value();
+    let empty_inbox = serde_json::to_value(atm_common::inbox::Inbox::empty()).unwrap();
     let empty = empty_inbox.to_string();
     let [base, ours, theirs] = versions(&dir, "", &empty, &empty);
     let conflicts = merge_versions_on(

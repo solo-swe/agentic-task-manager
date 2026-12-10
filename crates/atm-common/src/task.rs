@@ -1,4 +1,4 @@
-//! A task: the entity every layer shares, a struct of typed fields read and written with serde ([`crate::stored`]).
+//! A task: the entity every layer shares, a struct of typed fields read and written with serde ([`crate::json_record`]).
 //! Each field is read leniently, as the task file's readers always were: one of the wrong type reads as absent (`atm
 //! doctor` reports it) and is written back as it was until the task changes it. What this atm doesn't know of a task
 //! (a newer atm's fields, another tool's) is kept as it is, and its fields keep their order: a task read and written
@@ -18,12 +18,12 @@ pub use history_entry::HistoryEntry;
 pub use notes::{Answer, MAX_NOTE, Note, NoteKind, NoteText, Question};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Number, Value};
+use serde_json::Number;
 
 use crate::Instant;
 use crate::PullRequestRef;
 use crate::ids::{ReleaseId, SprintId};
-use crate::stored::{StoredLayout, lenient, lenient_list, lenient_object, stored_record};
+use crate::json_record::{Layout, json_record, lenient, lenient_list, lenient_object};
 
 /// A task as the project holds it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -346,45 +346,17 @@ pub struct Task {
     )]
     sources: Option<Vec<String>>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_record!(Task, Serialize);
+// Read from any object: no field is required, and each reads anything (as absent when it is of the wrong type)
+json_record!(Task, Serialize);
 
 impl Task {
     /// A task with no fields yet.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// The task a stored value is, none when the value isn't an object.
-    #[must_use]
-    pub fn from_value(value: Value) -> Option<Self> {
-        match value {
-            Value::Object(stored) => Some(Self::of_object(stored)),
-            _ => None,
-        }
-    }
-
-    /// The task a stored object is: every field is read leniently, so any object is one.
-    ///
-    /// # Panics
-    /// Never: no field is required, and each reads anything (as absent when it is of the wrong type).
-    pub(crate) fn of_object(stored: Map<String, Value>) -> Self {
-        Self::of_stored(stored).expect("every field of a task is read leniently")
-    }
-
-    /// The task as the value the task file stores.
-    #[must_use]
-    pub fn into_value(self) -> Value {
-        self.to_value()
-    }
-
-    /// The task as the value the task file stores, copied.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        Value::Object(self.to_stored())
     }
 
     /// Its ID, when it has one as text (ATM-681: the one copy).
@@ -414,7 +386,8 @@ impl Task {
     /// Whether nothing is stored.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.to_stored().is_empty()
+        self.layout
+            .writes_nothing(Self::serialize(self, serde_json::value::Serializer))
     }
 }
 
@@ -422,21 +395,15 @@ impl Task {
 /// and goes with it when it is unset.
 impl Task {
     /// `slot` (the field `name`) becomes `value`.
-    fn put<T>(slot: &mut Option<T>, layout: &mut StoredLayout, name: &str, value: T) {
+    fn put<T>(slot: &mut Option<T>, layout: &mut Layout, name: &str, value: T) {
         *slot = Some(value);
         layout.place(name);
     }
 
     /// `slot` (the field `name`) goes, typed or as stored. Whether the task had it.
-    fn take<T>(slot: &mut Option<T>, layout: &mut StoredLayout, name: &str) -> bool {
+    fn take<T>(slot: &mut Option<T>, layout: &mut Layout, name: &str) -> bool {
         let typed = slot.take().is_some();
         layout.remove(name) || typed
-    }
-}
-
-impl From<Task> for Value {
-    fn from(task: Task) -> Self {
-        task.into_value()
     }
 }
 

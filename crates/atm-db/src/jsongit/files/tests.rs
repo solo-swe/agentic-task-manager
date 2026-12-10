@@ -168,12 +168,9 @@ fn the_last_task_with_an_id_wins() {
         json!({"id": "T-1", "v": 2}),
     ]
     .into_iter()
-    .filter_map(Task::from_value)
+    .map(|task| serde_json::from_value(task).unwrap())
     .collect();
-    assert_eq!(
-        last_with_id(&tasks, "T-1").unwrap().to_value()["v"],
-        json!(2)
-    );
+    assert_eq!(json!(last_with_id(&tasks, "T-1").unwrap())["v"], json!(2));
     assert_eq!(last_with_id(&tasks, "T-9"), None);
     assert_eq!(last_with_id(&[], "T-1"), None);
 }

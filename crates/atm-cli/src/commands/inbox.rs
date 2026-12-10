@@ -289,7 +289,7 @@ fn item_and_project<'a>(
 /// What a move did, as one line, or the item as JSON
 fn report(ctx: Context, item: &ChangedItem, did: &str) {
     if ctx.json {
-        print_json(&item.to_value());
+        print_json(item);
     } else {
         println!("{}: {did}", item.key());
     }
@@ -362,7 +362,7 @@ fn show(ctx: Context, folder: &mut WorkingFolder, item: &str, project: Option<&s
         Some(name) => inbox::show(&other_project(here, name)?, id)?,
     };
     if ctx.json {
-        print_json(&shown.to_value());
+        print_json(&shown);
         return Ok(());
     }
     let item = &shown.item;
@@ -454,7 +454,7 @@ fn reply(ctx: Context, folder: &mut WorkingFolder, to: &ReplyTo) -> Result<()> {
     }
     let reply = inbox::reply(target, id, kind, answers, &to.body, from.as_deref())?;
     if ctx.json {
-        print_json(&reply.to_value());
+        print_json(&reply);
     } else {
         println!(
             "{}: {} {}",
@@ -468,6 +468,15 @@ fn reply(ctx: Context, folder: &mut WorkingFolder, to: &ReplyTo) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// An item added to another project's inbox as `--json` prints it: with its project, so the agent can ask about it
+/// later (atm inbox show --project, ATM-773).
+#[derive(serde::Serialize)]
+struct ItemElsewhere<'a> {
+    #[serde(flatten)]
+    item: &'a ChangedItem,
+    project: &'a str,
 }
 
 /// `atm inbox add --project`: an item in another registered project's inbox (ATM-772), through the same `inbox::add`,
@@ -490,10 +499,10 @@ fn add_elsewhere(
     }
     let item = inbox::add(&mut there, &text, Some(&from))?;
     if ctx.json {
-        // With its project, so the agent can ask about it later (atm inbox show --project, ATM-773)
-        let mut answer = item.to_value();
-        answer["project"] = json!(to);
-        print_json(&answer);
+        print_json(&ItemElsewhere {
+            item: &item,
+            project: &to,
+        });
     } else {
         println!(
             "{}: added to {to}'s inbox · {}",

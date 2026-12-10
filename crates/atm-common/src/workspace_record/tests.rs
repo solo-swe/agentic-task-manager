@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{LookField, WorkspaceLook, WorkspaceRecord};
+use super::{LookField, WorkspaceListing, WorkspaceLook, WorkspaceRecord};
 use crate::{Instant, ProjectEntry, ProjectId};
 
 const AT: &str = "2026-12-09T10:00:00Z";
@@ -13,7 +13,12 @@ fn at() -> Instant {
 }
 
 fn record(stored: Value) -> WorkspaceRecord {
-    WorkspaceRecord::from_value(stored).expect("a record")
+    serde_json::from_value(stored).expect("a record")
+}
+
+/// What a reader that never writes sees of the file's `stored`.
+fn listing(stored: Value) -> WorkspaceListing {
+    serde_json::from_value(stored).unwrap_or_default()
 }
 
 fn project_id(id: &str) -> ProjectId {
@@ -44,7 +49,7 @@ fn an_empty_workspace_is_the_first_version_with_no_projects() {
         r#"{"version":1,"projects":[]}"#
     );
     assert_eq!(empty, WorkspaceRecord::default());
-    assert_eq!(record(empty.to_value()), empty);
+    assert_eq!(record(serde_json::to_value(&empty).unwrap()), empty);
     assert!(empty.look().is_empty());
 }
 
@@ -58,9 +63,8 @@ fn a_file_atm_cant_use_is_no_record() {
         json!({"projects": [{"id": "a", "path": "/work/a"}, {"id": "b", "path": 7}]}),
         json!({"projects": ["/work/a"]}),
     ] {
-        assert_eq!(
-            WorkspaceRecord::from_value(damaged.clone()),
-            None,
+        assert!(
+            serde_json::from_value::<WorkspaceRecord>(damaged.clone()).is_err(),
             "{damaged}"
         );
     }
@@ -111,15 +115,21 @@ fn a_file_atm_wrote_is_written_back_byte_for_byte() {
 fn a_reader_that_never_writes_sees_the_entries_with_a_folder_of_any_file() {
     let damaged =
         json!({"projects": [{"id": "a", "path": "/work/a"}, {"id": "b"}, 4], "name": "Work"});
-    let listed = WorkspaceRecord::listed_in(&damaged);
-    assert_eq!(ids_of(&listed), ["a"]);
+    let listed = listing(damaged);
+    assert_eq!(ids_of(listed.projects()), ["a"]);
     assert_eq!(
-        WorkspaceRecord::look_of(&damaged),
+        listed.look(),
         record(json!({"name": "Work", "projects": []})).look()
     );
+    assert_eq!(
+        listing(json!({"projects": [], "icon": "🚀", "color": 3})).look(),
+        WorkspaceLook::default(),
+        "an icon that isn't one, a color that isn't a text: none"
+    );
     for nothing in [json!(null), json!([]), json!({"projects": "all"})] {
-        assert_eq!(WorkspaceRecord::listed_in(&nothing), [], "{nothing}");
-        assert!(WorkspaceRecord::look_of(&nothing).is_empty(), "{nothing}");
+        let shown = listing(nothing.clone());
+        assert_eq!(shown.projects(), [], "{nothing}");
+        assert!(shown.look().is_empty(), "{nothing}");
     }
 }
 
@@ -167,7 +177,7 @@ fn the_look_gives_what_is_set_and_an_icon_only_when_it_is_a_workspace_icon() {
         "an emoji from before the icons shows as the initial"
     );
     assert_eq!(
-        workspace.to_value()["icon"],
+        serde_json::to_value(&workspace).unwrap()["icon"],
         "🚀",
         "the file keeps what it has"
     );

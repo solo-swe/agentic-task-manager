@@ -14,7 +14,7 @@ fn at(minutes: i64) -> Instant {
 }
 
 fn task(v: &Value) -> atm_common::Task {
-    atm_common::Task::from_value(v.clone()).unwrap()
+    serde_json::from_value::<atm_common::Task>(v.clone()).unwrap()
 }
 
 /// A stretch of work: from, to (minutes from 08:00) and who

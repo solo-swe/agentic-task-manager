@@ -8,7 +8,7 @@ use atm_common::workspace_record::{AddedProject, RemovedProject};
 use atm_common::{Error, ProjectAddress, ProjectId, Result, WorkspaceId};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, json};
 
 use super::Workspaces;
 
@@ -43,14 +43,6 @@ impl Serialize for FolderAddition {
             }
             Self::Added(added) => added.serialize(serializer),
         }
-    }
-}
-
-impl FolderAddition {
-    /// The addition as it is served.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        json!(self)
     }
 }
 

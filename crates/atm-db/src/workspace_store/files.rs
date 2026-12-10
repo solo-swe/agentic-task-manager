@@ -9,7 +9,7 @@ use atm_common::home::{ensure_home, write_private_atomic};
 use atm_common::py::to_json;
 use atm_common::{
     AccessRecord, Error, FileStamp, Instant, Order, PathText, ProjectEntry, ProjectId, Result,
-    Revision, WorkspaceId, WorkspaceLook, WorkspaceRecord,
+    Revision, WorkspaceId, WorkspaceListing, WorkspaceLook, WorkspaceRecord,
 };
 use serde_json::{Value, json};
 
@@ -69,7 +69,7 @@ pub(crate) fn read_record(file: &Path) -> Result<(WorkspaceRecord, Option<PathBu
     if !file.exists() {
         return Ok((WorkspaceRecord::empty(), None));
     }
-    if let Some(record) = read_json(file).and_then(WorkspaceRecord::from_value) {
+    if let Some(record) = read_json(file).and_then(|record| serde_json::from_value(record).ok()) {
         return Ok((record, None));
     }
     let stamp: String = Instant::now()
@@ -87,7 +87,7 @@ pub(crate) fn write_record(file: &Path, record: &WorkspaceRecord) -> Result<()> 
     if let Some(folder) = file.parent() {
         ensure_home(folder).map_err(|e| Error::failed(format!("{}: {e}", folder.shown())))?;
     }
-    write_private_atomic(file, &(to_json(&record.to_value()) + "\n"))
+    write_private_atomic(file, &(to_json(record) + "\n"))
         .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
 }
 
@@ -182,7 +182,16 @@ impl FileWorkspaceStore {
     }
 
     fn access(&self) -> AccessRecord {
-        AccessRecord::from_value(read_json(&self.home.join(RECENT_FILE)).unwrap_or(Value::Null))
+        read_json(&self.home.join(RECENT_FILE))
+            .and_then(|access| serde_json::from_value(access).ok())
+            .unwrap_or_default()
+    }
+
+    /// What the workspace's file lists, read leniently: nothing when it can't be read.
+    fn listing(&self, workspace: &WorkspaceId) -> WorkspaceListing {
+        read_json(&self.file(workspace))
+            .and_then(|listing| serde_json::from_value(listing).ok())
+            .unwrap_or_default()
     }
 
     /// Write what the user opened. Called holding the lock.
@@ -309,8 +318,7 @@ impl WorkspaceStore for FileWorkspaceStore {
     }
 
     fn look(&self, workspace: &WorkspaceId) -> WorkspaceLook {
-        let stored = read_json(&self.file(workspace)).unwrap_or(Value::Null);
-        WorkspaceRecord::look_of(&stored)
+        self.listing(workspace).look()
     }
 
     fn edit_look(&self, workspace: &WorkspaceId, edit: &LookEdit) -> Result<WorkspaceLook> {
@@ -325,8 +333,7 @@ impl WorkspaceStore for FileWorkspaceStore {
 
     fn projects(&self, workspace: &WorkspaceId, order: Order) -> Vec<ProjectEntry> {
         self.adopt_moved_away_projects(workspace);
-        let stored = read_json(&self.file(workspace)).unwrap_or(Value::Null);
-        let listed = WorkspaceRecord::listed_in(&stored);
+        let listed = self.listing(workspace).into_projects();
         match order {
             Order::Display => listed,
             Order::LastAccessed => {

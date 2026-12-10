@@ -24,7 +24,7 @@ pub(super) fn project(
         v.as_array()
             .into_iter()
             .flatten()
-            .filter_map(|t| Task::from_value(t.clone()))
+            .filter_map(|t| serde_json::from_value::<Task>(t.clone()).ok())
             .collect()
     };
     let store = MemoryStore::new(
@@ -42,5 +42,5 @@ pub(super) fn project(
 
 /// Task `id` as the project's task file has it now.
 pub(super) fn stored(project: &Project, id: &str) -> Value {
-    project.store().get_task(id).unwrap().unwrap().to_value()
+    serde_json::to_value(project.store().get_task(id).unwrap().unwrap()).unwrap()
 }

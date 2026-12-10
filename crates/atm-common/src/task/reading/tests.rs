@@ -8,7 +8,7 @@ use crate::vocabulary::{Kind, Vocabulary};
 use crate::{Instant, ReleaseId, SprintId, Task};
 
 fn task(stored: Value) -> Task {
-    Task::from_value(stored).expect("a task")
+    serde_json::from_value(stored).expect("a task")
 }
 
 fn vocab() -> Vocabulary {

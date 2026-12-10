@@ -2,7 +2,7 @@
 //! each section read and changed by key in insertion order, its expired claims taken, and the copies the loop's rule
 //! and a page read.
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::{Claim, Completion, CoordinationRecord, Decision, Resolution, Wait, WaitingEntry};
 use crate::Instant;
@@ -12,7 +12,12 @@ const UNTIL: &str = "2026-05-01T12:00:00Z";
 const LATER: &str = "2026-05-01T13:00:00Z";
 
 fn store(stored: &Value) -> CoordinationRecord {
-    CoordinationRecord::from_map(stored.as_object().unwrap())
+    serde_json::from_value(stored.clone()).expect("an object is a record")
+}
+
+/// The record as its file keeps it.
+fn stored(store: &CoordinationRecord) -> Value {
+    serde_json::to_value(store).unwrap()
 }
 
 fn now(at: &str) -> Instant {
@@ -24,20 +29,21 @@ fn claim(task: &str, agent: &str, until: &str) -> Value {
 }
 
 fn keys(store: &CoordinationRecord) -> Vec<String> {
-    store.to_map().keys().cloned().collect()
+    stored(store).as_object().unwrap().keys().cloned().collect()
 }
 
 #[test]
 fn a_store_has_every_section_in_order_and_nothing_else() {
     let empty = CoordinationRecord::default();
     assert_eq!(
-        empty.to_map(),
+        stored(&empty),
         json!({"claims": {}, "completed": {}, "waiting": {}, "resolved": {}, "hints": {}})
-            .as_object()
-            .cloned()
-            .unwrap()
     );
-    assert_eq!(CoordinationRecord::from_map(&Map::new()), empty);
+    assert_eq!(store(&json!({})), empty);
+    assert!(
+        serde_json::from_value::<CoordinationRecord>(json!([])).is_err(),
+        "only an object is a record (its reader takes anything else as an empty one)"
+    );
     let given = store(&json!({
         "hints": {"archive": "2026-05-01"}, "other": 1, "claims": {"T-1": claim("T-1", "a", UNTIL)}
     }));
@@ -264,7 +270,7 @@ fn a_hint_is_read_as_written_and_set_as_text() {
     s.set_hint("archive", "2026-05-01");
     assert_eq!(s.hint("archive"), Some("2026-05-01"));
     assert_eq!(
-        s.to_map()["hints"],
+        stored(&s)["hints"],
         json!({"old": "2026-04-01", "archive": "2026-05-01"})
     );
 }
@@ -273,8 +279,8 @@ fn a_hint_is_read_as_written_and_set_as_text() {
 #[test]
 fn an_entry_that_isnt_an_object_is_written_as_one_with_no_fields() {
     let s = store(&json!({"claims": {"d": "not a claim"}, "waiting": {"T-2": 3}}));
-    assert_eq!(s.to_map()["claims"], json!({"d": {}}));
-    assert_eq!(s.to_map()["waiting"], json!({"T-2": {}}));
+    assert_eq!(stored(&s)["claims"], json!({"d": {}}));
+    assert_eq!(stored(&s)["waiting"], json!({"T-2": {}}));
 }
 
 #[test]

@@ -3,10 +3,9 @@
 //! it a project with a folder; it owns what the file holds, so one read and written again is unchanged.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::ProjectEntry;
-use crate::stored::{StoredLayout, lenient, stored_record};
+use crate::json_record::{Layout, json_record, lenient, lenient_elements};
 use crate::workspace_icons::is_workspace_icon;
 
 mod changes;
@@ -15,7 +14,6 @@ pub use changes::{
     AddedProject, ListedProject, ProjectList, PrunedProjects, Registration, RemovedProject,
 };
 
-const PROJECTS: &str = "projects";
 /// The file format's version.
 const VERSION: u64 = 1;
 
@@ -85,8 +83,39 @@ impl WorkspaceLook {
     }
 }
 
-/// A workspace's stored list of projects and look, read leniently ([`crate::stored`]) and written back as the file
-/// had it, what this atm doesn't know of it kept.
+/// What a workspace's file shows a reader that never writes it (the server, on every request), a damaged file included:
+/// its entries that have a folder, and its look. Anything but an object shows nothing.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct WorkspaceListing {
+    #[serde(default, deserialize_with = "lenient_elements")]
+    projects: Vec<ProjectEntry>,
+    #[serde(flatten)]
+    look: WorkspaceLook,
+}
+
+impl WorkspaceListing {
+    /// Its projects that have a folder, in the file's order.
+    #[must_use]
+    pub fn projects(&self) -> &[ProjectEntry] {
+        &self.projects
+    }
+
+    /// The projects, taken out.
+    #[must_use]
+    pub fn into_projects(self) -> Vec<ProjectEntry> {
+        self.projects
+    }
+
+    /// How the workspace looks ([`WorkspaceRecord::look`]).
+    #[must_use]
+    pub fn look(&self) -> WorkspaceLook {
+        self.look.clone().usable()
+    }
+}
+
+/// A workspace's stored list of projects and look, read leniently ([`crate::json_record`]) and written back as the
+/// file had it, what this atm doesn't know of it kept. Read only from an object whose `projects` are a list of
+/// entries, each with a folder: a file atm can't use is moved aside and never written over.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct WorkspaceRecord {
@@ -119,10 +148,10 @@ pub struct WorkspaceRecord {
     )]
     color: Option<String>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_record!(WorkspaceRecord, Serialize);
+json_record!(WorkspaceRecord, Serialize);
 
 impl Default for WorkspaceRecord {
     fn default() -> Self {
@@ -140,37 +169,8 @@ impl WorkspaceRecord {
             name: None,
             icon: None,
             color: None,
-            layout: StoredLayout::default(),
+            layout: Layout::default(),
         }
-    }
-
-    /// The record a stored value is: an object whose `projects` are a list of entries, each with a folder. None for
-    /// anything else: a file atm can't use, which is moved aside and never written over.
-    #[must_use]
-    pub fn from_value(value: Value) -> Option<Self> {
-        serde_json::from_value(value).ok()
-    }
-
-    /// The projects a stored value lists, whatever else it holds: its entries that have a folder. What a reader that
-    /// never writes shows of a file (the server, on every request), a damaged one included.
-    #[must_use]
-    pub fn listed_in(value: &Value) -> Vec<ProjectEntry> {
-        value
-            .get(PROJECTS)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| ProjectEntry::from_value(entry.clone()))
-            .collect()
-    }
-
-    /// The record as the value its file stores.
-    ///
-    /// # Panics
-    /// Never: a record holds JSON values only, which always serialize.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        serde_json::to_value(self).expect("a record of JSON values serializes")
     }
 
     /// Its projects, in the order they were added.
@@ -222,17 +222,6 @@ impl WorkspaceRecord {
             color: self.color.clone(),
         }
         .usable()
-    }
-
-    /// The look a stored value gives, whatever else it holds (see [`WorkspaceRecord::listed_in`]).
-    #[must_use]
-    pub fn look_of(value: &Value) -> WorkspaceLook {
-        if !value.is_object() {
-            return WorkspaceLook::default();
-        }
-        serde_json::from_value::<WorkspaceLook>(value.clone())
-            .unwrap_or_default()
-            .usable()
     }
 
     fn look_field(&mut self, field: LookField) -> &mut Option<String> {

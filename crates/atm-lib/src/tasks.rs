@@ -208,11 +208,7 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
                             .and_then(|other| crate::foreign::label(runtime, &other))
                             .unwrap_or_else(|| id.to_string())
                     },
-                    |f| {
-                        atm_common::keys::label_of(
-                            &atm_common::keys::with_key(record, f.task).into_value(),
-                        )
-                    },
+                    |f| atm_common::keys::label_of(&atm_common::keys::with_key(record, f.task)),
                 )
             };
             for d in &mut view.dependencies {

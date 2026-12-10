@@ -133,8 +133,7 @@ pub fn check_data(
     let graph: Vec<Task> = tasks
         .iter()
         .filter(|t| t.get("dependencies").is_none_or(Value::is_array))
-        .cloned()
-        .filter_map(Task::from_value)
+        .filter_map(|t| serde_json::from_value(t.clone()).ok())
         .collect();
     let refs: Vec<&Task> = graph.iter().collect();
     if let Some(cycle) = find_cycle(&refs) {

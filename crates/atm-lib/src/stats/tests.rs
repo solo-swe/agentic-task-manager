@@ -19,7 +19,7 @@ fn the_tests_start_is_the_one_written() {
 }
 
 fn task(v: &Value) -> atm_common::Task {
-    Task::from_value(v.clone()).unwrap()
+    serde_json::from_value::<Task>(v.clone()).unwrap()
 }
 
 fn project(meta: &Value, tasks: &[Value], archive: &[Value]) -> Project {

@@ -1,14 +1,15 @@
 //! What the user opened, most recently first (`recent.json` in atm's state folder, ADR-013): the workspaces, and in
-//! each the projects, for [`crate::Order::LastAccessed`]. An [`AccessRecord`] is read leniently ([`crate::stored`]), so
+//! each the projects, for [`crate::Order::LastAccessed`]. An [`AccessRecord`] is read leniently ([`crate::json_record`]), so
 //! what atm doesn't know is written back as it was; it keeps writing `workspace` and `projects` (the last opened of
 //! each), which an atm from before ADR-013 reads.
 
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, Error as _};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use serde_json::{Map, Value};
 
-use crate::stored::{StoredLayout, lenient, lenient_elements, lenient_object, stored_record};
+use crate::json_record::{
+    Layout, json_record, lenient, lenient_elements, lenient_fields, lenient_object,
+};
 use crate::{ProjectId, WorkspaceId};
 
 /// How many workspaces, and projects per workspace, it remembers: older ones fall off the end.
@@ -40,10 +41,11 @@ pub struct AccessRecord {
     )]
     accessed: Option<AccessLists>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_record!(AccessRecord, Serialize);
+// Anything but an object is refused: its reader takes that as a record that holds nothing
+json_record!(AccessRecord, Serialize);
 
 /// The lists of what was opened, most recently first: what is in them that isn't an ID is left out.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -105,15 +107,13 @@ impl<T: Serialize> Serialize for ByWorkspace<T> {
 
 impl<'de, T: DeserializeOwned> Deserialize<'de> for ByWorkspace<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let stored = Map::<String, Value>::deserialize(deserializer)?;
+        let fields = lenient_fields(deserializer)?
+            .ok_or_else(|| D::Error::custom("not an object keyed by workspace"))?;
         Ok(Self(
-            stored
+            fields
                 .into_iter()
                 .filter_map(|(workspace, value)| {
-                    Some((
-                        WorkspaceId::parse(&workspace).ok()?,
-                        serde_json::from_value(value).ok()?,
-                    ))
+                    Some((WorkspaceId::parse(&workspace).ok()?, value?))
                 })
                 .collect(),
         ))
@@ -129,12 +129,6 @@ fn first<T: PartialEq + Clone>(list: Vec<T>, id: &T) -> Vec<T> {
 }
 
 impl AccessRecord {
-    /// The record a stored value is: anything but an object holds nothing.
-    #[must_use]
-    pub fn from_value(value: Value) -> Self {
-        serde_json::from_value(value).unwrap_or_default()
-    }
-
     /// The workspaces opened, most recently first. A file from before ADR-013 gives the last one only.
     #[must_use]
     pub fn workspaces(&self) -> Vec<WorkspaceId> {

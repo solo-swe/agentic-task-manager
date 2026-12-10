@@ -293,7 +293,7 @@ fn add_project(
     }
     let result = found.add_project(folder, cwd)?;
     if ctx.json {
-        print_json(&result.to_value());
+        print_json(&result);
         return Ok(());
     }
     damaged_notice(found.id(), result.damaged.as_deref());
@@ -327,7 +327,7 @@ fn remove_project(
     }
     let result = found.remove_project(target, cwd)?;
     if ctx.json {
-        print_json(&result.to_value());
+        print_json(&result);
     } else {
         println!(
             "Removed from {}: {}",
@@ -352,7 +352,7 @@ fn prune(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<()> 
     }
     let result = found.prune()?;
     if ctx.json {
-        print_json(&result.to_value());
+        print_json(&result);
         return Ok(());
     }
     damaged_notice(found.id(), result.damaged.as_deref());
@@ -415,7 +415,7 @@ fn projects(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<(
     let found = workspace(workspaces, id)?;
     let result = found.list_projects()?;
     if ctx.json {
-        print_json(&result.to_value());
+        print_json(&result);
         return Ok(());
     }
     damaged_notice(found.id(), result.damaged.as_deref());

@@ -1,8 +1,8 @@
 //! `atm component`: the project's components (the Python atm's `cli/commands/component.py`): list, add, edit, rename.
 
-use atm_common::Result;
+use atm_common::{FieldChange, Result};
 use atm_lib::components::{
-    ComponentMove, add_component, edit_component, list_components, rename_component,
+    ComponentEdit, ComponentMove, add_component, edit_component, list_components, rename_component,
 };
 use clap::Subcommand;
 use serde_json::json;
@@ -200,12 +200,15 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
                 println!("{}", dry_line("edit", &component_id, &options, assign));
                 return Ok(());
             }
+            let edit = ComponentEdit {
+                label: FieldChange::of_text(label),
+                review: FieldChange::of_text(review),
+            };
             let edited = edit_component(
                 folder.project()?,
                 &component_id,
-                label.as_deref(),
+                &edit,
                 &add_path,
-                review.as_deref(),
                 from_label.as_deref(),
                 assign,
             )?;

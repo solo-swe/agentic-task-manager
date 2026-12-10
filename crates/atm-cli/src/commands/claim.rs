@@ -240,7 +240,7 @@ fn heartbeat(
     };
     let claim = renew_lease(folder.project_as(agent)?, task_id, true)?.claim;
     if ctx.json {
-        print_json(&claim.to_value());
+        print_json(&claim);
     } else {
         folder.say(&format!(
             "{task_id}: lease extended to {}",

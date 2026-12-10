@@ -3,7 +3,6 @@
 //! stored: the file keeps the item alone.
 
 use serde::{Serialize, Serializer};
-use serde_json::Value;
 
 use super::{InboxItem, ReplyKind, item_key};
 use crate::Instant;
@@ -126,17 +125,24 @@ impl ChangedItem {
     pub fn key(&self) -> String {
         item_key(self.project_key.as_deref(), self.item.number())
     }
+}
 
-    /// The item as it is served: the file's fields, and its `key`.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        self.item.named(self.project_key.as_deref())
-    }
+/// An item as a command that changed it gives it out: the file's fields, then its name with its project's key (`key`,
+/// `ATM-IN-15`, ATM-831), which is derived and never stored.
+#[derive(Serialize)]
+struct NamedItem<'a> {
+    #[serde(flatten)]
+    item: &'a InboxItem,
+    key: String,
 }
 
 impl Serialize for ChangedItem {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.to_value().serialize(serializer)
+        NamedItem {
+            item: &self.item,
+            key: self.key(),
+        }
+        .serialize(serializer)
     }
 }
 
@@ -157,27 +163,31 @@ impl ShownItem {
     pub fn key(&self) -> String {
         item_key(self.project_key.as_deref(), self.item.number())
     }
+}
 
-    /// The item as it is served: the file's fields, its `key`, its `task_states` when they were read, each
-    /// question's `open`, and its `waiting_on_requester` and `open_questions`.
-    ///
-    /// # Panics
-    /// Never: a task's state holds texts and flags only, which always serialize.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        let states = self.task_states.as_ref().map(|states| {
-            states
-                .iter()
-                .map(|state| serde_json::to_value(state).expect("texts and flags serialize"))
-                .collect()
-        });
-        self.item.served(self.project_key.as_deref(), states)
-    }
+/// An item where atm lists and shows it, none of it stored but the item: the file's fields with each question's
+/// `open`, its `key`, its `task_states` when they were read (ATM-773), and where its thread stands (ATM-810).
+#[derive(Serialize)]
+struct ItemPage<'a> {
+    #[serde(flatten)]
+    item: InboxItem,
+    key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    task_states: Option<&'a [TaskState]>,
+    waiting_on_requester: bool,
+    open_questions: Vec<String>,
 }
 
 impl Serialize for ShownItem {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.to_value().serialize(serializer)
+        ItemPage {
+            item: self.item.with_open_questions(),
+            key: self.key(),
+            task_states: self.task_states.as_deref(),
+            waiting_on_requester: self.item.waits_on_requester(),
+            open_questions: self.item.open_questions(),
+        }
+        .serialize(serializer)
     }
 }
 

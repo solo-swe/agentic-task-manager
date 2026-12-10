@@ -21,7 +21,7 @@ pub(super) const NOW_ISO: &str = "2026-05-01T08:00:30Z";
 
 /// A task from its JSON.
 pub(super) fn task(value: &Value) -> Task {
-    Task::from_value(value.clone()).expect("a task")
+    serde_json::from_value::<Task>(value.clone()).expect("a task")
 }
 
 /// Task data in memory with these tasks (JSON) and `meta`, no archive.
@@ -57,10 +57,11 @@ pub(super) fn folder_project(
 /// `task` of `atm`'s project `p1` claimed by `agent` in the worktree `worktree` until `until`, written as an agent's
 /// command does.
 pub(super) fn claim(atm: &MemoryRuntime, task: &str, agent: &str, worktree: &str, until: &str) {
-    let claim = atm_common::Claim::from_value(&json!({
+    let claim: atm_common::Claim = serde_json::from_value(json!({
         "task": task, "agent": agent, "worktree": worktree,
         "claimed_at": "2026-05-01T07:00:00Z", "lease_expires_at": until,
-    }));
+    }))
+    .expect("a claim");
     atm.open("p1")
         .change(|work| {
             work.coordination.set_claim(task, &claim);

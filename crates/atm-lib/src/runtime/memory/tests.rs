@@ -13,7 +13,7 @@ use atm_db::MemoryStore;
 
 /// Task data holding the one task `id`.
 fn holding(id: &str) -> MemoryStore {
-    let task = Task::from_value(json!({"id": id, "name": id})).expect("a task");
+    let task = serde_json::from_value::<Task>(json!({"id": id, "name": id})).expect("a task");
     MemoryStore::new(vec![task], Vec::new(), &Map::new()).expect("task data")
 }
 

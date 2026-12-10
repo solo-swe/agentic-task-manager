@@ -18,7 +18,10 @@ fn a_free_task_is_claimed_with_this_working_copys_branch_and_worktree_and_a_leas
     let started = change_task_status(&mut p, Command::Start, "T-1", &Options::default()).unwrap();
     let claim = started.claim.expect("a claim");
     // As it is written to the store
-    assert_eq!(&claim.to_value(), &records(&p, "claims")["T-1"]);
+    assert_eq!(
+        &serde_json::to_value(&claim).unwrap(),
+        &records(&p, "claims")["T-1"]
+    );
     assert_eq!(
         (claim.agent(), claim.branch(), claim.worktree()),
         (Some("alice"), Some("main"), Some("/wt/main"))

@@ -2,7 +2,7 @@
 
 use atm_common::Task;
 use atm_db::MemoryStore;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::project::Project;
 use crate::runtime::MemoryRuntime;
@@ -12,7 +12,7 @@ fn tasks_of(tasks: &Value) -> Vec<Task> {
         .as_array()
         .expect("a list of tasks")
         .iter()
-        .map(|t| atm_common::Task::from_value(t.clone()).expect("a task"))
+        .map(|t| serde_json::from_value(t.clone()).expect("a task"))
         .collect()
 }
 
@@ -34,5 +34,5 @@ pub(super) fn document(p: &Project) -> Value {
 
 /// Archived task `id` as stored now
 pub(super) fn archived(p: &Project, id: &str) -> Value {
-    p.store().get_archived_task(id).unwrap().unwrap().to_value()
+    json!(p.store().get_archived_task(id).unwrap().unwrap())
 }

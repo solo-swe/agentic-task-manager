@@ -6,10 +6,10 @@
 use atm_common::py::{py_repr, repr_str};
 use atm_common::sprint_names::generate_sprint_name;
 use atm_common::task::HistoryEntry;
-use atm_common::vocabulary::{MAX_SPRINT_NAME, is_date};
+use atm_common::vocabulary::MAX_SPRINT_NAME;
 use atm_common::{
-    Actor, CoordinationRecord, Error, Instant, Kind, KindCounts, ProjectRecord, Result, Sprint,
-    SprintField, SprintId, SprintReport, SprintState, Task, Vocabulary,
+    Actor, CoordinationRecord, Date, Error, FieldChange, Instant, Kind, KindCounts, ProjectRecord,
+    ReleaseId, Result, Sprint, SprintId, SprintReport, SprintState, Task, Vocabulary,
 };
 use atm_db::working::ChangeData;
 use serde::Serialize;
@@ -111,43 +111,39 @@ fn taken_names(vocab: &Vocabulary, record: &ProjectRecord, archived: &[Task]) ->
     names
 }
 
-/// `goal`, `release` and `due` on a sprint (`None` leaves one as it is); an empty value removes the field; a release
-/// must be one of `meta.releases` (SR-2.2). Returns the names changed.
-fn apply_fields(
-    sprint: &mut Sprint,
-    vocab: &Vocabulary,
-    goal: Option<&str>,
-    release: Option<&str>,
-    due: Option<&str>,
-) -> Result<Vec<String>> {
-    if let Some(release) = release.filter(|r| !r.is_empty()) {
-        vocab.known_release(release)?;
-    }
-    if let Some(due) = due.filter(|d| !d.is_empty())
-        && !is_date(&json!(due))
-    {
-        return Err(invalid(format!(
-            "--due {}: use a date, YYYY-MM-DD",
-            repr_str(due)
-        )));
-    }
-    let mut changed = Vec::new();
-    for (field, value) in [
-        (SprintField::Goal, goal),
-        (SprintField::Release, release),
-        (SprintField::Due, due),
-    ] {
-        let Some(value) = value else { continue };
-        let did = if value.is_empty() {
-            sprint.unset(field)
-        } else {
-            sprint.set(field, value)?
-        };
-        if did {
-            changed.push(field.name().to_string());
+/// What a person changes on a sprint, beside its name: each field kept, set or removed (`atm sprint add` and `edit`'s
+/// options).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SprintEdit {
+    /// What it is for.
+    pub goal: FieldChange<String>,
+    /// The release it delivers to: one of `meta.releases` (SR-2.2).
+    pub release: FieldChange<ReleaseId>,
+    /// The day it is due.
+    pub due: FieldChange<Date>,
+}
+
+impl SprintEdit {
+    /// The edit made on `sprint`, its release checked to be one of the project's first. Returns the names of the
+    /// fields changed, in the task file's words.
+    fn apply(self, sprint: &mut Sprint, vocab: &Vocabulary) -> Result<Vec<String>> {
+        if let Some(release) = self.release.set_value() {
+            vocab.known_release(release.as_str())?;
         }
+        let changes = [
+            ("goal", self.goal.apply(|goal| sprint.set_goal(goal))),
+            (
+                "release",
+                self.release.apply(|release| sprint.set_release(release)),
+            ),
+            ("due", self.due.apply(|due| sprint.set_due(due))),
+        ];
+        Ok(changes
+            .into_iter()
+            .filter(|(_, changed)| *changed)
+            .map(|(name, _)| name.to_string())
+            .collect())
     }
-    Ok(changed)
 }
 
 /// Whether a task is in no sprint; a finished one only with `finished`.
@@ -275,16 +271,14 @@ fn usable_name(name: &str) -> Result<()> {
 }
 
 /// `atm sprint add`: a planned sprint, named `name` (generated without one), after the sprint `after` (default: last),
-/// with its goal, release and due date. Returns the sprint.
+/// with its goal, release and due date (`edit`). Returns the sprint.
 ///
 /// # Errors
-/// A name taken or too long, an unknown release or `after`, a bad date.
+/// A name taken or too long, an unknown release or `after`.
 pub fn add_sprint(
     project: &mut Project,
     name: Option<&str>,
-    goal: Option<&str>,
-    release: Option<&str>,
-    due: Option<&str>,
+    edit: &SprintEdit,
     after: Option<&str>,
 ) -> Result<Sprint> {
     let now = project.now();
@@ -300,7 +294,7 @@ pub fn add_sprint(
             seed.as_deref(),
         )?;
         let mut sprint = Sprint::planned(SprintId::parse(&sprint_name)?);
-        apply_fields(&mut sprint, &vocab, goal, release, due)?;
+        edit.clone().apply(&mut sprint, &vocab)?;
         let mut sprints = vocab.sprints.clone();
         let mut position = sprints.len();
         if let Some(after) = after.filter(|a| !a.is_empty()) {
@@ -318,23 +312,21 @@ pub fn add_sprint(
     })
 }
 
-/// `atm sprint edit`: a sprint's goal, release or due date (`None` leaves one, an empty value removes it). Returns the
-/// sprint and the fields changed.
+/// `atm sprint edit`: a sprint's goal, release or due date, each kept, set or removed (`edit`). Returns the sprint and
+/// the fields changed.
 ///
 /// # Errors
-/// An unknown sprint or release, a bad date.
+/// An unknown sprint or release.
 pub fn edit_sprint(
     project: &mut Project,
     name: &str,
-    goal: Option<&str>,
-    release: Option<&str>,
-    due: Option<&str>,
+    edit: &SprintEdit,
 ) -> Result<(Sprint, Vec<String>)> {
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
-        let changed = apply_fields(&mut sprints[at], &vocab, goal, release, due)?;
+        let changed = edit.clone().apply(&mut sprints[at], &vocab)?;
         if !changed.is_empty() {
             store_sprints(work, &sprints)?;
         }

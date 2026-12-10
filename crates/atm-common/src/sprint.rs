@@ -1,14 +1,17 @@
 //! A sprint of the project (`meta.sprints`, docs/sprints-and-releases-design.md): a named batch of the work agents do
 //! next. A [`Sprint`] is one the project's vocabulary checked, so its name is a sprint's, its state one of the three,
-//! its due date a date and its goal, release, start and end texts; read leniently ([`crate::stored`]), it is written
-//! back as the task file had it, and served with its state said ([`Sprint::to_value`]).
+//! its due date a date and its goal, release, start and end texts; read leniently ([`crate::json_record`]), it is
+//! written back as the task file had it ([`Sprint::serialize_entry`]), and served with its state said (its
+//! `Serialize`).
 
 use serde::{Deserialize, Serialize, Serializer};
-use serde_json::{Map, Value};
 
+use crate::Instant;
+use crate::date::Date;
 use crate::ids::{ReleaseId, SprintId};
-use crate::stored::{StoredLayout, lenient, lenient_elements, lenient_object, stored_record};
-use crate::{Instant, Result};
+use crate::json_record::{
+    Layout, json_record, lenient, lenient_elements, lenient_object, set_field,
+};
 
 /// Where a sprint stands: one is active at most.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,29 +40,6 @@ impl SprintState {
     }
 }
 
-/// What a person sets on a sprint, beside its name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SprintField {
-    /// What it is for.
-    Goal,
-    /// The release it delivers to.
-    Release,
-    /// The day it is due.
-    Due,
-}
-
-impl SprintField {
-    /// The field's name in the task file, which the commands report a change by.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Goal => "goal",
-            Self::Release => "release",
-            Self::Due => "due",
-        }
-    }
-}
-
 /// What closing a sprint recorded on it, by the tasks' IDs: those done in it (archived ones too), those carried out of it
 /// unfinished and where to (`backlog` for none; absent when none were carried), and those added after it started.
 /// Stored on the sprint as `report`, its fields in this order; a report an older atm stored may have fewer, and is
@@ -80,10 +60,10 @@ pub struct SprintReport {
     )]
     pub to: Option<String>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_record!(SprintReport, Serialize);
+json_record!(SprintReport, Serialize);
 
 impl SprintReport {
     /// A report of the tasks `done`, `carried` (to `to`) and `added`.
@@ -99,7 +79,7 @@ impl SprintReport {
             carried,
             added,
             to,
-            layout: StoredLayout::default(),
+            layout: Layout::default(),
         }
     }
 }
@@ -128,13 +108,13 @@ pub struct Sprint {
         skip_serializing_if = "Option::is_none"
     )]
     release: Option<ReleaseId>,
-    /// The day it is due, `YYYY-MM-DD` as the vocabulary checked it.
+    /// The day it is due.
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    due: Option<String>,
+    due: Option<Date>,
     #[serde(
         rename = "start",
         default,
@@ -156,18 +136,33 @@ pub struct Sprint {
     )]
     report: Option<SprintReport>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_record!(Sprint);
+// Read from an object whose `id` is a sprint's name; the vocabulary checks what else it refused
+json_record!(Sprint);
+
+/// The sprint as atm serves and prints it: as the task file has it, with its state said.
+impl Serialize for Sprint {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.layout.write_saying(
+            Self::serialize(self, serde_json::value::Serializer),
+            ("state", self.state()),
+            serializer,
+        )
+    }
+}
 
 impl Sprint {
-    /// The sprint a checked `meta.sprints` entry is: the vocabulary's to make, once the entry passed its checks.
+    /// Writes the entry as the task file keeps it (`meta.sprints`).
     ///
     /// # Errors
-    /// When the entry has no ID that is a sprint's name, which the vocabulary checks first.
-    pub(crate) fn checked(stored: Map<String, Value>) -> serde_json::Result<Self> {
-        Self::of_stored(stored)
+    /// The serializer's.
+    pub(crate) fn serialize_entry<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.layout.write(
+            Self::serialize(self, serde_json::value::Serializer),
+            serializer,
+        )
     }
 
     /// A new sprint called `name`, planned. Whether the name may be used is the sprints' rules' to check, and the
@@ -183,45 +178,24 @@ impl Sprint {
             started_at: None,
             ended_at: None,
             report: None,
-            layout: StoredLayout::default(),
+            layout: Layout::default(),
         }
     }
 
-    /// The entry as the task file keeps it.
-    pub(crate) fn stored(&self) -> Map<String, Value> {
-        self.to_stored()
+    /// What it is for is `goal` now (none: it has none). Whether that changed it.
+    pub fn set_goal(&mut self, goal: Option<String>) -> bool {
+        set_field(&mut self.goal, &mut self.layout, "goal", goal)
     }
 
-    /// The field becomes `value`. Whether that changed it.
-    ///
-    /// # Errors
-    /// `Invalid`: a release that isn't a release's ID.
-    pub fn set(&mut self, field: SprintField, value: &str) -> Result<bool> {
-        let text = |own: &mut Option<String>| {
-            let changed = own.as_deref() != Some(value);
-            *own = Some(value.to_string());
-            changed
-        };
-        Ok(match field {
-            SprintField::Goal => text(&mut self.goal),
-            SprintField::Due => text(&mut self.due),
-            SprintField::Release => {
-                let release = ReleaseId::parse(value)?;
-                let changed = self.release.as_ref() != Some(&release);
-                self.release = Some(release);
-                changed
-            }
-        })
+    /// It delivers to `release` now (none: to no release). Whether that changed it. Whether the project has the
+    /// release is the sprints' rules' to check first.
+    pub fn set_release(&mut self, release: Option<ReleaseId>) -> bool {
+        set_field(&mut self.release, &mut self.layout, "release", release)
     }
 
-    /// The field goes. Whether the sprint had it.
-    pub fn unset(&mut self, field: SprintField) -> bool {
-        self.layout.forget(field.name());
-        match field {
-            SprintField::Goal => self.goal.take().is_some(),
-            SprintField::Release => self.release.take().is_some(),
-            SprintField::Due => self.due.take().is_some(),
-        }
+    /// It is due on `due` now (none: it has no due date). Whether that changed it.
+    pub fn set_due(&mut self, due: Option<Date>) -> bool {
+        set_field(&mut self.due, &mut self.layout, "due", due)
     }
 
     /// It is called `name` from now on (the tasks that name it follow in the same change).
@@ -279,10 +253,10 @@ impl Sprint {
         self.goal.as_deref()
     }
 
-    /// The day it is due (`YYYY-MM-DD`).
+    /// The day it is due.
     #[must_use]
-    pub fn due(&self) -> Option<&str> {
-        self.due.as_deref()
+    pub fn due(&self) -> Option<&Date> {
+        self.due.as_ref()
     }
 
     /// The release it delivers to: its tasks' release, unless a task names its own.
@@ -307,22 +281,6 @@ impl Sprint {
     #[must_use]
     pub fn report(&self) -> Option<&SprintReport> {
         self.report.as_ref()
-    }
-
-    /// The sprint for what atm serves and prints of it: as the task file has it, with its state said.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        let mut served = self.to_stored();
-        if !served.contains_key("state") {
-            served.insert("state".into(), Value::String(self.state().name().into()));
-        }
-        Value::Object(served)
-    }
-}
-
-impl Serialize for Sprint {
-    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        self.to_value().serialize(serializer)
     }
 }
 

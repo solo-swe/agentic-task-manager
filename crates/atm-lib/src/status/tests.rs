@@ -20,7 +20,7 @@ fn project(meta: Value, tasks: Value, claims: Value) -> Project {
     let list: Vec<Task> = match tasks {
         Value::Array(items) => items
             .into_iter()
-            .map(|t| Task::from_value(t).expect("a task is an object"))
+            .map(|t| serde_json::from_value::<Task>(t).expect("a task is an object"))
             .collect(),
         other => panic!("not a list: {other}"),
     };

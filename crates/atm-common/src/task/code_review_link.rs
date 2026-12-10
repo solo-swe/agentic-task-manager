@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::stored::{StoredLayout, lenient, stored_record};
+use crate::json_record::{Layout, json_record, lenient};
 
 /// A link to a code review, as the task file has it, each field read leniently.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -25,10 +25,10 @@ pub struct CodeReviewLink {
     )]
     reference: Option<String>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_record!(CodeReviewLink, Serialize);
+json_record!(CodeReviewLink, Serialize);
 
 impl CodeReviewLink {
     /// The link to the review `id`, read as `reference`.
@@ -37,7 +37,7 @@ impl CodeReviewLink {
         Self {
             id: Some(id.to_string()),
             reference: Some(reference.to_string()),
-            layout: StoredLayout::default(),
+            layout: Layout::default(),
         }
     }
 

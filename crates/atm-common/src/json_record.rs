@@ -1,15 +1,16 @@
-//! How atm-common's records are read from and written to their files with serde (ATM-931, ATM-935): each field typed,
-//! read leniently, and the file written back as it was.
+//! How a record is read from, and written back to, its JSON object in a file (ATM-931, ATM-935), with serde: each field
+//! typed, read leniently, and the object written back as the file had it.
 //!
 //! - A field of the wrong type reads as absent ([`lenient`]), never as a refusal of the whole record; only what
 //!   identifies a record is required.
-//! - A record keeps what it doesn't read as stored ([`StoredLayout`]): the fields this atm doesn't know and those of
+//! - A record keeps what it doesn't read as the file has it ([`Layout`]): the fields this atm doesn't know and those of
 //!   the wrong type, each written back as it was until the record changes it, and the order the file had its fields
 //!   in. A file atm wrote reads and writes back byte for byte the same; a field a record gains is written after the
 //!   ones it had, in the order the record declares its fields.
 //!
 //! A record is a struct of typed fields deriving serde's traits with `#[serde(remote = "Self")]`, its layout a
-//! `#[serde(skip)]` field named `layout`; [`stored_record!`] gives it the traits that keep the layout.
+//! `#[serde(skip)]` field named `layout`; [`json_record!`] gives it the traits that keep the layout. This module is
+//! where a record meets `serde_json::Value`: the fields a record doesn't read are kept here as the file had them.
 
 use serde::de::{DeserializeOwned, Error as _};
 use serde::ser::Error as _;
@@ -51,14 +52,7 @@ pub(crate) fn lenient_object<'de, D: Deserializer<'de>, T: DeserializeOwned>(
 pub(crate) fn lenient_elements<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     deserializer: D,
 ) -> Result<Vec<T>, D::Error> {
-    let value = Value::deserialize(deserializer)?;
-    Ok(match value {
-        Value::Array(elements) => elements
-            .into_iter()
-            .filter_map(|element| serde_json::from_value(element).ok())
-            .collect(),
-        _ => Vec::new(),
-    })
+    Ok(lenient_list(deserializer)?.unwrap_or_default())
 }
 
 /// A list read as those of its elements that are what they should be; one that isn't a list is absent.
@@ -77,12 +71,61 @@ pub(crate) fn lenient_list<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     })
 }
 
-/// What a record keeps of its stored object beside its typed fields: the fields it doesn't read as stored (unknown to
-/// this atm, of the wrong type, or with what it doesn't read left out) and what it read each as, the fields its
+/// A list read element by element, each as what it should be or none when it is anything else; absent when it isn't a
+/// list. For a list whose every element keeps its place (an item's thread).
+pub(crate) fn lenient_each<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+    deserializer: D,
+) -> Result<Option<Vec<Option<T>>>, D::Error> {
+    let Value::Array(elements) = Value::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        elements
+            .into_iter()
+            .map(|element| serde_json::from_value(element).ok())
+            .collect(),
+    ))
+}
+
+/// An object's fields in its order, each read as what it should be or none when it is anything else; absent when it
+/// isn't an object. For an object keyed by what it holds (a task's claim by the task, a workspace's projects by the
+/// workspace).
+#[allow(
+    clippy::type_complexity,
+    reason = "a reader's result: absent, or each field by name, read or not"
+)]
+pub(crate) fn lenient_fields<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+    deserializer: D,
+) -> Result<Option<Vec<(String, Option<T>)>>, D::Error> {
+    let Value::Object(fields) = Value::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        fields
+            .into_iter()
+            .map(|(name, value)| (name, serde_json::from_value(value).ok()))
+            .collect(),
+    ))
+}
+
+/// A record read by `typed` (its derived reading) from an object only: serde would read a struct from a list too.
+///
+/// # Errors
+/// When the value isn't an object, or `typed` refuses it.
+pub(crate) fn from_object<'de, D: Deserializer<'de>, T>(
+    deserializer: D,
+    typed: fn(Value) -> serde_json::Result<T>,
+) -> Result<T, D::Error> {
+    let object = Map::deserialize(deserializer)?;
+    typed(Value::Object(object)).map_err(D::Error::custom)
+}
+
+/// What a record keeps of its object beside its typed fields: the fields it doesn't read as the file has them (unknown
+/// to this atm, of the wrong type, or with what it doesn't read left out) and what it read each as, the fields its
 /// reading gave that the object didn't have (a default), and the order the object had its fields in. A new record has
 /// none of them.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct StoredLayout {
+pub(crate) struct Layout {
     unread: Map<String, Value>,
     read_as: Map<String, Value>,
     defaulted: Map<String, Value>,
@@ -90,50 +133,46 @@ pub(crate) struct StoredLayout {
 }
 
 /// Two records are the same whatever order their files had the fields in.
-impl PartialEq for StoredLayout {
+impl PartialEq for Layout {
     fn eq(&self, other: &Self) -> bool {
         self.unread == other.unread
     }
 }
 
-impl StoredLayout {
-    /// The record `deserializer` gives, read by `typed` (the record's derived reading) from the stored object, its
+impl Layout {
+    /// The record `deserializer` gives, read by `typed` (the record's derived reading) from the file's object, its
     /// layout what `written` (its derived writing) doesn't give back of it.
     ///
     /// # Errors
-    /// When the stored value isn't an object, or `typed` refuses it (a required field missing or of the wrong type).
+    /// When the value isn't an object, or `typed` refuses it (a required field missing or of the wrong type).
     pub(crate) fn read<'de, D: Deserializer<'de>, T>(
         deserializer: D,
         typed: fn(Value) -> serde_json::Result<T>,
         written: fn(&T) -> serde_json::Result<Value>,
-        layout: fn(&mut T) -> &mut StoredLayout,
+        layout: fn(&mut T) -> &mut Layout,
     ) -> Result<T, D::Error> {
-        let stored = Map::deserialize(deserializer)?;
-        Self::read_map(stored, typed, written, layout).map_err(D::Error::custom)
+        let object = Map::deserialize(deserializer)?;
+        Self::read_object(object, typed, written, layout).map_err(D::Error::custom)
     }
 
-    /// [`StoredLayout::read`], of an object already read.
-    ///
-    /// # Errors
-    /// When `typed` refuses it.
-    pub(crate) fn read_map<T>(
-        stored: Map<String, Value>,
+    fn read_object<T>(
+        object: Map<String, Value>,
         typed: fn(Value) -> serde_json::Result<T>,
         written: fn(&T) -> serde_json::Result<Value>,
-        layout: fn(&mut T) -> &mut StoredLayout,
+        layout: fn(&mut T) -> &mut Layout,
     ) -> serde_json::Result<T> {
-        let order = stored.keys().cloned().collect();
-        let mut record = typed(Value::Object(stored.clone()))?;
+        let order = object.keys().cloned().collect();
+        let mut record = typed(Value::Object(object.clone()))?;
         let Value::Object(read) = written(&record)? else {
             return Err(not_an_object());
         };
         let defaulted = read
             .iter()
-            .filter(|(name, _)| !stored.contains_key(*name))
+            .filter(|(name, _)| !object.contains_key(*name))
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect();
         let (mut unread, mut read_as) = (Map::new(), Map::new());
-        for (name, value) in stored {
+        for (name, value) in object {
             match read.get(&name) {
                 Some(got) if *got == value => {}
                 Some(got) => {
@@ -154,9 +193,9 @@ impl StoredLayout {
         Ok(record)
     }
 
-    /// The record's stored object: its typed fields as `written` gives them (less a default the object didn't have,
-    /// while it is that default), each field it didn't read as stored written as stored while the record still gives
-    /// what it read it as, in the order the object had them, then the fields it gained.
+    /// The record's object: its typed fields as `written` gives them (less a default the object didn't have, while it
+    /// is that default), each field it didn't read as the file has it written as the file had it while the record
+    /// still gives what it read it as, in the order the object had them, then the fields it gained.
     ///
     /// # Errors
     /// When `written` fails or isn't an object.
@@ -187,7 +226,7 @@ impl StoredLayout {
         Ok(ordered)
     }
 
-    /// Writes the record's stored object ([`StoredLayout::to_map`]).
+    /// Writes the record's object ([`Layout::to_map`]).
     ///
     /// # Errors
     /// The serializer's, or when `written` fails.
@@ -201,7 +240,32 @@ impl StoredLayout {
             .serialize(serializer)
     }
 
-    /// The layout of a record read by hand: `unread` the fields it doesn't read, `order` the stored object's.
+    /// Writes the record's object ([`Layout::to_map`]) with the field `name` as `value` after the others when the
+    /// object has no such field: what atm serves of a record says what its file may leave to a default (a sprint's
+    /// state).
+    ///
+    /// # Errors
+    /// The serializer's, or when `written` fails.
+    pub(crate) fn write_saying<S: Serializer>(
+        &self,
+        written: serde_json::Result<Value>,
+        (name, value): (&str, impl Serialize),
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let mut fields = self.to_map(written).map_err(S::Error::custom)?;
+        if !fields.contains_key(name) {
+            let said = serde_json::to_value(value).map_err(S::Error::custom)?;
+            fields.insert(name.to_string(), said);
+        }
+        fields.serialize(serializer)
+    }
+
+    /// Whether the record's object has no field ([`Layout::to_map`]).
+    pub(crate) fn writes_nothing(&self, written: serde_json::Result<Value>) -> bool {
+        self.to_map(written).is_ok_and(|fields| fields.is_empty())
+    }
+
+    /// The layout of a record read by hand: `unread` the fields it doesn't read, `order` the object's.
     pub(crate) fn of_unread(unread: Map<String, Value>, order: Vec<String>) -> Self {
         Self {
             unread,
@@ -210,9 +274,15 @@ impl StoredLayout {
         }
     }
 
-    /// Whether the stored object had a field `name`.
+    /// Whether the object had a field `name`.
     pub(crate) fn had(&self, name: &str) -> bool {
         self.order.iter().any(|field| field == name)
+    }
+
+    /// The field `name` as the file had it, when the record didn't read it as that: of the wrong type, or unknown to
+    /// it. What a check of the record reports it refused.
+    pub(crate) fn refused(&self, name: &str) -> Option<&Value> {
+        self.unread.get(name)
     }
 
     /// The field `name` goes, if it was kept unread: the record gave it up (a field unset).
@@ -257,21 +327,37 @@ impl StoredLayout {
     }
 }
 
+/// `slot`, a record's field `name`, is `value` now: one removed goes from the file too, even where the file had it of
+/// the wrong type. Whether its value changed.
+pub(crate) fn set_field<T: PartialEq>(
+    slot: &mut Option<T>,
+    layout: &mut Layout,
+    name: &str,
+    value: Option<T>,
+) -> bool {
+    if value.is_none() {
+        layout.forget(name);
+    }
+    let changed = *slot != value;
+    *slot = value;
+    changed
+}
+
 /// What a record's derived writing gave when it wasn't an object, which a struct's never is.
 fn not_an_object() -> serde_json::Error {
     <serde_json::Error as serde::de::Error>::custom("a record is written as an object")
 }
 
-/// The reading of a record whose derived traits are `#[serde(remote = "Self")]`, through its `layout`
-/// ([`StoredLayout`]), and `to_stored`, its stored object. With `Serialize`, it is also written as stored (a record
-/// served otherwise writes its own).
-macro_rules! stored_record {
+/// The reading of a record whose derived traits are `#[serde(remote = "Self")]`, through its `layout` ([`Layout`]),
+/// and `layout()`, what its checks read of what it refused. With `Serialize`, it is also written as its file has it (a
+/// record served otherwise writes its own, its file's object through the derived writing and [`Layout::write`]).
+macro_rules! json_record {
     ($record:ty) => {
         impl<'de> serde::Deserialize<'de> for $record {
             fn deserialize<D: serde::Deserializer<'de>>(
                 deserializer: D,
             ) -> ::std::result::Result<Self, D::Error> {
-                $crate::stored::StoredLayout::read(
+                $crate::json_record::Layout::read(
                     deserializer,
                     |value| Self::deserialize(value),
                     |record| Self::serialize(record, serde_json::value::Serializer),
@@ -281,36 +367,15 @@ macro_rules! stored_record {
         }
 
         impl $record {
-            /// The record as its file keeps it.
-            ///
-            /// # Panics
-            /// Never: a record's fields are JSON values, which always serialize.
-            #[allow(dead_code, reason = "not every record needs its stored object apart")]
-            pub(crate) fn to_stored(&self) -> serde_json::Map<String, serde_json::Value> {
-                self.layout
-                    .to_map(Self::serialize(self, serde_json::value::Serializer))
-                    .expect("a record's fields are JSON values")
-            }
-
-            /// The record a stored object is, read as [`serde::Deserialize`] reads it.
-            ///
-            /// # Errors
-            /// When a field it needs is missing or of the wrong type.
-            #[allow(dead_code, reason = "not every record is read from an object apart")]
-            pub(crate) fn of_stored(
-                stored: serde_json::Map<String, serde_json::Value>,
-            ) -> serde_json::Result<Self> {
-                $crate::stored::StoredLayout::read_map(
-                    stored,
-                    |value| Self::deserialize(value),
-                    |record| Self::serialize(record, serde_json::value::Serializer),
-                    |record| &mut record.layout,
-                )
+            /// What it keeps of its file's object beside its typed fields.
+            #[allow(dead_code, reason = "only the records a check reads need it")]
+            pub(crate) fn layout(&self) -> &$crate::json_record::Layout {
+                &self.layout
             }
         }
     };
     ($record:ty, Serialize) => {
-        $crate::stored::stored_record!($record);
+        $crate::json_record::json_record!($record);
 
         impl serde::Serialize for $record {
             fn serialize<S: serde::Serializer>(
@@ -326,7 +391,7 @@ macro_rules! stored_record {
     };
 }
 
-pub(crate) use stored_record;
+pub(crate) use json_record;
 
 #[cfg(test)]
 mod tests;

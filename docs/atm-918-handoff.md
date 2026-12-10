@@ -46,9 +46,11 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 - `task.rs` with `task/{reading,writing,editing}.rs`: `Task`, `TextField`, `ListField`. Free functions in `edits.rs`
   (`add_note`, `touch`, `set_sprint`, `back_to_todo`, `end_attempt`) are still free functions; they should become
   `Task` methods.
-- `sprint.rs`, `release.rs`, `component.rs`: `Sprint`, `SprintState`, `SprintField`, `Release`, `ReleaseState`,
-  `ReleaseField`, `Component`, `ComponentField`. Made only by the vocabulary (`checked(fields)` is `pub(crate)`), kept
-  as the file has them; `to_value()` and `Serialize` fill in `state` (or `paths`) for what is served.
+- `sprint.rs`, `release.rs`, `component.rs`: `Sprint`, `SprintState`, `Release`, `ReleaseState`, `Component`. Read
+  by the vocabulary, kept as the file has them; changed by typed setters (`set_goal`, `set_due`, …) from atm-lib's
+  `SprintEdit`, `ReleaseEdit`, `ComponentEdit` (CR-294); `Serialize` fills in `state` (or `paths`) for what is served.
+- `date.rs`: `Date`, a day (`YYYY-MM-DD`): a sprint's due date, a release's target. `field_change.rs`: `FieldChange`
+  (`Keep`, `Set`, `Remove`), one field of an edit.
 - `project_record.rs` with:
   - `lists.rs`: `set_sprints`, `set_releases`, `set_components`.
   - `settings.rs`: `project_id`, `project_name`, `description`, `created`, `on_dashboard`, `repository`, `logo`,
@@ -631,6 +633,30 @@ Every stored record in atm-common is a struct of typed fields read and written w
   `p//logo`), a sprint's release (`atm db doctor` named it as not one of `meta.releases`; it now says nothing), a release
   PR whose number isn't an integer (`atm release list` showed it). Doctor names no malformed field of these records
   yet: a layout doesn't tell an unknown field from a malformed one.
+- CR-294 (the review): `stored.rs` is `json_record.rs`, `StoredLayout` is `Layout`, `stored_record!` is
+  `json_record!` (`stored_entry!`, `to_stored`, `of_stored` gone: records are read and written with
+  `serde_json::from_value`/`to_value` or `json!`; `ProjectRecord`'s meta, its settings and `Vocabulary::of_stored`
+  keep their `Value`, ATM-934's). No record in atm-common takes or gives a `serde_json::Value` (`to_value`,
+  `from_value`, `into_value`, `to_map`, `from_map` gone); the CLI's `print_json` takes any `Serialize`, and where it
+  printed a record with fields added it prints a struct flattening it (`ShownTask`, `StatusChangeOutput`,
+  `ItemElsewhere`). The coordination entries are plain records (`json_record!`, `new` builds the struct, its nulls
+  written by serde); `CoordinationRecord` reads only an object (`from_object`). `Date` (`date.rs`) is a sprint's
+  `due` and a release's `target` (`is_date` gone; `Instant::days_until`/`end_of_day` take a `&Date`). Sprints,
+  releases and components are changed by typed setters (`set_goal`, `set_release`, `set_due`, `set_name`,
+  `set_target`, `set_label`, `set_review`; `SprintField`, `ReleaseField`, `ComponentField`, `set`/`unset` and
+  `apply_fields` gone), each from an edit the CLI builds: `SprintEdit`, `ReleaseEdit`, `ComponentEdit`, each field a
+  `FieldChange` (`Keep`, `Set`, `Remove`). API, old → new: `add_sprint(p, name, goal, release, due, after)` →
+  `add_sprint(p, name, &SprintEdit, after)`; `edit_sprint(p, name, goal, release, due)` → `(p, name, &SprintEdit)`;
+  `add_release(p, id, name, target, prs, at)` → `(p, id, &ReleaseEdit, prs, at)`; `edit_release(p, id, name,
+  target)` → `(p, id, &ReleaseEdit)`; `edit_component(p, id, label, add_paths, review, from_label, assign)` → `(p, id,
+  &ComponentEdit, add_paths, from_label, assign)`; `Mark::Released(Option<&str>)` → `Mark::Released(Option<Date>)`;
+  `Sprint::due()`, `Release::target()` give an `Option<&Date>`; `keys::label_of` takes a `&Task`. The vocabulary's
+  checks of `meta.sprints`, `meta.releases` and `meta.components` read each entry typed and name the field it refused
+  (`Layout::refused`), with the same messages. Behavior: a date given to `--due`, `--target` or `--released` and a
+  sprint's `--release` are parsed by the CLI before the change (after `--dry-run`'s report), so a malformed one is
+  named before the other refusals, and a `--release` that isn't a release ID gets the ID's message (`a release ID is
+  letters, …`) rather than `no release …`; `atm release edit --name X --released <bad>` no longer writes the name
+  before refusing the date. Output unchanged otherwise.
 
 ## ATM-932: a task typed
 
@@ -677,6 +703,10 @@ behind getters, no `Value` handled outside serde but at its edges (`from_value`,
   type are dropped once it changes; a note whose kind atm doesn't know prints `None` in `atm task show`. A draft no
   longer writes `"id": null` before its ID; `set_sprint(None)` removes a `"sprint": null`; `wait_as` on a record
   without a status keeps the task's; `worker` skips a `started_by` that isn't a text.
+- CR-294 (ATM-935's review): `Task` is `json_record!(Task, Serialize)` and its layout a `Layout` (`json_record.rs`);
+  `Task::from_value`, `to_value` and `into_value` are gone: a task is read with `serde_json::from_value` (an error
+  where `from_value` gave `None`) and written with `serde_json::to_value` or `json!`. `keys::label_of` takes the
+  `&Task` (its key, else its ID, else `None`: an ID that isn't a text now labels `None`).
 
 ## ATM-933: time typed
 

@@ -4,15 +4,26 @@
 use std::fmt::Write;
 
 use atm_common::py::repr_str;
-use atm_common::{Error, Instant, Kind, Release, ReleaseState, Result};
+use atm_common::{Error, FieldChange, Instant, Kind, Release, ReleaseState, Result};
 use atm_lib::releases::{
-    Mark, ReleaseNotes, ReleaseOverview, add_release, archive_release, edit_release, list_releases,
-    mark_release, release_notes, rename_release,
+    Mark, ReleaseEdit, ReleaseNotes, ReleaseOverview, add_release, archive_release, edit_release,
+    list_releases, mark_release, release_notes, rename_release,
 };
 use clap::Subcommand;
 use serde_json::json;
 
-use super::{Context, WorkingFolder, print_json};
+use super::{Context, WorkingFolder, date_change, date_option, print_json};
+
+/// What `--name` and `--target` ask of a release (an empty one removes its field).
+///
+/// # Errors
+/// A target that isn't a date.
+fn release_edit(name: Option<String>, target: Option<&str>) -> Result<ReleaseEdit> {
+    Ok(ReleaseEdit {
+        name: FieldChange::of_text(name),
+        target: date_change("target", target)?,
+    })
+}
 
 /// The release commands.
 #[derive(Debug, Subcommand)]
@@ -266,14 +277,8 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 return Ok(());
             }
             let released_at = released_at.as_deref().map(released_time).transpose()?;
-            let added = add_release(
-                folder.project()?,
-                &release_id,
-                name.as_deref(),
-                target.as_deref(),
-                &pr,
-                released_at,
-            )?;
+            let edit = release_edit(name, target.as_deref())?;
+            let added = add_release(folder.project()?, &release_id, &edit, &pr, released_at)?;
             if ctx.json {
                 print_json(&json!({"release": added.release, "tasks": added.tasks}));
                 return Ok(());
@@ -303,14 +308,11 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             planned,
             force,
         } => {
-            let mark = match (&released, planned) {
-                (Some(date), _) => Some(Mark::Released(
-                    Some(date.as_str()).filter(|d| !d.is_empty()),
-                )),
-                (None, true) => Some(Mark::Planned),
-                (None, false) => None,
-            };
-            if force && !matches!(mark, Some(Mark::Released(_))) {
+            // Released on the day given, else today
+            let released_on = released
+                .as_deref()
+                .map(|day| Some(day).filter(|d| !d.is_empty()));
+            if force && released_on.is_none() {
                 return Err(atm_common::Error::Invalid(
                     "--force goes with --released".into(),
                 ));
@@ -323,21 +325,26 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 if let Some(target) = &target {
                     parts.push(format!("--target {target}"));
                 }
-                match &mark {
-                    Some(Mark::Released(date)) => {
-                        parts.push(format!("--released {}", date.unwrap_or("(today)")));
-                    }
-                    Some(Mark::Planned) => parts.push("--planned".into()),
+                match released_on {
+                    Some(day) => parts.push(format!("--released {}", day.unwrap_or("(today)"))),
+                    None if planned => parts.push("--planned".into()),
                     None => {}
                 }
                 println!("[dry-run] would edit release {}", parts.join(" "));
                 return Ok(());
             }
-            let project = folder.project()?;
+            let mark = match released_on {
+                Some(day) => Some(Mark::Released(
+                    day.map(|day| date_option("released", day)).transpose()?,
+                )),
+                None if planned => Some(Mark::Planned),
+                None => None,
+            };
             let fields = name.is_some() || target.is_some() || mark.is_none();
+            let edit = release_edit(name, target.as_deref())?;
+            let project = folder.project()?;
             let (edited, changed) = if fields {
-                let (release, changed) =
-                    edit_release(project, &release_id, name.as_deref(), target.as_deref())?;
+                let (release, changed) = edit_release(project, &release_id, &edit)?;
                 (Some(release), changed)
             } else {
                 (None, Vec::new())
@@ -357,7 +364,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                     Some(m) => print_json(
                         &json!({"release": release, "open": m.open, "unmerged": m.unmerged}),
                     ),
-                    None => print_json(&release.to_value()),
+                    None => print_json(&release),
                 }
                 return Ok(());
             }
@@ -426,7 +433,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             }
             let release = archive_release(folder.project()?, &release_id)?;
             if ctx.json {
-                print_json(&release.to_value());
+                print_json(&release);
             } else {
                 println!("Archived the release “{}”.", release.id());
             }

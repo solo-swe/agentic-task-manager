@@ -7,7 +7,7 @@ use super::{ListField, Task, TextField};
 use crate::{Instant, SprintId};
 
 fn task(value: Value) -> Task {
-    Task::from_value(value).unwrap()
+    serde_json::from_value(value).unwrap()
 }
 
 fn stored(task: &Task) -> String {
@@ -16,9 +16,15 @@ fn stored(task: &Task) -> String {
 
 #[test]
 fn only_an_object_is_a_task() {
-    assert_eq!(Task::from_value(json!({})), Some(Task::new()));
+    assert_eq!(
+        serde_json::from_value::<Task>(json!({})).ok(),
+        Some(Task::new())
+    );
     for not_a_task in [json!(null), json!("T-1"), json!(7), json!([{"id": "T-1"}])] {
-        assert_eq!(Task::from_value(not_a_task.clone()), None, "{not_a_task}");
+        assert!(
+            serde_json::from_value::<Task>(not_a_task.clone()).is_err(),
+            "{not_a_task}"
+        );
     }
 }
 
@@ -28,9 +34,8 @@ fn a_task_stored_again_is_unchanged_in_its_order_and_its_unknown_fields() {
     let read: Task = serde_json::from_str(stored).unwrap();
     assert_eq!(serde_json::to_string(&read).unwrap(), stored);
     let value: Value = serde_json::from_str(stored).unwrap();
-    assert_eq!(read.to_value(), value);
-    assert_eq!(Value::from(read.clone()), value);
-    assert_eq!(serde_json::to_string(&read.into_value()).unwrap(), stored);
+    assert_eq!(json!(read), value);
+    assert_eq!(serde_json::to_string(&json!(read)).unwrap(), stored);
 }
 
 /// Every field atm knows, in an order of its own, with an entry of each history: written back byte for byte

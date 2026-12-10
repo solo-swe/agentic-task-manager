@@ -6,7 +6,16 @@ use super::*;
 use crate::runtime::MemoryRuntime;
 
 fn task(v: Value) -> Task {
-    Task::from_value(v).expect("a task")
+    serde_json::from_value(v).expect("a task")
+}
+
+/// A sprint's fields, none changed.
+fn kept() -> SprintEdit {
+    SprintEdit::default()
+}
+
+fn date(text: &str) -> Date {
+    Date::parse(text).unwrap()
 }
 
 fn list(tasks: Value) -> Vec<Task> {
@@ -59,7 +68,7 @@ fn refused<T: std::fmt::Debug>(
 #[test]
 fn a_new_sprint_without_a_name_gets_one_no_sprint_has() {
     let mut p = project(json!([]), json!({"sprints": [{"id": "A"}]}));
-    let added = add_sprint(&mut p, Some("  "), None, None, None, None).unwrap();
+    let added = add_sprint(&mut p, Some("  "), &kept(), None).unwrap();
     let name = added.id().as_str();
     assert!(!name.is_empty() && name != "A", "{name}");
 }
@@ -68,47 +77,25 @@ fn a_new_sprint_without_a_name_gets_one_no_sprint_has() {
 fn a_new_sprints_name_is_unique_and_at_most_the_limit() {
     let mut p = project(json!([]), json!({"sprints": [{"id": "A"}]}));
     assert_eq!(
-        refused(&mut p, |p| add_sprint(p, Some("a"), None, None, None, None)),
+        refused(&mut p, |p| add_sprint(p, Some("a"), &kept(), None)),
         "there is already a sprint 'A'"
     );
     let long = "x".repeat(MAX_SPRINT_NAME + 1);
     assert_eq!(
-        refused(&mut p, |p| add_sprint(
-            p,
-            Some(&long),
-            None,
-            None,
-            None,
-            None
-        )),
+        refused(&mut p, |p| add_sprint(p, Some(&long), &kept(), None)),
         "a sprint name is at most 48 characters"
     );
-    add_sprint(
-        &mut p,
-        Some(&"x".repeat(MAX_SPRINT_NAME)),
-        None,
-        None,
-        None,
-        None,
-    )
-    .unwrap();
+    add_sprint(&mut p, Some(&"x".repeat(MAX_SPRINT_NAME)), &kept(), None).unwrap();
 }
 
 #[test]
 fn a_new_sprint_goes_after_the_one_named_else_last() {
     let mut p = project(json!([]), json!({"sprints": [{"id": "A"}, {"id": "B"}]}));
-    add_sprint(&mut p, Some("C"), None, None, None, None).unwrap();
-    add_sprint(&mut p, Some("A2"), None, None, None, Some("a")).unwrap();
+    add_sprint(&mut p, Some("C"), &kept(), None).unwrap();
+    add_sprint(&mut p, Some("A2"), &kept(), Some("a")).unwrap();
     assert_eq!(sprint_ids(&p), ["A", "A2", "B", "C"]);
     assert_eq!(
-        refused(&mut p, |p| add_sprint(
-            p,
-            Some("D"),
-            None,
-            None,
-            None,
-            Some("Z")
-        )),
+        refused(&mut p, |p| add_sprint(p, Some("D"), &kept(), Some("Z"))),
         "no sprint 'Z' to add it after"
     );
 }
@@ -116,19 +103,29 @@ fn a_new_sprint_goes_after_the_one_named_else_last() {
 #[test]
 fn a_sprints_release_must_be_one_the_project_has() {
     let mut p = project(json!([]), json!({"releases": [{"id": "1.0"}]}));
+    let delivering = |id: &str| SprintEdit {
+        release: FieldChange::Set(ReleaseId::parse(id).unwrap()),
+        ..kept()
+    };
     assert_eq!(
         refused(&mut p, |p| add_sprint(
             p,
             Some("A"),
-            None,
-            Some("2.0"),
-            None,
+            &delivering("2.0"),
             None
         )),
         "no release '2.0'; the releases: 1.0"
     );
-    let added = add_sprint(&mut p, Some("A"), None, Some("1.0"), None, None).unwrap();
+    assert_eq!(
+        refused(&mut p, |p| edit_sprint(p, "A", &delivering("2.0"))),
+        "no sprint 'A'; the sprints: none yet: atm sprint add"
+    );
+    let added = add_sprint(&mut p, Some("A"), &delivering("1.0"), None).unwrap();
     assert_eq!(added.release().map(ReleaseId::as_str), Some("1.0"));
+    assert_eq!(
+        refused(&mut p, |p| edit_sprint(p, "A", &delivering("2.0"))),
+        "no release '2.0'; the releases: 1.0"
+    );
 }
 
 #[test]
@@ -137,10 +134,15 @@ fn editing_a_sprint_changes_removes_or_leaves_each_field() {
         json!([]),
         json!({"sprints": [{"id": "A", "goal": "g", "due": "2026-01-01"}]}),
     );
-    let (sprint, changed) = edit_sprint(&mut p, "a", Some("new"), None, Some("")).unwrap();
+    let edit = SprintEdit {
+        goal: FieldChange::Set("new".into()),
+        due: FieldChange::Remove,
+        ..kept()
+    };
+    let (sprint, changed) = edit_sprint(&mut p, "a", &edit).unwrap();
     assert_eq!(changed, ["goal", "due"]);
     assert_eq!(
-        sprint.to_value(),
+        json!(sprint),
         json!({"id": "A", "goal": "new", "state": "planned"}),
         "served with its state said"
     );
@@ -149,17 +151,16 @@ fn editing_a_sprint_changes_removes_or_leaves_each_field() {
         json!({"id": "A", "goal": "new"}),
         "stored as the file had it, but for what changed"
     );
-    let (_, changed) = edit_sprint(&mut p, "A", Some("new"), None, Some("")).unwrap();
+    let (_, changed) = edit_sprint(&mut p, "A", &edit).unwrap();
     assert!(changed.is_empty(), "the same values change nothing");
+    let due = SprintEdit {
+        due: FieldChange::Set(date("2026-02-01")),
+        ..kept()
+    };
+    let (sprint, changed) = edit_sprint(&mut p, "A", &due).unwrap();
     assert_eq!(
-        refused(&mut p, |p| edit_sprint(
-            p,
-            "A",
-            None,
-            None,
-            Some("2026-1-1")
-        )),
-        "--due '2026-1-1': use a date, YYYY-MM-DD"
+        (changed, sprint.due().map(Date::as_str)),
+        (vec!["due".to_string()], Some("2026-02-01"))
     );
 }
 
@@ -167,7 +168,7 @@ fn editing_a_sprint_changes_removes_or_leaves_each_field() {
 fn an_unknown_sprint_is_refused_with_the_sprints_named() {
     let mut empty = project(json!([]), json!({}));
     assert_eq!(
-        refused(&mut empty, |p| edit_sprint(p, "X", None, None, None)),
+        refused(&mut empty, |p| edit_sprint(p, "X", &kept())),
         "no sprint 'X'; the sprints: none yet: atm sprint add"
     );
     let mut p = project(json!([]), json!({"sprints": [{"id": "A"}, {"id": "B"}]}));
@@ -650,21 +651,17 @@ fn the_backlog_lists_its_finished_tasks_only_when_asked() {
 #[test]
 fn a_sprint_is_added_started_and_listed_with_its_counts() {
     let mut p = project(json!([{"id": "T-1", "status": "todo"}]), json!({}));
-    let added = add_sprint(
-        &mut p,
-        Some(" One "),
-        Some("goal"),
-        None,
-        Some("2026-06-01"),
-        None,
-    )
-    .unwrap();
+    let edit = SprintEdit {
+        goal: FieldChange::Set("goal".into()),
+        due: FieldChange::Set(date("2026-06-01")),
+        ..kept()
+    };
+    let added = add_sprint(&mut p, Some(" One "), &edit, None).unwrap();
     assert_eq!(
-        added.to_value(),
+        json!(added),
         json!({"id": "One", "state": "planned", "goal": "goal", "due": "2026-06-01"})
     );
-    assert!(add_sprint(&mut p, Some("one"), None, None, None, None).is_err());
-    assert!(add_sprint(&mut p, Some("Two"), None, None, Some("June"), None).is_err());
+    assert!(add_sprint(&mut p, Some("one"), &kept(), None).is_err());
     move_tasks(&mut p, &["T-1".into()], "One").unwrap();
     let started = start_sprint(&mut p, "one").unwrap();
     assert_eq!(started.state(), SprintState::Active);

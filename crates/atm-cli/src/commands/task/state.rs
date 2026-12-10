@@ -1,11 +1,11 @@
 //! `atm task state <id> <state>`: a task to another state (the Python atm's `task_state` and `run_status`). The state
 //! names the target; the command that gets there is the one for the kind the task is in (back to to do differs by it).
 
-use atm_common::{Error, Result};
+use atm_common::{Claim, Error, Result, Task};
 use atm_lib::changes::{StatusChange, change_task_status, todo_command};
 use atm_lib::state::{Command, Options};
 use clap::Args;
-use serde_json::json;
+use serde::Serialize;
 
 use super::render_task;
 use crate::commands::{Context, WorkingFolder, print_json};
@@ -199,22 +199,41 @@ fn report_expired(expired: &[atm_common::Claim]) {
     }
 }
 
+/// A status change as `--json` prints it: the task, then its claim and what the change found (the tasks a finished
+/// one freed, a suggestion to archive, what to do about a task reopened in a closed sprint).
+#[derive(Serialize)]
+struct StatusChangeOutput<'a> {
+    #[serde(flatten)]
+    task: &'a Task,
+    claim: Option<&'a Claim>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unblocked: Option<&'a [String]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    suggest: Option<ArchiveSuggestion<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hint: Option<&'a str>,
+}
+
+/// The suggestion to archive a status change makes, at most once a day per clone.
+#[derive(Serialize)]
+struct ArchiveSuggestion<'a> {
+    archive: &'a atm_common::archive::ArchiveHint,
+}
+
 /// Print what a status change did, as the Python atm's `run_status` prints it.
 pub fn report(command: Command, result: &StatusChange, ctx: Context, folder: &mut WorkingFolder) {
     report_expired(&result.expired);
     if ctx.json {
-        let mut out = result.task.to_value();
-        out["claim"] = json!(result.claim);
-        if command == Command::Done {
-            out["unblocked"] = json!(result.unblocked);
-        }
-        if let Some(hint) = &result.hint {
-            out["suggest"] = json!({"archive": hint});
-        }
-        if let Some(stranded) = &result.stranded {
-            out["hint"] = json!(stranded);
-        }
-        print_json(&out);
+        print_json(&StatusChangeOutput {
+            task: &result.task,
+            claim: result.claim.as_ref(),
+            unblocked: (command == Command::Done).then_some(result.unblocked.as_slice()),
+            suggest: result
+                .hint
+                .as_ref()
+                .map(|archive| ArchiveSuggestion { archive }),
+            hint: result.stranded.as_deref(),
+        });
         return;
     }
     folder.say(&format!(

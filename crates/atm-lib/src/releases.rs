@@ -4,14 +4,12 @@
 
 use atm_common::py::repr_str;
 use atm_common::task::{Note, NoteKind};
-use atm_common::vocabulary::is_date;
 use atm_common::{
-    Error, Instant, Kind, KindCounts, Release, ReleaseField, ReleaseId, ReleaseState, Result,
-    Sprint, SprintField, Task, Vocabulary,
+    Date, Error, FieldChange, Instant, Kind, KindCounts, Release, ReleaseId, ReleaseState, Result,
+    Sprint, Task, Vocabulary,
 };
 use atm_db::working::ChangeData;
 use serde::Serialize;
-use serde_json::json;
 
 use crate::project::Project;
 
@@ -131,34 +129,32 @@ pub fn list_releases(
     ))
 }
 
-/// `name` and `target` on a release (`None` leaves one as it is); an empty value removes the field. Returns the names
-/// changed.
-fn release_fields(
-    release: &mut Release,
-    name: Option<&str>,
-    target: Option<&str>,
-) -> Result<Vec<String>> {
-    if let Some(target) = target.filter(|t| !t.is_empty())
-        && !is_date(&json!(target))
-    {
-        return Err(invalid(format!(
-            "--target {}: use a date, YYYY-MM-DD",
-            repr_str(target)
-        )));
+/// What a person changes on a release, beside its ID: each field kept, set or removed (`atm release add` and `edit`'s
+/// options).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReleaseEdit {
+    /// What people call it.
+    pub name: FieldChange<String>,
+    /// The day it is planned for.
+    pub target: FieldChange<Date>,
+}
+
+impl ReleaseEdit {
+    /// The edit made on `release`. Returns the names of the fields changed, in the task file's words.
+    fn apply(self, release: &mut Release) -> Vec<String> {
+        let changes = [
+            ("name", self.name.apply(|name| release.set_name(name))),
+            (
+                "target",
+                self.target.apply(|target| release.set_target(target)),
+            ),
+        ];
+        changes
+            .into_iter()
+            .filter(|(_, changed)| *changed)
+            .map(|(name, _)| name.to_string())
+            .collect()
     }
-    let mut changed = Vec::new();
-    for (field, value) in [(ReleaseField::Name, name), (ReleaseField::Target, target)] {
-        let Some(value) = value else { continue };
-        let did = if value.is_empty() {
-            release.unset(field)
-        } else {
-            release.set(field, value)
-        };
-        if did {
-            changed.push(field.name().to_string());
-        }
-    }
-    Ok(changed)
 }
 
 /// The place among the project's releases of the release `id`, or an error naming the releases.
@@ -211,16 +207,15 @@ fn take_pr_tasks(
     own
 }
 
-/// `atm release add`: a planned release; with `prs` (pull request numbers) every task of those PRs, in both files, goes
-/// into it; with `released_at` it shipped already.
+/// `atm release add`: a planned release, with its name and target (`edit`); with `prs` (pull request numbers) every
+/// task of those PRs, in both files, goes into it; with `released_at` it shipped already.
 ///
 /// # Errors
-/// A malformed ID or PR number, a release already there, a PR with no tasks, a bad target date.
+/// A malformed ID or PR number, a release already there, a PR with no tasks.
 pub fn add_release(
     project: &mut Project,
     id: &str,
-    name: Option<&str>,
-    target: Option<&str>,
+    edit: &ReleaseEdit,
     prs: &[i64],
     released_at: Option<Instant>,
 ) -> Result<AddedRelease> {
@@ -237,7 +232,7 @@ pub fn add_release(
             )));
         }
         let mut release = Release::planned(new_id.clone());
-        release_fields(&mut release, name, target)?;
+        edit.clone().apply(&mut release);
         let mut given = Vec::new();
         // A release recovered from pull requests (SR-8.2): their tasks, in both files, go into it; the release records
         // the last PR given (the one that shipped it)
@@ -269,22 +264,21 @@ pub fn add_release(
     })
 }
 
-/// `atm release edit`: a release's name or target (`None` leaves it, an empty value removes it). Returns the release
-/// and the fields changed.
+/// `atm release edit`: a release's name or target, each kept, set or removed (`edit`). Returns the release and the
+/// fields changed.
 ///
 /// # Errors
-/// An unknown release, a bad target date.
+/// An unknown release.
 pub fn edit_release(
     project: &mut Project,
     id: &str,
-    name: Option<&str>,
-    target: Option<&str>,
+    edit: &ReleaseEdit,
 ) -> Result<(Release, Vec<String>)> {
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let at = release_place(&vocab, id)?;
         let mut releases = vocab.releases.clone();
-        let changed = release_fields(&mut releases[at], name, target)?;
+        let changed = edit.clone().apply(&mut releases[at]);
         if !changed.is_empty() {
             store_releases(work, &releases)?;
         }
@@ -305,9 +299,9 @@ pub struct MarkedRelease {
 
 /// How marking a release by hand changes it (T-527).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Mark<'a> {
-    /// Released on this date (YYYY-MM-DD), or now.
-    Released(Option<&'a str>),
+pub enum Mark {
+    /// Released on this day, or now.
+    Released(Option<Date>),
     /// Planned again: its release date goes.
     Planned,
 }
@@ -317,7 +311,7 @@ pub enum Mark<'a> {
 /// still open refuse the mark unless `force`; those done but not merged are only reported.
 ///
 /// # Errors
-/// An unknown release, a date that isn't YYYY-MM-DD, open tasks without `force`.
+/// An unknown release, a day that is no time (month 13), open tasks without `force`.
 pub fn mark_release(
     project: &mut Project,
     id: &str,
@@ -326,17 +320,14 @@ pub fn mark_release(
 ) -> Result<MarkedRelease> {
     // Released on the date given (its midnight, UTC), else now
     let when = match mark {
-        Mark::Released(Some(date)) => Some(
-            Some(date)
-                .filter(|d| is_date(&json!(d)))
-                .and_then(|d| Instant::parse(&format!("{d}T00:00:00Z")))
-                .ok_or_else(|| {
-                    invalid(format!(
-                        "--released {}: use a date, YYYY-MM-DD",
-                        repr_str(date)
-                    ))
-                })?,
-        ),
+        Mark::Released(Some(date)) => {
+            Some(Instant::parse(&format!("{date}T00:00:00Z")).ok_or_else(|| {
+                invalid(format!(
+                    "--released {}: use a date, YYYY-MM-DD",
+                    repr_str(date.as_str())
+                ))
+            })?)
+        }
         Mark::Released(None) => Some(project.now()),
         Mark::Planned => None,
     };
@@ -416,16 +407,16 @@ fn rename_tasks_release(list: &mut [Task], from: &ReleaseId, to: &ReleaseId) -> 
 }
 
 /// The sprints delivering to `from` deliver to `to`; how many.
-fn rename_sprints_release(sprints: &mut [Sprint], from: &str, to: &ReleaseId) -> Result<usize> {
+fn rename_sprints_release(sprints: &mut [Sprint], from: &str, to: &ReleaseId) -> usize {
     let mut n = 0;
     for sprint in sprints
         .iter_mut()
         .filter(|s| s.release().is_some_and(|r| r == from))
     {
-        sprint.set(SprintField::Release, to.as_str())?;
+        sprint.set_release(Some(to.clone()));
         n += 1;
     }
-    Ok(n)
+    n
 }
 
 /// `atm release rename` (T-497): a release's ID; the tasks (in tasks.json and the archive) and the sprints that name it
@@ -453,7 +444,7 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
         let (tasks, archived) =
             crate::lookup::in_both(work, |list| rename_tasks_release(list, &old_id, &new_id))?;
         let mut delivering = vocab.sprints.clone();
-        let sprints = rename_sprints_release(&mut delivering, id, &new_id)?;
+        let sprints = rename_sprints_release(&mut delivering, id, &new_id);
         if sprints > 0 {
             work.record.set_sprints(&delivering);
         }

@@ -1,14 +1,13 @@
 //! A project as a workspace lists it (ADR-003 §1; `workspaces/<id>.json`): the folder it is in, the ID and name the
 //! workspace knows it by, and when it was added and last seen. A [`ProjectEntry`] is an entry with a folder (one
-//! without is no project, and a workspace's file with one is damaged); read leniently ([`crate::stored`]), it is
+//! without is no project, and a workspace's file with one is damaged); read leniently ([`crate::json_record`]), it is
 //! written back as the file had it, what this atm doesn't know of it kept.
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
-use crate::stored::{StoredLayout, lenient, stored_record};
+use crate::json_record::{Layout, json_record, lenient};
 use crate::{Instant, ProjectAddress, ProjectId};
 
 /// One project of a workspace's list.
@@ -42,18 +41,13 @@ pub struct ProjectEntry {
     )]
     seen_at: Option<Instant>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_record!(ProjectEntry, Serialize);
+// An entry is an object with a `path` that is a text: anything else is refused
+json_record!(ProjectEntry, Serialize);
 
 impl ProjectEntry {
-    /// The entry a stored value is: an object with a `path` that is a text. None for anything else.
-    #[must_use]
-    pub fn from_value(value: Value) -> Option<Self> {
-        serde_json::from_value(value).ok()
-    }
-
     /// A project listed now (`at`): the one in the folder `path`, known by `id` and called `name`.
     #[must_use]
     pub fn new(id: &ProjectId, name: &str, path: &str, at: Instant) -> Self {
@@ -63,7 +57,7 @@ impl ProjectEntry {
             path: path.to_string(),
             added_at: Some(at),
             seen_at: Some(at),
-            layout: StoredLayout::default(),
+            layout: Layout::default(),
         }
     }
 
@@ -118,12 +112,6 @@ impl ProjectEntry {
         self.id = Some(id.clone());
         self.name = Some(name.to_string());
         self.seen_at = Some(at);
-    }
-
-    /// The entry as the workspace's file has it.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        Value::Object(self.to_stored())
     }
 }
 

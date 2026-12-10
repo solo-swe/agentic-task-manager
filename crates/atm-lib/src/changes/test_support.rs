@@ -26,7 +26,7 @@ fn tasks_of(tasks: &Value) -> Vec<Task> {
         .as_array()
         .expect("a list of tasks")
         .iter()
-        .map(|t| Task::from_value(t.clone()).expect("a task"))
+        .map(|t| serde_json::from_value::<Task>(t.clone()).expect("a task"))
         .collect()
 }
 
@@ -86,9 +86,7 @@ pub(super) fn held(task_id: &str, agent: &str, branch: &str, until: i64) -> Valu
 
 /// One of the clone's records (`claims`, `completed`, `waiting`, `resolved`, `hints`) as the project's store has it
 pub(super) fn records(p: &Project, section: &str) -> Map<String, Value> {
-    p.store()
-        .read_coordination()
-        .to_map()
+    json!(p.store().read_coordination())
         .get(section)
         .and_then(Value::as_object)
         .cloned()
@@ -100,5 +98,5 @@ pub(super) fn field(p: &Project, id: &str, key: &str) -> Value {
     p.store()
         .get_task(id)
         .unwrap()
-        .map_or(Value::Null, |t| t.to_value()[key].clone())
+        .map_or(Value::Null, |t| json!(t)[key].clone())
 }

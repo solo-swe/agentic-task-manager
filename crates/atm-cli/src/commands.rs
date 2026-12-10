@@ -23,7 +23,6 @@ pub mod vcs;
 pub mod workspace;
 
 use atm_common::py::to_json;
-use serde_json::Value;
 
 /// What every command gets: how to print its result, and whether to only say what it would do.
 #[derive(Debug, Clone, Copy)]
@@ -230,9 +229,33 @@ impl<'a> WorkingFolder<'a> {
     }
 }
 
+/// The date the option `--<flag>` gives (`YYYY-MM-DD`).
+///
+/// # Errors
+/// `Invalid`, naming the option, when it isn't one.
+pub fn date_option(flag: &str, text: &str) -> atm_common::Result<atm_common::Date> {
+    atm_common::Date::parse(text).ok_or_else(|| {
+        atm_common::Error::Invalid(format!(
+            "--{flag} {}: use a date, YYYY-MM-DD",
+            atm_common::py::repr_str(text)
+        ))
+    })
+}
+
+/// What an option `--<flag>` of a date asks of a field: none keeps it, an empty one removes it, a date sets it.
+///
+/// # Errors
+/// `Invalid`, naming the option, when it is neither empty nor a date.
+pub fn date_change(
+    flag: &str,
+    given: Option<&str>,
+) -> atm_common::Result<atm_common::FieldChange<atm_common::Date>> {
+    atm_common::FieldChange::of_option(given, |text| date_option(flag, text))
+}
+
 /// Print a JSON result, as atm prints JSON: exactly (not through the crate's `println!`, which drops control
 /// characters; JSON escapes those it must, and a program reads it, not a terminal).
-pub fn print_json(value: &Value) {
+pub fn print_json<T: serde::Serialize + ?Sized>(value: &T) {
     crate::output::out(&(to_json(value) + "\n"));
 }
 

@@ -138,10 +138,12 @@ pub fn add_project_in(
 ) -> Result<Value, AppError> {
     let id = workspace_id(id)?;
     Ok(match from {
-        ProjectSource::Known { workspace, project } => workspaces
-            .add_known_project(&id, &workspace_id(workspace)?, &project_id(project)?)?
-            .to_value(),
-        ProjectSource::Folder { path } => workspaces.add_folder(&id, Path::new(path))?.to_value(),
+        ProjectSource::Known { workspace, project } => json!(workspaces.add_known_project(
+            &id,
+            &workspace_id(workspace)?,
+            &project_id(project)?
+        )?),
+        ProjectSource::Folder { path } => json!(workspaces.add_folder(&id, Path::new(path))?),
     })
 }
 
@@ -151,9 +153,9 @@ pub fn add_project_in(
 /// # Errors
 /// As [`add_project_in`] for a folder, and what setting it up refuses.
 pub fn set_up_project_in(workspaces: &Workspaces, id: &str, path: &str) -> Result<Value, AppError> {
-    Ok(workspaces
-        .set_up_folder(&workspace_id(id)?, Path::new(path))?
-        .to_value())
+    Ok(json!(
+        workspaces.set_up_folder(&workspace_id(id)?, Path::new(path))?
+    ))
 }
 
 /// Remove project `project` (its ID) from workspace `id` only; its folder and tasks stay: `{removed, damaged}`.
@@ -165,9 +167,10 @@ pub fn remove_project_in(
     id: &str,
     project: &str,
 ) -> Result<Value, AppError> {
-    Ok(workspaces
-        .remove_listed_project(&workspace_id(id)?, &project_id(project)?)?
-        .to_value())
+    Ok(json!(workspaces.remove_listed_project(
+        &workspace_id(id)?,
+        &project_id(project)?
+    )?))
 }
 
 /// Remove from workspace `id` the projects whose folder is gone (`atm workspace prune`): `{removed, damaged}`.
@@ -175,7 +178,7 @@ pub fn remove_project_in(
 /// # Errors
 /// No such workspace, the state folder's lock or the file.
 pub fn prune_in(workspaces: &Workspaces, id: &str) -> Result<Value, AppError> {
-    Ok(workspace(workspaces, id)?.prune()?.to_value())
+    Ok(json!(workspace(workspaces, id)?.prune()?))
 }
 
 /// A change made: the menus list the workspaces and the shown one's projects (ATM-846), so they are made again.

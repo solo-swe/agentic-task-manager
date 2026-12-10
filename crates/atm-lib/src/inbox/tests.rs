@@ -18,7 +18,7 @@ fn the_tests_now_is_the_one_written() {
 }
 
 fn task(v: Value) -> Task {
-    Task::from_value(v).expect("a task is an object")
+    serde_json::from_value(v).expect("a task is an object")
 }
 
 /// A project of two tasks, its inbox `inbox` (and archive), worked on by `actor`
@@ -41,11 +41,11 @@ fn project_with(inbox: Value, archive: Value, actor: &str) -> Project {
 
 /// The inbox a stored value is
 fn read(stored: Value) -> Inbox {
-    Inbox::from_value(stored).expect("an inbox")
+    Inbox::read(stored).expect("an inbox")
 }
 
 fn empty_inbox() -> Value {
-    Inbox::empty().to_value()
+    json!(Inbox::empty())
 }
 
 fn empty(actor: &str) -> Project {
@@ -84,31 +84,31 @@ fn ids(listed: &InboxPage) -> Vec<String> {
 // Each move and read as it is served: these tests check what the front ends are given
 
 fn add(project: &mut Project, text: &str, from: Option<&str>) -> Result<Value> {
-    super::add(project, text, from).map(|item| item.to_value())
+    super::add(project, text, from).map(|item| json!(item))
 }
 
 fn edit(project: &mut Project, id: &str, text: &str) -> Result<Value> {
-    super::edit(project, id, text).map(|item| item.to_value())
+    super::edit(project, id, text).map(|item| json!(item))
 }
 
 fn discard(project: &mut Project, id: &str, reason: &str) -> Result<Value> {
-    super::discard(project, id, reason).map(|item| item.to_value())
+    super::discard(project, id, reason).map(|item| json!(item))
 }
 
 fn restore(project: &mut Project, id: &str) -> Result<Value> {
-    super::restore(project, id).map(|item| item.to_value())
+    super::restore(project, id).map(|item| json!(item))
 }
 
 fn inject(project: &mut Project, id: &str, tasks: &[String], note: Option<&str>) -> Result<Value> {
-    super::inject(project, id, tasks, note).map(|item| item.to_value())
+    super::inject(project, id, tasks, note).map(|item| json!(item))
 }
 
 fn decide(project: &mut Project, id: &str, decision: &ItemDecision) -> Result<Value> {
-    super::decide(project, id, decision).map(|item| item.to_value())
+    super::decide(project, id, decision).map(|item| json!(item))
 }
 
 fn show(project: &Project, id: &str) -> Result<Value> {
-    super::show(project, id).map(|item| item.to_value())
+    super::show(project, id).map(|item| json!(item))
 }
 
 fn asked_in(name: &str, there: (&str, &str), there_key: Option<&str>, inbox: &Inbox) -> Vec<Value> {
@@ -132,7 +132,7 @@ fn a_person_adds_an_item_numbered_after_the_last_open_with_who_and_when() {
     assert_eq!(add(&mut p, "Another", None).unwrap()["id"], "IN-2");
     // Its own project's: no origin
     assert!(first.get("from_project").is_none());
-    let stored = p.store().inbox(false).unwrap().to_value();
+    let stored = json!(p.store().inbox(false).unwrap());
     assert_eq!(stored["next"], 3);
     assert_eq!(stored["version"], 1);
 }
@@ -159,7 +159,7 @@ fn items_are_named_with_the_projects_key_and_found_by_either_name() {
         (&json!("IN-1"), &json!("ATM-IN-1"))
     );
     assert!(
-        p.store().inbox(false).unwrap().to_value()["items"][0]
+        json!(p.store().inbox(false).unwrap())["items"][0]
             .get("key")
             .is_none()
     );
@@ -210,7 +210,7 @@ fn an_agent_can_t_add_to_the_inbox() {
     assert!(matches!(error, Error::Refused(_)), "{error}");
     assert!(error.to_string().contains(AGENT));
     assert_eq!(
-        p.store().inbox(false).unwrap().to_value()["items"],
+        json!(p.store().inbox(false).unwrap())["items"],
         json!([]),
         "nothing added"
     );
@@ -229,8 +229,13 @@ fn an_agent_of_another_project_adds_an_item_with_its_origin() {
     assert_eq!(item["text"], "A finding in your API\nDetails.");
     // Kept as given out, but for its name, which is derived (ATM-831)
     let stored = p.store().inbox(false).unwrap();
-    assert!(stored.to_value()["items"][0].get("key").is_none());
-    assert_eq!(stored.items()[0].named(None), item);
+    assert!(json!(stored)["items"][0].get("key").is_none());
+    let mut named = json!(stored.items()[0]);
+    named["key"] = json!(atm_common::inbox::item_key(
+        None,
+        stored.items()[0].number()
+    ));
+    assert_eq!(named, item);
     // A person of another project too, recorded the same way
     let mut q = empty(PERSON);
     let by_person = add(&mut q, "Seen from elsewhere", Some("LFB")).unwrap();
@@ -244,7 +249,7 @@ fn an_agent_of_another_project_adds_an_item_with_its_origin() {
         Err(Error::Invalid(_))
     ));
     assert_eq!(
-        p.store().inbox(false).unwrap().to_value()["items"]
+        json!(p.store().inbox(false).unwrap())["items"]
             .as_array()
             .unwrap()
             .len(),
@@ -480,7 +485,7 @@ fn an_injection_links_the_item_and_its_tasks_both_ways_and_is_final() {
     assert_eq!(injected["decided_by"], AGENT);
     for id in ["T-1", "T-2"] {
         assert_eq!(
-            p.store().get_task(id).unwrap().unwrap().to_value()["from"],
+            json!(p.store().get_task(id).unwrap().unwrap())["from"],
             json!(["IN-1"]),
             "{id}"
         );
@@ -513,7 +518,7 @@ fn a_task_made_from_two_items_names_both() {
     inject(&mut p, "IN-1", &["T-1".into()], None).unwrap();
     inject(&mut p, "IN-2", &["T-1".into()], None).unwrap();
     assert_eq!(
-        p.store().get_task("T-1").unwrap().unwrap().to_value()["from"],
+        json!(p.store().get_task("T-1").unwrap().unwrap())["from"],
         json!(["IN-1", "IN-2"])
     );
 }
@@ -538,11 +543,7 @@ fn an_injection_names_working_tasks_that_exist_and_at_least_one() {
     // Nothing changed by the refusals
     assert_eq!(show(&p, "IN-1").unwrap()["state"], "created");
     assert!(
-        p.store()
-            .get_task("T-1")
-            .unwrap()
-            .unwrap()
-            .to_value()
+        json!(p.store().get_task("T-1").unwrap().unwrap())
             .get("from")
             .is_none()
     );
@@ -639,7 +640,7 @@ fn an_injected_item_is_read_with_what_its_tasks_are_now() {
     );
     // The listing's answer has them too; an item of no tasks none
     let all = list(&p, Listing::All, false).unwrap();
-    assert_eq!(all.items[1].to_value()["task_states"], shown["task_states"]);
+    assert_eq!(json!(all.items[1])["task_states"], shown["task_states"]);
     assert_eq!(all.items[0].task_states, None);
     assert!(show(&p, "IN-2").unwrap().get("task_states").is_none());
 }
@@ -741,7 +742,7 @@ fn unarchiving_brings_items_back_as_they_were_and_refuses_one_the_archive_doesn_
     assert_eq!(show(&p, "IN-2").unwrap()["state"], "discarded");
     assert_eq!(ids(&list(&p, Listing::All, false).unwrap()), ["IN-2"]);
     // Past IN-3, still in the archive
-    assert_eq!(p.store().inbox(false).unwrap().to_value()["next"], 4);
+    assert_eq!(json!(p.store().inbox(false).unwrap())["next"], 4);
     // The next item is numbered past both
     assert_eq!(add(&mut p, "new", None).unwrap()["id"], "IN-4");
 }
@@ -840,7 +841,7 @@ fn a_thread_note_question_answer_numbered_and_its_open_questions_derived() {
     assert_eq!(shown["waiting_on_requester"], false);
     assert_eq!(shown["replies"][1]["open"], false);
     // Stored without what is derived
-    let stored = requester.store().inbox(false).unwrap().items()[0].to_value();
+    let stored = json!(requester.store().inbox(false).unwrap().items()[0]);
     assert!(stored.get("open_questions").is_none() && stored["replies"][1].get("open").is_none());
     assert_eq!(listed_open(&requester), ["IN-1"]);
 }

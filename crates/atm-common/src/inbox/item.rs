@@ -1,17 +1,13 @@
 //! One item of the inbox (docs/inbox-design.md §2–§3): what someone noted for later, open until it is discarded with a
 //! reason or injected into the tasks made from it, with the thread of replies under it (docs/inbox-replies-design.md).
 //! An [`InboxItem`] is one the inbox checked, so it has an `IN-<n>` ID and a state atm knows; read leniently
-//! ([`crate::stored`]), it is written back as the file had it, what this atm doesn't know of it kept.
+//! ([`crate::json_record`]), it is written back as the file had it, what this atm doesn't know of it kept.
 
-use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use serde_json::{Map, Value, json};
 
-use super::{
-    InboxState, ReplyKind, ThreadReply, item_id, item_key, item_number, reply_id, reply_number,
-};
+use super::{InboxState, ReplyKind, ThreadReply, item_id, item_number, reply_id, reply_number};
 use crate::Instant;
-use crate::stored::{StoredLayout, lenient, lenient_list, stored_record};
+use crate::json_record::{Layout, json_record, lenient, lenient_each, lenient_list};
 
 /// A reply to add to an item's thread: what it is, who wrote it and when, and what it says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,17 +37,10 @@ pub struct InboxReply {
     pub from_project: Option<String>,
 }
 
-impl InboxReply {
-    /// The reply as the file keeps it and atm serves it: `answers` and `from_project` only when it has them.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        Value::Object(ReplyRecord::of(self).to_stored())
-    }
-}
-
+/// The reply as the file keeps it and atm serves it: `answers` and `from_project` only when it has them.
 impl Serialize for InboxReply {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.to_value().serialize(serializer)
+        ReplyRecord::of(self).serialize(serializer)
     }
 }
 
@@ -102,11 +91,14 @@ struct ReplyRecord {
         skip_serializing_if = "Option::is_none"
     )]
     from_project: Option<String>,
+    /// For a question where the item is shown: whether no answer names it yet. Derived, never stored.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    open: Option<bool>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_record!(ReplyRecord, Serialize);
+json_record!(ReplyRecord, Serialize);
 
 impl ReplyRecord {
     fn of(reply: &InboxReply) -> Self {
@@ -118,7 +110,8 @@ impl ReplyRecord {
             body: Some(reply.body.clone()),
             answers: reply.answers.clone(),
             from_project: reply.from_project.clone(),
-            layout: StoredLayout::default(),
+            open: None,
+            layout: Layout::default(),
         }
     }
 
@@ -131,15 +124,26 @@ impl ReplyRecord {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct InboxItem {
-    /// `IN-12`, as the file keeps it (any case).
-    id: String,
+    /// `IN-12`, as the file keeps it (any case); one in every item of a checked inbox ([`super::Inbox::read`]).
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    id: Option<String>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
     text: Option<String>,
-    state: InboxState,
+    /// One in every item of a checked inbox.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    state: Option<InboxState>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -203,28 +207,23 @@ pub struct InboxItem {
     )]
     replies: Option<Vec<ReplyRecord>>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_record!(InboxItem, Serialize);
+// Read from any object: its inbox checks it has an ID and a state
+json_record!(InboxItem, Serialize);
 
 /// A thread as stored: every entry a reply, one that isn't an object one with no fields; none when it isn't a list.
 fn lenient_replies<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Vec<ReplyRecord>>, D::Error> {
-    let Value::Array(entries) = Value::deserialize(deserializer)? else {
-        return Ok(None);
-    };
-    Ok(Some(
+    let no_fields = || serde_json::from_str("{}").expect("a reply has no required field");
+    Ok(lenient_each(deserializer)?.map(|entries| {
         entries
             .into_iter()
-            .map(|entry| match entry {
-                Value::Object(fields) => ReplyRecord::of_stored(fields),
-                _ => ReplyRecord::of_stored(Map::new()),
-            })
-            .collect::<serde_json::Result<_>>()
-            .map_err(D::Error::custom)?,
-    ))
+            .map(|entry| entry.unwrap_or_else(no_fields))
+            .collect()
+    }))
 }
 
 impl InboxItem {
@@ -233,9 +232,9 @@ impl InboxItem {
     #[must_use]
     pub fn new(number: u64, text: &str, by: &str, at: Instant, from: Option<&str>) -> Self {
         Self {
-            id: item_id(number),
+            id: Some(item_id(number)),
             text: Some(text.to_string()),
-            state: InboxState::Created,
+            state: Some(InboxState::Created),
             created_at: Some(at),
             created_by: Some(by.to_string()),
             updated_at: Some(at),
@@ -246,26 +245,36 @@ impl InboxItem {
             decided_at: None,
             decided_by: None,
             replies: None,
-            layout: StoredLayout::default(),
+            layout: Layout::default(),
         }
     }
 
     /// Its ID in its project, as the file keeps it: `IN-12`.
     #[must_use]
     pub fn id(&self) -> &str {
-        &self.id
+        self.id.as_deref().unwrap_or_default()
+    }
+
+    /// Its ID, none when the file gives none that is a text: what the inbox's check reads.
+    pub(super) fn given_id(&self) -> Option<&str> {
+        self.id.as_deref()
+    }
+
+    /// Its state, none when the file gives none atm knows: what the inbox's check reads.
+    pub(super) fn given_state(&self) -> Option<InboxState> {
+        self.state
     }
 
     /// The number its ID names.
     #[must_use]
     pub fn number(&self) -> u64 {
-        item_number(&self.id).unwrap_or(0)
+        item_number(self.id()).unwrap_or(0)
     }
 
     /// Where it is: open, discarded or injected.
     #[must_use]
     pub fn state(&self) -> InboxState {
-        self.state
+        self.state.unwrap_or(InboxState::Created)
     }
 
     /// What was noted.
@@ -388,7 +397,7 @@ impl InboxItem {
 
     /// It is discarded: not to be done, for `reason`, as `by` decided at `at`.
     pub fn discard(&mut self, reason: &str, by: &str, at: Instant) {
-        self.state = InboxState::Discarded;
+        self.state = Some(InboxState::Discarded);
         self.reason = Some(reason.to_string());
         self.decided_at = Some(at);
         self.decided_by = Some(by.to_string());
@@ -401,14 +410,14 @@ impl InboxItem {
         for gone in ["reason", "decided_at", "decided_by"] {
             self.layout.forget(gone);
         }
-        self.state = InboxState::Created;
+        self.state = Some(InboxState::Created);
         self.updated_at = Some(at);
         self.updated_by = Some(by.to_string());
     }
 
     /// It became the tasks `keys`, as `by` recorded at `at`: injected, for good.
     pub fn inject(&mut self, keys: &[String], by: &str, at: Instant) {
-        self.state = InboxState::Injected;
+        self.state = Some(InboxState::Injected);
         self.tasks = Some(keys.to_vec());
         self.decided_at = Some(at);
         self.decided_by = Some(by.to_string());
@@ -440,57 +449,17 @@ impl InboxItem {
         added
     }
 
-    /// The item as the file has it.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        Value::Object(self.to_stored())
-    }
-
-    /// The item as a command that changed it gives it out: as the file has it, with its name with its project's key
-    /// (`key`, `ATM-IN-15`, ATM-831), which is derived and never stored.
-    #[must_use]
-    pub fn named(&self, project_key: Option<&str>) -> Value {
-        Value::Object(self.named_fields(project_key))
-    }
-
-    fn named_fields(&self, project_key: Option<&str>) -> Map<String, Value> {
-        let mut named = self.to_stored();
-        named.insert("key".into(), json!(item_key(project_key, self.number())));
-        named
-    }
-
-    /// The item for where atm lists and shows it, none of it stored: named ([`InboxItem::named`]), with what each
-    /// task it became is now when the caller read that (`task_states`, ATM-773), and where its thread stands
-    /// (ATM-810): each question's `open`, the item's `open_questions` and `waiting_on_requester`.
-    #[must_use]
-    pub fn served(&self, project_key: Option<&str>, task_states: Option<Vec<Value>>) -> Value {
-        let mut served = self.named_fields(project_key);
-        if let Some(states) = task_states {
-            served.insert("task_states".into(), Value::Array(states));
-        }
+    /// The item as it is shown: as the file has it, each question of its thread saying whether it is `open`.
+    pub(super) fn with_open_questions(&self) -> Self {
         let open = self.open_questions();
-        if let Some(replies) = served.get_mut("replies")
-            && self.replies.is_some()
-        {
-            *replies = self
-                .replies()
-                .iter()
-                .map(|reply| {
-                    let mut shown = reply.to_stored();
-                    if reply.is(ReplyKind::Question) {
-                        let id = reply.id.as_deref().unwrap_or_default();
-                        shown.insert("open".into(), json!(open.iter().any(|o| o == id)));
-                    }
-                    Value::Object(shown)
-                })
-                .collect();
+        let mut shown = self.clone();
+        for reply in shown.replies.iter_mut().flatten() {
+            if reply.is(ReplyKind::Question) {
+                let id = reply.id.as_deref().unwrap_or_default();
+                reply.open = Some(open.iter().any(|o| o == id));
+            }
         }
-        served.insert(
-            "waiting_on_requester".into(),
-            json!(self.waits_on_requester()),
-        );
-        served.insert("open_questions".into(), json!(open));
-        Value::Object(served)
+        shown
     }
 }
 

@@ -134,7 +134,7 @@ impl JsonGitStore {
     /// is an inbox, atm's merge driver merges it item by item.
     fn write_inbox(&self, work: &ChangeData) -> Result<()> {
         let write = |file: std::path::PathBuf, inbox: &Inbox| {
-            write_text_atomic(&file, &(to_json(&inbox.to_value()) + "\n"))
+            write_text_atomic(&file, &(to_json(inbox) + "\n"))
                 .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
         };
         let (inbox, archive) = (work.changed_inbox(), work.changed_inbox_archive());
@@ -364,7 +364,7 @@ impl Store for JsonGitStore {
             .map(|tasks| {
                 tasks
                     .iter()
-                    .filter_map(|t| Task::from_value(t.clone()))
+                    .filter_map(|t| serde_json::from_value::<Task>(t.clone()).ok())
                     .filter(|t| t.id().is_some())
                     .collect()
             })

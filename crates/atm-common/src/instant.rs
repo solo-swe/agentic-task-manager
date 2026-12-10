@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::date::Date;
 use crate::time;
 
 /// A point in time, UTC, to the second: read from and written as atm writes a time (`2026-05-01T08:00:00Z`), ordered,
@@ -122,18 +123,18 @@ impl Instant {
         format!("{year:04}-{month:02}-{day:02}")
     }
 
-    /// The days from its local day to `date` (`YYYY-MM-DD`): 0 on the day, 1 the day before, negative once it has
-    /// passed; none for a text that isn't a date. The one due-date rule (ATM-720).
+    /// The days from its local day to `date`: 0 on the day, 1 the day before, negative once it has passed; none for a
+    /// day the calendar doesn't have (`2026-02-30`). The one due-date rule (ATM-720).
     #[must_use]
-    pub fn days_until(self, date: &str) -> Option<i64> {
-        time::days_until(date, self.seconds)
+    pub fn days_until(self, date: &Date) -> Option<i64> {
+        time::days_until(date.as_str(), self.seconds)
     }
 
-    /// When a due date (`YYYY-MM-DD`) has passed: the last second of that day in the local time zone; none for a text
-    /// that isn't a date.
+    /// When a due date has passed: the last second of that day in the local time zone; none for a day the calendar
+    /// doesn't have.
     #[must_use]
-    pub fn end_of_day(date: &str) -> Option<Self> {
-        time::end_of_day(date).map(Self::from_unix_seconds)
+    pub fn end_of_day(date: &Date) -> Option<Self> {
+        time::end_of_day(date.as_str()).map(Self::from_unix_seconds)
     }
 }
 

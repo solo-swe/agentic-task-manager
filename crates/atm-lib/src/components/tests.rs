@@ -51,7 +51,7 @@ fn a_component_is_defined_with_its_name_globs_and_review_mode() {
     )
     .unwrap();
     assert_eq!(
-        component.to_value(),
+        json!(component),
         json!({"id": "ui", "label": "Dashboard", "paths": ["dashboard/**"], "review": "async"})
     );
     assert_eq!(moved, ComponentMove::default());
@@ -59,8 +59,8 @@ fn a_component_is_defined_with_its_name_globs_and_review_mode() {
     // Only an ID: no name or review mode, and no globs
     let (bare, _) =
         add_component(&mut p, "cli", Some(""), &no_paths(), Some(""), None, false).unwrap();
-    assert_eq!(bare.to_value(), json!({"id": "cli", "paths": []}));
-    assert_eq!(document(&p)["meta"]["components"][1], bare.to_value());
+    assert_eq!(json!(bare), json!({"id": "cli", "paths": []}));
+    assert_eq!(document(&p)["meta"]["components"][1], json!(bare));
 }
 
 #[test]

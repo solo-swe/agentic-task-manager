@@ -12,13 +12,16 @@ pub mod components;
 pub mod config;
 pub mod coordination;
 pub mod dashboard;
+pub mod date;
 pub mod document;
 pub mod environment;
 pub mod error;
+pub mod field_change;
 pub mod home;
 pub mod ids;
 pub mod inbox;
 pub mod instant;
+mod json_record;
 pub mod keys;
 pub mod kind_counts;
 pub mod pathtext;
@@ -41,7 +44,6 @@ pub mod skills;
 pub mod sprint;
 pub mod sprint_names;
 pub mod stamp;
-mod stored;
 pub mod subscription;
 pub mod task;
 #[cfg(any(test, feature = "test-dir"))]
@@ -55,11 +57,13 @@ pub mod workspace_record;
 pub use access_record::AccessRecord;
 pub use actor::{Actor, AgentId, Harness};
 pub use clock::{Clock, FixedClock, SystemClock};
-pub use component::{Component, ComponentField};
+pub use component::Component;
 pub use config::{ConfigFile, ConfigValues};
 pub use coordination::{Claim, CoordinationRecord};
+pub use date::Date;
 pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
 pub use error::{Error, Result};
+pub use field_change::FieldChange;
 pub use ids::{ComponentId, ForeignReference, ObjectId, ReleaseId, SprintId, TaskId};
 pub use instant::{Instant, InvalidInstant};
 pub use kind_counts::KindCounts;
@@ -68,14 +72,14 @@ pub use project_address::ProjectAddress;
 pub use project_config::ProjectConfig;
 pub use project_entry::ProjectEntry;
 pub use project_record::ProjectRecord;
-pub use release::{PullRequestRef, Release, ReleaseField, ReleaseState};
+pub use release::{PullRequestRef, Release, ReleaseState};
 pub use server_record::{ServerIdentity, ServerRecord};
-pub use sprint::{Sprint, SprintField, SprintReport, SprintState};
+pub use sprint::{Sprint, SprintReport, SprintState};
 pub use stamp::{FileStamp, FolderStamp, Revision};
 pub use task::Task;
 pub use vocabulary::{Kind, Vocabulary};
 pub use workspace_ids::{Order, ProjectId, WorkspaceId};
-pub use workspace_record::{WorkspaceLook, WorkspaceRecord};
+pub use workspace_record::{WorkspaceListing, WorkspaceLook, WorkspaceRecord};
 
 /// atm's version: the workspace's, its one source (the dashboard is stamped with it).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -116,7 +120,7 @@ mod tests {
 
     #[test]
     fn a_tasks_id_is_its_text_id_only() {
-        let task = |v: serde_json::Value| Task::from_value(v).unwrap();
+        let task = |v: serde_json::Value| serde_json::from_value::<Task>(v).unwrap();
         assert_eq!(task_id(&task(json!({"id": "T-1"}))), Some("T-1"));
         assert_eq!(task_id(&task(json!({"id": 7}))), None);
         assert_eq!(task_id(&task(json!({}))), None);

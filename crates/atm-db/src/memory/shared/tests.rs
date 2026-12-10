@@ -11,7 +11,7 @@ use crate::MemoryStore;
 use crate::interface::Store;
 
 fn task(id: &str) -> Task {
-    Task::from_value(json!({"id": id})).expect("a task")
+    serde_json::from_value(json!({"id": id})).expect("a task")
 }
 
 fn shared() -> SharedMemoryStore {

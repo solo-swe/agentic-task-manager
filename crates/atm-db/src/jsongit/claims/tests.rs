@@ -14,6 +14,10 @@ use crate::jsongit::files::read_json;
 use crate::jsongit::paths::{Paths, find_paths};
 use atm_common::test_dir::TestDir;
 
+fn claim_of(stored: serde_json::Value) -> Claim {
+    serde_json::from_value(stored).expect("a claim")
+}
+
 fn task_folder(dir: &TestDir) -> Paths {
     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
     find_paths(dir.path()).unwrap()
@@ -44,7 +48,7 @@ fn written_claims_are_read_back_with_a_snapshot_for_the_dashboard() {
     let paths = task_folder(&dir);
     let mut store = read_store(&paths);
     for task in ["T-2", "T-1"] {
-        store.set_claim(task, &Claim::from_value(&json!({"task": task})));
+        store.set_claim(task, &claim_of(json!({"task": task})));
     }
     store.set_hint("archive", "2026-05-01");
     write_store(&paths, &store).unwrap();
@@ -55,7 +59,7 @@ fn written_claims_are_read_back_with_a_snapshot_for_the_dashboard() {
         "the file holds the store as it serializes"
     );
     // The snapshot lists the claims by task, a claim without one first
-    store.set_claim("odd", &Claim::default());
+    store.set_claim("odd", &claim_of(json!({})));
     write_store(&paths, &store).unwrap();
     let snapshot = read_json(&paths.dir.join("claims.json")).unwrap();
     assert_eq!(
@@ -93,7 +97,7 @@ fn without_a_task_folder_there_is_no_snapshot_to_write() {
         tasks: dir.path().join(TASK_DIR).join("tasks.json"),
     };
     let mut store = CoordinationRecord::default();
-    store.set_claim("T-1", &Claim::from_value(&json!({"task": "T-1"})));
+    store.set_claim("T-1", &claim_of(json!({"task": "T-1"})));
     write_claims_snapshot(&paths, &store).unwrap();
     assert!(!paths.dir.exists());
 }

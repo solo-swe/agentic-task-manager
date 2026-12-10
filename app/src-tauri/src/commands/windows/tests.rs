@@ -17,7 +17,9 @@ use super::*;
 
 /// Task data in memory with one task, T-1
 fn project() -> MemoryStore {
-    let task = Task::from_value(json!({"id": "T-1", "name": "one", "status": "todo"})).unwrap();
+    let task =
+        serde_json::from_value::<Task>(json!({"id": "T-1", "name": "one", "status": "todo"}))
+            .unwrap();
     MemoryStore::new(vec![task], Vec::new(), &serde_json::Map::new()).unwrap()
 }
 
@@ -27,7 +29,10 @@ fn add_task(atm: &MemoryRuntime, id: &str) {
     atm.open(id)
         .change(|work| {
             work.tasks().push(
-                Task::from_value(json!({"id": "T-2", "name": "two", "status": "todo"})).unwrap(),
+                serde_json::from_value::<Task>(
+                    json!({"id": "T-2", "name": "two", "status": "todo"}),
+                )
+                .unwrap(),
             );
             Ok(())
         })

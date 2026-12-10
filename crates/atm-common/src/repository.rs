@@ -161,14 +161,14 @@ mod tests {
             json!({"id": "T-3"}),
         ]
         .into_iter()
-        .filter_map(crate::Task::from_value)
+        .map(|task| serde_json::from_value(task).unwrap())
         .collect();
         assert_eq!(
             move_pr_links(&mut tasks, "https://a.com/o/r", "https://c.com/o/r"),
             1
         );
         assert_eq!(
-            tasks[0].to_value()["pr"]["url"],
+            json!(tasks[0])["pr"]["url"],
             json!("https://c.com/o/r/pull/1")
         );
     }

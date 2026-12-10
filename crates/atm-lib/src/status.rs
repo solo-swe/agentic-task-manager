@@ -60,7 +60,7 @@ fn active_sprint(vocab: &Vocabulary, tasks: &[&Task]) -> Option<SprintStatus> {
     Some(SprintStatus {
         id: Some(active.id().to_string()),
         goal: given(active.goal()),
-        due: given(active.due()),
+        due: active.due().map(ToString::to_string),
         release: active.release().map(ToString::to_string),
         start: active.started_at(),
         done: in_active
@@ -230,7 +230,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let mut largest: Vec<(usize, String, Option<String>)> = tasks
         .iter()
         .map(|t| {
-            let size = dumps(&t.to_value()).chars().count();
+            let size = dumps(&serde_json::json!(t)).chars().count();
             (size, t.id().unwrap_or("None").to_string(), id(t))
         })
         .collect();

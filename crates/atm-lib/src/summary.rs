@@ -81,7 +81,7 @@ pub(crate) fn sprint_numbers(sprint: &Sprint, own: &[Option<Kind>], now: Instant
     SprintNumbers {
         id: sprint.id().to_string(),
         state: sprint.state().name(),
-        due: sprint.due().map(String::from),
+        due: sprint.due().map(ToString::to_string),
         release: sprint.release().map(ToString::to_string),
         progress: crate::sprints::SprintProgress::of(own),
         // Days to its due date, by the one rule (ATM-720)
@@ -575,7 +575,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
                 .cloned()
         });
         match (own, ForeignReference::parse(id)) {
-            (Some(t), _) => label_of(&with_key(record, &t).into_value()),
+            (Some(t), _) => label_of(&with_key(record, &t)),
             // One that can't be found there: its project's ID and the UUID's first 8 characters, as the dashboard
             // shortens it
             (None, Some(other)) => crate::foreign::label(runtime, &other).unwrap_or_else(|| {

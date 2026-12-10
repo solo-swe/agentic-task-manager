@@ -11,7 +11,7 @@ use crate::Store;
 use atm_common::test_dir::TestDir;
 
 fn task(stored: serde_json::Value) -> atm_common::Task {
-    atm_common::Task::from_value(stored).expect("a task")
+    serde_json::from_value(stored).expect("a task")
 }
 
 fn project_with(tasks: &str) -> (TestDir, JsonGitStore) {
@@ -49,7 +49,7 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
             work.tasks().push(task(json!({"id": "T-2"})));
             work.coordination.set_claim(
                 "T-2",
-                &atm_common::Claim::from_value(&json!({"task": "T-2"})),
+                &serde_json::from_value(json!({"task": "T-2"})).unwrap(),
             );
             Ok(())
         })

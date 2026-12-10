@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::*;
 
 fn task(v: Value) -> Task {
-    Task::from_value(v).expect("a task is an object")
+    serde_json::from_value::<Task>(v).expect("a task is an object")
 }
 
 fn t(iso: &str) -> Instant {
@@ -386,7 +386,7 @@ fn inbox_items_added_and_decided_in_the_window_the_archives_too() {
 fn inbox_of(items: Value) -> Inbox {
     let mut stored = serde_json::Map::new();
     stored.insert("items".into(), items);
-    Inbox::from_value(Value::Object(stored)).expect("an inbox")
+    Inbox::read(Value::Object(stored)).expect("an inbox")
 }
 
 #[test]

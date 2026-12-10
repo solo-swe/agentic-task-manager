@@ -1,14 +1,14 @@
 //! A release of the project (`meta.releases`, docs/sprints-and-releases-design.md §3.3): what sprints and tasks
 //! deliver to. A [`Release`] is one the project's vocabulary checked, so its ID is a short ID, its state one of the
-//! three, its target a date and its name and release time texts; read leniently ([`crate::stored`]), it is written back
-//! as the task file had it, and served with its state said ([`Release::to_value`]).
+//! three, its target a date and its name and release time texts; read leniently ([`crate::json_record`]), it is written
+//! back as the task file had it ([`Release::serialize_entry`]), and served with its state said (its `Serialize`).
 
 use serde::{Deserialize, Serialize, Serializer};
-use serde_json::{Map, Value};
 
 use crate::Instant;
+use crate::date::Date;
 use crate::ids::ReleaseId;
-use crate::stored::{StoredLayout, lenient, lenient_object, stored_record};
+use crate::json_record::{Layout, json_record, lenient, lenient_object, set_field};
 
 /// Where a release stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,26 +37,6 @@ impl ReleaseState {
     }
 }
 
-/// What a person sets on a release, beside its ID.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReleaseField {
-    /// What people call it.
-    Name,
-    /// The day it is planned for.
-    Target,
-}
-
-impl ReleaseField {
-    /// The field's name in the task file, which the commands report a change by.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Name => "name",
-            Self::Target => "target",
-        }
-    }
-}
-
 /// A pull request as a release (the one whose merge released it) or a task (the one its work is in) names it: its
 /// number, and its address when it is known; read leniently, what else the file has of it kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,10 +50,10 @@ pub struct PullRequestRef {
     )]
     url: Option<String>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_record!(PullRequestRef, Serialize);
+json_record!(PullRequestRef, Serialize);
 
 impl PullRequestRef {
     /// Pull request `number`, at `url` when its address is known.
@@ -82,7 +62,7 @@ impl PullRequestRef {
         Self {
             number,
             url: url.map(String::from),
-            layout: StoredLayout::default(),
+            layout: Layout::default(),
         }
     }
 
@@ -122,13 +102,13 @@ pub struct Release {
         skip_serializing_if = "Option::is_none"
     )]
     name: Option<String>,
-    /// The day it is planned for, `YYYY-MM-DD` as the vocabulary checked it.
+    /// The day it is planned for.
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    target: Option<String>,
+    target: Option<Date>,
     #[serde(
         default,
         deserialize_with = "lenient_object",
@@ -142,18 +122,33 @@ pub struct Release {
     )]
     released_at: Option<Instant>,
     #[serde(skip)]
-    layout: StoredLayout,
+    layout: Layout,
 }
 
-stored_record!(Release);
+// Read from an object whose `id` is a release's ID; the vocabulary checks what else it refused
+json_record!(Release);
+
+/// The release as atm serves and prints it: as the task file has it, with its state said.
+impl Serialize for Release {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.layout.write_saying(
+            Self::serialize(self, serde_json::value::Serializer),
+            ("state", self.state()),
+            serializer,
+        )
+    }
+}
 
 impl Release {
-    /// The release a checked `meta.releases` entry is: the vocabulary's to make, once the entry passed its checks.
+    /// Writes the entry as the task file keeps it (`meta.releases`).
     ///
     /// # Errors
-    /// When the entry has no ID that is a release's, which the vocabulary checks first.
-    pub(crate) fn checked(stored: Map<String, Value>) -> serde_json::Result<Self> {
-        Self::of_stored(stored)
+    /// The serializer's.
+    pub(crate) fn serialize_entry<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.layout.write(
+            Self::serialize(self, serde_json::value::Serializer),
+            serializer,
+        )
     }
 
     /// A new release `id`, planned. Whether the ID may be used is the releases' rules' to check, and the vocabulary's
@@ -167,36 +162,18 @@ impl Release {
             target: None,
             pr: None,
             released_at: None,
-            layout: StoredLayout::default(),
+            layout: Layout::default(),
         }
     }
 
-    /// The entry as the task file keeps it.
-    pub(crate) fn stored(&self) -> Map<String, Value> {
-        self.to_stored()
+    /// People call it `name` now (none: by its ID). Whether that changed it.
+    pub fn set_name(&mut self, name: Option<String>) -> bool {
+        set_field(&mut self.name, &mut self.layout, "name", name)
     }
 
-    fn field_mut(&mut self, field: ReleaseField) -> &mut Option<String> {
-        match field {
-            ReleaseField::Name => &mut self.name,
-            ReleaseField::Target => &mut self.target,
-        }
-    }
-
-    /// The field becomes `value`. Whether that changed it.
-    pub fn set(&mut self, field: ReleaseField, value: &str) -> bool {
-        let own = self.field_mut(field);
-        if own.as_deref() == Some(value) {
-            return false;
-        }
-        *own = Some(value.to_string());
-        true
-    }
-
-    /// The field goes. Whether the release had it.
-    pub fn unset(&mut self, field: ReleaseField) -> bool {
-        self.layout.forget(field.name());
-        self.field_mut(field).take().is_some()
+    /// It is planned for `target` now (none: for no day). Whether that changed it.
+    pub fn set_target(&mut self, target: Option<Date>) -> bool {
+        set_field(&mut self.target, &mut self.layout, "target", target)
     }
 
     /// Its ID is `id` from now on (the tasks and sprints that name it follow in the same change).
@@ -251,10 +228,10 @@ impl Release {
         self.state.unwrap_or(ReleaseState::Planned)
     }
 
-    /// The day it is planned for (`YYYY-MM-DD`).
+    /// The day it is planned for.
     #[must_use]
-    pub fn target(&self) -> Option<&str> {
-        self.target.as_deref()
+    pub fn target(&self) -> Option<&Date> {
+        self.target.as_ref()
     }
 
     /// When it was released; none when that isn't a time.
@@ -267,22 +244,6 @@ impl Release {
     #[must_use]
     pub fn pull_request(&self) -> Option<&PullRequestRef> {
         self.pr.as_ref()
-    }
-
-    /// The release for what atm serves and prints of it: as the task file has it, with its state said.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        let mut served = self.to_stored();
-        if !served.contains_key("state") {
-            served.insert("state".into(), Value::String(self.state().name().into()));
-        }
-        Value::Object(served)
-    }
-}
-
-impl Serialize for Release {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.to_value().serialize(serializer)
     }
 }
 

@@ -96,8 +96,8 @@ flowchart TB
     OpenProjects["kept open projects (ATM-930): skipped, opening a project is cheap since ATM-929"]:::kept
     TypedTime["time typed: atm-common's Instant (UTC, to the second, written as atm writes a time), Clock::now an Instant, spans Durations, in every crate (ATM-933)"]:::done
     ServerRecordNode["a dashboard server one ServerIdentity (atm-common): whoami's answer, the server's facts, and its ServerRecord (the identity plus plugin_root and started_at), read leniently with serde; atm service reads no field by key (ATM-931)"]:::done
-    StoredRecords["atm-common's stored records of typed fields, read and written with serde through one lenient reading and a StoredLayout that writes a file back as it was; ReleaseId, ComponentId, SprintId (ATM-935)"]:::done
-    TypedTask["a task of typed fields, read and written by serde only through the StoredLayout: Instant times, SprintId, ReleaseId, PullRequestRef, its notes (Note, NoteText), questions and answers, history entries and code review links stored records (ATM-932)"]:::done
+    StoredRecords["atm-common's JSON records of typed fields (json_record), read and written with serde through one lenient reading and a Layout that writes a file back as it was, no serde_json::Value taken or given; ReleaseId, ComponentId, SprintId, Date; sprints, releases and components changed by typed setters from an edit of FieldChanges (ATM-935, CR-294)"]:::done
+    TypedTask["a task of typed fields, read and written by serde only through its Layout: Instant times, SprintId, ReleaseId, PullRequestRef, its notes (Note, NoteText), questions and answers, history entries and code review links stored records (ATM-932)"]:::done
     TypedRecords["the project's settings a ProjectInfo (ATM-934)"]:::todo
     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
   end
@@ -192,11 +192,13 @@ flowchart TB
 - **ATM-931 done (in review):** the server's record a `ServerRecord`, whoami's answer a `ServerIdentity`.
 - **ATM-935 done (in review):** atm-common's stored records (the workspaces' entries and records, the access record,
   releases, sprints, components, the inbox, the coordination record and its entries, the project record but its
-  `meta`) are structs of typed fields read with serde, leniently (`stored.rs`); each keeps what it didn't read and its
-  file's order in a `StoredLayout`, so a file atm wrote is written back byte for byte; release, component and sprint
-  IDs typed.
+  `meta`) are structs of typed fields read with serde, leniently (`json_record.rs`); each keeps what it didn't read
+  and its file's order in a `Layout`, so a file atm wrote is written back byte for byte; release, component and sprint
+  IDs typed, a sprint's due date and a release's target a `Date`. CR-294: no record takes or gives a `Value`; sprints,
+  releases and components are changed by typed setters from a `SprintEdit`, `ReleaseEdit` or `ComponentEdit`, each
+  field a `FieldChange`.
 - **ATM-932 done (in review):** a task is a struct of typed fields read and written by serde only, through its
-  `StoredLayout`: its times `Instant`s, its sprint a `SprintId`, its release a `ReleaseId`, its PR a `PullRequestRef`,
+  `Layout`: its times `Instant`s, its sprint a `SprintId`, its release a `ReleaseId`, its PR a `PullRequestRef`,
   its notes `Note`s (their text a `NoteText`, at most `MAX_NOTE`), its questions and answers `Question`s and `Answer`s,
   its attempts, blocks, review rounds and sprint history `HistoryEntry`s, its code reviews `CodeReviewLink`s; a task
   file is written back byte for byte, and `atm db doctor` still reads the raw JSON to name a wrongly typed field.

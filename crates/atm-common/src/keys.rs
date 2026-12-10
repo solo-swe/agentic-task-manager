@@ -6,8 +6,6 @@
 use std::borrow::Borrow;
 use std::cmp::Ordering;
 
-use serde_json::Value;
-
 use crate::ids::{task_key, valid_task_uuid};
 use crate::py::repr_str;
 use crate::rules::natural_cmp;
@@ -53,13 +51,13 @@ pub fn with_key(record: &ProjectRecord, task: &Task) -> Task {
 }
 
 /// How a task reads to people: its key, plain from the start (ADR-009: no provisional keys, no `~`), or its `id` when
-/// it has no key (a task as [`with_key`] gives it, or as stored before task keys).
+/// it has no key (a task as [`with_key`] gives it, or as stored before task keys), `None` with neither.
 #[must_use]
-pub fn label_of(task: &Value) -> String {
-    match task.get("key").and_then(Value::as_str) {
-        Some(key) => key.to_string(),
-        None => crate::py::py_str_opt(task.get("id")),
-    }
+pub fn label_of(task: &Task) -> String {
+    task.key()
+        .or_else(|| task.id())
+        .unwrap_or("None")
+        .to_string()
 }
 
 /// A reference as people or agents typed it, without the `~` atm once printed before a provisional key (ADR-007,

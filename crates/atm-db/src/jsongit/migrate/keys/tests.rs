@@ -130,7 +130,7 @@ fn every_old_id_still_finds_its_task() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| atm_common::Task::from_value(t.clone()).unwrap())
+        .map(|t| serde_json::from_value::<atm_common::Task>(t.clone()).unwrap())
         .collect();
     let record = atm_common::ProjectRecord::from_value(document).unwrap();
     for (old, number, via) in [

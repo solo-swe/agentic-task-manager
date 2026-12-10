@@ -14,7 +14,7 @@ use atm_common::workspace_record::{
 };
 use atm_common::{
     Error, Instant, Order, PathText, ProjectEntry, ProjectId, ProjectRecord, Result, TASK_DIR,
-    TASKS_FILE, WorkspaceId, WorkspaceRecord,
+    TASKS_FILE, WorkspaceId, WorkspaceListing, WorkspaceRecord,
 };
 use serde_json::Value;
 
@@ -57,11 +57,13 @@ pub fn adopt_legacy_projects(legacy: &Path, home: &Path) -> Result<Vec<String>> 
     let Ok(held) = lock(home, Some(0.0)) else {
         return Ok(Vec::new());
     };
-    let theirs = read_json(&source).unwrap_or(Value::Null);
+    let theirs: WorkspaceListing = read_json(&source)
+        .and_then(|listing| serde_json::from_value(listing).ok())
+        .unwrap_or_default();
     let file = registry_file(home);
     let (mut registry, _) = read_record(&file)?;
     let mut added = Vec::new();
-    for entry in WorkspaceRecord::listed_in(&theirs) {
+    for entry in theirs.projects() {
         let path = entry.path();
         if registry.position(path).is_some() {
             continue;

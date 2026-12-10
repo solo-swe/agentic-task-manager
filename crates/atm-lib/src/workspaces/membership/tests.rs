@@ -26,16 +26,18 @@ fn a_known_project_joins_another_workspace_by_its_id() {
         project_named("app-id"),
     );
     workspaces.create(&work).unwrap();
-    let added = workspaces
-        .add_known_project(&work, &default, &app_id)
-        .unwrap()
-        .to_value();
+    let added = json!(
+        workspaces
+            .add_known_project(&work, &default, &app_id)
+            .unwrap()
+    );
     assert_eq!(added["result"], json!("added"), "{added}");
     assert_eq!(ids_in(&workspaces.get(&work).unwrap()), vec!["app-id"]);
-    let again = workspaces
-        .add_known_project(&work, &default, &app_id)
-        .unwrap()
-        .to_value();
+    let again = json!(
+        workspaces
+            .add_known_project(&work, &default, &app_id)
+            .unwrap()
+    );
     assert_ne!(again["result"], json!("added"), "{again}");
     assert_eq!(ids_in(&workspaces.get(&work).unwrap()), vec!["app-id"]);
     // A path for a project is never taken (ATM-841): it can't be a project's ID
@@ -109,7 +111,7 @@ fn a_picked_folder_joins_with_its_project_a_folder_in_it_too() {
     workspaces.create(&work).unwrap();
     let app = a_project(home.path(), "app");
     assert_eq!(
-        workspaces.add_folder(&work, &app).unwrap().to_value()["result"],
+        json!(workspaces.add_folder(&work, &app).unwrap())["result"],
         json!("added")
     );
     std::fs::create_dir_all(app.join("src")).unwrap();
@@ -132,7 +134,7 @@ fn a_folder_without_a_project_says_so_and_joins_once_set_up_there_only() {
     assert!(matches!(none, FolderAddition::NoProject(_)), "{none:?}");
     // Served in this order
     assert_eq!(
-        none.to_value().to_string(),
+        json!(none).to_string(),
         format!(
             r#"{{"result":"no_project","folder":{}}}"#,
             json!(plain.to_string_lossy())
@@ -142,7 +144,7 @@ fn a_folder_without_a_project_says_so_and_joins_once_set_up_there_only() {
         !plain.join(atm_common::TASK_DIR).exists(),
         "nothing written"
     );
-    let set = workspaces.set_up_folder(&work, &plain).unwrap().to_value();
+    let set = json!(workspaces.set_up_folder(&work, &plain).unwrap());
     assert_eq!(
         (&set["result"], &set["set_up"]),
         (&json!("added"), &json!(true)),
@@ -194,10 +196,8 @@ fn a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused() {
         home.path().join("gone"),
     ] {
         for result in [
-            workspaces.add_folder(&work, &folder).map(|a| a.to_value()),
-            workspaces
-                .set_up_folder(&work, &folder)
-                .map(|a| a.to_value()),
+            workspaces.add_folder(&work, &folder).map(|a| json!(a)),
+            workspaces.set_up_folder(&work, &folder).map(|a| json!(a)),
         ] {
             assert!(
                 matches!(result, Err(Error::Invalid(_))),
@@ -215,10 +215,8 @@ fn a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused() {
         )
         .unwrap();
         for result in [
-            workspaces.add_folder(&work, &linked).map(|a| a.to_value()),
-            workspaces
-                .set_up_folder(&work, &linked)
-                .map(|a| a.to_value()),
+            workspaces.add_folder(&work, &linked).map(|a| json!(a)),
+            workspaces.set_up_folder(&work, &linked).map(|a| json!(a)),
         ] {
             let message = format!("{result:?}");
             assert!(result.is_err() && message.contains("symlink"), "{message}");

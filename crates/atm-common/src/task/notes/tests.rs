@@ -7,7 +7,7 @@ use super::{Answer, MAX_NOTE, Note, NoteKind, NoteText, Question};
 use crate::{Actor, Instant, Task};
 
 fn task(stored: Value) -> Task {
-    Task::from_value(stored).expect("a task")
+    serde_json::from_value(stored).expect("a task")
 }
 
 fn at(text: &str) -> Instant {
@@ -37,7 +37,7 @@ fn notes_say_who_wrote_them() {
         at("2026-01-01T00:00:02Z"),
     );
     assert_eq!(
-        t.to_value()["notes"],
+        json!(t)["notes"],
         json!([
             {"at": "2026-01-01T00:00:00Z", "kind": "outcome", "text": "Shipped", "by": "alice"},
             {"at": "2026-01-01T00:00:01Z", "kind": "note", "text": "x"},
@@ -110,7 +110,7 @@ fn a_note_on_notes_that_arent_a_list_starts_the_list() {
     let mut t = task(json!({"id": "T-1", "notes": "broken"}));
     t.add_note(NoteKind::Handoff, &text("Left"), None, Instant::EPOCH);
     assert_eq!(
-        t.to_value()["notes"],
+        json!(t)["notes"],
         json!([{"at": "1970-01-01T00:00:00Z", "kind": "handoff", "text": "Left"}])
     );
 }
@@ -129,10 +129,10 @@ fn a_stored_note_is_written_back_as_it_was() {
     assert_eq!((notes[0].kind(), notes[0].text()), (None, Some("ok")));
     assert_eq!((notes[1].at(), notes[1].by()), (None, None));
     assert_eq!(notes[1].text(), Some(long.as_str()));
-    assert_eq!(t.to_value()["notes"], stored);
+    assert_eq!(json!(t)["notes"], stored);
     t.add_note(NoteKind::Note, &text("more"), None, Instant::EPOCH);
-    assert_eq!(t.to_value()["notes"][0], stored[0], "kept as it was");
-    assert_eq!(t.to_value()["notes"][1], stored[1], "kept as it was");
+    assert_eq!(json!(t)["notes"][0], stored[0], "kept as it was");
+    assert_eq!(json!(t)["notes"][1], stored[1], "kept as it was");
 }
 
 /// A list's entry that isn't a note object is read as no note, and goes once a note is added
@@ -140,10 +140,10 @@ fn a_stored_note_is_written_back_as_it_was() {
 fn an_entry_that_isnt_a_note_goes_once_the_notes_change() {
     let mut t = task(json!({"notes": ["junk", {"kind": "note", "text": "x"}]}));
     assert_eq!(t.notes().count(), 1);
-    assert_eq!(t.to_value()["notes"][0], json!("junk"), "until they change");
+    assert_eq!(json!(t)["notes"][0], json!("junk"), "until they change");
     t.add_note(NoteKind::Note, &text("y"), None, Instant::EPOCH);
     assert_eq!(
-        t.to_value()["notes"],
+        json!(t)["notes"],
         json!([{"kind": "note", "text": "x"}, {"at": "1970-01-01T00:00:00Z", "kind": "note", "text": "y"}])
     );
 }
@@ -190,7 +190,7 @@ fn answers_pair_with_their_questions_in_one_note_however_long() {
             .map(|s| Answer::try_from(*s).unwrap())
             .collect();
         t.add_answers(&q, &a, None, Instant::EPOCH);
-        let note = t.to_value()["notes"][0].clone();
+        let note = json!(t)["notes"][0].clone();
         if !note.is_null() {
             assert_eq!(note["kind"], json!("answer"));
         }

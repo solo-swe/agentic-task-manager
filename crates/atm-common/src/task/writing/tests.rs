@@ -8,7 +8,11 @@ use crate::task::{CodeReviewLink, MAX_NOTE, Question};
 use crate::{Actor, Instant, Task, Vocabulary};
 
 fn task(stored: Value) -> Task {
-    Task::from_value(stored).expect("a task")
+    serde_json::from_value(stored).expect("a task")
+}
+
+fn waiting(stored: Value) -> WaitingEntry {
+    serde_json::from_value(stored).expect("a waiting entry")
 }
 
 fn at(text: &str) -> Instant {
@@ -41,12 +45,12 @@ fn a_block_is_recorded_and_kept_when_it_ends() {
         at(EARLIER),
     );
     assert_eq!(
-        t.to_value(),
+        json!(t),
         json!({"id": "T-1", "waiting_on": "user", "questions": ["Which?"], "blocked_at": EARLIER})
     );
     t.end_block(at(AT));
     assert_eq!(
-        t.to_value()["blocks"],
+        json!(t)["blocks"],
         json!([{"from": EARLIER, "to": AT, "on": "user"}])
     );
     // Waiting on nobody named: no `on`; a task that records no block: nothing
@@ -54,12 +58,12 @@ fn a_block_is_recorded_and_kept_when_it_ends() {
     unnamed.block("", &[], at(EARLIER));
     unnamed.end_block(at(AT));
     assert_eq!(
-        unnamed.to_value()["blocks"],
+        json!(unnamed)["blocks"],
         json!([{"from": EARLIER, "to": AT}])
     );
     let mut never = task(json!({"blocked_at": ""}));
     never.end_block(at(AT));
-    assert_eq!(never.to_value(), json!({"blocked_at": ""}));
+    assert_eq!(json!(never), json!({"blocked_at": ""}));
 }
 
 #[test]
@@ -68,21 +72,21 @@ fn a_review_round_is_kept_with_its_decision_when_it_ends() {
     let mut t = task(json!({}));
     t.request_review(at(EARLIER));
     assert_eq!(
-        t.to_value(),
+        json!(t),
         json!({"review_requested_at": EARLIER, "review_state": "waiting"})
     );
     // Never decided: it ends now, with no outcome
     let mut undecided = t.clone();
     undecided.end_review_round(at(AT), &DECISIONS);
     assert_eq!(
-        undecided.to_value()["reviews"],
+        json!(undecided)["reviews"],
         json!([{"from": EARLIER, "to": AT}])
     );
     // Decided: it ended when it was decided, with the decision
     t.decide_review("approved", at("2026-05-01T07:30:00Z"));
     t.end_review_round(at(AT), &DECISIONS);
     assert_eq!(
-        t.to_value()["reviews"],
+        json!(t)["reviews"],
         json!([{"from": EARLIER, "to": "2026-05-01T07:30:00Z", "outcome": "approved"}])
     );
     t.forget_review_decision();
@@ -90,7 +94,7 @@ fn a_review_round_is_kept_with_its_decision_when_it_ends() {
     assert_eq!(t.reviewed_at(), None);
     let mut never = task(json!({"id": "T-1"}));
     never.end_review_round(at(AT), &DECISIONS);
-    assert_eq!(never.to_value(), json!({"id": "T-1"}));
+    assert_eq!(json!(never), json!({"id": "T-1"}));
 }
 
 #[test]
@@ -98,7 +102,7 @@ fn a_skip_ends_the_wait_and_says_why_when_it_isnt_the_default() {
     let mut t =
         task(json!({"id": "T-1", "waiting_on": "user", "questions": ["Q"], "blocked_at": EARLIER}));
     t.skip(at(AT), None, None);
-    assert_eq!(t.to_value(), json!({"id": "T-1", "skipped_at": AT}));
+    assert_eq!(json!(t), json!({"id": "T-1", "skipped_at": AT}));
     let mut duplicate = task(json!({}));
     duplicate.skip(at(AT), Some("duplicate"), Some("T-9"));
     assert_eq!(
@@ -114,12 +118,12 @@ fn a_start_begins_a_new_round_of_work() {
     }));
     t.start(at(AT), Some("bob"));
     assert_eq!(
-        t.to_value(),
+        json!(t),
         json!({"id": "T-1", "started_at": AT, "started_by": "bob"})
     );
     let mut unnamed = task(json!({}));
     unnamed.start(at(AT), None);
-    assert_eq!(unnamed.to_value(), json!({"started_at": AT}));
+    assert_eq!(json!(unnamed), json!({"started_at": AT}));
 }
 
 #[test]
@@ -132,7 +136,7 @@ fn a_completion_records_who_and_the_commit_when_given() {
     );
     let mut bare = task(json!({}));
     bare.complete(at(AT), None, None);
-    assert_eq!(bare.to_value(), json!({"completed_at": AT}));
+    assert_eq!(json!(bare), json!({"completed_at": AT}));
 }
 
 #[test]
@@ -150,7 +154,7 @@ fn a_pull_request_recorded_is_open_until_its_merge_is() {
     let mut t = task(json!({"pr": {"number": 3, "url": "https://x/3"}, "merged_at": EARLIER}));
     t.record_pull_request(7, "https://x/7");
     assert_eq!(
-        t.to_value(),
+        json!(t),
         json!({"pr": {"number": 7, "url": "https://x/7"}}),
         "a merge recorded before is forgotten: it was another pull request's"
     );
@@ -171,14 +175,14 @@ fn a_code_review_is_linked_once_and_unlinked_by_its_id() {
     let renamed = link("r1", "CR-9");
     t.link_code_review(&renamed, true);
     assert_eq!(
-        t.to_value()["code_reviews"],
+        json!(t)["code_reviews"],
         json!([{"id": "r2", "ref": "CR-2"}, {"id": "r1", "ref": "CR-9"}])
     );
     t.link_code_review(&first, false);
-    assert_eq!(t.to_value()["code_reviews"], json!([stored(&second)]));
+    assert_eq!(json!(t)["code_reviews"], json!([stored(&second)]));
     // One it doesn't name: nothing changes; the last one gone: it names none
     t.link_code_review(&link("r7", "CR-7"), false);
-    assert_eq!(t.to_value()["code_reviews"], json!([stored(&second)]));
+    assert_eq!(json!(t)["code_reviews"], json!([stored(&second)]));
     assert_eq!(
         t.code_reviews()
             .map(|l| (l.id(), l.reference()))
@@ -186,11 +190,11 @@ fn a_code_review_is_linked_once_and_unlinked_by_its_id() {
         [(Some("r2"), Some("CR-2"))]
     );
     t.link_code_review(&second, false);
-    assert_eq!(t.to_value(), json!({"id": "T-1"}));
+    assert_eq!(json!(t), json!({"id": "T-1"}));
     // A field that holds something else is replaced by the links
     let mut odd = task(json!({"code_reviews": "CR-1"}));
     odd.link_code_review(&first, true);
-    assert_eq!(odd.to_value()["code_reviews"], json!([stored(&first)]));
+    assert_eq!(json!(odd)["code_reviews"], json!([stored(&first)]));
 }
 
 #[test]
@@ -200,7 +204,7 @@ fn a_pull_request_link_moves_with_the_repository() {
     assert!(!t.move_pull_request("https://b.com/o/r", "https://c.com/o/r"));
     assert!(t.move_pull_request("https://a.com/o/r", "https://c.com/o/r"));
     assert_eq!(
-        t.to_value()["pr"],
+        json!(t)["pr"],
         json!({"number": 1, "url": "https://c.com/o/r/pull/1", "title": "kept"})
     );
     for mut none in [task(json!({})), task(json!({"pr": {"number": 1}}))] {
@@ -214,10 +218,10 @@ fn an_inbox_item_it_came_from_is_named_once() {
     t.record_source("IN-3");
     t.record_source("IN-4");
     t.record_source("IN-3");
-    assert_eq!(t.to_value(), json!({"from": ["IN-3", "IN-4"]}));
+    assert_eq!(json!(t), json!({"from": ["IN-3", "IN-4"]}));
     let mut odd = task(json!({"from": "IN-1"}));
     odd.record_source("IN-3");
-    assert_eq!(odd.to_value(), json!({"from": ["IN-3"]}));
+    assert_eq!(json!(odd), json!({"from": ["IN-3"]}));
 }
 
 #[test]
@@ -227,53 +231,51 @@ fn the_sprint_review_is_awaited_then_passed() {
     assert!(t.awaits_sprint_review());
     t.pass_sprint_review();
     assert!(!t.awaits_sprint_review());
-    assert_eq!(t.to_value(), json!({"sprint_review": "reviewed"}));
+    assert_eq!(json!(t), json!({"sprint_review": "reviewed"}));
 }
 
 #[test]
 fn a_task_waits_as_another_working_copy_recorded_it() {
-    let record = WaitingEntry::from_value(
-        &json!({"status": "blocked", "waiting_on": "user", "questions": ["Q"], "review_state": ""}),
+    let record = waiting(
+        json!({"status": "blocked", "waiting_on": "user", "questions": ["Q"], "review_state": ""}),
     );
     let mut t = task(json!({"id": "T-1", "status": "todo"}));
     t.wait_as(&record);
     assert_eq!(
-        t.to_value(),
+        json!(t),
         json!({"id": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Q"]}),
         "what the record leaves empty isn't taken"
     );
-    let in_review = WaitingEntry::from_value(
-        &json!({"status": "in_review", "waiting_on": "", "questions": [], "review_state": "pending"}),
+    let in_review = waiting(
+        json!({"status": "in_review", "waiting_on": "", "questions": [], "review_state": "pending"}),
     );
     let mut reviewed = task(json!({"id": "T-2"}));
     reviewed.wait_as(&in_review);
     assert_eq!(
-        reviewed.to_value(),
+        json!(reviewed),
         json!({"id": "T-2", "status": "in_review", "review_state": "pending"})
     );
     // A record without a status leaves the task's own
     let mut bare = task(json!({"status": "todo"}));
     bare.wait_as(&WaitingEntry::default());
-    assert_eq!(bare.to_value(), json!({"status": "todo"}));
+    assert_eq!(json!(bare), json!({"status": "todo"}));
     // A question longer than a note is left out
-    let long = WaitingEntry::from_value(
-        &json!({"status": "blocked", "questions": ["q".repeat(MAX_NOTE + 1), "Q"]}),
-    );
+    let long = waiting(json!({"status": "blocked", "questions": ["q".repeat(MAX_NOTE + 1), "Q"]}));
     let mut t = task(json!({}));
     t.wait_as(&long);
-    assert_eq!(t.to_value()["questions"], json!(["Q"]));
+    assert_eq!(json!(t)["questions"], json!(["Q"]));
 }
 
 #[test]
 fn a_change_records_when_and_by_whom_when_someone_is_named() {
     let mut t = task(json!({"id": "T-1"}));
     t.touch(None, at(EARLIER));
-    assert_eq!(t.to_value(), json!({"id": "T-1", "updated_at": EARLIER}));
+    assert_eq!(json!(t), json!({"id": "T-1", "updated_at": EARLIER}));
     t.touch(Some(&Actor::named("")), at(EARLIER));
-    assert_eq!(t.to_value(), json!({"id": "T-1", "updated_at": EARLIER}));
+    assert_eq!(json!(t), json!({"id": "T-1", "updated_at": EARLIER}));
     t.touch(Some(&Actor::named("claude:a")), at(AT));
     assert_eq!(
-        t.to_value(),
+        json!(t),
         json!({"id": "T-1", "updated_at": AT, "updated_by": "claude:a"})
     );
 }
@@ -288,7 +290,7 @@ fn back_to_todo_clears_the_attempt_and_keeps_the_commit_when_asked() {
     t.back_to_todo(&vocab, Some(&Actor::named("bob")), at(now), true);
     // The attempt is kept, so its work still counts (ATM-721)
     assert_eq!(
-        t.to_value(),
+        json!(t),
         json!({"id": "T-1", "status": "todo", "commit": "abc",
                "attempts": [{"from": start, "to": now, "by": "a"}],
                "updated_at": now, "updated_by": "bob"})
@@ -296,8 +298,8 @@ fn back_to_todo_clears_the_attempt_and_keeps_the_commit_when_asked() {
     // A task not started records no attempt
     t.back_to_todo(&vocab, None, at("2026-01-01T02:00:00Z"), false);
     assert!(t.commit().is_none());
-    assert_eq!(t.to_value().get("commit"), None);
-    assert_eq!(t.to_value()["attempts"].as_array().unwrap().len(), 1);
+    assert_eq!(json!(t).get("commit"), None);
+    assert_eq!(json!(t)["attempts"].as_array().unwrap().len(), 1);
 }
 
 #[test]
@@ -313,7 +315,7 @@ fn back_to_todo_ends_the_attempt_where_its_work_stopped() {
             task(json!({"id": "T-1", "status": status, "started_at": EARLIER, stopped: EARLIER}));
         t.back_to_todo(&vocab, None, at(AT), true);
         assert_eq!(
-            t.to_value()["attempts"],
+            json!(t)["attempts"],
             json!([{"from": EARLIER, "to": EARLIER}]),
             "{status}"
         );
@@ -329,7 +331,7 @@ fn back_to_todo_ends_the_attempt_where_its_work_stopped() {
     .unwrap();
     let mut t = task(json!({"id": "T-1", "status": "doing"}));
     t.back_to_todo(&own, None, at(AT), true);
-    assert_eq!(t.to_value()["status"], json!("backlog"));
+    assert_eq!(json!(t)["status"], json!("backlog"));
 }
 
 #[test]
@@ -339,12 +341,12 @@ fn an_attempt_ends_once_never_before_it_started_by_who_started_it() {
     t.end_attempt(at(EARLIER), Some("lapsed"));
     t.end_attempt(at("2026-05-01T09:00:00Z"), None);
     assert_eq!(
-        t.to_value()["attempts"],
+        json!(t)["attempts"],
         json!([{"from": AT, "to": AT, "outcome": "lapsed", "by": "claude:a"}])
     );
     let mut never = task(json!({"id": "T-2"}));
     never.end_attempt(at(AT), None);
-    assert_eq!(never.to_value(), json!({"id": "T-2"}));
+    assert_eq!(json!(never), json!({"id": "T-2"}));
 }
 
 #[test]
@@ -355,7 +357,7 @@ fn a_history_that_isnt_a_list_starts_again_and_one_with_junk_loses_it() {
     }));
     t.end_block(at(AT));
     t.end_review_round(at(AT), &["approved"]);
-    let t = t.to_value();
+    let t = json!(t);
     assert_eq!(
         t["blocks"],
         json!([{"from": EARLIER, "to": AT, "on": "user"}])
@@ -376,7 +378,7 @@ fn a_stretch_whose_start_isnt_a_time_isnt_recorded() {
     t.end_block(at(AT));
     t.end_review_round(at(AT), &[]);
     t.back_to_todo(&vocab, None, at(AT), true);
-    let t = t.to_value();
+    let t = json!(t);
     for history in ["blocks", "reviews", "attempts"] {
         assert_eq!(t.get(history), None, "{history}");
     }
@@ -391,7 +393,7 @@ fn back_to_todo_removes_the_attempts_fields_of_the_wrong_type_too() {
     );
     t.back_to_todo(&vocab, None, at(AT), true);
     assert_eq!(
-        t.to_value(),
+        json!(t),
         json!({"id": "T-1", "status": "todo", "updated_at": AT})
     );
 }

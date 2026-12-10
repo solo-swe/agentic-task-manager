@@ -12,10 +12,8 @@ fn at() -> Instant {
     Instant::parse(AT).unwrap()
 }
 
-fn item(stored: Value) -> InboxItem {
-    let mut holding = serde_json::Map::new();
-    holding.insert("items".into(), Value::Array(vec![stored]));
-    let inbox = Inbox::from_value(Value::Object(holding)).expect("an inbox");
+fn item(stored: &Value) -> InboxItem {
+    let inbox = Inbox::read(json!({"items": [stored]})).expect("an inbox");
     inbox.items()[0].clone()
 }
 
@@ -107,7 +105,7 @@ fn an_item_after_a_move_is_served_as_the_file_has_it_with_its_name() {
         project_key: Some("ATM".into()),
     };
     assert_eq!(changed.key(), "ATM-IN-3");
-    let served = changed.to_value();
+    let served = serde_json::to_value(&changed).unwrap();
     assert_eq!(
         (&served["id"], &served["key"]),
         (&json!("IN-3"), &json!("ATM-IN-3"))
@@ -117,7 +115,13 @@ fn an_item_after_a_move_is_served_as_the_file_has_it_with_its_name() {
         None,
         "its thread isn't read for it"
     );
-    assert_eq!(serde_json::to_value(&changed).unwrap(), served);
+    let mut item = serde_json::to_value(&changed.item).unwrap();
+    item["key"] = json!("ATM-IN-3");
+    assert_eq!(
+        serde_json::to_string(&served).unwrap(),
+        serde_json::to_string(&item).unwrap(),
+        "the file's fields in their order, then its name"
+    );
     let unkeyed = ChangedItem {
         project_key: None,
         ..changed
@@ -135,7 +139,7 @@ fn a_shown_item_is_served_with_its_tasks_states_and_where_its_thread_stands() {
         task_states: Some(vec![own(), TaskState::missing("ATM-9")]),
     };
     assert_eq!(shown.key(), "IN-4");
-    let served = shown.to_value();
+    let served = serde_json::to_value(&shown).unwrap();
     assert_eq!(
         served["task_states"],
         json!([
@@ -151,18 +155,17 @@ fn a_shown_item_is_served_with_its_tasks_states_and_where_its_thread_stands() {
         ),
         (&json!("IN-4"), &json!(false), &json!([]))
     );
-    assert_eq!(serde_json::to_value(&shown).unwrap(), served);
     let unread = ShownItem {
         task_states: None,
         ..shown
     };
-    assert_eq!(unread.to_value().get("task_states"), None);
+    assert_eq!(json!(unread).get("task_states"), None);
 }
 
 #[test]
 fn a_thread_reads_each_reply_with_whether_a_question_is_still_open() {
     let asked = item(
-        json!({"id": "IN-1", "state": "created", "text": "t", "replies": [
+        &json!({"id": "IN-1", "state": "created", "text": "t", "replies": [
             {"id": "r1", "kind": "question", "by": "claude:1", "at": AT, "body": "a?"},
             {"id": "r2", "kind": "answer", "answers": "r1", "by": "Ada", "at": AT, "body": "a", "from_project": "LFB"},
             {"id": "r3", "kind": "question", "by": "claude:1", "at": AT, "body": "b?"},
@@ -199,7 +202,7 @@ fn a_thread_reads_each_reply_with_whether_a_question_is_still_open() {
     // A reply without a time, or with text that isn't one, has none
     assert_eq!((thread[3].at, thread[4].at), (None, None));
     let odd =
-        item(json!({"id": "IN-3", "state": "created", "replies": [{"id": "r1", "at": "soon"}]}));
+        item(&json!({"id": "IN-3", "state": "created", "replies": [{"id": "r1", "at": "soon"}]}));
     assert_eq!(odd.thread()[0].at, None);
     assert_eq!(
         (asked.text(), asked.reason(), asked.decided_by()),
@@ -211,5 +214,8 @@ fn a_thread_reads_each_reply_with_whether_a_question_is_still_open() {
         (discarded.reason(), discarded.decided_by()),
         (Some("no"), Some("Ada"))
     );
-    assert_eq!(item(json!({"id": "IN-2", "state": "created"})).thread(), []);
+    assert_eq!(
+        item(&json!({"id": "IN-2", "state": "created"})).thread(),
+        []
+    );
 }
