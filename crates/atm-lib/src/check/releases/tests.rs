@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::super::test_support::{task, vocabulary};
+use super::super::test_support::{record, task, vocabulary};
 use super::{check_merged_releases, check_sprint_releases};
 
 fn sprint_errors(meta: &Value) -> Vec<String> {
@@ -14,7 +14,11 @@ fn sprint_errors(meta: &Value) -> Vec<String> {
 
 fn merge_warnings(meta: &Value, tasks: &Value) -> Vec<String> {
     let mut warnings = Vec::new();
-    check_merged_releases(&vocabulary(meta), tasks.as_array().unwrap(), &mut warnings);
+    check_merged_releases(
+        &vocabulary(meta),
+        record(&json!({}), tasks).tasks(),
+        &mut warnings,
+    );
     warnings
 }
 
@@ -34,20 +38,14 @@ fn a_sprints_release_must_be_the_projects() {
     );
 }
 
-/// A release that is no release ID reads as none, and is kept: named as it is kept
+/// A release that is no release ID reads as none, and is kept: the typed report names it
 #[test]
-fn a_sprints_release_that_is_no_release_id_isnt_the_projects_either() {
+fn a_sprints_release_that_is_no_release_id_is_left_to_the_typed_report() {
     let meta = json!({
         "releases": [{"id": "1.0"}],
         "sprints": [{"id": "S1", "release": "x y"}, {"id": "S2", "release": "-1"}]
     });
-    assert_eq!(
-        sprint_errors(&meta),
-        [
-            "the sprint 'S1': the release 'x y' is not one of meta.releases",
-            "the sprint 'S2': the release '-1' is not one of meta.releases",
-        ]
-    );
+    assert_eq!(sprint_errors(&meta), Vec::<String>::new());
 }
 
 #[test]

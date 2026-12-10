@@ -7,7 +7,7 @@ use atm_common::ForeignReference;
 use atm_common::rules::ForeignDependency;
 use serde_json::{Value, json};
 
-use super::super::test_support::{task_object, vocabulary};
+use super::super::test_support::{typed_task, vocabulary};
 use super::check_task;
 
 /// Another project's task the lookups find: `found`'s, in progress there
@@ -24,9 +24,10 @@ fn checked(meta: &Value, id: &str, fields: &Value, known: &[&str]) -> (Vec<Strin
             status: Some("in_progress".into()),
         })
     };
+    let task = typed_task(id, fields);
     check_task(
         &vocabulary(meta),
-        &task_object(id, fields),
+        (id, &task, &task.malformed_fields()),
         &known,
         &foreign,
         None,
@@ -66,15 +67,20 @@ fn an_id_is_checked_for_its_characters() {
     }
 }
 
+/// One atm can't read is the typed report's to name
 #[test]
-fn its_name_type_and_status_must_be_strings() {
+fn it_needs_a_name_type_and_status() {
     assert_eq!(
-        errors(&json!({"name": 3, "type": null, "status": ["todo"]})),
+        errors(&json!({"name": null, "type": null, "status": null})),
         [
             "T-1: needs a 'name' (a string)",
             "T-1: needs a 'type' (a string)",
             "T-1: needs a 'status' (a string)",
         ]
+    );
+    assert_eq!(
+        errors(&json!({"name": 3, "type": [], "status": ["todo"]})),
+        Vec::<String>::new()
     );
 }
 
@@ -111,24 +117,35 @@ fn an_unknown_status_is_an_error_and_an_unknown_type_or_priority_a_warning() {
     );
 }
 
+/// What atm can't read of them is the typed report's to name; what it can is checked
 #[test]
-fn the_list_fields_must_be_lists_of_strings() {
+fn values_of_the_wrong_type_are_left_to_the_typed_report() {
     for key in [
         "dependencies",
         "files",
         "labels",
         "requirements",
         "use_cases",
+        "related",
+        "sprint",
+        "release",
+        "priority",
+        "resolution",
+        "duplicate_of",
+        "sprint_history",
     ] {
-        for bad in [json!("a"), json!([1]), json!({"a": 1})] {
+        for bad in [json!([1]), json!({"a": 1}), json!(5)] {
             assert_eq!(
-                errors(&json!({key: bad})),
-                [format!("T-1: '{key}' must be a list of strings")],
+                checked(&json!({}), "T-1", &json!({key: bad}), &["T-1"]),
+                (Vec::new(), Vec::new()),
                 "{key}: {bad}"
             );
         }
-        assert_eq!(errors(&json!({key: []})), Vec::<String>::new(), "{key}");
     }
+    assert_eq!(
+        errors(&json!({"labels": ["ok", 5, "Bad"]})),
+        ["T-1: the label 'Bad' isn't lowercase letters, digits, - and _"]
+    );
 }
 
 #[test]
@@ -148,7 +165,8 @@ fn a_sprint_a_release_or_a_sprint_history_must_be_the_projects() {
             "T-1: the release '2.0' is not one of meta.releases",
         ]
     );
-    for history in [json!([{"from": "x"}]), json!("S1"), json!([{"sprint": 1}])] {
+    // An entry naming no sprint, or none atm can read (an entry's own fields aren't named one by one)
+    for history in [json!([{"from": "x"}]), json!([{"sprint": 1}])] {
         assert_eq!(
             errors(&json!({"sprint_history": history})),
             ["T-1: \"sprint_history\" must be a list of {\"sprint\", \"from\", \"to\"}"],

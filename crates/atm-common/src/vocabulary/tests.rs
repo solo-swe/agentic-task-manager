@@ -464,3 +464,83 @@ fn the_status_of_a_kind_is_the_first_or_the_one_chosen() {
     .unwrap();
     assert_eq!(own.status_for(Kind::Review, None).unwrap(), "");
 }
+
+/// Each field the lenient read listed, by its record, its name and what it holds
+fn listed(found: &[MalformedSetting]) -> Vec<(SettingsPlace, &'static str, String)> {
+    found
+        .iter()
+        .map(|setting| {
+            (
+                setting.place.clone(),
+                setting.field.name(),
+                setting.field.held(),
+            )
+        })
+        .collect()
+}
+
+/// What the strict read refuses for a field it can't read, the lenient read lists and reads on without it, an
+/// entry left out
+#[test]
+fn a_lenient_read_lists_what_the_strict_one_refuses_and_reads_on() {
+    let meta = json!({
+        "statuses": [
+            {"id": "todo", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "done", "kind": "done"},
+            {"id": "x", "kind": "later"}
+        ],
+        "types": [5, {"id": "feature"}],
+        "sprints": [{"id": "S1", "goal": 5, "state": "active"}],
+        "review": 5
+    });
+    assert_eq!(
+        error(meta.clone()),
+        "meta.statuses: \"x\" has the kind 'later'; use one of todo, active, review, blocked, done, skipped"
+    );
+    let (vocab, found) = Vocabulary::of_info_lenient(&info(meta));
+    let vocab = vocab.unwrap();
+    let sprint = SettingsPlace::Sprint(SprintId::parse("S1").unwrap());
+    assert_eq!(
+        listed(&found),
+        [
+            (
+                SettingsPlace::Term {
+                    list: VocabList::Status,
+                    at: 4,
+                    id: Some("x".into())
+                },
+                "kind",
+                "'later'".into()
+            ),
+            (SettingsPlace::Settings, "types", "5".into()),
+            (sprint, "goal", "5".into()),
+            (SettingsPlace::Settings, "review", "5".into()),
+        ]
+    );
+    assert_eq!(vocab.statuses.len(), 3);
+    assert_eq!(
+        vocab
+            .types
+            .iter()
+            .map(|t| t.id.as_str())
+            .collect::<Vec<_>>(),
+        ["feature"]
+    );
+    assert_eq!(vocab.review, "none");
+    assert_eq!(vocab.sprints.len(), 1);
+    // What the settings mean is refused as the strict read refuses it, with what was listed before
+    let (vocab, found) = Vocabulary::of_info_lenient(&info(json!({
+        "types": 5, "sprints": [{"id": "A", "state": "active"}, {"id": "B", "state": "active"}], "review": 5
+    })));
+    assert_eq!(
+        vocab.unwrap_err().to_string(),
+        "meta.sprints: only one sprint can be active, but A and B are"
+    );
+    assert_eq!(
+        listed(&found),
+        [(SettingsPlace::Settings, "types", "5".into())]
+    );
+    // Settings atm can read list nothing
+    let (vocab, found) = Vocabulary::of_info_lenient(&info(json!({"review": "async"})));
+    assert_eq!(vocab.unwrap().review, "async");
+    assert_eq!(found, []);
+}

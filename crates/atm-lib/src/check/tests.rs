@@ -5,18 +5,12 @@ use atm_common::ForeignReference;
 use atm_common::rules::ForeignDependency;
 use serde_json::{Map, Value, json};
 
-use super::test_support::task;
+use super::test_support::{record, task};
 use super::{DoctorReport, check_data, check_project};
 
-/// The errors and warnings for a document with these tasks (and `meta`), nothing archived
+/// The errors and warnings for a record with these tasks (and `meta`), nothing archived
 fn checked(meta: &Value, tasks: &Value) -> (Vec<String>, Vec<String>) {
-    check_data(
-        &json!({"meta": meta, "tasks": tasks}),
-        None,
-        false,
-        &[],
-        &no_other,
-    )
+    check_data(&record(meta, tasks), None, false, &[], &no_other)
 }
 
 /// No other project's task is found (a task's checks of one are `task`'s tests)
@@ -26,13 +20,19 @@ fn no_other(_: &ForeignReference) -> Option<ForeignDependency> {
 
 #[test]
 fn a_good_file_has_nothing_to_say() {
-    let document = json!({"tasks": [
+    let tasks = json!([
         task("T-1", &json!({"status": "done"})),
         task("T-2", &json!({"dependencies": ["T-1", "T-0"]}))
-    ]});
+    ]);
     let archived = [serde_json::from_value::<atm_common::Task>(json!({"id": "T-0"})).unwrap()];
     assert_eq!(
-        check_data(&document, None, false, &archived, &no_other),
+        check_data(
+            &record(&json!({}), &tasks),
+            None,
+            false,
+            &archived,
+            &no_other
+        ),
         (Vec::new(), Vec::new())
     );
     assert_eq!(checked(&json!({}), &json!([])), (Vec::new(), Vec::new()));
@@ -40,13 +40,13 @@ fn a_good_file_has_nothing_to_say() {
 
 #[test]
 fn errors_and_warnings_are_named_in_order_across_the_tasks() {
-    let document = json!({"tasks": [
+    let tasks = json!([
         {"id": "T-1", "name": "a", "type": "odd", "status": "nope", "priority": "P9", "labels": ["Bad"]},
         {"id": "T-1", "name": "b", "type": "feature", "status": "todo", "dependencies": ["T-2"]},
         {"id": "T-2", "name": "c", "type": "feature", "status": "todo", "dependencies": ["T-1"], "resolution": "done"},
         {"name": "no id"}
-    ]});
-    let (errors, warnings) = check_data(&document, None, false, &[], &no_other);
+    ]);
+    let (errors, warnings) = checked(&json!({}), &tasks);
     assert_eq!(
         errors,
         [
@@ -82,20 +82,23 @@ fn an_unusable_vocabulary_is_an_error_and_the_defaults_check_the_rest() {
     );
 }
 
+/// An ID atm can't read is an error named once, as a field atm can't read; what isn't a task is kept, a warning
 #[test]
-fn a_task_without_a_non_empty_string_id_is_named_by_its_place() {
-    let (errors, _) = checked(
+fn a_task_without_a_non_empty_text_id_is_named_by_its_place() {
+    let (errors, warnings) = checked(
         &json!({}),
-        &json!([task("T-1", &json!({})), {"id": ""}, {"id": 3}, "not a task"]),
+        &json!([task("T-1", &json!({})), {"id": ""}, "not a task", {"id": 3, "name": 4}, {}]),
     );
     assert_eq!(
         errors,
         [
-            "task #2: needs an \"id\" (a non-empty string)",
-            "task #3: needs an \"id\" (a non-empty string)",
-            "task #4: needs an \"id\" (a non-empty string)",
+            "task #2: needs an \"id\" (a non-empty string)".to_owned(),
+            unread("task #4", "id", "3"),
+            unread("task #4", "name", "4"),
+            "task #5: needs an \"id\" (a non-empty string)".to_owned(),
         ]
     );
+    assert_eq!(warnings, [unread("the task file", "tasks", "'not a task'")]);
 }
 
 #[test]
@@ -115,8 +118,8 @@ fn a_repeated_id_is_named_once_with_its_count() {
 #[test]
 fn an_id_in_both_the_task_file_and_the_archive_is_an_error() {
     let archived = [serde_json::from_value::<atm_common::Task>(json!({"id": "T-1"})).unwrap()];
-    let document = json!({"tasks": [task("T-1", &json!({}))]});
-    let (errors, _) = check_data(&document, None, false, &archived, &no_other);
+    let tasks = record(&json!({}), &json!([task("T-1", &json!({}))]));
+    let (errors, _) = check_data(&tasks, None, false, &archived, &no_other);
     assert_eq!(
         errors,
         ["T-1: in both tasks.json and the archive (atm db archive keeps the tasks.json copy)"]
@@ -167,7 +170,7 @@ fn unread(record: &str, field: &str, held: &str) -> String {
     format!("{record}: '{field}' holds {held}, which atm can't read and leaves as it is")
 }
 
-/// Each is named once: by the raw checks where they name it (an error), else as a field atm can't read (a warning)
+/// Each is named once, as a field atm can't read: a warning, as atm works on without it
 #[test]
 fn the_fields_atm_cant_read_are_warned_about_with_their_records() {
     let meta = json!({
@@ -175,24 +178,60 @@ fn the_fields_atm_cant_read_are_warned_about_with_their_records() {
         "releases": [{"id": "1.0", "released_at": "soon"}],
         "sprints": [{"id": "S1", "release": "x y", "start": "soon"}]
     });
-    let document =
-        json!({"meta": meta, "tasks": [task("T-1", &json!({"created_at": 5, "labels": "a"}))]});
+    let tasks = json!([task(
+        "T-1",
+        &json!({"created_at": 5, "labels": "a", "sprint": 5})
+    )]);
     let archived =
         [serde_json::from_value::<atm_common::Task>(json!({"id": "T-0", "status": 5})).unwrap()];
     assert_eq!(
-        check_data(&document, None, false, &archived, &no_other),
+        check_data(&record(&meta, &tasks), None, false, &archived, &no_other),
         (
-            vec![
-                "T-1: 'labels' must be a list of strings".to_owned(),
-                "the sprint 'S1': the release 'x y' is not one of meta.releases".to_owned(),
-            ],
+            Vec::new(),
             vec![
                 unread("meta", "next_id", "'x'"),
+                unread("the sprint 'S1'", "release", "'x y'"),
                 unread("the sprint 'S1'", "start", "'soon'"),
                 unread("the release '1.0'", "released_at", "'soon'"),
                 unread("T-1", "created_at", "5"),
+                unread("T-1", "labels", "'a'"),
+                unread("T-1", "sprint", "5"),
                 unread("T-0 in the archive", "status", "5"),
             ]
+        )
+    );
+}
+
+/// A task's required field, and a setting the vocabulary can't use (atm refuses the project), are errors, each named
+/// once: what the rest of the settings means is still checked
+#[test]
+fn the_fields_atm_cant_do_without_are_errors() {
+    let meta = json!({"statuses": [
+        {"id": "todo", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "done", "kind": 5}
+    ]});
+    let tasks = json!([task("T-1", &json!({"status": 5}))]);
+    assert_eq!(
+        checked(&meta, &tasks),
+        (
+            vec![
+                unread("the entry 'done' of meta.statuses", "kind", "5"),
+                "meta.statuses needs at least one status of the kind 'done'".to_owned(),
+                unread("T-1", "status", "5"),
+            ],
+            Vec::new()
+        )
+    );
+    // Without a refusal of what they mean, the rest is read: a sprint's field atm can't read is an error when the
+    // vocabulary can't use it, a warning when it can
+    let meta = json!({"sprints": [{"id": "S1", "goal": 5, "start": "soon"}], "review": 5});
+    assert_eq!(
+        checked(&meta, &json!([])),
+        (
+            vec![
+                unread("the sprint 'S1'", "goal", "5"),
+                unread("meta", "review", "5"),
+            ],
+            vec![unread("the sprint 'S1'", "start", "'soon'")]
         )
     );
 }
@@ -247,7 +286,7 @@ fn an_inbox_atm_cant_read_is_an_error() {
 
 #[test]
 fn a_cycle_is_found_among_the_tasks_whose_dependencies_are_a_list() {
-    let (errors, _) = checked(
+    let (errors, warnings) = checked(
         &json!({}),
         &json!([
             task("T-1", &json!({"dependencies": ["T-2"]})),
@@ -256,13 +295,8 @@ fn a_cycle_is_found_among_the_tasks_whose_dependencies_are_a_list() {
             task("T-4", &json!({"dependencies": "T-1"}))
         ]),
     );
-    assert_eq!(
-        errors,
-        [
-            "T-4: 'dependencies' must be a list of strings",
-            "dependency cycle: T-1 -> T-2 -> T-3 -> T-1",
-        ]
-    );
+    assert_eq!(errors, ["dependency cycle: T-1 -> T-2 -> T-3 -> T-1"]);
+    assert_eq!(warnings, [unread("T-4", "dependencies", "'T-1'")]);
 }
 
 #[test]

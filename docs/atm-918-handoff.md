@@ -850,6 +850,61 @@ those this atm doesn't know, and `atm db doctor` names each.
   Nothing else changed; files are read as before. The CLI suite's `edit.json` "check: errors and warnings" now
   expects `warning: T-2: 'phase' holds 'zero', which atm can't read and leaves as it is` (its task's legacy phase
   isn't a number).
+- CR-298 (the review: are the raw checks still needed?): one route. The typed report (`check/malformed.rs`) is the
+  only place a wrongly typed field is named; `TASK_FIELDS_CHECKED` and `SETTINGS_CHECKED` are gone. Doctor reads the
+  task file's record typed, once (`check_data` takes a `&ProjectRecord`; `check_project` reads it from the stored
+  document), and its other checks are of what the values mean, on the typed values: a status (error), type or
+  priority (warnings) that isn't the project's; a task's `name`, `type` or `status` missing (`needs a 'name' (a
+  string)`) and its ID missing or empty (`task #N: needs an "id" (a non-empty string)`); an ID's characters; a sprint
+  or release that isn't the project's; a sprint-history entry naming no sprint (the old message: an entry's own fields
+  aren't named one by one); a label's characters; a dependency, related task or duplicate that names no task; a
+  resolution that isn't one, one on an open task, `duplicate_of` without the duplicate resolution; the files matching
+  no component; a sprint's release that isn't the project's; the repeated IDs, the archive's, the closed sprints, the
+  merged releases and the cycles as before. Removed as type checks: `'<list>' must be a list of strings`, `'related'
+  must be a list of task IDs`, `needs a 'name' (a string)` for a value of the wrong type, `task #N: needs an "id"` for
+  an ID that isn't a text or an entry that isn't a task, a non-text sprint, release, priority, resolution or
+  `duplicate_of` checked as a value, a sprint's release that is no release ID (ATM-936's error, a warning of the typed
+  report now).
+  - Severity: a field atm can't read is a warning, as atm works on without it, but an error where it can't: a task's
+    required field (`check::task::REQUIRED`: `id`, `name`, `type`, `status`) and a setting the vocabulary can't use.
+  - The vocabulary: atm's own read is unchanged (`Vocabulary::of_info` refuses as before, with the same messages and
+    in the same order). Doctor reads it with `Vocabulary::of_info_lenient(&ProjectInfo) -> (Result<Vocabulary>,
+    Vec<MalformedSetting>)`: each field the strict read refuses because atm can't read it (of the wrong type, a list's
+    entry that isn't one, `null` where a value must be) is listed as a `MalformedSetting { place: SettingsPlace, field:
+    MalformedField }` and read as absent (an entry left out, a list or setting the default, a workflow whose type
+    can't be read none), and what the rest means is checked and refused as `of_info` does (a list empty, an ID listed
+    twice or not one atm takes, a status kind missing, `meta.sprints: only one sprint can be active`, a choice or a
+    default priority that isn't one, a workflow's base, rounds or template, a component's empty path or unknown review
+    mode). Both reads are one code path (`Reading::Strict`/`Lenient` in `vocabulary.rs`), so they can't drift.
+    `SettingsPlace` is `Settings`, `Workflow`, `Term { list, at, id }`, `Sprint`, `Release`, `Component`; the field is
+    the record's own malformed field (a list's element, or the field whole), so doctor names it once: as an error
+    (`meta: 'review' holds 5, …`, `the entry 'x' of meta.statuses: 'kind' holds 'later', …`, `entry #4 of
+    meta.statuses: 'id' holds 5, …`, `meta.workflow: 'base' holds 5, …`, `the sprint 'S1': 'state' holds 'finished',
+    …`), and the typed report's warning for the same field is left out. A status list that is empty or lacks a kind
+    stays the vocabulary's message. What the lenient read lists after a meaning refusal isn't reached (a later
+    setting's field is then a warning): the same first-refusal rule as before.
+  - The task list: what it holds that isn't a task is a warning, `the task file: 'tasks' holds 5, …`
+    (`ProjectRecord::malformed_task_entries() -> Vec<(usize, MalformedField)>`, the place from 1, which keeps the
+    `task #N` numbering).
+  - API, old → new: `check_data(&Value, ..)` → `check_data(&ProjectRecord, ..)`; `task::check_task(vocab, &Map, ..)`
+    → `(vocab, (id, &Task, &[MalformedField]), ..)`; `resolution::check_resolution(vocab, &Map, ..)` → `(vocab, id,
+    &Task, ..)`; `releases::check_merged_releases(vocab, &[Value], ..)` → `(vocab, &[Task], ..)`;
+    `malformed::check_settings(Option<&Value>, ..)` and `check_plans(vocab, ..)` → `check_settings(&ProjectInfo,
+    vocab, &[MalformedSetting], ..)` and `check_unusable_settings(&[MalformedSetting], errors)`;
+    `malformed::check_task(id, &Map, warnings)` → `(record, &Task, required, errors, warnings)`; new
+    `check_task_list(&ProjectRecord, ..)`. atm-common, new: `Vocabulary::of_info_lenient`, `MalformedSetting`,
+    `SettingsPlace`, `ProjectRecord::malformed_task_entries`; `MalformedField::new` is crate-visible. Nothing went.
+  - `Value` left in doctor: `StoredData.document` (atm-db's `raw()`), read into the record once; `reviews::check`
+    still takes it (its code-review links and stranded tasks; the reviews' doctor, out of this review's scope). The
+    shared-key warning takes the key typed, or the text a malformed `meta.key` holds; the count is the record's
+    tasks and strays. `Vocabulary::of_stored` and `kind_of` stay for the migrations and the merge driver.
+  - Behavior (for the changelog): wrongly typed fields are named in the typed report's words (`T-1: 'labels' holds
+    'a', which atm can't read and leaves as it is`); those that were errors (a task's list, sprint or release, a
+    non-text `related`, a non-object entry of the task list) are warnings now, as atm reads on without them; a
+    vocabulary field of the wrong type is an error in the typed words (`the sprint 'Themes': 'state' holds 'finished',
+    …` for `meta.sprints: 'Themes' has the state 'finished'; use one of …`), and doctor reads on to check the rest. An
+    empty resolution or `duplicate_of` is none (it was `the resolution '' is not one of …`). The CLI suite's
+    `sprints.json` "an unknown sprint state is an error" and "a due date must be YYYY-MM-DD" expect the typed words.
 
 ## ATM-933: time typed
 

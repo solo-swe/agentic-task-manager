@@ -382,7 +382,7 @@ pub struct MalformedField {
 }
 
 impl MalformedField {
-    fn new(name: &'static str, held: &Value) -> Self {
+    pub(crate) fn new(name: &'static str, held: &Value) -> Self {
         Self {
             name,
             held: held.clone(),

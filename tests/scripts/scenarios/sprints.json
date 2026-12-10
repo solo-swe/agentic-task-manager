@@ -65,7 +65,10 @@
       }
     },
     "args": ["doctor"],
-    "expect": { "exit": 1, "stdoutIncludes": ["'Themes' has the state 'finished'; use one of planned, active, closed"] }
+    "expect": {
+      "exit": 1,
+      "stdout": "error: the sprint 'Themes': 'state' holds 'finished', which atm can't read and leaves as it is\n"
+    }
   },
   {
     "name": "a due date must be YYYY-MM-DD",
@@ -78,7 +81,10 @@
       }
     },
     "args": ["doctor"],
-    "expect": { "exit": 1, "stdoutIncludes": ["'Themes' has the due date 'next week'; use YYYY-MM-DD"] }
+    "expect": {
+      "exit": 1,
+      "stdout": "error: the sprint 'Themes': 'due' holds 'next week', which atm can't read and leaves as it is\n"
+    }
   },
   {
     "name": "meta.sprint_names is people or time",

@@ -82,7 +82,7 @@ pub use server_record::{ServerIdentity, ServerRecord};
 pub use sprint::{Sprint, SprintReport, SprintState};
 pub use stamp::{FileStamp, FolderStamp, Revision};
 pub use task::Task;
-pub use vocabulary::{Kind, Vocabulary};
+pub use vocabulary::{Kind, MalformedSetting, SettingsPlace, Vocabulary};
 pub use workspace_ids::{Order, ProjectId, WorkspaceId};
 pub use workspace_record::{WorkspaceListing, WorkspaceLook, WorkspaceRecord};
 

@@ -10,7 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::ids::{KEYS_FORMAT, LEGACY_FORMAT, ProjectKey};
-use crate::json_record::Layout;
+use crate::json_record::{Layout, MalformedField};
 use crate::{ProjectInfo, Task};
 
 mod lists;
@@ -171,6 +171,17 @@ impl ProjectRecord {
     /// The working tasks, to read and change in place.
     pub fn tasks_mut(&mut self) -> &mut Vec<Task> {
         &mut self.tasks.tasks
+    }
+
+    /// What the task list holds that is no task (not an object), each with its place in the list (from 1), as an
+    /// element of `tasks` atm can't read: kept where it is, read by no rule.
+    #[must_use]
+    pub fn malformed_task_entries(&self) -> Vec<(usize, MalformedField)> {
+        self.tasks
+            .strays
+            .iter()
+            .map(|(at, stray)| (at + 1, MalformedField::new(TASKS, stray)))
+            .collect()
     }
 
     /// The working task with this ID.

@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use serde_json::{Value, json};
 
-use super::super::test_support::{task_object, vocabulary};
+use super::super::test_support::{typed_task, vocabulary};
 use super::check_resolution;
 
 /// The errors for task `id` with `fields`, the project's tasks being T-0 to T-4
@@ -13,7 +13,8 @@ fn errors(id: &str, fields: &Value) -> Vec<String> {
     let mut errors = Vec::new();
     check_resolution(
         &vocabulary(&json!({})),
-        &task_object(id, fields),
+        id,
+        &typed_task(id, fields),
         &known,
         &mut errors,
     );
@@ -42,10 +43,14 @@ fn a_resolution_is_one_of_four_on_a_done_or_skipped_task() {
         errors("T-1", &json!({"status": "done", "resolution": "fixed"})),
         ["T-1: the resolution 'fixed' is not one of done, wont_do, duplicate, obsolete"]
     );
-    assert_eq!(
-        errors("T-1", &json!({"status": "done", "resolution": 1})),
-        ["T-1: the resolution 1 is not one of done, wont_do, duplicate, obsolete"]
-    );
+    // One atm can't read, or an empty one, is none (the typed report names the first)
+    for none in [json!(1), json!("")] {
+        assert_eq!(
+            errors("T-1", &json!({"status": "todo", "resolution": none})),
+            Vec::<String>::new(),
+            "{none}"
+        );
+    }
     for open in ["todo", "in_progress", "in_review", "blocked"] {
         assert_eq!(
             errors("T-1", &json!({"status": open, "resolution": "obsolete"})),
@@ -71,10 +76,8 @@ fn a_duplicate_names_another_task_with_the_duplicate_resolution() {
         errors("T-1", &skipped_as(json!("T-9"))),
         ["T-1: duplicate_of 'T-9' isn't another task"]
     );
-    assert_eq!(
-        errors("T-1", &skipped_as(json!(3))),
-        ["T-1: duplicate_of 3 isn't another task"]
-    );
+    // One atm can't read is none (the typed report names it)
+    assert_eq!(errors("T-1", &skipped_as(json!(3))), Vec::<String>::new());
     assert_eq!(
         errors("T-1", &json!({"duplicate_of": "T-0"})),
         ["T-1: duplicate_of needs the resolution duplicate"]
@@ -94,11 +97,13 @@ fn related_tasks_are_a_list_of_other_tasks() {
             "T-2: related to T-9, which isn't another task",
         ]
     );
-    for bad in [json!("T-1"), json!([1])] {
-        assert_eq!(
-            errors("T-3", &json!({"related": bad})),
-            ["T-3: 'related' must be a list of task IDs"],
-            "{bad}"
-        );
-    }
+    // What atm can't read of them is the typed report's; the rest is checked
+    assert_eq!(
+        errors("T-3", &json!({"related": "T-1"})),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        errors("T-3", &json!({"related": ["T-9", 1]})),
+        ["T-3: related to T-9, which isn't another task"]
+    );
 }

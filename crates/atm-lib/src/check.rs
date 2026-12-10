@@ -1,7 +1,8 @@
 //! `atm doctor` (the Python atm's `lib/edit.py` `check_data` and `check_project`): what is wrong with the task data
-//! as stored, as errors (exit code 1) and warnings. A task's own checks are [`task`]'s, its resolution's
-//! [`resolution`]'s, the releases' [`releases`]', and the fields atm couldn't read in its records [`malformed`]'s;
-//! this module checks the document as a whole.
+//! as stored, as errors (exit code 1) and warnings. The records are read typed, once: the fields atm couldn't read in
+//! them are [`malformed`]'s to name, the only place a field of the wrong type is named (CR-298); the other checks are
+//! of what the values mean. A task's own checks are [`task`]'s, its resolution's [`resolution`]'s, the releases'
+//! [`releases`]'; this module checks the record as a whole.
 
 mod malformed;
 mod releases;
@@ -12,10 +13,10 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use atm_common::archive::open_in_closed_sprints;
-use atm_common::py::{py_str, repr_str};
+use atm_common::ids::ProjectKey;
+use atm_common::py::repr_str;
 use atm_common::rules::ForeignDependency;
-use atm_common::{ForeignReference, Result, Task, Vocabulary};
-use serde_json::{Value, json};
+use atm_common::{ForeignReference, MalformedField, ProjectRecord, Result, Task, Vocabulary};
 
 use crate::edit::find_cycle;
 use crate::project::Project;
@@ -31,60 +32,44 @@ pub struct DoctorReport {
     pub count: Option<usize>,
 }
 
-fn is_list_of_strings(value: &Value) -> bool {
-    value
-        .as_array()
-        .is_some_and(|items| items.iter().all(Value::is_string))
-}
-
-/// Problems in a task document: (errors, warnings). `archived` are the archive's tasks: dependencies on them are
-/// fine, and an ID in both files is an error. A dependency on another project's task (ADR-007 §7) is looked up by
-/// `foreign`, and warned about when it can't be found. With `files`, also a warning for each file a finished task lists
-/// that doesn't exist under `root` (often just history: files get renamed and deleted later).
-///
-/// # Panics
-/// Never: the default vocabularies always work.
+/// Problems in a project's record, read typed: (errors, warnings). `archived` are the archive's tasks: dependencies
+/// on them are fine, and an ID in both files is an error. A dependency on another project's task (ADR-007 §7) is
+/// looked up by `foreign`, and warned about when it can't be found. With `files`, also a warning for each file a
+/// finished task lists that doesn't exist under `root` (often just history: files get renamed and deleted later). A
+/// field atm can't read is named once, by the typed report ([`malformed`]); the other checks are of what the values
+/// mean.
 #[must_use]
 pub fn check_data(
-    document: &Value,
+    record: &ProjectRecord,
     root: Option<&Path>,
     files: bool,
     archived: &[Task],
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
 ) -> (Vec<String>, Vec<String>) {
     let (mut errors, mut warnings) = (Vec::new(), Vec::new());
-    let vocab = Vocabulary::of_stored(document).unwrap_or_else(|e| {
+    let (vocab, unusable) = Vocabulary::of_info_lenient(record.info());
+    malformed::check_unusable_settings(&unusable, &mut errors);
+    let vocab = vocab.unwrap_or_else(|e| {
         errors.push(e.to_string());
-        Vocabulary::of_stored(&json!({})).expect("the defaults work")
+        Vocabulary::default()
     });
-    malformed::check_settings(document.get("meta"), &mut warnings);
-    malformed::check_plans(&vocab, &mut warnings);
-    let tasks: Vec<Value> = document["tasks"].as_array().cloned().unwrap_or_default();
-    let ids: Vec<Value> = tasks
-        .iter()
-        .filter(|t| t.is_object())
-        .map(|t| t.get("id").cloned().unwrap_or(Value::Null))
-        .collect();
-    let mut repeated: Vec<&Value> = ids
-        .iter()
-        .filter(|i| ids.iter().filter(|j| j == i).count() > 1)
-        .collect();
-    repeated.sort_by_key(|i| py_str(i));
-    repeated.dedup();
-    for id in repeated {
-        let count = ids.iter().filter(|j| *j == id).count();
-        errors.push(format!("{}: the ID is used by {count} tasks", py_str(id)));
+    malformed::check_settings(record.info(), &vocab, &unusable, &mut warnings);
+    malformed::check_task_list(record, &mut warnings);
+    let tasks = record.tasks();
+    let mut ids: Vec<&str> = tasks.iter().filter_map(Task::id).collect();
+    ids.sort_unstable();
+    for (at, id) in ids.iter().enumerate() {
+        let count = ids.iter().filter(|other| *other == id).count();
+        if count > 1 && (at == 0 || ids[at - 1] != *id) {
+            errors.push(format!("{id}: the ID is used by {count} tasks"));
+        }
     }
     let archived_ids: HashSet<String> = archived
         .iter()
         .filter_map(Task::id)
         .map(String::from)
         .collect();
-    let live_ids: HashSet<String> = ids
-        .iter()
-        .filter_map(Value::as_str)
-        .map(String::from)
-        .collect();
+    let live_ids: HashSet<String> = ids.iter().map(|id| (*id).to_string()).collect();
     let mut both: Vec<&String> = live_ids.intersection(&archived_ids).collect();
     both.sort();
     for id in both {
@@ -93,21 +78,27 @@ pub fn check_data(
         ));
     }
     let known: HashSet<String> = live_ids.union(&archived_ids).cloned().collect();
-    for (i, task) in tasks.iter().enumerate() {
-        let Some(task) = task.as_object().filter(|t| {
-            t.get("id")
-                .and_then(Value::as_str)
-                .is_some_and(|id| !id.is_empty())
-        }) else {
-            errors.push(format!(
-                "task #{}: needs an \"id\" (a non-empty string)",
-                i + 1
-            ));
+    // A task's place in the list, what isn't a task counted
+    let strays: Vec<usize> = record
+        .malformed_task_entries()
+        .into_iter()
+        .map(|(at, _)| at)
+        .collect();
+    let places = (1..).filter(|place| !strays.contains(place));
+    for (task, place) in tasks.iter().zip(places) {
+        let malformed = task.malformed_fields();
+        let Some(id) = task.id().filter(|id| !id.is_empty()) else {
+            let record = format!("task #{place}");
+            // An ID atm can't read is the typed report's
+            if !malformed.iter().any(|field| field.name() == "id") {
+                errors.push(format!("{record}: needs an \"id\" (a non-empty string)"));
+            }
+            malformed::check_task(&record, task, &task::REQUIRED, &mut errors, &mut warnings);
             continue;
         };
         task::check_task(
             &vocab,
-            task,
+            (id, task, &malformed),
             &known,
             foreign,
             root,
@@ -115,18 +106,13 @@ pub fn check_data(
             &mut errors,
             &mut warnings,
         );
-        malformed::check_task(&py_str(&task["id"]), task, &mut warnings);
+        malformed::check_task(id, task, &task::REQUIRED, &mut errors, &mut warnings);
     }
     malformed::check_archive(archived, &mut warnings);
-    let well_formed: Vec<Value> = tasks
-        .iter()
-        .filter(|t| t.get("id").is_some_and(Value::is_string) && t.is_object())
-        .cloned()
-        .collect();
-    let well_formed: atm_common::ProjectRecord =
-        serde_json::from_value(json!({"tasks": well_formed})).unwrap_or_default();
-    for t in open_in_closed_sprints(&vocab, &well_formed) {
-        let id = t.id.as_deref().unwrap_or("None");
+    for t in open_in_closed_sprints(&vocab, record) {
+        let Some(id) = t.id.as_deref() else {
+            continue;
+        };
         warnings.push(format!(
             "{id}: {} in the closed sprint {}, where the loop won't take it: atm sprint move {id} --to backlog (or \
              --to active)",
@@ -135,13 +121,8 @@ pub fn check_data(
         ));
     }
     releases::check_sprint_releases(&vocab, &mut errors);
-    releases::check_merged_releases(&vocab, &tasks, &mut warnings);
-    let graph: Vec<Task> = tasks
-        .iter()
-        .filter(|t| t.get("dependencies").is_none_or(Value::is_array))
-        .filter_map(|t| serde_json::from_value(t.clone()).ok())
-        .collect();
-    let refs: Vec<&Task> = graph.iter().collect();
+    releases::check_merged_releases(&vocab, tasks, &mut warnings);
+    let refs: Vec<&Task> = tasks.iter().collect();
     if let Some(cycle) = find_cycle(&refs) {
         errors.push(format!("dependency cycle: {}", cycle.join(" -> ")));
     }
@@ -176,7 +157,11 @@ pub fn shared_key_warning(project: &Project, key: Option<&str>) -> Option<String
 /// When there is no task data at all.
 pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     let raw = project.store().raw()?;
-    let Some(document) = raw.document else {
+    // Read typed once: an object with a `tasks` list is a record
+    let Some((document, record)) = raw.document.and_then(|document| {
+        let record = serde_json::from_value::<ProjectRecord>(document.clone()).ok()?;
+        Some((document, record))
+    }) else {
         return Ok(DoctorReport {
             errors: vec![
                 "tasks.json is not a task file (expected an object with a 'tasks' list)".into(),
@@ -187,17 +172,21 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     };
     let runtime = project.runtime();
     let (found, mut warnings) = check_data(
-        &document,
+        &record,
         project.store().working_copy(),
         files,
         &raw.archive,
         &|other| crate::foreign::status(runtime, other),
     );
-    // The key as stored, whatever it is: the doctor names a key that isn't one too
-    warnings.extend(shared_key_warning(
-        project,
-        document["meta"]["key"].as_str(),
-    ));
+    // The key as stored, whatever text it is: the doctor names a key that isn't one too
+    let malformed = record.info().malformed_fields();
+    let key = record.key().map(ProjectKey::as_str).or_else(|| {
+        malformed
+            .iter()
+            .find(|field| field.name() == "key")
+            .and_then(MalformedField::held_text)
+    });
+    warnings.extend(shared_key_warning(project, key));
     // The configuration's keys this atm doesn't know: the project's, and the user's own (ADR-013 §5)
     if let Some(root) = project.root() {
         let file = atm_db::open::config_path(root);
@@ -227,7 +216,7 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     Ok(DoctorReport {
         errors,
         warnings,
-        count: document["tasks"].as_array().map(Vec::len),
+        count: Some(record.tasks().len() + record.malformed_task_entries().len()),
     })
 }
 

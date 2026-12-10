@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{Error, Result};
-use crate::ids::valid_branch;
+use crate::ids::{ComponentId, ReleaseId, SprintId, valid_branch};
+use crate::json_record::MalformedField;
 use crate::project_info::WorkflowType;
 use crate::project_record::VocabList;
 use crate::py::{capitalize, py_repr, py_repr_opt, repr_str, strip};
@@ -244,6 +245,86 @@ pub fn reserved_sprint_name(name: &str) -> bool {
         .any(|r| r.eq_ignore_ascii_case(name.trim()))
 }
 
+/// Where in the settings a field the vocabulary can't use is ([`MalformedSetting`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum SettingsPlace {
+    /// The settings themselves (`meta`).
+    Settings,
+    /// `meta.workflow`.
+    Workflow,
+    /// An entry of a vocabulary's list: its place in the list (from 1), and its ID when it has one atm reads.
+    Term {
+        /// The list.
+        list: VocabList,
+        /// Its place, from 1.
+        at: usize,
+        /// Its ID.
+        id: Option<String>,
+    },
+    /// A sprint of `meta.sprints`.
+    Sprint(SprintId),
+    /// A release of `meta.releases`.
+    Release(ReleaseId),
+    /// A component of `meta.components`.
+    Component(ComponentId),
+}
+
+/// A field of the settings that the vocabulary can't use because atm can't read it (of the wrong type, or a list's
+/// entry that isn't one): [`Vocabulary::of_info`] refuses settings that hold one, and
+/// [`Vocabulary::of_info_lenient`] lists it and reads on without it. `field` is as the record names it among its
+/// malformed fields (a list's element, or the field whole), or the field as stored when it holds `null`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MalformedSetting {
+    /// The record that has it.
+    pub place: SettingsPlace,
+    /// The field, and what it holds.
+    pub field: MalformedField,
+}
+
+/// How the settings are read: strictly (atm's own read), a field the vocabulary can't use refused with the message
+/// naming it; or leniently (`atm db doctor`'s), such a field listed and read as absent, an entry that isn't one left
+/// out, so that what the rest means is checked.
+enum Reading {
+    Strict,
+    Lenient(Vec<MalformedSetting>),
+}
+
+impl Reading {
+    /// `fields` of `place` can't be read: refused with `refusal` when strict; listed when lenient, and the check goes
+    /// on without them.
+    fn unreadable(
+        &mut self,
+        place: &SettingsPlace,
+        fields: Vec<MalformedField>,
+        refusal: impl FnOnce() -> Error,
+    ) -> Result<()> {
+        match self {
+            Self::Strict => Err(refusal()),
+            Self::Lenient(found) => {
+                found.extend(fields.into_iter().map(|field| MalformedSetting {
+                    place: place.clone(),
+                    field,
+                }));
+                Ok(())
+            }
+        }
+    }
+}
+
+/// The fields `name` among a record's malformed fields (`malformed`): each element of a list the record left out, or
+/// the field whole; the field as stored (`held`) when it holds `null`, which a record doesn't name.
+fn named(malformed: Vec<MalformedField>, name: &'static str, held: &Value) -> Vec<MalformedField> {
+    let named: Vec<MalformedField> = malformed
+        .into_iter()
+        .filter(|field| field.name() == name)
+        .collect();
+    if named.is_empty() {
+        vec![MalformedField::new(name, held)]
+    } else {
+        named
+    }
+}
+
 /// The record's field `name` when the file has it but not as text.
 fn not_text<'r>(layout: &'r crate::json_record::Layout, name: &str) -> Option<&'r Value> {
     layout.refused(name).filter(|value| !value.is_string())
@@ -258,31 +339,84 @@ fn refused<'i>(info: &'i ProjectInfo, key: &str) -> Option<&'i Value> {
     info.layout().refused(key)
 }
 
+/// The settings' own malformed fields named `key` ([`named`]), `held` the setting as stored.
+fn setting_fields(info: &ProjectInfo, key: &'static str, held: &Value) -> Vec<MalformedField> {
+    named(info.malformed_fields(), key, held)
+}
+
+/// The list `key` of the settings as stored, when an entry of it is none (isn't what it should be): the list is kept
+/// as the file has it, so its malformed elements are named whole.
+fn stored_list<'i>(info: &'i ProjectInfo, key: &str) -> &'i Value {
+    refused(info, key).unwrap_or(&Value::Null)
+}
+
+/// The malformed elements of the settings' list `key`, at its first entry that is none: all of them the first time
+/// (`named` says whether they were), none after.
+fn list_elements(info: &ProjectInfo, key: &'static str, named: &mut bool) -> Vec<MalformedField> {
+    if std::mem::replace(named, true) {
+        Vec::new()
+    } else {
+        setting_fields(info, key, stored_list(info, key))
+    }
+}
+
 /// The project's own `list` as terms, each with its kind when `need_kind`, or None when `meta` doesn't have it (the
-/// defaults then). Checked entry by entry, as Python does, so the first problem is the one reported.
-fn terms(info: &ProjectInfo, list: VocabList, need_kind: bool) -> Result<Option<Entries>> {
+/// defaults then). Checked entry by entry, as Python does, so the first problem is the one reported. Read leniently,
+/// an entry atm can't read is left out, and none when none is left.
+fn terms(
+    info: &ProjectInfo,
+    list: VocabList,
+    need_kind: bool,
+    reading: &mut Reading,
+) -> Result<Option<Entries>> {
     let key = list.meta_key();
     let not_a_list = || fail(format!("meta.{key} must be a non-empty list"));
     let Some(items) = list.of(info) else {
-        return match refused(info, key) {
-            Some(_) => Err(not_a_list()),
-            None => Ok(None),
-        };
+        if let Some(held) = refused(info, key) {
+            reading.unreadable(
+                &SettingsPlace::Settings,
+                setting_fields(info, key, held),
+                not_a_list,
+            )?;
+        }
+        return Ok(None);
     };
     if items.is_empty() {
         return Err(not_a_list());
     }
+    let no_id = || {
+        fail(format!(
+            "meta.{key}: every entry needs an \"id\" (a non-empty string)"
+        ))
+    };
+    let mut elements_named = false;
     let mut seen: Vec<&str> = Vec::new();
     let mut found = Vec::new();
-    for item in items {
-        let (item, id) = item
-            .as_ref()
-            .and_then(|entry| entry.id().filter(|id| !id.is_empty()).map(|id| (entry, id)))
-            .ok_or_else(|| {
-                fail(format!(
-                    "meta.{key}: every entry needs an \"id\" (a non-empty string)"
-                ))
-            })?;
+    for (at, item) in items.iter().enumerate() {
+        let Some(item) = item else {
+            let fields = list_elements(info, key, &mut elements_named);
+            reading.unreadable(&SettingsPlace::Settings, fields, no_id)?;
+            continue;
+        };
+        let place = |id: Option<&str>| SettingsPlace::Term {
+            list,
+            at: at + 1,
+            id: id.map(String::from),
+        };
+        let Some(id) = item.id().filter(|id| !id.is_empty()) else {
+            // An ID atm can't read (`null` is none)
+            match item.layout().refused("id").filter(|held| !held.is_null()) {
+                Some(held) => {
+                    reading.unreadable(
+                        &place(None),
+                        named(item.malformed_fields(), "id", held),
+                        no_id,
+                    )?;
+                    continue;
+                }
+                None => return Err(no_id()),
+            }
+        };
         if seen.contains(&id) {
             return Err(fail(format!("meta.{key}: \"{id}\" is listed twice")));
         }
@@ -300,18 +434,32 @@ fn terms(info: &ProjectInfo, list: VocabList, need_kind: bool) -> Result<Option<
             .label()
             .filter(|l| !l.is_empty())
             .map_or_else(|| capitalize(&id.replace('_', " ")), String::from);
-        let kind = if need_kind {
-            let parsed = item.kind().ok_or_else(|| {
-                let kinds: Vec<&str> = Kind::ALL.iter().map(|k| k.as_str()).collect();
-                fail(format!(
-                    "meta.{key}: \"{id}\" has the kind {}; use one of {}",
-                    py_repr_opt(item.layout().refused("kind")),
-                    kinds.join(", ")
-                ))
-            })?;
-            Some(parsed)
-        } else {
-            None
+        let kind = match (need_kind, item.kind()) {
+            (false, _) => None,
+            (true, Some(kind)) => Some(kind),
+            (true, None) => {
+                let held = item.layout().refused("kind");
+                let no_kind = || {
+                    let kinds: Vec<&str> = Kind::ALL.iter().map(|k| k.as_str()).collect();
+                    fail(format!(
+                        "meta.{key}: \"{id}\" has the kind {}; use one of {}",
+                        py_repr_opt(held),
+                        kinds.join(", ")
+                    ))
+                };
+                // A kind atm can't read (`null` is none)
+                match held.filter(|held| !held.is_null()) {
+                    Some(held) => {
+                        reading.unreadable(
+                            &place(Some(id)),
+                            named(item.malformed_fields(), "kind", held),
+                            no_kind,
+                        )?;
+                        continue;
+                    }
+                    None => return Err(no_kind()),
+                }
+            }
         };
         found.push((
             Term {
@@ -321,11 +469,15 @@ fn terms(info: &ProjectInfo, list: VocabList, need_kind: bool) -> Result<Option<
             kind,
         ));
     }
+    if found.is_empty() {
+        // Read leniently, every entry was one atm can't read
+        return Ok(None);
+    }
     Ok(Some(found))
 }
 
-fn statuses(info: &ProjectInfo) -> Result<Vec<Status>> {
-    let Some(found) = terms(info, VocabList::Status, true)? else {
+fn statuses(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Status>> {
+    let Some(found) = terms(info, VocabList::Status, true, reading)? else {
         return Ok(DEFAULTS.statuses.clone());
     };
     Ok(found
@@ -338,8 +490,13 @@ fn statuses(info: &ProjectInfo) -> Result<Vec<Status>> {
         .collect())
 }
 
-fn plain_terms(info: &ProjectInfo, list: VocabList, defaults: &[Term]) -> Result<Vec<Term>> {
-    Ok(terms(info, list, false)?.map_or_else(
+fn plain_terms(
+    info: &ProjectInfo,
+    list: VocabList,
+    defaults: &[Term],
+    reading: &mut Reading,
+) -> Result<Vec<Term>> {
+    Ok(terms(info, list, false, reading)?.map_or_else(
         || defaults.to_vec(),
         |found| found.into_iter().map(|(t, _)| t).collect(),
     ))
@@ -351,6 +508,11 @@ fn plain_terms(info: &ProjectInfo, list: VocabList, defaults: &[Term]) -> Result
 /// # Errors
 /// When the workflow's type isn't one atm knows or one of its settings isn't what it must be.
 pub(crate) fn check_workflow(info: &ProjectInfo) -> Result<()> {
+    workflow_checked(info, &mut Reading::Strict)
+}
+
+/// [`check_workflow`], read as `reading` says: leniently, a workflow whose type atm can't read is none.
+fn workflow_checked(info: &ProjectInfo, reading: &mut Reading) -> Result<()> {
     let type_error = || {
         fail(format!(
             "meta.workflow.type must be one of {}",
@@ -359,41 +521,61 @@ pub(crate) fn check_workflow(info: &ProjectInfo) -> Result<()> {
     };
     let Some(workflow) = info.workflow.as_ref() else {
         // Set, but not an object: no workflow atm can follow (`null` is none)
-        return match refused(info, "workflow") {
-            Some(set) if !set.is_null() => Err(type_error()),
-            _ => Ok(()),
-        };
+        if let Some(set) = refused(info, "workflow").filter(|set| !set.is_null()) {
+            reading.unreadable(
+                &SettingsPlace::Settings,
+                setting_fields(info, "workflow", set),
+                type_error,
+            )?;
+        }
+        return Ok(());
     };
+    let layout = workflow.layout();
     if workflow.kind().is_none() {
-        return Err(type_error());
+        // A type atm can't read (`null` is none)
+        return match layout.refused("type").filter(|held| !held.is_null()) {
+            Some(held) => reading.unreadable(
+                &SettingsPlace::Workflow,
+                named(workflow.malformed_fields(), "type", held),
+                type_error,
+            ),
+            None => Err(type_error()),
+        };
     }
-    let refused = |key: &str| workflow.layout().refused(key).is_some();
-    let base_ok = !refused("base") && workflow.base().is_none_or(valid_branch);
-    let rounds_ok = !refused("max_rounds") && workflow.max_rounds().is_none_or(|n| n > 0);
-    let template_ok =
-        !refused("commit_template") && workflow.commit_template().is_none_or(|t| !t.is_empty());
+    // Each setting atm can read, and what it must be
     let checks = [
         (
             "base",
-            base_ok,
+            workflow.base().is_none_or(valid_branch),
             "a branch name (letters, digits, `.`, `_`, `/`, `-`; not starting with `-`)",
         ),
-        ("verify", !refused("verify"), "true or false"),
-        ("max_rounds", rounds_ok, "a positive whole number"),
+        ("verify", true, "true or false"),
+        (
+            "max_rounds",
+            workflow.max_rounds().is_none_or(|n| n > 0),
+            "a positive whole number",
+        ),
         (
             "commit_template",
-            template_ok,
+            workflow.commit_template().is_none_or(|t| !t.is_empty()),
             "a message template like \"feat({id}): {name}\"",
         ),
         (
             "trailers",
-            !refused("trailers"),
+            true,
             "\"forbid\" or {\"require\": [\"Co-Authored-By: ...\"]}",
         ),
     ];
     for (key, valid, expected) in checks {
-        if !valid {
-            return Err(fail(format!("meta.workflow.{key} must be {expected}")));
+        let refusal = || fail(format!("meta.workflow.{key} must be {expected}"));
+        if let Some(held) = layout.refused(key) {
+            reading.unreadable(
+                &SettingsPlace::Workflow,
+                named(workflow.malformed_fields(), key, held),
+                refusal,
+            )?;
+        } else if !valid {
+            return Err(refusal());
         }
     }
     Ok(())
@@ -413,19 +595,29 @@ fn no_sprint(stored: Option<&Value>, at: usize) -> Error {
     }
 }
 
-fn check_sprints(info: &ProjectInfo) -> Result<Vec<Sprint>> {
+/// The sprints, read as `reading` says: leniently, a sprint's field atm can't read is none (a state, planned).
+fn check_sprints(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Sprint>> {
     let Some(sprints) = info.sprints.as_ref() else {
-        return match refused(info, "sprints") {
-            Some(_) => Err(fail("meta.sprints must be a list of sprints")),
-            None => Ok(Vec::new()),
-        };
+        if let Some(held) = refused(info, "sprints") {
+            reading.unreadable(
+                &SettingsPlace::Settings,
+                setting_fields(info, "sprints", held),
+                || fail("meta.sprints must be a list of sprints"),
+            )?;
+        }
+        return Ok(Vec::new());
     };
+    let mut elements_named = false;
     let mut seen: Vec<String> = Vec::new();
     let mut active: Vec<&str> = Vec::new();
     let mut checked = Vec::new();
     for (at, sprint) in sprints.iter().enumerate() {
         let Some(sprint) = sprint else {
-            return Err(no_sprint(refused(info, "sprints"), at));
+            let fields = list_elements(info, "sprints", &mut elements_named);
+            reading.unreadable(&SettingsPlace::Settings, fields, || {
+                no_sprint(refused(info, "sprints"), at)
+            })?;
+            continue;
         };
         let name = sprint.id().as_str();
         let folded = name.to_lowercase();
@@ -436,31 +628,39 @@ fn check_sprints(info: &ProjectInfo) -> Result<Vec<Sprint>> {
             )));
         }
         seen.push(folded);
+        let place = SettingsPlace::Sprint(sprint.id().clone());
+        let fields = |key: &'static str, held: &Value| named(sprint.malformed_fields(), key, held);
         let layout = sprint.layout();
         if let Some(state) = layout.refused("state") {
-            return Err(fail(format!(
-                "meta.sprints: {} has the state {}; use one of {}",
-                repr_str(name),
-                py_repr(state),
-                SPRINT_STATES.join(", ")
-            )));
+            reading.unreadable(&place, fields("state", state), || {
+                fail(format!(
+                    "meta.sprints: {} has the state {}; use one of {}",
+                    repr_str(name),
+                    py_repr(state),
+                    SPRINT_STATES.join(", ")
+                ))
+            })?;
         }
         if sprint.state() == SprintState::Active {
             active.push(name);
         }
         if let Some(due) = layout.refused("due") {
-            return Err(fail(format!(
-                "meta.sprints: {} has the due date {}; use YYYY-MM-DD",
-                repr_str(name),
-                py_repr(due)
-            )));
+            reading.unreadable(&place, fields("due", due), || {
+                fail(format!(
+                    "meta.sprints: {} has the due date {}; use YYYY-MM-DD",
+                    repr_str(name),
+                    py_repr(due)
+                ))
+            })?;
         }
         for key in ["goal", "release", "start", "end"] {
-            if not_text(layout, key).is_some() {
-                return Err(fail(format!(
-                    "meta.sprints: {}'s {key} must be a string",
-                    repr_str(name)
-                )));
+            if let Some(held) = not_text(layout, key) {
+                reading.unreadable(&place, fields(key, held), || {
+                    fail(format!(
+                        "meta.sprints: {}'s {key} must be a string",
+                        repr_str(name)
+                    ))
+                })?;
             }
         }
         checked.push(sprint.clone());
@@ -474,20 +674,30 @@ fn check_sprints(info: &ProjectInfo) -> Result<Vec<Sprint>> {
     Ok(checked)
 }
 
-fn check_releases(info: &ProjectInfo) -> Result<Vec<Release>> {
+/// The releases, read as `reading` says: leniently, a release's field atm can't read is none (a state, planned).
+fn check_releases(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Release>> {
     let Some(releases) = info.releases.as_ref() else {
-        return match refused(info, "releases") {
-            Some(_) => Err(fail("meta.releases must be a list of releases")),
-            None => Ok(Vec::new()),
-        };
+        if let Some(held) = refused(info, "releases") {
+            reading.unreadable(
+                &SettingsPlace::Settings,
+                setting_fields(info, "releases", held),
+                || fail("meta.releases must be a list of releases"),
+            )?;
+        }
+        return Ok(Vec::new());
     };
+    let mut elements_named = false;
     let mut seen: Vec<&str> = Vec::new();
     let mut checked = Vec::new();
     for release in releases {
         // An entry that isn't an object with an ID is no release
-        let release = release.as_ref().ok_or_else(|| {
-            fail("meta.releases: every release needs an \"id\" of letters, digits, \".\", \"-\" and \"_\" (at most 64)")
-        })?;
+        let Some(release) = release else {
+            let fields = list_elements(info, "releases", &mut elements_named);
+            reading.unreadable(&SettingsPlace::Settings, fields, || {
+                fail("meta.releases: every release needs an \"id\" of letters, digits, \".\", \"-\" and \"_\" (at most 64)")
+            })?;
+            continue;
+        };
         let id = release.id().as_str();
         if seen.contains(&id) {
             return Err(fail(format!(
@@ -496,28 +706,36 @@ fn check_releases(info: &ProjectInfo) -> Result<Vec<Release>> {
             )));
         }
         seen.push(id);
+        let place = SettingsPlace::Release(release.id().clone());
+        let fields = |key: &'static str, held: &Value| named(release.malformed_fields(), key, held);
         let layout = release.layout();
         if let Some(state) = layout.refused("state") {
-            return Err(fail(format!(
-                "meta.releases: {} has the state {}; use one of {}",
-                repr_str(id),
-                py_repr(state),
-                RELEASE_STATES.join(", ")
-            )));
+            reading.unreadable(&place, fields("state", state), || {
+                fail(format!(
+                    "meta.releases: {} has the state {}; use one of {}",
+                    repr_str(id),
+                    py_repr(state),
+                    RELEASE_STATES.join(", ")
+                ))
+            })?;
         }
         if let Some(target) = layout.refused("target") {
-            return Err(fail(format!(
-                "meta.releases: {} has the target {}; use YYYY-MM-DD",
-                repr_str(id),
-                py_repr(target)
-            )));
+            reading.unreadable(&place, fields("target", target), || {
+                fail(format!(
+                    "meta.releases: {} has the target {}; use YYYY-MM-DD",
+                    repr_str(id),
+                    py_repr(target)
+                ))
+            })?;
         }
         for key in ["name", "released_at"] {
-            if not_text(layout, key).is_some() {
-                return Err(fail(format!(
-                    "meta.releases: {}'s {key} must be a string",
-                    repr_str(id)
-                )));
+            if let Some(held) = not_text(layout, key) {
+                reading.unreadable(&place, fields(key, held), || {
+                    fail(format!(
+                        "meta.releases: {}'s {key} must be a string",
+                        repr_str(id)
+                    ))
+                })?;
             }
         }
         checked.push(release.clone());
@@ -525,20 +743,30 @@ fn check_releases(info: &ProjectInfo) -> Result<Vec<Release>> {
     Ok(checked)
 }
 
-fn check_components(info: &ProjectInfo) -> Result<Vec<Component>> {
+/// The components, read as `reading` says: leniently, a component's field atm can't read is none.
+fn check_components(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Component>> {
     let Some(components) = info.components.as_ref() else {
-        return match refused(info, "components") {
-            Some(_) => Err(fail("meta.components must be a list of components")),
-            None => Ok(Vec::new()),
-        };
+        if let Some(held) = refused(info, "components") {
+            reading.unreadable(
+                &SettingsPlace::Settings,
+                setting_fields(info, "components", held),
+                || fail("meta.components must be a list of components"),
+            )?;
+        }
+        return Ok(Vec::new());
     };
+    let mut elements_named = false;
     let mut seen: Vec<&str> = Vec::new();
     let mut checked = Vec::new();
     for component in components {
         // An entry that isn't an object with an ID is no component
-        let component = component.as_ref().ok_or_else(|| {
-            fail("meta.components: every component needs an \"id\" of letters, digits, \".\", \"-\" and \"_\" (at most 64)")
-        })?;
+        let Some(component) = component else {
+            let fields = list_elements(info, "components", &mut elements_named);
+            reading.unreadable(&SettingsPlace::Settings, fields, || {
+                fail("meta.components: every component needs an \"id\" of letters, digits, \".\", \"-\" and \"_\" (at most 64)")
+            })?;
+            continue;
+        };
         let name = component.id().as_str();
         if seen.contains(&name) {
             return Err(fail(format!(
@@ -547,55 +775,76 @@ fn check_components(info: &ProjectInfo) -> Result<Vec<Component>> {
             )));
         }
         seen.push(name);
+        let place = SettingsPlace::Component(component.id().clone());
+        let fields =
+            |key: &'static str, held: &Value| named(component.malformed_fields(), key, held);
         let layout = component.layout();
-        if layout.refused("paths").is_some() || component.paths().any(str::is_empty) {
-            return Err(fail(format!(
+        let paths_error = || {
+            fail(format!(
                 "meta.components: {}'s paths must be a list of globs (strings)",
                 repr_str(name)
-            )));
+            ))
+        };
+        if let Some(held) = layout.refused("paths") {
+            reading.unreadable(&place, fields("paths", held), paths_error)?;
+        } else if component.paths().any(str::is_empty) {
+            return Err(paths_error());
         }
-        let review = layout.refused("review").map(py_repr).or_else(|| {
-            component
-                .review()
-                .filter(|review| !REVIEW_MODES.contains(review))
-                .map(repr_str)
-        });
-        if let Some(review) = review {
-            return Err(fail(format!(
+        let review_error = |review: String| {
+            fail(format!(
                 "meta.components: {} has the review {review}; use one of {}",
                 repr_str(name),
                 REVIEW_MODES.join(", ")
-            )));
+            ))
+        };
+        if let Some(held) = layout.refused("review") {
+            reading.unreadable(&place, fields("review", held), || {
+                review_error(py_repr(held))
+            })?;
+        } else if let Some(review) = component
+            .review()
+            .filter(|review| !REVIEW_MODES.contains(review))
+        {
+            return Err(review_error(repr_str(review)));
         }
-        if not_text(layout, "label").is_some() {
-            return Err(fail(format!(
-                "meta.components: {}'s label must be a string",
-                repr_str(name)
-            )));
+        if let Some(held) = not_text(layout, "label") {
+            reading.unreadable(&place, fields("label", held), || {
+                fail(format!(
+                    "meta.components: {}'s label must be a string",
+                    repr_str(name)
+                ))
+            })?;
         }
         checked.push(component.clone());
     }
     Ok(checked)
 }
 
-/// One of the settings that name a choice (`sprint_names`, `review`): `given`, `default` without one.
+/// One of the settings that name a choice (`sprint_names`, `review`): `given`, `default` without one (or, read
+/// leniently, with one atm can't read).
 fn check_setting(
     info: &ProjectInfo,
-    (key, given): (&str, Option<&String>),
-    choices: &[&str],
-    default: &str,
+    (key, given): (&'static str, Option<&String>),
+    (choices, default): (&[&str], &str),
+    reading: &mut Reading,
 ) -> Result<String> {
-    let chosen = match given {
-        Some(chosen) => Some(chosen.as_str()),
-        None if refused(info, key).is_some() => None,
-        None => Some(default),
+    let not_a_choice = || fail(format!("meta.{key} must be one of {}", choices.join(", ")));
+    let chosen = match (given, refused(info, key)) {
+        (Some(chosen), _) => chosen.as_str(),
+        (None, Some(held)) => {
+            reading.unreadable(
+                &SettingsPlace::Settings,
+                setting_fields(info, key, held),
+                not_a_choice,
+            )?;
+            default
+        }
+        (None, None) => default,
     };
-    match chosen {
-        Some(s) if choices.contains(&s) => Ok(s.to_string()),
-        _ => Err(fail(format!(
-            "meta.{key} must be one of {}",
-            choices.join(", ")
-        ))),
+    if choices.contains(&chosen) {
+        Ok(chosen.to_string())
+    } else {
+        Err(not_a_choice())
     }
 }
 
@@ -608,7 +857,7 @@ impl Default for Vocabulary {
 
 impl Vocabulary {
     /// The vocabularies of a task file's document as JSON (`meta`, or none when it isn't an object), for what reads
-    /// the file as it is: the migrations, the merge driver, `atm db doctor`.
+    /// the file as it is: the migrations and the merge driver.
     ///
     /// # Errors
     /// When `meta` defines something that can't work; the message names it.
@@ -671,7 +920,27 @@ impl Vocabulary {
     /// # Errors
     /// When the settings define something that can't work; the message names it.
     pub fn of_info(info: &ProjectInfo) -> Result<Vocabulary> {
-        let statuses = statuses(info)?;
+        Vocabulary::read(info, &mut Reading::Strict)
+    }
+
+    /// The vocabularies the settings `info` define as `atm db doctor` checks them, and the fields it read as absent:
+    /// a field the vocabulary can't use because atm can't read it (of the wrong type, or a list's entry that isn't
+    /// one) is listed and read as absent (an entry left out), where [`Vocabulary::of_info`] refuses it; what the rest
+    /// means is checked as `of_info` checks it, and refused with its message (a list empty, an ID listed twice, a
+    /// status kind missing, a choice that isn't one, …). The fields listed are those found before such a refusal.
+    pub fn of_info_lenient(info: &ProjectInfo) -> (Result<Vocabulary>, Vec<MalformedSetting>) {
+        let mut reading = Reading::Lenient(Vec::new());
+        let vocabulary = Vocabulary::read(info, &mut reading);
+        let found = match reading {
+            Reading::Lenient(found) => found,
+            Reading::Strict => Vec::new(),
+        };
+        (vocabulary, found)
+    }
+
+    /// The vocabularies the settings `info` define, read as `reading` says.
+    fn read(info: &ProjectInfo, reading: &mut Reading) -> Result<Vocabulary> {
+        let statuses = statuses(info, reading)?;
         for kind in [Kind::Todo, Kind::Active, Kind::Done] {
             if !statuses.iter().any(|s| s.kind == kind) {
                 return Err(fail(format!(
@@ -680,7 +949,7 @@ impl Vocabulary {
                 )));
             }
         }
-        let priorities = plain_terms(info, VocabList::Priority, &DEFAULTS.priorities)?;
+        let priorities = plain_terms(info, VocabList::Priority, &DEFAULTS.priorities, reading)?;
         let ids: Vec<&str> = priorities.iter().map(|p| p.id.as_str()).collect();
         // Without a default: P2 if the project has it, else the middle priority (as the dashboard does)
         let fallback = if ids.contains(&DEFAULTS.default_priority.as_str()) {
@@ -688,44 +957,46 @@ impl Vocabulary {
         } else {
             ids[(ids.len() - 1) / 2].to_string()
         };
+        let not_a_priority = |shown: String| {
+            fail(format!(
+                "meta.default_priority {shown} is not one of meta.priorities"
+            ))
+        };
         let default_priority = match (&info.default_priority, refused(info, "default_priority")) {
             (Some(p), _) if ids.contains(&p.as_str()) => p.clone(),
-            (Some(p), _) => {
-                return Err(fail(format!(
-                    "meta.default_priority {} is not one of meta.priorities",
-                    repr_str(p)
-                )));
-            }
+            (Some(p), _) => return Err(not_a_priority(repr_str(p))),
             (None, Some(other)) => {
-                return Err(fail(format!(
-                    "meta.default_priority {} is not one of meta.priorities",
-                    py_repr(other)
-                )));
+                reading.unreadable(
+                    &SettingsPlace::Settings,
+                    setting_fields(info, "default_priority", other),
+                    || not_a_priority(py_repr(other)),
+                )?;
+                fallback
             }
             (None, None) => fallback,
         };
         // meta.phases, from before sprints, isn't read: atm migrate turns it into sprints (SR-8.1, SR-8.3)
-        check_workflow(info)?;
+        workflow_checked(info, reading)?;
         Ok(Vocabulary {
             statuses,
-            types: plain_terms(info, VocabList::Type, &DEFAULTS.types)?,
+            types: plain_terms(info, VocabList::Type, &DEFAULTS.types, reading)?,
             priorities,
             default_priority,
-            sprints: check_sprints(info)?,
-            releases: check_releases(info)?,
+            sprints: check_sprints(info, reading)?,
+            releases: check_releases(info, reading)?,
             sprint_names: check_setting(
                 info,
                 ("sprint_names", info.sprint_names.as_ref()),
-                &SPRINT_NAMING,
-                "people",
+                (&SPRINT_NAMING, "people"),
+                reading,
             )?,
             review: check_setting(
                 info,
                 ("review", info.review.as_ref()),
-                &REVIEW_MODES,
-                "none",
+                (&REVIEW_MODES, "none"),
+                reading,
             )?,
-            components: check_components(info)?,
+            components: check_components(info, reading)?,
         })
     }
 

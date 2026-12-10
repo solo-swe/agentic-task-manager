@@ -11,6 +11,27 @@ fn record(value: Value) -> ProjectRecord {
 }
 
 #[test]
+fn what_the_task_list_holds_that_is_no_task_is_named_with_its_place() {
+    let named = |value: Value| -> Vec<(usize, &'static str, String)> {
+        record(value)
+            .malformed_task_entries()
+            .into_iter()
+            .map(|(at, field)| (at, field.name(), field.held()))
+            .collect()
+    };
+    assert_eq!(
+        named(json!({"tasks": [5, {"id": "T-1"}, "x", null]})),
+        [
+            (1, "tasks", "5".to_owned()),
+            (3, "tasks", "'x'".to_owned()),
+            (4, "tasks", "None".to_owned()),
+        ]
+    );
+    assert_eq!(named(json!({"tasks": [{"id": "T-1"}]})), []);
+    assert_eq!(named(json!({})), []);
+}
+
+#[test]
 fn a_record_is_an_object_whose_tasks_are_a_list() {
     for (value, is_one) in [
         (json!({}), true),
