@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use atm_common::edits::is_agent;
+use atm_common::actor::is_agent;
 use atm_common::{Kind, ProjectRecord, Vocabulary};
 use serde::Serialize;
 use serde_json::Value;

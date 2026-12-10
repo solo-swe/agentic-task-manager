@@ -1,7 +1,6 @@
 //! A task's pull request (`atm vcs pr`), its merge (`atm vcs pushed`), and the releases a merge completes (DM-4.3,
 //! SR-3.7): tasks are In PR, then Merged, and a planned release is released once all its tasks are merged.
 
-use atm_common::edits::touch;
 use atm_common::py::repr_str;
 use atm_common::repository::web_address;
 use atm_common::time::parse_iso;
@@ -36,7 +35,7 @@ pub fn record_pr(
             repr_str(url)
         )));
     }
-    let actor = project.actor().map(ToString::to_string);
+    let actor = project.actor().cloned();
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let found = ids
@@ -47,7 +46,7 @@ pub fn record_pr(
         for at in found {
             let task = &mut work.tasks()[at];
             task.record_pull_request(number, url);
-            touch(task, actor.as_deref(), &stamp);
+            task.touch(actor.as_ref(), &stamp);
             recorded.push(task.id().unwrap_or_default().to_string());
         }
         Ok(recorded)
@@ -165,7 +164,7 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<&str>) -> Result<
             repr_str(at)
         )));
     }
-    let actor = project.actor().map(ToString::to_string);
+    let actor = project.actor().cloned();
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let in_pr: Vec<usize> = work
@@ -190,7 +189,7 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<&str>) -> Result<
                 already.push(id);
             } else {
                 task.record_merge(&when);
-                touch(task, actor.as_deref(), &stamp);
+                task.touch(actor.as_ref(), &stamp);
                 changed.push(id);
             }
         }

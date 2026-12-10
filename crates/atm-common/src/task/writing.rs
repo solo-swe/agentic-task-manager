@@ -2,14 +2,141 @@
 //! skipped) as one change, its fields written in the order the task file has always had them. Whether a step may
 //! happen is the state machine's to say (atm-lib's `state`); these only record it.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::Task;
+use crate::Actor;
 use crate::coordination::WaitingEntry;
-use crate::edits::add_interval;
 use crate::py::truthy;
+use crate::vocabulary::{Kind, Vocabulary};
+
+/// The fields an attempt at a task leaves, which going back to to do clears (DM-4.4).
+const ATTEMPT_FIELDS: [&str; 13] = [
+    "started_at",
+    "completed_at",
+    "skipped_at",
+    "started_by",
+    "completed_by",
+    "agent",
+    "review_requested_at",
+    "waiting_on",
+    "questions",
+    "blocked_at",
+    "sprint_review",
+    "resolution",
+    "duplicate_of",
+];
 
 impl Task {
+    /// Every change records when, and by whom when someone is named (CLI-3.5).
+    pub fn touch(&mut self, by: Option<&Actor>, at: &str) {
+        self.insert("updated_at".into(), json!(at));
+        if let Some(by) = by.map(ToString::to_string).filter(|b| !b.is_empty()) {
+            self.insert("updated_by".into(), json!(by));
+        }
+    }
+
+    /// Back to the project's first to-do status at `at`, by `by`: its attempt is kept in `attempts`, ended where its
+    /// work stopped, and the attempt's timestamps and actors go. Its commit goes too, unless `keep_commit`: an expired
+    /// lease or a release leaves the work in git, to be finished later.
+    pub fn back_to_todo(
+        &mut self,
+        vocab: &Vocabulary,
+        by: Option<&Actor>,
+        at: &str,
+        keep_commit: bool,
+    ) {
+        let todo = vocab
+            .statuses_of(Kind::Todo)
+            .first()
+            .map_or_else(|| "todo".into(), |s| (*s).to_string());
+        // The attempt ended where its work stopped: when it was done, skipped, sent for review or blocked; at `at`
+        // while an agent was still at it
+        let stopped = match vocab.kind_of(self.get("status")) {
+            Some(Kind::Done) => "completed_at",
+            Some(Kind::Skipped) => "skipped_at",
+            Some(Kind::Review) => "review_requested_at",
+            Some(Kind::Blocked) => "blocked_at",
+            _ => "",
+        };
+        let end = self
+            .get(stopped)
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty())
+            .unwrap_or(at)
+            .to_string();
+        self.end_attempt(&end, None);
+        self.insert("status".into(), json!(todo));
+        self.touch(by, at);
+        for field in ATTEMPT_FIELDS {
+            self.shift_remove(field);
+        }
+        if !keep_commit {
+            self.shift_remove("commit");
+        }
+    }
+
+    /// Its attempt as it ends (ATM-721): `{from, to, by[, outcome]}` in `attempts`, from its `started_at` to `to`, by
+    /// who started it, so its work still counts once going back to to do clears the attempt's fields. A task never
+    /// started records none, nor one already recorded (a lapse ends it at its last update, before
+    /// [`Task::back_to_todo`]).
+    pub fn end_attempt(&mut self, to: &str, outcome: Option<&str>) {
+        let Some(from) = self.get("started_at").filter(|v| truthy(v)).cloned() else {
+            return;
+        };
+        let recorded = self
+            .get("attempts")
+            .and_then(Value::as_array)
+            .is_some_and(|list| list.iter().any(|a| a.get("from") == Some(&from)));
+        if recorded {
+            return;
+        }
+        let by = self
+            .get("started_by")
+            .or_else(|| self.get("agent"))
+            .filter(|v| truthy(v))
+            .cloned();
+        let to = if from.as_str().is_some_and(|f| f > to) {
+            from.clone()
+        } else {
+            json!(to)
+        };
+        self.add_interval("attempts", &from, &to, None, outcome);
+        if let (Some(by), Some(Value::Array(list))) = (by, self.get_mut("attempts"))
+            && let Some(Value::Object(last)) = list.last_mut()
+        {
+            last.insert("by".into(), by);
+        }
+    }
+
+    /// `{from, to[, on][, outcome]}` appended to its list `field`: `blocks` (with who it waited on), `reviews` (with
+    /// what the review decided) or `attempts` (how the attempt ended).
+    fn add_interval(
+        &mut self,
+        field: &str,
+        start: &Value,
+        end: &Value,
+        on: Option<&Value>,
+        outcome: Option<&str>,
+    ) {
+        let mut interval = Map::new();
+        interval.insert("from".into(), start.clone());
+        interval.insert("to".into(), end.clone());
+        if let Some(on) = on.filter(|v| truthy(v)) {
+            interval.insert("on".into(), on.clone());
+        }
+        if let Some(outcome) = outcome {
+            interval.insert("outcome".into(), json!(outcome));
+        }
+        let list = self.entry(field).or_insert_with(|| json!([]));
+        if !list.is_array() {
+            *list = json!([]);
+        }
+        if let Value::Array(items) = list {
+            items.push(Value::Object(interval));
+        }
+    }
+
     /// Its status becomes `status` (one of the project's own).
     pub fn set_status(&mut self, status: &str) {
         self.insert("status".into(), json!(status));
@@ -22,7 +149,7 @@ impl Task {
             return;
         };
         let on = self.get("waiting_on").cloned();
-        add_interval(self, "blocks", &from, &json!(at), on.as_ref(), None);
+        self.add_interval("blocks", &from, &json!(at), on.as_ref(), None);
     }
 
     /// Its round of review ended: kept in `reviews`, from when it was asked for to when it was decided (`at` for one
@@ -44,7 +171,7 @@ impl Task {
             .filter(|v| truthy(v))
             .cloned()
             .unwrap_or_else(|| json!(at));
-        add_interval(self, "reviews", &from, &to, None, decided.as_deref());
+        self.add_interval("reviews", &from, &to, None, decided.as_deref());
     }
 
     /// The last review's decision goes: a new round, or work, starts without it.

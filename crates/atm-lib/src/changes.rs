@@ -124,8 +124,9 @@ pub(crate) fn move_task_status(
     task_id: &str,
     options: &Options,
 ) -> Result<StatusChange> {
-    let agent = project.actor().map(ToString::to_string);
-    let agent = agent.as_deref();
+    let actor = project.actor().cloned();
+    let name = actor.as_ref().map(ToString::to_string);
+    let agent = name.as_deref();
     let now = project.now();
     let stamp = format_iso(now);
     // None where the change deferred its error: the store returns that error instead
@@ -174,7 +175,7 @@ pub(crate) fn move_task_status(
             options,
             &vocab,
             &others,
-            agent,
+            actor.as_ref(),
             &stamp,
             &archived_of,
         )?;

@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use atm_common::task::NoteKind;
 use atm_common::{Error, Kind, Result};
 use atm_review::rules::{ReviewEvent, review_next};
 use serde_json::Value;
@@ -58,7 +59,6 @@ fn check_moves(
     let vocab = project.store().vocabulary()?;
     let tasks = project.store().list_tasks()?;
     let stamp = project.now_iso();
-    let actor = project.actor().map(ToString::to_string);
     for (id, commands) in moves {
         let Some(task) = project.store().get_task(id)? else {
             return Err(Error::NotFound(format!("no task {id}")));
@@ -71,7 +71,7 @@ fn check_moves(
                 options,
                 vocab,
                 &tasks,
-                actor.as_deref(),
+                project.actor(),
                 &stamp,
                 &|id| crate::query::archived_task(project.store(), id),
             )
@@ -308,11 +308,11 @@ pub fn lapse(
         .or_else(|| claim.lease_expires_at())
         .unwrap_or(&stamp)
         .to_string();
-    atm_common::edits::end_attempt(task, &last, Some("lapsed"));
-    atm_common::edits::back_to_todo(task, vocab, None, &stamp, true);
+    task.end_attempt(&last, Some("lapsed"));
+    task.back_to_todo(vocab, None, &stamp, true);
     let text = format!("lease expired ({})", claim.agent().unwrap_or("None"));
-    // A note built by atm, short by construction
-    let _ = atm_common::edits::add_note(task, "failure", &text, None, &stamp, false);
+    // A note built by atm, short by construction: an agent's name past a note's length goes without one
+    let _ = task.add_note(NoteKind::Failure, &text, None, &stamp);
 }
 
 /// The actions the review page offers (§5.2): each one's [`check`] for `by`, `Ok` when it may, else the refusal whose

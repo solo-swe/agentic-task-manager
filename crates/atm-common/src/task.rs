@@ -5,11 +5,13 @@
 
 mod editing;
 mod history_entry;
+mod notes;
 mod reading;
 mod writing;
 
 pub use editing::{ListField, TextField};
 pub use history_entry::HistoryEntry;
+pub use notes::{MAX_NOTE, NoteKind, check_note};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};

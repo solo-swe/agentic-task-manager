@@ -203,7 +203,6 @@ pub(crate) fn check_decision(
     let vocab: &Vocabulary = project.store().vocabulary()?;
     let tasks = project.store().list_tasks()?;
     let stamp = project.now_iso();
-    let actor = project.actor().map(ToString::to_string);
     for id in ids {
         let Some(task) = project.store().get_task(id)? else {
             return Err(Error::NotFound(format!("no task {id}")));
@@ -218,7 +217,7 @@ pub(crate) fn check_decision(
             options,
             vocab,
             &tasks,
-            actor.as_deref(),
+            project.actor(),
             &stamp,
             &|id| crate::query::archived_task(project.store(), id),
         )

@@ -1,15 +1,15 @@
 //! Sprints and the backlog (the Python atm's `lib/sprints.py`; docs/sprints-and-releases-design.md §3.1): list, add,
 //! edit, start, close and delete sprints (`meta.sprints`), move tasks between sprints and the backlog, list the
-//! backlog. Each write is one store change; a task's sprint changes only through `set_sprint`, which keeps its history.
+//! backlog. Each write is one store change; a task's sprint changes only through `Task::set_sprint`, which keeps its
+//! history.
 
-use atm_common::edits::{set_sprint, touch};
 use atm_common::py::{py_repr, repr_str};
 use atm_common::sprint_names::generate_sprint_name;
 use atm_common::task::HistoryEntry;
 use atm_common::time::format_iso;
 use atm_common::vocabulary::{MAX_SPRINT_NAME, is_date};
 use atm_common::{
-    CoordinationRecord, Error, Kind, KindCounts, ProjectRecord, Result, Sprint, SprintField,
+    Actor, CoordinationRecord, Error, Kind, KindCounts, ProjectRecord, Result, Sprint, SprintField,
     SprintReport, SprintState, Task, Vocabulary,
 };
 use atm_db::working::ChangeData;
@@ -531,14 +531,14 @@ fn move_task(
     record: &mut ProjectRecord,
     at: usize,
     target: Option<&str>,
-    actor: Option<&str>,
+    actor: Option<&Actor>,
     stamp: &str,
     always_touch: bool,
 ) -> bool {
     let task = &mut record.tasks_mut()[at];
-    let moved = set_sprint(task, target, stamp);
+    let moved = task.set_sprint(target, stamp);
     if moved || always_touch {
-        touch(task, actor, stamp);
+        task.touch(actor, stamp);
     }
     moved
 }
@@ -558,7 +558,7 @@ pub fn close_sprint(
     new_sprint: Option<&str>,
     reviewed: bool,
 ) -> Result<SprintClosure> {
-    let actor = project.actor().map(ToString::to_string);
+    let actor = project.actor().cloned();
     let when = project.now();
     let seed = project.var("ATM_SEED");
     let stamp = format_iso(when);
@@ -667,12 +667,12 @@ pub fn close_sprint(
             report.to = Some(target.clone().unwrap_or_else(|| "backlog".into()));
         }
         for i in &unfinished {
-            move_task(&mut work.record, *i, target.as_deref(), actor.as_deref(), &stamp, true);
+            move_task(&mut work.record, *i, target.as_deref(), actor.as_ref(), &stamp, true);
         }
         for i in &pending {
             let task = &mut work.tasks()[*i];
             task.pass_sprint_review();
-            touch(task, actor.as_deref(), &stamp);
+            task.touch(actor.as_ref(), &stamp);
         }
         // The new sprint, if any, came after the closing one: its position didn't change
         let was_active = sprint.state() == SprintState::Active;
@@ -709,7 +709,7 @@ pub fn delete_sprint(
     move_to: Option<&str>,
     force: bool,
 ) -> Result<SprintDeletion> {
-    let actor = project.actor().map(ToString::to_string);
+    let actor = project.actor().cloned();
     let when = project.now();
     let stamp = format_iso(when);
     project.change(|work: &mut ChangeData| {
@@ -775,7 +775,7 @@ pub fn delete_sprint(
         let moving = if force { own.clone() } else { unfinished };
         let moved = task_ids_of(&moving, record);
         for i in &moving {
-            move_task(&mut work.record, *i, target.as_deref(), actor.as_deref(), &stamp, true);
+            move_task(&mut work.record, *i, target.as_deref(), actor.as_ref(), &stamp, true);
         }
         sprints.remove(at);
         store_sprints(work, &sprints)?;
@@ -843,7 +843,7 @@ pub struct TaskMove {
 /// # Errors
 /// An unknown task, one in progress or finished, a target that can't take it.
 pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec<TaskMove>> {
-    let actor = project.actor().map(ToString::to_string);
+    let actor = project.actor().cloned();
     let now = project.now();
     let stamp = format_iso(now);
     project.change(|work: &mut ChangeData| {
@@ -874,7 +874,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
                     &mut work.record,
                     at,
                     target.as_deref(),
-                    actor.as_deref(),
+                    actor.as_ref(),
                     &stamp,
                     false,
                 );

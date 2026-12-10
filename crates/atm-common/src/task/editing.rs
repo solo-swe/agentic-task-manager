@@ -256,6 +256,46 @@ impl Task {
         changed
     }
 
+    /// In `sprint` (a sprint's ID), or in the backlog (`None`), from `at`. Every change ends the open `sprint_history`
+    /// entry and, for a sprint, starts a new one (SR-2.5). Whether anything changed.
+    pub fn set_sprint(&mut self, sprint: Option<&str>, at: &str) -> bool {
+        if self.get("sprint").and_then(Value::as_str) == sprint
+            && (sprint.is_some() || self.get("sprint").is_none_or(Value::is_null))
+        {
+            return false;
+        }
+        let history = self.entry("sprint_history").or_insert_with(|| json!([]));
+        if !history.is_array() {
+            *history = json!([]);
+        }
+        if let Value::Array(entries) = history {
+            for entry in entries.iter_mut().filter_map(Value::as_object_mut) {
+                if !entry.contains_key("to") {
+                    entry.insert("to".into(), json!(at));
+                }
+            }
+        }
+        match sprint {
+            None => {
+                self.shift_remove("sprint");
+            }
+            Some(sprint) => {
+                self.insert("sprint".into(), json!(sprint));
+                if let Some(Value::Array(entries)) = self.get_mut("sprint_history") {
+                    entries.push(json!({"sprint": sprint, "from": at}));
+                }
+            }
+        }
+        if self
+            .get("sprint_history")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+        {
+            self.shift_remove("sprint_history");
+        }
+        true
+    }
+
     /// The list field goes when it holds nothing (an empty list isn't stored for the fields a task may do without).
     pub fn drop_empty_list(&mut self, field: ListField) {
         if self.get(field.name()).is_some_and(|v| !truthy(v)) {

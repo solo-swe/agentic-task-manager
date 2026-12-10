@@ -22370,13 +22370,13 @@
       "description": "Improve atm's unit tests, together with the user, in a live session: what to improve and in what order is decided as it goes.\n\n## Measure\nThe testing conventions in `AGENTS.md`: every case a unit promises, not a coverage number; a unit test tests its unit alone, with hand-written fakes behind a trait (in TypeScript, a stub of the module or the API).\n\n## Scope\nThe dashboard's Vitest tests (`dashboard/tests/unit/`) and the Rust crates' unit tests (`crates/`, `app/src-tauri/`), as the session picks.\n\n## Done\nWhat the session agreed is in, the checks pass, and the change is reviewed.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "todo",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-08T22:23:09Z",
-      "updated_at": "2026-12-10T09:29:51Z",
+      "updated_at": "2026-12-10T15:02:00Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22400,6 +22400,12 @@
           "from": "2026-12-09T08:57:31Z",
           "to": "2026-12-10T00:02:04Z",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "from": "2026-12-10T00:02:05Z",
+          "to": "2026-12-10T09:29:51Z",
+          "outcome": "lapsed",
+          "by": "claude:04883633"
         }
       ],
       "notes": [
@@ -22425,10 +22431,13 @@
           "kind": "note",
           "text": "Where ATM-918 stands: [the abstractions diagram](docs/atm-918-abstractions.comp.md), each one colored done, in progress or not started. The timeline is now typed; the project summary is in progress.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T15:02:00Z",
+          "kind": "failure",
+          "text": "lease expired (claude:04883633)"
         }
       ],
-      "started_at": "2026-12-10T00:02:05Z",
-      "started_by": "claude:04883633",
       "commit": "f4af870ccfe6ee49cbbbc58ae47ccf37edc086c2"
     },
     {
@@ -22576,11 +22585,11 @@
       "description": "Follow-up of ATM-918. A test's own folder (`TestDir`, removed when dropped) is written six times: `crates/atm-fs/src/test_dir.rs`, `atm-db`, `atm-review`, `atm-lib`, `atm-api` (each `src/test_dir.rs`) and the CLI's `commands/test_project.rs`.\n\n## Do\n- One `TestDir`, in the lowest crate the others' tests can reach (a dev-only test-support crate, or atm-common behind a feature), with the union of what the copies offer.\n- The copies removed; each crate's tests on it.\n\n## Done\nOne `TestDir`; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T09:49:25Z",
+      "updated_at": "2026-12-10T15:02:00Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22591,8 +22600,38 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 922,
-      "started_at": "2026-12-10T09:49:25Z",
-      "started_by": "claude:04883633"
+      "commit": "db4ee89e6ef2c7565b88c75c8ea696cc72f888c2",
+      "attempts": [
+        {
+          "from": "2026-12-10T09:49:25Z",
+          "to": "2026-12-10T15:01:54Z",
+          "outcome": "lapsed",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-10T15:02:00Z",
+          "kind": "failure",
+          "text": "lease expired (claude:04883633)"
+        },
+        {
+          "at": "2026-12-10T15:02:00Z",
+          "kind": "review",
+          "text": "CR-285: One TestDir (its claim had lapsed: taken back to open this review)",
+          "by": "claude:04883633"
+        }
+      ],
+      "started_at": "2026-12-10T15:02:00Z",
+      "started_by": "claude:04883633",
+      "code_reviews": [
+        {
+          "id": "01a26079-bb18-7686-9df2-eea920bc0acf",
+          "ref": "CR-285"
+        }
+      ],
+      "review_requested_at": "2026-12-10T15:02:00Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a25f46-64ce-71b5-92b3-23db9e2d670e",
@@ -22604,11 +22643,11 @@
       "description": "Follow-up of ATM-918 (the domain model, step 3). `crates/atm-common/src/edits.rs` still holds a task's edits as free functions: `add_note`, `touch`, `back_to_todo`, `end_attempt`, `set_sprint`, and the vocabulary's `statuses_of` and `status_for`.\n\n## Do\n- Each a method of what it changes (`Task`, `Vocabulary`); `check_note` and `answer_note` beside the note they make.\n- Their callers in atm-lib (`state`, `lifecycle`, `edit`, `sprints`, `summary`, `code`, `stats`, `changes`) on the methods.\n- Their unit tests moved with them, every case kept.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (a status, an actor, a sprint's ID, a time stamp), and give it one where it is, parsed at the front ends' edges (AGENTS.md, Naming and types). A note's text is free text. ATM-925 only audits for what is left at the end.\n\n## Done\n`edits.rs` gone or holding only what belongs to no type; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T09:29:27Z",
+      "updated_at": "2026-12-10T15:02:01Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22618,7 +22657,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 923
+      "number": 923,
+      "started_at": "2026-12-10T15:02:01Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a25f46-653e-72ef-a426-96e0aa091ba6",
@@ -22670,7 +22711,7 @@
       ],
       "files": [],
       "created_at": "2026-12-10T09:26:21Z",
-      "updated_at": "2026-12-10T09:36:13Z",
+      "updated_at": "2026-12-10T15:08:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22680,7 +22721,15 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 925
+      "number": 925,
+      "notes": [
+        {
+          "at": "2026-12-10T15:08:05Z",
+          "kind": "note",
+          "text": "From ATM-923: `Task`’s writing API still takes time stamps (`at: &str`), a sprint’s ID (`set_sprint`), a status’s ID (`status_for`, `set_status`) and `start`/`complete`’s `by` (`Option<&str>`) as text. Each needs a type of its own first; see the handoff’s ATM-923 section.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a25f46-7065-71db-9f89-397c1517df14",

@@ -1,5 +1,6 @@
 //! `atm task note`: a note on a task, whatever its status.
 
+use atm_common::task::NoteKind;
 use atm_common::{Result, Task, task_id as id_of};
 use atm_db::working::ChangeData;
 
@@ -11,7 +12,7 @@ use crate::project::Project;
 /// # Errors
 /// An unknown task (it says when the task is archived), a note too long, a store error.
 pub fn add_task_note(project: &mut Project, task_id: &str, text: &str) -> Result<Task> {
-    let actor = project.actor().map(ToString::to_string);
+    let actor = project.actor().cloned();
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let (tasks, at) = snapshot(&work.record, task_id);
@@ -22,8 +23,8 @@ pub fn add_task_note(project: &mut Project, task_id: &str, text: &str) -> Result
             return Err(crate::lookup::no_task(task_id, archived));
         };
         let mut task = tasks[at].clone();
-        atm_common::edits::add_note(&mut task, "note", text, actor.as_deref(), &stamp, true)?;
-        atm_common::edits::touch(&mut task, actor.as_deref(), &stamp);
+        task.add_note(NoteKind::Note, text, actor.as_ref(), &stamp)?;
+        task.touch(actor.as_ref(), &stamp);
         work.tasks()[at] = task.clone();
         Ok(task)
     })

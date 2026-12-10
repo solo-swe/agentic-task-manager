@@ -249,3 +249,49 @@ fn an_entry_removed_goes_everywhere_and_takes_the_emptied_field_with_it() {
     assert!(!task.remove_from(ListField::Related, "T-1"), "not a list");
     assert!(!task.remove_from(ListField::UseCases, "u"), "not there");
 }
+
+#[test]
+fn a_sprint_change_ends_the_open_history_entry_and_starts_the_next() {
+    let mut task = Task::from_value(json!({"id": "T-1"})).unwrap();
+    // In the backlog already: nothing
+    assert!(!task.set_sprint(None, "t0"));
+    assert_eq!(task.to_value(), json!({"id": "T-1"}));
+    assert!(task.set_sprint(Some("S1"), "t1"));
+    // In it already: nothing
+    assert!(!task.set_sprint(Some("S1"), "t2"));
+    assert!(task.set_sprint(Some("S2"), "t3"));
+    assert_eq!(
+        task.to_value(),
+        json!({"id": "T-1", "sprint": "S2", "sprint_history": [
+            {"sprint": "S1", "from": "t1", "to": "t3"},
+            {"sprint": "S2", "from": "t3"}
+        ]})
+    );
+    // Back to the backlog: the sprint goes, its entry ends
+    assert!(task.set_sprint(None, "t4"));
+    assert_eq!(
+        task.to_value(),
+        json!({"id": "T-1", "sprint_history": [
+            {"sprint": "S1", "from": "t1", "to": "t3"},
+            {"sprint": "S2", "from": "t3", "to": "t4"}
+        ]})
+    );
+}
+
+#[test]
+fn a_sprint_set_on_a_damaged_or_null_one_starts_clean() {
+    // A null sprint is the backlog
+    let mut null = Task::from_value(json!({"sprint": null})).unwrap();
+    assert!(!null.set_sprint(None, "t"));
+    // A history that isn't a list starts again
+    let mut broken = Task::from_value(json!({"sprint_history": "x"})).unwrap();
+    assert!(broken.set_sprint(Some("S1"), "t"));
+    assert_eq!(
+        broken.to_value(),
+        json!({"sprint_history": [{"sprint": "S1", "from": "t"}], "sprint": "S1"})
+    );
+    // A sprint that isn't text, to the backlog: gone, and no empty history left
+    let mut odd = Task::from_value(json!({"sprint": 3})).unwrap();
+    assert!(odd.set_sprint(None, "t"));
+    assert_eq!(odd.to_value(), json!({}));
+}

@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use atm_common::edits::is_agent;
+use atm_common::actor::is_agent;
 use atm_common::keys::{key_of, keys_format, label_of, number_of, project_key, with_key};
 use atm_common::py::strip;
 use atm_common::rules::{natural_cmp, unfinished_dependencies};

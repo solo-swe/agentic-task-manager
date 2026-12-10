@@ -5,7 +5,6 @@
 use std::collections::{HashMap, HashSet};
 
 use atm_common::components::{component_ids, suggest_components};
-use atm_common::edits::{set_sprint, status_for};
 use atm_common::ids::{new_task_uuid, task_key};
 use atm_common::keys::{key_of, keys_format, next_task_number, project_key, resolve};
 use atm_common::py::{py_list, py_repr, py_str, repr_str, truthy};
@@ -218,13 +217,13 @@ fn new_task(
     for field in [ListField::Requirements, ListField::UseCases] {
         task.set_list(field, list(field)?);
     }
-    task.set_status(&status_for(vocab, Kind::Todo, None)?);
+    task.set_status(&vocab.status_for(Kind::Todo, None)?);
     for field in [ListField::Dependencies, ListField::Files] {
         task.set_list(field, list(field)?);
     }
     task.mark_created(stamp, actor.filter(|a| !a.is_empty()));
     if let Some(sprint) = fields.get("sprint").filter(|s| truthy(s)) {
-        set_sprint(&mut task, Some(&open_sprint(vocab, sprint)?), stamp);
+        task.set_sprint(Some(&open_sprint(vocab, sprint)?), stamp);
     }
     if let Some(release) = fields.get("release").filter(|r| truthy(r)) {
         let release = py_str(release);
@@ -653,7 +652,7 @@ fn edit_task(
             (_, true) | (None, _) => None,
             (Some(name), false) => Some(open_sprint(&vocab, &json!(name))?),
         };
-        if set_sprint(task, sprint.as_deref(), stamp) {
+        if task.set_sprint(sprint.as_deref(), stamp) {
             changed.push("sprint".into());
         }
     }
@@ -815,7 +814,7 @@ pub fn edit_existing_task(
     task_id: &str,
     edit: &TaskEdit,
 ) -> Result<TaskEditReport> {
-    let actor = project.actor().map(ToString::to_string);
+    let actor = project.actor().cloned();
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let mut archived = ArchiveIndex::default();
@@ -832,7 +831,7 @@ pub fn edit_existing_task(
             )));
         }
         if !changed.is_empty() {
-            atm_common::edits::touch(&mut task, actor.as_deref(), &stamp);
+            task.touch(actor.as_ref(), &stamp);
             work.tasks()[at] = task.clone();
         }
         let vocab = Vocabulary::of_record(&work.record)?;

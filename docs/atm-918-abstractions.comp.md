@@ -23,7 +23,7 @@ flowchart TB
     Review["Review / Document"]:::done
     Coordination["CoordinationRecord: Claim, Completion, WaitingEntry, Resolution"]:::done
     HistoryEntry:::done
-    EditsAsMethods["edits.rs free functions as Task methods (ATM-923)"]:::todo
+    EditsAsMethods["a task's edits as methods: Task (notes, touch, back to to do, attempts, sprint), Vocabulary (statuses of a kind); NoteKind, Actor (ATM-923)"]:::done
     StoredMeta["stored_meta() still public (ATM-924)"]:::todo
   end
 
@@ -148,7 +148,9 @@ flowchart TB
   what comes out, not which calls were made.
 - **ATM-922 done (in review):** one `TestDir`, atm-common's behind its `test-dir` feature; the six copies and the
   unit tests' hand-made folders gone.
-  **Next:** the follow-ups, each its own task (ATM-923, ATM-924, ATM-926 to ATM-928), each typing the strings it
+- **ATM-923 done (in review):** `edits.rs` gone: its functions are methods of `Task` and `Vocabulary`, a note's kind
+  is `NoteKind`, who changes a task an `Actor`; time stamps, sprint and status IDs left for ATM-925.
+  **Next:** the follow-ups, each its own task (ATM-924, ATM-926 to ATM-928), each typing the strings it
   touches and updating this diagram and the handoff when done; then ATM-925, the typed-strings audit; then ATM-918's
   unit coverage of the front ends, the report and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run

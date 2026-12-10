@@ -28,7 +28,7 @@ fn run(
         options,
         &vocab(),
         &[],
-        agent,
+        agent.map(Actor::named).as_ref(),
         "2026-01-01T00:00:00Z",
         &none,
     )
@@ -395,7 +395,8 @@ fn run_in(
     agent: Option<&str>,
 ) -> Result<Option<String>> {
     let none = |_: &str| Ok(None);
-    change_status(t, command, options, vocab, &[], agent, "S", &none)
+    let agent = agent.map(Actor::named);
+    change_status(t, command, options, vocab, &[], agent.as_ref(), "S", &none)
 }
 
 #[test]
@@ -858,8 +859,8 @@ fn fail_notes_the_reason_given() {
 
 #[test]
 fn every_text_is_at_most_a_note_long_and_a_refusal_changes_nothing() {
-    let long = "x".repeat(atm_common::edits::MAX_NOTE + 1);
-    let at_limit = "x".repeat(atm_common::edits::MAX_NOTE);
+    let long = "x".repeat(atm_common::task::MAX_NOTE + 1);
+    let at_limit = "x".repeat(atm_common::task::MAX_NOTE);
     let cases: [(Command, &str, Options); 5] = [
         (
             Command::Release,

@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use atm_common::Kind;
-use atm_common::edits::is_agent;
+use atm_common::actor::is_agent;
 use serde::Serialize;
 
 use super::Item;

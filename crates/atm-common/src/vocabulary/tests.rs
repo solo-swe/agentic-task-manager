@@ -277,3 +277,41 @@ fn settings_must_be_one_of_their_choices() {
         "meta.sprint_names must be one of people, time"
     );
 }
+
+#[test]
+fn the_statuses_of_a_kind_are_in_the_projects_order() {
+    let own = Vocabulary::of_meta(&meta(json!({"statuses": [
+        {"id": "backlog", "kind": "todo"}, {"id": "doing", "kind": "active"},
+        {"id": "ready", "kind": "todo"}, {"id": "shipped", "kind": "done"}
+    ]})))
+    .unwrap();
+    assert_eq!(own.statuses_of(Kind::Todo), ["backlog", "ready"]);
+    assert_eq!(own.statuses_of(Kind::Review), Vec::<&str>::new());
+}
+
+#[test]
+fn the_status_of_a_kind_is_the_first_or_the_one_chosen() {
+    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    assert_eq!(vocab.status_for(Kind::Active, None).unwrap(), "in_progress");
+    assert_eq!(vocab.status_for(Kind::Done, Some("done")).unwrap(), "done");
+    assert_eq!(
+        vocab
+            .status_for(Kind::Done, Some("todo"))
+            .unwrap_err()
+            .to_string(),
+        "--status todo is not one of the done statuses (its kind is todo); use done"
+    );
+    assert_eq!(
+        vocab
+            .status_for(Kind::Done, Some("x"))
+            .unwrap_err()
+            .to_string(),
+        "--status x is not one of the done statuses (the project has no such status); use done"
+    );
+    // A kind the project has no status of: none
+    let own = Vocabulary::of_meta(&meta(json!({"statuses": [
+        {"id": "backlog", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "shipped", "kind": "done"}
+    ]})))
+    .unwrap();
+    assert_eq!(own.status_for(Kind::Review, None).unwrap(), "");
+}

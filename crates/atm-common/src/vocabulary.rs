@@ -771,6 +771,43 @@ impl Vocabulary {
             _ => self.default_priority.clone(),
         }
     }
+
+    /// The statuses of a kind, in the project's order.
+    #[must_use]
+    pub fn statuses_of(&self, kind: Kind) -> Vec<&str> {
+        self.statuses
+            .iter()
+            .filter(|s| s.kind == kind)
+            .map(|s| s.id.as_str())
+            .collect()
+    }
+
+    /// The status a task moving to `kind` gets: `chosen` (`--status`), which must be of that kind, else the first
+    /// status of that kind the project lists.
+    ///
+    /// # Errors
+    /// A chosen status of another kind, or none the project has (exit code 2).
+    pub fn status_for(&self, kind: Kind, chosen: Option<&str>) -> Result<String> {
+        let options = self.statuses_of(kind);
+        let Some(chosen) = chosen else {
+            return Ok(options
+                .first()
+                .map(|s| (*s).to_string())
+                .unwrap_or_default());
+        };
+        if options.contains(&chosen) {
+            return Ok(chosen.to_string());
+        }
+        let what = match self.kind_of_name(chosen) {
+            Some(known) => format!("its kind is {}", known.as_str()),
+            None => "the project has no such status".into(),
+        };
+        Err(Error::Invalid(format!(
+            "--status {chosen} is not one of the {} statuses ({what}); use {}",
+            kind.as_str(),
+            options.join(" or ")
+        )))
+    }
 }
 
 #[cfg(test)]

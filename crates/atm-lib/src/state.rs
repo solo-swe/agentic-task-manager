@@ -5,11 +5,9 @@
 //! The order of checks: the resolution (skip), then whether the command applies to the task's kind, then its guards,
 //! then its arguments. Only then does anything change, in one place ([`apply`]).
 
-use atm_common::edits::{
-    add_note, back_to_todo, check_note, is_agent, status_for, statuses_of, touch,
-};
 use atm_common::rules::unfinished_dependencies;
-use atm_common::{Error, Kind, Result, Task, Vocabulary};
+use atm_common::task::{NoteKind, check_note};
+use atm_common::{Actor, Error, Kind, Result, Task, Vocabulary};
 
 /// A status command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,7 +227,7 @@ fn check_guards(
     task: &Task,
     vocab: &Vocabulary,
     tasks: &[&Task],
-    agent: Option<&str>,
+    agent: Option<&Actor>,
     archived: &atm_common::rules::ArchivedTask,
 ) -> Result<()> {
     let id = task.id().unwrap_or_default().to_string();
@@ -257,7 +255,10 @@ fn check_guards(
         Command::Done => {
             // An agent finishing a `blocker` or `async` task asks for the review instead (SR-3.8)
             let mode = vocab.effective_review(task);
-            if (mode == "blocker" || mode == "async") && is_agent(agent) && kind == Kind::Active {
+            if (mode == "blocker" || mode == "async")
+                && agent.is_some_and(Actor::is_agent)
+                && kind == Kind::Active
+            {
                 return Err(usage(format!(
                     "{id} is reviewed ({mode}): open its code review with atm review create --task {id} --range \
                      BASE..HEAD --summary-file F (atm docs reviews)"
@@ -308,19 +309,15 @@ pub fn change_status(
     options: &Options,
     vocab: &Vocabulary,
     tasks: &[&Task],
-    agent: Option<&str>,
+    agent: Option<&Actor>,
     stamp: &str,
     archived: &atm_common::rules::ArchivedTask,
 ) -> Result<Option<String>> {
     let id = task.id().unwrap_or_default().to_string();
     let current = task.status().map(String::from);
     let kind = task.kind(vocab).unwrap_or(Kind::Todo);
-    // Each question was checked when the task was blocked, each answer when it is given: together they may be longer
-    // than one note, and must still be recordable, or the task could never be unblocked
+    // The questions an unblock answers, read before going back to to do clears them
     let asked: Vec<String> = task.questions().map(String::from).collect();
-    let answered = (command == Command::Unblock
-        && (!asked.is_empty() || !options.answers.is_empty()))
-    .then(|| atm_common::edits::answer_note(&asked, &options.answers));
     let resolution = if command == Command::Skip {
         Some(check_resolution(&id, options)?)
     } else {
@@ -330,7 +327,7 @@ pub fn change_status(
         let expected: Vec<&str> = command
             .sources()
             .iter()
-            .flat_map(|k| statuses_of(vocab, *k))
+            .flat_map(|k| vocab.statuses_of(*k))
             .collect();
         return Err(fail(format!(
             "can't {} {id}: it is {}, not {}",
@@ -350,7 +347,7 @@ pub fn change_status(
         agent,
         stamp,
         current.as_deref(),
-        answered.as_deref(),
+        &asked,
         resolution.as_deref(),
     )?;
     Ok(current)
@@ -364,10 +361,10 @@ fn apply(
     old: Kind,
     options: &Options,
     vocab: &Vocabulary,
-    agent: Option<&str>,
+    agent: Option<&Actor>,
     stamp: &str,
     current: Option<&str>,
-    answered: Option<&str>,
+    asked: &[String],
     resolution: Option<&str>,
 ) -> Result<()> {
     let new = command.destination();
@@ -388,33 +385,24 @@ fn apply(
     if new == Kind::Todo {
         // Reopening, dropping a rejected task or failing one undoes its work; releasing or unblocking it doesn't
         let keep_commit = !matches!(command, Command::Reopen | Command::Drop | Command::Fail);
-        back_to_todo(task, vocab, agent, stamp, keep_commit);
-        if let Some(answered) = answered.filter(|a| !a.is_empty()) {
-            add_note(task, "answer", answered, agent, stamp, false)?;
+        task.back_to_todo(vocab, agent, stamp, keep_commit);
+        if command == Command::Unblock {
+            task.add_answers(asked, &options.answers, agent, stamp);
         }
         match command {
-            Command::Fail => add_note(
-                task,
-                "failure",
+            Command::Fail => task.add_note(
+                NoteKind::Failure,
                 reason.unwrap_or("verification failed"),
                 agent,
                 stamp,
-                true,
             )?,
             Command::Reopen => {
                 let given = options.reason.as_deref().unwrap_or("None");
-                add_note(
-                    task,
-                    "note",
-                    &format!("Reopened: {given}"),
-                    agent,
-                    stamp,
-                    true,
-                )?;
+                task.add_note(NoteKind::Note, &format!("Reopened: {given}"), agent, stamp)?;
             }
             _ => {
                 if let Some(note) = note {
-                    add_note(task, "handoff", note, agent, stamp, true)?;
+                    task.add_note(NoteKind::Handoff, note, agent, stamp)?;
                 }
             }
         }
@@ -425,25 +413,26 @@ fn apply(
         // It stays in its review status (a project may have several)
         current.unwrap_or_default().to_string()
     } else {
-        status_for(vocab, new, options.status.as_deref())?
+        vocab.status_for(new, options.status.as_deref())?
     };
     task.set_status(&status);
-    touch(task, agent, stamp);
-    let named = agent.filter(|a| !a.is_empty());
+    task.touch(agent, stamp);
+    let name = agent.map(ToString::to_string);
+    let named = name.as_deref().filter(|a| !a.is_empty());
 
     match command {
         Command::Block => {
             // Who started it stays visible while it waits; unblock returns it to to-do and clears the attempt
             task.block(options.waiting_on.as_deref(), &options.questions, stamp);
             if let Some(reason) = reason {
-                add_note(task, "note", reason, agent, stamp, true)?;
+                task.add_note(NoteKind::Note, reason, agent, stamp)?;
             }
         }
         Command::Review => {
             // The work ends here: the review isn't agent work (DM-4.1); done keeps this timestamp
             task.request_review(stamp);
             if let Some(note) = note {
-                add_note(task, "review", note, agent, stamp, true)?;
+                task.add_note(NoteKind::Review, note, agent, stamp)?;
             }
         }
         Command::Approve | Command::RequestChanges | Command::Reject => {
@@ -451,16 +440,9 @@ fn apply(
             if command == Command::Approve {
                 let text =
                     note.map_or_else(|| "Approved".to_string(), |n| format!("Approved: {n}"));
-                add_note(task, "note", &text, agent, stamp, true)?;
+                task.add_note(NoteKind::Note, &text, agent, stamp)?;
             } else {
-                add_note(
-                    task,
-                    "rejection",
-                    reason.unwrap_or("None"),
-                    agent,
-                    stamp,
-                    true,
-                )?;
+                task.add_note(NoteKind::Rejection, reason.unwrap_or("None"), agent, stamp)?;
             }
         }
         Command::Skip => {
@@ -470,13 +452,11 @@ fn apply(
                 resolution.filter(|r| *r != "wont_do"),
                 options.duplicate_of.as_deref().filter(|d| !d.is_empty()),
             );
-            add_note(
-                task,
-                "note",
+            task.add_note(
+                NoteKind::Note,
                 &format!("Skipped: {}", options.reason.as_deref().unwrap_or("None")),
                 agent,
                 stamp,
-                true,
             )?;
         }
         Command::Start => {
@@ -489,20 +469,19 @@ fn apply(
                 options.commit.as_deref().filter(|c| !c.is_empty()),
             );
             // A batch task an agent finishes waits for the end-of-sprint review (SR-4.4): its note is what to check
-            let batch =
-                old == Kind::Active && is_agent(agent) && vocab.effective_review(task) == "batch";
+            let batch = old == Kind::Active
+                && agent.is_some_and(Actor::is_agent)
+                && vocab.effective_review(task) == "batch";
             if batch {
                 task.await_sprint_review();
             }
             if let Some(note) = note {
-                add_note(
-                    task,
-                    if batch { "review" } else { "outcome" },
-                    note,
-                    agent,
-                    stamp,
-                    true,
-                )?;
+                let kind = if batch {
+                    NoteKind::Review
+                } else {
+                    NoteKind::Outcome
+                };
+                task.add_note(kind, note, agent, stamp)?;
             }
         }
         Command::Fail | Command::Release | Command::Drop | Command::Unblock | Command::Reopen => {}

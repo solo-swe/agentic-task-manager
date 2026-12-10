@@ -39,8 +39,9 @@ pub fn next_task_for(
     claim: bool,
     status: Option<&str>,
 ) -> Result<NextTask> {
-    let agent = project.actor().map(ToString::to_string);
-    let agent = agent.as_deref();
+    let actor = project.actor().cloned();
+    let name = actor.as_ref().map(ToString::to_string);
+    let agent = name.as_deref();
     let now = project.now();
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
@@ -77,7 +78,7 @@ pub fn next_task_for(
                 &options,
                 &vocab,
                 &refs,
-                agent,
+                actor.as_ref(),
                 &format_iso(now),
                 &in_archive,
             )?;

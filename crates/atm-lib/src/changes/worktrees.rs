@@ -4,7 +4,7 @@
 use atm_common::coordination::{Resolution, WaitingEntry};
 use atm_common::rules::ArchivedTask;
 use atm_common::time::format_iso;
-use atm_common::{CoordinationRecord, Kind, Task, Vocabulary, task_id as id_of};
+use atm_common::{Actor, CoordinationRecord, Kind, Task, Vocabulary, task_id as id_of};
 use atm_db::working::ChangeData;
 
 use super::snapshot;
@@ -51,14 +51,14 @@ pub(super) fn apply_resolutions(
         };
         let mut task = tasks[at].clone();
         let others: Vec<&Task> = tasks.iter().collect();
-        let by = record.by();
+        let by = record.by().map(Actor::named);
         if change_status(
             &mut task,
             command,
             &options,
             vocab,
             &others,
-            by,
+            by.as_ref(),
             &format_iso(now),
             archived,
         )

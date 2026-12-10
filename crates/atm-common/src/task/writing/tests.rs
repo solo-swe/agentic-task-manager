@@ -1,10 +1,10 @@
 //! Each step of a task's life as it is written on the task: the fields it sets and takes away, in the file's order,
 //! and nothing for a step with nothing to record.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use crate::Task;
 use crate::coordination::WaitingEntry;
+use crate::{Actor, Task, Vocabulary};
 
 fn task(stored: Value) -> Task {
     Task::from_value(stored).expect("a task")
@@ -221,4 +221,105 @@ fn a_task_waits_as_another_working_copy_recorded_it() {
     let mut bare = task(json!({}));
     bare.wait_as(&WaitingEntry::default());
     assert_eq!(bare.to_value(), json!({"status": null}));
+}
+
+#[test]
+fn a_change_records_when_and_by_whom_when_someone_is_named() {
+    let mut t = task(json!({"id": "T-1"}));
+    t.touch(None, EARLIER);
+    assert_eq!(t.to_value(), json!({"id": "T-1", "updated_at": EARLIER}));
+    t.touch(Some(&Actor::named("")), EARLIER);
+    assert_eq!(t.to_value(), json!({"id": "T-1", "updated_at": EARLIER}));
+    t.touch(Some(&Actor::named("claude:a")), AT);
+    assert_eq!(
+        t.to_value(),
+        json!({"id": "T-1", "updated_at": AT, "updated_by": "claude:a"})
+    );
+}
+
+#[test]
+fn back_to_todo_clears_the_attempt_and_keeps_the_commit_when_asked() {
+    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let (start, now) = ("2026-01-01T00:00:00Z", "2026-01-01T01:00:00Z");
+    let mut t = task(
+        json!({"id": "T-1", "status": "in_progress", "started_at": start, "started_by": "a", "commit": "abc"}),
+    );
+    t.back_to_todo(&vocab, Some(&Actor::named("bob")), now, true);
+    // The attempt is kept, so its work still counts (ATM-721)
+    assert_eq!(
+        t.to_value(),
+        json!({"id": "T-1", "status": "todo", "commit": "abc",
+               "attempts": [{"from": start, "to": now, "by": "a"}],
+               "updated_at": now, "updated_by": "bob"})
+    );
+    // A task not started records no attempt
+    t.back_to_todo(&vocab, None, "2026-01-01T02:00:00Z", false);
+    assert!(t.get("commit").is_none());
+    assert_eq!(t.to_value()["attempts"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn back_to_todo_ends_the_attempt_where_its_work_stopped() {
+    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    for (status, stopped) in [
+        ("done", "completed_at"),
+        ("skipped", "skipped_at"),
+        ("in_review", "review_requested_at"),
+        ("blocked", "blocked_at"),
+    ] {
+        let mut t =
+            task(json!({"id": "T-1", "status": status, "started_at": EARLIER, stopped: EARLIER}));
+        t.back_to_todo(&vocab, None, AT, true);
+        assert_eq!(
+            t.to_value()["attempts"],
+            json!([{"from": EARLIER, "to": EARLIER}]),
+            "{status}"
+        );
+    }
+    // A project's own first to-do status
+    let own = Vocabulary::of_meta(
+        json!({"statuses": [
+            {"id": "backlog", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "shipped", "kind": "done"}
+        ]})
+        .as_object()
+        .unwrap(),
+    )
+    .unwrap();
+    let mut t = task(json!({"id": "T-1", "status": "doing"}));
+    t.back_to_todo(&own, None, AT, true);
+    assert_eq!(t.to_value()["status"], json!("backlog"));
+}
+
+#[test]
+fn an_attempt_ends_once_never_before_it_started_by_who_started_it() {
+    let mut t = task(json!({"id": "T-1", "started_at": AT, "agent": "claude:a"}));
+    // Ended before it started (a clock behind): at its start
+    t.end_attempt(EARLIER, Some("lapsed"));
+    t.end_attempt("2026-05-01T09:00:00Z", None);
+    assert_eq!(
+        t.to_value()["attempts"],
+        json!([{"from": AT, "to": AT, "outcome": "lapsed", "by": "claude:a"}])
+    );
+    let mut never = task(json!({"id": "T-2"}));
+    never.end_attempt(AT, None);
+    assert_eq!(never.to_value(), json!({"id": "T-2"}));
+}
+
+#[test]
+fn intervals_say_who_was_waited_on_and_what_was_decided() {
+    let mut t = task(json!({"blocks": "broken"}));
+    t.add_interval(
+        "blocks",
+        &json!("a"),
+        &json!("b"),
+        Some(&json!("user")),
+        None,
+    );
+    t.add_interval("reviews", &json!("c"), &json!("d"), None, Some("approved"));
+    let t = t.to_value();
+    assert_eq!(t["blocks"], json!([{"from": "a", "to": "b", "on": "user"}]));
+    assert_eq!(
+        t["reviews"],
+        json!([{"from": "c", "to": "d", "outcome": "approved"}])
+    );
 }

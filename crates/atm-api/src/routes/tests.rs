@@ -109,7 +109,7 @@ fn each_refusal_of_atm_lib_is_its_http_status_with_its_message() {
 /// beside it
 #[test]
 fn a_usage_error_is_400_an_unknown_task_404_and_a_claim_held_by_another_409() {
-    let too_long = atm_common::edits::check_note(&"x".repeat(501)).unwrap_err();
+    let too_long = atm_common::task::check_note(&"x".repeat(501)).unwrap_err();
     let record =
         atm_common::ProjectRecord::from_value(json!({"meta": {}, "tasks": [{"id": "T-1"}]}))
             .unwrap();

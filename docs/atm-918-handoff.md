@@ -38,7 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
 | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-922 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
+| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-923 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
 
 ## What exists now (atm-common)
@@ -325,6 +325,35 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
   touched. The app's unit tests name a folder they never read.
 - Typed strings: `with_file`'s path is a `&str` relative to the folder; a test helper, left as it is.
 - Behavior: none (test code only).
+
+## ATM-923: a task's edits as methods
+
+- `atm_common::edits` is gone. What it did is now done by the type it changes:
+  - `Task` (`task/writing.rs`): `touch`, `back_to_todo`, `end_attempt`, and the private `add_interval` the block,
+    review and attempt intervals share;
+  - `Task` (`task/editing.rs`): `set_sprint`;
+  - `Task` (`task/notes.rs`, new): `add_note` and `add_answers`, beside `MAX_NOTE`, `check_note` and the answer
+    note they build;
+  - `Vocabulary`: `statuses_of` and `status_for`.
+- The `checked: bool` argument of `add_note` is gone. A note is always checked; a block's answers (`add_answers`)
+  never are, since their parts were checked one by one. atm-lib's callers (`state`, `lifecycle`, `edit`, `sprints`,
+  `changes`, `code`) use the methods. The `is_agent` re-export went too; its callers name `atm_common::actor`.
+- Tests moved with the code, every case kept: `notes/tests.rs`, `writing/tests.rs` and `vocabulary/tests.rs`. New
+  cases: a change by no one named, the end of an attempt by status, a project's own to-do status, an attempt ended
+  once and never before it started, and notes that aren't a list. `set_sprint` had no test; `editing/tests.rs` now
+  covers each move.
+- Typed strings:
+  - a note's kind is `NoteKind`, the seven kinds the schema lists;
+  - who changed a task is an `Actor` in `add_note`, `add_answers`, `touch`, `back_to_todo` and the state machine's
+    `change_status`. Callers pass `project.actor()`; a worktree's record parses its stored name with `Actor::named`.
+- Typed strings left for ATM-925's audit, because each runs through `Task`'s whole writing API (`start`, `complete`,
+  `block`, `skip`, `mark_created`, …) and needs a type of its own first:
+  - the time stamps (`at: &str`);
+  - a sprint's ID in `set_sprint`;
+  - a status's ID from `status_for`;
+  - `start` and `complete`'s `by` (`Option<&str>`).
+- Behavior: one edge case. A lapse's failure note naming an agent whose name is over 500 characters is now left out,
+  where it was written whole before. The CLI suite passes unchanged.
 
 ## The stores' contracts
 

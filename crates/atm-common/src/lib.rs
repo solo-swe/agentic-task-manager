@@ -13,7 +13,6 @@ pub mod config;
 pub mod coordination;
 pub mod dashboard;
 pub mod document;
-pub mod edits;
 pub mod environment;
 pub mod error;
 pub mod home;

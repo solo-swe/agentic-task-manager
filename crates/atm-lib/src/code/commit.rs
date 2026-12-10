@@ -1,7 +1,6 @@
 //! Committing a task's files (`atm vcs commit`): exactly the files named, with tasks.json (and the inbox, when git has
 //! it), under the workflow's message, then the commit recorded on the task.
 
-use atm_common::edits::touch;
 use atm_common::py::{py_str, strip};
 use atm_common::{Actor, Claim, Error, Result, TASK_DIR, TASKS_FILE, Task};
 use atm_db::working::ChangeData;
@@ -49,13 +48,13 @@ fn commit_message(text: &str, trailers: Option<&Value>) -> String {
 
 /// The task's commit is `sha` (known only once the commit exists: a change for the next commit). Returns the task.
 pub(super) fn record_on_task(project: &mut Project, task_id: &str, sha: &str) -> Result<Task> {
-    let actor = project.actor().map(ToString::to_string);
+    let actor = project.actor().cloned();
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let at = task_at(work, task_id)?;
         let task = &mut work.tasks()[at];
         task.record_commit(sha);
-        touch(task, actor.as_deref(), &stamp);
+        task.touch(actor.as_ref(), &stamp);
         Ok(task.clone())
     })
 }
