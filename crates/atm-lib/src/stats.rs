@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 
 use atm_common::{Kind, Result, Task, Vocabulary};
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use crate::project::Project;
 use crate::query::{Filters, TaskView, task_views};
@@ -20,8 +20,13 @@ mod people;
 mod progress;
 mod time;
 
-pub use forecast::{Forecast, Pace, SprintRow};
+pub use forecast::{Forecast, Pace, Spread, SprintRow};
 pub use intervals::Interval;
+pub use people::{Actors, AgentCounts, PersonCounts};
+pub use progress::{Progress, Share, StatusCount};
+pub use time::{
+    ActiveSpan, Histogram, ProjectNumbers, SprintCounts, TaskCounts, TimeBin, TimeUse, TimedTask,
+};
 
 /// What is asked: the slice (the tasks a view keeps; none, the whole project) and the period time use is over (none:
 /// from the first work to now), at `now`.
@@ -127,15 +132,70 @@ fn items(project: &Project, vocab: &Vocabulary, now: i64) -> Result<Vec<Item>> {
 
 const DAY_MS: i64 = 86_400_000;
 
+/// A planned release's tasks, counted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReleaseProgress {
+    pub id: String,
+    pub name: Option<String>,
+    pub done: usize,
+    pub total: usize,
+}
+
+/// The agent work left at the agents' pace, and the open tasks waiting on someone.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WorkLeft {
+    pub minutes: Spread<f64>,
+    pub waiting: usize,
+}
+
 /// What the overview's Progress tab shows of a project (ATM-722), in its summary, so the overview loads no project's
-/// tasks for it: `{done, total}` (all but the skipped, the archive too), `open_releases` (`[{id, name?, done, total}]`),
-/// `done_days` (`[[day, count]]`, days since 1970 in UTC, the days with completions), `burndown` (`[[day, scope,
-/// remaining]]`, at the end of each day from the first task's to today) and `forecast` (`{minutes: {likely, low, high},
-/// waiting}`: the agent work left at the agents' pace, and the open tasks waiting on someone; null without a pace).
+/// tasks for it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ProgressOverview {
+    /// Done, of all but the skipped (the archive too).
+    pub done: usize,
+    pub total: usize,
+    pub open_releases: Vec<ReleaseProgress>,
+    /// `(day, count)`: the days with completions, days since 1970 in UTC.
+    pub done_days: Vec<(i64, usize)>,
+    /// `(day, scope, remaining)`, at the end of each day from the first task's to today.
+    pub burndown: Vec<(i64, usize, usize)>,
+    /// None without a pace.
+    pub forecast: Option<WorkLeft>,
+}
+
+/// Where the loop works next, by the whole project's forecast: a sprint, or none for the backlog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LoopPlace {
+    pub sprint: Option<String>,
+}
+
+/// The forecast the stats serve: the slice's, with the row the loop works on next (none when nothing is left).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct StatsForecast {
+    #[serde(flatten)]
+    pub forecast: Forecast,
+    pub next: Option<LoopPlace>,
+}
+
+/// The project's stats for a slice and period: its progress, forecast and time use, and the whole project's numbers,
+/// histogram and actors (they describe it, not the slice). The default is a project without tasks'.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ProjectStats {
+    pub progress: Progress,
+    pub forecast: StatsForecast,
+    /// None when nobody worked in the period.
+    pub time_use: Option<TimeUse>,
+    pub stats: ProjectNumbers,
+    pub histogram: Histogram,
+    pub actors: Actors,
+}
+
+/// What the overview's Progress tab shows of a project.
 ///
 /// # Errors
 /// Task data that can't be read.
-pub fn overview(project: &Project, now: i64) -> Result<Value> {
+pub fn overview(project: &Project, now: i64) -> Result<ProgressOverview> {
     let planned = crate::sprints::planned_vocabulary(project)?;
     let vocab = &planned;
     let all = items(project, vocab, now)?;
@@ -147,10 +207,15 @@ pub fn overview(project: &Project, now: i64) -> Result<Value> {
         .iter()
         .filter(|i| i.kind == Some(Kind::Done))
         .count();
-    let open_releases: Vec<Value> = crate::releases::release_views(project)?
+    let open_releases: Vec<ReleaseProgress> = crate::releases::release_views(project)?
         .into_iter()
         .filter(|r| r.release.state() == atm_common::ReleaseState::Planned)
-        .map(|r| json!({"id": r.release.id(), "name": r.release.name(), "done": r.done, "total": r.total}))
+        .map(|r| ReleaseProgress {
+            id: r.release.id().to_string(),
+            name: r.release.name().map(String::from),
+            done: r.done,
+            total: r.total,
+        })
         .collect();
     let finished: Vec<i64> = counted
         .iter()
@@ -175,7 +240,7 @@ pub fn overview(project: &Project, now: i64) -> Result<Value> {
         })
         .filter_map(|at| ms(at))
         .min();
-    let burndown: Vec<Value> = earliest.map_or_else(Vec::new, |first| {
+    let burndown: Vec<(i64, usize, usize)> = earliest.map_or_else(Vec::new, |first| {
         let created: Vec<i64> = counted
             .iter()
             .map(|i| ms(i.task.created_at()).unwrap_or(first))
@@ -185,7 +250,7 @@ pub fn overview(project: &Project, now: i64) -> Result<Value> {
                 let end = (day + 1) * DAY_MS;
                 let scope = created.iter().filter(|c| **c < end).count();
                 let done = finished.iter().filter(|f| **f < end).count();
-                json!([day, scope, scope.saturating_sub(done)])
+                (day, scope, scope.saturating_sub(done))
             })
             .collect()
     });
@@ -202,27 +267,26 @@ pub fn overview(project: &Project, now: i64) -> Result<Value> {
             .count();
         #[allow(clippy::cast_precision_loss)] // reason: a count of tasks
         let left = left as f64;
-        json!({
-            "minutes": {"likely": left * pace.likely, "low": left * pace.low, "high": left * pace.high},
-            "waiting": waiting,
-        })
+        WorkLeft {
+            minutes: Spread::of([left * pace.likely, left * pace.low, left * pace.high]),
+            waiting,
+        }
     });
-    Ok(json!({
-        "done": done,
-        "total": counted.len(),
-        "open_releases": open_releases,
-        "done_days": by_day.into_iter().map(|(d, n)| json!([d, n])).collect::<Vec<_>>(),
-        "burndown": burndown,
-        "forecast": forecast,
-    }))
+    Ok(ProgressOverview {
+        done,
+        total: counted.len(),
+        open_releases,
+        done_days: by_day.into_iter().collect(),
+        burndown,
+        forecast,
+    })
 }
 
-/// The project's stats, progress and forecast, for `query`'s slice and period, at `now` (ms): `{progress, forecast,
-/// time_use}` of the slice, and `{stats, histogram, actors}` of the whole project (they describe it, not the slice).
+/// The project's stats, progress and forecast, for `query`'s slice and period, at `now` (ms).
 ///
 /// # Errors
 /// Task data that can't be read.
-pub fn project_stats(project: &Project, query: &StatsQuery, now: i64) -> Result<Value> {
+pub fn project_stats(project: &Project, query: &StatsQuery, now: i64) -> Result<ProjectStats> {
     // An unmigrated project's phases are its sprints, as the sprint views count them
     let planned = crate::sprints::planned_vocabulary(project)?;
     let vocab = &planned;
@@ -239,33 +303,24 @@ pub fn project_stats(project: &Project, query: &StatsQuery, now: i64) -> Result<
             end: to.unwrap_or(now),
         }),
     };
-    let meta = project
-        .store()
-        .document()?
-        .stored_meta()
-        .cloned()
-        .unwrap_or(Value::Null);
+    let record = project.store().document()?;
     let whole = forecast::forecast(&history, &history, vocab, now);
-    // The row the loop works on next, by the whole project's (`{sprint}`, its sprint or null for the backlog; none when
-    // nothing is left)
-    let next = whole
-        .next_in_loop(vocab)
-        .map_or(Value::Null, |r| json!({"sprint": r.sprint}));
+    let next = whole.next_in_loop(vocab).map(|r| LoopPlace {
+        sprint: r.sprint.clone(),
+    });
     let forecast = if query.tasks.is_some() {
         forecast::forecast(&slice, &history, vocab, now).with_estimates_of(&whole)
     } else {
         whole
     };
-    let mut served = forecast.to_json();
-    served["next"] = next;
-    Ok(json!({
-        "progress": progress::progress(&slice, vocab),
-        "forecast": served,
-        "time_use": time::time_use(&slice, period, now).map(|u| u.to_json()),
-        "stats": time::project_numbers(&history, &meta, vocab, now),
-        "histogram": time::histogram(&history),
-        "actors": people::actors(&history, now),
-    }))
+    Ok(ProjectStats {
+        progress: progress::progress(&slice, vocab),
+        forecast: StatsForecast { forecast, next },
+        time_use: time::time_use(&slice, period, now),
+        stats: time::project_numbers(&history, record, vocab, now),
+        histogram: time::histogram(&history),
+        actors: people::actors(&history, now),
+    })
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use atm_common::Error;
 use atm_lib::stats::StatsQuery;
 use axum::response::Response;
+use serde_json::json;
 
 use super::query::parse_query;
 use super::source::ProjectSource;
@@ -50,15 +51,15 @@ pub(super) fn stats_query(query: &str) -> atm_common::Result<StatsQuery> {
 /// (work going on, time idle since the last).
 pub(super) fn get_stats(project: &dyn ProjectSource, query: &str) -> Response {
     match stats_query(query).and_then(|q| project.stats(&q)) {
-        Ok(stats) => ok_json(&stamped(stats, project.now()), None),
+        Ok(stats) => ok_json(&stamped(json!(stats), project.now()), None),
         Err(e) => error_response(&e),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use atm_lib::stats::{Progress, ProjectStats};
     use axum::http::StatusCode;
-    use serde_json::json;
 
     use super::super::test_support::{Call, FakeProject, answer, bound};
     use super::*;
@@ -87,14 +88,21 @@ mod tests {
 
     #[test]
     fn the_stats_are_atm_libs_for_the_query_and_its_refusals_by_their_kind() {
-        let stats = json!({"progress": {"overall": {"done": 1}}, "forecast": {"pace": null, "sprints": []}});
+        let stats = ProjectStats {
+            progress: Progress {
+                archived: 3,
+                ..Progress::default()
+            },
+            ..ProjectStats::default()
+        };
         let (project, calls) = bound(FakeProject {
             stats: Ok(stats.clone()),
             ..FakeProject::default()
         });
         let ok = answer(get_stats(project.as_ref(), "tasks=T-1&from=5"));
         assert_eq!(ok.status, StatusCode::OK);
-        assert_eq!(ok.unstamped(), stats);
+        assert_eq!(ok.unstamped(), json!(stats));
+        assert_eq!(ok.unstamped()["progress"]["archived"], 3);
         assert_eq!(ok.tag(), "", "never cached: it runs to now");
         assert_eq!(
             calls.taken(),

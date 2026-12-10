@@ -105,7 +105,7 @@ fn stats(tasks: Vec<String>, from: Option<i64>, to: Option<i64>, cwd: &Path) -> 
     };
     let project = Project::open_tolerant(cwd)?;
     let now = project.now() * 1000;
-    print_json(&project_stats(&project, &query, now)?);
+    print_json(&serde_json::json!(project_stats(&project, &query, now)?));
     Ok(())
 }
 
@@ -380,8 +380,7 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
             }
             // When the work may be done, by the agents' pace (ATM-722): atm's forecast, the dashboard's too
             let now = project.now() * 1000;
-            let forecast =
-                project_stats(&project, &StatsQuery::default(), now)?["forecast"].clone();
+            let forecast = project_stats(&project, &StatsQuery::default(), now)?.forecast;
             // The inbox's open items (ATM-760, docs/inbox-design.md §5): a line for the person; never the loop's
             let inbox_open = atm_lib::inbox::open_count(&project)?;
             // Questions waiting on the requester (ATM-810, docs/inbox-replies-design.md §4): this project's own, and
@@ -389,7 +388,7 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
             let questions = atm_lib::inbox::questions_waiting(&project)?;
             let asked_elsewhere = atm_lib::inbox::asked_elsewhere(&project).unwrap_or_default();
             if let Some(report) = status.report.as_object_mut() {
-                report.insert("forecast".into(), forecast.clone());
+                report.insert("forecast".into(), serde_json::json!(forecast));
                 report.insert("inbox_open".into(), serde_json::json!(inbox_open));
                 report.insert("inbox_questions".into(), serde_json::json!(questions));
                 report.insert(
@@ -423,7 +422,7 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 for line in status_lines(&status, &with) {
                     crate::output::emit(&line);
                 }
-                if let Some(line) = forecast_line(&forecast) {
+                if let Some(line) = forecast_line(&forecast.forecast) {
                     crate::output::emit(&labels.text(&line));
                 }
                 for line in inbox_lines(inbox_open, questions, &asked_elsewhere) {
@@ -473,25 +472,21 @@ fn minutes_text(minutes: f64) -> String {
 
 /// `atm project status`'s forecast line (ATM-722): when the sprint the loop works on next may be done, at the agents'
 /// pace; none without a pace or anything left to estimate.
-fn forecast_line(forecast: &Value) -> Option<String> {
-    let pace = forecast.get("pace").filter(|p| !p.is_null())?;
-    let next = forecast
-        .get("sprints")?
-        .as_array()?
-        .iter()
-        .find(|r| r.get("estimate").is_some())?;
-    let minutes = |key: &str| next["estimate"]["minutes"][key].as_f64().unwrap_or(0.0);
+fn forecast_line(forecast: &atm_lib::stats::Forecast) -> Option<String> {
+    let pace = forecast.pace?;
+    let (next, ([likely, low, high], _)) =
+        forecast.rows.iter().find_map(|r| Some((r, r.estimate?)))?;
     let name = next
-        .get("sprint")
-        .and_then(Value::as_str)
+        .sprint
+        .as_deref()
         .map_or_else(|| "the backlog".to_string(), |s| format!("the sprint {s}"));
     Some(format!(
         "Forecast: {name} done in about {} of agent work ({} to {}), at {} a task (the last {}).",
-        minutes_text(minutes("likely")),
-        minutes_text(minutes("low")),
-        minutes_text(minutes("high")),
-        minutes_text(pace["likely"].as_f64().unwrap_or(0.0)),
-        pace["based_on"].as_u64().unwrap_or(0)
+        minutes_text(likely),
+        minutes_text(low),
+        minutes_text(high),
+        minutes_text(pace.likely),
+        pace.based_on
     ))
 }
 

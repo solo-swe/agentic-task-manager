@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use atm_common::{Kind, Vocabulary};
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use super::Item;
 
@@ -19,7 +19,7 @@ pub const MIN_HISTORY: usize = 3;
 const MINUTE: f64 = 60_000.0;
 
 /// Minutes per task: the middle of the recent ones, and the quartiles around it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Pace {
     pub likely: f64,
     pub low: f64,
@@ -27,8 +27,25 @@ pub struct Pace {
     pub based_on: usize,
 }
 
-/// A sprint's tasks (or the backlog's: `sprint` none), counted, and when they may be done.
-#[derive(Debug, Clone, PartialEq)]
+/// A likely value and the range around it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Spread<T> {
+    pub likely: T,
+    pub low: T,
+    pub high: T,
+}
+
+impl<T: Copy> Spread<T> {
+    /// `[likely, low, high]`.
+    #[must_use]
+    pub fn of([likely, low, high]: [T; 3]) -> Self {
+        Self { likely, low, high }
+    }
+}
+
+/// A sprint's tasks (or the backlog's: `sprint` none), counted, and when they may be done. Served with
+/// `completed_at` and `estimate` (`{minutes, finish_at}`, each a [`Spread`]) only when it has them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SprintRow {
     pub sprint: Option<String>,
     /// All but the skipped ones.
@@ -43,15 +60,39 @@ pub struct SprintRow {
     /// `done` (every task finished), `in_progress` (something moved) or `not_started`.
     pub state: &'static str,
     /// The last completion, once every task is finished.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub completed_at: Option<i64>,
     /// Working minutes until it is done, and the time then, from now: (likely, low, high) each.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "estimate_fields"
+    )]
     pub estimate: Option<([f64; 3], [i64; 3])>,
 }
 
-/// The pace and the rows.
-#[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::ref_option)] // reason: serde's serialize_with passes a reference to the field
+fn estimate_fields<S: serde::Serializer>(
+    estimate: &Option<([f64; 3], [i64; 3])>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct Estimate {
+        minutes: Spread<f64>,
+        finish_at: Spread<i64>,
+    }
+    estimate
+        .map(|(minutes, at)| Estimate {
+            minutes: Spread::of(minutes),
+            finish_at: Spread::of(at),
+        })
+        .serialize(serializer)
+}
+
+/// The pace and the rows, served as `{pace, sprints}`, the backlog's `sprint` null.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Forecast {
     pub pace: Option<Pace>,
+    #[serde(rename = "sprints")]
     pub rows: Vec<SprintRow>,
 }
 
@@ -266,35 +307,5 @@ impl Forecast {
             .filter_map(|r| loop_rank(r, &state_of).map(|rank| (rank, r)))
             .min_by_key(|(rank, _)| *rank)
             .map(|(_, r)| r)
-    }
-
-    /// As the stats route gives it: `{pace, sprints: [{sprint, total, done, skipped, remaining, blocked, in_review,
-    /// state, completed_at?, estimate?: {minutes, finish_at}}]}`, the backlog's `sprint` null.
-    #[must_use]
-    pub fn to_json(&self) -> Value {
-        let rows: Vec<Value> = self
-            .rows
-            .iter()
-            .map(|r| {
-                let mut row = json!({
-                    "sprint": r.sprint, "total": r.total, "done": r.done, "skipped": r.skipped,
-                    "remaining": r.remaining, "blocked": r.blocked, "in_review": r.in_review, "state": r.state,
-                });
-                if let Some(at) = r.completed_at {
-                    row["completed_at"] = json!(at);
-                }
-                if let Some(([likely, low, high], [at_likely, at_low, at_high])) = r.estimate {
-                    row["estimate"] = json!({
-                        "minutes": {"likely": likely, "low": low, "high": high},
-                        "finish_at": {"likely": at_likely, "low": at_low, "high": at_high},
-                    });
-                }
-                row
-            })
-            .collect();
-        json!({
-            "pace": self.pace.map(|p| json!({"likely": p.likely, "low": p.low, "high": p.high, "based_on": p.based_on})),
-            "sprints": rows,
-        })
     }
 }

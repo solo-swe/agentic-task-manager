@@ -94,7 +94,7 @@ impl Member {
     ///
     /// # Errors
     /// As [`Member::tasks`].
-    pub fn stats(&self, query: &crate::stats::StatsQuery) -> Result<Value> {
+    pub fn stats(&self, query: &crate::stats::StatsQuery) -> Result<crate::stats::ProjectStats> {
         not_too_large(&self.stamp)?;
         let project = Workspace::project_tolerant(&self.entry)?;
         let now = project.now() * 1000;

@@ -6,21 +6,43 @@ use std::collections::{BTreeMap, HashSet};
 
 use atm_common::Kind;
 use atm_common::edits::is_agent;
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use super::Item;
 use super::time::time_use;
 
-#[derive(Default)]
-struct Person {
-    created: usize,
-    started: usize,
-    completed: usize,
+/// A person, with how many tasks they created, started and completed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct PersonCounts {
+    /// Who, as the tasks record them.
+    pub name: String,
+    pub created: usize,
+    pub started: usize,
+    pub completed: usize,
 }
 
-/// `{people: [{name, created, started, completed}], agents: {sessions, started, completed, agent_ms}}`.
-pub(super) fn actors(items: &[&Item], now: i64) -> Value {
-    let mut people: BTreeMap<String, Person> = BTreeMap::new();
+/// The agents, together.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct AgentCounts {
+    /// How many agent sessions created, started or completed a task.
+    pub sessions: usize,
+    /// The tasks agents started (those from before atm recorded who started them too).
+    pub started: usize,
+    /// The tasks agents completed.
+    pub completed: usize,
+    /// Their work time, parallel agents added up.
+    pub agent_ms: i64,
+}
+
+/// Who worked on the project: the people, most active first (by name on a tie), and the agents.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Actors {
+    pub people: Vec<PersonCounts>,
+    pub agents: AgentCounts,
+}
+
+pub(super) fn actors(items: &[&Item], now: i64) -> Actors {
+    let mut people: BTreeMap<String, PersonCounts> = BTreeMap::new();
     let mut sessions: HashSet<String> = HashSet::new();
     let (mut by_agents, mut completed) = (0usize, 0usize);
     let mut agent_work: Vec<&Item> = Vec::new();
@@ -60,20 +82,21 @@ pub(super) fn actors(items: &[&Item], now: i64) -> Value {
             sessions.insert(by);
         }
     }
-    let mut listed: Vec<(String, Person)> = people.into_iter().collect();
+    let mut listed: Vec<PersonCounts> = people
+        .into_iter()
+        .map(|(name, p)| PersonCounts { name, ..p })
+        .collect();
     listed.sort_by(|a, b| {
-        let total = |p: &Person| p.created + p.started + p.completed;
-        total(&b.1).cmp(&total(&a.1)).then_with(|| a.0.cmp(&b.0))
+        let total = |p: &PersonCounts| p.created + p.started + p.completed;
+        total(b).cmp(&total(a)).then_with(|| a.name.cmp(&b.name))
     });
-    json!({
-        "people": listed.into_iter().map(|(name, p)| json!({
-            "name": name, "created": p.created, "started": p.started, "completed": p.completed,
-        })).collect::<Vec<_>>(),
-        "agents": {
-            "sessions": sessions.len(),
-            "started": by_agents,
-            "completed": completed,
-            "agent_ms": time_use(&agent_work, None, now).map_or(0, |u| u.agent_ms),
+    Actors {
+        people: listed,
+        agents: AgentCounts {
+            sessions: sessions.len(),
+            started: by_agents,
+            completed,
+            agent_ms: time_use(&agent_work, None, now).map_or(0, |u| u.agent_ms),
         },
-    })
+    }
 }

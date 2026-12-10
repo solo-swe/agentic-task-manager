@@ -32,8 +32,73 @@ fn done(id: &str, end: i64, minutes: i64, by: &str) -> Value {
            "started_at": at(end - minutes), "completed_at": at(end), "completed_by": by})
 }
 
+/// The stats as served
 fn stats(p: &Project, query: &StatsQuery, now_minutes: i64) -> Value {
-    project_stats(p, query, T0 + now_minutes * 60_000).unwrap()
+    json!(project_stats(p, query, T0 + now_minutes * 60_000).unwrap())
+}
+
+/// What the dashboard reads, in the order it has always come: a project without tasks, and a sprint's forecast row with
+/// and without its completion and estimate
+#[test]
+fn the_stats_are_served_in_their_order() {
+    let empty = project(&json!({}), &[], &[]);
+    let served = stats(&empty, &StatsQuery::default(), 0);
+    assert_eq!(
+        served.as_object().unwrap().keys().collect::<Vec<_>>(),
+        [
+            "progress",
+            "forecast",
+            "time_use",
+            "stats",
+            "histogram",
+            "actors"
+        ]
+    );
+    assert_eq!(
+        served["forecast"],
+        json!({"pace": null, "sprints": [], "next": null})
+    );
+    assert_eq!(
+        served["stats"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        [
+            "started",
+            "duration",
+            "tasks",
+            "sprints",
+            "task_commits",
+            "pull_requests",
+            "agent_ms",
+            "alone_ms",
+            "with_you_ms",
+            "max_agents",
+            "parallelism"
+        ]
+    );
+    let mut row = SprintRow {
+        sprint: Some("S1".into()),
+        total: 3,
+        done: 3,
+        skipped: 0,
+        remaining: 0,
+        blocked: 0,
+        in_review: 0,
+        state: "done",
+        completed_at: Some(5),
+        estimate: None,
+    };
+    assert_eq!(
+        serde_json::to_string(&row).unwrap(),
+        r#"{"sprint":"S1","total":3,"done":3,"skipped":0,"remaining":0,"blocked":0,"in_review":0,"state":"done","completed_at":5}"#
+    );
+    row.completed_at = None;
+    row.estimate = Some(([10.0, 5.0, 20.0], [1, 2, 3]));
+    assert!(serde_json::to_string(&row).unwrap().ends_with(
+        r#""state":"done","estimate":{"minutes":{"likely":10.0,"low":5.0,"high":20.0},"finish_at":{"likely":1,"low":2,"high":3}}}"#
+    ));
 }
 
 const SPRINTS: &str = r#"{"sprints": [
@@ -61,7 +126,7 @@ fn the_overview_figures_count_the_archive_and_give_a_daily_burndown_and_the_work
     let mut archived = done("A-1", 30, 10, "claude:a");
     archived["created_at"] = json!(at(0));
     let p = project(&meta, &tasks, &[archived]);
-    let o = overview(&p, T0 + 1700 * 60_000).unwrap();
+    let o = json!(overview(&p, T0 + 1700 * 60_000).unwrap());
     assert_eq!(
         (o["done"].clone(), o["total"].clone()),
         (json!(4), json!(6))
@@ -84,7 +149,7 @@ fn the_overview_figures_count_the_archive_and_give_a_daily_burndown_and_the_work
         &[json!({"id": "T-1", "name": "1", "type": "x", "status": "todo"})],
         &[],
     );
-    let fresh = overview(&new, T0).unwrap();
+    let fresh = json!(overview(&new, T0).unwrap());
     assert_eq!(fresh["forecast"], Value::Null);
     assert_eq!(
         fresh["burndown"],

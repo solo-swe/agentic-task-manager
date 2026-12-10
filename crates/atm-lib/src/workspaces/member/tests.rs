@@ -66,15 +66,14 @@ fn a_members_tasks_and_stats_are_read_as_shown_and_refused_when_too_large() {
         entry: found.entry.clone(),
         stamp: json!({"tasks": [MAX_SERVED_BYTES + 1, "1"]}),
     };
-    for refused in [
-        large.tasks(&Filters::default()),
-        large.stats(&crate::stats::StatsQuery::default()),
-    ] {
-        assert_eq!(
-            refused.unwrap_err(),
-            Error::TooLarge("larger than 100 MB".into())
-        );
-    }
+    let too_large = Error::TooLarge("larger than 100 MB".into());
+    assert_eq!(large.tasks(&Filters::default()).unwrap_err(), too_large);
+    assert_eq!(
+        large
+            .stats(&crate::stats::StatsQuery::default())
+            .unwrap_err(),
+        too_large
+    );
 }
 
 #[test]

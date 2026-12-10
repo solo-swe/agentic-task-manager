@@ -123,6 +123,12 @@ Left, roughly in the order I would take it:
    same key order (a test pins each); `places` are `ProjectPlace`s, and a view's `derived.foreign` is a `ForeignTasks`.
    `task deps`' `waits_for` and the inbox's task states read them by field. `query::task_dependencies` gives
    `TaskDependencies { id, waits_for, waited_on_by }` of `LinkedTask`s.
+   The stats are typed: `stats::project_stats` gives `ProjectStats { progress, forecast, time_use, stats, histogram,
+   actors }` (`Progress` of `Share`s, a `StatsForecast` flattening the `Forecast` with the loop's `next`, `TimeUse`,
+   `ProjectNumbers`, `Histogram`, `Actors`) and `stats::overview` a `ProgressOverview`; `Forecast`, `Pace` and
+   `SprintRow` serialize themselves (their `to_json`s are gone), and a test pins the served order. `ProjectStats`'
+   default is a project without tasks', which atm-api's fake answers. The project's numbers read `meta.created` and
+   the workflow's type through the record. `atm project status`'s forecast line reads the typed forecast.
 6. ~~**The claims store**~~ Done, as atm-common's **`CoordinationRecord`** (`coordination.rs`): how a clone's
    working copies coordinate, shared outside git so each sees a change at once. Its sections are `claims`,
    `completed`, `waiting`, `resolved` and `hints`; its entries `Claim`, `Completion`, `WaitingEntry` and

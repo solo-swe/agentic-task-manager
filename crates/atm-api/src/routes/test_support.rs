@@ -14,7 +14,7 @@ use atm_lib::review_requests::{
     ReviewTasks,
 };
 use atm_lib::reviews::{CommentId, ReviewHeader, ReviewId, ReviewRef, Status};
-use atm_lib::stats::StatsQuery;
+use atm_lib::stats::{ProjectStats, StatsQuery};
 use atm_lib::timeline::{Bucket, Window};
 use atm_lib::workspaces::{KnownProject, NewWorkspace, WorkspaceChange};
 use atm_lib::worktrees::WorktreeCopy;
@@ -163,7 +163,7 @@ pub(super) struct FakeProject {
     pub now: i64,
     pub tasks: Result<Value>,
     /// What its stats answer (ATM-722)
-    pub stats: Result<Value>,
+    pub stats: Result<ProjectStats>,
     pub others: Value,
     pub claims: Vec<Claim>,
     pub worktrees: Vec<WorktreeCopy>,
@@ -204,7 +204,7 @@ impl Default for FakeProject {
             stamp: json!({"tasks": [1, 1], "archive": null, "claims": [1, 1], "copies": [1]}),
             now: FAKE_NOW,
             tasks: Ok(json!({"tasks": [], "meta": {}})),
-            stats: Ok(json!({"progress": {}, "forecast": {}})),
+            stats: Ok(ProjectStats::default()),
             others: json!({}),
             claims: Vec::new(),
             worktrees: Vec::new(),
@@ -447,7 +447,7 @@ impl ProjectSource for RecordingFake<FakeProject> {
         self.fake.tasks.clone()
     }
 
-    fn stats(&self, query: &StatsQuery) -> Result<Value> {
+    fn stats(&self, query: &StatsQuery) -> Result<ProjectStats> {
         self.calls.note(Call::Stats(query.clone()));
         self.fake.stats.clone()
     }

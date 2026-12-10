@@ -181,7 +181,7 @@ pub fn stats_of(
         from,
         to,
     };
-    Ok(member(workspaces, w, p)?.stats(&query)?)
+    Ok(json!(member(workspaces, w, p)?.stats(&query)?))
 }
 
 /// `GET …/projects/<p>/claims`.

@@ -15,7 +15,7 @@ use atm_lib::review_requests::{
     ReviewTasks,
 };
 use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
-use atm_lib::stats::StatsQuery;
+use atm_lib::stats::{ProjectStats, StatsQuery};
 use atm_lib::timeline::{Bucket, Window};
 use atm_lib::workspaces::{
     KnownProject, Member, NewWorkspace, Workspace, WorkspaceChange, Workspaces, file_stamp,
@@ -111,7 +111,7 @@ pub trait ProjectSource {
     ///
     /// # Errors
     /// Task data too large; unreadable task data.
-    fn stats(&self, query: &StatsQuery) -> Result<Value>;
+    fn stats(&self, query: &StatsQuery) -> Result<ProjectStats>;
     /// What the other projects its tasks name are now, for the tasks' `ETag`.
     fn others_version(&self) -> Value;
     /// The claims of all its worktrees held now.
@@ -430,7 +430,7 @@ impl ProjectSource for Member {
         Member::tasks(self, filters)
     }
 
-    fn stats(&self, query: &StatsQuery) -> Result<Value> {
+    fn stats(&self, query: &StatsQuery) -> Result<ProjectStats> {
         Member::stats(self, query)
     }
 
