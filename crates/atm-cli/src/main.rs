@@ -443,10 +443,10 @@ fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
         Command::Component(command) => commands::component::run(command, ctx, folder).map(|()| 0),
         Command::Label(command) => commands::label::run(command, ctx, folder).map(|()| 0),
         Command::Inbox(command) => commands::inbox::run(command, ctx, &cwd).map(|()| 0),
-        Command::Loop(command) => commands::loop_::run(command, ctx, &cwd),
-        Command::Claim(command) => commands::claim::run(command, ctx, &cwd).map(|()| 0),
+        Command::Loop(command) => commands::loop_::run(command, ctx, folder),
+        Command::Claim(command) => commands::claim::run(command, ctx, folder).map(|()| 0),
         Command::Review(command) => commands::review::run(command, ctx, &cwd),
-        Command::Vcs(command) => commands::vcs::run(command, ctx, &cwd).map(|()| 0),
+        Command::Vcs(command) => commands::vcs::run(command, ctx, folder).map(|()| 0),
         Command::Db(command) => commands::db::run(command, ctx, &cwd),
         Command::Doctor { files } => commands::maintenance::doctor(files, ctx, &cwd),
         Command::Service {

@@ -1,10 +1,6 @@
 //! `atm vcs`: version control (the Python atm's `cli/commands/vcs.py`): commit, pr, pushed, repository.
 
-use std::path::Path;
-
 use atm_common::{Error, Result};
-use atm_lib::Project;
-use atm_lib::actor::agent_identity;
 use atm_lib::code::{
     commit_task, folder_changes, get_repository, record_commit, record_merge, record_pr,
     repository_paths, set_repository,
@@ -12,7 +8,7 @@ use atm_lib::code::{
 use clap::Subcommand;
 use serde_json::json;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// The version-control commands.
 #[derive(Debug, Subcommand)]
@@ -97,12 +93,12 @@ fn flags(parts: &mut Vec<String>, flag: &str, values: &[&String]) {
     );
 }
 
-/// Run a version-control command in `cwd`.
+/// Run a version-control command in `folder`.
 ///
 /// # Errors
 /// What atm-lib or git refuses.
 #[allow(clippy::too_many_lines)] // reason: one arm per command, as the Python atm's vcs_app has them
-pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
         VcsCommand::Commit {
             task_id,
@@ -122,8 +118,8 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 dry_run(&parts);
                 return Ok(());
             }
-            let mut project =
-                Project::open(cwd)?.with_actor(Some(agent_identity(agent.as_deref(), cwd)));
+            let cwd = folder.path();
+            let project = folder.project_as(agent.as_deref())?;
             // A key, an earlier prefix, an alias or a UUID (ADR-007 §5)
             let task_id = project.resolve_task(&task_id)?;
             let vcs = project.vcs();
@@ -134,7 +130,7 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                         "--record records an existing commit: no --file, --dir or --message".into(),
                     ));
                 }
-                let recorded = record_commit(&mut project, vcs, &task_id, &rev)?;
+                let recorded = record_commit(project, vcs, &task_id, &rev)?;
                 if ctx.json {
                     print_json(&json!(recorded));
                 } else {
@@ -146,18 +142,18 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
             }
             let mut files = repository_paths(vcs, &file, cwd)?;
             if !dir.is_empty() {
-                for f in folder_changes(&project, vcs, &task_id, &dir, cwd)? {
+                for f in folder_changes(project, vcs, &task_id, &dir, cwd)? {
                     if !files.contains(&f) {
                         files.push(f);
                     }
                 }
             }
-            let made = commit_task(&mut project, vcs, &task_id, &files, message.as_deref())?;
+            let made = commit_task(project, vcs, &task_id, &files, message.as_deref())?;
             if ctx.json {
                 print_json(&json!(made));
                 return Ok(());
             }
-            super::say(cwd, &made.line());
+            folder.say(&made.line());
             println!("  {}", made.files.join(", "));
         }
         VcsCommand::Pr {
@@ -177,17 +173,13 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 dry_run(&parts);
                 return Ok(());
             }
-            let mut project =
-                Project::open(cwd)?.with_actor(Some(agent_identity(agent.as_deref(), cwd)));
+            let project = folder.project_as(agent.as_deref())?;
             let ids = project.resolve_tasks(&ids)?;
-            let recorded = record_pr(&mut project, &ids, number, &url)?;
+            let recorded = record_pr(project, &ids, number, &url)?;
             if ctx.json {
                 print_json(&json!({"tasks": recorded, "pr": {"number": number, "url": url}}));
             } else {
-                super::say(
-                    cwd,
-                    &format!("{}: in PR #{number} ({url})", recorded.join(", ")),
-                );
+                folder.say(&format!("{}: in PR #{number} ({url})", recorded.join(", ")));
             }
         }
         VcsCommand::Pushed {
@@ -207,7 +199,7 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 dry_run(&["atm vcs pushed".to_string()]);
                 return Ok(());
             }
-            Project::open(cwd)?;
+            folder.project()?;
             if ctx.json {
                 print_json(&json!({ "tasks": [] }));
             } else {
@@ -226,9 +218,7 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 dry_run(&parts);
                 return Ok(());
             }
-            let mut project =
-                Project::open(cwd)?.with_actor(Some(agent_identity(agent.as_deref(), cwd)));
-            let result = record_merge(&mut project, pr, at.as_deref())?;
+            let result = record_merge(folder.project_as(agent.as_deref())?, pr, at.as_deref())?;
             if ctx.json {
                 print_json(&json!(result));
                 return Ok(());
@@ -263,15 +253,14 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 dry_run(&parts);
                 return Ok(());
             }
-            let mut project =
-                Project::open(cwd)?.with_actor(Some(agent_identity(agent.as_deref(), cwd)));
+            let project = folder.project_as(agent.as_deref())?;
             let Some(url) = url else {
                 if let Some(old) = old {
                     return Err(Error::Invalid(format!(
                         "unexpected argument '{old}' (atm vcs repository URL)"
                     )));
                 }
-                let current = get_repository(&project)?;
+                let current = get_repository(project)?;
                 if ctx.json {
                     print_json(&json!({"repository": current}));
                 } else if let Some(current) = current {
@@ -283,7 +272,7 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 }
                 return Ok(());
             };
-            let result = set_repository(&mut project, &url, old.as_deref())?;
+            let result = set_repository(project, &url, old.as_deref())?;
             let moved = result.moved_links;
             if ctx.json {
                 print_json(&json!({"repository": result.repository, "moved_links": moved}));
@@ -303,3 +292,6 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

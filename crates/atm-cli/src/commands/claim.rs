@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::Stdio;
 
 use atm_common::py::{py_str, truthy};
-use atm_common::time::{format_iso, now, parse_iso, real_now};
+use atm_common::time::{format_iso, parse_iso, real_now};
 use atm_common::{Error, Result};
 use atm_lib::Project;
 use atm_lib::actor::{agent_identity, session_identity};
@@ -16,7 +16,7 @@ use crate::process::process_started;
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// `atm claim hold`: how long a watcher may hold a claim, by default and at most, in minutes.
 const HOLD_MAX_MINUTES: f64 = 240.0;
@@ -81,13 +81,13 @@ pub struct WatchArgs {
     agent: String,
 }
 
-/// Run a claim command in `cwd`.
+/// Run a claim command in `folder`.
 ///
 /// # Errors
 /// What atm-lib refuses (no live claim, someone else's), bad options.
-pub fn run(command: ClaimCommand, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn run(command: ClaimCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
-        ClaimCommand::List => list(ctx, cwd),
+        ClaimCommand::List => list(ctx, folder),
         ClaimCommand::Heartbeat {
             task_id,
             auto,
@@ -95,14 +95,14 @@ pub fn run(command: ClaimCommand, ctx: Context, cwd: &Path) -> Result<()> {
         } => {
             // A key, an earlier prefix, an alias or a UUID (ADR-007 §5)
             let task_id = match task_id.filter(|t| !t.is_empty()) {
-                Some(t) => Some(super::resolved_one(cwd, &t)?),
+                Some(t) => Some(folder.resolved_one(&t)?),
                 None => None,
             };
-            heartbeat(task_id.as_deref(), auto, agent.as_deref(), ctx, cwd)
+            heartbeat(task_id.as_deref(), auto, agent.as_deref(), ctx, folder)
         }
         ClaimCommand::Hold(mut args) => {
-            args.task_id = super::resolved_one(cwd, &args.task_id)?;
-            hold(&args, ctx, cwd)
+            args.task_id = folder.resolved_one(&args.task_id)?;
+            hold(&args, ctx, folder)
         }
     }
 }
@@ -119,8 +119,10 @@ pub(crate) fn format_duration(seconds: i64) -> String {
     }
 }
 
-fn list(ctx: Context, cwd: &Path) -> Result<()> {
-    let live = expire_claims(&mut Project::open(cwd)?)?.claims;
+fn list(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    let project = folder.project()?;
+    let current = project.now();
+    let live = expire_claims(project)?.claims;
     if ctx.json {
         print_json(&json!(live));
         return Ok(());
@@ -129,7 +131,6 @@ fn list(ctx: Context, cwd: &Path) -> Result<()> {
         println!("No live claims.");
         return Ok(());
     }
-    let current = now();
     for c in &live {
         let until = c.lease_expires_at().and_then(parse_iso).unwrap_or(current);
         let branch = c.branch().filter(|b| !b.is_empty()).unwrap_or("-");
@@ -194,7 +195,7 @@ fn heartbeat(
     auto: bool,
     agent: Option<&str>,
     ctx: Context,
-    cwd: &Path,
+    folder: &mut WorkingFolder,
 ) -> Result<()> {
     if ctx.dry_run {
         if auto {
@@ -208,7 +209,7 @@ fn heartbeat(
         return Ok(());
     }
     if auto {
-        auto_heartbeat(agent, cwd);
+        auto_heartbeat(agent, folder.path());
         return Ok(());
     }
     let Some(task_id) = task_id.filter(|t| !t.is_empty()) else {
@@ -216,19 +217,14 @@ fn heartbeat(
             "atm claim heartbeat needs a task ID (or --auto)".into(),
         ));
     };
-    let actor = agent_identity(agent, cwd);
-    let mut project = Project::open(cwd)?.with_actor(Some(actor));
-    let claim = renew_lease(&mut project, task_id, true)?.claim;
+    let claim = renew_lease(folder.project_as(agent)?, task_id, true)?.claim;
     if ctx.json {
         print_json(&claim.to_value());
     } else {
-        super::say(
-            cwd,
-            &format!(
-                "{task_id}: lease extended to {}",
-                claim.lease_expires_at().unwrap_or("None")
-            ),
-        );
+        folder.say(&format!(
+            "{task_id}: lease extended to {}",
+            claim.lease_expires_at().unwrap_or("None")
+        ));
     }
     Ok(())
 }
@@ -250,7 +246,7 @@ fn detach(args: &[String], cwd: &Path) -> Result<u32> {
     Ok(child.id())
 }
 
-fn hold(args: &HoldArgs, ctx: Context, cwd: &Path) -> Result<()> {
+fn hold(args: &HoldArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     if !(args.max_minutes > 0.0 && args.max_minutes <= HOLD_LIMIT_MINUTES) {
         return Err(Error::Invalid(format!(
             "--max must be more than 0 and at most {HOLD_LIMIT_MINUTES:.1} minutes"
@@ -266,10 +262,13 @@ fn hold(args: &HoldArgs, ctx: Context, cwd: &Path) -> Result<()> {
         );
         return Ok(());
     }
-    let actor = agent_identity(args.agent.as_deref(), cwd);
-    let mut project = Project::open(cwd)?.with_actor(Some(actor.clone()));
+    let actor = folder.actor(args.agent.as_deref());
     // Renewed now, refused before anything else when it isn't the actor's
-    let renewed = renew_lease(&mut project, &args.task_id, true)?;
+    let renewed = renew_lease(
+        folder.project_as(args.agent.as_deref())?,
+        &args.task_id,
+        true,
+    )?;
     let interval = args
         .every
         .unwrap_or((renewed.minutes * 60.0 / 3.0).max(60.0));
@@ -300,7 +299,7 @@ fn hold(args: &HoldArgs, ctx: Context, cwd: &Path) -> Result<()> {
             "--agent".into(),
             actor.to_string(),
         ],
-        cwd,
+        folder.path(),
     )?;
     #[allow(clippy::cast_possible_truncation)] // reason: seconds since 1970 fit an i64
     let until = format_iso(deadline as i64);
@@ -314,14 +313,11 @@ fn hold(args: &HoldArgs, ctx: Context, cwd: &Path) -> Result<()> {
     if ctx.json {
         print_json(&held);
     } else {
-        super::say(
-            cwd,
-            &format!(
-                "{}: holding the claim while this shell runs (pid {shell}), until {until} at most; lease now to {}",
-                args.task_id,
-                renewed.claim.lease_expires_at().unwrap_or("None")
-            ),
-        );
+        folder.say(&format!(
+            "{}: holding the claim while this shell runs (pid {shell}), until {until} at most; lease now to {}",
+            args.task_id,
+            renewed.claim.lease_expires_at().unwrap_or("None")
+        ));
     }
     Ok(())
 }
@@ -371,32 +367,4 @@ fn watch_goes_on<T>(renewed: &Result<T>) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{format_duration, watch_goes_on};
-    use atm_common::{Error, Result};
-
-    #[test]
-    fn durations_read_as_the_python_atm_writes_them() {
-        assert_eq!(format_duration(-5), "0s");
-        assert_eq!(format_duration(59), "59s");
-        assert_eq!(format_duration(600), "10m");
-        assert_eq!(format_duration(7800), "2h 10m");
-    }
-
-    /// ATM-823: a refused renewal ends the watch; one that failed for another reason (the store busy, git slow) is
-    /// tried again, so a claim doesn't lapse during a long command over a moment's trouble
-    #[test]
-    fn the_watch_ends_on_a_refusal_only() {
-        let cases: [(Result<()>, bool); 6] = [
-            (Ok(()), true),
-            (Err(Error::Conflict("T-1 has no live claim".into())), false),
-            (Err(Error::Conflict("claimed by bob".into())), false),
-            (Err(Error::failed("the task folder is locked")), true),
-            (Err(Error::Invalid("claims.json isn't JSON".into())), true),
-            (Err(Error::NotFound("no tasks.json".into())), true),
-        ];
-        for (renewed, goes_on) in cases {
-            assert_eq!(watch_goes_on(&renewed), goes_on, "{renewed:?}");
-        }
-    }
-}
+mod tests;

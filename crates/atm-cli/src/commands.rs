@@ -133,10 +133,12 @@ impl<'a> WorkingFolder<'a> {
         Ok(self.project.insert(project.with_actor(Some(actor))))
     }
 
-    /// The stored IDs of the tasks these references name, in its project ([`resolved`]).
+    /// The stored IDs of the tasks these references name in its project (ADR-007 §5, `Project::resolve_task`): in a
+    /// keys-format project a key (`ATM-527`), an earlier prefix (`T-527`), an alias or a UUID; before task keys, the IDs
+    /// as given. A project that can't be opened gives them back as given, for the command to report.
     ///
     /// # Errors
-    /// As [`resolved`].
+    /// A reference that names no task, or several, in a keys-format project.
     pub fn resolved(&mut self, references: &[String]) -> atm_common::Result<Vec<String>> {
         match self.project() {
             Ok(project) => project.resolve_tasks(references),
@@ -147,7 +149,7 @@ impl<'a> WorkingFolder<'a> {
     /// [`Self::resolved`] for one.
     ///
     /// # Errors
-    /// As [`resolved`].
+    /// As [`Self::resolved`].
     pub fn resolved_one(&mut self, reference: &str) -> atm_common::Result<String> {
         Ok(self.resolved(&[reference.to_string()])?.remove(0))
     }
@@ -189,19 +191,6 @@ impl<'a> WorkingFolder<'a> {
 /// characters; JSON escapes those it must, and a program reads it, not a terminal).
 pub fn print_json(value: &Value) {
     crate::output::out(&(to_json(value) + "\n"));
-}
-
-/// The stored IDs of the tasks these references name (ADR-007 §5, `Project::resolve_task`): in a keys-format project a
-/// key (`ATM-527`), an earlier prefix (`T-527`), an alias or a UUID; before task keys, the IDs as given. A project that
-/// can't be opened gives them back as given, for the command to report.
-///
-/// # Errors
-/// A reference that names no task, or several, in a keys-format project.
-pub fn resolved(cwd: &std::path::Path, references: &[String]) -> atm_common::Result<Vec<String>> {
-    match atm_lib::Project::open(cwd) {
-        Ok(project) => project.resolve_tasks(references),
-        Err(_) => Ok(references.to_vec()),
-    }
 }
 
 /// A text with every task UUID in it replaced by the task's label (its key, `~` while provisional: ADR-007 §1), as
@@ -345,19 +334,6 @@ fn uuid_labels(
     }
     out.push_str(rest);
     (out, missed)
-}
-
-/// `println!` of a line as people read it ([`labeled`]).
-pub fn say(cwd: &std::path::Path, line: &str) {
-    crate::output::emit(&labeled(cwd, line));
-}
-
-/// [`resolved`] for one.
-///
-/// # Errors
-/// As [`resolved`].
-pub fn resolved_one(cwd: &std::path::Path, reference: &str) -> atm_common::Result<String> {
-    Ok(resolved(cwd, &[reference.to_string()])?.remove(0))
 }
 
 #[cfg(test)]

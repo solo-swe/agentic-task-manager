@@ -1,16 +1,12 @@
 //! `atm loop`: the work loop, the next task to work on (the Python atm's `cli/commands/loop.py`).
 
-use std::path::Path;
-
 use atm_common::{Error, Result};
-use atm_lib::Project;
-use atm_lib::actor::agent_identity;
 use atm_lib::changes::next_task_for;
 use atm_lib::loop_rules::Selection;
 use clap::{Args, Subcommand};
 use serde_json::json;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// `atm loop next`'s options.
 #[derive(Debug, Args)]
@@ -52,17 +48,17 @@ pub enum LoopCommand {
     Next(NextArgs),
 }
 
-/// Run a loop command in `cwd`; its exit code (3 when no task is available).
+/// Run a loop command in `folder`; its exit code (3 when no task is available).
 ///
 /// # Errors
 /// Two selections at once, and what atm-lib refuses.
-pub fn run(command: LoopCommand, ctx: Context, cwd: &Path) -> Result<u8> {
+pub fn run(command: LoopCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     match command {
-        LoopCommand::Next(args) => next(args, ctx, cwd),
+        LoopCommand::Next(args) => next(args, ctx, folder),
     }
 }
 
-fn next(args: NextArgs, ctx: Context, cwd: &Path) -> Result<u8> {
+fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     let given: Vec<&str> = [
         ("--sprint", !args.sprint.is_empty()),
         (
@@ -104,12 +100,11 @@ fn next(args: NextArgs, ctx: Context, cwd: &Path) -> Result<u8> {
         backlog: args.backlog,
         task_type: args.type_,
     };
-    let actor = agent_identity(args.agent.as_deref(), cwd);
-    let mut project = Project::open(cwd)?.with_actor(Some(actor));
+    let project = folder.project_as(args.agent.as_deref())?;
     // Keys, earlier prefixes, aliases or UUIDs (ADR-007 §5)
     sel.tasks = project.resolve_tasks(&sel.tasks)?;
     let result = next_task_for(
-        &mut project,
+        project,
         &sel,
         args.with_user,
         args.claim,
@@ -126,7 +121,7 @@ fn next(args: NextArgs, ctx: Context, cwd: &Path) -> Result<u8> {
         // Whether the agent's reviews are watched (ATM-642): the loop starts its watch first when not
         let watch = project
             .actor()
-            .and_then(|me| atm_lib::review_listen::watch_state(&project, me).ok());
+            .and_then(|me| atm_lib::review_listen::watch_state(project, me).ok());
         print_json(
             &json!({"task": result.task, "claim": result.claim, "reason": result.reason, "watch": watch}),
         );
@@ -137,15 +132,12 @@ fn next(args: NextArgs, ctx: Context, cwd: &Path) -> Result<u8> {
             "Next"
         };
         let where_ = task.sprint().filter(|s| !s.is_empty()).unwrap_or("backlog");
-        super::say(
-            cwd,
-            &format!(
-                "{verb}: {} {} ({where_}, {})",
-                task.id().unwrap_or("None"),
-                task.name().unwrap_or_default(),
-                task.task_type().unwrap_or("None")
-            ),
-        );
+        folder.say(&format!(
+            "{verb}: {} {} ({where_}, {})",
+            task.id().unwrap_or("None"),
+            task.name().unwrap_or_default(),
+            task.task_type().unwrap_or("None")
+        ));
     } else {
         println!(
             "No task available: {}.",
@@ -154,3 +146,6 @@ fn next(args: NextArgs, ctx: Context, cwd: &Path) -> Result<u8> {
     }
     Ok(if result.task.is_some() { 0 } else { 3 })
 }
+
+#[cfg(test)]
+mod tests;
