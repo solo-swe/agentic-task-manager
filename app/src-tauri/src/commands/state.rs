@@ -47,10 +47,11 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// The app's state on `workspaces`, its commands' now from their runtime's clock, the agents' skills in
-    /// `folders` (the app's: [`UserFolders::of_user`]).
+    /// The app's state on `workspaces`, its commands' now from their runtime's clock, the agents' skills in the user's
+    /// folders as that runtime has them (its environment's home, its configuration's state folder).
     #[must_use]
-    pub fn new(workspaces: Workspaces, folders: UserFolders) -> Self {
+    pub fn new(workspaces: Workspaces) -> Self {
+        let folders = UserFolders::of(workspaces.runtime());
         Self {
             workspaces,
             folders,

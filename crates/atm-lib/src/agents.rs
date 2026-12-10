@@ -29,7 +29,7 @@ pub use atm_common::skills::{SKILLS, Skill};
 use atm_common::{Error, Result};
 use serde::{Serialize, Serializer};
 
-use crate::project::Project;
+use crate::project::{Project, ProjectRuntime};
 
 /// A user's folders atm installs skills in: their home folder, where the harnesses read the user's skills and leave
 /// their traces, and atm's state folder, where atm keeps its copies and the record of what it wrote.
@@ -42,27 +42,19 @@ pub struct UserFolders {
 }
 
 impl UserFolders {
-    /// The folders of the user running atm (`HOME`, `ATM_STATE_DIR`, else the platform's).
+    /// The folders of the user atm runs for, as `runtime` has them (ATM-918: a unit test's runtime is one of memory
+    /// parts, so the test never reads or writes the user's): its environment's `HOME`, else the user's home folder (as
+    /// `in_home` names one it can't find: `~`), and its state folder, as atm's configuration says.
     #[must_use]
-    pub fn of_user() -> Self {
+    pub fn of(runtime: &dyn ProjectRuntime) -> Self {
         Self {
-            // As `in_home` names it without one: `~`
-            home: atm_common::home::home_dir().unwrap_or_else(|| PathBuf::from("~")),
-            state: atm_common::home::state_dir(),
-        }
-    }
-
-    /// The folders `project`'s environment names (ATM-918: a unit test's is a fake one, so the test never reads or
-    /// writes the user's): its `HOME`, else the user's home folder, and its state folder ([`Project::state_dir`]).
-    #[must_use]
-    pub fn of_project(project: &Project) -> Self {
-        Self {
-            home: project
+            home: runtime
+                .environment()
                 .var("HOME")
                 .map(PathBuf::from)
                 .or_else(atm_common::home::home_dir)
                 .unwrap_or_else(|| PathBuf::from("~")),
-            state: project.state_dir(),
+            state: runtime.state_dir().to_path_buf(),
         }
     }
 }

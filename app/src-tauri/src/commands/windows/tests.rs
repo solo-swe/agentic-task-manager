@@ -1,10 +1,10 @@
 //! The window commands' unit tests (ATM-926), on Tauri's mock runtime: each called as the page calls it, from a
 //! window of a mock app whose state is an atm of memory parts (its workspaces' projects tell of a change as they are
-//! written) and folders of the test's own. A working copy's watcher, a real folder's, is the integration tests'.
+//! written), its home and state folder the test's own. A working copy's watcher, a real folder's, is the integration tests'.
 
 use atm_common::Task;
+use atm_common::environment::FakeEnvironment;
 use atm_common::test_dir::TestDir;
-use atm_lib::agents::UserFolders;
 use atm_lib::runtime::MemoryRuntime;
 use atm_lib::schemes::MemoryProject;
 use atm_lib::{FakeRepository, MemoryStore};
@@ -36,16 +36,19 @@ fn add_task(project: &MemoryProject) {
         .unwrap();
 }
 
-/// A mock app on `atm`'s workspaces, the agents' skills in `dir`, with the windows `main` and `window-1`
+/// A mock app on `atm`'s workspaces, its home (`HOME`) and state folder in `dir`, where the agents' skills are read and
+/// installed, with the windows `main` and `window-1`
 fn app(atm: &MemoryRuntime, dir: &TestDir) -> (App<MockRuntime>, [WebviewWindow<MockRuntime>; 2]) {
+    let home = dir.path().join("home");
+    let atm = atm
+        .clone()
+        .in_environment(FakeEnvironment::of(&[(
+            "HOME",
+            home.to_str().expect("a test folder's path is text"),
+        )]))
+        .with_state_dir(dir.path());
     let app = tauri::test::mock_builder()
-        .manage(AppState::new(
-            atm.workspaces(),
-            UserFolders {
-                home: dir.path().join("home"),
-                state: dir.path().join("state"),
-            },
-        ))
+        .manage(AppState::new(atm.workspaces()))
         .build(tauri::test::mock_context(tauri::test::noop_assets()))
         .expect("the mock app");
     let window = |label: &str| {

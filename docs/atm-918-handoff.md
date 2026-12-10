@@ -441,9 +441,12 @@ Decided with the user, case by case:
   store tells its listeners as it is written) until its own window ends it, another window unable to; each refusal
   (no such workspace or project, an ID that isn't one, a working copy not in git or with no folder to watch) keeping
   nothing; a window's links waiting for its page; the agents' skills read and installed.
-  - `AppState::new(workspaces, folders)`: the user's folders the agents' skills are read from and installed in
-    (`UserFolders`) are the state's, `UserFolders::of_user()` in the app, a `TestDir`'s in the tests. Before, the two
-    commands read the user's own folders, so no test could run `connect_agents` for a harness atm knows.
+  - `AppState::new(workspaces)`: the user's folders the agents' skills are read from and installed in
+    (`UserFolders`) are the state's, as its workspaces' runtime has them (`UserFolders::of(runtime)`: its
+    environment's `HOME`, its configuration's state folder; CR-289), a `TestDir`'s in the tests. Before, the two
+    commands read the user's own folders, so no test could run `connect_agents` for a harness atm knows. The CLI's
+    `atm agents` takes them from its `WorkingFolder`'s runtime the same way (`UserFolders::of_user` and `of_project`
+    are gone).
   - The app's integration tests' state is on their scratch state folder (`state_in`), its home inside it: they no
     longer read the user's home for the agents' status.
   - A working copy's watcher on a real folder stays the integration tests' (`commands/integration_tests.rs`).

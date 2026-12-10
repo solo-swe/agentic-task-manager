@@ -12,13 +12,8 @@ fn a_subscription_says_when_a_watched_folder_changes_and_ends_with_unsubscribe()
     let dir = std::env::temp_dir().join(format!("atm-app-watch-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("workspaces")).expect("a folder");
-    let state = AppState::new(
-        Workspaces::at(&dir),
-        atm_lib::agents::UserFolders {
-            home: dir.join("user-home"),
-            state: dir.clone(),
-        },
-    );
+    // The user's folders aren't read here; the state folder is the test's
+    let state = AppState::new(Workspaces::at(&dir));
     let (sent, received) = std::sync::mpsc::channel();
     let channel = Channel::new(move |body| {
         let _ = sent.send(body);

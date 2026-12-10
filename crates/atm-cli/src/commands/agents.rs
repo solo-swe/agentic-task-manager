@@ -202,7 +202,7 @@ fn status_lines(f: &FolderSkills) -> Vec<String> {
 /// An unknown harness; a folder or file that can't be written or removed.
 pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     let version = atm_common::VERSION;
-    let folders = folder.user_folders();
+    let folders = folder.user_folders()?;
     match command {
         AgentsCommand::Hooks { action } => run_hooks(action, ctx, folder),
         AgentsCommand::Install {

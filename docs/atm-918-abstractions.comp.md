@@ -218,8 +218,8 @@ flowchart TB
 - **Done since:** the task file's `ProjectRecord` is called the record everywhere (`Store::record`,
   `ChangeData::record`, `Vocabulary::of_record`, and the fields, parameters and names that hold one; a Markdown
   document, and a task file's raw JSON in the migrations and merge drivers, keep the word); the docs say how the front
-  ends are unit-tested. On the way, `atm agents` takes the user's folders from its project's environment
-  (`UserFolders::of_project`) when it has one, so its unit tests keep atm's record of installed skills in their own
-  state folder, never the user's.
+  ends are unit-tested. On the way, `atm agents` takes the user's folders from its project's environment when it has
+  one, so its unit tests keep atm's record of installed skills in their own state folder, never the user's (since
+  CR-289, from the runtime it runs in: `UserFolders::of`, the app's too).
 - **Next:** unit coverage, every case checked, with the coverage and timing report; then the code review.
 - **Then:** the rename, the docs, coverage and the review.

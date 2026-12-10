@@ -59,13 +59,15 @@ const PIXEL: [u8; 67] = [
 /// The app's state on the state folder `home`, the agents' skills read and installed in a home folder inside it, so a
 /// test never touches the user's.
 fn state_in(home: &Path) -> AppState {
-    AppState::new(
-        atm_lib::Workspaces::at(home),
-        atm_lib::agents::UserFolders {
-            home: home.join("user-home"),
-            state: home.to_path_buf(),
-        },
-    )
+    let user_home = home.join("user-home");
+    let environment = atm_common::environment::FakeEnvironment::of(&[(
+        "HOME",
+        user_home.to_str().expect("a test folder's path is text"),
+    )]);
+    AppState::new(atm_lib::Workspaces::of(
+        atm_lib::AtmRuntime::of(atm_lib::AtmConfig::new(home.to_path_buf()))
+            .with_environment(std::sync::Arc::new(environment)),
+    ))
 }
 
 /// A state folder whose `default` and `work` workspaces list one project (a git repository with a task, a

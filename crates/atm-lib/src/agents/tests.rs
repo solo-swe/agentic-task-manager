@@ -154,28 +154,23 @@ fn every_harness_id_is_unique_and_no_folder_is_written_twice_for_a_project() {
 }
 
 #[test]
-fn the_users_folders_are_their_home_and_atms_state_folder() {
-    let folders = UserFolders::of_user();
-    assert_eq!(folders.state, atm_common::home::state_dir());
-    assert!(folders.home.is_absolute() || folders.home == Path::new("~"));
-}
-
-#[test]
-fn a_projects_folders_are_the_home_its_environment_names_else_the_users_and_its_atms_state_folder()
-{
+fn the_users_folders_are_the_home_its_runtimes_environment_names_else_the_users_and_its_state_folder()
+ {
     let in_env = |vars: &[(&str, &str)]| {
-        let store =
-            atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap();
-        UserFolders::of_project(
-            &crate::runtime::MemoryRuntime::of(crate::schemes::MemoryProject::new(store))
+        UserFolders::of(
+            &crate::runtime::MemoryRuntime::default()
                 .in_environment(atm_common::environment::FakeEnvironment::of(vars))
                 .with_state_dir(Path::new("/s"))
-                .open("p1"),
+                .runtime(),
         )
     };
     let folders = in_env(&[("HOME", "/h")]);
     assert_eq!(folders.home, Path::new("/h"));
     assert_eq!(folders.state, Path::new("/s/state"));
-    // No HOME in it: the user's home folder, as of_user has it
-    assert_eq!(in_env(&[]).home, UserFolders::of_user().home);
+    // No HOME in it: the user's home folder, else `~`
+    let home = in_env(&[]).home;
+    assert_eq!(
+        home,
+        atm_common::home::home_dir().unwrap_or_else(|| Path::new("~").to_path_buf())
+    );
 }

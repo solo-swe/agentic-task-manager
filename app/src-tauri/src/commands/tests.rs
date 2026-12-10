@@ -63,16 +63,10 @@ pub(super) fn json_of(body: tauri::ipc::InvokeResponseBody) -> Value {
     serde_json::from_str(&text).expect("json")
 }
 
-/// Its workspaces (an atm of memory parts) and folders are never read by these tests: the subscriptions are fakes
+/// Its workspaces (an atm of memory parts) and the user's folders are never read by these tests: the subscriptions are
+/// fakes
 fn state() -> AppState {
-    let unread = std::path::PathBuf::from("/nonexistent/atm-app-unread");
-    AppState::new(
-        atm_lib::runtime::MemoryRuntime::default().workspaces(),
-        atm_lib::agents::UserFolders {
-            home: unread.clone(),
-            state: unread,
-        },
-    )
+    AppState::new(atm_lib::runtime::MemoryRuntime::default().workspaces())
 }
 
 fn changed(project: Option<&str>) -> ChangeNotice {

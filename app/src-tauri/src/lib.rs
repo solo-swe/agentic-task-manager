@@ -159,10 +159,7 @@ pub fn run() {
             }
         }));
     let app = with_plugins(first)
-        .manage(AppState::new(
-            workspaces,
-            atm_lib::agents::UserFolders::of_user(),
-        ))
+        .manage(AppState::new(workspaces))
         // Only the app's page calls the commands (ATM-677, audit A6): Tauri counts CompMD's frames as local too
         .invoke_handler(navigation::guarded(commands.invoke_handler()))
         // A window's page loading again (a reload) ends that page's subscriptions (T-506, T-511): it can't say so

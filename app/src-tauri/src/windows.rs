@@ -240,17 +240,12 @@ mod tests {
         assert_eq!(title_of(&format!("{at_limit}x")), at_limit);
     }
 
-    /// A mock app with the app's state (its workspaces, an atm of memory parts, and folders never read) and the given
+    /// A mock app with the app's state (its workspaces, of an atm of memory parts with nothing in it) and the given
     /// windows.
     fn app_with(windows: &[&str]) -> tauri::App<tauri::test::MockRuntime> {
-        let unread = std::path::PathBuf::from("/nonexistent/atm-app-unread");
         let app = tauri::test::mock_builder()
             .manage(AppState::new(
                 atm_lib::runtime::MemoryRuntime::default().workspaces(),
-                atm_lib::agents::UserFolders {
-                    home: unread.clone(),
-                    state: unread,
-                },
             ))
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .expect("the mock app");
